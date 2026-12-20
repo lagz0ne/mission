@@ -157,6 +157,12 @@ test("Defaults and Rolling show the mission config, with each account's room", a
   }
 });
 
+/** A field the test needs: missing fails the test. */
+function need<T>(found: T | null): T {
+  if (found === null) throw new Error("Missing a field");
+  return found;
+}
+
 test("the change form saves the lead and the rolling order, and says so", async () => {
   const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
   const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
@@ -188,24 +194,20 @@ test("the change form saves the lead and the rolling order, and says so", async 
     const form = host.querySelector("form[aria-label='Change defaults and rolling']");
     if (!(form instanceof HTMLFormElement)) throw new Error("Missing the change form");
 
-    const lead = form.querySelector("select[name=lead]");
-    const work = form.querySelector("input[name='roll:work']");
-    const claude = form.querySelector("input[name='roll:claude']");
-    if (
-      !(
-        lead instanceof HTMLSelectElement &&
-        work instanceof HTMLInputElement &&
-        claude instanceof HTMLInputElement
-      )
-    ) {
-      throw new Error("Missing a field");
-    }
+    const lead = need(form.querySelector<HTMLSelectElement>("select[name=lead]"));
+    const work = need(form.querySelector<HTMLInputElement>("input[name='roll:work']"));
+    const claude = need(form.querySelector<HTMLInputElement>("input[name='roll:claude']"));
 
     expect(lead.value).toBe("claude/opus");
     expect([claude.value, work.value]).toEqual(["1", "2"]);
+    const details = need(host.querySelector<HTMLDetailsElement>("details[data-change]"));
+    const fall = need(form.querySelector<HTMLInputElement>("input[name='fall:claude']"));
+
+    details.open = true;
     lead.value = "work/opus";
     claude.value = "";
     work.value = "1";
+    fall.checked = true;
     await act(async () => form.requestSubmit());
 
     await expect.poll(() => host.querySelector("[role=status]")?.textContent).toContain("Saved.");
@@ -213,8 +215,16 @@ test("the change form saves the lead and the rolling order, and says so", async 
       lead: { provider: "work", model: "opus" },
       mode: "auto",
       thinking: "high",
-      rotation: { accounts: ["work"], switchAt: 95 },
+      rotation: { accounts: ["work"], switchAt: 95, fallback: ["claude"] },
     });
+
+    // the save reads the file again: the fields show it, and the fold and its word stay
+    await expect
+      .poll(() => host.querySelector<HTMLSelectElement>("select[name=lead]")?.value)
+      .toBe("work/opus");
+    expect(host.querySelector("[data-fallback]")?.textContent).toBe("Claude");
+    expect(details.isConnected && details.open).toBe(true);
+    expect(host.querySelector("[role=status]")?.textContent).toContain("Saved.");
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -244,6 +254,7 @@ test("a lead model or rolling account the server does not offer now stays in the
     ctxMax: 400_000,
     rotation: {
       switchAt: 95,
+      fallback: [],
       rooms: [{ id: "gone", out: false, room: null, back: "", why: "" }],
       next: { account: "gone", why: "" },
     },
@@ -254,7 +265,10 @@ test("a lead model or rolling account the server does not offer now stays in the
       root.render(
         <ScopeProvider scope={live}>
           <ChangeEngines
-            got={{ ...got, rotation: { ...got.rotation, rooms: [...got.rotation.rooms] } }}
+            got={{
+              ...got,
+              rotation: { ...got.rotation, fallback: [], rooms: [...got.rotation.rooms] },
+            }}
           />
           <ProfilesSection />
         </ScopeProvider>,

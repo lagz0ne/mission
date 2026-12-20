@@ -31,8 +31,7 @@ export function DefaultsSection() {
     <>
       <LeadDefaults got={got} />
       <Rolling rotation={got.rotation} />
-      {/* a new read remounts the form, so its fields show the file as it is now */}
-      <ChangeEngines key={JSON.stringify(got)} got={got} />
+      <ChangeEngines got={got} />
     </>
   );
 }
@@ -90,6 +89,11 @@ function Rolling({ rotation }: { rotation: Read["rotation"] }) {
             </SettingsRow>
             <SettingsRow label="Out at">
               <span className="text-sm">{rotation.switchAt}% used</span>
+            </SettingsRow>
+            <SettingsRow label="When every one is out">
+              <span data-fallback className="text-sm">
+                {rotation.fallback.length ? rotation.fallback.map(label).join(", ") : "none"}
+              </span>
             </SettingsRow>
           </SettingsCard>
         ) : (

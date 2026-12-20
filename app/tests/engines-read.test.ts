@@ -1,11 +1,10 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname } from "node:path";
 
 import { disk } from "@repo/server/disk.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
+import { createScope, resource } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
@@ -51,11 +50,30 @@ const answers: Record<string, unknown> = {
         models: [{ id: "opus", thinkingOptions: [{ id: "high" }, { id: "max" }] }],
       },
       { provider: "home", status: "ready", enabled: true, models: [{ id: "opus" }] },
+      {
+        provider: "low",
+        status: "ready",
+        enabled: true,
+        models: [{ id: "opus", thinkingOptions: [{ id: "high" }] }],
+      },
       { provider: "off", status: "ready", enabled: false, models: [] },
       { provider: "codex", status: "ready", enabled: true, models: [{ id: "gpt" }] },
     ],
   },
 };
+
+/** The disk, but one whose reads or writes fail when the test says so: no file mode stops a root process. */
+const odd = { unread: false, unwritten: false };
+
+const oddDisk = resource({
+  label: "test.oddDisk",
+  depends: { real: disk },
+  factory: ({ real }) => ({
+    ...real,
+    read: (p: string) => (odd.unread ? null : real.read(p)),
+    replace: (p: string, text: string) => (odd.unwritten ? undefined : real.replace(p, text)),
+  }),
+});
 
 /** A server on a config file of the test's own: the scope, the file, and a way to end it. */
 async function server(config: string | null) {
@@ -70,7 +88,7 @@ async function server(config: string | null) {
       missionPage({
         env: { HOME: root, MISSION_CONFIG: `${root}/config.json` },
         ledgers: `${root}/ledgers`,
-        host: hostOf({ backend: disk }),
+        host: hostOf({ backend: oddDisk }),
       }),
     ],
     presets: [preset(link, async () => fake.link)],
@@ -227,7 +245,10 @@ test("a rolling account without the lead's model is refused: a lead that rolls t
         rotation: { accounts: ["codex"], switchAt: 90 },
       },
     });
-    expect(lacks).toEqual({ kind: "refused", why: "codex has no model opus: a lead that rolls there could not start" });
+    expect(lacks).toEqual({
+      kind: "refused",
+      why: "codex has no model opus: a lead that rolls there could not start",
+    });
   } finally {
     await close();
   }
@@ -237,18 +258,65 @@ test("a file that is there but does not read, or a write that fails, is never ca
   const { scope, file, close } = await server(JSON.stringify({ projects: { app: "~/app" } }));
 
   try {
-    chmodSync(file, 0o000);
+    odd.unread = true;
     const unread = await scope.run(enginesSet, { input: change });
+    odd.unread = false;
     expect(unread).toMatchObject({ kind: "refused" });
-    chmodSync(file, 0o600);
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ projects: { app: "~/app" } });
 
-    chmodSync(dirname(file), 0o500);
+    odd.unwritten = true;
     const unwritten = await scope.run(enginesSet, { input: change });
-    chmodSync(dirname(file), 0o700);
+    odd.unwritten = false;
     expect(unwritten).toEqual({ kind: "refused", why: `Could not write ${file}` });
   } finally {
-    chmodSync(dirname(file), 0o700);
+    odd.unread = false;
+    odd.unwritten = false;
+    await close();
+  }
+});
+
+test("a fallback: read, kept when a change says none, set, taken out, and refused in the rolling", async () => {
+  const { scope, file, close } = await server(
+    JSON.stringify({ lead: "work/opus", rotation: { accounts: ["work"], fallback: ["codex"] } }),
+  );
+  const saved = () => JSON.parse(readFileSync(file, "utf8")).rotation;
+
+  try {
+    const got = await scope.run(enginesRead, { input: {} });
+    expect(got).toMatchObject({ rotation: { fallback: ["codex"] } });
+
+    await scope.run(enginesSet, { input: change });
+    expect(saved()).toEqual({ accounts: ["home", "work"], switchAt: 80, fallback: ["codex"] });
+
+    await scope.run(enginesSet, {
+      input: { ...change, rotation: { accounts: ["work"], switchAt: 80, fallback: [] } },
+    });
+    expect(saved()).toEqual({ accounts: ["work"], switchAt: 80 });
+
+    const both = await scope.run(enginesSet, {
+      input: { ...change, rotation: { accounts: ["work"], switchAt: 80, fallback: ["work"] } },
+    });
+    expect(both).toEqual({
+      kind: "refused",
+      why: "work is in the rolling: a fallback is an account outside it",
+    });
+  } finally {
+    await close();
+  }
+});
+
+test("a rolling account without the lead's thinking level is refused: a lead keeps it when it rolls", async () => {
+  const { scope, close } = await server(JSON.stringify({}));
+
+  try {
+    const got = await scope.run(enginesSet, {
+      input: { ...change, rotation: { accounts: ["work", "low"], switchAt: 90 } },
+    });
+    expect(got).toEqual({
+      kind: "refused",
+      why: "low: opus has no thinking level max; a lead that rolls there could not start",
+    });
+  } finally {
     await close();
   }
 });

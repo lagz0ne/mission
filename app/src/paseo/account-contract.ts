@@ -34,6 +34,8 @@ export type EnginesRead =
        *  account a new lead starts on now. null: no rolling. */
       rotation: {
         switchAt: number;
+        /** accounts outside the rolling a lead goes to when every rolling account is out, on their own defaults */
+        fallback: string[];
         rooms: { id: string; out: boolean; room: number | null; back: string; why: string }[];
         next: { account: string; why: string };
       } | null;
@@ -48,7 +50,12 @@ export const enginesChange = z.object({
   mode: z.string().check(z.minLength(1)),
   thinking: z.string().check(z.minLength(1)),
   rotation: z.nullable(
-    z.object({ accounts: z.array(account), switchAt: z.number().check(z.gte(1), z.lte(100)) }),
+    z.object({
+      accounts: z.array(account),
+      switchAt: z.number().check(z.gte(1), z.lte(100)),
+      /** left out: the file's fallback stays as it is */
+      fallback: z.optional(z.array(account)),
+    }),
   ),
 });
 

@@ -41,6 +41,26 @@ const usageSaid = z.object({
   ),
 });
 
+/** The config file as a whole: any JSON object. */
+const fileSaid = z.record(z.string(), z.unknown());
+
+/** The fallback of the file's rotation, as far as a change keeps it. */
+const fallbackOf = z.object({ fallback: z.catch(z.array(z.string()), []) });
+
+/** The config file's text as an object; null when it is not there to read or is not a JSON object. */
+const rawOf = operation({
+  label: "engines.raw",
+  run: (_, { input }: { input: string | null }) => {
+    if (input === null) return null;
+
+    try {
+      return fileSaid.safeParse(JSON.parse(input)).data ?? null;
+    } catch {
+      return null;
+    }
+  },
+});
+
 /** The keeper's own judges, in a scope of their own with the config they judge by. */
 const judges = capsule({
   label: "engines.judges",
@@ -107,12 +127,29 @@ const turnAgents = operation({
   },
 });
 
+/** Each account's usage as the keeper reads it; null when the daemon does not say. */
+const usageOf = operation({
+  label: "engines.usage",
+  depends: { link },
+  run: async ({ link }) => {
+    const said = usageSaid.safeParse(await link.call("listProviderUsage", []).catch(() => null));
+    if (!said.success) return null;
+
+    return said.data.providers.map((one) => ({
+      id: one.providerId,
+      status: one.status,
+      error: one.error,
+      windows: one.windows,
+    }));
+  },
+});
+
 /** What a new lead runs on, and its rolling; `failed` when the config file does not read. */
 export const enginesRead = operation({
   label: "engines.read",
   input: paseoApi["engines.read"].input,
-  depends: { configOf, link, turnAgents },
-  run: async ({ configOf, link, turnAgents }, { clock }): Promise<EnginesRead> => {
+  depends: { configOf, usageOf, turnAgents },
+  run: async ({ configOf, usageOf, turnAgents }, { clock }): Promise<EnginesRead> => {
     const { file, home } = configOf.run();
     let config;
     try {
@@ -135,15 +172,7 @@ export const enginesRead = operation({
     } as const;
     if (!config.rotation) return { ...base, rotation: null };
 
-    const said = usageSaid.safeParse(await link.call("listProviderUsage", []).catch(() => null));
-    const usage = said.success
-      ? said.data.providers.map((one) => ({
-          id: one.providerId,
-          status: one.status,
-          error: one.error,
-          windows: one.windows,
-        }))
-      : null;
+    const usage = await usageOf.run();
     const now = clock.currentTimeMillis();
     const scope = await createScope({ capsules: [judges({ cfg: { ...config, cacheDir: "" } })] })
       .ready;
@@ -162,6 +191,7 @@ export const enginesRead = operation({
         ...base,
         rotation: {
           switchAt: config.rotation.switchAt,
+          fallback: config.rotation.fallback ?? [],
           rooms,
           next: {
             account: slash > 0 ? next.provider.slice(0, slash) : next.provider,
@@ -226,11 +256,47 @@ const rollWhy = operation({
   },
 });
 
+/** Why a rolling account cannot run the lead's thinking level or mode ("" when each can): a lead keeps both when it rolls. */
+const rollLevelWhy = operation({
+  label: "engines.offered.rollLevel",
+  depends: { levelWhy },
+  run: ({ levelWhy }, { input }: { input: { on: Entry[]; change: EnginesChange } }) => {
+    const roll = input.change.rotation?.accounts ?? [];
+    const whys = input.on
+      .filter((one) => roll.includes(one.provider))
+      .map((entry) => ({ entry, why: levelWhy.run({ input: { entry, change: input.change } }) }));
+    const lacks = whys.find((one) => one.why);
+    return lacks
+      ? `${lacks.entry.label ?? lacks.entry.provider}: ${lacks.why}; a lead that rolls there could not start`
+      : "";
+  },
+});
+
+/** Why the fallback is not a list of this daemon's accounts outside the rolling, each once ("" when it is). */
+const fallbackWhy = operation({
+  label: "engines.offered.fallback",
+  run: (_, { input }: { input: { on: Entry[]; change: EnginesChange } }) => {
+    const roll = input.change.rotation?.accounts ?? [];
+    const fallback = input.change.rotation?.fallback ?? [];
+    if (new Set(fallback).size !== fallback.length) return "An account is in the fallback twice";
+
+    const both = fallback.find((id) => roll.includes(id));
+    if (both) return `${both} is in the rolling: a fallback is an account outside it`;
+
+    // the lead takes the fallback's own defaults there, so its model need not match
+    const stray = fallback.find((id) => !input.on.some((one) => one.provider === id));
+    return stray ? `${stray} is no account that is on here` : "";
+  },
+});
+
 /** Why a change is not what this server's daemon offers ("" when it is). */
 const offered = operation({
   label: "engines.offered",
-  depends: { link, leadWhy, levelWhy, rollWhy },
-  run: async ({ link, leadWhy, levelWhy, rollWhy }, { input }: { input: EnginesChange }) => {
+  depends: { link, leadWhy, levelWhy, rollWhy, rollLevelWhy, fallbackWhy },
+  run: async (
+    { link, leadWhy, levelWhy, rollWhy, rollLevelWhy, fallbackWhy },
+    { input }: { input: EnginesChange },
+  ) => {
     const { entries } = snapshotSaid.parse(await link.call("getProvidersSnapshot", [{}]));
     const on = entries.filter((one) => one.enabled !== false);
     const lead = leadWhy.run({ input: { on, change: input } });
@@ -238,23 +304,47 @@ const offered = operation({
 
     const entry = on.find((one) => one.provider === input.lead.provider);
     const level = entry ? levelWhy.run({ input: { entry, change: input } }) : "";
-    return level || rollWhy.run({ input: { on, change: input } });
+    const checks = [rollWhy, rollLevelWhy, fallbackWhy];
+    return (
+      level ||
+      checks.map((check) => check.run({ input: { on, change: input } })).find(Boolean) ||
+      ""
+    );
+  },
+});
+
+/** The rotation a change writes: a change that says no fallback keeps the file's; an empty one takes it out. */
+const rotationNext = operation({
+  label: "engines.next.rotation",
+  run: (_, { input }: { input: { old: unknown; change: EnginesChange } }) => {
+    const { rotation } = input.change;
+    if (!rotation?.accounts.length) return null;
+
+    const fallback = rotation.fallback ?? fallbackOf.safeParse(input.old).data?.fallback ?? [];
+    const { fallback: _said, ...rest } = rotation;
+    return fallback.length ? { ...rest, fallback } : rest;
   },
 });
 
 /** The config file's text with a change in it: lead, mode, thinking and rotation; the rest as it was. */
 const nextConfig = operation({
   label: "engines.next",
-  run: (_, { input }: { input: { raw: Record<string, unknown>; change: EnginesChange } }) => {
+  depends: { rotationNext },
+  run: (
+    { rotationNext },
+    { input }: { input: { raw: Record<string, unknown>; change: EnginesChange } },
+  ) => {
     const { raw, change } = input;
-    const { rotation: _old, ...rest } = raw;
+    const { rotation: old, ...rest } = raw;
     const lead = change.lead.provider + (change.lead.model ? "/" + change.lead.model : "");
+    const rotation = rotationNext.run({ input: { old, change } });
+
     const next = {
       ...rest,
       lead,
       mode: change.mode,
       thinking: change.thinking,
-      ...(change.rotation?.accounts.length ? { rotation: change.rotation } : {}),
+      ...(rotation ? { rotation } : {}),
     };
     return `${JSON.stringify(next, null, 2)}\n`;
   },
@@ -267,15 +357,18 @@ const nextConfig = operation({
 export const enginesSet = operation({
   label: "engines.set",
   input: paseoApi["engines.set"].input,
-  depends: { host: host.required, configOf, offered, nextConfig },
-  run: async ({ host, configOf, offered, nextConfig }, { input }): Promise<EnginesSaved> => {
+  depends: { host: host.required, configOf, offered, nextConfig, rawOf },
+  run: async ({ host, configOf, offered, nextConfig, rawOf }, { input }): Promise<EnginesSaved> => {
     const why = await offered.run({ input });
     if (why) return { kind: "refused", why };
 
-    const { file, raw } = configOf.run();
+    const { file } = configOf.run();
     const disk = host.get();
-    // a file that is there but does not read is no empty config: writing would lose the rest of it
-    if (!raw || (disk.exists(file) && disk.read(file) === null)) {
+    // one read, and the change goes into what it read: a file that is there but does not read is no empty config,
+    // and writing would lose the rest of it
+    const before = disk.exists(file) ? disk.read(file) : "{}";
+    const raw = rawOf.run({ input: before });
+    if (!raw) {
       return {
         kind: "refused",
         why: `${file} does not read as a JSON object; it is left as it is`,

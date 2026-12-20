@@ -202,18 +202,20 @@ const enginesWrote = operation({
   },
 });
 
-/** The mission config's defaults, as a test server answers them: one account to roll to. */
+/** The mission config's defaults, as a test server answers them: one account to roll to; a saved change's lead and
+ *  fallback show from then on, so a read after a save differs. */
 const enginesSaid = operation({
   label: "test.side.engines",
   input: paseoApi["engines.read"].input,
   run: (): EnginesRead => ({
     kind: "read",
-    lead: { provider: "claude", model: "opus" },
+    lead: enginesChanges.at(-1)?.lead ?? { provider: "claude", model: "opus" },
     mode: "auto",
     thinking: "high",
     ctxMax: 400_000,
     rotation: {
       switchAt: 95,
+      fallback: enginesChanges.at(-1)?.rotation?.fallback ?? [],
       rooms: [
         { id: "claude", out: true, room: 0, back: "2026-12-21T07:00:00Z", why: "weekly full" },
         { id: "work", out: false, room: 60, back: "", why: "" },

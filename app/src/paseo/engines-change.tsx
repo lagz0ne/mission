@@ -51,23 +51,32 @@ export function ChangeEngines({ got }: { got: Read }) {
             .filter((one) => one.at > 0)
             .sort((a, b) => a.at - b.at)
             .map((one) => one.id);
+          const fallback = [...fields.keys()]
+            .filter((key) => key.startsWith("fall:") && !accounts.includes(key.slice(5)))
+            .map((key) => key.slice(5));
 
           void save.runAsync({
             input: {
               lead: { provider: lead.slice(0, cut), model: lead.slice(cut + 1) },
               mode: text("mode"),
               thinking: text("thinking"),
-              rotation: accounts.length ? { accounts, switchAt: Number(text("switchAt")) } : null,
+              rotation: accounts.length
+                ? { accounts, switchAt: Number(text("switchAt")), fallback }
+                : null,
             },
           });
         }}
       >
-        <LeadField entries={entries} value={got.lead.provider + "/" + got.lead.model} />
-        <div className="grid grid-cols-2 gap-2">
-          <Pick name="mode" label="Mode" value={got.mode} choices={modes} />
-          <Pick name="thinking" label="Thinking" value={got.thinking} choices={levels} />
+        {/* a new read remounts the fields only, so they show the file as it is now and the save still says its word */}
+        <div key={JSON.stringify(got)} className="flex flex-col gap-3">
+          <LeadField entries={entries} value={got.lead.provider + "/" + got.lead.model} />
+          <div className="grid grid-cols-2 gap-2">
+            <Pick name="mode" label="Mode" value={got.mode} choices={modes} />
+            <Pick name="thinking" label="Thinking" value={got.thinking} choices={levels} />
+          </div>
+          <RollFields entries={entries} rotation={got.rotation} />
+          <FallbackFields entries={entries} rotation={got.rotation} />
         </div>
-        <RollFields entries={entries} rotation={got.rotation} />
         <div className="flex items-center justify-end gap-2">
           <Said said={save.data} />
           <Button type="submit" variant="primary" disabled={save.status === "pending"}>
@@ -154,6 +163,38 @@ function RollFields({
         />
       </label>
     </>
+  );
+}
+
+/** The accounts a lead goes to when every rolling account is out, in the file's order first. */
+function FallbackFields({
+  entries,
+  rotation,
+}: {
+  entries: readonly AccountEntry[];
+  rotation: Read["rotation"];
+}) {
+  const fallback = rotation?.fallback ?? [];
+  const ids = [...new Set([...fallback, ...entries.map((entry) => entry.id)])];
+  const label = (id: string) =>
+    entries.find((entry) => entry.id === id)?.label ?? id + " (not on here now)";
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="text-xs text-muted-foreground">
+        Fallback when every rolling account is out (an account in the rolling is skipped)
+      </legend>
+      {ids.map((id) => (
+        <label key={id} className="flex items-center justify-between gap-2 text-sm">
+          {label(id)}
+          <input
+            type="checkbox"
+            name={"fall:" + id}
+            aria-label={"Fallback " + id}
+            defaultChecked={fallback.includes(id)}
+          />
+        </label>
+      ))}
+    </fieldset>
   );
 }
 

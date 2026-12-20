@@ -66,13 +66,18 @@ engines.agents exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.
 engines.defaults.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{engines.defaults.set} calls{paseo.bridge.api/engines.read} uses{} tree{paseo.bridge.api/engines.read .catch} own{0} depth{1} reach{1} weight{0}
 engines.defaults.save exits{refused,saved} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{engines.defaults.read,paseo.bridge.api/engines.set} uses{} tree{paseo.bridge.api/engines.set .catch if(engines.defaults.read)} own{1} depth{2} reach{3} weight{3}
 engines.models exits{value} faults{} reads{} writes{} calls{} uses{} tree{for(if for(??(||) && if)) .sort(||)} own{11} depth{3} reach{0} weight{11}
-engines.next exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?:} own{2} depth{1} reach{0} weight{2}
-engines.offered exits{value} faults{} reads{} writes{} calls{engines.offered.lead,engines.offered.level,engines.offered.roll} uses{paseo.server.link} tree{.filter engines.offered.lead if .find ?:(engines.offered.level) ||(engines.offered.roll)} own{3} depth{2} reach{3} weight{17}
+engines.next exits{value} faults{} reads{} writes{} calls{engines.next.rotation} uses{} tree{?: engines.next.rotation ?:} own{2} depth{1} reach{1} weight{4}
+engines.next.rotation exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?:} own{2} depth{1} reach{0} weight{2}
+engines.offered exits{value} faults{?} reads{} writes{} calls{?,engines.offered.lead,engines.offered.level} uses{paseo.server.link} tree{.filter engines.offered.lead if .find ?:(engines.offered.level) ||(.map)} own{3} depth{2} reach{2} weight{13}
+engines.offered.fallback exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ?? if .find if .find(.some) ?:} own{3} depth{2} reach{0} weight{3}
 engines.offered.lead exits{value} faults{} reads{} writes{} calls{} uses{} tree{.find if ||(.some) ?:(??)} own{3} depth{1} reach{0} weight{3}
 engines.offered.level exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find) &&(.some) if ||(.some) ?:(??)} own{4} depth{1} reach{0} weight{4}
 engines.offered.roll exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? if .find(.some) if .find(&&(.some)) ?:(??)} own{4} depth{2} reach{0} weight{4}
-engines.read exits{failed,read} faults{} reads{} writes{} calls{engines.agents,page.config} uses{paseo.server.link} tree{page.config catch(?:) ?: ?: if .catch ?:(.map) engines.agents .catch ?:} own{8} depth{2} reach{2} weight{22}
-engines.set exits{refused,saved} faults{} reads{?} writes{} calls{engines.next,engines.offered,page.config} uses{?} tree{engines.offered if page.config || && if engines.next if} own{5} depth{2} reach{6} weight{28}
+engines.offered.rollLevel exits{value} faults{} reads{} writes{} calls{engines.offered.level} uses{} tree{?? .filter .map(engines.offered.level) .find ?:(??)} own{1} depth{2} reach{1} weight{8}
+engines.raw exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? catch} own{2} depth{1} reach{0} weight{2}
+engines.read exits{failed,read} faults{} reads{} writes{} calls{engines.agents,engines.usage,page.config} uses{} tree{page.config catch(?:) ?: ?: if engines.usage engines.agents .catch ?? ?:} own{7} depth{2} reach{3} weight{22}
+engines.set exits{refused,saved} faults{} reads{?} writes{} calls{engines.next,engines.offered,engines.raw,page.config} uses{?} tree{engines.offered if page.config ?: engines.raw if engines.next if} own{4} depth{2} reach{7} weight{27}
+engines.usage exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.catch if .map} own{1} depth{1} reach{0} weight{1}
 first.page exits{value} faults{} reads{board.missions.where,board.order.get,paseo.live.agents.where,paseo.live.farLeads.where,paseo.live.reach.get,paseo.live.workspaces.where} writes{} calls{gate.signedIn,paseo.server.timeline} uses{} tree{gate.signedIn ?? if ?:(paseo.server.timeline) ?: fn(?:) fn(?:) && ?: .replace} own{9} depth{2} reach{2} weight{12}
 gate.guard exits{refused,value} faults{} reads{} writes{} calls{gate.signedIn} uses{} tree{gate.signedIn ?? ?:} own{1} depth{1} reach{1} weight{3}
 gate.login exits{value} faults{} reads{} writes{} calls{} uses{gate.password} tree{.catch ?? ?? && if ?? ?:} own{3} depth{1} reach{0} weight{3}
@@ -637,4 +642,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3139}
-outside tests files{189} lines{36400}
+outside tests files{189} lines{36468}
