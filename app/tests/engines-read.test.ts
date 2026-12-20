@@ -40,6 +40,30 @@ const usage = {
 
 const answers: Record<string, unknown> = {
   listProviderUsage: usage,
+  // one page of agents: a turn on codex stopped on a usage limit (codex is not in any rolling here), and one archived
+  fetchAgents: {
+    entries: [
+      {
+        agent: {
+          id: "a1",
+          status: "error",
+          provider: "codex",
+          lastError: "You've hit your usage limit",
+          updatedAt: "2999-01-01T00:00:00Z",
+        },
+      },
+      {
+        agent: {
+          id: "a2",
+          status: "idle",
+          provider: "home",
+          archivedAt: "2026-12-01T00:00:00Z",
+          lastError: "You've hit your usage limit",
+        },
+      },
+    ],
+    pageInfo: { nextCursor: null },
+  },
   getProvidersSnapshot: {
     entries: [
       {

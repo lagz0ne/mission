@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
-import { readEngines } from "@/paseo/engines";
+import { readEngines, saveEngines } from "@/paseo/engines";
 import { ChangeEngines } from "@/paseo/engines-change";
 import { DefaultsSection } from "@/paseo/engines-defaults";
 import { ModelsSection } from "@/paseo/engines-models";
@@ -14,7 +14,7 @@ import { ProfilesSection } from "@/paseo/profiles-screen";
 
 import "@/style.css";
 
-import { enginesChanges, fakeLink, joined } from "./paseo-side";
+import { enginesChanges, enginesDown, fakeLink, joined } from "./paseo-side";
 
 // Engines > Models: two Claude accounts serve the same model, so it shows once with both.
 
@@ -283,6 +283,56 @@ test("a lead model or rolling account the server does not offer now stays in the
     expect(lead.selectedOptions[0]?.textContent).toContain("not offered here now");
     expect(host.querySelector<HTMLInputElement>("input[name='roll:gone']")?.value).toBe("1");
   } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("a config file that does not read says why; a change the server refuses says why and is not kept", async () => {
+  const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
+  const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+    ],
+  });
+  const host = document.createElement("div");
+
+  document.body.append(host);
+  const root = createRoot(host);
+  enginesDown.now = true;
+  const kept = enginesChanges.length;
+
+  try {
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={live}>
+          <DefaultsSection />
+        </ScopeProvider>,
+      ),
+    );
+    expect(await live.run(readEngines, { input: {} })).toEqual({
+      kind: "failed",
+      error: "config.json does not read",
+    });
+    await expect
+      .poll(() => host.querySelector("[role=alert]")?.textContent)
+      .toBe("Could not read the defaults: config.json does not read");
+
+    const refused = await live.run(saveEngines, {
+      input: {
+        lead: { provider: "nobody", model: "" },
+        mode: "auto",
+        thinking: "high",
+        rotation: null,
+      },
+    });
+    expect(refused).toEqual({ kind: "refused", why: "nobody is no account that is on here" });
+    expect(enginesChanges).toHaveLength(kept);
+  } finally {
+    enginesDown.now = false;
     await act(async () => root.unmount());
     host.remove();
   }
