@@ -36,8 +36,8 @@ check and a cross-review, one commit per bug. The human picks the order and says
 - Baseline 2026-12-14: root bun test 486 pass, root tsc ok.
 
 ## In flight
-12-20 (round 8), live 27932f1 build 2026.12.20-0520: the app lead's 57c7a32 (Engines) plus bbe9f15 (a release
-worktree on that line; main gets the same commits). Rollback chain: src-57c7a32, src-1302635, src-5328d53, src-50e88f6, src-1b7151d, src-468cafa, src-8fc3a2e, src-b10bd56, src-5d56868.
+12-20 (round 8), live f5efbaf build 2026.12.20-0836: the app lead's 49f910c + e7eb02d, 3fcf273, 8842e43, 7150540, 0135584 (a release
+worktree on that line; main gets the same commits). Rollback chain: src-90ef2d5, src-49f910c, src-27932f1, src-57c7a32, src-1302635, src-5328d53, src-50e88f6, src-1b7151d, src-468cafa, src-8fc3a2e, src-b10bd56, src-5d56868.
 - b-bun15: 2329fec, the AOT server is compiled by stable Bun 1.5.0 (human 12-19). mission-ops aot-build.sh (mission/app)
   still fetches the canary.
 - b-reconnect: 99ff596 each tab keeps mission.linkLog (last 200 link events) in localStorage; 8bb0462 a hidden page
@@ -51,6 +51,10 @@ worktree on that line; main gets the same commits). Rollback chain: src-57c7a32,
   and paste off a Mac, Ctrl+Shift+C copies, Mac Cmd/Option edit keys, macOptionIsMeta. The key bar holds Ctrl/Alt for
   the next key and has Paste (prompt fallback), Home, End, PgUp, PgDn. Fable review done (6 found, all fixed). Next:
   the human's phone check.
+- b-attach-send / b-sent-card / b-term-enter (human 12-20 08:00): 3fcf273 photos drawn at most 2000 px in the browser,
+  0135584 app socket maxPayload 100 MiB (Tinker default 1 MiB closed a photo send with 1009), 8842e43 failed-send card
+  spaced and says why, 7150540 Enter on the terminal key bar. Live f5efbaf. Open: the Cloudflare hop with a big
+  frame is untested (login 302); HEIC on desktop Chrome goes unresized.
 - Release: stage a worktree src-<sha> from the mission checkout, run the package script there, then switch with the
   stamp-checking switch script (it rolls back by itself). Run nothing else in the release folder after the package
   step: check:plain there rewrote dist/client/index.html and the switch's stamp check failed (12-19 15:35). The app
