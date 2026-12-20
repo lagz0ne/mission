@@ -131,6 +131,7 @@ export const snapshotSaid = z.object({
         z.array(
           z.object({
             id: z.string(),
+            label: z.optional(z.string()),
             thinkingOptions: z.catch(z.array(z.object({ id: z.string() })), []),
           }),
         ),

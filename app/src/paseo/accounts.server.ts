@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import type { AccountBook, AccountEntry, AccountRequest, AccountResult } from "./account-contract";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
+import { modelRows } from "./engines";
 import { settingsSaid, snapshotSaid, signedIn } from "./profile-cli.server";
 
 const identity = z.object({ serverId: z.string().check(z.minLength(1)) });
@@ -115,9 +116,9 @@ export const accountRows = operation({
 
 export const accountInventory = operation({
   label: "accounts.inventory",
-  depends: { link, leadInventory, accountRows },
+  depends: { link, leadInventory, accountRows, modelRows },
   run: async (
-    { link, leadInventory, accountRows },
+    { link, leadInventory, accountRows, modelRows },
     { input }: { input: { server?: string; snapshot?: Snapshot; config?: Settings } },
   ) => {
     const info = identity.safeParse(await link.call("getLastServerInfoMessage", [], input.server));
@@ -132,10 +133,8 @@ export const accountInventory = operation({
         link.call("getDaemonConfig", [], server).then((data) => settingsSaid.parse(data).config),
       leadInventory.run({ input: server }),
     ]);
-    const book: AccountBook = {
-      server,
-      entries: accountRows.run({ input: { snapshot, config, leads } }),
-    };
+    const entries = accountRows.run({ input: { snapshot, config, leads } });
+    const book: AccountBook = { server, entries, models: modelRows.run({ input: entries }) };
     return { book, config, leads };
   },
 });

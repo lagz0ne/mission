@@ -22,6 +22,7 @@ import type {
   ProfileAdded,
   ProfileTokenSaved,
 } from "./contract";
+import { ModelsSection } from "./engines-models";
 import { hostViews, watchHost } from "./hosts";
 import { GuidedLogin } from "./pairing";
 import {
@@ -41,7 +42,8 @@ export function EnginesScreen() {
         <h1 className="flex items-center text-sm font-medium">Engines</h1>
       </PlaceTitle>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-2 sm:px-6">
-        <div className="mx-auto max-w-2xl">
+        <div className="mx-auto flex max-w-2xl flex-col gap-4">
+          <ModelsSection />
           <ProfilesSection />
         </div>
       </div>

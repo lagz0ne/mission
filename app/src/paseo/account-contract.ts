@@ -9,12 +9,16 @@ export type AccountEntry = Defaults & {
   enabled: boolean;
   status: string;
   leads: { id: string; name: string; background: boolean }[];
-  models: { id: string; thinkingOptions?: { id: string }[] }[];
+  models: { id: string; label?: string; thinkingOptions?: { id: string }[] }[];
   /** Providers sharing a credential folder are distinct routes to the same login. */
   shared: string[];
 };
 
-export type AccountBook = { server: string; entries: AccountEntry[] };
+export type ModelAccount = { id: string; label: string; ready: boolean; main: boolean };
+/** One model, with each account that serves it (Engines > Models). */
+export type ModelRow = { id: string; label: string; accounts: ModelAccount[] };
+
+export type AccountBook = { server: string; entries: AccountEntry[]; models?: ModelRow[] };
 const id = z.string().check(z.regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/));
 const target = { server: id, id };
 
