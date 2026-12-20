@@ -9,7 +9,7 @@ import { routes } from "~/components/requests/index.server";
 
 import { board } from "@/board";
 import { order } from "@/board/order";
-import { firstData, firstPage, screens } from "@/first.server";
+import { firstData, firstPage, screenPaths, screens } from "@/first.server";
 import { gate } from "@/gate.server";
 import type { Link } from "@/paseo/bridge.server";
 import { agents, workspaces } from "@/paseo/contract";
@@ -209,4 +209,9 @@ test("the Archived page is no chat: the server reads no timeline for an agent na
   expect((await read(chat)).first).toMatchObject({ chat: { agent: "a1" } });
   expect(asked).toEqual(["a1"]);
   await scope.close();
+});
+
+test("a reload of Engines, or of the old Accounts link, gets the first page", () => {
+  expect(screenPaths).toEqual(expect.arrayContaining(["/engines", "/accounts"]));
+  expect([screens["GET /engines"], screens["GET /accounts"]]).toEqual([firstPage, firstPage]);
 });
