@@ -10,6 +10,7 @@ import { PlaceTitle, TopBar } from "@/shell/top-bar";
 import { liveTerms } from "@/terms/terms";
 
 import { bridge } from "./bridge";
+import { holdTerminal, terminalHeld } from "./term-keys";
 import { Heading } from "./screens";
 import {
   killTerminal,
@@ -24,16 +25,30 @@ import {
 // A workspace's terminals and one terminal whole on the screen, as Paseo's app has them (terminals.ts). The page loads
 // with the route: xterm.js and its style come only here.
 
-/** The keys a phone's keyboard lacks, as a terminal reads them. */
-const keys: readonly { label: string; name: string; data: string }[] = [
-  { label: "Esc", name: "Escape", data: "\u001b" },
-  { label: "Tab", name: "Tab", data: "\t" },
-  { label: "^C", name: "Control C", data: "\u0003" },
-  { label: "^D", name: "Control D", data: "\u0004" },
-  { label: "↑", name: "Up", data: "\u001b[A" },
-  { label: "↓", name: "Down", data: "\u001b[B" },
-  { label: "←", name: "Left", data: "\u001b[D" },
-  { label: "→", name: "Right", data: "\u001b[C" },
+/**
+ * The keys a phone's keyboard lacks, as Paseo's key bar has them (Esc, Tab, Ctrl and Alt held for the next key,
+ * arrows, Paste), with ^C and the keys a pager or an editor wants. Each goes as the screen reads keys (term-keys.ts).
+ */
+const keys: readonly ({ label: string; name: string } & (
+  | { key: string; ctrl?: boolean }
+  | { hold: "ctrl" | "alt" }
+  | { paste: true }
+))[] = [
+  { label: "Esc", name: "Escape", key: "Escape" },
+  { label: "Tab", name: "Tab", key: "Tab" },
+  { label: "Ctrl", name: "Control", hold: "ctrl" },
+  { label: "Alt", name: "Alt", hold: "alt" },
+  { label: "^C", name: "Control C", key: "c", ctrl: true },
+  { label: "↑", name: "Up", key: "ArrowUp" },
+  { label: "↓", name: "Down", key: "ArrowDown" },
+  { label: "←", name: "Left", key: "ArrowLeft" },
+  { label: "→", name: "Right", key: "ArrowRight" },
+  { label: "Paste", name: "Paste", paste: true },
+  { label: "^D", name: "Control D", key: "d", ctrl: true },
+  { label: "Home", name: "Home", key: "Home" },
+  { label: "End", name: "End", key: "End" },
+  { label: "PgUp", name: "Page up", key: "PageUp" },
+  { label: "PgDn", name: "Page down", key: "PageDown" },
 ];
 
 /** A workspace's terminals: each opens whole; a new one opens at once. */
@@ -179,6 +194,8 @@ export function TerminalScreen({
   const state = useData(terminalState, (all) => all[terminal] ?? "opening");
   const workspace = [...useData(bridge.live.workspaces.where({}))].find((one) => one.id === space);
   const type = useRun(typeTerminal);
+  const hold = useRun(holdTerminal);
+  const held = useData(terminalHeld, (all) => all[terminal]);
   const kill = useRun(killTerminal);
   const navigate = useNavigate();
 
@@ -256,17 +273,22 @@ export function TerminalScreen({
             size="sm"
             variant="plain"
             aria-label={key.name}
-            className="font-mono"
+            aria-pressed={"hold" in key ? !!held?.[key.hold] : undefined}
+            className="font-mono aria-pressed:bg-primary aria-pressed:text-primary-foreground"
             disabled={state !== "live"}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() =>
-              void type.runAsync({
-                input: {
-                  terminal,
-                  server: kit.host(terminal),
-                  message: { type: "input", data: key.data },
-                },
-              })
+              "hold" in key
+                ? void hold.runAsync({ input: { terminal, change: key.hold } })
+                : "paste" in key
+                  ? void kit.paste(terminal)
+                  : void type.runAsync({
+                      input: {
+                        terminal,
+                        server: kit.host(terminal),
+                        message: { type: "input", data: kit.bytes(terminal, key) },
+                      },
+                    })
             }
           >
             {key.label}

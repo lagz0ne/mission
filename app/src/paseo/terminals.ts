@@ -5,6 +5,7 @@ import { termsApi } from "@/terms/contract";
 
 import { bridge } from "./bridge";
 import type { TermInput } from "./contract";
+import { encodeKey, heldData, holdTerminal, type KeyRoute, routeKey } from "./term-keys";
 
 // Paseo's terminals, as Paseo's app has them (the human, 12-14: "Just be terminal like paseo provided, sudo is just a
 // case"): each workspace's terminals, a new one, one open whole on the screen, live, with the keys a phone lacks. The
@@ -377,8 +378,22 @@ export const terminalKit = resource({
     listKit,
     xterm: xtermModule,
     fit: fitModule,
+    routeKey,
+    heldData,
+    holdTerminal,
+    encodeKey,
   },
-  factory: async ({ follow, typeTerminal, markTerminal, termHost, listKit, xterm, fit }) => {
+  factory: async (deps) => {
+    const { follow, typeTerminal, markTerminal, termHost, listKit, xterm, fit } = deps;
+    const { routeKey, heldData, holdTerminal, encodeKey } = deps;
+
+    // a Mac's keys, and an iPad's or iPhone's (an iPad says it is a Mac, with a touch screen)
+    const agent = `${navigator.platform} ${navigator.userAgent}`;
+    const ios = /iPad|iPhone|iPod/.test(agent) || (/Mac/.test(agent) && navigator.maxTouchPoints > 1);
+    const mac = ios || /Mac/.test(navigator.platform);
+
+    // each open terminal's screen: the key bar's keys and its paste go to it
+    const screens = new Map<string, import("@xterm/xterm").Terminal>();
     // a box's ref is the same call for the same terminal (or list): a render does not open it again
     const refs = new Map<string, (box: HTMLElement | null) => (() => void) | undefined>();
     // the host each open terminal follows: its keys go there too
@@ -397,6 +412,38 @@ export const terminalKit = resource({
       },
       /** The host an open terminal follows (none: this daemon). */
       host: (terminal: string) => hosts.get(terminal),
+      /**
+       * A key bar key's bytes, with Ctrl or Alt if the bar holds it (and then lets it go), as the screen reads keys
+       * now (its cursor mode).
+       */
+      bytes: (terminal: string, key: { key: string; ctrl?: boolean }) => {
+        const held = holdTerminal.run({ input: { terminal, change: "read" } });
+        if (held.ctrl || held.alt) void holdTerminal.run({ input: { terminal, change: "clear" } });
+
+        const appCursor = !!screens.get(terminal)?.modes.applicationCursorKeysMode;
+        const input = { ...key, ctrl: held.ctrl || !!key.ctrl, alt: held.alt, appCursor };
+        return encodeKey.run({ input }) ?? "";
+      },
+      /**
+       * The clipboard's text, pasted as the screen pastes (bracketed when the shell asks). A browser that will not
+       * read it (no permission, no https) asks for it in a box the human can paste into.
+       */
+      paste: async (terminal: string) => {
+        const screen = screens.get(terminal);
+        if (!screen) return;
+
+        // what is held is for a key: a pasted "c" is no ^C
+        void holdTerminal.run({ input: { terminal, change: "clear" } });
+        let text: string | undefined;
+        try {
+          text = await navigator.clipboard.readText();
+        } catch {
+          text = undefined;
+        }
+
+        const given = text ?? window.prompt("Paste here") ?? "";
+        if (given && screens.get(terminal) === screen) screen.paste(given);
+      },
       /** The ref of a workspace's list: it reads the terminals when it shows. */
       list: (workspace: string, dir: string) => listKit.list(workspace, dir),
       open: (box: HTMLElement, terminal: string, given?: string) => {
@@ -408,6 +455,8 @@ export const terminalKit = resource({
         const look = getComputedStyle(box);
         const screen = new xterm.Terminal({
           cursorBlink: true,
+          // ⌥ is Alt, as Paseo has it: ⌥B, ⌥F and ⌥. reach the shell
+          macOptionIsMeta: true,
           fontFamily: look.fontFamily,
           fontSize: 13,
           scrollback: 5000,
@@ -418,12 +467,61 @@ export const terminalKit = resource({
         screen.open(box);
         fitter.fit();
 
-        screen.onData(
-          (keys) =>
-            void typeTerminal.run({
-              input: { terminal, server, message: { type: "input", data: keys } },
-            }),
-        );
+        screens.set(terminal, screen);
+        // an empty paste (the clipboard has no text) sends nothing
+        const send = (data: string) =>
+          void (data && typeTerminal.run({ input: { terminal, server, message: { type: "input", data } } }));
+        const held = () => holdTerminal.run({ input: { terminal, change: "read" } });
+        // the selection to the clipboard; with no Clipboard API, the browser's copy, which xterm fills
+        const copy = async () => {
+          try {
+            await navigator.clipboard.writeText(screen.getSelection());
+          } catch {
+            document.execCommand("copy");
+          }
+        };
+        // a key's route done: its bytes sent (what is held let go), or the selection copied
+        const act = (route: KeyRoute) => {
+          if (route.kind === "send" && route.disarm) {
+            void holdTerminal.run({ input: { terminal, change: "clear" } });
+          }
+
+          if (route.kind === "send") send(route.data);
+          if (route.kind === "copy") void copy();
+        };
+        // a key the bar's Ctrl or Alt goes with, or a Mac's or a PC's own (term-keys.ts)
+        screen.attachCustomKeyEventHandler((event) => {
+          if (event.type !== "keydown" || event.isComposing) return true;
+
+          const route = routeKey.run({
+            input: {
+              key: event.key,
+              ctrl: event.ctrlKey,
+              alt: event.altKey,
+              shift: event.shiftKey,
+              meta: event.metaKey,
+              mac,
+              ios,
+              selection: screen.hasSelection(),
+              appCursor: screen.modes.applicationCursorKeysMode,
+              held: held(),
+            },
+          });
+          if (route.kind === "xterm") return true;
+          if (route.kind !== "browser") event.preventDefault();
+          act(route);
+          return false;
+        });
+        // what the soft keyboard types goes with the bar's Ctrl or Alt, if it holds one
+        screen.onData((data) => {
+          const now = held();
+          if (!now.ctrl && !now.alt) return send(data);
+
+          const appCursor = screen.modes.applicationCursorKeysMode;
+          const typed = heldData.run({ input: { data, held: now, appCursor } });
+          if (typed.done) void holdTerminal.run({ input: { terminal, change: "clear" } });
+          send(typed.data);
+        });
         screen.onResize(
           ({ rows, cols }) =>
             void typeTerminal.run({
@@ -465,6 +563,8 @@ export const terminalKit = resource({
 
         return () => {
           quit.abort();
+          if (screens.get(terminal) === screen) screens.delete(terminal);
+          void holdTerminal.run({ input: { terminal, change: "clear" } });
           sized.disconnect();
           screen.dispose();
         };

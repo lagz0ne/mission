@@ -241,6 +241,52 @@ test("a workspace's terminals: one opens live, takes keys and the key bar's, end
   await close();
 });
 
+test("terminal shortcuts: Ctrl+V is no ^V; the bar's Ctrl and Alt go with the next key and let go; Paste pastes, or asks", async () => {
+  const { typed, host, close } = await setUp("/terminals/t1?space=w1");
+  await expect.poll(() => host.querySelector("[data-terminal-state]")?.textContent, { timeout: 15_000 }).toBe("live");
+  const inputs = () => typed.filter((one) => one.includes('"type":"input"')).map((one) => JSON.parse(one.slice(3)).data);
+  const button = (name: string) => host.querySelector<HTMLButtonElement>(`[aria-label='${name}']`) ?? host;
+
+  // Ctrl+C with nothing selected is ^C; Ctrl+V is the browser's paste, never ^V to the shell
+  await userEvent.click(host.querySelector(".xterm") ?? host);
+  await userEvent.keyboard("{Control>}c{/Control}");
+  await userEvent.keyboard("{Control>}v{/Control}");
+  await expect.poll(inputs).toEqual(["\x03"]);
+
+  // Ctrl held from the bar goes with the next key typed, then lets go
+  await userEvent.click(button("Control"));
+  expect(button("Control").getAttribute("aria-pressed")).toBe("true");
+  await userEvent.keyboard("d");
+  await expect.poll(inputs).toEqual(["\x03", "\x04"]);
+  expect(button("Control").getAttribute("aria-pressed")).toBe("false");
+
+  // Alt held goes with the next key tapped; a key alone is as the screen reads it
+  await userEvent.click(button("Alt"));
+  await userEvent.click(button("Left"));
+  await userEvent.click(button("Up"));
+  await userEvent.click(button("Page up"));
+  await expect.poll(inputs).toEqual(["\x03", "\x04", "\x1bb", "\x1b[A", "\x1b[5~"]);
+  expect(button("Alt").getAttribute("aria-pressed")).toBe("false");
+
+  // Paste reads the clipboard; a browser that will not read it asks for the text
+  const prompt = window.prompt;
+  let read: () => Promise<string> = async () => "echo hi";
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: () => read() } });
+  window.prompt = () => "pwd";
+  try {
+    await userEvent.click(button("Paste"));
+    await expect.poll(() => inputs().at(-1)).toBe("echo hi");
+    read = async () => Promise.reject(new Error("NotAllowedError"));
+    await userEvent.click(button("Paste"));
+    await expect.poll(() => inputs().at(-1)).toBe("pwd");
+  } finally {
+    delete (navigator as { clipboard?: unknown }).clipboard;
+    window.prompt = prompt;
+  }
+
+  await close();
+});
+
 test("End requires daemon confirmation and works without a workspace", async () => {
   const { host, router, calls, close } = await setUp("/terminals/t1");
   try {
