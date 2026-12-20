@@ -24,6 +24,7 @@ import { pluginShim } from "./plugin-shim.ts";
 import { answers, checks, events, registerLink } from "./mission-link.ts";
 import { frames } from "./linked-mcp.ts";
 import { homeGrants, pluginMcp } from "./plugin-mcp.ts";
+import { callLog } from "./mcp-route.ts";
 import { readinessAt } from "./host-ready.ts";
 import { missionView } from "../shared/contracts.ts";
 
@@ -245,7 +246,8 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
           const now = leadHere(config(), request.labels, request.cwd);
           return !!now && now.project + "/" + now.mission === mission;
         });
-        const mcpServers = await mcp.open(request.agentId, grants);
+        const mcpServers = await mcp.open(request.agentId, grants, (server, tool) =>
+          callLog(cfg.ledgerDir)({ at: new Date().toISOString(), mission, lead: request.agentId, host: "home", server, tool }));
         return { ...clean, tools: localTools(clean.env ?? {}), mcpServers, appendSystemPrompt: [leadPrompt(cfg, lead)] };
       } catch (err) {
         shim.archive(request.agentId);

@@ -560,6 +560,10 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       if (JSON.stringify(names) !== JSON.stringify(["paseo", GRANTED])) throw new Error(label + " unexpected isolated MCP list");
       const grant = await turn("grant", { name: GRANTED, tool: PING });
       if (!grant?.listed || !grant.pong || grant.launch !== seen.launch) throw new Error(label + " isolated MCP tool did not answer");
+      // home keeps the call log of every lead; a lead on B is logged there with B's server id, not "home"
+      const calls = join(ledgers.home, ".mcp-calls.jsonl");
+      if (!(existsSync(calls) ? readFileSync(calls, "utf8") : "").split("\n").filter(Boolean).some(l => { const r = JSON.parse(l); return r.tool === PING && r.lead === id && r.mission === MISSION && (host === "home") === (r.host === "home"); }))
+        throw new Error(label + " call log at home has no row for the isolated MCP call");
       await verifyRevocation(seen.launch);
       print(label + " " + seen.method + " clean home, saved state " + seen.saved + ", home road, grant and revocation passed");
       return expected;
@@ -653,6 +657,9 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     const granted = tools?.servers?.find((s: any) => s.name === GRANTED);
     if (granted?.calls?.[PING]?.text !== "pong") throw new Error("linked MCP ping failed: " + short(JSON.stringify(granted ?? "missing")));
     print("linked MCP: listed the granted tool and got pong from home");
+    const logged = (existsSync(join(ledgers.home, ".mcp-calls.jsonl")) ? readFileSync(join(ledgers.home, ".mcp-calls.jsonl"), "utf8") : "").trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
+    if (!logged.some((r: any) => r.tool === PING && r.server === GRANTED && r.mission === MISSION && r.lead === agent.id)) throw new Error("call log has no row for the linked MCP ping: " + short(JSON.stringify(logged)));
+    print("call log: home logged the ping with its lead, mission and server");
     const result = tools?.servers?.find((s: any) => s.tools?.includes("mission_log"));
     const { LINK_TOOLS } = await import("../shared/lead-tools.ts");
     const expected = LINK_TOOLS.map(t => "mission_" + t.name);

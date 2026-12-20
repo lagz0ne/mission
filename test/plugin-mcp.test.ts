@@ -30,6 +30,34 @@ test("the isolated home proxy stops waiting when a server sends no headers", asy
   }
 });
 
+test("an isolated home call is in the call log with its server and tool; other methods are not", async () => {
+  const plugin = pluginMcp(async () => { throw new Error("unexpected link call"); });
+  const bodies: string[] = [];
+  const server = createServer((req, res) => {
+    let b = ""; req.on("data", (c) => { b += c; });
+    req.on("end", () => { bodies.push(b); res.writeHead(200, { "content-type": "application/json" }).end('{"jsonrpc":"2.0","id":1,"result":{}}'); });
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("missing port");
+    const logged: string[] = [];
+    const { probe } = await plugin.open("home", () => new Map([["probe", `http://127.0.0.1:${addr.port}/mcp`]]), (s, t) => logged.push(s + "/" + t));
+    if (!probe) throw new Error("missing grant");
+    const call = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"look"}}';
+    for (const body of [call, '{"jsonrpc":"2.0","id":2,"method":"tools/list"}']) {
+      const r = await fetch(probe.url, { method: "POST", headers: { ...probe.headers, "content-type": "application/json" }, body });
+      expect(r.status).toBe(200); await r.text();
+    }
+    expect(logged).toEqual(["probe/look"]);
+    expect(bodies[0]).toBe(call);
+  } finally {
+    plugin.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test("an isolated home grant revoked during an idle stream closes the upstream connection", async () => {
   const plugin = pluginMcp(async () => { throw new Error("unexpected link call"); });
   let closed!: () => void;

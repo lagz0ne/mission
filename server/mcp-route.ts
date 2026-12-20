@@ -3,7 +3,7 @@
 // both ways (an SSE answer too). Home's server is dialed here; a server on another host through a Paseo tunnel to that
 // host's loopback (server/tunnel-client.ts), one tunnel per host, kept while it lives. The lead's own token never goes
 // on: lead-mcp takes authorization and cookie off the request before it comes here.
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { type IncomingMessage, request, type ServerResponse } from "node:http";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,6 +17,23 @@ import type { Tunnel } from "./tunnel-client.ts";
 
 /** A stream to port on the loopback of host (a host's name, or "home"); rejects with why it is not reached. */
 export type McpDial = (host: string, port: number) => Promise<Duplex>;
+/** One row of the call log (b-cut.log): which lead, of which mission, on which host, called which tool of which server, and when. */
+export interface CallRow { at: string; mission: string; lead: string; host: string; server: string; tool: string }
+/** The tool names of the tools/call messages in a JSON-RPC body (one message or a batch); none when it is not JSON. */
+export function toolsCalled(body: string): string[] {
+  let v: unknown;
+  try { v = JSON.parse(body); } catch { return []; }
+  return (Array.isArray(v) ? v : [v]).flatMap((m) => {
+    const x = m as { method?: unknown; params?: { name?: unknown } } | null;
+    return x?.method === "tools/call" && typeof x.params?.name === "string" ? [x.params.name] : [];
+  });
+}
+/** The call log of home: one JSON line per tool call, in the ledger dir but outside every project (a dot file, which
+ *  no ledger reader lists). Only the owner reads it. */
+export const callLogFile = (ledgerDir: string): string => `${ledgerDir}/.mcp-calls.jsonl`;
+export const callLog = (ledgerDir: string) => (row: CallRow): void => appendFileSync(callLogFile(ledgerDir), JSON.stringify(row) + "\n", { mode: 0o600 });
+/** The most of a body read for the call log; the call itself is never cut. */
+const LOG_BODY = 1 << 20;
 export type McpRouteFn = (server: McpServer, lead: Lead, req: IncomingMessage, res: ServerResponse, still: () => boolean) => Promise<void>;
 
 /** Headers of one hop (RFC 9110 7.6.1), and the ones home keeps. */
@@ -55,7 +72,7 @@ export type McpBridgeOf = (server: McpServer) => { port: number } | { why: strin
 
 /** The route of lead-mcp (LeadMcpOptions.route) over dial. bridge: where the stdio servers' bridges are (none: a stdio
  *  server is answered 501). */
-export function mcpRoute(o: { dial: McpDial; bridge?: McpBridgeOf; stillMs?: number; say?: (line: string) => void }): McpRouteFn {
+export function mcpRoute(o: { dial: McpDial; bridge?: McpBridgeOf; stillMs?: number; say?: (line: string) => void; record?: (row: CallRow) => void }): McpRouteFn {
   return async (server, lead, req, res, still) => {
     let port: number, path: string, host: string;
     if (server.reach.kind === "stdio") {
@@ -104,6 +121,20 @@ export function mcpRoute(o: { dial: McpDial; bridge?: McpBridgeOf; stillMs?: num
       call.on("error", (e) => { if (!done) send(res, 502, `MCP server ${server.name} on host ${server.host}: ${e.message}`); end(); settle(); });
       call.on("close", () => { if (!done && !answered) { end(); } settle(); });
       res.on("close", () => settle());
+      // the call log reads the body as it goes on (with the pipe, never before it, so no chunk is lost to the call)
+      if (o.record) {
+        const record = o.record;
+        let body = "", over = false;
+        req.on("data", (b: Buffer) => { if (over) return; body += b; if (body.length > LOG_BODY) { over = true; body = ""; } });
+        req.on("end", () => {
+          if (over) return;
+          const at = new Date().toISOString();
+          for (const tool of toolsCalled(body)) {
+            try { record({ at, mission: lead.mission, lead: lead.agentId, host: lead.serverId, server: server.name, tool }); }
+            catch (e) { o.say?.(`mcp ${server.name}: the call log failed: ${e instanceof Error ? e.message : String(e)}`); }
+          }
+        });
+      }
       req.pipe(call);
     });
   };

@@ -440,9 +440,17 @@ The older terminal path still handles checks outside a linked call, including ma
    removal, rotation accounts and two-host behavior before asking for a live switch.
 5. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
+6. b-cut.log (the human, 12-20): home logs each granted MCP tool call to `<ledgerDir>/.mcp-calls.jsonl`,
+   mode 0600, one JSON line: at, mission, lead (agent id), host, server, tool. No arguments or answers.
+   Two paths write it. server/mcp-route.ts logs every call that passes home's route, with the lead's
+   server id as host. server/plugin-mcp.ts logs a home-checkout lead's direct call, with host "home".
+   The dot name keeps it out of every ledger reader. A tool/call body over 1 MiB is not logged; the call
+   still goes through. No rotation yet. A write error is said and never stops the call.
+   The isolation and tools scratch modes check for the row: a lead on B lands in home's log with
+   B's server id. A Mission installation that serves its own home checkout logs to its own ledger dir.
 
 ## Waiting on the human
-- Keep the Pi MCP check local until approved. Nested checks are on main. No deployment.
+- Pi MCP check on main at 707ef43. No deployment. The call log waits for a ship yes.
 - Keep live changes for ask-switch.
 
 ## Traps

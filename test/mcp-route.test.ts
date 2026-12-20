@@ -4,7 +4,7 @@
 // test/mcp-stdio.test.ts). The controller's
 // dial keeps one tunnel per host. hostLead gives a far lead the servers granted to its mission, at the door.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, request as httpRequest, type Server } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,7 +17,7 @@ import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { hostLead } from "../server/host-start.ts";
 import { type LeadMcp, leadStateFile, serveLeadMcp, tokenStore } from "../server/lead-mcp.ts";
 import { mcpListOf } from "../server/mcp-list.ts";
-import { controllerDial, mcpRoute } from "../server/mcp-route.ts";
+import { type CallRow, callLog, callLogFile, controllerDial, mcpRoute, toolsCalled } from "../server/mcp-route.ts";
 import type { Tunnel } from "../server/tunnel-client.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "mcp-route-"));
@@ -44,6 +44,7 @@ const up: Server = createServer((req, res) => {
   });
 });
 const dialed: string[] = [];
+const calls: CallRow[] = [];
 let srv: LeadMcp, base = "", token = "", upPort = 0;
 let list = mcpListOf({});
 
@@ -63,13 +64,47 @@ beforeAll(async () => {
     await new Promise<void>((ok, fail) => { s.once("connect", () => ok()); s.once("error", fail); });
     return s;
   };
-  srv = await serveLeadMcp({ tokens, scope: await scope, mcp: () => list, route: mcpRoute({ dial, stillMs: 30 }) });
+  srv = await serveLeadMcp({ tokens, scope: await scope, mcp: () => list, route: mcpRoute({ dial, stillMs: 30, record: (r) => calls.push(r) }) });
   base = `http://127.0.0.1:${srv.port}`;
   token = tokens.mint({ mission: "proj/remote", agentId: "agent-r", serverId: "srv_b" });
 });
 afterAll(async () => { await srv.close(); await (await scope).close(); up.close(); up.closeAllConnections(); rmSync(dir, { recursive: true, force: true }); });
 
 const at = (p: string, init: RequestInit = {}, tok = token) => fetch(base + p, { ...init, headers: { authorization: `Bearer ${tok}`, ...(init.headers as Record<string, string> | undefined) } });
+
+describe("the call log (b-cut.log)", () => {
+  test("a tools/call is logged with its lead, mission, host, server, tool and time; the body goes on as it is", async () => {
+    seen.length = 0; calls.length = 0;
+    const body = '[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search","arguments":{"q":"x"}}},{"jsonrpc":"2.0","id":2,"method":"ping"}]';
+    const r = await at("/s/docs", { method: "POST", body, headers: { "content-type": "application/json" } });
+    expect(r.status).toBe(200);
+    await r.text();
+    expect(seen[0]?.body).toBe(body);
+    for (let i = 0; i < 50 && calls.length === 0; i++) await Bun.sleep(10);
+    expect(calls).toHaveLength(1);
+    const c = calls[0]!;
+    expect({ ...c, at: "" }).toEqual({ at: "", mission: "proj/remote", lead: "agent-r", host: "srv_b", server: "docs", tool: "search" });
+    expect(Number.isNaN(Date.parse(c.at))).toBe(false);
+  });
+  test("a call with no tools/call logs nothing; a body that is not JSON logs nothing", async () => {
+    calls.length = 0;
+    await (await at("/s/docs", { method: "POST", body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })).text();
+    await (await at("/s/docs", { method: "POST", body: "not json" })).text();
+    await Bun.sleep(50);
+    expect(calls).toHaveLength(0);
+    expect(toolsCalled('{"method":"tools/call","params":{"name":7}}')).toEqual([]);
+  });
+  test("the log file: one JSON line per call, a dot file in the ledger dir, only the owner reads it", () => {
+    const d = mkdtempSync(join(tmpdir(), "call-log-"));
+    const row: CallRow = { at: "2026-12-20T00:00:00.000Z", mission: "p/s", lead: "a", host: "h", server: "docs", tool: "search" };
+    callLog(d)(row); callLog(d)({ ...row, tool: "fetch" });
+    const f = callLogFile(d);
+    expect(f).toBe(join(d, ".mcp-calls.jsonl"));
+    expect(readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l).tool)).toEqual(["search", "fetch"]);
+    expect(statSync(f).mode & 0o777).toBe(0o600);
+    rmSync(d, { recursive: true, force: true });
+  });
+});
 
 describe("a granted call goes through", () => {
   test("a POST and its answer, as they are; the server's path and host; no token, cookie or hop headers either way", async () => {

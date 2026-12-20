@@ -3,6 +3,7 @@ import { createServer, request, type IncomingMessage, type ServerResponse } from
 import { pipeline } from "node:stream/promises";
 import { maxRequest, requestHeaders, responseHeaders, type Frame } from "./linked-mcp.ts";
 import { grantedTo, MCP_NAME, mcpServersOf } from "./mcp-list.ts";
+import { toolsCalled } from "./mcp-route.ts";
 import type { missionLink } from "./mission-link.ts";
 
 // Only the verified home checkout can use this route. Other hosts and
@@ -90,7 +91,8 @@ export function pluginMcp(call: ReturnType<typeof missionLink>["call"], firstRep
       });
     });
   }
-  async function open(agent: string, local?: ReturnType<typeof homeGrants>) {
+  // record: the call log of a home-checkout lead, whose calls do not pass home's route (server/mcp-route.ts logs those)
+  async function open(agent: string, local?: ReturnType<typeof homeGrants>, record?: (server: string, tool: string) => void) {
     const urls = local?.();
     let names: unknown;
     if (urls) names = [...urls.keys()];
@@ -125,6 +127,7 @@ export function pluginMcp(call: ReturnType<typeof missionLink>["call"], firstRep
         if (local && urls) {
           const url = urls.get(name);
           if (!url) { res.writeHead(403).end(); return; }
+          if (record) for (const tool of toolsCalled(Buffer.concat(chunks).toString())) { try { record(name, tool); } catch { /* the log never stops a call */ } }
           await forwardHome(url, method, headers, Buffer.concat(chunks), res,
             () => sessions.get(agent) === server && local().get(name) === url, firstReplyMs);
           return;
