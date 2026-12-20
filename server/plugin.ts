@@ -246,8 +246,11 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
           const now = leadHere(config(), request.labels, request.cwd);
           return !!now && now.project + "/" + now.mission === mission;
         });
-        const mcpServers = await mcp.open(request.agentId, grants, (server, tool) =>
-          callLog(cfg.ledgerDir)({ at: new Date().toISOString(), mission, lead: request.agentId, host: "home", server, tool }));
+        const mcpServers = await mcp.open(request.agentId, grants, (server, tools) => {
+          const at = new Date().toISOString();
+          try { callLog(cfg.ledgerDir)(tools.map((tool) => ({ at, mission, lead: request.agentId, host: "home", server, tool }))); }
+          catch (e) { console.error(`mission: the MCP call log failed: ${e instanceof Error ? e.message : String(e)}`); }
+        });
         return { ...clean, tools: localTools(clean.env ?? {}), mcpServers, appendSystemPrompt: [leadPrompt(cfg, lead)] };
       } catch (err) {
         shim.archive(request.agentId);

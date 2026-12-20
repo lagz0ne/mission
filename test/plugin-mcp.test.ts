@@ -42,7 +42,7 @@ test("an isolated home call is in the call log with its server and tool; other m
     const addr = server.address();
     if (!addr || typeof addr === "string") throw new Error("missing port");
     const logged: string[] = [];
-    const { probe } = await plugin.open("home", () => new Map([["probe", `http://127.0.0.1:${addr.port}/mcp`]]), (s, t) => logged.push(s + "/" + t));
+    const { probe } = await plugin.open("home", () => new Map([["probe", `http://127.0.0.1:${addr.port}/mcp`]]), (s, ts) => logged.push(...ts.map((t) => s + "/" + t)));
     if (!probe) throw new Error("missing grant");
     const call = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"look"}}';
     for (const body of [call, '{"jsonrpc":"2.0","id":2,"method":"tools/list"}']) {

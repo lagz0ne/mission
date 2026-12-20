@@ -444,8 +444,11 @@ The older terminal path still handles checks outside a linked call, including ma
    mode 0600, one JSON line: at, mission, lead (agent id), host, server, tool. No arguments or answers.
    Two paths write it. server/mcp-route.ts logs every call that passes home's route, with the lead's
    server id as host. server/plugin-mcp.ts logs a home-checkout lead's direct call, with host "home".
-   The dot name keeps it out of every ledger reader. A tool/call body over 1 MiB is not logged; the call
-   still goes through. No rotation yet. A write error is said and never stops the call.
+   The dot name keeps it out of every ledger reader. A body over 1 MiB on home's route gets one row with
+   tool "(body over 1 MiB)"; the call still goes through. Tool names are cut at 200 characters, and the rows
+   of one request go in one append. No rotation yet. A write error is said (the route's say, the plugin's
+   stderr) and never stops the call. A row is written once home has read the whole body, before the
+   answer: a failed call has a row, a call home could not dial has none.
    The isolation and tools scratch modes check for the row: a lead on B lands in home's log with
    B's server id. A Mission installation that serves its own home checkout logs to its own ledger dir.
 

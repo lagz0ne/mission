@@ -19,19 +19,26 @@ import type { Tunnel } from "./tunnel-client.ts";
 export type McpDial = (host: string, port: number) => Promise<Duplex>;
 /** One row of the call log (b-cut.log): which lead, of which mission, on which host, called which tool of which server, and when. */
 export interface CallRow { at: string; mission: string; lead: string; host: string; server: string; tool: string }
+/** The most of a tool name kept in the call log. */
+const TOOL_NAME = 200;
+/** The tool of a row for a body too big to read for the log: the call went on, its tools are not known. */
+export const OVER = "(body over 1 MiB)";
 /** The tool names of the tools/call messages in a JSON-RPC body (one message or a batch); none when it is not JSON. */
 export function toolsCalled(body: string): string[] {
   let v: unknown;
   try { v = JSON.parse(body); } catch { return []; }
   return (Array.isArray(v) ? v : [v]).flatMap((m) => {
     const x = m as { method?: unknown; params?: { name?: unknown } } | null;
-    return x?.method === "tools/call" && typeof x.params?.name === "string" ? [x.params.name] : [];
+    return x?.method === "tools/call" && typeof x.params?.name === "string" ? [x.params.name.slice(0, TOOL_NAME)] : [];
   });
 }
 /** The call log of home: one JSON line per tool call, in the ledger dir but outside every project (a dot file, which
  *  no ledger reader lists). Only the owner reads it. */
 export const callLogFile = (ledgerDir: string): string => `${ledgerDir}/.mcp-calls.jsonl`;
-export const callLog = (ledgerDir: string) => (row: CallRow): void => appendFileSync(callLogFile(ledgerDir), JSON.stringify(row) + "\n", { mode: 0o600 });
+/** The rows of one request in one append. */
+export const callLog = (ledgerDir: string) => (rows: CallRow[]): void => {
+  if (rows.length) appendFileSync(callLogFile(ledgerDir), rows.map((r) => JSON.stringify(r) + "\n").join(""), { mode: 0o600 });
+};
 /** The most of a body read for the call log; the call itself is never cut. */
 const LOG_BODY = 1 << 20;
 export type McpRouteFn = (server: McpServer, lead: Lead, req: IncomingMessage, res: ServerResponse, still: () => boolean) => Promise<void>;
@@ -72,7 +79,7 @@ export type McpBridgeOf = (server: McpServer) => { port: number } | { why: strin
 
 /** The route of lead-mcp (LeadMcpOptions.route) over dial. bridge: where the stdio servers' bridges are (none: a stdio
  *  server is answered 501). */
-export function mcpRoute(o: { dial: McpDial; bridge?: McpBridgeOf; stillMs?: number; say?: (line: string) => void; record?: (row: CallRow) => void }): McpRouteFn {
+export function mcpRoute(o: { dial: McpDial; bridge?: McpBridgeOf; stillMs?: number; say?: (line: string) => void; record?: (rows: CallRow[]) => void }): McpRouteFn {
   return async (server, lead, req, res, still) => {
     let port: number, path: string, host: string;
     if (server.reach.kind === "stdio") {
@@ -124,15 +131,14 @@ export function mcpRoute(o: { dial: McpDial; bridge?: McpBridgeOf; stillMs?: num
       // the call log reads the body as it goes on (with the pipe, never before it, so no chunk is lost to the call)
       if (o.record) {
         const record = o.record;
-        let body = "", over = false;
-        req.on("data", (b: Buffer) => { if (over) return; body += b; if (body.length > LOG_BODY) { over = true; body = ""; } });
+        // the bytes, decoded once at the end (a letter split across two chunks stays whole)
+        let chunks: Buffer[] = [], size = 0, over = false;
+        req.on("data", (b: Buffer) => { if (over) return; size += b.length; if (size > LOG_BODY) { over = true; chunks = []; } else chunks.push(b); });
         req.on("end", () => {
-          if (over) return;
           const at = new Date().toISOString();
-          for (const tool of toolsCalled(body)) {
-            try { record({ at, mission: lead.mission, lead: lead.agentId, host: lead.serverId, server: server.name, tool }); }
-            catch (e) { o.say?.(`mcp ${server.name}: the call log failed: ${e instanceof Error ? e.message : String(e)}`); }
-          }
+          const tools = over ? [OVER] : toolsCalled(Buffer.concat(chunks).toString());
+          try { record(tools.map((tool) => ({ at, mission: lead.mission, lead: lead.agentId, host: lead.serverId, server: server.name, tool }))); }
+          catch (e) { o.say?.(`mcp ${server.name}: the call log failed: ${e instanceof Error ? e.message : String(e)}`); }
         });
       }
       req.pipe(call);

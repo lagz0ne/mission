@@ -17,7 +17,7 @@ import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { hostLead } from "../server/host-start.ts";
 import { type LeadMcp, leadStateFile, serveLeadMcp, tokenStore } from "../server/lead-mcp.ts";
 import { mcpListOf } from "../server/mcp-list.ts";
-import { type CallRow, callLog, callLogFile, controllerDial, mcpRoute, toolsCalled } from "../server/mcp-route.ts";
+import { type CallRow, callLog, callLogFile, controllerDial, mcpRoute, OVER, toolsCalled } from "../server/mcp-route.ts";
 import type { Tunnel } from "../server/tunnel-client.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "mcp-route-"));
@@ -45,6 +45,7 @@ const up: Server = createServer((req, res) => {
 });
 const dialed: string[] = [];
 const calls: CallRow[] = [];
+let logFails = false;
 let srv: LeadMcp, base = "", token = "", upPort = 0;
 let list = mcpListOf({});
 
@@ -64,7 +65,7 @@ beforeAll(async () => {
     await new Promise<void>((ok, fail) => { s.once("connect", () => ok()); s.once("error", fail); });
     return s;
   };
-  srv = await serveLeadMcp({ tokens, scope: await scope, mcp: () => list, route: mcpRoute({ dial, stillMs: 30, record: (r) => calls.push(r) }) });
+  srv = await serveLeadMcp({ tokens, scope: await scope, mcp: () => list, route: mcpRoute({ dial, stillMs: 30, record: (r) => { if (logFails) throw new Error("disk full"); calls.push(...r); } }) });
   base = `http://127.0.0.1:${srv.port}`;
   token = tokens.mint({ mission: "proj/remote", agentId: "agent-r", serverId: "srv_b" });
 });
@@ -93,11 +94,34 @@ describe("the call log (b-cut.log)", () => {
     await Bun.sleep(50);
     expect(calls).toHaveLength(0);
     expect(toolsCalled('{"method":"tools/call","params":{"name":7}}')).toEqual([]);
+    expect(toolsCalled(JSON.stringify({ method: "tools/call", params: { name: "x".repeat(500) } }))[0]).toHaveLength(200);
+  });
+  test("a log that fails never stops the call", async () => {
+    calls.length = 0; logFails = true;
+    try {
+      const r = await at("/s/docs", { method: "POST", body: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search"}}' });
+      expect(r.status).toBe(200);
+      expect(((await r.json()) as { result: { echo: string } }).result.echo).toContain("search");
+    } finally { logFails = false; }
+    expect(calls).toHaveLength(0);
+  });
+  test("a body over 1 MiB, in many chunks, reaches the server whole and leaves a marked row", async () => {
+    seen.length = 0; calls.length = 0;
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "big", arguments: { x: "a".repeat(1 << 20) } } });
+    const r = await at("/s/docs", { method: "POST", body });
+    expect(r.status).toBe(200); await r.text();
+    expect(seen[0]?.body.length).toBe(body.length);
+    expect(seen[0]?.body === body).toBe(true);
+    for (let i = 0; i < 50 && calls.length === 0; i++) await Bun.sleep(10);
+    expect(calls.map((c) => c.tool)).toEqual([OVER]);
+  });
+  test("a tool name with non-ASCII letters is kept as it is", () => {
+    expect(toolsCalled(JSON.stringify({ method: "tools/call", params: { name: "tìm" } }))).toEqual(["tìm"]);
   });
   test("the log file: one JSON line per call, a dot file in the ledger dir, only the owner reads it", () => {
     const d = mkdtempSync(join(tmpdir(), "call-log-"));
     const row: CallRow = { at: "2026-12-20T00:00:00.000Z", mission: "p/s", lead: "a", host: "h", server: "docs", tool: "search" };
-    callLog(d)(row); callLog(d)({ ...row, tool: "fetch" });
+    callLog(d)([row]); callLog(d)([{ ...row, tool: "fetch" }]); callLog(d)([]);
     const f = callLogFile(d);
     expect(f).toBe(join(d, ".mcp-calls.jsonl"));
     expect(readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l).tool)).toEqual(["search", "fetch"]);

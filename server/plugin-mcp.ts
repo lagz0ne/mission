@@ -92,7 +92,7 @@ export function pluginMcp(call: ReturnType<typeof missionLink>["call"], firstRep
     });
   }
   // record: the call log of a home-checkout lead, whose calls do not pass home's route (server/mcp-route.ts logs those)
-  async function open(agent: string, local?: ReturnType<typeof homeGrants>, record?: (server: string, tool: string) => void) {
+  async function open(agent: string, local?: ReturnType<typeof homeGrants>, record?: (server: string, tools: string[]) => void) {
     const urls = local?.();
     let names: unknown;
     if (urls) names = [...urls.keys()];
@@ -127,7 +127,8 @@ export function pluginMcp(call: ReturnType<typeof missionLink>["call"], firstRep
         if (local && urls) {
           const url = urls.get(name);
           if (!url) { res.writeHead(403).end(); return; }
-          if (record) for (const tool of toolsCalled(Buffer.concat(chunks).toString())) { try { record(name, tool); } catch { /* the log never stops a call */ } }
+          // the body is at most maxRequest here (a bigger one is a 413 above), so every call is read whole
+          if (record) { try { record(name, toolsCalled(Buffer.concat(chunks).toString())); } catch { /* record says its own errors; the log never stops a call */ } }
           await forwardHome(url, method, headers, Buffer.concat(chunks), res,
             () => sessions.get(agent) === server && local().get(name) === url, firstReplyMs);
           return;
