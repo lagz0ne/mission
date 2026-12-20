@@ -5,6 +5,7 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startPlugin } from "../server/plugin.ts";
+import { isolatedOpen } from "../server/isolated.ts";
 import type { Call } from "../server/mission-link.ts";
 import { TOOLS } from "../server/tools.ts";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
@@ -73,6 +74,15 @@ for (const provider of ["claude", "codex", "copilot", "opencode", "pi", "omp", "
     expect(run.stdout).toContain("HUBQ_FROM=alpha/probe\n");
   });
 }
+
+test("an extra env never replaces an isolated value", () => {
+  const got = isolatedOpen({ agentId: "extra", provider: "codex", cwd: root, labels: {}, purpose: "interactive", env: {}, tools: [], mcpServers: {} } as any, root, undefined, false,
+    { HOME: "/personal", PATH: "/personal", MISSION_KEY: "alpha/probe" });
+  expect(got.env.HOME.startsWith(root + "/")).toBe(true);
+  expect(got.env.PATH).not.toContain("/personal");
+  expect(got.env.MISSION_KEY).toBe("alpha/probe");
+  expect((got.wrap ?? []).filter((a: string) => a.startsWith("HOME="))).toEqual(["HOME=" + got.env.HOME]);
+});
 
 test("a linked lead's launched shell names its mission from its labels", async () => {
   const lead = await open("codex", "create", { agentId: "linked-key", workspaceId: "key-ws", labels: { role: "lead", missionLink: "home", project: "ops", mission: "probe" } });
