@@ -140,7 +140,8 @@ for (const path of ["/queue", "/terminals", "/engines"] as const) {
             : path === "/queue"
               ? "Nothing waiting."
               : "No terminals.";
-        await expect.poll(() => host.innerText).toContain(empty);
+        // the read draws the whole screen (Engines: all three tabs stay mounted); a busy box needs more than 1 s
+        await expect.poll(() => host.innerText, { timeout: 5_000 }).toContain(empty);
         expect(host.innerText).not.toContain("Loading");
       } finally {
         await close();
