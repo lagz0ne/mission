@@ -8,7 +8,7 @@ import { missions, type Mission } from "@/board/contract";
 import { bridge } from "@/paseo/bridge";
 import { daemonReach } from "@/paseo/contract";
 import { builds } from "@/shell/build";
-import { connection, linkLogKey, linkNoteEvent, linkRounds, type Probe } from "@/shell/connection";
+import { connection, linkLogKey, linkNoteEvent, linkRounds, socketEvent, type Probe } from "@/shell/connection";
 
 import { wsClient, wsServer } from "./support/ws";
 
@@ -470,4 +470,83 @@ test("Reconnecting, then the page hides: the bar goes quiet, with no Back; shown
   } finally {
     Reflect.deleteProperty(globalThis, "document");
   }
+});
+
+test("the socket opened: a stream still waiting out its retry gets 4 s more, so Reconnecting shows no sooner than 6 s; a stream that never comes back still shows (the tab's record, 12-20 01:00)", async () => {
+  const { tab, server, status, pass } = await joined();
+  const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+  await server.close();
+  await pass(0);
+  socket(true);
+  await pass(5_500);
+  expect(status()).toEqual({ kind: "well" });
+  await pass(500);
+  expect(status().kind).toBe("reconnecting");
+
+  // a second open while it shows: the bar stays up until the streams are back
+  socket(true);
+  await pass(1_000);
+  expect(status().kind).toBe("reconnecting");
+
+  await tab.close();
+});
+
+test("a socket that opens and is shut again every few seconds gets one grace for the outage, not one for each open", async () => {
+  const { tab, server, status, pass } = await joined();
+  const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+  await server.close();
+  await pass(0);
+  socket(true);
+  await pass(3_000);
+  socket(true);
+  await pass(3_000);
+  socket(true);
+  await pass(1_000);
+  expect(status().kind).toBe("reconnecting");
+
+  await tab.close();
+});
+
+test("a socket that opens while the page is hidden keeps the grace for the return", async () => {
+  const page = fakePage();
+  const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+  try {
+    const { tab, server, status, pass } = await joined();
+    page.hide();
+    await pass(0);
+    await server.close();
+    await pass(1_000);
+    socket(true);
+    await pass(10_000);
+
+    page.show();
+    await pass(300);
+    socket(true);
+    await pass(5_500);
+    expect(status()).toEqual({ kind: "well" });
+    await pass(600);
+    expect(status().kind).toBe("reconnecting");
+
+    await tab.close();
+  } finally {
+    Reflect.deleteProperty(globalThis, "document");
+  }
+});
+
+test("an outage's grace ends with it: the next outage does not count from the old one's grace", async () => {
+  const { tab, server, pass } = await joined();
+  const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+  await server.close();
+  await pass(0);
+  socket(true);
+  await pass(1_000);
+  // the link back, then down again: tell the look directly
+  const back = { link: false, paseo: false };
+  const down = { link: true, paseo: false };
+  tab.run(connection.look, { input: back });
+  tab.run(connection.look, { input: down });
+  const after = tab.run(connection.look, { input: down });
+  expect(after.wait).toBe(2_000);
+
+  await tab.close();
 });

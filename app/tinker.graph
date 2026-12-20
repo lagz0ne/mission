@@ -57,17 +57,18 @@ connection.ask exits{value} faults{} reads{} writes{} calls{} uses{} tree{if Pro
 connection.back exits{value} faults{} reads{connection.facts.get} writes{connection.detail.set,connection.facts.set,connection.status.set} calls{} uses{} tree{?: ?: ?: if ?:} own{5} depth{1} reach{0} weight{5}
 connection.countBack exits{value} faults{} reads{connection.linkRounds.get} writes{connection.linkRounds.update} calls{} uses{} tree{&& if(.update)} own{2} depth{2} reach{0} weight{2}
 connection.due exits{value} faults{} reads{connection.status.get} writes{} calls{connection.nextCheck} uses{} tree{if connection.nextCheck} own{1} depth{1} reach{1} weight{2}
-connection.look exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.status.set} calls{connection.back,connection.due,connection.mark,connection.pick,connection.starts} uses{} tree{connection.mark connection.starts if(connection.back) .filter .map ?: if connection.pick connection.due ?? ?? ?:} own{4} depth{2} reach{7} weight{28}
+connection.look exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.status.set} calls{connection.back,connection.due,connection.mark,connection.pick,connection.starts} uses{} tree{connection.mark connection.starts if(connection.back) .filter .map ?: if connection.pick connection.due ?? ?? ?:} own{4} depth{2} reach{7} weight{31}
 connection.mark exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{connection.countBack} uses{} tree{connection.countBack ?:(??) ?:(??) ?: ?: ?:} own{5} depth{2} reach{1} weight{7}
 connection.nextCheck exits{value} faults{} reads{connection.facts.get} writes{} calls{} uses{} tree{?? ?? ?:} own{1} depth{1} reach{0} weight{1}
 connection.online exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{} uses{} tree{?:(??)} own{1} depth{1} reach{0} weight{1}
-connection.pick exits{offline,paseo,reconnecting,signed-out} faults{} reads{connection.facts.get} writes{} calls{connection.nextCheck} uses{} tree{?? ?? if if if ?? connection.nextCheck} own{3} depth{1} reach{1} weight{4}
+connection.pick exits{offline,paseo,reconnecting,signed-out} faults{} reads{connection.facts.get} writes{} calls{connection.nextCheck} uses{} tree{?? ?: ?? if if if ?? connection.nextCheck} own{4} depth{1} reach{1} weight{5}
 connection.probe exits{value} faults{?} reads{connection.facts.get} writes{connection.facts.set} calls{slot:connection.asker} uses{} tree{slot:connection.asker} own{0} depth{0} reach{1} weight{0}
 connection.record exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?: catch} own{3} depth{1} reach{0} weight{3}
 connection.retry exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.nudge.update} calls{} uses{} tree{?? .update} own{0} depth{1} reach{0} weight{0}
 connection.showDetail exits{value} faults{} reads{} writes{connection.detail.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 connection.shown exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{} uses{} tree{if else(??)} own{2} depth{1} reach{0} weight{2}
-connection.starts exits{value} faults{} reads{connection.facts.get} writes{} calls{} uses{} tree{if .filter .map} own{1} depth{1} reach{0} weight{1}
+connection.socketOpened exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{} uses{} tree{|| if} own{2} depth{1} reach{0} weight{2}
+connection.starts exits{value} faults{} reads{connection.facts.get} writes{} calls{} uses{} tree{if ?: ?: .filter .map} own{3} depth{1} reach{0} weight{3}
 engines.agents exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{while(?: .filter for(??) && if if)} own{10} depth{2} reach{0} weight{10}
 engines.compact.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{engines.compact.set} calls{paseo.bridge.api/compact.read} uses{} tree{paseo.bridge.api/compact.read .catch} own{0} depth{1} reach{1} weight{0}
 engines.compact.save exits{refused,saved} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{engines.compact.read,paseo.bridge.api/compact.set} uses{} tree{paseo.bridge.api/compact.set .catch if(engines.compact.read)} own{1} depth{2} reach{3} weight{3}
@@ -636,7 +637,7 @@ capsule wake exports{check=shell.wake.check} governs{} config{drop,socket} hooks
 hook board.order.server#start reads{} writes{} runs{board.order.kept} wraps{} uses{board.order.follow}
 hook browser.offlineSocket#run reads{} writes{} runs{} wraps{?} uses{}
 hook build.server#start reads{} writes{} runs{shell.build.stamp} wraps{} uses{}
-hook connection#start reads{?} writes{?} runs{connection.look,connection.online,connection.probe,connection.record,connection.shown} wraps{} uses{}
+hook connection#start reads{?} writes{?} runs{connection.look,connection.online,connection.probe,connection.record,connection.shown,connection.socketOpened} wraps{} uses{}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
 hook inspect.book#run reads{?} writes{?} runs{} wraps{} uses{}
 hook inspect.book#start reads{?} writes{?} runs{} wraps{} uses{}
@@ -652,4 +653,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3139}
-outside tests files{191} lines{36838}
+outside tests files{191} lines{36905}

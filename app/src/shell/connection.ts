@@ -22,6 +22,13 @@ import { builds } from "./build";
  */
 export const linkLogKey = "mission.linkLog";
 
+/**
+ * A window event whose detail says the tab's socket is open (true) or not (false): sent at each dial, open and close of
+ * the socket in use (cmds/browser.tsx). An open gives the streams their grace (socketOpened; the tab's record, 12-20
+ * 01:00: the socket open 0.26 s after a show, the streams back 3.1 s later, and the bar up between).
+ */
+export const socketEvent = "mission:socket";
+
 /** A window event whose detail is one more row for the record: the socket's dial, open and close (cmds/browser.tsx). */
 export const linkNoteEvent = "mission:link-note";
 
@@ -74,6 +81,10 @@ type Facts = {
   backAt: number | null;
   /** Since when the page shows (ms; 0: from the start), or none while it is hidden. */
   shownFrom: number | null;
+  /** The link counts its blip from no sooner than this: 4 s after the socket in use opened (socketEvent). */
+  linkFrom: number;
+  /** The link outage (its linkSince) that already had its grace: one grace for each outage. */
+  graceFor: number | null;
 };
 
 /** A trouble the bar says, in order: offline, signed out, reconnecting, Paseo out of reach. */
@@ -99,6 +110,8 @@ const facts = data<Facts>({
     shown: false,
     backAt: null,
     shownFrom: 0,
+    linkFrom: 0,
+    graceFor: null,
   },
 });
 
@@ -173,9 +186,34 @@ const starts = operation({
   run: ({ facts: seen }) => {
     const from = seen.shownFrom;
     if (from === null) return [];
-    return [seen.offSince, seen.linkSince, seen.paseoSince]
+    // a grace counts only for the outage it was given to (socketOpened)
+    const grace = seen.graceFor === seen.linkSince ? seen.linkFrom : 0;
+    const link = seen.linkSince === null ? null : Math.max(seen.linkSince, grace);
+    return [seen.offSince, link, seen.paseoSince]
       .filter((at) => at !== null)
       .map((at) => Math.max(at, from));
+  },
+});
+
+/** How long a stream may still wait out its retry after the socket opened, before its link fault counts. */
+const streamGrace = 4_000;
+
+/**
+ * The socket in use opened: a stream that still waits out its retry (Tinker's 50 ms doubling to 5 s) gets streamGrace
+ * more before its link fault counts, so Reconnecting shows no sooner than 6 s after the open. Only the blip moves: the
+ * fault stays, and a stream that never comes back still shows (a hung server, a refused watch). One grace for each
+ * outage: a socket that opens and is shut again every few seconds does not push it on and on. Only while the page
+ * shows, and only in an outage: an open while hidden, or with the link up, keeps the grace for the outage it is for.
+ */
+const socketOpened = operation({
+  label: "connection.socketOpened",
+  depends: { facts: facts.controller },
+  run: ({ facts }, { clock }) => {
+    const was = facts.get();
+    const outage = was.linkSince;
+    if (outage === null || was.shownFrom === null || was.graceFor === outage) return false;
+    facts.set({ ...was, linkFrom: clock.currentTimeMillis() + streamGrace, graceFor: outage });
+    return true;
   },
 });
 
@@ -242,7 +280,8 @@ const pick = operation({
   depends: { facts, nextCheck },
   run: ({ facts: seen, nextCheck }, { input: cut }): Trouble => {
     const off = (seen.offSince ?? Infinity) <= cut;
-    const link = (seen.linkSince ?? Infinity) <= cut;
+    const grace = seen.graceFor === seen.linkSince ? seen.linkFrom : 0;
+    const link = Math.max(seen.linkSince ?? Infinity, grace) <= cut;
     if (off) return { kind: "offline", since: seen.linkSince };
     if (!link) return { kind: "paseo" };
     if (seen.probe === "out") return { kind: "signed-out" };
@@ -393,6 +432,12 @@ export const connection = capsule({
       const stopBar = bar.watch(sayBar);
       const fromSocket = (event: Event) => note(String(Reflect.get(event, "detail")));
       globalThis.addEventListener(linkNoteEvent, fromSocket, { signal: closing });
+      // the socket in use opened (socketEvent, true): the streams get their grace, and the tab looks again
+      const fromWire = (event: Event) => {
+        if (Reflect.get(event, "detail") !== true) return;
+        void run(socketOpened, {}, why).then(() => bell.dispatchEvent(new Event("ring")));
+      };
+      globalThis.addEventListener(socketEvent, fromWire, { signal: closing });
       closing.addEventListener("abort", stopBar, { once: true });
       // the page hidden or shown: a row, and the bar counts from when it shows (setShown)
       const page = globalThis.document;
