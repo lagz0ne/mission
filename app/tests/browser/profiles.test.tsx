@@ -291,7 +291,7 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   await expect
     .poll(() => host.querySelector("[data-account='claude'] [data-account-places]")?.textContent)
     .toBe("This server · box");
-  const group = required(host, "[data-account='claude'] > summary");
+  const group = required(host, "[data-account='claude'] > button");
   expect(group.textContent).toContain("Claude");
   expect(group.textContent).toContain("2 missions · 2 chats");
   expect(group.textContent).toContain("100%");
@@ -299,6 +299,12 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   const summary = required(host, "[data-profile='claude'] > summary");
   expect(summary.checkVisibility()).toBe(false);
   group.click();
+  await expect.poll(() => summary.checkVisibility()).toBe(true);
+  expect(group.getAttribute("aria-expanded")).toBe("true");
+  group.click();
+  await expect.poll(() => summary.checkVisibility()).toBe(false);
+  group.click();
+  await expect.poll(() => summary.checkVisibility()).toBe(true);
   expect(row("claude")).toBe("This serversigned in · oauth token");
   expect(summary.textContent).toContain("1 mission · 1 chat");
   const sign = required(host, "[aria-label='Sign in to Claude']");

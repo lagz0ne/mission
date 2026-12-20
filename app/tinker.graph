@@ -231,6 +231,7 @@ paseo.profiles.signed exits{value} faults{} reads{} writes{} calls{paseo.own.jso
 paseo.profiles.signin exits{failed,opened,refused} faults{} reads{} writes{} calls{paseo.profiles.signin.line} uses{paseo.server.link} tree{if(if) .then(??) paseo.profiles.signin.line if ?:(||) catch(?:)} own{9} depth{2} reach{2} weight{17}
 paseo.profiles.signin.line exits{line,refused} faults{} reads{} writes{} calls{paseo.profiles.place} uses{paseo.profiles.cli} tree{paseo.profiles.place if && if ?? if ?: ?:} own{6} depth{1} reach{1} weight{8}
 paseo.profiles.signin.tab exits{failed,opened,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/profiles.signin} uses{paseo.profiles.reader} tree{paseo.bridge.api/profiles.signin if} own{1} depth{1} reach{1} weight{1}
+paseo.profiles.toggle exits{closed,opened} faults{} reads{paseo.profiles.open.get} writes{paseo.profiles.open.set} calls{} uses{} tree{?:(.filter) ?:} own{2} depth{2} reach{0} weight{2}
 paseo.profiles.token exits{failed,refused,saved} faults{} reads{} writes{} calls{paseo.profiles.place,paseo.profiles.token.claude,paseo.profiles.token.codex} uses{paseo.server.link} tree{if ?? paseo.profiles.place if if ?:(paseo.profiles.token.claude paseo.profiles.token.codex) catch(?:)} own{7} depth{3} reach{5} weight{25}
 paseo.profiles.token.claude exits{refused,saved} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{module:node:fs/promises} tree{paseo.own.text ?:(paseo.own.json) if} own{2} depth{2} reach{2} weight{6}
 paseo.profiles.token.codex exits{failed,saved} faults{} reads{} writes{} calls{} uses{paseo.profiles.cli} tree{?:} own{1} depth{1} reach{0} weight{1}
@@ -527,6 +528,7 @@ view src/paseo/permits.tsx#Permits reads{paseo.agents.get,paseo.chat.homes.get,p
 view src/paseo/permits.tsx#TermWait reads{paseo.agents.get,paseo.live.farLeads.of} runs{}
 view src/paseo/permits.tsx#TermWaitAt reads{paseo.live.workspaces.where,paseo.terminals.get} runs{}
 view src/paseo/pills.tsx#ComposerPills reads{paseo.plugins.running.get} runs{}
+view src/paseo/profiles-screen.tsx#AccountGroup reads{paseo.profiles.open.get} runs{paseo.profiles.toggle}
 view src/paseo/profiles-screen.tsx#AccountGroups reads{paseo.hosts.views.get,paseo.profiles.get} runs{}
 view src/paseo/profiles-screen.tsx#AddProfile reads{} runs{paseo.profiles.add.tab}
 view src/paseo/profiles-screen.tsx#HostNote reads{?,paseo.hosts.views.get} runs{}
@@ -668,4 +670,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3139}
-outside tests files{193} lines{37367}
+outside tests files{193} lines{37373}

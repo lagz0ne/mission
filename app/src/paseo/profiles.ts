@@ -189,3 +189,18 @@ export const changeAccount = operation({
     return result;
   },
 });
+
+/** The accounts on more machines whose rows are open in Engines > Accounts (by id); each starts closed. */
+export const openAccounts = data<readonly string[]>({ label: "paseo.profiles.open", initial: [] });
+
+/** Opens an account's machines, or closes them. */
+export const toggleAccount = operation({
+  label: "paseo.profiles.toggle",
+  input: z.object({ id: z.string() }),
+  depends: { open: openAccounts.controller },
+  run: ({ open }, { input: { id } }) => {
+    const opened = !open.get().includes(id);
+    open.set(opened ? [...open.get(), id] : open.get().filter((other) => other !== id));
+    return opened ? ({ kind: "opened" } as const) : ({ kind: "closed" } as const);
+  },
+});

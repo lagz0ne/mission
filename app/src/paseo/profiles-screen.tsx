@@ -30,6 +30,8 @@ import { ModelsSection } from "./engines-models";
 import { hostViews, watchHost } from "./hosts";
 import { GuidedLogin } from "./pairing";
 import {
+  openAccounts,
+  toggleAccount,
   addProfile,
   profileList,
   profilesKit,
@@ -175,8 +177,15 @@ function AccountGroups({ rows }: { rows: readonly Agent[] }) {
 
     const entries = host.book?.entries ?? [];
     const unread = { plan: "", windows: [], note: host.note ? "" : "Usage unavailable" };
+    // what the host lists, and a provider only its chats name (its usage and list may have failed)
     const ids = [
-      ...new Set([...host.accounts.map((one) => one.id), ...entries.map((one) => one.id)]),
+      ...new Set([
+        ...host.accounts.map((one) => one.id),
+        ...entries.map((one) => one.id),
+        ...there
+          .filter((row) => row.labels["paseo.parent-agent-id"] === undefined)
+          .map((row) => row.provider),
+      ]),
     ];
     return ids.map((id) => {
       const entry = entries.find((one) => one.id === id);
@@ -245,64 +254,101 @@ function HostNote({ host }: { host: HostUsage }) {
 }
 
 /**
- * One account: one machine shows its row as it is, with the machine's name; on more than one, the account folds its
- * machines (each with its own sign-in and controls) under one line with the fullest usage of them.
+ * One account: one machine shows its row as it is, with the machine's name; on more than one, a line with the fullest
+ * usage of them folds its machines (each with its own sign-in and controls). The machine rows keep their place in the
+ * tree either way: a linked host that loads late does not close a form open on this server's row (it starts open).
  */
 function AccountGroup({ places }: { places: readonly Place[] }) {
   const [first] = places;
+  const open = useData(openAccounts, (all) => all.includes(first?.id ?? ""));
+  const toggle = useRun(toggleAccount);
   if (!first) return null;
-  if (places.length === 1) return <PlaceRow place={first} where={first.name} />;
 
-  // the line shows the fullest window; with none, a real error (a rate limit), then a plan, then the tag
+  const many = places.length > 1;
+  return (
+    <div data-account={first.id}>
+      {many ? (
+        <GroupLine
+          places={places}
+          open={open}
+          toggle={() => toggle.run({ input: { id: first.id } })}
+        />
+      ) : null}
+      <div hidden={many && !open} className={many ? "divide-y border-t bg-muted/30" : undefined}>
+        {places.map((place) => (
+          <PlaceRow
+            key={place.server ?? "home"}
+            place={place}
+            title={many ? place.name : undefined}
+            where={many ? undefined : place.name}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The line of an account on more machines: its name, where it is, all their chats, the fullest usage. */
+function GroupLine({
+  places,
+  open,
+  toggle,
+}: {
+  places: readonly Place[];
+  open: boolean;
+  toggle: () => void;
+}) {
+  // the line shows the fullest known window; with none, a real error (a rate limit), then a plan, then the tag
   const unread = ["Usage unavailable", "unavailable", ""];
   const fullest = (place: Place) =>
     Math.max(
       place.usage.plan ? -2 : -4,
       unread.includes(place.usage.note) ? -4 : -1.5,
-      ...place.usage.windows.map((one) => one.usedPct ?? -1),
+      ...place.usage.windows.flatMap((one) => (one.usedPct === null ? [] : [one.usedPct])),
     );
-  const best = [...places].sort((a, b) => fullest(b) - fullest(a))[0] ?? first;
+  const best = [...places].sort((a, b) => fullest(b) - fullest(a))[0];
+  if (!best) return null;
 
+  const id = best.id;
   const label =
-    first.profile?.label ||
-    places.flatMap((place) => place.book?.entries.filter((one) => one.id === first.id) ?? [])[0]
-      ?.label ||
-    first.id;
-
+    places
+      .flatMap((place) => [
+        place.profile?.label,
+        ...(place.book?.entries.filter((one) => one.id === id).map((one) => one.label) ?? []),
+      ])
+      .find(Boolean) ?? id;
   const used = places.flatMap((place) =>
     place.rows.filter(
-      (row) => row.provider === first.id && row.labels["paseo.parent-agent-id"] === undefined,
+      (row) => row.provider === id && row.labels["paseo.parent-agent-id"] === undefined,
     ),
   );
 
   return (
-    <details data-account={first.id} className="group/account-group">
-      <summary className="relative flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 hover:bg-accent/60 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="text-sm font-medium text-foreground">{label}</span>
-              <UsageTag id={"all/" + first.id} usage={best.usage} />
-              <span data-account-places className="text-xs text-muted-foreground">
-                {places.map((place) => place.name).join(" · ")}
-              </span>
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={toggle}
+      className="group/account-group relative flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent/60 focus-visible:outline-ring"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="text-sm font-medium text-foreground">{label}</span>
+            <UsageTag id={"all/" + id} usage={best.usage} />
+            <span data-account-places className="text-xs text-muted-foreground">
+              {places.map((place) => place.name).join(" · ")}
             </span>
-            <Assignments rows={used} />
           </span>
-          <Usage id={"all/" + first.id} usage={best.usage} meters />
+          <Assignments rows={used} />
         </span>
-        <ChevronRight
-          aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground group-open/account-group:rotate-90"
-        />
-        <UsageEdge usage={best.usage} />
-      </summary>
-      <div className="divide-y border-t bg-muted/30">
-        {places.map((place) => (
-          <PlaceRow key={place.server ?? "home"} place={place} title={place.name} />
-        ))}
-      </div>
-    </details>
+        <Usage id={"all/" + id} usage={best.usage} meters />
+      </span>
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted-foreground group-aria-expanded/account-group:rotate-90"
+      />
+      <UsageEdge usage={best.usage} />
+    </button>
   );
 }
 
