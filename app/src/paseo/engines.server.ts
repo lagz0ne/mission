@@ -1,54 +1,109 @@
-import { operation } from "@tinkered/core";
+import { loadConfig } from "@repo/server/core/config.ts";
+import { accountRooms, pickAccount } from "@repo/src/mission/accounts.ts";
+import { cfg } from "@repo/src/mission/deps.ts";
+import { capsule, createScope, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { configOf } from "@/board/page.server";
 
 import type { EnginesRead } from "./account-contract";
+import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 
-// Engines > Defaults: the lead's engine as the mission config file says it, read on each call as `mission` reads it
-// (server/core/config.ts of the repo). A key the file leaves out has the value `mission` uses then.
+// Engines > Defaults and Rolling: the lead's engine as `mission` reads the config file (server/core/config.ts of the
+// repo), and rolling as its keeper judges each account (src/mission/accounts.ts), so the page cannot tell another story.
+// The shell's MISSION_* overrides are not the server's to see: the page shows the file.
 
-/** A key the file leaves out, or gives a wrong value, has the value `mission` uses then. */
-const said = z.object({
-  lead: z.catch(z.string().check(z.minLength(1)), "claude/claude-opus-5-5"),
-  mode: z.catch(z.string().check(z.minLength(1)), "auto"),
-  thinking: z.catch(z.string().check(z.minLength(1)), "high"),
-  ctxMax: z.catch(z.number().check(z.positive()), 400_000),
-  rotation: z.catch(
-    z.object({
-      accounts: z.catch(z.array(z.string()), []),
-      switchAt: z.catch(z.number().check(z.positive(), z.lte(100)), 95),
-    }),
-    { accounts: [], switchAt: 95 },
+/** The daemon's word on usage, as the keeper reads it (server/daemon-port.ts). */
+const usageSaid = z.object({
+  providers: z.catch(
+    z.array(
+      z.object({
+        providerId: z.string(),
+        status: z.string(),
+        error: z.catch(z.string(), ""),
+        windows: z.catch(
+          z.array(
+            z.object({
+              id: z.string(),
+              usedPct: z.catch(z.nullable(z.number()), null),
+              resetsAt: z.catch(z.string(), ""),
+            }),
+          ),
+          [],
+        ),
+      }),
+    ),
+    [],
   ),
 });
 
-/** What a new lead runs on, and its rolling; `failed` when the config file is no JSON object. */
+/** The keeper's own judges, in a scope of their own with the config they judge by. */
+const judges = capsule({
+  label: "engines.judges",
+  config: { cfg },
+  exports: { accountRooms, pickAccount },
+});
+
+/** What a new lead runs on, and its rolling; `failed` when the config file does not read. */
 export const enginesRead = operation({
   label: "engines.read",
   input: paseoApi["engines.read"].input,
-  depends: { configOf },
-  run: ({ configOf }): EnginesRead => {
-    const { raw } = configOf.run();
-    if (raw === null) {
-      return { kind: "failed", error: "The mission config file is no JSON object." };
+  depends: { configOf, link },
+  run: async ({ configOf, link }, { clock }): Promise<EnginesRead> => {
+    const { file, home } = configOf.run();
+    let config;
+    try {
+      config = loadConfig({ HOME: home }, file);
+    } catch (failed) {
+      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }
 
-    const cfg = said.parse(raw);
-    const cut = cfg.lead.indexOf("/");
-    const accounts = cfg.rotation.accounts.filter((one) => one !== "");
-
-    return {
-      kind: "read",
-      lead: {
-        provider: cut > 0 ? cfg.lead.slice(0, cut) : cfg.lead,
-        model: cut > 0 ? cfg.lead.slice(cut + 1) : "",
-      },
-      mode: cfg.mode,
-      thinking: cfg.thinking,
-      ctxMax: cfg.ctxMax,
-      rotation: accounts.length ? { accounts, switchAt: cfg.rotation.switchAt } : null,
+    const cut = config.lead.indexOf("/");
+    const lead = {
+      provider: cut > 0 ? config.lead.slice(0, cut) : config.lead,
+      model: cut > 0 ? config.lead.slice(cut + 1) : "",
     };
+    const base = {
+      kind: "read",
+      lead,
+      mode: config.mode,
+      thinking: config.thinking,
+      ctxMax: config.ctxMax,
+    } as const;
+    if (!config.rotation) return { ...base, rotation: null };
+
+    const said = usageSaid.safeParse(await link.call("listProviderUsage", []).catch(() => null));
+    const usage = said.success
+      ? said.data.providers.map((one) => ({
+          id: one.providerId,
+          status: one.status,
+          error: one.error,
+          windows: one.windows,
+        }))
+      : null;
+    const now = clock.currentTimeMillis();
+    const scope = await createScope({ capsules: [judges({ cfg: { ...config, cacheDir: "" } })] })
+      .ready;
+    try {
+      const rooms = await scope.run(judges.accountRooms, { input: { usage, now } });
+      const next = await scope.run(judges.pickAccount, {
+        input: { lead: config.lead, usage, now },
+      });
+      const slash = next.provider.indexOf("/");
+      return {
+        ...base,
+        rotation: {
+          switchAt: config.rotation.switchAt,
+          rooms,
+          next: {
+            account: slash > 0 ? next.provider.slice(0, slash) : next.provider,
+            why: next.why,
+          },
+        },
+      };
+    } finally {
+      await scope.close();
+    }
   },
 });

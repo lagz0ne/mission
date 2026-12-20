@@ -195,7 +195,14 @@ const enginesSaid = operation({
     mode: "auto",
     thinking: "high",
     ctxMax: 400_000,
-    rotation: { accounts: ["claude", "work"], switchAt: 95 },
+    rotation: {
+      switchAt: 95,
+      rooms: [
+        { id: "claude", out: true, room: 0, back: "2026-12-21T07:00:00Z", why: "weekly full" },
+        { id: "work", out: false, room: 60, back: "", why: "" },
+      ],
+      next: { account: "work", why: "" },
+    },
   }),
 });
 

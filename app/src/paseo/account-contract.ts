@@ -27,8 +27,14 @@ export type EnginesRead =
       thinking: string;
       /** the context window of a lead, in tokens */
       ctxMax: number;
-      /** the accounts a lead may move to, in order, and the used % at which one is out; null: no rolling */
-      rotation: { accounts: string[]; switchAt: number } | null;
+      /** rolling, as the mission tools judge it (src/mission/accounts.ts): each account in the config's order with its
+       *  room (100 - its most used live window; null: not known), out and why; the used % at which one is out; and the
+       *  account a new lead starts on now. null: no rolling. */
+      rotation: {
+        switchAt: number;
+        rooms: { id: string; out: boolean; room: number | null; back: string; why: string }[];
+        next: { account: string; why: string };
+      } | null;
     }
   | { kind: "failed"; error: string };
 

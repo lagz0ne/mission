@@ -144,8 +144,11 @@ test("Defaults and Rolling show the mission config, with each account's room", a
     expect(host.querySelector("[data-defaults]")?.textContent).toContain("400k tokens");
     await expect
       .poll(() => host.querySelector("[data-roll='claude']")?.textContent)
-      .toContain("97% used · out");
-    expect(host.querySelector("[data-roll='work']")?.textContent).toContain("2. Claude (work)");
+      .toContain("out: weekly full until");
+    expect(host.querySelector("[data-roll='work']")?.textContent).toContain(
+      "Claude (work)60% room",
+    );
+    expect(host.querySelector("[data-next]")?.textContent).toBe("Claude (work)");
     expect(host.querySelector("[data-rolling]")?.textContent).toContain("95% used");
   } finally {
     await act(async () => root.unmount());
