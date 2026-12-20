@@ -200,15 +200,17 @@ const streamGrace = 4_000;
  * The socket in use opened: a stream that still waits out its retry (Tinker's 50 ms doubling to 5 s) gets streamGrace
  * more before its link fault counts, so Reconnecting shows no sooner than 6 s after the open. Only the blip moves: the
  * fault stays, and a stream that never comes back still shows (a hung server, a refused watch). One grace for each
- * outage: a socket that opens and is shut again every few seconds does not push it on and on.
+ * outage: a socket that opens and is shut again every few seconds does not push it on and on. Only while the page
+ * shows, and only in an outage: an open while hidden, or with the link up, keeps the grace for the outage it is for.
  */
 const socketOpened = operation({
   label: "connection.socketOpened",
   depends: { facts: facts.controller },
   run: ({ facts }, { clock }) => {
     const was = facts.get();
-    if (was.linkSince !== null && was.graceFor === was.linkSince) return false;
-    facts.set({ ...was, linkFrom: clock.currentTimeMillis() + streamGrace, graceFor: was.linkSince });
+    const outage = was.linkSince;
+    if (outage === null || was.shownFrom === null || was.graceFor === outage) return false;
+    facts.set({ ...was, linkFrom: clock.currentTimeMillis() + streamGrace, graceFor: outage });
     return true;
   },
 });

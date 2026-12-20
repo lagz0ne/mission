@@ -476,6 +476,7 @@ test("the socket opened: a stream still waiting out its retry gets 4 s more, so 
   const { tab, server, status, pass } = await joined();
   const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
   await server.close();
+  await pass(0);
   socket(true);
   await pass(5_500);
   expect(status()).toEqual({ kind: "well" });
@@ -504,4 +505,30 @@ test("a socket that opens and is shut again every few seconds gets one grace for
   expect(status().kind).toBe("reconnecting");
 
   await tab.close();
+});
+
+test("a socket that opens while the page is hidden keeps the grace for the return", async () => {
+  const page = fakePage();
+  const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+  try {
+    const { tab, server, status, pass } = await joined();
+    page.hide();
+    await pass(0);
+    await server.close();
+    await pass(1_000);
+    socket(true);
+    await pass(10_000);
+
+    page.show();
+    await pass(300);
+    socket(true);
+    await pass(5_500);
+    expect(status()).toEqual({ kind: "well" });
+    await pass(600);
+    expect(status().kind).toBe("reconnecting");
+
+    await tab.close();
+  } finally {
+    Reflect.deleteProperty(globalThis, "document");
+  }
 });
