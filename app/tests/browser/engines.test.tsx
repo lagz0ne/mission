@@ -169,6 +169,11 @@ test("on a phone, a linked host's models fold, and a provider it cannot run fold
     expect(
       host.querySelector(`${far} details[data-inactive] [data-host-account='claude']`),
     ).toBeNull();
+    // an account with no usage read is one tag, and its border has no bar
+    expect(
+      host.querySelector(`${far} [data-host-account='claude'] [data-usage]`)?.textContent,
+    ).toBe("no usage");
+    expect(host.querySelector(`${far} [data-host-account='claude'] [data-usage-edge]`)).toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();

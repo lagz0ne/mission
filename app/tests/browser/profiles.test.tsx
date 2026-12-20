@@ -315,7 +315,8 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   inactive?.querySelector("summary")?.click();
   expect(inactive?.open).toBe(true);
   expect(row("gemini")).toBe("Geminiunavailable");
-  expect(row("opencode")).toBe("OpenCodeoff");
+  // a provider turned off is not shown (the human, 12-20)
+  expect(host.querySelector("[data-profile='opencode']")).toBeNull();
 
   // each account's usage under its row, as the daemon reports it: a full window in red; none for an account it skips
   const at = (iso: string) =>
@@ -323,20 +324,22 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
   const used = (id: string) => host.querySelector(`[data-usage='${id}']`)?.textContent ?? null;
   const tone = (id: string, window: string) =>
     host.querySelector(`[data-usage='${id}'] [data-window='${window}']`)?.className;
-  expect(used("claude")).toBe(
-    `Max 20x5-hour 100% resets ${at("2026-12-16T09:10:00Z")}Weekly 54% resets ${at("2026-12-20T07:00:00Z")}`,
-  );
+  // one short line: a reset only on a full window; how full shows on the row's border
+  expect(used("claude")).toBe(`Max 20x5-hour 100% resets ${at("2026-12-16T09:10:00Z")}Weekly 54%`);
+  expect(
+    required(host, "[data-profile='claude'] [data-usage-edge]").getAttribute("data-usage-edge"),
+  ).toBe("100");
   expect(tone("claude", "five_hour")).toBe("text-destructive");
   expect(tone("claude", "weekly")).toBe("");
   expect(used("work")).toBeNull();
   expect(used("gemini")).toBe("Free");
-  expect(used("opencode")).toBe("Day —");
+  expect(used("opencode")).toBeNull();
 
   // The linked host has its own heading.
   const box = host.querySelector("[data-host-accounts='srv_box'] h2")?.textContent;
   expect(box).toBe("box");
   expect(used("srv_box/claude")).toBe(
-    `Max 20x5-hour 100% resets ${at("2026-12-16T09:10:00Z")}Weekly 54% resets ${at("2026-12-20T07:00:00Z")}`,
+    `Max 20x5-hour 100% resets ${at("2026-12-16T09:10:00Z")}Weekly 54%`,
   );
 
   // a tap reads them again; a daemon that does not answer says why, and what was read stays

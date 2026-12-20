@@ -15,6 +15,7 @@ export function Usage({
 }) {
   const { plan, windows, note } = usage;
   if (![windows.length, note, plan].some(Boolean)) return null;
+  if (meters) return <UsageLine id={id} usage={usage} />;
 
   const style = meters
     ? {
@@ -34,6 +35,80 @@ export function Usage({
         <WindowUsage key={window.id} item={window} meter={meters} />
       ))}
       {note ? <span className={style.note}>{note}</span> : null}
+    </span>
+  );
+}
+
+const chip = "w-fit max-w-full rounded bg-muted px-1.5 py-0.5 font-medium text-foreground";
+
+/**
+ * Engines (the human, 12-20): one short line; how full shows on the row's border (UsageEdge). An account with no usage
+ * read (a long-term token, a host that does not say) is one tag, not a sentence.
+ */
+function UsageLine({ id, usage }: { id: string; usage: AccountUsage }) {
+  const { plan, windows, note } = usage;
+  const unread = note === "Usage unavailable";
+  // no usage read at all: the tag beside the name says it (UsageTag), no line here
+  if (unread && !plan && !windows.length) return null;
+  return (
+    <span
+      data-usage={id}
+      className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums"
+    >
+      {plan ? <span className={chip}>{plan}</span> : null}
+      {windows.map((window) => (
+        <WindowLine key={window.id} item={window} />
+      ))}
+      {note && !unread ? <span className="text-destructive">{note}</span> : null}
+    </span>
+  );
+}
+
+/** An account with no usage read (a long-term token, a host that does not say): one tag beside its name. */
+export function UsageTag({ id, usage }: { id: string; usage: AccountUsage }) {
+  const { plan, windows, note } = usage;
+  if (note !== "Usage unavailable" || plan || windows.length) return null;
+  return (
+    <span data-usage={id} className={chip + " text-xs"}>
+      no usage
+    </span>
+  );
+}
+
+/** One window in a few words; its reset only when it is full (then it is what matters). */
+function WindowLine({ item }: { item: UsageWindow }) {
+  const { label, usedPct, resetsAt } = item;
+  const full = (usedPct ?? 0) >= 100;
+  const reset = Number.isFinite(Date.parse(resetsAt))
+    ? new Date(resetsAt).toLocaleString([], {
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+  return (
+    <span data-window={item.id} className={full ? "text-destructive" : undefined}>
+      {label} {usedPct === null ? "—" : Math.round(usedPct) + "%"}
+      {full && reset ? " resets " + reset : ""}
+    </span>
+  );
+}
+
+/** The row's bottom border, filled as far as its fullest window: every account row reads the same way. */
+export function UsageEdge({ usage }: { usage: AccountUsage }) {
+  const used = usage.windows.flatMap((window) => (window.usedPct === null ? [] : [window.usedPct]));
+  if (!used.length) return null;
+  const most = Math.max(...used);
+  return (
+    <span
+      aria-hidden="true"
+      data-usage-edge={Math.round(most)}
+      className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-muted"
+    >
+      <span
+        className={"block h-full " + (most >= 100 ? "bg-destructive" : "bg-primary")}
+        style={{ width: `${Math.max(0, Math.min(100, most))}%` }}
+      />
     </span>
   );
 }

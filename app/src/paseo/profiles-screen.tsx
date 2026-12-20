@@ -37,7 +37,7 @@ import {
   saveToken,
   signInProfile,
 } from "./profiles";
-import { Usage } from "./usage";
+import { Usage, UsageEdge, UsageTag } from "./usage";
 
 const panel = "min-h-0 flex-1 overflow-auto px-4 py-2 sm:px-6";
 const column = "mx-auto flex max-w-2xl flex-col gap-4";
@@ -88,7 +88,9 @@ export function ProfilesSection() {
   const engines = useRun(readEngines);
   const compact = useRun(readCompact);
 
-  const inactive = list.profiles.filter(
+  // a provider turned off is not shown at all (the human, 12-20); one that is on but cannot run folds away
+  const shown = list.profiles.filter((profile) => profile.enabled);
+  const inactive = shown.filter(
     (profile) =>
       !profile.custom &&
       (!profile.enabled || profile.status === "unavailable") &&
@@ -132,7 +134,7 @@ export function ProfilesSection() {
           </p>
         ) : null}
         <SettingsCard>
-          {list.profiles
+          {shown
             .filter((one) => !inactive.includes(one))
             .map((one) => (
               <ProfileRow key={one.id} profile={one} rows={rows} />
@@ -277,12 +279,16 @@ function AccountRow({ id, profile, usage, book, server, rows }: Account) {
       summary={
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-            <Identity name={name} account={account} />
+            <span className="flex min-w-0 flex-wrap items-center gap-2">
+              <Identity name={name} account={account} />
+              <UsageTag id={key} usage={usage} />
+            </span>
             <Assignments rows={matches} />
           </span>
           <Usage id={key} usage={usage} meters />
         </span>
       }
+      edge={<UsageEdge usage={usage} />}
     >
       <AccountDetails
         id={id}
@@ -303,20 +309,23 @@ function AccountFold({
   remote,
   expandable,
   summary,
+  edge,
   children,
 }: {
   id: string;
   remote: boolean;
   expandable: boolean;
   summary: ReactNode;
+  edge: ReactNode;
   children: ReactNode;
 }) {
-  const row = "flex min-h-11 items-center gap-2 px-3 py-2";
+  const row = "relative flex min-h-11 items-center gap-2 px-3 py-2";
   const attributes = remote ? { "data-host-account": id } : { "data-profile": id };
   if (!expandable) {
     return (
       <div {...attributes} className={row}>
         {summary}
+        {edge}
       </div>
     );
   }
@@ -333,6 +342,7 @@ function AccountFold({
           aria-hidden="true"
           className="size-4 shrink-0 text-muted-foreground group-open/account:rotate-90"
         />
+        {edge}
       </summary>
       {children}
     </details>
@@ -350,7 +360,8 @@ function HostAccounts({ host }: { host: HostUsage }) {
 
   const ids = new Set(host.accounts.map((one) => one.id));
   const listed = () => host.book?.entries ?? [];
-  // a provider the host cannot run and no chat uses folds away, as on this server
+  // a provider turned off there is not shown; one it cannot run and no chat uses folds away, as on this server
+  const off = (id: string) => listed().some((one) => one.id === id && !one.enabled);
   const idle = (id: string) =>
     listed().some((one) => one.id === id && one.status === "unavailable") &&
     !rows.some((row) => row.provider === id);
@@ -378,7 +389,7 @@ function HostAccounts({ host }: { host: HostUsage }) {
       windows: [],
       note: host.note ? "" : "Usage unavailable",
     })),
-  ];
+  ].filter((one) => !off(one.id));
 
   return (
     <div data-host-accounts={host.serverId} className="contents">
