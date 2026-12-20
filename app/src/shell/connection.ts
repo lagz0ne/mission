@@ -24,9 +24,8 @@ export const linkLogKey = "mission.linkLog";
 
 /**
  * A window event whose detail says the tab's socket is open (true) or not (false): sent at each dial, open and close of
- * the socket in use (cmds/browser.tsx). While it is open the link is up, even while a stream still waits out its retry
- * (Tinker's 50 ms doubling to 5 s; the tab's record, 12-20 01:00: the socket open 0.26 s after a show, the streams back
- * 3.1 s later, and the bar up between).
+ * the socket in use (cmds/browser.tsx). An open gives the streams their grace (socketOpened; the tab's record, 12-20
+ * 01:00: the socket open 0.26 s after a show, the streams back 3.1 s later, and the bar up between).
  */
 export const socketEvent = "mission:socket";
 
@@ -82,6 +81,8 @@ type Facts = {
   backAt: number | null;
   /** Since when the page shows (ms; 0: from the start), or none while it is hidden. */
   shownFrom: number | null;
+  /** The link counts its blip from no sooner than this: 4 s after the socket in use opened (socketEvent). */
+  linkFrom: number;
 };
 
 /** A trouble the bar says, in order: offline, signed out, reconnecting, Paseo out of reach. */
@@ -107,6 +108,7 @@ const facts = data<Facts>({
     shown: false,
     backAt: null,
     shownFrom: 0,
+    linkFrom: 0,
   },
 });
 
@@ -181,9 +183,28 @@ const starts = operation({
   run: ({ facts: seen }) => {
     const from = seen.shownFrom;
     if (from === null) return [];
-    return [seen.offSince, seen.linkSince, seen.paseoSince]
+    const link = seen.linkSince === null ? null : Math.max(seen.linkSince, seen.linkFrom);
+    return [seen.offSince, link, seen.paseoSince]
       .filter((at) => at !== null)
       .map((at) => Math.max(at, from));
+  },
+});
+
+/** How long a stream may still wait out its retry after the socket opened, before its link fault counts. */
+const streamGrace = 4_000;
+
+/**
+ * The socket in use opened: a stream that still waits out its retry (Tinker's 50 ms doubling to 5 s) gets streamGrace
+ * more before its link fault counts, so Reconnecting shows no sooner than 6 s after the open. Only the blip moves: the
+ * fault stays, and a stream that never comes back still shows (a hung server, a refused watch).
+ */
+const socketOpened = operation({
+  label: "connection.socketOpened",
+  depends: { facts: facts.controller },
+  run: ({ facts }, { clock }) => {
+    const was = facts.get();
+    facts.set({ ...was, linkFrom: clock.currentTimeMillis() + streamGrace });
+    return true;
   },
 });
 
@@ -401,14 +422,12 @@ export const connection = capsule({
       const stopBar = bar.watch(sayBar);
       const fromSocket = (event: Event) => note(String(Reflect.get(event, "detail")));
       globalThis.addEventListener(linkNoteEvent, fromSocket, { signal: closing });
-      // the socket open or not (socketEvent); none heard yet (a test, a page with no socket): the streams alone say
-      let socketUp: boolean | null = null;
+      // the socket in use opened (socketEvent, true): the streams get their grace, and the tab looks again
       const fromWire = (event: Event) => {
-        socketUp = Reflect.get(event, "detail") === true;
-        bell.dispatchEvent(new Event("ring"));
+        if (Reflect.get(event, "detail") !== true) return;
+        void run(socketOpened, {}, why).then(() => bell.dispatchEvent(new Event("ring")));
       };
       globalThis.addEventListener(socketEvent, fromWire, { signal: closing });
-      const linkDown = (faulted: boolean) => faulted && socketUp !== true;
       closing.addEventListener("abort", stopBar, { once: true });
       // the page hidden or shown: a row, and the bar counts from when it shows (setShown)
       const page = globalThis.document;
@@ -445,11 +464,10 @@ export const connection = capsule({
               bell.addEventListener("ring", () => go(), { once: true, signal: lap.signal });
             });
 
-            const faulted =
+            const link =
               paseoFaults.get().reach?.fault === "link" ||
               buildFaults.get().build?.fault === "link";
-            noteLink(faulted);
-            const link = linkDown(faulted);
+            noteLink(link);
             const seen = await run(look, { input: { link, paseo: reach.get() === "out" } }, why);
             if (seen.probe) {
               lap.abort();

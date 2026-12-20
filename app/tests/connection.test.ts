@@ -472,24 +472,20 @@ test("Reconnecting, then the page hides: the bar goes quiet, with no Back; shown
   }
 });
 
-test("the socket open while a stream still waits out its retry: no Reconnecting; the socket not open: Reconnecting after 2 s (the tab's record, 12-20 01:00)", async () => {
+test("the socket opened: a stream still waiting out its retry gets 4 s more, so Reconnecting shows no sooner than 6 s; a stream that never comes back still shows (the tab's record, 12-20 01:00)", async () => {
   const { tab, server, status, pass } = await joined();
   const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
-  try {
-    socket(true);
-    await server.close();
-    await pass(2_000);
-    await pass(3_000);
-    expect(status()).toEqual({ kind: "well" });
+  await server.close();
+  socket(true);
+  await pass(5_500);
+  expect(status()).toEqual({ kind: "well" });
+  await pass(500);
+  expect(status().kind).toBe("reconnecting");
 
-    socket(false);
-    await pass(1_500);
-    expect(status()).toEqual({ kind: "well" });
-    await pass(500);
-    expect(status().kind).toBe("reconnecting");
+  // a second open while it shows: the bar stays up until the streams are back
+  socket(true);
+  await pass(1_000);
+  expect(status().kind).toBe("reconnecting");
 
-    await tab.close();
-  } finally {
-    socket(false);
-  }
+  await tab.close();
 });
