@@ -30,7 +30,7 @@ const limits = operation({
 const roomList = operation({
   label: "rotation.rooms",
   depends: { accountRooms },
-  run: ({ accountRooms }, { input }: { input: { usage: PortUsage[] | null; now: number; limits: Limit[] } }) => accountRooms.run({ input }),
+  run: ({ accountRooms }, { input }: { input: { usage: PortUsage[] | null; now: number; limits: Limit[]; ids?: string[] } }) => accountRooms.run({ input }),
 });
 const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves, resumes, limits, roomList } });
 
@@ -67,7 +67,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   };
   // a host plans with only the accounts it has: a profile of another host is not there to move to
   const here = (c: Config, have: string[] | null): Config => (!c.rotation || !have ? c
-    : { ...c, rotation: { ...c.rotation, accounts: c.rotation.accounts.filter((a) => have.includes(a)) } });
+    : { ...c, rotation: { ...c.rotation, accounts: c.rotation.accounts.filter((a) => have.includes(a)), fallback: c.rotation.fallback?.filter((a) => have.includes(a)) } });
+  // the accounts a lead can be on: the rotation's and its fallback's
+  const every = (c: Config): string[] => [...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])];
   const asked = new Map<string, { from: string; at: number }>();
   // per host: the accounts a turn found out, until their reset (ms); told: when a lead was last told to go on
   const outs = new Map<string, Map<string, number>>();
@@ -93,9 +95,10 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const live = await createScope({ capsules: [p] }).ready;
     let planned: Move[], goOn: Resume[];
     try {
-      const out = outOn(name, key, await live.run(p.limits, { input: { agents, now: now() } }), c.rotation?.accounts ?? []);
+      const out = outOn(name, key, await live.run(p.limits, { input: { agents, now: now() } }), every(c));
       if (o.waits) {
-        const rooms = await live.run(p.roomList, { input: { usage, now: now(), limits: out } });
+        // a fallback with room: no lead waits
+        const rooms = await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c) } });
         if (rooms.length && rooms.every(r => r.out)) {
           const first = Math.min(...rooms.map(r => Date.parse(r.back)).filter(Number.isFinite));
           for (const a of leads) {

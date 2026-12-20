@@ -181,13 +181,17 @@ export interface Move { id: string; from: string; to: string; model: string | nu
  * The leads to move now: a lead whose account is out, that runs a turn (it moves when the turn ends) or whose last turn
  * failed or stopped on the usage limit (it moves now, and the move's prompt starts it again). An idle lead stays: its next turn fails if the account
  * is still out, and the next look moves it then. Every account out: no move, the lead waits. A lead is never moved back
- * when its first account resets: each move costs a cold cache.
+ * when its first account resets: each move costs a cold cache. A lead on a fallback that is out moves too: back to a
+ * rolling account with room, or to another fallback.
  */
 export const planMoves = operation({
   label: "account.moves",
-  depends: { accountRooms, pickAccount },
+  depends: { accountRooms, pickAccount, cfg },
   run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[] }>): Move[] => {
-    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits } });
+    const fallback = d.cfg.rotation?.fallback ?? [];
+    // every account a lead can be on: the rotation's, then the fallback's
+    const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
+    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, ids } });
     const out = new Map(rooms.filter((r) => r.out).map((r) => [r.id, r]));
     if (out.size === 0) return [];
 
@@ -202,7 +206,8 @@ export const planMoves = operation({
       const text = `Mission moved you from account ${from.id} (out: ${from.why}${until}) to ${picked.provider}. `
         + "Your context is a handoff of your last turns: read your road and the ledger, then go on with your work.";
       // a fallback is another account, maybe another harness: its own defaults, not the lead's model, mode and thinking
-      if (picked.fallback) return [{ id: lead.id, from: from.id, to: picked.provider, model: null, mode: null, thinking: null, text }];
+      // and a lead on a fallback has its model, not the rotation's: it takes the account's own defaults back too
+      if (picked.fallback || fallback.includes(from.id)) return [{ id: lead.id, from: from.id, to: picked.provider, model: null, mode: null, thinking: null, text }];
       return [{ id: lead.id, from: from.id, to: picked.provider, model: lead.model ?? null, mode: lead.mode ?? null, thinking: lead.thinking ?? null, text }];
     });
   },
@@ -214,14 +219,15 @@ export interface Resume { id: string; account: string; text: string }
 
 /**
  * The leads to tell to go on where they are: a lead that is not running, whose last turn stopped on the usage limit,
- * on an account of the rotation that is not out now (the reset passed). A lead whose account is still out waits, or
- * planMoves moves it.
+ * on an account of the rotation or its fallback that is not out now (the reset passed). A lead whose account is still
+ * out waits, or planMoves moves it.
  */
 export const planResumes = operation({
   label: "account.resumes",
-  depends: { accountRooms },
+  depends: { accountRooms, cfg },
   run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[] }>): Resume[] => {
-    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits } });
+    const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
+    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, ids } });
     return input.leads.flatMap((lead) => {
       const r = rooms.find((x) => x.id === lead.provider);
       if (!r || r.out || lead.status === "running" || !LIMIT.test(lead.lastError ?? "")) return [];

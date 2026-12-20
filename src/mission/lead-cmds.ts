@@ -223,11 +223,12 @@ export const spawnLead = operation({
     // Only for a harness that takes one: the ACP ones (Copilot, Cursor, Kimi, Kiro, Trae ...) do not (docs/research/embed.md).
     // The pointer is server/both-port.ts LEAD_POINTER: a run on a daemon that takes no session puts the rules back there
     const rulesText = session ? d.rules.run({ input: m }) : "";
-    const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes(c.lead.split("/")[0] ?? "");
-    const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
     // the account with the most room, when the config has a rotation (src/mission/accounts.ts); else the config's lead
     const usage = c.rotation && P.usage ? await P.usage().catch(() => null) : null;
     const account = d.pickAccount.run({ input: { lead: c.lead, usage, now: clock.currentTimeMillis() } });
+    // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
+    const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback ? account.provider : c.lead).split("/")[0] ?? "");
+    const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
     if (account.why !== "") h.err(`mission: ${account.why}\n`);
     // a fallback is another account, maybe another harness: it starts on its own defaults
     if (account.fallback) h.err(`mission: every account is out; the lead starts on the fallback ${account.provider}\n`);
@@ -538,7 +539,8 @@ export const hostStart = operation({
       }
       made = plan.agentId;
       let id = "";
-      try { id = await P.run({ workspace: w, provider, mode: fallback ? undefined : c.mode, thinking: fallback ? undefined : c.thinking, title: `m: ${key}`, labels, prompt: first, session }); }
+      // a fallback may be a harness that takes no system prompt: its first prompt carries the rules too
+      try { id = await P.run({ workspace: w, provider, mode: fallback ? undefined : c.mode, thinking: fallback ? undefined : c.thinking, title: `m: ${key}`, labels, prompt: fallback ? catchUp + prompt : first, session }); }
       catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for ${key} on host ${name}`); }
       if (id !== plan.agentId) {
         // its token names the id Mission chose: a lead with another id could not use it

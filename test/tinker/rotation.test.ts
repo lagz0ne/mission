@@ -402,3 +402,39 @@ test("the config's fallback: strings only, and an account of the rotation is no 
   expect(rotationOf({ accounts: ["a", "b"], fallback: ["b", "c", 3, ""] })).toEqual({ rotation: { accounts: ["a", "b"], switchAt: 95, fallback: ["c"] } });
   expect(rotationOf({ accounts: ["a"], fallback: "c" })).toEqual({ rotation: { accounts: ["a"], switchAt: 95 } });
 });
+
+test("a lead on a fallback that is out moves back to a rolling account with room, on that account's own defaults", async () => {
+  const p = probe({ cfg: { ...base, rotation: { ...rot, fallback: ["codex", "kimi"] } } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const usage = [used("claude", [97, at(1)]), used("claude-b", [20, at(2)]), used("claude-c", [96, at(3)]), used("codex", [99, at(5)])];
+  const got = await live.run(p.moves, { input: { leads: [lead("fffffff-1", "codex", "running")], usage, now: NOW } });
+  // every rolling account out too: the next fallback
+  const still = [used("claude", [97, at(1)]), used("claude-b", [99, at(2)]), used("claude-c", [96, at(3)]), used("codex", [99, at(5)])];
+  const next = await live.run(p.moves, { input: { leads: [lead("fffffff-1", "codex", "running")], usage: still, now: NOW } });
+  await live.close();
+  expect(got.map((m) => [m.from, m.to, m.model, m.mode, m.thinking])).toEqual([["codex", "claude-b", null, null, null]]);
+  expect(next.map((m) => [m.from, m.to])).toEqual([["codex", "kimi"]]);
+});
+
+test("a lead on a fallback whose usage limit reset is told to go on", async () => {
+  const p = probe({ cfg: { ...base, rotation: { ...rot, fallback: ["codex"] } } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const waiting = { ...lead("ggggggg-1", "codex", "idle"), lastError: "You've hit your usage limit" };
+  const got = await live.run(p.goOn, { input: { leads: [waiting], usage: [used("codex", [10, at(5)])], now: NOW } });
+  await live.close();
+  expect(got.map((r) => r.account)).toEqual(["codex"]);
+});
+
+test("the keeper on a host moves a lead only to a fallback that host has", async () => {
+  const switched: string[] = [];
+  const port = {
+    usage: async () => [used("claude", [97, at(1)]), used("claude-b", [99, at(2)]), used("claude-c", [96, at(3)])],
+    agents: async () => [lead("hhhhhhh-1", "claude", "running")],
+    providers: async () => ["claude", "claude-b", "claude-c", "kimi"],
+    switchProvider: async (id: string, to: { provider: string }) => { switched.push(`${id} ${to.provider}`); },
+  } as unknown as PaseoPort;
+  const k = keepAccounts({ cfg: { ...base, rotation: { ...rot, fallback: ["codex", "kimi"] } }, ports: async () => ({ ports: [{ name: "far", port }], close: async () => {} }), now: () => NOW, everyMs: 0 });
+  await k.look();
+  k.close();
+  expect(switched).toEqual(["hhhhhhh-1 kimi"]);
+});
