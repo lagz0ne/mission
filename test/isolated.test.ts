@@ -50,6 +50,7 @@ for (const provider of ["claude", "codex", "copilot", "opencode", "pi", "omp", "
   test(`${provider} open filters the incoming prompt and the launched process environment`, async () => {
     const first = await open(provider, "create");
     expect(first.appendSystemPrompt).toHaveLength(1);
+    expect([first.env.MISSION_KEY, first.env.HUBQ_FROM]).toEqual(["alpha/probe", "alpha/probe"]);
     expect(first.appendSystemPrompt[0]).toContain("Your mission rules");
     expect(first.tools.map((t: { name: string }) => t.name)).toEqual(TOOLS.map(t => t.name));
     expect(first.mcpServers).toEqual({});
@@ -68,8 +69,20 @@ for (const provider of ["claude", "codex", "copilot", "opencode", "pi", "omp", "
     expect(run.stdout).not.toContain("personal");
     expect(run.stdout).toContain("HOME=" + first.env.HOME + "\n");
     expect(run.stdout).toContain("PI_CODING_AGENT_DIR=" + piDir + "\n");
+    expect(run.stdout).toContain("MISSION_KEY=alpha/probe\n");
+    expect(run.stdout).toContain("HUBQ_FROM=alpha/probe\n");
   });
 }
+
+test("a linked lead's launched shell names its mission from its labels", async () => {
+  const lead = await open("codex", "create", { agentId: "linked-key", workspaceId: "key-ws", labels: { role: "lead", missionLink: "home", project: "ops", mission: "probe" } });
+  const [cmd, ...args] = lead.wrap;
+  const run = spawnSync(cmd, [...args, "/usr/bin/env"], { env: personal, encoding: "utf8" });
+  expect(run.status).toBe(0);
+  expect(run.stdout).toContain("MISSION_KEY=ops/probe\n");
+  expect(run.stdout).toContain("HUBQ_FROM=ops/probe\n");
+  await hooks["agent.archive.after"]({ agent: { id: "linked-key" } }, {});
+});
 
 for (const linked of [false, true]) {
   test(`history resumes the ${linked ? "linked" : "local"} lead's provider home without interactive tools`, async () => {

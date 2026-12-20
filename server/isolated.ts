@@ -126,7 +126,7 @@ export async function needsClaudeExclusions(provider: string, paseo: PluginHookC
 
 // Only the scratch daemon sets this root. Provider ids include user-defined names,
 // so neither they nor the agent id can be used directly as a path component.
-export function isolatedOpen(request: PluginSessionOpenRequest, root: string, shim?: string, claude = request.provider === "claude"): PluginSessionOpenRequest {
+export function isolatedOpen(request: PluginSessionOpenRequest, root: string, shim?: string, claude = request.provider === "claude", extra: Record<string, string> = {}): PluginSessionOpenRequest {
   if (request.wrap) throw new Error("Mission isolation cannot replace another launch wrapper");
   root = launchPath(root, "root");
   if (shim !== undefined) {
@@ -157,6 +157,8 @@ export function isolatedOpen(request: PluginSessionOpenRequest, root: string, sh
     CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: codexHome,
     // Paseo's Pi adapter reads global MCP settings before launching the child.
     PI_CODING_AGENT_DIR: join(home, ".pi", "agent"),
+    // The lead's mission (MISSION_KEY, HUBQ_FROM), from the plugin. It must be in the wrapper too.
+    ...extra,
   };
   // Providers can merge the daemon environment back in after agent.open.before.
   // Repeat the allowlist at exec. Never put credentials in wrapper arguments.
