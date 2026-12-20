@@ -77,6 +77,82 @@ for (const provider of ["pi", "custom"]) {
   });
 }
 
+test("home entries that add instructions, code, hooks or servers refuse the open whatever they hold", () => {
+  const f = fixture("custom", false);
+  try {
+    const home = f.open();
+    for (const path of [".pi/agent/AGENTS.md", ".pi/agent/CLAUDE.md", ".pi/agent/SYSTEM.md", ".pi/agent/APPEND_SYSTEM.md",
+      ".pi/agent/extensions", ".pi/agent/skills", ".pi/agent/prompts", ".claude/agents",
+      ".claude/output-styles", ".codex/prompts", ".codex/rules", ".codex/hooks.json", ".codex/plugins"]) {
+      const full = join(home, path);
+      mkdirSync(dirname(full), { recursive: true, mode: 0o700 });
+      for (const make of [() => writeFileSync(full, ""), () => mkdirSync(full), () => symlinkSync(join(f.dir, "absent"), full)]) {
+        make();
+        expect(() => f.open()).toThrow(path + " to be absent");
+        rmSync(full, { recursive: true, force: true });
+      }
+    }
+    expect(f.open()).toBe(home);
+  } finally { f.cleanup(); }
+});
+
+test("Claude's own plugin store may stay; any other plugin entry refuses the open", () => {
+  const f = fixture("custom", false);
+  try {
+    const home = f.open();
+    const plugins = join(home, ".claude", "plugins");
+    mkdirSync(join(plugins, "store"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(plugins, "store", "builtin.json"), "{}", { mode: 0o600 });
+    expect(f.open()).toBe(home);
+    for (const make of [() => writeFileSync(join(plugins, "installed_plugins.json"), "{}"), () => mkdirSync(join(plugins, "marketplaces")),
+      () => mkdirSync(join(plugins, "store", "deep")), () => symlinkSync(join(f.dir, "x"), join(plugins, "store", "link.json"))]) {
+      make();
+      expect(() => f.open()).toThrow(".claude/plugins to hold only Claude's own store");
+      for (const n of ["installed_plugins.json", "marketplaces", "store/deep", "store/link.json"]) rmSync(join(plugins, n), { recursive: true, force: true });
+    }
+    rmSync(plugins, { recursive: true });
+    writeFileSync(plugins, "");
+    expect(() => f.open()).toThrow(".claude/plugins");
+  } finally { f.cleanup(); }
+});
+
+test("a private provider file that names its own servers, plugins, hooks or instructions refuses the open", () => {
+  const f = fixture("custom", false);
+  try {
+    const home = f.open();
+    const cases: [string, string, string][] = [
+      [".claude.json", JSON.stringify({ mcpServers: { x: { command: "x" } } }), "mcpServers"],
+      [".claude.json", JSON.stringify({ projects: { "/w": { mcpServers: { x: {} } } } }), "projects.*.mcpServers"],
+      [".claude/.claude.json", JSON.stringify({ mcpServers: { x: {} } }), "mcpServers"],
+      [".claude/settings.json", JSON.stringify({ enabledPlugins: { "p@m": true } }), "enabledPlugins"],
+      [".claude/settings.json", JSON.stringify({ hooks: { Stop: [] } }), "hooks"],
+      [".claude/settings.local.json", JSON.stringify({ enableAllProjectMcpServers: true }), "enableAllProjectMcpServers"],
+      [".pi/agent/settings.json", JSON.stringify({ packages: ["npm:x"] }), "packages"],
+      [".pi/agent/settings.json", JSON.stringify({ extensions: ["/x.ts"] }), "extensions"],
+    ];
+    for (const [path, body, key] of cases) {
+      const full = join(home, path);
+      mkdirSync(dirname(full), { recursive: true, mode: 0o700 });
+      writeFileSync(full, body, { mode: 0o600 });
+      expect(() => f.open()).toThrow(key + " in " + path);
+      expect(readFileSync(full, "utf8")).toBe(body);
+      rmSync(full);
+    }
+    for (const line of ["[mcp_servers.x]\ncommand = \"x\"", "developer_instructions = \"x\"", "  model_instructions_file = \"/x\""]) {
+      const full = join(home, ".codex/config.toml");
+      writeFileSync(full, "model = \"m\"\n" + line + "\n", { mode: 0o600 });
+      expect(() => f.open()).toThrow(".codex/config.toml with MCP servers or instructions");
+      rmSync(full);
+    }
+    // What providers write for themselves still opens: empty keys, unrelated settings, a model choice.
+    writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: {}, projects: { "/w": { mcpServers: {}, allowedTools: [] } }, numStartups: 3 }), { mode: 0o600 });
+    writeFileSync(join(home, ".pi/agent/settings.json"), JSON.stringify({ sessionDir: "s", packages: [] }), { mode: 0o600 });
+    writeFileSync(join(home, ".codex/config.toml"), "model = \"m\"\n[projects.\"/w\"]\ntrust_level = \"trusted\"\n", { mode: 0o600 });
+    writeFileSync(join(home, ".claude/settings.local.json"), "not json", { mode: 0o600 });
+    expect(f.open()).toBe(home);
+  } finally { f.cleanup(); }
+});
+
 test("a dangling link or a directory cannot stand in for an optional configuration file", () => {
   const f = fixture("custom", false);
   try {

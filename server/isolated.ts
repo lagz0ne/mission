@@ -1,7 +1,7 @@
 import type { PluginHookContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { BUILTIN_PROVIDER_IDS } from "@getpaseo/protocol/provider-manifest";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, opendirSync, readFileSync, realpathSync, writeFileSync, type Stats } from "node:fs";
+import { lstatSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, writeFileSync, type Stats } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 
 // Check configured paths from the top down, before mkdir can follow a link.
@@ -67,12 +67,67 @@ function checkCollection(home: string, path: string) {
   }
 }
 
+// Entries that refuse the open whatever their content (see checkInputs).
+const ABSENT = [
+  ".pi/agent/mcp.json", ".pi/agent/AGENTS.md", ".pi/agent/CLAUDE.md", ".pi/agent/SYSTEM.md", ".pi/agent/APPEND_SYSTEM.md",
+  ".pi/agent/extensions", ".pi/agent/skills", ".pi/agent/prompts",
+  ".claude/agents", ".claude/output-styles",
+  ".codex/prompts", ".codex/rules", ".codex/hooks.json", ".codex/plugins",
+];
+// JSON files a provider writes for itself, and the keys that must stay empty.
+// "projects.*.mcpServers" checks that key in every project entry.
+const GRANTING: [string, string[]][] = [
+  [".claude.json", ["mcpServers", "projects.*.mcpServers"]],
+  [".claude/.claude.json", ["mcpServers", "projects.*.mcpServers"]],
+  [".claude/settings.json", ["mcpServers", "enabledPlugins", "extraKnownMarketplaces", "hooks", "enableAllProjectMcpServers", "enabledMcpjsonServers"]],
+  [".claude/settings.local.json", ["mcpServers", "enabledPlugins", "extraKnownMarketplaces", "hooks", "enableAllProjectMcpServers", "enabledMcpjsonServers"]],
+  [".pi/agent/settings.json", ["packages", "extensions", "skills", "prompts"]],
+];
+// A real folder of private regular files, with no folder or link inside.
+function onlyFiles(dir: string): boolean {
+  const entry = lstatSync(dir, { throwIfNoEntry: false });
+  return !!entry?.isDirectory() && readdirSync(dir).every((n) => { const e = lstatSync(join(dir, n)); return e.isFile() && privateInput(e); });
+}
+const full = (v: unknown): boolean => v !== undefined && v !== null && v !== false &&
+  !(typeof v === "object" && Object.keys(v as object).length === 0);
+function refuseKeys(home: string, path: string, keys: string[]) {
+  const entry = lstatSync(join(home, path), { throwIfNoEntry: false });
+  if (!entry?.isFile()) return;
+  let data: Record<string, unknown>;
+  // A file the provider cannot read either adds nothing; the link checks still apply.
+  try { data = JSON.parse(readFileSync(join(home, path), "utf8")); } catch { return; }
+  if (!data || typeof data !== "object") return;
+  for (const key of keys) {
+    const [head, , tail] = key.split(".");
+    const values = tail ? Object.values((data[head!] ?? {}) as Record<string, Record<string, unknown>>).map((p) => p?.[tail]) : [data[key]];
+    if (values.some(full)) throw new Error("Mission isolation refuses " + key + " in " + path + ". Use Mission grants and rules.");
+  }
+}
+
 // Check this fixed set for all providers, including wrappers and aliases.
 function checkInputs(home: string) {
-  // Paseo's Pi adapter merges this file before launch. Even a private copy
-  // can introduce servers that home never granted to the lead.
-  if (lstatSync(join(home, ".pi/agent/mcp.json"), { throwIfNoEntry: false })) {
-    throw new Error("Mission isolation requires .pi/agent/mcp.json to be absent. Use Mission grants for Pi MCP servers.");
+  // No provider writes these for itself in a fresh home. Each one can add
+  // instructions, code, hooks or MCP servers that Mission never granted, and
+  // the private home lasts across resumes, so any entry refuses the open.
+  for (const path of ABSENT) {
+    if (lstatSync(join(home, path), { throwIfNoEntry: false })) {
+      throw new Error("Mission isolation requires " + path + " to be absent. " + (path === ".pi/agent/mcp.json"
+        ? "Use Mission grants for Pi MCP servers." : "Remove it from the lead's private home."));
+    }
+  }
+  // Claude keeps its own usage counters in plugins/store and makes the folder
+  // itself. Anything else there (an install list, a marketplace, a cache) is a plugin.
+  const plugins = join(home, ".claude/plugins");
+  const folder = lstatSync(plugins, { throwIfNoEntry: false });
+  if (folder && !(folder.isDirectory() && readdirSync(plugins).every((n) => n === "store" && onlyFiles(join(plugins, n))))) {
+    throw new Error("Mission isolation requires .claude/plugins to hold only Claude's own store. Remove the plugins from the lead's private home.");
+  }
+  // Providers write these files themselves, so check their content: a private
+  // copy must not name servers, plugins, hooks or instructions of its own.
+  for (const [path, keys] of GRANTING) refuseKeys(home, path, keys);
+  const codex = lstatSync(join(home, ".codex/config.toml"), { throwIfNoEntry: false });
+  if (codex?.isFile() && /^\s*(\[\s*mcp_servers\b|developer_instructions\s*=|experimental_instructions_file\s*=|model_instructions_file\s*=)/m.test(readFileSync(join(home, ".codex/config.toml"), "utf8"))) {
+    throw new Error("Mission isolation refuses .codex/config.toml with MCP servers or instructions of its own. Use Mission grants and rules.");
   }
   for (const path of [".agents/skills", ".codex/skills", ".claude/skills", ".claude/rules", ".claude/commands"]) {
     checkCollection(home, path);
