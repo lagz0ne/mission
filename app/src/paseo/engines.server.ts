@@ -59,6 +59,7 @@ const agentsSaid = z.object({
           provider: z.catch(z.optional(z.string()), undefined),
           lastError: z.catch(z.optional(z.nullable(z.string())), undefined),
           updatedAt: z.catch(z.optional(z.string()), undefined),
+          archivedAt: z.catch(z.nullish(z.string()), null),
         }),
       }),
     ),
@@ -84,7 +85,8 @@ const turnAgents = operation({
           },
         ]),
       );
-      for (const { agent } of page.entries) {
+      // an archived agent is no lead: the keeper's port leaves it out too
+      for (const { agent } of page.entries.filter((one) => !one.agent.archivedAt)) {
         agents.push({
           ...agent,
           lastError: agent.lastError ?? undefined,
@@ -211,7 +213,16 @@ const rollWhy = operation({
     if (new Set(roll).size !== roll.length) return "An account is in the rolling twice";
 
     const stray = roll.find((id) => !input.on.some((one) => one.provider === id));
-    return stray ? `${stray} is no account that is on here` : "";
+    if (stray) return `${stray} is no account that is on here`;
+
+    // a lead keeps its model when it rolls: each account of the rolling must have it
+    const { model } = input.change.lead;
+    const lacks = input.on.find(
+      (one) => roll.includes(one.provider) && model && !one.models.some((m) => m.id === model),
+    );
+    return lacks
+      ? `${lacks.label ?? lacks.provider} has no model ${model}: a lead that rolls there could not start`
+      : "";
   },
 });
 
@@ -231,6 +242,24 @@ const offered = operation({
   },
 });
 
+/** The config file's text with a change in it: lead, mode, thinking and rotation; the rest as it was. */
+const nextConfig = operation({
+  label: "engines.next",
+  run: (_, { input }: { input: { raw: Record<string, unknown>; change: EnginesChange } }) => {
+    const { raw, change } = input;
+    const { rotation: _old, ...rest } = raw;
+    const lead = change.lead.provider + (change.lead.model ? "/" + change.lead.model : "");
+    const next = {
+      ...rest,
+      lead,
+      mode: change.mode,
+      thinking: change.thinking,
+      ...(change.rotation?.accounts.length ? { rotation: change.rotation } : {}),
+    };
+    return `${JSON.stringify(next, null, 2)}\n`;
+  },
+});
+
 /**
  * Writes a change to the mission config file: only lead, mode, thinking and rotation change; the rest of the file
  * stays as it was. The CLI and the rotation keeper read the file at each use, so it holds from the next one.
@@ -238,24 +267,26 @@ const offered = operation({
 export const enginesSet = operation({
   label: "engines.set",
   input: paseoApi["engines.set"].input,
-  depends: { host: host.required, configOf, offered },
-  run: async ({ host, configOf, offered }, { input }): Promise<EnginesSaved> => {
+  depends: { host: host.required, configOf, offered, nextConfig },
+  run: async ({ host, configOf, offered, nextConfig }, { input }): Promise<EnginesSaved> => {
     const why = await offered.run({ input });
     if (why) return { kind: "refused", why };
 
     const { file, raw } = configOf.run();
-    if (!raw) return { kind: "refused", why: `${file} is no JSON object; it is left as it is` };
+    const disk = host.get();
+    // a file that is there but does not read is no empty config: writing would lose the rest of it
+    if (!raw || (disk.exists(file) && disk.read(file) === null)) {
+      return {
+        kind: "refused",
+        why: `${file} does not read as a JSON object; it is left as it is`,
+      };
+    }
 
-    const { rotation: _old, ...rest } = raw;
-    const lead = input.lead.provider + (input.lead.model ? "/" + input.lead.model : "");
-    const next = {
-      ...rest,
-      lead,
-      mode: input.mode,
-      thinking: input.thinking,
-      ...(input.rotation?.accounts.length ? { rotation: input.rotation } : {}),
-    };
-    host.get().replace(file, `${JSON.stringify(next, null, 2)}\n`);
+    const text = nextConfig.run({ input: { raw, change: input } });
+    disk.replace(file, text);
+    // the disk says nothing when a write fails: read it back
+    if (disk.read(file) !== text) return { kind: "refused", why: `Could not write ${file}` };
+
     return { kind: "saved" };
   },
 });

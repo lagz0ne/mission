@@ -1,5 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 
 import { disk } from "@repo/server/disk.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
@@ -51,6 +52,7 @@ const answers: Record<string, unknown> = {
       },
       { provider: "home", status: "ready", enabled: true, models: [{ id: "opus" }] },
       { provider: "off", status: "ready", enabled: false, models: [] },
+      { provider: "codex", status: "ready", enabled: true, models: [{ id: "gpt" }] },
     ],
   },
 };
@@ -203,4 +205,50 @@ test("no file: the values mission uses, and no rolling", async () => {
 test("a file that does not read fails, so nothing shows a wrong default", async () => {
   const got = await read("{ not json");
   expect(got.kind).toBe("failed");
+});
+
+test("a rolling account without the lead's model is refused: a lead that rolls there could not start", async () => {
+  const { scope, close } = await server(JSON.stringify({}));
+
+  try {
+    const got = await scope.run(enginesSet, {
+      input: {
+        ...change,
+        rotation: { accounts: ["work", "home"], switchAt: 90 },
+        thinking: "high",
+      },
+    });
+    expect(got).toEqual({ kind: "saved" });
+
+    const lacks = await scope.run(enginesSet, {
+      input: {
+        ...change,
+        lead: { provider: "work", model: "opus" },
+        rotation: { accounts: ["codex"], switchAt: 90 },
+      },
+    });
+    expect(lacks).toEqual({ kind: "refused", why: "codex has no model opus: a lead that rolls there could not start" });
+  } finally {
+    await close();
+  }
+});
+
+test("a file that is there but does not read, or a write that fails, is never called saved", async () => {
+  const { scope, file, close } = await server(JSON.stringify({ projects: { app: "~/app" } }));
+
+  try {
+    chmodSync(file, 0o000);
+    const unread = await scope.run(enginesSet, { input: change });
+    expect(unread).toMatchObject({ kind: "refused" });
+    chmodSync(file, 0o600);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ projects: { app: "~/app" } });
+
+    chmodSync(dirname(file), 0o500);
+    const unwritten = await scope.run(enginesSet, { input: change });
+    chmodSync(dirname(file), 0o700);
+    expect(unwritten).toEqual({ kind: "refused", why: `Could not write ${file}` });
+  } finally {
+    chmodSync(dirname(file), 0o700);
+    await close();
+  }
 });

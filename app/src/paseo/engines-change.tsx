@@ -45,8 +45,9 @@ export function ChangeEngines({ got }: { got: Read }) {
 
           const lead = text("lead");
           const cut = lead.indexOf("/");
-          const accounts = entries
-            .map((one) => ({ id: one.id, at: Number(text("roll:" + one.id)) }))
+          const accounts = [...fields.keys()]
+            .filter((key) => key.startsWith("roll:"))
+            .map((key) => ({ id: key.slice(5), at: Number(text(key)) }))
             .filter((one) => one.at > 0)
             .sort((a, b) => a.at - b.at)
             .map((one) => one.id);
@@ -81,10 +82,14 @@ export function ChangeEngines({ got }: { got: Read }) {
 
 /** Each account's own default and each of its models, as "account/model". */
 function LeadField({ entries, value }: { entries: readonly AccountEntry[]; value: string }) {
+  const offered = entries.some((entry) =>
+    [entry.id + "/", ...entry.models.map((model) => entry.id + "/" + model.id)].includes(value),
+  );
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
       Lead model
       <select name="lead" className={field} defaultValue={value}>
+        {offered ? null : <option value={value}>{value}: not offered here now</option>}
         {entries.flatMap((entry) => [
           <option key={entry.id + "/"} value={entry.id + "/"}>
             {entry.label}: its default
@@ -109,21 +114,28 @@ function RollFields({
   rotation: Read["rotation"];
 }) {
   const order = rotation?.rooms.map((one) => one.id) ?? [];
+  // an account of the rolling that is not on here stays in the form: clear its place to take it out
+  const rows = [
+    ...entries.map((entry) => ({ id: entry.id, label: entry.label })),
+    ...order
+      .filter((id) => !entries.some((entry) => entry.id === id))
+      .map((id) => ({ id, label: id + " (not on here now)" })),
+  ];
   return (
     <>
       <fieldset className="flex flex-col gap-1">
         <legend className="text-xs text-muted-foreground">
           Rolling order (1 first; empty: not in the rolling)
         </legend>
-        {entries.map((entry) => (
-          <label key={entry.id} className="flex items-center justify-between gap-2 text-sm">
-            {entry.label}
+        {rows.map((row) => (
+          <label key={row.id} className="flex items-center justify-between gap-2 text-sm">
+            {row.label}
             <input
               type="number"
               min={1}
-              name={"roll:" + entry.id}
-              aria-label={"Rolling place of " + entry.label}
-              defaultValue={order.includes(entry.id) ? order.indexOf(entry.id) + 1 : ""}
+              name={"roll:" + row.id}
+              aria-label={"Rolling place of " + row.id}
+              defaultValue={order.includes(row.id) ? order.indexOf(row.id) + 1 : ""}
               className={field + " w-16"}
             />
           </label>

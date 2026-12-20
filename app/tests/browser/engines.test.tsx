@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { readEngines } from "@/paseo/engines";
+import { ChangeEngines } from "@/paseo/engines-change";
 import { DefaultsSection } from "@/paseo/engines-defaults";
 import { ModelsSection } from "@/paseo/engines-models";
 import { cli } from "@/paseo/profile-cli.server";
@@ -214,6 +215,59 @@ test("the change form saves the lead and the rolling order, and says so", async 
       thinking: "high",
       rotation: { accounts: ["work"], switchAt: 95 },
     });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("a lead model or rolling account the server does not offer now stays in the form until it is changed", async () => {
+  const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
+  const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
+
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+    ],
+  });
+  const host = document.createElement("div");
+
+  document.body.append(host);
+  const root = createRoot(host);
+  const got = {
+    kind: "read",
+    lead: { provider: "gone", model: "opus" },
+    mode: "auto",
+    thinking: "high",
+    ctxMax: 400_000,
+    rotation: {
+      switchAt: 95,
+      rooms: [{ id: "gone", out: false, room: null, back: "", why: "" }],
+      next: { account: "gone", why: "" },
+    },
+  } as const;
+
+  try {
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={live}>
+          <ChangeEngines
+            got={{ ...got, rotation: { ...got.rotation, rooms: [...got.rotation.rooms] } }}
+          />
+          <ProfilesSection />
+        </ScopeProvider>,
+      ),
+    );
+    await expect.poll(() => host.querySelector("select[name=lead]")).not.toBeNull();
+
+    const lead = host.querySelector("select[name=lead]");
+    if (!(lead instanceof HTMLSelectElement)) throw new Error("Missing the lead field");
+
+    expect(lead.value).toBe("gone/opus");
+    expect(lead.selectedOptions[0]?.textContent).toContain("not offered here now");
+    expect(host.querySelector<HTMLInputElement>("input[name='roll:gone']")?.value).toBe("1");
   } finally {
     await act(async () => root.unmount());
     host.remove();

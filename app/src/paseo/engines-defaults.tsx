@@ -31,7 +31,8 @@ export function DefaultsSection() {
     <>
       <LeadDefaults got={got} />
       <Rolling rotation={got.rotation} />
-      <ChangeEngines got={got} />
+      {/* a new read remounts the form, so its fields show the file as it is now */}
+      <ChangeEngines key={JSON.stringify(got)} got={got} />
     </>
   );
 }
