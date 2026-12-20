@@ -22,6 +22,14 @@ import { builds } from "./build";
  */
 export const linkLogKey = "mission.linkLog";
 
+/**
+ * A window event whose detail says the tab's socket is open (true) or not (false): sent at each dial, open and close of
+ * the socket in use (cmds/browser.tsx). While it is open the link is up, even while a stream still waits out its retry
+ * (Tinker's 50 ms doubling to 5 s; the tab's record, 12-20 01:00: the socket open 0.26 s after a show, the streams back
+ * 3.1 s later, and the bar up between).
+ */
+export const socketEvent = "mission:socket";
+
 /** A window event whose detail is one more row for the record: the socket's dial, open and close (cmds/browser.tsx). */
 export const linkNoteEvent = "mission:link-note";
 
@@ -393,6 +401,14 @@ export const connection = capsule({
       const stopBar = bar.watch(sayBar);
       const fromSocket = (event: Event) => note(String(Reflect.get(event, "detail")));
       globalThis.addEventListener(linkNoteEvent, fromSocket, { signal: closing });
+      // the socket open or not (socketEvent); none heard yet (a test, a page with no socket): the streams alone say
+      let socketUp: boolean | null = null;
+      const fromWire = (event: Event) => {
+        socketUp = Reflect.get(event, "detail") === true;
+        bell.dispatchEvent(new Event("ring"));
+      };
+      globalThis.addEventListener(socketEvent, fromWire, { signal: closing });
+      const linkDown = (faulted: boolean) => faulted && socketUp !== true;
       closing.addEventListener("abort", stopBar, { once: true });
       // the page hidden or shown: a row, and the bar counts from when it shows (setShown)
       const page = globalThis.document;
@@ -429,10 +445,11 @@ export const connection = capsule({
               bell.addEventListener("ring", () => go(), { once: true, signal: lap.signal });
             });
 
-            const link =
+            const faulted =
               paseoFaults.get().reach?.fault === "link" ||
               buildFaults.get().build?.fault === "link";
-            noteLink(link);
+            noteLink(faulted);
+            const link = linkDown(faulted);
             const seen = await run(look, { input: { link, paseo: reach.get() === "out" } }, why);
             if (seen.probe) {
               lap.abort();
