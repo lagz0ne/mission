@@ -2290,7 +2290,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const section = page.locator("[data-profiles]");
     await section.scrollIntoViewIfNeeded({ timeout: 10000 });
     const ready = "[data-profiles] [data-profile], [data-profiles] [role='alert']";
-    await page.waitForSelector(ready, { timeout: 20000 });
+    // a row may sit in a folded account group (hidden until opened): wait for it in the page, not on screen
+    await page.waitForSelector(ready, { state: "attached", timeout: 20000 });
 
     const rows = () =>
       page.locator("[data-profile]").evaluateAll((all) =>
