@@ -74,6 +74,22 @@ test("PUBLIC_ORIGIN reaches rpc: a socket from the public origin passes behind a
   expect(await boardOver(started, "https://evil.example")).not.toContain("alpha");
 });
 
+test("a message with a phone photo in it (2 MiB) gets its answer: the socket takes what Paseo's daemon takes", async () => {
+  const socket = new WebSocket(`ws://${urlOf(started).host}/rpc`, {
+    headers: { origin: "https://app.example" },
+  } as never);
+  const photo = "x".repeat(2 * 1024 * 1024);
+  const heard = await new Promise<string>((done) => {
+    socket.onopen = () =>
+      socket.send(JSON.stringify([{ i: 1, a: "board.read", t: JSON.stringify({ photo }) }]));
+    socket.onmessage = () => done("answered");
+    socket.onclose = (event) => done(`closed ${event.code}`);
+  });
+
+  socket.close();
+  expect(heard).toBe("answered");
+});
+
 test("PUBLIC_ORIGIN reaches telemetry: a tab batch from the public origin is taken", async () => {
   const reply = await proxied("/api/telemetry", { logs: [], traces: [] });
 

@@ -133,6 +133,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       terms.live,
     ],
     origin,
+    // a message with photos goes inline as base64: take what Paseo's daemon takes (100 MiB), not Tinker's 1 MiB
+    maxPayload: 100 * 1024 * 1024,
   });
   const table = routes({
     stop: signal,
