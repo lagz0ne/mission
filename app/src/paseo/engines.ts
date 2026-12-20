@@ -1,7 +1,12 @@
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { AccountEntry, EnginesRead, ModelRow } from "./account-contract";
+import {
+  type AccountEntry,
+  enginesChange,
+  type EnginesRead,
+  type ModelRow,
+} from "./account-contract";
 import { bridge } from "./bridge";
 
 // Engines (the human, 12-19: "models (as in same model across providers)"): one row for each model, with each account
@@ -54,6 +59,20 @@ export const readEngines = operation({
       .run({ input: {} })
       .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
     set.set(answer);
+    return answer;
+  },
+});
+
+/** Writes a change of the defaults and the rolling to the mission config, then reads them again. */
+export const saveEngines = operation({
+  label: "engines.defaults.save",
+  input: enginesChange,
+  depends: { save: bridge.api["engines.set"], readEngines },
+  run: async ({ save, readEngines }, { input }) => {
+    const answer = await save
+      .run({ input })
+      .catch(() => ({ kind: "refused", why: "Connection lost. Refresh to try again." }) as const);
+    if (answer.kind === "saved") await readEngines.run({ input: {} });
     return answer;
   },
 });

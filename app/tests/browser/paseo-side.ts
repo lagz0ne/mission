@@ -3,7 +3,7 @@ import { memory, preset } from "@tinkered/core/testing";
 import { z } from "zod/mini";
 
 import { menuOrder, menus, order } from "@/board/order";
-import type { EnginesRead } from "@/paseo/account-contract";
+import type { EnginesChange, EnginesRead, EnginesSaved } from "@/paseo/account-contract";
 import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
@@ -185,6 +185,23 @@ const handedTerm = operation({
   },
 });
 
+/** Each Engines change a test server was asked to write, in order. */
+export const enginesChanges: EnginesChange[] = [];
+
+/** Engines > Defaults, changed: kept in memory; a lead on "nobody" is refused, as the daemon offers no such account. */
+const enginesWrote = operation({
+  label: "test.side.engines.set",
+  input: paseoApi["engines.set"].input,
+  run: (_, { input }): EnginesSaved => {
+    if (input.lead.provider === "nobody") {
+      return { kind: "refused", why: "nobody is no account that is on here" };
+    }
+
+    enginesChanges.push(input);
+    return { kind: "saved" };
+  },
+});
+
 /** The mission config's defaults, as a test server answers them: one account to roll to. */
 const enginesSaid = operation({
   label: "test.side.engines",
@@ -235,6 +252,7 @@ export function serverSide(fake: Link) {
           "profiles.change": accountChange,
           "profiles.read": profilesRead,
           "engines.read": enginesSaid,
+          "engines.set": enginesWrote,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,

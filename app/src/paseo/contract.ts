@@ -9,6 +9,8 @@ import {
   type AccountBook,
   type AccountResult,
   type EnginesRead,
+  enginesChange,
+  type EnginesSaved,
 } from "./account-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farLeads } from "./far";
@@ -384,6 +386,7 @@ export const paseoApi = rpc({
     output: z.custom<ProfilesRead>(),
   },
   "engines.read": { input: z.object({}), output: z.custom<EnginesRead>() },
+  "engines.set": { input: enginesChange, output: z.custom<EnginesSaved>() },
   "profiles.add": {
     input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),
     output: z.custom<ProfileAdded>(),

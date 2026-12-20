@@ -22,6 +22,7 @@ import type {
   ProfileAdded,
   ProfileTokenSaved,
 } from "./contract";
+import { readEngines } from "./engines";
 import { DefaultsSection } from "./engines-defaults";
 import { ModelsSection } from "./engines-models";
 import { hostViews, watchHost } from "./hosts";
@@ -58,6 +59,8 @@ export function ProfilesSection() {
   const kit = useResource(profilesKit);
   const list = useData(profileList);
   const read = useRun(readProfiles);
+  // the rolling is judged from the same usage: it is read again with the accounts
+  const engines = useRun(readEngines);
 
   const inactive = list.profiles.filter(
     (profile) =>
@@ -76,7 +79,10 @@ export function ProfilesSection() {
             variant="ghost"
             aria-label="Read the profiles again"
             disabled={list.state === "loading"}
-            onClick={() => read.run({ input: {} })}
+            onClick={() => {
+              read.run({ input: {} });
+              engines.run({ input: {} });
+            }}
           >
             {list.state === "loading" ? (
               <Spinner role="presentation" aria-hidden="true" />

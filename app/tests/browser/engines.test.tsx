@@ -13,7 +13,7 @@ import { ProfilesSection } from "@/paseo/profiles-screen";
 
 import "@/style.css";
 
-import { fakeLink, joined } from "./paseo-side";
+import { enginesChanges, fakeLink, joined } from "./paseo-side";
 
 // Engines > Models: two Claude accounts serve the same model, so it shows once with both.
 
@@ -150,6 +150,70 @@ test("Defaults and Rolling show the mission config, with each account's room", a
     );
     expect(host.querySelector("[data-next]")?.textContent).toBe("Claude (work)");
     expect(host.querySelector("[data-rolling]")?.textContent).toContain("95% used");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("the change form saves the lead and the rolling order, and says so", async () => {
+  const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
+  const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
+
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+    ],
+  });
+  const host = document.createElement("div");
+
+  document.body.append(host);
+  const root = createRoot(host);
+
+  try {
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={live}>
+          <DefaultsSection />
+          <ProfilesSection />
+        </ScopeProvider>,
+      ),
+    );
+    await live.run(readEngines, { input: {} });
+    await expect.poll(() => host.querySelector("[data-change]")).not.toBeNull();
+
+    const form = host.querySelector("form[aria-label='Change defaults and rolling']");
+    if (!(form instanceof HTMLFormElement)) throw new Error("Missing the change form");
+
+    const lead = form.querySelector("select[name=lead]");
+    const work = form.querySelector("input[name='roll:work']");
+    const claude = form.querySelector("input[name='roll:claude']");
+    if (
+      !(
+        lead instanceof HTMLSelectElement &&
+        work instanceof HTMLInputElement &&
+        claude instanceof HTMLInputElement
+      )
+    ) {
+      throw new Error("Missing a field");
+    }
+
+    expect(lead.value).toBe("claude/opus");
+    expect([claude.value, work.value]).toEqual(["1", "2"]);
+    lead.value = "work/opus";
+    claude.value = "";
+    work.value = "1";
+    await act(async () => form.requestSubmit());
+
+    await expect.poll(() => host.querySelector("[role=status]")?.textContent).toContain("Saved.");
+    expect(enginesChanges.at(-1)).toEqual({
+      lead: { provider: "work", model: "opus" },
+      mode: "auto",
+      thinking: "high",
+      rotation: { accounts: ["work"], switchAt: 95 },
+    });
   } finally {
     await act(async () => root.unmount());
     host.remove();

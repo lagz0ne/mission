@@ -4,9 +4,10 @@ import { SettingsCard, SettingsRow, SettingsSection } from "@/components/setting
 
 import type { EnginesRead } from "./account-contract";
 import { enginesDefaults } from "./engines";
+import { ChangeEngines } from "./engines-change";
 import { profileList } from "./profiles";
 
-// Engines > Defaults and Rolling, as the mission config file says them. Read only: the page cannot change them yet.
+// Engines > Defaults and Rolling, as the mission config file says them; the form under them changes them.
 
 type Read = Extract<EnginesRead, { kind: "read" }>;
 type Room = NonNullable<Read["rotation"]>["rooms"][number];
@@ -30,6 +31,7 @@ export function DefaultsSection() {
     <>
       <LeadDefaults got={got} />
       <Rolling rotation={got.rotation} />
+      <ChangeEngines got={got} />
     </>
   );
 }

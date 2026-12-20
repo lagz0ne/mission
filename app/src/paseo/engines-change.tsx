@@ -1,0 +1,190 @@
+import { useData, useRun } from "@tinkered/react";
+
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+
+import type { AccountEntry, EnginesRead, EnginesSaved } from "./account-contract";
+import { saveEngines } from "./engines";
+import { profileList } from "./profiles";
+
+// Engines > Change: one form for what a new lead runs on and its rolling. The choices are what this server's accounts
+// offer; the server checks them again before it writes the mission config file.
+
+type Read = Extract<EnginesRead, { kind: "read" }>;
+
+const field = "h-8 min-w-0 rounded-md border bg-transparent px-2 text-sm";
+
+/** The form, folded under the defaults and the rolling. */
+export function ChangeEngines({ got }: { got: Read }) {
+  const { book } = useData(profileList);
+  const save = useRun(saveEngines);
+  const entries = (book?.entries ?? []).filter((one) => one.enabled);
+  if (!entries.length) return null;
+
+  const modes = [...new Set(entries.flatMap((one) => one.modes?.map((mode) => mode.id) ?? []))];
+  const levels = [
+    ...new Set(
+      entries.flatMap((one) =>
+        one.models.flatMap((model) => model.thinkingOptions?.map((level) => level.id) ?? []),
+      ),
+    ),
+  ];
+  return (
+    <details data-change className="rounded-md border bg-card">
+      <summary className="cursor-pointer px-3 py-2.5 text-sm">Change defaults and rolling</summary>
+      <form
+        aria-label="Change defaults and rolling"
+        className="flex flex-col gap-3 border-t px-3 py-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          const text = (name: string) => {
+            const value = fields.get(name);
+            return typeof value === "string" ? value : "";
+          };
+
+          const lead = text("lead");
+          const cut = lead.indexOf("/");
+          const accounts = entries
+            .map((one) => ({ id: one.id, at: Number(text("roll:" + one.id)) }))
+            .filter((one) => one.at > 0)
+            .sort((a, b) => a.at - b.at)
+            .map((one) => one.id);
+
+          void save.runAsync({
+            input: {
+              lead: { provider: lead.slice(0, cut), model: lead.slice(cut + 1) },
+              mode: text("mode"),
+              thinking: text("thinking"),
+              rotation: accounts.length ? { accounts, switchAt: Number(text("switchAt")) } : null,
+            },
+          });
+        }}
+      >
+        <LeadField entries={entries} value={got.lead.provider + "/" + got.lead.model} />
+        <div className="grid grid-cols-2 gap-2">
+          <Pick name="mode" label="Mode" value={got.mode} choices={modes} />
+          <Pick name="thinking" label="Thinking" value={got.thinking} choices={levels} />
+        </div>
+        <RollFields entries={entries} rotation={got.rotation} />
+        <div className="flex items-center justify-end gap-2">
+          <Said said={save.data} />
+          <Button type="submit" variant="primary" disabled={save.status === "pending"}>
+            {save.status === "pending" ? <Spinner /> : null}
+            Save
+          </Button>
+        </div>
+      </form>
+    </details>
+  );
+}
+
+/** Each account's own default and each of its models, as "account/model". */
+function LeadField({ entries, value }: { entries: readonly AccountEntry[]; value: string }) {
+  return (
+    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      Lead model
+      <select name="lead" className={field} defaultValue={value}>
+        {entries.flatMap((entry) => [
+          <option key={entry.id + "/"} value={entry.id + "/"}>
+            {entry.label}: its default
+          </option>,
+          ...entry.models.map((model) => (
+            <option key={entry.id + "/" + model.id} value={entry.id + "/" + model.id}>
+              {entry.label}: {model.label || model.id}
+            </option>
+          )),
+        ])}
+      </select>
+    </label>
+  );
+}
+
+/** A place in the rolling for each account, and the used % at which one is out. */
+function RollFields({
+  entries,
+  rotation,
+}: {
+  entries: readonly AccountEntry[];
+  rotation: Read["rotation"];
+}) {
+  const order = rotation?.rooms.map((one) => one.id) ?? [];
+  return (
+    <>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="text-xs text-muted-foreground">
+          Rolling order (1 first; empty: not in the rolling)
+        </legend>
+        {entries.map((entry) => (
+          <label key={entry.id} className="flex items-center justify-between gap-2 text-sm">
+            {entry.label}
+            <input
+              type="number"
+              min={1}
+              name={"roll:" + entry.id}
+              aria-label={"Rolling place of " + entry.label}
+              defaultValue={order.includes(entry.id) ? order.indexOf(entry.id) + 1 : ""}
+              className={field + " w-16"}
+            />
+          </label>
+        ))}
+      </fieldset>
+      <label className="flex items-center justify-between gap-2 text-sm">
+        Out at (% used)
+        <input
+          type="number"
+          min={1}
+          max={100}
+          required
+          name="switchAt"
+          defaultValue={rotation?.switchAt ?? 95}
+          className={field + " w-16"}
+        />
+      </label>
+    </>
+  );
+}
+
+/** What the last save said. */
+function Said({ said }: { said: EnginesSaved | undefined }) {
+  if (said?.kind === "refused") {
+    return (
+      <p role="alert" className="text-xs text-destructive">
+        {said.why}
+      </p>
+    );
+  }
+
+  return said?.kind === "saved" ? (
+    <p role="status" className="text-xs text-muted-foreground">
+      Saved. New leads and the keeper use it from now on.
+    </p>
+  ) : null;
+}
+
+/** A choice of words, with the one the file has now even when no account offers it. */
+function Pick({
+  name,
+  label,
+  value,
+  choices,
+}: {
+  name: string;
+  label: string;
+  value: string;
+  choices: string[];
+}) {
+  const all = choices.includes(value) ? choices : [value, ...choices];
+  return (
+    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      {label}
+      <select name={name} className={field} defaultValue={value}>
+        {all.map((one) => (
+          <option key={one} value={one}>
+            {one}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

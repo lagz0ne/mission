@@ -10,6 +10,8 @@ export type AccountEntry = Defaults & {
   status: string;
   leads: { id: string; name: string; background: boolean }[];
   models: { id: string; label?: string; thinkingOptions?: { id: string }[] }[];
+  /** the modes its agents can run in (Paseo's word: plan, auto, ...) */
+  modes?: { id: string; label?: string }[];
   /** Providers sharing a credential folder are distinct routes to the same login. */
   shared: string[];
 };
@@ -37,6 +39,21 @@ export type EnginesRead =
       } | null;
     }
   | { kind: "failed"; error: string };
+
+const account = z.string().check(z.regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/));
+
+/** Engines > Defaults, changed: what a new lead runs on, and its rolling (null: off). */
+export const enginesChange = z.object({
+  lead: z.object({ provider: account, model: z.string() }),
+  mode: z.string().check(z.minLength(1)),
+  thinking: z.string().check(z.minLength(1)),
+  rotation: z.nullable(
+    z.object({ accounts: z.array(account), switchAt: z.number().check(z.gte(1), z.lte(100)) }),
+  ),
+});
+
+export type EnginesChange = z.infer<typeof enginesChange>;
+export type EnginesSaved = { kind: "saved" } | { kind: "refused"; why: string };
 
 export type AccountBook = { server: string; entries: AccountEntry[]; models?: ModelRow[] };
 const id = z.string().check(z.regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/));

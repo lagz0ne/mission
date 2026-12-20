@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { disk } from "@repo/server/disk.ts";
@@ -9,8 +9,9 @@ import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
+import type { EnginesChange } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";
-import { enginesRead } from "@/paseo/engines.server";
+import { enginesRead, enginesSet } from "@/paseo/engines.server";
 
 import { fakeLink } from "./browser/paseo-side";
 
@@ -37,13 +38,29 @@ const usage = {
   ],
 };
 
-async function read(config: string | null) {
+const answers: Record<string, unknown> = {
+  listProviderUsage: usage,
+  getProvidersSnapshot: {
+    entries: [
+      {
+        provider: "work",
+        status: "ready",
+        enabled: true,
+        modes: [{ id: "auto" }, { id: "plan" }],
+        models: [{ id: "opus", thinkingOptions: [{ id: "high" }, { id: "max" }] }],
+      },
+      { provider: "home", status: "ready", enabled: true, models: [{ id: "opus" }] },
+      { provider: "off", status: "ready", enabled: false, models: [] },
+    ],
+  },
+};
+
+/** A server on a config file of the test's own: the scope, the file, and a way to end it. */
+async function server(config: string | null) {
   const root = mkdtempSync(`${tmpdir()}/engines-`);
   if (config !== null) writeFileSync(`${root}/config.json`, config);
 
-  const fake = fakeLink([], false, {
-    call: async (method) => (method === "listProviderUsage" ? usage : null),
-  });
+  const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
   const scope = await createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
@@ -56,13 +73,92 @@ async function read(config: string | null) {
     ],
     presets: [preset(link, async () => fake.link)],
   }).ready;
+  const file = `${root}/config.json`;
+  return {
+    scope,
+    file,
+    close: async () => {
+      await scope.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+async function read(config: string | null) {
+  const { scope, close } = await server(config);
   try {
     return await scope.run(enginesRead, { input: {} });
   } finally {
-    await scope.close();
-    rmSync(root, { recursive: true, force: true });
+    await close();
   }
 }
+
+const change: EnginesChange = {
+  lead: { provider: "work", model: "opus" },
+  mode: "plan",
+  thinking: "max",
+  rotation: { accounts: ["home", "work"], switchAt: 80 },
+};
+
+test("a change writes lead, mode, thinking and rotation; the rest of the file stays", async () => {
+  const { scope, file, close } = await server(
+    JSON.stringify({
+      projects: { app: "~/app" },
+      rotation: { accounts: ["work"] },
+      ctxMax: 300000,
+    }),
+  );
+  try {
+    expect(await scope.run(enginesSet, { input: change })).toEqual({ kind: "saved" });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+      projects: { app: "~/app" },
+      ctxMax: 300000,
+      lead: "work/opus",
+      mode: "plan",
+      thinking: "max",
+      rotation: { accounts: ["home", "work"], switchAt: 80 },
+    });
+
+    // rolling off: the key goes, so mission reads no rotation
+    await scope.run(enginesSet, {
+      input: { ...change, lead: { provider: "home", model: "" }, rotation: null },
+    });
+    const now = JSON.parse(readFileSync(file, "utf8"));
+    expect(now.lead).toBe("home");
+    expect("rotation" in now).toBe(false);
+  } finally {
+    await close();
+  }
+});
+
+test("a change the daemon does not offer is refused, and the file stays as it was", async () => {
+  const { scope, file, close } = await server(JSON.stringify({ lead: "work/opus" }));
+  const refused = (why: string) => ({ kind: "refused", why });
+
+  try {
+    const set = (input: EnginesChange) => scope.run(enginesSet, { input });
+
+    expect(await set({ ...change, lead: { provider: "off", model: "" } })).toEqual(
+      refused("off is no account that is on here"),
+    );
+    expect(await set({ ...change, lead: { provider: "work", model: "gpt" } })).toEqual(
+      refused("work has no model gpt"),
+    );
+    expect(await set({ ...change, thinking: "low" })).toEqual(
+      refused("opus has no thinking level low"),
+    );
+    expect(await set({ ...change, mode: "yolo" })).toEqual(refused("work has no mode yolo"));
+    expect(
+      await set({ ...change, rotation: { accounts: ["work", "work"], switchAt: 90 } }),
+    ).toEqual(refused("An account is in the rolling twice"));
+    expect(await set({ ...change, rotation: { accounts: ["off"], switchAt: 90 } })).toEqual(
+      refused("off is no account that is on here"),
+    );
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ lead: "work/opus" });
+  } finally {
+    await close();
+  }
+});
 
 test("the lead of the config file, and each rolling account as the keeper judges it", async () => {
   const got = await read(
