@@ -136,8 +136,9 @@ export function mcpRoute(o: { dial: McpDial; bridge?: McpBridgeOf; stillMs?: num
         req.on("data", (b: Buffer) => { if (over) return; size += b.length; if (size > LOG_BODY) { over = true; chunks = []; } else chunks.push(b); });
         req.on("end", () => {
           const at = new Date().toISOString();
-          const tools = over ? [OVER] : toolsCalled(Buffer.concat(chunks).toString());
-          try { record(tools.map((tool) => ({ at, mission: lead.mission, lead: lead.agentId, host: lead.serverId, server: server.name, tool }))); }
+          try {
+            const tools = over ? [OVER] : toolsCalled(Buffer.concat(chunks).toString());
+            record(tools.map((tool) => ({ at, mission: lead.mission, lead: lead.agentId, host: lead.serverId, server: server.name, tool }))); }
           catch (e) { o.say?.(`mcp ${server.name}: the call log failed: ${e instanceof Error ? e.message : String(e)}`); }
         });
       }
