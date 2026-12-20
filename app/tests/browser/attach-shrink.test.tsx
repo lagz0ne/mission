@@ -48,8 +48,10 @@ const screenshot = async (width: number, height: number) => {
   return new File([await canvas.convertToBlob({ type: "image/png" })], "shot.png", { type: "image/png" });
 };
 
-/** A picture's size, as the browser reads its bytes. */
-const sizeOf = async (one: { mimeType: string; data: string }) => {
+/** A picture's size, as the browser reads its bytes (none: the picture is missing). */
+const sizeOf = async (one?: { mimeType: string; data: string }) => {
+  if (!one) throw new Error("no picture there");
+
   const bytes = Uint8Array.from(atob(one.data), (sign) => sign.charCodeAt(0));
   const bitmap = await createImageBitmap(new Blob([bytes], { type: one.mimeType }));
   return { width: bitmap.width, height: bitmap.height, bytes: bytes.length };
@@ -71,22 +73,22 @@ test("a picture over 2000 px goes at most 2000 px (a screenshot stays a PNG unde
 
   // a screenshot stays a PNG, its text sharp; a picture 1 px thin stays at least 1 px
   expect(screen?.mimeType).toBe("image/png");
-  expect(await sizeOf(screen!)).toMatchObject({ width: 923, height: 2000 });
+  expect(await sizeOf(screen)).toMatchObject({ width: 923, height: 2000 });
   expect(line?.mimeType).toBe("image/jpeg");
-  expect(await sizeOf(line!)).toMatchObject({ width: 1, height: 2000 });
+  expect(await sizeOf(line)).toMatchObject({ width: 1, height: 2000 });
 
   expect(made?.mimeType).toBe("image/jpeg");
-  const shrunk = await sizeOf(made!);
+  const shrunk = await sizeOf(made);
   expect([shrunk.width, shrunk.height]).toEqual([2000, 1333]);
   expect(shrunk.bytes).toBeLessThan(200 * 1024);
 
   expect(packed?.mimeType).toBe("image/jpeg");
-  const lighter = await sizeOf(packed!);
+  const lighter = await sizeOf(packed);
   expect([lighter.width, lighter.height]).toEqual([1200, 800]);
   expect(lighter.bytes).toBeLessThan(heavy.size);
 
   expect(kept?.mimeType).toBe("image/png");
-  expect(await sizeOf(kept!)).toMatchObject({ width: 100, height: 80, bytes: small.size });
+  expect(await sizeOf(kept)).toMatchObject({ width: 100, height: 80, bytes: small.size });
   expect(still).toEqual({ mimeType: "image/gif", data: "R0lG" });
   expect(bytes).toEqual({ mimeType: "image/png", data: "AQI=" });
   await scope.close();

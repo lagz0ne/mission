@@ -52,11 +52,11 @@ const proxied = (path: string, body: unknown) =>
   });
 
 /** One `board.read` over the command's own port, on a socket that sends `origin`. */
-async function boardOver(root: Root, origin: string) {
+async function boardOver(root: Root, origin: string, input = "{}") {
   // Bun's WebSocket takes headers: a browser sets Origin itself.
   const socket = new WebSocket(`ws://${urlOf(root).host}/rpc`, { headers: { origin } } as never);
   const reply = await new Promise<string>((done) => {
-    socket.onopen = () => socket.send(JSON.stringify([{ i: 1, a: "board.read", t: "{}" }]));
+    socket.onopen = () => socket.send(JSON.stringify([{ i: 1, a: "board.read", t: input }]));
     socket.onmessage = (e) => done(JSON.parse(String(e.data))[0].t);
     socket.onclose = (e) => done(`closed ${e.code}`);
     socket.onerror = () => done("refused");
@@ -75,19 +75,10 @@ test("PUBLIC_ORIGIN reaches rpc: a socket from the public origin passes behind a
 });
 
 test("a message with a phone photo in it (2 MiB) gets its answer: the socket takes what Paseo's daemon takes", async () => {
-  const socket = new WebSocket(`ws://${urlOf(started).host}/rpc`, {
-    headers: { origin: "https://app.example" },
-  } as never);
   const photo = "x".repeat(2 * 1024 * 1024);
-  const heard = await new Promise<string>((done) => {
-    socket.onopen = () =>
-      socket.send(JSON.stringify([{ i: 1, a: "board.read", t: JSON.stringify({ photo }) }]));
-    socket.onmessage = () => done("answered");
-    socket.onclose = (event) => done(`closed ${event.code}`);
-  });
-
-  socket.close();
-  expect(heard).toBe("answered");
+  const reply = await boardOver(started, "https://app.example", JSON.stringify({ photo }));
+  expect(reply).not.toMatch(/^closed/);
+  expect(JSON.parse(reply).ok).toBe(true);
 });
 
 test("PUBLIC_ORIGIN reaches telemetry: a tab batch from the public origin is taken", async () => {

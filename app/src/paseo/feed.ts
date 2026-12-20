@@ -1060,7 +1060,8 @@ export const shown = resource({
   },
 });
 
-// a photo's longest edge and largest file kept as they are, as Paseo's picker keeps them (picked-image-normalizer.ts)
+// a photo's longest edge and largest file kept as they are, as Paseo's picker keeps them (picked-image-normalizer.ts):
+// a size goal for the model and the link, not a limit; the socket takes 100 MiB (cmds/server.ts) and base64 adds a third
 const pictureEdge = 2000;
 const pictureBytes = 1024 * 1024;
 
@@ -1138,7 +1139,9 @@ export const shrinkPicture = operation({
   input: z.custom<File>((one) => one instanceof File),
   depends: { fitPicture, encodeFirst },
   run: async ({ fitPicture, encodeFirst }, { input: file }): Promise<Blob> => {
-    const bitmap = file.type === "image/gif" ? null : await createImageBitmap(file).catch(() => null);
+    // a GIF moves; a browser with no createImageBitmap cannot draw it smaller: both go as they are
+    const drawable = file.type !== "image/gif" && typeof createImageBitmap === "function";
+    const bitmap = drawable ? await createImageBitmap(file).catch(() => null) : null;
     if (!bitmap) return file;
 
     try {
