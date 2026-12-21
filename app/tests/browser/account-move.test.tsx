@@ -11,6 +11,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { z } from "zod/mini";
 import { page } from "vite-plus/test/browser/context";
 
 import { pickLogin } from "@/paseo/account-book";
@@ -98,7 +99,11 @@ async function mount() {
       },
     ],
   };
-  const state: { silent: boolean; held: number; hold?: Promise<void> } = { silent: false, held: 0 };
+  const state: { silent: boolean; held: number; hold?: Promise<void>; off: string[] } = {
+    silent: false,
+    held: 0,
+    off: [],
+  };
   loginsNow.book = {
     kind: "read",
     logins: [
@@ -124,7 +129,7 @@ async function mount() {
         provider,
         label: provider === "claude-max" ? "Max" : "Pro",
         status: "ready",
-        enabled: true,
+        enabled: !state.off.includes(provider),
         source: "custom",
         models,
       })),
@@ -150,7 +155,10 @@ async function mount() {
     switchAgentProvider: (at, args) => {
       const agent = agents[at]?.find((one) => one.id === args[0]);
       if (agent?.status === "running") return { deliveryStatus: "queued" };
-      if (agent) agent.provider = "claude-max";
+
+      // it moves to the profile asked for
+      const asked = z.object({ provider: z.string() }).safeParse(args[1]);
+      if (agent && asked.success) agent.provider = asked.data.provider;
       return {};
     },
   };
@@ -501,6 +509,77 @@ test("a read again ends a wait: a turn that ended twice without the move, an age
     expect(live.resolve(moveDraft).lines).toMatchObject([
       { state: "failed", why: "This account is not on this server." },
     ]);
+  } finally {
+    await close();
+  }
+});
+
+test("first profile off on this server: the moves and the rolling both use the second, which is on", async () => {
+  await page.viewport(1440, 900);
+  const { live, close, providers, state } = await mount();
+  const home = providers.home ?? {};
+
+  try {
+    home["claude-max2"] = { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/max" } };
+    state.off = ["claude-max"];
+
+    loginsNow.book = {
+      ...loginsNow.book,
+      logins: loginsNow.book.logins.map((one) =>
+        one.key === "sub-max"
+          ? {
+              ...one,
+              places: [
+                { ...place("home", "claude-max"), enabled: false },
+                place("home", "claude-max2"),
+                place("lab", "claude-max"),
+              ],
+            }
+          : one,
+      ),
+    };
+
+    await live.run(readLogins, { input: {} });
+    await live.run(readEngines, { input: {} });
+    await live.run(openMove, { input: { key: "sub-max" } });
+    expect(live.resolve(moveDraft).rows?.map((row) => row.server + ">" + row.to)).toEqual([
+      "home>claude-max2",
+      "home>claude-max2",
+      "lab>claude-max",
+    ]);
+
+    await live.run(setMove, { input: { first: true } });
+    expect(await live.run(runMove, { input: {} })).toMatchObject({ kind: "moved", rolled: "" });
+    expect(enginesChanges.at(-1)?.rotation?.accounts?.[0]).toBe("claude-max2");
+  } finally {
+    await close();
+  }
+});
+
+test("a move of more than 200 agents goes to the server in parts, and each one is verified", async () => {
+  await page.viewport(1440, 900);
+  const { live, close, agents } = await mount();
+
+  try {
+    const many = Array.from({ length: 205 }, (_, at) => ({
+      id: "chat-" + at,
+      provider: "claude-pro",
+      status: "idle",
+      labels: {},
+    }));
+    agents.home = many;
+    agents.lab = [];
+
+    expect(await live.run(openMove, { input: { key: "sub-max" } })).toEqual({
+      kind: "open",
+      rows: 205,
+    });
+
+    const done = await live.run(runMove, { input: {} });
+    const lines = done.kind === "moved" ? done.lines : [];
+    expect(lines).toHaveLength(205);
+    expect(lines.filter((line) => line.state === "moved")).toHaveLength(205);
+    expect(many.every((agent) => agent.provider === "claude-max")).toBe(true);
   } finally {
     await close();
   }
