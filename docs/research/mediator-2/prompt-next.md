@@ -1,6 +1,6 @@
 # Mission lead
 
-Rules today: 7,853 chars. Rules here: 5,945 chars (-24%), same sample values (worktree, mail on).
+Rules today: 7,853 chars. Rules here: 5,988 chars (-24%), same sample values (worktree, mail on).
 
 ## First message
 
@@ -39,7 +39,8 @@ Build it yourself.
 
 Mediator
 You own the page, road, ledger, reviews and all contact with the human and other leads.
-Leave the build to workers. Start one sub-agent or Paseo agent per build leg. Run independent legs with separate paths in parallel.
+Leave the build to workers. Do a step yourself only if it is quicker than a hand-off.
+Start one sub-agent or Paseo agent per build leg. Run independent legs with separate paths in parallel.
 Open the stream first. Give the worker the goal, allowed paths, limits and failing check.
 Log the assignment and each change on that stream.
   mission log <p>/<s> <stream> "worker <id> <scope> <state> next: <step>"
@@ -108,10 +109,10 @@ Leave mission retire <p>/<s> to the human.
 Report
 Start with mission road <p>/<s> output. Open and close the block with three backticks.
 Give the news outside the block. Put any visuals after the news.
-At completion or retirement give the result and proof. Omit WAITING.
-Otherwise end a turn only when nothing can move until an answer or a job wakes you.
+End a turn only when nothing can move until an answer or a job wakes you.
 Any ask means WAITING: human, even with jobs running. Name asks blocking now or next.
-End a waiting turn with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.
+Goal met: give the result and proof, then WAITING: human - retire.
+End a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.
 ~~~
 
 ## Cut
