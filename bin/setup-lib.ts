@@ -1,7 +1,7 @@
 // What mission-setup does on a machine: it puts two launchers on the PATH, and it puts the lead hooks into the
 // settings of Claude Code. It changes a file only after a copy of it is made, and it leaves alone what is not its own.
 import { createHash } from "node:crypto";
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { missionIntro } from "../shared/mission-skill.ts";
 
@@ -167,11 +167,14 @@ const sha = (t: string | Buffer): string => createHash("sha256").update(t).diges
 const stampOfTime = (d: Date): string => d.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 /** A name that no file has yet: the name, or the name with -2, -3 ... */
 const freeName = (name: string): string => { for (let i = 1; ; i++) { const n = i === 1 ? name : `${name}-${i}`; try { lstatSync(n); } catch { return n; } } };
-/** Writes a file in one step: a reader sees the old text or the new one, never a half. The new file is never open to more people than the old one. */
+/** Writes a file in one step: a reader sees the old text or the new one, never a half. It gets mode whatever the umask:
+ *  for the settings that is the old file's mode (never open to more people than before); launchers are 0755 and skill
+ *  files 0644, on purpose. */
 function put(file: string, text: string, mode: number): void {
   const tmp = `${file}.tmp-${process.pid}`;
   writeFileSync(tmp, text, { mode });
-  try { renameSync(tmp, file); } catch (e) { rmSync(tmp, { force: true }); throw e; }
+  // the umask cuts the mode at write (077 leaves 0600): set it whole, so the old file's mode stays and a launcher runs for all
+  try { chmodSync(tmp, mode); renameSync(tmp, file); } catch (e) { rmSync(tmp, { force: true }); throw e; }
 }
 
 /** Does the setup. Gives the lines to print, and the exit code: 0, or 1 when a part was refused. */

@@ -97,7 +97,9 @@ describe("the hooks in the settings of Claude Code", () => {
 describe("mission-setup on files", () => {
   test("first run: launchers, a copy of the settings, the hooks; second run: nothing to do", () => {
     const f = fresh(), text = JSON.stringify(OLD, null, 4) + "\n";
-    writeFileSync(f.settings, text, { mode: 0o640 });
+    // chmod, not a mode at write: the umask cuts that one (077 leaves 0600)
+    writeFileSync(f.settings, text);
+    chmodSync(f.settings, 0o640);
     const r = setup({ checkout: REPO, binDir: f.bin, settings: f.settings, now: NOW });
     expect(r.code).toBe(0);
     expect(readFileSync(f.settings + ".bak-20261201-040000", "utf8")).toBe(text);
@@ -112,6 +114,16 @@ describe("mission-setup on files", () => {
     expect(again.lines.filter((l) => !l.includes("bash hook"))).toEqual([`the launcher ${join(f.bin, "mission")} is up to date`, `the launcher ${join(f.bin, "mission-hook")} is up to date`, `the hooks in ${f.settings} are up to date`]);
     expect(readFileSync(f.settings, "utf8")).toBe(after);
     expect(readdirSync(join(f.home, "claude")).sort()).toEqual(["settings.json", "settings.json.bak-20261201-040000"]);
+  });
+  test("a strict umask (077) cuts no mode: the settings keep theirs, the launchers run for all", () => {
+    const f = fresh(), was = process.umask(0o077);
+    try {
+      writeFileSync(f.settings, JSON.stringify(OLD));
+      chmodSync(f.settings, 0o640);
+      expect(setup({ checkout: REPO, binDir: f.bin, settings: f.settings, now: NOW }).code).toBe(0);
+      expect(statSync(f.settings).mode & 0o777).toBe(0o640);
+      for (const name of ["mission", "mission-hook"]) expect(statSync(join(f.bin, name)).mode & 0o777).toBe(0o755);
+    } finally { process.umask(was); }
   });
   test("two changes in one second: the second copy gets a name of its own, the first copy stays", () => {
     const f = fresh(), text = JSON.stringify(OLD);
@@ -166,7 +178,8 @@ describe("mission-setup on files", () => {
   test("a mission in the bin folder that is not a launcher stays, until --replace-bash moves it aside", () => {
     const f = fresh();
     mkdirSync(f.bin, { recursive: true });
-    writeFileSync(join(f.bin, "mission"), "#!/bin/bash\necho the bash CLI\n", { mode: 0o755 });
+    writeFileSync(join(f.bin, "mission"), "#!/bin/bash\necho the bash CLI\n");
+    chmodSync(join(f.bin, "mission"), 0o755);
     const r = setup({ checkout: REPO, binDir: f.bin, settings: f.settings, hooks: false, now: NOW });
     expect(r.code).toBe(1);
     expect(r.lines[0]).toContain("NOT written");
