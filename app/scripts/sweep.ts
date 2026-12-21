@@ -32,6 +32,7 @@ import {
 import { z } from "zod";
 
 import { widgetRead } from "./sweep-guard";
+import { MARKER, pruneSweeps } from "./sweep-prune";
 
 const flag = (name: string, fallback: string) => {
   const at = process.argv.indexOf("--" + name);
@@ -555,7 +556,18 @@ const slotsNow = () => {
   return run.success ? run.stdout.toString().trim() : "";
 };
 
+// the old runs' dirs in the temp dir go first: the newest 5 of this user's sweeps stay (scripts/sweep-prune.ts)
+// a clean-up that fails says why and the sweep goes on
+try {
+  const pruned = pruneSweeps(tmpdir(), process.getuid?.() ?? -1, Date.now());
+  console.error("removed " + pruned.removed + " old sweep dirs (" + Math.round(pruned.bytes / 1024 / 1024) + " MB)");
+} catch (error) {
+  console.error("old sweep dirs not removed: " + (error instanceof Error ? error.message : String(error)));
+}
+
 await mkdir(out, { recursive: true });
+// this run's own mark: a run that stops before its report is known as a sweep too
+await Bun.write(out + "/" + MARKER, "");
 
 // Runs in the page before its own code: the layout shift and the long tasks, read and cleared per step.
 // visibleMove: Chrome's layout shift misreads a chat's reversed scroller (a line that grows or shrinks above the view
