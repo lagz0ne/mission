@@ -120,10 +120,11 @@ export const missionChat = createRoute({
       .catch((error: unknown) => {
         if (!isError(error, "Disposed")) throw error;
       }),
-  // The lead's chat drawn first, 600 ms at most (feed.ts firstPage): a switch's crossfade goes to its lines, not to an
-  // empty chat. Before the load, as each move to it runs it: a link pointed at (a preload) reads no chat, and the click
-  // after it reuses that preloaded loader, but waits here all the same. The chat's code and its box's reads start
-  // first, unawaited, so a move with no hover (a key, a link from elsewhere) does not start them after the wait.
+  // The lead's chat drawn first, 600 ms at most (feed.ts firstPage, held 5 s by switchChat): a switch's crossfade
+  // goes to its lines, not to an empty chat. Before the load, as each move to it runs it: a link pointed at (a preload)
+  // reads no chat, and the click after it reuses that preloaded loader, but waits here all the same. The chat's code
+  // and its box's reads start first, unawaited, so a move with no hover (a key, a link from elsewhere) does not start
+  // them after the wait.
   beforeLoad: ({ context, params, preload }) => {
     void MissionChat.preload?.();
     void import("@/paseo/warm")
@@ -134,7 +135,10 @@ export const missionChat = createRoute({
     return import("@/paseo/feed")
       .then(async (m) => {
         const agent = await context.scope.run(m.leadOf, { input: params });
-        if (agent) await context.scope.resolve(m.firstPage({ agent })).get();
+        if (!agent) return;
+
+        const page = context.scope.resolve(m.firstPage({ agent }));
+        await context.scope.run(m.switchChat, { input: { page } });
       })
       .catch(() => undefined);
   },

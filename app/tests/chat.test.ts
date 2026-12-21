@@ -9,6 +9,7 @@ import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import {
   feeds,
   firstPage,
+  switchChat,
   follow,
   lines,
   order,
@@ -1333,6 +1334,10 @@ test("a slash command goes to its plugin, told of the agent; a throw says why", 
 
 // A switch to a mission waits for its chat's first page (src/routes.tsx), so its crossfade goes to the chat's lines (the
 // human, 12-21: "On switching mission view, the genui content, or past content might have flash").
+/** A switch to agent's chat, as the mission route makes it (src/routes.tsx). */
+const switchTo = (scope: Awaited<ReturnType<typeof start>>["live"], agent: string) =>
+  Promise.resolve(scope.run(switchChat, { input: { page: scope.resolve(firstPage({ agent })) } }));
+
 test("a switch waits for a chat's first page, 600 ms at most; the follow it starts goes 5 s on unless a chat takes it", async () => {
   const fake = fakeDaemon();
   const { live, tab } = await start(fake);
@@ -1341,7 +1346,7 @@ test("a switch waits for a chat's first page, 600 ms at most; the follow it star
   const chat: { release: () => void } = { release: () => undefined };
   try {
     // a first visit: true once the first read lands
-    const first = live.resolve(firstPage({ agent: "a1" })).get();
+    const first = switchTo(live, "a1");
     expect(first).toBeInstanceOf(Promise);
     tab.step();
     await vi.advanceTimersByTimeAsync(10);
@@ -1350,7 +1355,7 @@ test("a switch waits for a chat's first page, 600 ms at most; the follow it star
 
     // the chat that shows takes the follow over: the switch's hold ends at 5 s, the stream stays
     chat.release = openChat(live).release;
-    expect(live.resolve(firstPage({ agent: "a1" })).get()).toBe(true);
+    expect(await switchTo(live, "a1")).toBe(true);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fake.listeners.size).toBe(1);
 
@@ -1373,7 +1378,7 @@ test("a switch waits for a chat's first page, 600 ms at most; the follow it star
   const late = await start(slow);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
-    const page = late.live.resolve(firstPage({ agent: "a1" })).get();
+    const page = switchTo(late.live, "a1");
     late.tab.step();
     await vi.advanceTimersByTimeAsync(599);
     expect(slow.listeners.size).toBe(1);
@@ -1390,5 +1395,45 @@ test("a switch waits for a chat's first page, 600 ms at most; the follow it star
   } finally {
     vi.useRealTimers();
     await late.live.close();
+  }
+});
+
+test("a switch's page goes once its hold ends: it keeps no chat, and the chat's history goes after the gc time", async () => {
+  const fake = fakeDaemon();
+  const clock = makeTestClock({ now: 0 });
+  const { live, tab } = await start(fake, fakeScreen(), undefined, undefined, clock);
+  const kept = () => [...live.resolve(lines.where({ agent: "a1" })).get()].length;
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const page = live.resolve(firstPage({ agent: "a1" }));
+    const first = switchTo(live, "a1");
+    tab.step();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await first).toBe(true);
+    expect(kept()).toBe(2);
+
+    // held: the scope reads the same page
+    expect(live.resolve(firstPage({ agent: "a1" }))).toBe(page);
+
+    // no chat took the follow: at 5 s the hold ends, the follow and the page with it
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fake.listeners.size).toBe(0);
+    expect(live.resolve(firstPage({ agent: "a1" }))).not.toBe(page);
+
+    // the gc time on: the chat's lines and feed go
+    clock.advance(5 * 60_000);
+    await expect.poll(kept).toBe(0);
+    expect(live.resolve(feeds.of({ agent: "a1" })).get()).toBeUndefined();
+
+    // a switch to it is a first visit again
+    const again = switchTo(live, "a1");
+    tab.step();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await again).toBe(true);
+    expect(kept()).toBe(2);
+  } finally {
+    vi.useRealTimers();
+    await live.close();
   }
 });

@@ -163,6 +163,7 @@ paseo.chat.say exits{command,failed,sent} faults{} reads{paseo.agents.get,paseo.
 paseo.chat.shrink exits{value} faults{} reads{} writes{} calls{paseo.chat.encodeFirst,paseo.chat.fitPicture} uses{} tree{&& ?:(.catch) if paseo.chat.fitPicture if ?: ??(paseo.chat.encodeFirst) catch} own{6} depth{3} reach{3} weight{26}
 paseo.chat.slashes.load exits{failed,kept,read} faults{} reads{paseo.chat.slashes.get,paseo.chat.unslashed.get} writes{paseo.chat.slashes.set,paseo.chat.unslashed.set} calls{paseo.chat.agentCall} uses{} tree{if paseo.chat.agentCall switch(case case(if))} own{4} depth{2} reach{2} weight{5}
 paseo.chat.stop exits{done,failed} faults{} reads{} writes{} calls{paseo.chat.agentCall} uses{} tree{paseo.chat.agentCall} own{0} depth{1} reach{2} weight{1}
+paseo.chat.switch exits{value} faults{} reads{} writes{} calls{} uses{} tree{.watch .addEventListener} own{0} depth{1} reach{0} weight{0}
 paseo.chat.switchAndSend exits{failed,sent} faults{} reads{paseo.chat.nextProfiles.get} writes{paseo.chat.nextProfiles.set} calls{paseo.chat.agentCall} uses{paseo.chat.outgoing} tree{if paseo.chat.agentCall if if} own{3} depth{1} reach{2} weight{4}
 paseo.chat.tune exits{done,failed} faults{} reads{} writes{} calls{paseo.chat.agentCall} uses{} tree{paseo.chat.agentCall} own{0} depth{1} reach{2} weight{1}
 paseo.chat.turnOf exits{value} faults{} reads{paseo.agents.get,paseo.chat.homes.get} writes{} calls{} uses{} tree{?: if .some(&&)} own{3} depth{1} reach{0} weight{3}
@@ -671,4 +672,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3169}
-outside tests files{193} lines{37577}
+outside tests files{193} lines{37610}

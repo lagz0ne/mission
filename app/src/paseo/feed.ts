@@ -1,4 +1,4 @@
-import { batch, data, operation, resource, tag } from "@tinkered/core";
+import { batch, data, operation, resource, tag, type Data } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { linkRounds } from "@/shell/connection";
@@ -759,33 +759,51 @@ export const leadOf = operation({
  * A chat's first page, for a switch to its mission (src/routes.tsx; the human, 12-21: "On switching mission view, the
  * genui content, or past content might have flash"): the route waits on it, so the switch's crossfade goes from the
  * old chat to this one's lines, never to an empty chat. True at once when the chat has its feed (read before, inside
- * its gc time); else a promise: true when its first read lands, false after 600 ms. It holds the chat's follow for 5 s,
- * so the chat that then shows takes the same follow; a switch that went elsewhere lets it go.
+ * its gc time); else a promise: true when its first read lands, false after 600 ms. Its watch on the feed and its
+ * timer end once it settles. A reader of it holds the chat's follow (`following` is its source); `switchChat` holds it.
  */
 export const firstPage = resource({
   label: "paseo.chat.firstPage",
   config: { agent: agentId.required },
   depends: (c) => ({ chat: following({ agent: c.agent }), feed: feeds.of({ agent: c.agent }) }),
-  factory: ({ chat, feed }, { defer }) => {
-    const leave = chat.watch(() => undefined);
-    const handed = setTimeout(leave, handOver);
-    defer(() => {
-      clearTimeout(handed);
-      leave();
-    });
+  factory: ({ feed }, { defer }) => {
     if (feed.get()) return true;
 
     return new Promise<boolean>((done) => {
-      const capped = setTimeout(() => done(false), firstWait);
-      const stop = feed.watch((now) => {
-        if (now) done(true);
-      });
-      defer(() => {
-        clearTimeout(capped);
-        stop();
-        done(false);
-      });
+      const ends: (() => void)[] = [];
+      const settle = (landed: boolean) => {
+        for (const end of ends.splice(0)) end();
+        done(landed);
+      };
+      const capped = setTimeout(() => settle(false), firstWait);
+      ends.push(
+        () => clearTimeout(capped),
+        feed.watch((now) => {
+          if (now) settle(true);
+        }),
+      );
+      defer(() => settle(false));
     });
+  },
+});
+
+/**
+ * A switch to a mission's chat: the route's wait on its first page, as `scope.resolve(firstPage({ agent }))` reads it.
+ * It holds that page, and so the chat's follow, for 5 s, so the chat that then shows takes the same follow; then it
+ * lets go, and the page goes with its last reader (it keeps no history once the chat is forgotten). A switch that went
+ * elsewhere lets the follow go; the scope's close ends the hold.
+ */
+export const switchChat = operation({
+  label: "paseo.chat.switch",
+  input: z.object({ page: z.custom<Data.Reader<true | Promise<boolean>>>() }),
+  run: (_, { input: { page }, signal }) => {
+    const leave = page.watch(() => undefined);
+    const handed = setTimeout(leave, handOver);
+    signal.addEventListener("abort", () => {
+      clearTimeout(handed);
+      leave();
+    });
+    return page.get();
   },
 });
 
