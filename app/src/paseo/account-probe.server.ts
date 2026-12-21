@@ -177,17 +177,50 @@ const configSaid = z.object({
 /** This daemon's own server id, as listHosts says it; "" when it does not say. */
 const selfSaid = z.object({ self: z.object({ serverId: z.string() }) });
 
+/**
+ * One server's daemon config for a pass of the schedule (undefined: this daemon): its providers, or null when it fails
+ * or does not answer in HOST_MS, as Accounts waits for a host; the others go on.
+ */
+export const configWithin = operation({
+  label: "paseo.accounts.probe.configWithin",
+  depends: { link },
+  run: async (
+    { link },
+    {
+      input: server,
+      clock,
+    }: {
+      input: string | undefined;
+      clock: { sleep: (ms: number, signal?: AbortSignal) => Promise<void> };
+    },
+  ): Promise<Providers | null> => {
+    const stop = new AbortController();
+    const late = clock.sleep(HOST_MS, stop.signal).then(
+      () => null,
+      () => null,
+    );
+
+    const asked = link
+      .call("getDaemonConfig", [], server)
+      .then((data) => configSaid.safeParse(data).data?.config.providers ?? {})
+      .catch(() => null);
+
+    const got = await Promise.race([asked, late]);
+    stop.abort();
+    return got;
+  },
+});
+
 /** The providers of one server's daemon config, and whether it is this one; null when its config cannot be read. */
 export const probeConfig = operation({
   label: "paseo.accounts.probe.config",
-  depends: { link },
-  run: async ({ link }, { input: server }: { input: string }) => {
+  depends: { link, configWithin },
+  run: async ({ link, configWithin }, { input: server }: { input: string }) => {
     const self = selfSaid.safeParse(await link.call("listHosts", []).catch(() => null));
     const home = self.success && self.data.self.serverId === server;
-    const said = configSaid.safeParse(
-      await link.call("getDaemonConfig", [], home ? undefined : server).catch(() => null),
-    );
-    return said.success ? { home, providers: said.data.config.providers ?? {} } : null;
+    // as a pass of the schedule, it waits HOST_MS for the server's daemon config
+    const providers = await configWithin.run({ input: home ? undefined : server });
+    return providers === null ? null : { home, providers };
   },
 });
 
@@ -254,40 +287,6 @@ export const probeToken = operation({
 });
 
 /**
- * One server's daemon config for a pass of the schedule (undefined: this daemon): its providers, or null when it fails
- * or does not answer in HOST_MS, as Accounts waits for a host; the others go on.
- */
-export const configWithin = operation({
-  label: "paseo.accounts.probe.configWithin",
-  depends: { link },
-  run: async (
-    { link },
-    {
-      input: server,
-      clock,
-    }: {
-      input: string | undefined;
-      clock: { sleep: (ms: number, signal?: AbortSignal) => Promise<void> };
-    },
-  ): Promise<Providers | null> => {
-    const stop = new AbortController();
-    const late = clock.sleep(HOST_MS, stop.signal).then(
-      () => null,
-      () => null,
-    );
-
-    const asked = link
-      .call("getDaemonConfig", [], server)
-      .then((data) => configSaid.safeParse(data).data?.config.providers ?? {})
-      .catch(() => null);
-
-    const got = await Promise.race([asked, late]);
-    stop.abort();
-    return got;
-  },
-});
-
-/**
  * The probes in this process: the one in flight for each login key (a second ask joins it, so an older probe never ends
  * after a newer one), and when each key was last tried, so the schedule still waits when the file cannot be kept.
  */
@@ -300,25 +299,22 @@ export const probesLive = resource({
 });
 
 /**
- * Probes one token login and keeps what it read: its new room; refused, with why, when it is not a token, its token
- * cannot be read, or the request failed (then the last good probe is kept, with why this one failed).
+ * Probes a token already read (no config read here) and keeps what it read: its new room; refused, with why, when the
+ * request failed (then the last good probe is kept, with why this one failed).
  */
-export const probeOne = operation({
-  label: "paseo.accounts.probe.one",
-  depends: { probeToken, probeRequest, probesFile, probeKeep, probesRead, probeRoom, probesLive },
+export const probeExecute = operation({
+  label: "paseo.accounts.probe.execute",
+  depends: { probeRequest, probesFile, probeKeep, probesRead, probeRoom, probesLive },
   run: async (
-    { probeToken, probeRequest, probesFile, probeKeep, probesRead, probeRoom, probesLive },
+    { probeRequest, probesFile, probeKeep, probesRead, probeRoom, probesLive },
     {
-      input,
+      input: read,
       clock,
     }: {
-      input: { server: string; provider: string };
+      input: { key: string; token: string };
       clock: { currentTimeMillis: () => number };
     },
   ): Promise<ProbeAnswer> => {
-    const read = await probeToken.run({ input });
-    if (read.kind === "refused") return { kind: "refused", why: read.why };
-
     // one probe in flight for a login: a second ask gets the same answer
     const flying = probesLive.flying.get(read.key);
     if (flying) return flying;
@@ -346,6 +342,24 @@ export const probeOne = operation({
   },
 });
 
+/**
+ * Probes one token login by hand: a fresh read of its server's daemon config (HOST_MS at most), then probeExecute.
+ * Refused, with why, when it is not a token or its token cannot be read.
+ */
+export const probeOne = operation({
+  label: "paseo.accounts.probe.one",
+  depends: { probeToken, probeExecute },
+  run: async (
+    { probeToken, probeExecute },
+    { input }: { input: { server: string; provider: string } },
+  ): Promise<ProbeAnswer> => {
+    const read = await probeToken.run({ input });
+    if (read.kind === "refused") return { kind: "refused", why: read.why };
+
+    return probeExecute.run({ input: { key: read.key, token: read.token } });
+  },
+});
+
 /** "Probe now": the screen's probe of one token login (RPC accounts.probe). */
 export const accountProbe = operation({
   label: "paseo.accounts.probe",
@@ -355,7 +369,7 @@ export const accountProbe = operation({
 });
 
 /**
- * The rolling's token logins that are due: each account in the mission config's rotation (one list for all servers;
+ * The rolling's token logins that are due, with the token each was read with (it stays on the server): each account in the mission config's rotation (one list for all servers;
  * the keeper picks per host), on every server Mission reads, that signs in with a token, read from that server's
  * daemon config. One for each token, however many profiles or servers share it, when its last try (good or failed, in
  * the file or in this process) is PROBE_EVERY old or more. None when there is no rolling.
@@ -413,19 +427,23 @@ export const probesDue = operation({
     return read.flatMap(({ server, provider, token }) => {
       if (token.kind !== "token" || keys.has(token.key)) return [];
       keys.add(token.key);
-      return now - last(token.key) >= PROBE_EVERY ? [{ server, provider }] : [];
+      const due = now - last(token.key) >= PROBE_EVERY;
+      return due ? [{ server, provider, key: token.key, token: token.token }] : [];
     });
   },
 });
 
-/** One round of the schedule: probes each due login, one after another; what each probe said. */
+/**
+ * One round of the schedule: probes each due login, one after another, with the token its pass read (no second config
+ * read); what each probe said.
+ */
 export const probeRound = operation({
   label: "paseo.accounts.probe.round",
-  depends: { probesDue, probeOne },
-  run: async ({ probesDue, probeOne }) => {
+  depends: { probesDue, probeExecute },
+  run: async ({ probesDue, probeExecute }) => {
     const said: { server: string; provider: string; answer: ProbeAnswer }[] = [];
-    for (const one of await probesDue.run()) {
-      said.push({ ...one, answer: await probeOne.run({ input: one }) });
+    for (const { server, provider, key, token } of await probesDue.run()) {
+      said.push({ server, provider, answer: await probeExecute.run({ input: { key, token } }) });
     }
     return said;
   },

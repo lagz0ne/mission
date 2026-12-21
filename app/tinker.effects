@@ -146,6 +146,8 @@ paseo.accounts.probe refused writes{}
 paseo.accounts.probe.config value writes{}
 paseo.accounts.probe.configWithin value writes{}
 paseo.accounts.probe.due value writes{}
+paseo.accounts.probe.execute probed writes{}
+paseo.accounts.probe.execute refused writes{}
 paseo.accounts.probe.headers value writes{}
 paseo.accounts.probe.number value writes{}
 paseo.accounts.probe.one probed writes{}

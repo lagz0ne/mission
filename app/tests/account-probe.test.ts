@@ -286,7 +286,7 @@ test("the schedule probes only the rolling's token logins, once a token, every 3
     made.sent.length = 0;
 
     // every server Mission reads, each with its own daemon config; home's tokA token on box A is not probed twice
-    expect(await made.scope.run(probesDue, {})).toEqual([
+    expect(await made.scope.run(probesDue, {})).toMatchObject([
       { server: "home", provider: "tokA" },
       { server: "home", provider: "kept" },
       { server: "srv_a", provider: "tokH" },
@@ -305,7 +305,9 @@ test("the schedule probes only the rolling's token logins, once a token, every 3
 
     // 21 minutes on, tokB is due; the two just probed are not
     made.clock.advance(21 * 60_000);
-    expect(await made.scope.run(probesDue, {})).toEqual([{ server: "home", provider: "tokB" }]);
+    expect(await made.scope.run(probesDue, {})).toMatchObject([
+      { server: "home", provider: "tokB" },
+    ]);
     made.clock.advance(PROBE_EVERY);
     expect((await made.scope.run(probesDue, {})).map((one) => one.provider)).toEqual([
       "tokA",
@@ -568,33 +570,51 @@ test("a probes file that cannot be kept: the schedule still waits 30 minutes aft
   }
 });
 
-test("a pass of the schedule reads each server's daemon config once, and leaves out a host that is slow", async () => {
+test("a round of the schedule reads each server's daemon config once, and leaves out a host that is slow", async () => {
   const made = await side();
   try {
-    expect((await made.scope.run(probesDue, {})).map((one) => one.server)).toEqual([
-      "home",
-      "home",
-      "home",
-      "srv_a",
+    const round = await made.scope.run(probeRound, {});
+    expect(round.map((one) => [one.server, one.provider, one.answer.kind])).toEqual([
+      ["home", "tokA", "probed"],
+      ["home", "tokB", "probed"],
+      ["home", "kept", "probed"],
+      ["srv_a", "tokH", "probed"],
     ]);
+    // the whole round: one listHosts and one config read for each server, none again for each probe
     expect(made.calls.filter((one) => /listHosts|getDaemonConfig/.test(one))).toEqual([
       "home listHosts",
       "home getDaemonConfig",
       "srv_a getDaemonConfig",
     ]);
+    expect(JSON.stringify(round)).not.toContain("tok-test");
 
-    // box A does not answer: after HOST_MS this server's logins go on without it
+    // box A does not answer: after HOST_MS the round goes on with this server's logins
+    made.clock.advance(PROBE_EVERY);
     made.slow.add("srv_a");
-    const due = made.scope.run(probesDue, {});
+    made.sent.length = 0;
+    const late = made.scope.run(probeRound, {});
     await expect
       .poll(() => made.calls.filter((one) => one === "srv_a getDaemonConfig").length)
       .toBe(2);
     made.clock.advance(5_000);
-    expect(await due).toEqual([
-      { server: "home", provider: "tokA" },
-      { server: "home", provider: "tokB" },
-      { server: "home", provider: "kept" },
+    expect((await late).map((one) => [one.server, one.provider])).toEqual([
+      ["home", "tokA"],
+      ["home", "tokB"],
+      ["home", "kept"],
     ]);
+    expect(made.sent.map((one) => one.token)).toEqual([
+      "tok-test-a",
+      "tok-test-b",
+      "tok-test-kept",
+    ]);
+
+    // "Probe now" on the slow host waits HOST_MS too, then says why
+    const now = made.probe("srv_a", "tokH");
+    await expect
+      .poll(() => made.calls.filter((one) => one === "srv_a getDaemonConfig").length)
+      .toBe(3);
+    made.clock.advance(5_000);
+    expect(await now).toEqual({ kind: "refused", why: "token not readable on that server" });
   } finally {
     await made.close();
   }
