@@ -89,13 +89,16 @@ test("each online host's leads come to the board's far leads; its other agents d
   tell.far({ kind: "upsert", entry: entry("fa1", {}) });
   await expect.poll(() => rows().map((one) => one.agent.id)).toEqual(["fa3"]);
 
-  // the host out of reach: its lead stays, stale
-  tell.far({ kind: "reach", reach: "out" });
-  await expect.poll(() => rows().map((one) => [one.agent.id, one.stale])).toEqual([["fa3", true]]);
-
   // one gone from the host leaves
+  tell.far({ kind: "upsert", entry: entry("fa4", { ...lead, mission: "speed" }) });
   tell.far({ kind: "remove", id: "fa3" });
-  await expect.poll(() => rows()).toEqual([]);
+  await expect.poll(() => rows().map((one) => one.agent.id)).toEqual(["fa4"]);
+
+  // the host out of reach: its lead stays, stale; its watch is let go, so what it says after counts no more
+  tell.far({ kind: "reach", reach: "out" });
+  await expect.poll(() => rows().map((one) => [one.agent.id, one.stale])).toEqual([["fa4", true]]);
+  tell.far({ kind: "remove", id: "fa4" });
+  expect(rows().map((one) => one.agent.id)).toEqual(["fa4"]);
   held();
   await live.close();
 });
@@ -104,7 +107,7 @@ test("each linked host's reach, by its server id, with every name mission start 
   // bugee xr2 item 8: a far mission whose host is not read has a lead not known, never none; the ledger keeps the name
   // the human gave (server/host-list.ts: a config entry's key, a label, a server id)
   const dir = await mkdtemp(`${tmpdir()}/far-reach-`);
-  await writeFile(`${dir}/config.json`, JSON.stringify({ hosts: { far: { serverId: "srv-off" }, odd: null } }));
+  await writeFile(`${dir}/config.json`, JSON.stringify({ hosts: { far: { serverId: "srv-off" }, odd: null, gone: { serverId: "srv-gone" } } }));
   const listed: { now: unknown } = { now: hosts };
   const watching: string[] = [];
   const stopped: string[] = [];
@@ -134,6 +137,8 @@ test("each linked host's reach, by its server id, with every name mission start 
     .toEqual({
       "srv-far": { name: "srv-far", reach: "unread" },
       "srv-off": { name: "far", reach: "out" },
+      // a host the config names and Paseo does not list: out, its name kept
+      "srv-gone": { name: "gone", reach: "out" },
     });
   tell.get("srv-far")?.({ kind: "all", entries: [] });
   expect(reach.get()["srv-far"]?.reach).toBe("on");
@@ -145,12 +150,21 @@ test("each linked host's reach, by its server id, with every name mission start 
     ...hosts,
     hosts: [{ ...hosts.hosts[0], serverId, label }],
   });
+  const before = tell.get("srv-far");
   listed.now = renamed("srv-far", "far-b");
   await mirror.read();
+  // the watch let go says it lost its route late: the new watch stays
+  before?.({ kind: "reach", reach: "out" });
+  expect(reach.get()["srv-far"]?.reach).toBe("unread");
   tell.get("srv-far")?.({ kind: "all", entries: [] });
   await mirror.read();
   expect(watching).toEqual(["srv-far", "srv-far"]);
-  expect(reach.get()).toEqual({ "srv-far": { name: "far-b", reach: "on" } });
+  // the offline host is not listed now: the config keeps its name, out
+  expect(reach.get()).toEqual({
+    "srv-far": { name: "far-b", reach: "on" },
+    "srv-off": { name: "far", reach: "out" },
+    "srv-gone": { name: "gone", reach: "out" },
+  });
   listed.now = renamed("srv-far", "far-c");
   await mirror.read();
   expect([watching.length, stopped]).toEqual([3, ["srv-far", "srv-far"]]);
@@ -159,7 +173,10 @@ test("each linked host's reach, by its server id, with every name mission start 
   listed.now = renamed(null, "far-c");
   await mirror.read();
   expect(stopped).toEqual(["srv-far", "srv-far", "srv-far"]);
-  expect(reach.get()).toEqual({});
+  expect(reach.get()).toEqual({
+    "srv-off": { name: "far", reach: "out" },
+    "srv-gone": { name: "gone", reach: "out" },
+  });
   await server.close();
   await rm(dir, { recursive: true, force: true });
 });

@@ -544,7 +544,18 @@ In the ledger: `mission ledger mission/app --verify`.
   (hosts.ts) watches again after an end: 1 s, then doubling, at most 30 s; a seen that is not "out" resets it.
   Format trap: `vp check --fix` wraps at 100 and the repo has lines to 120; it turned one-line ifs into two lines that
   tinker's curly rule refuses. Do not run --fix on a whole old file; lint with `vp lint`.
+- xr-s8 (bugee xr2 items 8, 24): a far mission whose host is not read says "The lead is not known now", and the
+  brief's foot and the held menu offer no Start. farReach (src/paseo/far.ts), kept by farMirror: each linked host by
+  server id, with its name as `mission start --host` takes it (hostNames in far-names.server.ts is the app's copy of
+  joinHosts in server/host-list.ts, which a page cannot load; tests/host-names.test.ts holds the two the same) and its
+  reach: unread, on, out. A config entry for a host not listed now keeps its name, out. Mission.host is the ledger's
+  last "host:" step (hostOf, ledgers.server.ts). leadOf takes host and hosts (hostRead: by name, else server id, as
+  findHost); a mission row not loaded yet passes null: not known. Each watch has a turn; a let-go watch's late word is
+  dropped. Not done (xr-s8b): mission-row.tsx Key, row-menu.tsx and mission-chat.tsx still pass no host (mediator-2
+  holds them), and cmds/browser.tsx (bugee's) does not seed farReach from the first data, so a far mission reads "not
+  known" until the socket brings it.
 - mission-row-shift.test.tsx fails in each full tinker check (12-21) and passes alone: leg row-shift-flake.
+  On a busy box other browser tests fail too (chat-scroll-shift, genui-files, file-panel); each passes alone.
   genui-files.test.tsx failed once in a full run (15:38) and passes alone.
 - scripts/sweep.ts:283 (bugee's f4cab89b) fails the complexity rule on main: tinker check stops at rules. Told bugee;
   my checks ran with that line changed locally, not committed.

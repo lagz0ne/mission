@@ -29,7 +29,7 @@ export type LeadOfInput = {
   reach: "unknown" | "on" | "out";
   /** the linked host its ledger names (mission start --host), with each host's reach (farReach): a named host whose
    *  leads are not known now (not read yet, off, out, or no longer listed) has a lead not known, never none */
-  host?: string;
+  host?: string | null;
   hosts?: Readonly<Record<string, FarHost>>;
 };
 
@@ -43,6 +43,7 @@ export const hostRead = operation({
     _,
     { input: { host, hosts } }: Operation.Ctx<Pick<LeadOfInput, "host" | "hosts">>,
   ): boolean => {
+    // none named: here. Its ledger not read yet (null) finds no host: where its lead runs is not known
     if (host === undefined) return true;
 
     const listed = Object.entries(hosts ?? {});

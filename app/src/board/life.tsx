@@ -457,9 +457,11 @@ export function LeadControls({
   const leads = useResource(leadOf);
   const farLeads = useData(bridge.live.farLeads.where({}));
   const reach = useData(bridge.live.reach);
-  // a mission whose ledger names a host: its lead is not known while that host is not read (bugee xr2 item 8)
+  // a mission whose ledger names a host: its lead is not known while that host is not read (bugee xr2 item 8), nor
+  // while its ledger is not read (null)
   const hosts = useData(bridge.live.farReach);
-  const host = useData(board.live.missions.of({ project, slug }))?.host;
+  const mission = useData(board.live.missions.of({ project, slug }));
+  const host = mission ? mission.host : null;
   const pick = useData(
     agents,
     (list) => leads.of({ project, slug, agents: list, far: farLeads, reach, host, hosts }),
@@ -694,9 +696,11 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const leads = useResource(leadOf);
   const farLeads = useData(bridge.live.farLeads.where({}));
   const reach = useData(bridge.live.reach);
-  // a mission whose ledger names a host: its lead is not known while that host is not read (bugee xr2 item 8)
+  // a mission whose ledger names a host: its lead is not known while that host is not read (bugee xr2 item 8), nor
+  // while its ledger is not read (null)
   const hosts = useData(bridge.live.farReach);
-  const host = useData(board.live.missions.of({ project, slug }))?.host;
+  const mission = useData(board.live.missions.of({ project, slug }));
+  const host = mission ? mission.host : null;
   const pick = useData(
     agents,
     (list) => leads.of({ project, slug, agents: list, far: farLeads, reach, host, hosts }),

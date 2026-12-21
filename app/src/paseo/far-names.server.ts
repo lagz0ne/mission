@@ -39,7 +39,8 @@ export type HostRow = { label: string; serverId: string; online: boolean };
  * Each listed host's name, by its server id, as `mission start --host` takes it: the rule of joinHosts in
  * server/host-list.ts, which a page cannot load (it reads the disk); tests/host-names.test.ts holds the two the same.
  * A config entry's key first: one that names a server id is that host's only, one that names none is the host whose
- * label or server id is its key. Else the label, or the server id when another host has that name.
+ * label or server id is its key. Else the label, or the server id when another host has that name. An entry whose
+ * server id Paseo does not list now is a host too, not listed: its key is taken.
  */
 export const hostNames = operation({
   label: "paseo.far.names",
@@ -66,7 +67,7 @@ export const hostNames = operation({
 
     // the config's names first; a label another host has goes by its server id
     const names = new Set(by.values());
-    return new Map(
+    const named = new Map(
       rows.map((row): [string, string] => {
         const key = by.get(row.serverId);
         if (key !== undefined) return [row.serverId, key];
@@ -76,5 +77,10 @@ export const hostNames = operation({
         return [row.serverId, name];
       }),
     );
+    // an entry that names a server id Paseo does not list now keeps its name (findHost finds it before a server id)
+    for (const word of words.filter((one) => !used.has(one.key) && one.serverId !== "" && !names.has(one.key))) {
+      named.set(word.serverId, word.key);
+    }
+    return named;
   },
 });

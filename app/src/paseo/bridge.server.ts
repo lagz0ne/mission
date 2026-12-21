@@ -1152,11 +1152,14 @@ export const farMirror = resource({
   factory: async ({ link, agentOf, hostEntries, hostNames, leads, reach }, { defer, closing, clock }) => {
     // each host watched, with the name its rows carry: a host renamed is watched again, so its rows take the new one
     const watched = new Map<string, { stop: () => void; host: string }>();
+    // each host's turn, one more at each let go: a watch let go may still say something (a route that fails late), and
+    // only the current turn's counts
+    const turns = new Map<string, number>();
     const self = {
       /** One host's word: its leads as rows; its other agents are not kept. */
-      told: (server: string, host: string) => (told: Told) => {
+      told: (server: string, host: string, turn: number) => (told: Told) => {
         // the scope closes: its cells refuse a write before the watches are stopped
-        if (closing.aborted) return;
+        if (closing.aborted || !self.current(server, turn)) return;
         switch (told.kind) {
           case "all":
             return self.all(server, host, told.entries);
@@ -1168,6 +1171,8 @@ export const farMirror = resource({
             return told.reach === "out" ? self.out(server) : undefined;
         }
       },
+      /** Whether this turn's watch is the host's watch now. */
+      current: (server: string, turn: number) => turns.get(server) === turn,
       /** A host's whole list: its leads, and one it no longer lists leaves. */
       all: (server: string, host: string, entries: readonly Entry[]) => {
         const listed = new Set(entries.map((entry) => entry.agent.id));
@@ -1194,6 +1199,7 @@ export const farMirror = resource({
       drop: (server: string) => {
         watched.get(server)?.stop();
         watched.delete(server);
+        turns.set(server, (turns.get(server) ?? 0) + 1);
       },
       /** A host out of reach: its watch stops; its leads stay, stale, and are not known. */
       out: (server: string) => {
@@ -1233,11 +1239,12 @@ export const farMirror = resource({
           serverId: one.serverId ?? "",
           online: one.status === "online",
         }));
-        const names = hostNames.run({ input: { words: entries, rows } });
+        const listed = new Set(rows.map((one) => one.serverId));
+        // a host the config names and Paseo does not list now: out (its name is taken, so no other host stands in)
         return Object.fromEntries(
-          rows.map(({ serverId }) => [
+          [...hostNames.run({ input: { words: entries, rows } })].map(([serverId, name]) => [
             serverId,
-            { name: names.get(serverId) ?? serverId, reach: reach.get()[serverId]?.reach ?? "unread" },
+            { name, reach: listed.has(serverId) ? (reach.get()[serverId]?.reach ?? "unread") : "out" },
           ]),
         );
       },
@@ -1249,9 +1256,17 @@ export const farMirror = resource({
         if (watched.get(server)?.host === host) return;
 
         // watched now, or again under its new name: its leads are not known until its whole list comes
+        self.watch(server, host);
+      },
+      /** A host's watch opens in a new turn, set before it opens: a watch may tell its first word as it opens. */
+      watch: (server: string, host: string) => {
         self.drop(server);
         self.reached(server, "unread");
-        watched.set(server, { stop: link.watchHost(server, self.told(server, host)), host });
+        const turn = turns.get(server) ?? 0;
+        const stop = link.watchHost(server, self.told(server, host, turn));
+        // out of reach as it opened: let go at once
+        if (self.current(server, turn)) watched.set(server, { stop, host });
+        else stop();
       },
     };
 

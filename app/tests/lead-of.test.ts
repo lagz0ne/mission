@@ -139,6 +139,8 @@ test("a mission whose ledger names a host: its lead is not known while that host
   // its host renamed: a new pick for a screen, so the foot says the new name
   const renamed = pick.of({ ...base, far: [{ ...far(agent("r", "running")), host: "b2" }] });
   expect(pick.same(pick.of({ ...base, far: [far(agent("r", "running"))] }), renamed)).toBe(false);
+  // its ledger not read yet: not known, though every host is read
+  expect(pick.of({ ...base, host: null, hosts: b("on") })).toEqual({ kind: "unknown" });
   // no host named: none, as before
   expect(pick.of({ ...base, host: undefined, hosts: {} })).toEqual({ kind: "none" });
   await scope.close();

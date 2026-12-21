@@ -86,6 +86,7 @@ ledgers.answer refused writes{}
 ledgers.detail found writes{}
 ledgers.detail missing writes{}
 ledgers.focus value writes{}
+ledgers.host value writes{}
 ledgers.landed value writes{}
 ledgers.leadState value writes{}
 ledgers.mission value writes{}
@@ -129,6 +130,8 @@ paseo.chat.switch value writes{}
 paseo.chat.turnOf value writes{}
 paseo.chat.warm warmed writes{paseo.chat.unlisted,paseo.chat.unslashed}
 paseo.composer.files.read failed writes{}
+paseo.far.entries value writes{}
+paseo.far.names value writes{}
 paseo.host.rule value writes{}
 paseo.host.target socket writes{}
 paseo.host.target ssh writes{}
@@ -137,6 +140,7 @@ paseo.import failed writes{}
 paseo.import imported writes{}
 paseo.import.find failed writes{paseo.import.sessions}
 paseo.import.find found writes{paseo.import.sessions}
+paseo.leadOf.hostRead value writes{}
 paseo.own.alive value writes{}
 paseo.own.at value writes{}
 paseo.own.besideHome value writes{}
@@ -209,6 +213,7 @@ paseo.server.terminal.follow value writes{}
 paseo.server.terminal.input failed writes{}
 paseo.server.terminal.input sent writes{}
 paseo.server.timeline value writes{}
+paseo.server.timeline.via value writes{}
 paseo.server.usage value writes{}
 paseo.server.wait value writes{}
 paseo.server.workspace value writes{}

@@ -37,7 +37,7 @@ const cases: [string, HostWords[], PaseoHost[]][] = [
 test.each(cases)("each listed host's name is the CLI's: %s", async (_, words, rows) => {
   const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
   const ours = scope.run(hostNames, { input: { words, rows } });
-  const cli = joinHosts(words, rows).filter((one) => one.listed);
+  const cli = joinHosts(words, rows);
   expect(Object.fromEntries(ours)).toEqual(
     Object.fromEntries(cli.map((one) => [one.serverId, one.name])),
   );
