@@ -1,7 +1,7 @@
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
 
-import { askRetire, retireAsked } from "@/board/admin";
+import { askRetire, retireAsked, retiring } from "@/board/admin";
 
 import { click, leg, mission, named, openMission } from "./mission-screen";
 
@@ -352,5 +352,25 @@ test("two open leads for one mission: its held menu offers no start, stop or ret
   expect(asking()).toBeNull();
   // and it is put away, so it does not come back by itself once one lead is left
   await expect.poll(() => screen.tab.controller(retireAsked).get()).toBe("");
+  await screen.close();
+});
+
+test("a far lead retired from its held menu on another mission's page: no hold of it stays", async () => {
+  // codex, xr-s5: no page of the mission showed, so none put the retire's hold away
+  const screen = await openMission("/m/mission/calm", {
+    missions: [mission("calm", [leg("build", "now")]), mission("away", [leg("build", "now")])],
+    leads: { calm: "idle" },
+    farLeads: { away: "idle" },
+  });
+
+  const away = await hold(screen.element, "away");
+  await expect.poll(() => items(away()).at(-1)).toBe("Retire");
+  await click(named(away(), "Retire"));
+  await expect.poll(() => named(sure(), "Retire")).toBeDefined();
+  await click(named(sure(), "Retire"));
+  await expect.poll(() => screen.asked).toContain("retire mission/away");
+  await expect
+    .poll(() => screen.tab.controller(retiring).get())
+    .toEqual({ mission: "", lead: "", done: false });
   await screen.close();
 });

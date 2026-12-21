@@ -296,6 +296,17 @@ test("a far lead retires from its foot: its turn stopped through its host, and t
   // and no menu while it runs: no Start a lead, no second retire
   expect(named(footOrBody(), "Actions")).toBeUndefined();
 
+  // away and back while it runs: the hold stays, so does its chat (codex, xr-s5)
+  await act(() => screen.router.navigate({ to: "/" }));
+  await act(() =>
+    screen.router.navigate({
+      to: "/m/$project/$slug",
+      params: { project: "mission", slug: "zero-issues" },
+    }),
+  );
+  await expect.poll(paneText).toContain("Built on far.");
+  expect(footWord()).toBe("The mission retires");
+
   // retired: it goes to / (go, which this test page leaves out); the chat stays until then
   open();
   await expect.poll(() => screen.asked.filter((one) => one.startsWith("retire")).length).toBe(1);
@@ -303,7 +314,14 @@ test("a far lead retires from its foot: its turn stopped through its host, and t
   expect(paneText()).toContain("Built on far.");
 
   // the page goes: the hold is put away, so a lead of the mission started again is never the old one
+  expect(screen.tab.controller(retiring).get()).toEqual({
+    mission: "mission/zero-issues",
+    lead: "far-zero-issues",
+    done: true,
+  });
   await act(() => screen.router.navigate({ to: "/" }));
-  await expect.poll(() => screen.tab.controller(retiring).get()).toEqual({ mission: "", lead: "" });
+  await expect
+    .poll(() => screen.tab.controller(retiring).get())
+    .toEqual({ mission: "", lead: "", done: false });
   await screen.close();
 });

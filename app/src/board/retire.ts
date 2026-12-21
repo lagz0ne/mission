@@ -7,7 +7,7 @@ import { stop } from "@/paseo/feed";
 import { leadOf } from "@/paseo/lead-of";
 import { go } from "@/paseo/state";
 
-import { retiring } from "./admin";
+import { retiring, retiringHold } from "./admin";
 import { board } from "./index";
 
 // Retire from the app (Duke, 12-12: "Not able to retire a mission yet"). `mission retire` refuses a lead at work, and
@@ -32,10 +32,12 @@ export const retireMission = operation({
     pick: leadOf,
     halt: stop,
     held: retiring.controller,
+    holds: retiringHold,
     run: board.api["mission.run"],
     go,
   },
-  run: async ({ agents, far, pick, halt, held, run, go }, { input }) => {
+  run: async ({ agents, far, pick, halt, held, holds, run, go }, { input }) => {
+    const key = `${input.project}/${input.slug}`;
     const now = () =>
       pick.agentOf(pick.of({ ...input, agents: agents.get(), far: far.get(), reach: "on" }));
     // a lead on a host out of reach cannot be stopped now: its row is the last seen (mission retire says what it can)
@@ -44,7 +46,14 @@ export const retireMission = operation({
     const lead = now()?.id ?? "";
     const working = () =>
       lead !== "" && now()?.id === lead && now()?.status === "running" && reached();
-    held.set({ mission: `${input.project}/${input.slug}`, lead });
+    held.set({ mission: key, lead, done: false });
+    // a retire that went is done: its page goes to "/" and puts it away as it goes; no page shows it, away now
+    const end = (went: boolean) =>
+      held.set(
+        went && holds.shown(key)
+          ? { ...held.get(), done: true }
+          : { mission: "", lead: "", done: false },
+      );
 
     // as the chat's stop (src/paseo/feed.ts): Paseo cancels the lead's turn, through its host for a far lead
     if (working()) await halt.run({ input: { agent: lead } });
@@ -54,8 +63,9 @@ export const retireMission = operation({
     }
 
     const said = await run.run({ input: { ...input, goal: "", command: "retire" } });
-    if (said.kind === "ran" && said.code === 0) go("/");
-    else held.set({ mission: "", lead: "" });
+    const went = said.kind === "ran" && said.code === 0;
+    end(went);
+    if (went) go("/");
     return said;
   },
 });

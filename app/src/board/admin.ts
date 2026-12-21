@@ -15,29 +15,38 @@ export const retireAsked = data<string>({ label: "board.retireAsked", initial: "
 /**
  * The mission a retire runs for, and its lead then: `mission retire` archives the lead before it ends, and the page drew
  * no lead (brief alone, Start a lead) until the retire went to "/" (the human, 12-17 05:0x: "the screen flashes").
- * The page shows this lead while it has none of its own. A failed retire puts it away; the next retire writes over it.
+ * The page shows this lead while it has no open lead of its own (leadOf.heldOver). A failed retire puts it away; one
+ * that went is done, and is put away as its page goes, or at once when no page shows it (retiringHold).
  */
-export const retiring = data<{ mission: string; lead: string }>({
+export const retiring = data<{ mission: string; lead: string; done: boolean }>({
   label: "board.retiring",
-  initial: { mission: "", lead: "" },
+  initial: { mission: "", lead: "", done: false },
 });
 
 /**
- * A mission page's hold on a retire's lead: a ref for each mission, drawn on its page; as the page goes (a retire that
- * went goes to "/"), the hold is put away, so a later lead of a mission started again is never this one.
+ * Each mission page's hold on a retire's lead: a ref drawn on the page, so a retire knows a page shows its mission;
+ * as the page goes, a retire that is done is put away (one still running is kept: the page may come back to it).
  */
 export const retiringHold = resource({
   label: "board.retiringHold",
   depends: { held: retiring.controller },
   factory: ({ held }) => {
+    const pages = new Map<string, number>();
     const refs = new Map<string, (node: HTMLElement | null) => () => void>();
     return {
+      /** a page of this mission shows now */
+      shown: (key: string) => (pages.get(key) ?? 0) > 0,
       of: (key: string) => {
         const known = refs.get(key);
         if (known) return known;
 
-        const hold = () => () => {
-          if (held.get().mission === key) held.set({ mission: "", lead: "" });
+        const hold = () => {
+          pages.set(key, (pages.get(key) ?? 0) + 1);
+          return () => {
+            pages.set(key, (pages.get(key) ?? 1) - 1);
+            const now = held.get();
+            if (now.mission === key && now.done) held.set({ mission: "", lead: "", done: false });
+          };
         };
         refs.set(key, hold);
         return hold;
