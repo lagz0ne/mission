@@ -47,13 +47,26 @@ and stays free to talk with the human and the other leads.
   (`mission new ... --long`) or its road grows to 3+ build legs; the rest start solo; any one switches with `mission mode`.
   Reason: short missions stay fast, long ones get workers. The other: every mission starts as mediator.
 
-## In flight (2026-12-21 08:57, mode mediator)
-Workers share this worktree; only the lead writes git. Claims per leg are notes until --leg ships.
-- rules.1 worker 097db88e (opus high) · claims.1 ccb90bd8 (astra high) · loop.1 5c2bb236 (fable high) · baseline.1 0b816f25 (opus medium).
-- Review each report: git diff -- <paths>, git commit --only -- <paths>, then mission close (runs the check). Run bun run stamp and the full suite only when no worker runs.
-- Before review leg: codex cross-review of the whole diff. golive: the human installs; the mission-lead skill (~/.claude/skills) gets "Done when" then.
+## Done (shipped to main)
+- Lead rules + first message: mediator mode, goal loop, claims per leg (e9c8ed7e, f4a3d2d4, tests 0215cd3c 2268d503). Rules 7,853 -> ~6,416 chars.
+- mission claim|free --leg, who shows leg and worker (1f3a4898, 5a76825a).
+- Goal-loop hold in the Stop hook (55507bf0, 5787e28b); setup always installs it (8b5b22e2); hold-only where the plugin loads.
+- scripts/delegation.ts baseline: 12-14..12-21, 4 of 503 build legs had a worker (1%) (95db1ead, 1ad41273).
+- Test-world lock: token + guard, stale lock expires (82a8900c).
+- Codex cross-review, 3 rounds: 16 findings fixed (dist/mediator-2/review*.md on the box). Full suite 1282 pass.
+
+## Next steps
+1. golive (the human): install main, run mission-setup (adds the Stop hook), restart the mission daemon.
+2. Update ~/.claude/skills/mission-lead: "Success" -> "Done when", cut "The work" and "Red flags" (agreed pick; live file, waits on golive).
+3. After a week: bun scripts/delegation.ts --since <iso> and compare with the 1% baseline.
+
+## Follow-ups (not blockers)
+- Long-run "next round" message is binary-only; the plugin core prints no leg review (split older than this mission).
+- A handoff page with no State: line: retire prints "has no State line".
+- The goal-loop hold does not reach Codex leads (no Stop hook). Not in.
+- Recall wording lost "the human reads it cold" and the list of what to show; one line brings it back.
 
 ## Traps
-- mission on PATH is the live tool; test this worktree with bun cmds/mission.ts.
-- Codex workers ask for each Paseo MCP call in mode auto: use auto-review.
-- src/mission/claims.ts and lead-cmds.ts are also claimed by mission/bugee (other checkout): settle at rebase.
+- mission on PATH is the live tool (no --leg until golive): test this worktree with bun cmds/mission.ts. A live "claim --leg" claims "--leg" as a path.
+- Codex workers in mode auto ask for each Paseo MCP call: use auto-review.
+- File-mode tests need umask 022. Tests share /tmp/mission-golden: run the full suite only when no worker runs.
