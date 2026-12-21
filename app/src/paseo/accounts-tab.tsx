@@ -40,6 +40,7 @@ import type {
 } from "./account-contract";
 import { Availability, DefaultsForm, RemoteLogin } from "./account-controls";
 import { loginBook, loginFixes, type LoginFix } from "./account-logins";
+import { MoveWorkButton, MoveWorkDialog } from "./account-move-dialog";
 import type { Profile } from "./contract";
 import { enginesDefaults, readEngines } from "./engines";
 import { DefaultsSection } from "./engines-defaults";
@@ -207,6 +208,7 @@ function Accounts({ book }: { book: LoginBook }) {
       )}
       <RollingSheet />
       <AddAccountDialog />
+      <MoveWorkDialog />
     </div>
   );
 }
@@ -1067,6 +1069,9 @@ function Work({ login }: { login: Login }) {
           <WorkWords places={login.places} />
         </span>
       </h3>
+      <span>
+        <MoveWorkButton login={login} />
+      </span>
       {leads.length ? (
         <div className={card}>
           {leads.slice(0, 3).map(row)}

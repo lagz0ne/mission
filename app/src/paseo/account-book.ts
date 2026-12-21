@@ -141,18 +141,22 @@ export const probeLogin = operation({
 
 type Rotation = Extract<EnginesRead, { kind: "read" }>["rotation"];
 
-/** The rolling with these profiles put in (last) or taken out; the fallback keeps none of the rolling's. */
+/** The rolling with these profiles put in (last, or first) or taken out; the fallback keeps none of the rolling's. */
 const rollingNext = operation({
   label: "accounts.rolling.next",
   run: (
     _,
-    { input }: { input: { rotation: Rotation; providers: readonly string[]; on: boolean } },
+    {
+      input,
+    }: {
+      input: { rotation: Rotation; providers: readonly string[]; on: boolean; first?: boolean };
+    },
   ) => {
-    const { rotation, providers, on } = input;
+    const { rotation, providers, on, first } = input;
     const ids = rotation ? rotation.rooms.map((one) => one.id) : [];
     const kept = ids.filter((id) => !providers.includes(id));
 
-    const accounts = on ? [...kept, ...providers] : kept;
+    const accounts = !on ? kept : first ? [...providers, ...kept] : [...kept, ...providers];
     const fallback = (rotation ? rotation.fallback : []).filter((id) => !accounts.includes(id));
     return accounts.length
       ? { accounts, switchAt: rotation ? rotation.switchAt : 95, fallback }
@@ -167,7 +171,11 @@ const rollingNext = operation({
  */
 export const useInRolling = operation({
   label: "accounts.rolling.use",
-  input: z.object({ providers: z.array(z.string()), on: z.boolean() }),
+  input: z.object({
+    providers: z.array(z.string()),
+    on: z.boolean(),
+    first: z.optional(z.boolean()),
+  }),
   depends: { defaults: enginesDefaults.controller, saveEngines, rollingNext },
   run: async ({ defaults, saveEngines, rollingNext }, { input }) => {
     const got = defaults.get();
