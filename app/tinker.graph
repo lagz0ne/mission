@@ -324,7 +324,7 @@ push.device.test exits{off,sent} faults{decode,encode,failed,invalid,link,missin
 push.key exits{off,on} faults{} reads{} writes{} calls{} uses{push.keys} tree{if} own{1} depth{1} reach{0} weight{1}
 push.notify exits{off,sent} faults{} reads{} writes{} calls{} uses{push.devices,push.keys} tree{|| if .map(.catch) .filter(||) .map .filter} own{3} depth{2} reach{0} weight{3}
 push.scan.asks exits{told} faults{} reads{board.missions.get} writes{} calls{push.notify} uses{push.seen} tree{.flatMap(.filter .map) for(push.notify)} own{1} depth{3} reach{1} weight{6}
-push.scan.leads exits{told} faults{} reads{paseo.live.agents.get} writes{} calls{push.notify} uses{push.seen} tree{.filter .flatMap for(push.notify)} own{1} depth{3} reach{1} weight{6}
+push.scan.leads exits{told} faults{} reads{paseo.live.agents.get,paseo.live.farLeads.get} writes{} calls{push.notify} uses{push.seen} tree{.filter .flatMap .flatMap for(push.notify)} own{1} depth{3} reach{1} weight{6}
 push.subscribe exits{kept,off} faults{} reads{} writes{} calls{} uses{push.devices} tree{if} own{1} depth{1} reach{0} weight{1}
 push.test exits{off,sent} faults{} reads{} writes{} calls{push.notify} uses{} tree{push.notify} own{0} depth{2} reach{1} weight{3}
 push.unsubscribe exits{dropped,off} faults{} reads{} writes{} calls{} uses{push.devices} tree{if} own{1} depth{1} reach{0} weight{1}
@@ -676,4 +676,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3146}
-outside tests files{195} lines{37912}
+outside tests files{195} lines{37940}

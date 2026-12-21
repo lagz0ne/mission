@@ -9,6 +9,7 @@ import { afterAll, expect, test } from "vite-plus/test";
 
 import { missions, type Mission } from "@/board/contract";
 import { type Agent, agents } from "@/paseo/contract";
+import { farLeads } from "@/paseo/far";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
 
@@ -255,6 +256,36 @@ test("a new ask and a lead's ended turn or new permission tell each device; what
   live.controller(agents).set(lead("error", 1, null));
   await Bun.sleep(50);
   expect(said().length).toBe(5);
+  await tab.close();
+  await live.close();
+});
+
+test("a lead on a linked host tells the same: its ended turn, a new permission, an error (bugee xr2 item 2)", async () => {
+  const dir = mkdtempSync(tmpdir() + "/mission-push-");
+  const { live, tab } = await server({ APP_PUSH_DIR: dir });
+  await tab.run(push.api["push.subscribe"], { input: device("/far") });
+  const said = () => posts.filter((one) => one.path === "/far").length;
+  const far = (status: string, asks: number) =>
+    live.controller(farLeads).set({
+      agent: { ...lead(status, asks), id: "f1" },
+      server: "srv_b",
+      host: "b",
+      stale: false,
+    });
+
+  posts.length = 0;
+  far("running", 0);
+  await Bun.sleep(50);
+  expect(said()).toBe(0);
+
+  far("idle", 0);
+  await expect.poll(said).toBe(1);
+  far("idle", 1);
+  await expect.poll(said).toBe(2);
+  far("running", 1);
+  await Bun.sleep(50);
+  far("error", 1);
+  await expect.poll(said).toBe(3);
   await tab.close();
   await live.close();
 });

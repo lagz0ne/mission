@@ -6,6 +6,7 @@ import { z } from "zod/mini";
 
 import { missions } from "@/board/contract";
 import { type Agent, agents } from "@/paseo/contract";
+import { farLeads } from "@/paseo/far";
 
 import { pushApi, type Subscription, subscription } from "./contract";
 
@@ -288,15 +289,20 @@ export const scanAsks = operation({
   },
 });
 
-/** Tells each device of a lead whose turn ended or that waits on a new permission. */
+/**
+ * Tells each device of a lead whose turn ended or that waits on a new permission: the home daemon's leads and those on
+ * linked hosts (farLeads; bugee xr2 item 2). A note's tag is by mission: there is one lead for each. A far lead's
+ * terminal is on its host: no terminal note for it.
+ */
 export const scanLeads = operation({
   label: "push.scan.leads",
-  depends: { agents: agents.controller, seen, notify },
-  run: async ({ agents, seen, notify }) => {
-    const fresh = agents
+  depends: { agents: agents.controller, far: farLeads.controller, seen, notify },
+  run: async ({ agents, far, seen, notify }) => {
+    const here = agents
       .get()
       .filter((one) => one.labels.role === "lead")
       .flatMap((lead) => [...seen.lead(lead), ...seen.terminal(lead)]);
+    const fresh = [...here, ...far.get().flatMap((one) => seen.lead(one.agent))];
     for (const one of fresh) await notify.run({ input: one });
     return { kind: "told", count: fresh.length } as const;
   },
@@ -308,8 +314,14 @@ export const scanLeads = operation({
  */
 export const alerts = resource({
   label: "push.alerts",
-  depends: { missions: missions.controller, agents: agents.controller, scanAsks, scanLeads },
-  factory: ({ missions, agents, scanAsks, scanLeads }, { defer, closing }) => {
+  depends: {
+    missions: missions.controller,
+    agents: agents.controller,
+    far: farLeads.controller,
+    scanAsks,
+    scanLeads,
+  },
+  factory: ({ missions, agents, far, scanAsks, scanLeads }, { defer, closing }) => {
     const waiting = new Map<string, ReturnType<typeof setTimeout>>();
     const self = {
       later: (name: string, scan: () => Promise<unknown>) => {
@@ -328,6 +340,7 @@ export const alerts = resource({
 
     defer(missions.watch(self.asks));
     defer(agents.watch(self.leads));
+    defer(far.watch(self.leads));
     self.asks();
     self.leads();
     defer(() => {
