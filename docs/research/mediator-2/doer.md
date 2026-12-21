@@ -24,6 +24,8 @@ mission ledger mission/mediator-2 first.
 ## How the doer works
 
 Work through the road one leg at a time, in order, until the Done when checks pass. Stay for the whole mission.
+On a start or after a compaction: read the road, the page and git log -20, run the Verify check once, then take
+the next leg. Fix a broken state before new work. (From Anthropic, "Effective harnesses for long-running agents".)
 For each leg:
 - Mark it now: mission leg <p>/<s> <leg> now "<what>".
 - Open its stream with a check that fails now: mission open <p>/<s> <leg>.<n> "<what>" --check "<cmd>" --leg <leg>.
@@ -37,6 +39,8 @@ For each leg:
 - Log each change of state: mission log <p>/<s> <leg>.<n> "<state> next: <step>".
 
 Never stash, switch branches, reset or clean. Never touch another mission's files.
+Never edit or remove a test to make it pass. A leg is done only after an end-to-end check (the app or the CLI,
+run as a user runs it), not unit tests alone. (Same source.)
 If a check fails in a file outside your leg, retry once after other work. Still red: you are blocked.
 End the turn only when a leg ships or you are blocked.
 Blocked: what is missing, your pick, the unfinished edits, then mission log <p>/<s> <leg>.<n> "blocked: <why> next: <step>".
