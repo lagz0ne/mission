@@ -12,7 +12,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 410px;gap:28px;padding:20p
 #d{width:1440px;height:900px;border:0;transform-origin:0 0;display:block;position:absolute;top:0;left:0}
 #p{width:390px;height:844px;border:0;display:block;border-radius:30px}
 .phone{border:10px solid #000;border-radius:40px;width:410px;box-shadow:0 0 0 1px var(--bd)}
-@media (max-width:1100px){main{grid-template-columns:1fr}}</style></head><body><header><h1>Engines · Accounts and Harnesses: a redesign (v2)</h1><p>v2: the account is the entry; its servers sit inside it. Made-up data (servers build, This server, lab). Both frames are live: click in them. Pick a scene to jump to a flow or a state. The design notes: ux.md.</p></header><nav id="nav"></nav><main><div><div class="lab">Desktop · 1440 × 900</div><div id="dw"><iframe id="d" title="desktop"></iframe></div></div><div><div class="lab">Phone · 390 × 844</div><div class="phone"><iframe id="p" title="phone"></iframe></div></div></main><script>(function indexMain() {
+@media (max-width:1100px){main{grid-template-columns:1fr}}</style></head><body><header><h1>Engines · Accounts and Harnesses: a redesign (v3)</h1><p>v3: the account is the entry, its servers inside; the phone has its own layout (needs-you first, sheets, sub-pages). Made-up data (servers build, This server, lab). Both frames are live: click in them. Pick a scene to jump to a flow or a state. The design notes: ux.md.</p></header><nav id="nav"></nav><main><div><div class="lab">Desktop · 1440 × 900</div><div id="dw"><iframe id="d" title="desktop"></iframe></div></div><div><div class="lab">Phone · 390 × 844</div><div class="phone"><iframe id="p" title="phone"></iframe></div></div></main><script>(function indexMain() {
   const SC = [
     ['Accounts', [
       ['Overview', 'sel=longterm', ''],
@@ -35,6 +35,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 410px;gap:28px;padding:20p
     ]],
     ['Retire (hand-over)', [
       ['1 Work', 'sel=tripglobal&dlg=ret:pause:0'], ['2 Where (little room)', 'sel=longterm&dlg=ret:pause:1'], ['3 Confirm remove', 'sel=tripglobal&dlg=ret:remove:2'], ['4 Hand over', 'sel=longterm&dlg=ret:pause:3'],
+    ]],
+    ['Phone only', [
+      ['Needs you (top of list)', 'sel=outlook', ''], ['Server actions sheet', 'sel=max', 'sel=max&view=detail&sheet=srv:0'], ['New leads sheet', 'lead=1', 'sheet=lead'], ['Settings sub-page', 'sel=max', 'sel=max&view=detail&sub=use'], ['Pause or remove', 'sel=tripglobal', 'sel=tripglobal&view=detail&sub=retire'],
     ]],
     ['Harnesses', [
       ['Claude Code', 'tab=harnesses&h=claude', 'tab=harnesses'], ['Claude Code detail', 'tab=harnesses&h=claude', 'tab=harnesses&h=claude&view=detail'], ['Codex', 'tab=harnesses&h=codex', 'tab=harnesses&h=codex&view=detail'],

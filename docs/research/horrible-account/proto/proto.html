@@ -1,4 +1,4 @@
-<!doctype html><html class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Engines · Accounts (mockup v2)</title><style>
+<!doctype html><html class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Engines · Accounts (mockup v3)</title><style>
 :root{color-scheme:light;--radius:4px;--background:#f2f2f2;--foreground:#1c1c1c;--card:#fff;--popover:#fff;--primary:#0a0a0a;--primary-foreground:#fff;--secondary:#e8e8e8;--muted:#e8e8e8;--muted-foreground:#646464;--accent:#e8e8e8;--border:#dedede;--input:#d2d2d2;--ring:#0a0a0a;--signal:#e4261c;--signal-text:#c81e15;--working:#9a6700;--shadow:0 8px 32px rgb(0 0 0/.12),0 1px 2px rgb(0 0 0/.06);--fill:#1c1c1c;--track:#e3e3e3}
 .dark{color-scheme:dark;--background:#0f0f0f;--foreground:#dcdcdc;--card:#1a1a1a;--popover:#212121;--primary:#e4e4e4;--primary-foreground:#111;--secondary:#262626;--muted:#242424;--muted-foreground:#919191;--accent:#282828;--border:#2a2a2a;--input:#353535;--ring:#e4e4e4;--signal:#e5484d;--signal-text:#ff6b6e;--working:#d29922;--shadow:0 8px 32px rgb(0 0 0/.55),0 0 0 1px rgb(255 255 255/.07);--fill:#cfcfcf;--track:#2e2e2e}
 @font-face{font-family:Geist;src:url(fonts/geist.woff2) format("woff2");font-weight:100 900}
@@ -179,7 +179,61 @@ details>summary::-webkit-details-marker{display:none}
  .opt{flex-wrap:wrap}.opt .tx{flex:1 1 200px}
  .dhead>div:nth-child(2){flex:1 1 220px}
 }
-</style></head><body><div id="root"></div><script>(function protoMain() {
+
+.ph1{display:none}.dh1{display:block}
+.prow,.pneed,.pline,.pchips,.psec,.phero,.ptopbar,.pact,.psheet,.pprog{}
+.pprog{display:none}
+@media (max-width:760px){
+ .ph1{display:flex;align-items:center;justify-content:space-between}.dh1{display:none}
+ .top{padding-top:8px}
+ .psec{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:560;color:var(--muted-foreground);padding:18px 4px 8px}
+ .psec.red{color:var(--signal-text)} .sp{flex:1}
+ .pneed{display:flex;align-items:center;gap:10px;padding:12px;border:0;border-top:1px solid var(--border);background:none;width:100%;min-height:52px;color:inherit;font:inherit;text-align:left}
+ .card>.pneed:first-child{border-top:0}
+ .plink{cursor:pointer}.plink.red{color:var(--signal-text)}
+ .pline{display:flex;align-items:center;gap:10px;width:100%;padding:12px;margin-top:14px;border:1px solid var(--border);border-radius:8px;background:var(--card);text-align:left;cursor:pointer;line-height:20px}
+ .pchips{display:flex;gap:6px;overflow-x:auto;margin:14px -12px 0;padding:0 12px;scrollbar-width:none}
+ .pchips .fchip{flex:none;display:inline-flex;align-items:center;gap:4px;height:32px}
+ .prow{display:block;position:relative;width:100%;text-align:left;padding:12px 12px 14px;border:0;border-top:1px solid var(--border);background:none;cursor:pointer;color:inherit}
+ .card>.prow:first-child{border-top:0}
+ .prow.off{opacity:.55}
+ .pr1{display:flex;align-items:center;gap:6px}.pr1 .t{font-weight:560;font-size:15px}.pr1 svg{color:var(--muted-foreground)}
+ .pr2{display:block;font-size:12px;color:var(--muted-foreground);margin-top:2px}
+ .pbar{position:absolute;left:12px;right:12px;bottom:6px;height:3px;border-radius:2px;background:var(--track);overflow:hidden}
+ .pbar i{display:block;height:100%;background:var(--fill)}.pbar.low i{background:var(--working)}.pbar.out i{background:var(--muted-foreground)}
+ .pane{padding:0}
+ .ptopbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--border)}
+ .pin2{padding:4px 12px 96px}
+ .phero{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:14px;margin-top:12px;display:grid;gap:6px}
+ .pwin{display:flex;justify-content:space-between;font-size:13px;margin-top:6px}
+ .pact{position:sticky;bottom:0;padding:12px;background:linear-gradient(transparent,var(--background) 35%);z-index:2}
+ .pact .btn{width:100%;height:46px;justify-content:center;font-size:15px}
+ .back{display:none!important}
+ .psheet{position:absolute;left:0;right:0;bottom:0;background:var(--popover);border-radius:14px 14px 0 0;padding:8px 16px 20px;box-shadow:var(--shadow);max-height:92vh;overflow:auto}
+ .psheet.tall{top:40px}
+ .psheet .pfoot{position:sticky;bottom:0;padding-top:12px;background:var(--popover)}.psheet .pfoot .btn{width:100%;height:44px;justify-content:center}
+ .grab{width:36px;height:4px;border-radius:2px;background:var(--input);margin:0 auto 12px}
+ .scrim{display:block}
+ .pprog{display:block;height:3px;border-radius:2px;background:var(--track);margin-top:8px;overflow:hidden}.pprog i{display:block;height:100%;background:var(--foreground)}
+ .dlg .cf .btn.p{flex:1;height:46px;justify-content:center;font-size:15px}.dlg .cf .l{margin-right:0}
+ .dlg .cf .btn.g{height:46px}
+ .tbl tr:first-child{display:none}
+ .tbl tr{display:grid;grid-template-columns:1fr;padding:10px 0;border-top:1px solid var(--border)}
+ .tbl td{border:0;padding:0 4px}.tbl td:nth-child(2){font-size:12px;color:var(--muted-foreground)}.tbl td:nth-child(2)::before{content:"→ "}
+ .tbl.ck tr{grid-template-columns:32px 1fr}.tbl.ck td:first-child{grid-row:span 2;padding-top:2px}
+ .tbl.ck td:nth-child(2){font-size:14px;color:var(--foreground)}.tbl.ck td:nth-child(2)::before{content:""}
+ .tbl.ck td:nth-child(3),.tbl.ck td:nth-child(4){grid-column:2;font-size:12px;color:var(--muted-foreground);display:inline}
+ .tbl.ck td:nth-child(4)::before{content:"on "}
+ .pick{grid-template-columns:1fr}
+}
+
+@media (max-width:760px){
+ .pin2{padding-top:12px}
+ .tbl.ck tr{display:flex;flex-wrap:wrap;align-items:baseline}
+ .tbl.ck td:first-child{width:32px}.tbl.ck td:nth-child(2){width:calc(100% - 32px)}
+ .tbl.ck td:nth-child(3){padding-left:36px}.tbl.ck td:nth-child(3)::after{content:" ·"}
+}
+@media (max-width:760px){.tbl.ck tr:first-child{display:none}}@media (max-width:760px){.pane-in{padding:12px 16px 32px}.pane-in .dhead .acts{display:none}}</style></head><body><div id="root"></div><script>(function protoMain() {
   const P = {
     'chev-r': '<path d="m9 18 6-6-6-6"/>', 'chev-l': '<path d="m15 18-6-6 6-6"/>', 'chev-d': '<path d="m6 9 6 6 6-6"/>',
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>', search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
@@ -204,7 +258,7 @@ details>summary::-webkit-details-marker{display:none}
     ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
     alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>', up: '<path d="m18 15-6-6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
     arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
-    user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>', power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+    dots: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>', user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>', power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
   };
   const I = (n, c) => '<svg class="i' + (c ? ' ' + c : '') + '" viewBox="0 0 24 24">' + (P[n] || '') + '</svg>';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -398,6 +452,7 @@ details>summary::-webkit-details-marker{display:none}
     return '<div class="ghead" style="padding-top:4px"><span class="n">In use</span><span class="xs muted">a harness shows here once it has an account</span></div><div class="card">' + used.map(card).join('') + '</div>' +
       '<details class="card" style="margin-top:18px"><summary>' + I('chev-r', 's') + 'Not used (' + unused.length + ') · off on every server</summary><div class="xs muted" style="padding:0 12px 10px">They do not show in model pickers or new chats. Adding an account turns one on.</div>' + unused.map((h) => '<div class="opt"><span class="hg">' + H[h].glyph + '</span><div class="tx"><div>' + H[h].name + '</div><div>' + H[h].kinds.map((k) => KIND[k]).join(', ') + '</div></div><button class="btn sm" data-a="add" data-k="' + h + '">Add an account</button></div>').join('') + '</details>';
   }
+  const PH = () => window.matchMedia('(max-width:760px)').matches;
   function hDetail(h) {
     const c = COMPACT[h];
     const pinned = PINS[h];
@@ -408,7 +463,7 @@ details>summary::-webkit-details-marker{display:none}
     const accs = A.filter((a) => a.h === h);
     const srvs = [...new Set(accs.flatMap((a) => a.at.map((p) => p.srv)))];
     const kinds = H[h].kinds.map((k) => { const n = NATURE[h + '/' + k]; return '<tr><td class="md">' + KIND[k] + '</td><td>' + n[0] + '</td><td>' + n[1] + '</td><td>' + n[2] + '</td><td>' + n[3] + '</td></tr>'; }).join('');
-    return '<button class="back" data-a="back">' + I('chev-l') + 'Harnesses</button><div class="pane-in">' +
+    return (PH() ? '<div class="ptopbar"><button class="ic" data-a="back">' + I('chev-l') + '</button><div class="md">' + H[h].name + '</div></div>' : '<button class="back" data-a="back">' + I('chev-l') + 'Harnesses</button>') + '<div class="pane-in">' +
       '<div class="dhead"><span class="hg lg">' + H[h].glyph + '</span><div><h2>' + H[h].name + '</h2><div class="sub">' + accs.length + ' accounts on ' + srvs.length + ' servers</div></div><div class="acts"><button class="btn" data-a="add" data-k="' + h + '">' + I('plus', 's') + 'Add an account</button></div></div>' +
       '<div class="sec"><h3>My models</h3><p class="why">Pinned models come first in every model picker. Drag to order. The star is the default.</p><div class="card">' + pinned.map((m) => pinRow(m, true)).join('') + '</div>' +
       '<details class="card" style="margin-top:10px"><summary>' + I('chev-r', 's') + 'All models (' + rest.length + ' more)</summary>' + rest.map((m) => pinRow(m, false)).join('') + '</details></div>' +
@@ -443,7 +498,7 @@ details>summary::-webkit-details-marker{display:none}
     const pre = (r) => r.from.st === 'out' || r.from.st === 'low' || r.from.st === 'signedout';
     return '<p class="muted" style="margin-top:0">Work on other ' + H[target.h].name + ' accounts, on servers where <b class="md" style="color:var(--foreground)">' + esc(target.name) + '</b> is signed in. A lead cannot change server.</p>' +
       '<div class="chips" style="margin-bottom:10px"><button class="fchip on">Ticked: on accounts that are out or low</button><button class="fchip">All</button><button class="fchip">None</button></div>' +
-      '<table class="tbl"><tr><th></th><th>Lead or chat</th><th>Now on</th><th>Server</th></tr>' + rows.slice(0, 9).map((r) => '<tr><td><input type="checkbox"' + (pre(r) ? ' checked' : '') + '></td><td>' + (r.kind === 'lead' ? I('rocket', 's') : I('msg', 's')) + ' ' + r.n + (r.w ? ' <span class="xs amber">working</span>' : '') + '</td><td>' + esc(label(r.from)) + ' <span class="xs ' + (STATUS[r.from.st].c === 'sig' ? 'red' : 'muted') + '">' + STATUS[r.from.st].w.toLowerCase() + '</span></td><td>' + srvOf(r.srv).name + '</td></tr>').join('') + (rows.length > 9 ? '<tr><td></td><td class="muted" colspan="3">and ' + (rows.length - 9) + ' more</td></tr>' : '') + '</table>';
+      '<table class="tbl ck"><tr><th></th><th>Lead or chat</th><th>Now on</th><th>Server</th></tr>' + rows.slice(0, 9).map((r) => '<tr><td><input type="checkbox"' + (pre(r) ? ' checked' : '') + '></td><td>' + (r.kind === 'lead' ? I('rocket', 's') : I('msg', 's')) + ' ' + r.n + (r.w ? ' <span class="xs amber">working</span>' : '') + '</td><td>' + esc(label(r.from)) + ' <span class="xs ' + (STATUS[r.from.st].c === 'sig' ? 'red' : 'muted') + '">' + STATUS[r.from.st].w.toLowerCase() + '</span></td><td>' + srvOf(r.srv).name + '</td></tr>').join('') + (rows.length > 9 ? '<tr><td></td><td class="muted" colspan="3">and ' + (rows.length - 9) + ' more</td></tr>' : '') + '</table>';
   }
   function addBody(d) {
     const h = d.h || 'claude';
@@ -518,7 +573,88 @@ details>summary::-webkit-details-marker{display:none}
     const body = d.t === 'add' ? addBody(d) : d.t === 'ret' ? retBody(d, a) : d.t === 'adopt' ? adoptBody(d, a) : placeBody(d, a);
     const last = d.step === steps.length - 1;
     const nextLabel = last ? (d.t === 'add' ? 'Done' : 'Close') : d.t === 'ret' && d.step === 2 ? 'Hand over' : d.t === 'adopt' && d.step === 1 ? 'Move them' : d.t === 'add' && d.step === 3 && (d.kind || 'sub') === 'sub' ? 'I approved it' : 'Next';
-    return '<div class="scrim"><div class="dlg"><div class="side"><h4>' + esc(titles[d.t]) + '</h4>' + stepper(steps, d.step) + '</div><div class="cnt"><div class="ch"><h3>' + steps[d.step] + '</h3><button class="ic x" data-a="close">' + I('x') + '</button><div class="phstep">' + esc(titles[d.t]) + ' · step ' + (d.step + 1) + ' of ' + steps.length + '</div></div><div class="cb">' + body + '</div><div class="cf">' + (d.step && !last ? '<button class="btn g l" data-a="prev">Back</button>' : '<span class="l"></span>') + '<button class="btn p" data-a="' + (last ? 'close' : 'next') + '"' + (d.dup ? ' disabled' : '') + '>' + nextLabel + '</button></div></div></div></div>';
+    return '<div class="scrim"><div class="dlg"><div class="side"><h4>' + esc(titles[d.t]) + '</h4>' + stepper(steps, d.step) + '</div><div class="cnt"><div class="ch"><h3>' + steps[d.step] + '</h3><button class="ic x" data-a="close">' + I('x') + '</button><div class="phstep">' + esc(titles[d.t]) + ' · step ' + (d.step + 1) + ' of ' + steps.length + '<div class="pprog"><i style="width:' + Math.round((d.step + 1) / steps.length * 100) + '%"></i></div></div></div><div class="cb">' + body + '</div><div class="cf">' + (d.step && !last ? '<button class="btn g l" data-a="prev">Back</button>' : '<span class="l"></span>') + '<button class="btn p" data-a="' + (last ? 'close' : 'next') + '"' + (d.dup ? ' disabled' : '') + '>' + nextLabel + '</button></div></div></div></div>';
+  }
+
+
+  const phone = () => matchMedia('(max-width:760px)').matches;
+  function pState(a) {
+    if (a.st === 'ready' || a.st === 'low') return '<span class="word ' + STATUS[a.st].c + ' num">' + roomOf(a) + ' %</span>';
+    if (a.st === 'out') return '<span class="word out">Out · ' + a.reset + '</span>';
+    return '<span class="word ' + STATUS[a.st].c + '">' + STATUS[a.st].w + '</span>';
+  }
+  function pRow(a) {
+    const sv = a.at.map((p) => srvOf(p.srv).name).join(' · ');
+    const u = used(a);
+    return '<button class="prow' + (a.st === 'paused' ? ' off' : '') + '" data-a="sel" data-k="' + a.k + '"><span class="pr1"><span class="t">' + esc(a.name) + '</span><span class="tag">' + KIND[a.kind] + '</span>' + (a.roll ? '<span class="tag">rolling ' + a.roll + '</span>' : '') + '<span class="sp"></span>' + pState(a) + I('chev-r', 's') + '</span>' +
+      '<span class="pr2">' + sv + ' · ' + workTxt(a) + '</span>' + (u == null || a.st === 'paused' ? '' : '<span class="pbar ' + (a.st === 'out' ? 'out' : a.st === 'low' ? 'low' : '') + '"><i style="width:' + (100 - u) + '%"></i></span>') + '</button>';
+  }
+  function pList() {
+    const need = A.filter((a) => a.st === 'signedout' || a.st === 'unchecked');
+    const needHtml = need.length ? '<div class="psec red">' + I('alert', 's') + 'Needs you · ' + need.length + '</div><div class="card">' + need.map((a) => '<div class="pneed"><div style="flex:1;min-width:0"><div class="md">' + esc(label(a)) + '</div><div class="xs muted">' + (a.st === 'signedout' ? '<span class="red">' + esc(a.why) + '</span>' : 'Token saved, never probed') + ' · ' + a.at.map((p) => srvOf(p.srv).name).join(', ') + '</div></div><button class="btn sm' + (a.st === 'signedout' ? ' p' : '') + '" data-a="' + (a.st === 'signedout' ? 'token' : 'probe') + '" data-k="' + a.k + '">' + (a.st === 'signedout' ? 'New token' : 'Probe') + '</button></div>').join('') + '</div>' : '';
+    const r = A.filter((a) => a.roll).sort((a, b) => a.roll - b.roll);
+    const lead = '<button class="pline" data-a="sheet" data-k="lead">' + I('rocket', 's') + '<span style="flex:1;min-width:0">New leads take <b class="md">' + esc(r[0].name) + '</b> <span class="muted num">' + roomOf(r[0]) + ' %</span>' + (r[1] ? ', then ' + esc(r[1].name) : '') + '<br><span class="xs muted">Opus 5.5 · auto · thinking medium · 400k</span></span>' + I('chev-r', 's') + '</button>';
+    const usedH = Object.keys(H).filter((h) => A.some((a) => a.h === h));
+    const chip = (on, a, k, t) => '<button class="fchip' + (on ? ' on' : '') + '" data-a="' + a + '" data-k="' + k + '">' + t + '</button>';
+    const chips = '<div class="pchips">' + chip(st.h === 'all' && st.srv === 'all', 'pall', '', 'All') + usedH.map((h) => chip(st.h === h, 'hf', h, H[h].name)).join('') + S.map((s) => chip(st.srv === s.id, 'psrv', s.id, I('server', 's') + s.name)).join('') + '</div>';
+    const groups = usedH.filter((h) => st.h === 'all' || st.h === h).map((h) => {
+      const rows = A.filter((a) => a.h === h && (st.srv === 'all' || a.at.some((p) => p.srv === st.srv)));
+      if (!rows.length) return '';
+      return '<div class="psec">' + H[h].name + '<span class="sp"></span><button class="btn sm g" data-a="tab" data-k="harnesses" data-h="' + h + '">Settings</button></div><div class="card">' + rows.map(pRow).join('') + '</div>';
+    }).join('');
+    const off = S.filter((s) => !s.online).map((s) => '<div class="xs muted" style="padding:12px 4px">' + I('clock', 's') + ' ' + s.name + ' offline since ' + s.seen + ': its logins show their last state.</div>').join('');
+    return needHtml + lead + chips + groups + off;
+  }
+  function pMain(a) {
+    if (a.st === 'signedout') return ['Paste a new token', 'token', ' p'];
+    if (a.st === 'unchecked') return ['Probe now', 'probe', ' p'];
+    if (a.st === 'paused') return ['Turn on', 'x', ' p'];
+    if (a.st === 'ready' || a.st === 'low') return ['Move work here', 'adopt', ' p'];
+    return null;
+  }
+  function pDetail(a) {
+    if (st.sub) return pSub(a);
+    const hero = a.kind === 'token' && (a.st === 'ready' || a.st === 'low') ?
+      '<div class="phero"><div class="big num' + (a.st === 'low' ? ' amber' : '') + '">' + a.room + ' %</div><div class="xs muted">room left · probed ' + a.probe + (a.reset ? ' · resets ' + a.reset : '') + '</div>' + meter(a, true) + '<button class="btn sm" data-a="probe" style="margin-top:10px">' + I('probe', 's') + 'Probe again</button></div>' :
+      a.win ? '<div class="phero"><div class="big num' + (a.st === 'out' ? ' muted' : '') + '">' + (a.st === 'out' ? 'Out' : roomOf(a) + ' %') + '</div><div class="xs muted">' + (a.st === 'out' ? 'resets ' + a.reset + ' · ' : 'room left · ') + (a.at.length > 1 ? 'one plan, ' + a.at.length + ' servers' : '') + '</div>' + a.win.map((w) => '<div class="pwin"><span>' + w[0] + '</span><span class="num muted">' + w[1] + ' % · ' + w[2] + '</span></div><div class="meter big' + (w[1] >= 100 ? ' out' : w[1] >= 80 ? ' low' : '') + '"><i style="width:' + (100 - w[1]) + '%"></i></div>').join('') + '</div>' :
+      (a.st === 'signedout' ? '<div style="margin-top:4px">' + windows(a) + '</div>' : '<div class="phero">' + windows(a) + '</div>');
+    const srv = '<div class="psec">Servers</div><div class="card">' + a.at.map((p, i) => { const s = srvOf(p.srv); return '<div class="pneed"><span style="flex:1;min-width:0"><span class="md">' + s.name + '</span><div class="xs muted">' + (p.login === 'ok' ? 'signed in' : p.login === 'expired' ? '<span class="red">token expired</span>' : 'offline since ' + s.seen) + ' · ' + ([p.leads.length ? p.leads.length + ' lead' + (p.leads.length > 1 ? 's' : '') : '', p.chats ? p.chats + ' chat' + (p.chats > 1 ? 's' : '') : ''].filter(Boolean).join(' · ') || 'no work') + (p.chatDef ? ' · chats start here' : '') + '</div></span><button class="ic" data-a="sheet" data-k="srv:' + i + '" title="More">' + I('dots') + '</button></div>'; }).join('') +
+      (a.kind === 'token' ? '<div class="pneed xs muted">' + I('key', 's') + '<span style="flex:1">A token runs on one server.</span><button class="btn sm" data-a="retire" data-k="move">Move…</button></div>' : '<button class="pneed plink" data-a="place">' + I('plus', 's') + 'Add a server</button>') + '</div>';
+    const leads = []; a.at.forEach((p) => p.leads.forEach((l) => leads.push([p.srv, l])));
+    const work = '<div class="psec">Work on it<span class="sp"></span><span class="xs muted">' + workTxt(a) + '</span></div>' + (leads.length || chatsOf(a) ? '<div class="card wl">' + leads.slice(0, 3).map(([sv, l]) => '<a href="#">' + I('rocket', 's') + '<span style="flex:1">' + l.n + '</span><span class="state' + (l.w ? ' w' : '') + '">' + (l.w ? 'working' : 'idle') + '</span></a>').join('') + '<a href="#"><span style="flex:1" class="muted">' + (leads.length > 3 ? 'All ' + leads.length + ' leads' : '') + (chatsOf(a) ? (leads.length > 3 ? ' and ' : '') + chatsOf(a) + ' chats' : '') + '</span>' + I('chev-r', 's') + '</a></div>' : '<div class="xs muted" style="padding:0 4px">Nothing runs on it yet.</div>');
+    const n = NATURE[a.h + '/' + a.kind];
+    const rows = [['use', 'Use for', a.roll ? 'Rolling place ' + a.roll : 'Not in rolling'], ['defaults', 'Defaults', (a.model || DEF[a.h]) + ' · ' + (a.think || 'medium')], ['nature', 'How it works', n[0]], ['retire', 'Pause or remove', 'hands over first']];
+    const more = '<div class="psec">Settings</div><div class="card">' + rows.map(([k, t, d]) => '<button class="pneed plink" data-a="sub" data-k="' + k + '"><span style="flex:1;min-width:0;text-align:left"><span>' + t + '</span><div class="xs muted">' + d + '</div></span>' + I('chev-r', 's') + '</button>').join('') + '</div>';
+    const m = pMain(a);
+    return '<div class="ptopbar"><button class="ic" data-a="back">' + I('chev-l') + '</button><div style="min-width:0"><div class="md">' + esc(label(a)) + '</div><div class="xs muted">' + KIND[a.kind] + (a.plan ? ' ' + a.plan : '') + ' · ' + STATUS[a.st].w + '</div></div></div>' +
+      '<div class="pin2">' + hero + srv + work + more + '</div>' +
+      (m ? '<div class="pact"><button class="btn' + m[2] + '" data-a="' + m[1] + '">' + m[0] + '</button></div>' : '');
+  }
+  function pSub(a) {
+    const t = { use: 'Use for', defaults: 'Defaults', nature: 'How it works', retire: 'Pause or remove' }[st.sub];
+    const n = NATURE[a.h + '/' + a.kind];
+    let body = '';
+    if (st.sub === 'use') body = '<div class="card"><div class="opt"><div class="tx"><div>In rolling</div><div>' + (a.roll ? 'Place ' + a.roll + '. New leads take it while it has room.' : 'New leads do not take it.') + '</div></div><button class="sw' + (a.roll ? ' on' : '') + '" data-a="roll"></button></div>' + a.at.map((p, i) => '<div class="opt"><div class="tx"><div>New chats on ' + srvOf(p.srv).name + '</div><div>A chat you start there runs on it.</div></div><button class="sw' + (p.chatDef ? ' on' : '') + '" data-a="chatdef" data-k="' + i + '"></button></div>').join('') + '</div>';
+    if (st.sub === 'defaults') body = '<div style="display:grid;gap:12px"><label class="lbl">Model<select class="sel"><option>' + (a.model || DEF[a.h]) + '</option>' + PINS[a.h].map((m) => '<option>' + m + '</option>').join('') + '</select></label><label class="lbl">Thinking<select class="sel"><option>' + (a.think || 'medium') + '</option><option>high</option><option>low</option></select></label><div class="xs muted">The same on each of its servers. Pinned models first.</div></div>';
+    if (st.sub === 'nature') body = '<div class="card">' + [['Signs in', n[0]], ['Usage', n[1]], ['Servers', n[2]], ['Ends', a.kind === 'token' ? a.ends : n[3]]].concat(a.who ? [['Login', a.who]] : []).map(([k, v]) => '<div class="opt"><div class="tx"><div class="xs muted">' + k + '</div><div style="color:var(--foreground);font-size:14px">' + v + '</div></div></div>').join('') + '</div>' + (a.kind === 'token' ? '<button class="btn" data-a="token" style="margin-top:12px">Replace token</button>' : '');
+    if (st.sub === 'retire') body = '<div class="card"><button class="pneed plink" data-a="retire" data-k="pause">' + I('pause', 's') + '<span style="flex:1;text-align:left">Pause everywhere<div class="xs muted">Work moves first. The login stays.</div></span>' + I('chev-r', 's') + '</button><button class="pneed plink red" data-a="retire" data-k="remove">' + I('trash', 's') + '<span style="flex:1;text-align:left">Remove the account<div class="xs muted">Work moves first, on each server.</div></span>' + I('chev-r', 's') + '</button></div>';
+    return '<div class="ptopbar"><button class="ic" data-a="subback">' + I('chev-l') + '</button><div><div class="md">' + t + '</div><div class="xs muted">' + esc(label(a)) + '</div></div></div><div class="pin2">' + body + '</div>';
+  }
+  function pSheet() {
+    const sh = st.sheet;
+    if (!sh) return '';
+    if (sh.t === 'lead') {
+      const r = A.filter((a) => a.roll).sort((a, b) => a.roll - b.roll);
+      return '<div class="scrim" data-a="sheetx"><div class="psheet tall" data-stop="1"><div class="grab"></div><div class="md" style="font-size:16px;margin-bottom:12px">New leads</div><div style="display:grid;gap:10px"><label class="lbl">Harness and model<select class="sel"><option>Claude Code · Opus 5.5</option></select></label><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="lbl">Mode<select class="sel"><option>auto</option></select></label><label class="lbl">Thinking<select class="sel"><option>medium</option></select></label></div><label class="lbl">Context window<select class="sel"><option>400k tokens</option></select></label>' +
+        '<div class="lbl">Rolling order<div class="card">' + r.map((a) => '<div class="pneed"><span class="muted" style="cursor:grab">' + I('grip', 's') + '</span><span style="flex:1"><span class="md">' + esc(label(a)) + '</span><div class="xs muted">' + STATUS[a.st].w + ' · ' + roomOf(a) + ' % · ' + a.at.map((p) => srvOf(p.srv).name).join(', ') + '</div></span></div>').join('') + '</div></div><label class="lbl">Move on at<input class="inp num" value="95 %"></label></div><div class="pfoot"><button class="btn p" data-a="sheetx">Save</button></div></div></div>';
+    }
+    const a = acc(st.sel), p = a.at[sh.i], s = srvOf(p.srv);
+    const many = a.at.length > 1;
+    return '<div class="scrim" data-a="sheetx"><div class="psheet" data-stop="1"><div class="grab"></div><div class="md" style="font-size:16px">' + esc(a.name) + ' on ' + s.name + '</div><div class="xs muted" style="margin-bottom:10px">' + (p.login === 'ok' ? 'signed in' : p.login) + '</div><div class="card">' +
+      (a.kind === 'sub' ? '<button class="pneed plink">' + I('login', 's') + '<span style="flex:1;text-align:left">Sign in again here</span></button>' : '<button class="pneed plink" data-a="token">' + I('key', 's') + '<span style="flex:1;text-align:left">Replace token</span></button>') +
+      '<div class="pneed"><span style="flex:1">New chats on ' + s.name + ' start here</span><button class="sw' + (p.chatDef ? ' on' : '') + '" data-a="chatdef" data-k="' + sh.i + '"></button></div>' +
+      '<button class="pneed plink" data-a="adopt">' + I('arrow', 's') + '<span style="flex:1;text-align:left">Move work here from other accounts</span></button>' +
+      '<button class="pneed plink red" data-a="retire" data-k="' + (many ? 'unplace' : 'remove') + '" data-s="' + p.srv + '">' + I('trash', 's') + '<span style="flex:1;text-align:left">' + (many ? 'Take off ' + s.name + '…' : 'Remove…') + '</span></button></div><button class="btn g" data-a="sheetx" style="width:100%;margin-top:10px;height:44px">Cancel</button></div></div>';
   }
 
   function render() {
@@ -526,9 +662,9 @@ details>summary::-webkit-details-marker{display:none}
     const accounts = st.tab === 'accounts';
     document.getElementById('root').innerHTML =
       '<div class="app' + (st.view === 'detail' ? ' ph-detail' : '') + '"><nav class="rail"><span class="logo">M<span style="color:var(--signal)">.</span></span><span class="rb">' + I('panel') + '</span><span class="rb">' + I('msg') + '</span><span class="rb">' + I('list') + '</span><span class="rb">' + I('term') + '</span><span class="rb on">' + I('cpu') + '</span><span class="sp"></span><span class="rb">' + I('sliders') + '</span></nav>' +
-      '<div class="main"><header class="top"><h1>Engines</h1><div class="tabs"><button class="tab' + (accounts ? ' on' : '') + '" data-a="tab" data-k="accounts">Accounts</button><button class="tab' + (!accounts ? ' on' : '') + '" data-a="tab" data-k="harnesses">Harnesses</button></div><div class="right">' + (accounts ? '<span class="xs muted">read 1 min ago</span><button class="btn g sm">' + I('rot', 's') + '</button><button class="btn p sm" data-a="add">' + I('plus', 's') + 'Add an account</button>' : '') + '</div></header>' +
-      '<div class="body"><section class="list">' + (accounts ? accountsList() : hList()) + '</section><section class="pane">' + (accounts ? detail(acc(st.sel)) : hDetail(st.hsel)) + '</section></div></div>' +
-      '<nav class="bottom"><span>' + I('rocket') + '</span><span>' + I('msg') + '</span><span>' + I('list') + '</span><span>' + I('term') + '</span><span class="on">' + I('cpu') + '</span><span>' + I('gear') + '</span></nav></div>' + dialog();
+      '<div class="main"><header class="top"><div class="ph1"><span style="width:28px"></span><h1>Engines</h1>' + (accounts ? '<button class="ic phadd" data-a="add" title="Add an account">' + I('plus') + '</button>' : '<span style="width:28px"></span>') + '</div><h1 class="dh1">Engines</h1><div class="tabs"><button class="tab' + (accounts ? ' on' : '') + '" data-a="tab" data-k="accounts">Accounts</button><button class="tab' + (!accounts ? ' on' : '') + '" data-a="tab" data-k="harnesses">Harnesses</button></div><div class="right">' + (accounts ? '<span class="xs muted">read 1 min ago</span><button class="btn g sm">' + I('rot', 's') + '</button><button class="btn p sm" data-a="add">' + I('plus', 's') + 'Add an account</button>' : '') + '</div></header>' +
+      '<div class="body"><section class="list">' + (accounts ? (phone() ? pList() : accountsList()) : hList()) + '</section><section class="pane">' + (accounts ? (phone() ? pDetail(acc(st.sel)) : detail(acc(st.sel))) : hDetail(st.hsel)) + '</section></div></div>' +
+      '<nav class="bottom"><span>' + I('rocket') + '</span><span>' + I('msg') + '</span><span>' + I('list') + '</span><span>' + I('term') + '</span><span class="on">' + I('cpu') + '</span><span>' + I('gear') + '</span></nav></div>' + dialog() + pSheet();
   }
   let timer = null;
   function runProgress() {
@@ -542,27 +678,34 @@ details>summary::-webkit-details-marker{display:none}
     const a = b.dataset.a, k = b.dataset.k;
     e.preventDefault();
     if (a === 'tab') { st.tab = k; st.view = 'list'; if (b.dataset.h) { st.hsel = b.dataset.h; st.view = 'detail'; } }
-    else if (a === 'sel') { st.sel = k; st.view = 'detail'; }
+    else if (a === 'sel') { st.sel = k; st.view = 'detail'; st.sub = null; }
     else if (a === 'goacc') { st.tab = 'accounts'; st.sel = k; st.view = 'detail'; }
     else if (a === 'hsel') { st.hsel = k; st.view = 'detail'; }
     else if (a === 'back') st.view = 'list';
-    else if (a === 'hf') st.h = k;
+    else if (a === 'hf') { st.h = st.h === k ? 'all' : k; }
+    else if (a === 'psrv') st.srv = st.srv === k ? 'all' : k;
+    else if (a === 'pall') { st.h = 'all'; st.srv = 'all'; }
+    else if (a === 'sheet') st.sheet = k === 'lead' ? { t: 'lead' } : { t: 'srv', i: Number(k.split(':')[1]) };
+    else if (a === 'sheetx') { if (b.classList.contains('scrim') && e.target.closest('[data-stop]')) return; st.sheet = null; }
+    else if (a === 'sub') st.sub = k;
+    else if (a === 'subback') st.sub = null;
     else if (a === 'lead') st.leadOpen = !st.leadOpen;
     else if (a === 'add') st.dlg = { t: 'add', step: k ? 1 : 0, h: k || 'claude' };
     else if (a === 'adopt') st.dlg = { t: 'adopt', k: st.sel, step: 0 };
     else if (a === 'place') st.dlg = { t: 'place', k: st.sel, step: 0 };
     else if (a === 'retire') st.dlg = { t: 'ret', mode: k, k: st.sel, srv: b.dataset.s, step: 0 };
     else if (a === 'close') st.dlg = null;
+    if (['retire', 'adopt', 'token', 'place'].includes(a)) st.sheet = null;
     else if (a === 'next') { st.dlg.step++; if (st.dlg.step === FLOWS[st.dlg.t].length - 1 && st.dlg.t !== 'add') { st.dlg.ph = 0; runProgress(); } }
     else if (a === 'prev') st.dlg.step--;
     else if (a === 'dset') st.dlg[b.dataset.f] = k;
     else if (a === 'roll') { const x = acc(st.sel); x.roll = x.roll ? null : A.filter((y) => y.roll).length + 1; }
     else if (a === 'chatdef') { const p = acc(st.sel).at[Number(k)]; p.chatDef = !p.chatDef; }
-    else if (a === 'probe') { const x = acc(st.sel); if (x.st === 'unchecked') { x.st = 'ready'; x.room = 96; x.probe = 'just now'; x.next = '30 min'; } else x.probe = 'just now'; }
+    else if (a === 'probe') { if (k) st.sel = k; const x = acc(st.sel); if (x.st === 'unchecked') { x.st = 'ready'; x.room = 96; x.probe = 'just now'; x.next = '30 min'; } else x.probe = 'just now'; }
     else if (a === 'pin') { const p = PINS[st.hsel]; const i = p.indexOf(k); if (i >= 0) p.splice(i, 1); else p.push(k); }
     else if (a === 'def') DEF[st.hsel] = k;
     else if (a === 'coff') COMPACT[st.hsel].off = !COMPACT[st.hsel].off;
-    else if (a === 'token') st.dlg = { t: 'add', step: 3, h: 'claude', kind: 'token' };
+    else if (a === 'token') { if (k && acc(k)) st.sel = k; } if (a === 'token') st.dlg = { t: 'add', step: 3, h: 'claude', kind: 'token' };
     render();
   });
   // #tab=..&sel=..&view=detail&dlg=add:3:token[:dup] | ret:<mode>:<step>[:srv] | adopt:<step> | place:<step>&ph=n&theme=light
@@ -576,6 +719,8 @@ details>summary::-webkit-details-marker{display:none}
     st.srv = q.get('srv') || 'all';
     st.h = q.get('hf') || 'all';
     st.leadOpen = q.get('lead') === '1';
+    st.sub = q.get('sub') || null;
+    st.sheet = q.get('sheet') ? (q.get('sheet') === 'lead' ? { t: 'lead' } : { t: 'srv', i: Number(q.get('sheet').split(':')[1]) }) : null;
     st.dlg = null;
     const d = q.get('dlg');
     if (d) {
@@ -588,5 +733,6 @@ details>summary::-webkit-details-marker{display:none}
     render();
   }
   window.addEventListener('hashchange', scene);
+  matchMedia('(max-width:760px)').addEventListener('change', render);
   scene();
 })();</script></body></html>

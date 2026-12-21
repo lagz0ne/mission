@@ -1,4 +1,4 @@
-# Accounts, redesigned: the UX (v2)
+# Accounts, redesigned: the UX (v3: v2 plus a phone layout)
 
 Mission: `docs/missions/horrible-account.md`. Mockups: `proto/index.html` (desktop and phone side by side).
 Names in the mockups are made up: servers `build`, `This server`, `lab`; no real login.
@@ -125,6 +125,20 @@ min ago". A turn that hits the limit marks it Out until the reset it names. Buil
 - In use: one card per harness with an account. Not used: a fold, "off on every server", with "Add an account".
 - Harness detail: My models (pins, order, star), Auto compact (once, all servers, each server's state), How its
   accounts work (the nature rows), Accounts on it.
+
+### 5.8 The phone (390 px)
+The phone is its own layout, not a smaller desktop. One job a screen. The thumb reaches the main action.
+- **List.** "Needs you" sits on top: each signed-out or not-checked account, with its fix button in the row.
+  Under it, one line says where new leads go; a tap opens a sheet. One chip row filters by harness and server.
+  Each account row has 2 lines; its room bar is the row's bottom edge.
+- **Account.** A top bar with back. A room card. Servers: one row each, "⋯" opens a sheet with that server's
+  actions (sign in again or replace token, new chats start here, move work here, take off or remove).
+  Work: the first 3 leads and "All N". Settings: one list; each row opens its own page (Use for, Defaults,
+  How it works, Pause or remove).
+- **Main action.** One full-width button sticks to the bottom (sign in, paste a new token, move work here).
+- **Steps.** A dialog fills the screen. A bar shows the step. Back and Next are full width at the bottom.
+  Tables turn into stacked rows.
+- **Harnesses.** In-use list, then "Not used (N)". The detail page keeps pins, auto compact and nature.
 
 ## 6. States to draw
 Loading; a server offline (its logins keep their last state, dashed chip, a note under the list); usage not

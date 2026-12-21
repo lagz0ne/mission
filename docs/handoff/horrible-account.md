@@ -12,6 +12,8 @@ retire with hand-over. Compact and model pins once per harness. Good on desktop 
 - UX doc: `docs/research/horrible-account/ux.md` (words, 8 jobs, rules, screens, flows, states, open picks).
 - Live mockups: `docs/research/horrible-account/proto/index.html` (desktop + phone, scene buttons) and `proto.html`.
 - v2 after the human's review ("not all the ux served"): account-first; ux.md section 1 maps each requirement.
+- v3 after "how about mobile view": the phone has its own layout (Needs you on top, action sheets, settings
+  sub-pages, one sticky main action, full-screen steps). ux.md 5.8. Scenes under "Phone only" in index.html.
 - Concept drawing v2: https://tldraw.tini.works/r/572266d938f742189627dbc37a21a61f (the v1 drawing is out of date).
 
 ## In flight
