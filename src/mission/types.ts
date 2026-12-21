@@ -157,10 +157,14 @@ export interface PortAgent {
   updatedAt?: string;
   /** the tokens in its context window at its last model call (Paseo's lastUsage.contextWindowUsedTokens) */
   contextTokens?: number;
-  /** a turn runs, a turn is queued, or a permission is open (Paseo's activeTurn, nextTurnPending, pendingPermissions) */
+  /** a turn runs or is queued, a permission is open, it waits on other agents, or its background work runs (Paseo's
+   *  activeTurn, nextTurnPending, pendingPermissions, waitingOn, backgroundWork.count) */
   busy?: boolean;
   /** when the last user message came (Paseo's lastUserMessageAt) */
   lastUserMessageAt?: string;
+  /** the input tokens of its last turn (Paseo's lastUsage.inputTokens): Codex's context size when it gives no other; for
+   *  Claude a sum over the turn without cache reads, never a context size */
+  inputTokens?: number;
 }
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
@@ -232,6 +236,8 @@ export interface PaseoPort {
   providers?(): Promise<string[]>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
   providerBases?(): Promise<Record<string, string>>;
+  /** whether messages wait in an agent's queue, or its queue is held (Paseo's listAgentQueue) */
+  queued?(agentId: string): Promise<boolean>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account

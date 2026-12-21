@@ -27,11 +27,12 @@ function scheduleRow(s: any): PortSchedule {
 const agentOf = (a: any): PortAgent => ({
   id: a.id, title: a.title ?? null, status: a.status, labels: a.labels ?? {}, metadata: a.metadata ?? {}, workspaceId: a.workspaceId ?? null, cwd: a.cwd, createdAt: a.createdAt, background: a.background === true,
   ...(typeof a.provider === "string" ? { provider: a.provider, model: a.model ?? null, mode: a.currentModeId ?? null, thinking: a.thinkingOptionId ?? null } : {}), ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}), ...(typeof a.updatedAt === "string" ? { updatedAt: a.updatedAt } : {}),
-  // a provider that gives no context size gives its input tokens (as the box codex-idle-compact plugin read Codex)
-  ...(typeof a.lastUsage?.contextWindowUsedTokens === "number" ? { contextTokens: a.lastUsage.contextWindowUsedTokens }
-    : typeof a.lastUsage?.inputTokens === "number" ? { contextTokens: a.lastUsage.inputTokens } : {}),
+  ...(typeof a.lastUsage?.contextWindowUsedTokens === "number" ? { contextTokens: a.lastUsage.contextWindowUsedTokens } : {}),
+  ...(typeof a.lastUsage?.inputTokens === "number" ? { inputTokens: a.lastUsage.inputTokens } : {}),
   ...(typeof a.lastUserMessageAt === "string" ? { lastUserMessageAt: a.lastUserMessageAt } : {}),
-  busy: a.activeTurn != null || a.nextTurnPending === true || (Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0),
+  // busy: a turn runs or is queued, a permission is open, it waits on other agents, or work of its own runs in the background
+  busy: a.activeTurn != null || a.nextTurnPending === true || (Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0)
+    || (typeof a.waitingOn === "number" && a.waitingOn > 0) || (typeof a.backgroundWork?.count === "number" && a.backgroundWork.count > 0),
 });
 const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w.workspaceDirectory, createdAt: w.createdAt, metadata: w.metadata ?? {}, background: w.background === true });
 
@@ -149,6 +150,11 @@ export function portOn(c: any): PaseoPort {
     providerBases: () => as("Failed to read the daemon config", async () => {
       const providers = c.getDaemonConfig ? (await c.getDaemonConfig()).config?.providers ?? {} : {};
       return Object.fromEntries(Object.entries(providers).flatMap(([id, p]: [string, any]) => (typeof p?.extends === "string" ? [[id, p.extends]] : [])));
+    }),
+    // whether messages wait in the agent's queue, or the queue is held (idle compaction sends nothing then)
+    queued: (id) => as("Failed to list the agent queue", async () => {
+      const q = await c.listAgentQueue(id);
+      return q.held === true || (Array.isArray(q.items) && q.items.length > 0);
     }),
     // the tail of an agent's timeline, each item's kind and time (idle compaction: when the model last answered)
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () =>

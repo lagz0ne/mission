@@ -60,18 +60,19 @@ type Window = { fromMin: number; toMin: number; minTokens: number };
 /** "compact", as read: a window for each harness that is on, the labels left out, and whether every agent counts */
 export type CompactWord = { claude?: Window; codex?: Window; skipLabels: string[]; everyone?: boolean };
 /** the windows when the word does not say: Claude's 1-hour cache, Codex's about 30 minutes (box codex-idle-compact) */
-const WINDOWS = { claude: { fromMin: 45, toMin: 56, minTokens: 100000 }, codex: { fromMin: 26, toMin: 37, minTokens: 100000 } };
+const WINDOWS = { claude: { fromMin: 45, toMin: 56, minTokens: 100000 }, codex: { fromMin: 26, toMin: 29, minTokens: 100000 } };
 
 /** "compact": { "claude": <window>, "codex": <window>, "skipLabels": [<"key=value" or "key">, ...;
  *  ["role=hub-queue-worker"]], "everyone": <true: every idle agent of those harnesses; else Mission's leads only> }.
  *  A window: { "fromMin": <idle minutes>, "toMin": <idle minutes>, "minTokens": <context tokens> }; a harness left out
- *  gets its defaults (claude 45..56, codex 26..37, both 100000), false turns it off. The flat form { "fromMin", "toMin",
- *  "minTokens" } (no "claude") is Claude's window. An object turns idle compaction on; anything else (or none): off. A
+ *  gets its defaults (claude 45..56, codex 26..29: its cache ends at about 30 min; both 100000); false, null, 0 or "off"
+ *  turns it off. The flat form { "fromMin", "toMin", "minTokens" } (no "claude" or "codex") is Claude's window, and Codex
+ *  is off: an old config never turns Codex on beside the box plugin it replaces. An object turns idle compaction on; anything else (or none): off. A
  *  window that is not from < to takes the defaults. */
 export function compactOf(v: unknown): { compact?: CompactWord } {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
   const windowOf = (w: unknown, dflt: Window): Window | undefined => {
-    if (w === false) return undefined;
+    if (w === false || w === null || w === 0 || w === "off") return undefined;
     const o: object = typeof w === "object" && w !== null && !Array.isArray(w) ? w : {};
     const word = (k: keyof Window): number => {
       const n = Number(k in o ? Reflect.get(o, k) : dflt[k]);
@@ -80,8 +81,8 @@ export function compactOf(v: unknown): { compact?: CompactWord } {
     const fromMin = word("fromMin"), toMin = word("toMin");
     return { ...(fromMin < toMin ? { fromMin, toMin } : { fromMin: dflt.fromMin, toMin: dflt.toMin }), minTokens: word("minTokens") };
   };
-  const flat = !("claude" in v) && ["fromMin", "toMin", "minTokens"].some((k) => k in v);
-  const claude = windowOf(flat ? v : Reflect.get(v, "claude"), WINDOWS.claude), codex = windowOf(Reflect.get(v, "codex"), WINDOWS.codex);
+  const flat = !("claude" in v) && !("codex" in v) && ["fromMin", "toMin", "minTokens"].some((k) => k in v);
+  const claude = windowOf(flat ? v : Reflect.get(v, "claude"), WINDOWS.claude), codex = flat ? undefined : windowOf(Reflect.get(v, "codex"), WINDOWS.codex);
   const skip: unknown = Reflect.get(v, "skipLabels");
   const skipLabels = Array.isArray(skip) ? skip.filter((s): s is string => typeof s === "string" && s !== "") : ["role=hub-queue-worker"];
   return { compact: { ...(claude ? { claude } : {}), ...(codex ? { codex } : {}), skipLabels, ...(Reflect.get(v, "everyone") === true ? { everyone: true } : {}) } };

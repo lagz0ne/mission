@@ -58,6 +58,7 @@ cmd.terms value writes{}
 cmd.who value writes{}
 cmd.worktree value writes{}
 compact.candidates value writes{}
+compact.context value writes{}
 compact.family value writes{}
 compact.last-call value writes{}
 compact.mission-over value writes{}

@@ -7,7 +7,7 @@
 // "/compact". Nothing runs without "compact" in the config.
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { type CompactDue, compactCandidates, type Handled, type LastCall, lastModelCall, missionOver, planCompacts } from "mission-core/compact.ts";
+import { type CompactDue, compactCandidates, contextTokens, type Handled, type LastCall, lastModelCall, missionOver, planCompacts } from "mission-core/compact.ts";
 import { cfg } from "mission-core/deps.ts";
 import type { Config, Line, PaseoPort, PortAgent, PortTimelineItem } from "mission-core/types.ts";
 
@@ -31,14 +31,19 @@ const over = operation({
   depends: { missionOver },
   run: ({ missionOver }, { input }: { input: { lines: Line[] } }) => missionOver.run({ input }),
 });
-const compaction = capsule({ label: "compaction", config: { cfg }, exports: { plan, candidates, lastCall, over } });
+const context = operation({
+  label: "compaction.context",
+  depends: { contextTokens },
+  run: ({ contextTokens }, { input }: { input: { agent: PortAgent; bases: Record<string, string> } }) => contextTokens.run({ input }),
+});
+const compaction = capsule({ label: "compaction", config: { cfg }, exports: { plan, candidates, lastCall, over, context } });
 
 export const COMPACT_MS = 60_000;
 /** the timeline items read for the last model call: a turn's tail, and the "/compact" and compaction after it */
 const TAIL = 30;
 
-/** What the keeper needs of a daemon: its agents, a send, its providers' bases and the agents' timelines. */
-export type CompactPort = Pick<PaseoPort, "agents" | "send" | "providerBases" | "timeline">;
+/** What the keeper needs of a daemon: its agents, a send, its providers' bases, the agents' timelines and queues. */
+export type CompactPort = Pick<PaseoPort, "agents" | "send" | "providerBases" | "timeline" | "queued">;
 
 export interface KeepCompacts {
   /** the config, or how to read it: read at each look, so "compact" turned on or off needs no restart */
@@ -86,15 +91,6 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
       port.providerBases?.().catch((e: unknown) => { o.say?.(`compact: ${name}: ${err(e)}; only "claude" counts as Claude there`); return {}; }) ?? {},
     ]);
     const agents = all.filter((a) => a.labels.role !== "lead" || ours(a));
-    const had = handled.get(key) ?? {};
-    // an agent gone from the daemon is forgotten
-    const mine: Record<string, Handled> = {};
-    for (const a of agents) {
-      const h = had[a.id];
-      // the least context seen since the send: a compaction lowers it, so a later turn shows as a rise
-      if (h) mine[a.id] = { ...h, low: Math.min(h.low, a.contextTokens ?? h.low) };
-    }
-    handled.set(key, mine);
     const known = read1.get(key) ?? new Map<string, { updatedAt: string; call: LastCall | null }>();
     read1.set(key, known);
     for (const id of known.keys()) if (!agents.some((a) => a.id === id)) known.delete(id);
@@ -103,7 +99,16 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
     const p = compaction({ cfg: c });
     const live = await createScope({ capsules: [p] }).ready;
     let due: CompactDue[];
+    const had = handled.get(key) ?? {};
+    // an agent gone from the daemon is forgotten
+    const mine: Record<string, Handled> = {};
+    handled.set(key, mine);
     try {
+      for (const a of agents) {
+        const h = had[a.id];
+        // the least context seen since the send: a compaction lowers it, so a later turn shows as a rise
+        if (h) mine[a.id] = { ...h, low: Math.min(h.low, live.run(p.context, { input: { agent: a, bases } }) ?? h.low) };
+      }
       const calls: Record<string, LastCall> = {};
       for (const a of live.run(p.candidates, { input: { agents, bases } })) {
         const stamp = a.updatedAt ?? "", seen = known.get(a.id);
@@ -134,6 +139,9 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
     for (const one of due) {
       const line = `agent ${one.id.slice(0, 7)} on ${name} (${one.family}, context ${Math.round(one.tokens / 1000)}k tokens, idle ${Math.round(one.idleMin)} min)`;
       try {
+        // a message waits in its queue, or the queue is held: not now (the next look asks again); a queue that cannot be
+        // read sends nothing either (Codex runs "/compact" beside a turn: a queued message must not race it)
+        if (await port.queued?.(one.id)) continue;
         // no sender: the raw "/compact", not a chat message; queue: after a turn that started meanwhile, never inside it
         await port.send(one.id, "/compact", { steer: false, from: "" });
         mine[one.id] = { stamp: one.stamp, sentAt: now(), low: one.tokens };
