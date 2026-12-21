@@ -113,6 +113,8 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     const other = moved || (chat.model ? chat.model !== cheap.model : false) || (cheap.thinking ? (chat.thinking ?? "") !== cheap.thinking : false) || chat.cwd !== w.dir;
     if (other || now() - Date.parse(chat.createdAt) >= CHAT_MS) {
       const gone = await port.archiveAgent(chat.id).then(() => true, (e: unknown) => { o.say?.(`accounts: ${account} on ${name}: its old heartbeat was not archived: ${why(e)}`); return false; });
+      // past the bound: the next beat sets it right
+      if (!live()) return;
       if (gone) { told.delete(chat.id); await start(port, name, account, w, cheap); return; }
       if (other) return;
     }

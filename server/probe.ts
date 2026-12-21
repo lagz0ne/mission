@@ -49,10 +49,15 @@ export function mergeProbes(kept: readonly Probe[], list: readonly Probe[], whol
   const next = new Map(whole ? [] : was);
   for (const p of list) {
     const old = was.get(p.id);
-    // a heartbeat names no account the last usage read left out (it may have been taken off the rotation meanwhile)
-    if (!whole && !old) continue;
-    if (!whole && old && old.ok !== null && p.at <= old.at) continue;
-    next.set(p.id, p.ok === null && old?.by === "heartbeat" && old.ok !== null ? old : p);
+    // a heartbeat names no account a usage read of the host left out (taken off the rotation meanwhile); before the
+    // host's first read it counts
+    if (!whole && !old && kept.length > 0) continue;
+    // nor a turn as old as the word it meets or older: a usage read's, its wait's (the read that found no usage), or a
+    // kept heartbeat's after a restart
+    if (!whole && old && p.at <= old.at) continue;
+    // a wait meets a heartbeat's word or an older wait: that one stays, with its time (a wait made new each minute
+    // would make every turn look old)
+    next.set(p.id, p.ok === null && old?.by === "heartbeat" ? old : p);
   }
   return [...next.values()];
 }

@@ -74,10 +74,17 @@ test("a usage read names the host's accounts: one it leaves out goes; its wait k
   const read = { id: "claude", host: "h", by: "usage" as const, ok: true, why: "", at: AT };
   expect(mergeProbes([hb, gone], [read, wait], true)).toEqual([read, hb]);
   expect(mergeProbes([wait], [read, wait], true)).toEqual([read, wait]);
+  // a wait keeps its first time across reads, so the heartbeat's turn after it still counts
+  expect(mergeProbes([wait], [read, { ...wait, at: AT + 600 }], true)).toEqual([read, wait]);
+  const turn = { ...hb, ok: true, why: "", at: AT + 300 };
+  expect(mergeProbes(mergeProbes([wait], [read, { ...wait, at: AT + 600 }], true), [turn], false)).toEqual([read, turn]);
   const back = { ...hb, ok: true, why: "", at: AT };
   expect(mergeProbes([read, hb], [back], false)).toEqual([read, back]);
-  // an account the last usage read left out is not brought back by a late heartbeat
+  // an account the last usage read left out is not brought back by a late heartbeat; before any read it counts
   expect(mergeProbes([read], [back], false)).toEqual([read]);
+  expect(mergeProbes([], [back], false)).toEqual([back]);
+  // a turn older than the read that found no usage (its wait) is old news
+  expect(mergeProbes([{ ...wait, at: AT + 10 }], [back], false)).toEqual([{ ...wait, at: AT + 10 }]);
 });
 
 test("a kept probe that does not read is left out", () => {
