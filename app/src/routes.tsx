@@ -122,20 +122,23 @@ export const missionChat = createRoute({
       }),
   // The lead's chat drawn first, 600 ms at most (feed.ts firstPage): a switch's crossfade goes to its lines, not to an
   // empty chat. Before the load, as each move to it runs it: a link pointed at (a preload) reads no chat, and the click
-  // after it reuses that preloaded loader, but waits here all the same.
-  beforeLoad: ({ context, params, preload }) =>
-    preload
-      ? undefined
-      : import("@/paseo/feed")
-          .then(async (m) => {
-            const agent = await context.scope.run(m.leadOf, { input: params });
-            if (agent) await context.scope.resolve(m.firstPage({ agent })).get();
-          })
-          .catch(() => undefined),
-  loader: ({ context, params }) => {
+  // after it reuses that preloaded loader, but waits here all the same. The chat's code and its box's reads start
+  // first, unawaited, so a move with no hover (a key, a link from elsewhere) does not start them after the wait.
+  beforeLoad: ({ context, params, preload }) => {
+    void MissionChat.preload?.();
     void import("@/paseo/warm")
       .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
       .catch(() => undefined);
+    if (preload) return undefined;
+
+    return import("@/paseo/feed")
+      .then(async (m) => {
+        const agent = await context.scope.run(m.leadOf, { input: params });
+        if (agent) await context.scope.resolve(m.firstPage({ agent })).get();
+      })
+      .catch(() => undefined);
+  },
+  loader: ({ context }) => {
     // this Paseo's name, for the brief's Host (a far lead's host comes with its live row)
     void import("@/paseo/hosts")
       .then((m) => context.scope.run(m.loadHosts, { input: {} }))

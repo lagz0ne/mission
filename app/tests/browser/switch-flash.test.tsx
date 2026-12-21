@@ -348,6 +348,7 @@ test.each([
   "on a %s (%i x %i), a first visit to a mission goes from the old chat straight to the new one's lines, its ui block with them (%s)",
   async (_view, width, height, how) => {
     await browser.viewport(width, height);
+    const boxes: string[] = [];
     const { element, router, close } = await openMission("/m/mission/a", {
       missions: [
         mission("a", [leg("build", "now"), leg("ship", "next")]),
@@ -366,6 +367,13 @@ test.each([
       switchFade: true,
       intent: true,
       fill: true,
+      // whose commands the tab reads (a chat's box, read ahead as its route starts to load): a preload's mark
+      calls: {
+        listCommands: (args) => {
+          boxes.push(JSON.stringify(args));
+          throw new Error("no commands in this test");
+        },
+      },
     });
     onTestFinished(close);
     await expect
@@ -381,7 +389,13 @@ test.each([
       // pointed at: the route preloads, and reads no chat
       await userEvent.hover(row);
       await wait(400);
-      expect(chatNow(element).whose).toBe("a");
+      expect({
+        preloaded: boxes.some((one) => one.includes("lead-b")),
+        whose: chatNow(element).whose,
+      }).toEqual({
+        preloaded: true,
+        whose: "a",
+      });
     }
 
     const trip = sample(element);

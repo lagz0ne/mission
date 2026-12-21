@@ -1336,22 +1336,30 @@ test("a slash command goes to its plugin, told of the agent; a throw says why", 
 test("a switch waits for a chat's first page, 600 ms at most; the follow it starts goes 5 s on unless a chat takes it", async () => {
   const fake = fakeDaemon();
   const { live, tab } = await start(fake);
-  // a first visit: true once the first read lands
-  const first = live.resolve(firstPage({ agent: "a1" })).get();
-  expect(first).toBeInstanceOf(Promise);
-  await tab.draw();
-  expect(await first).toBe(true);
-
-  // the chat that shows takes the follow over: the switch's hold ends, the stream stays
-  const chat = openChat(live);
-  expect(live.resolve(firstPage({ agent: "a1" })).get()).toBe(true);
+  // the switch's timers are the test's from its first read on
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const chat: { release: () => void } = { release: () => undefined };
   try {
+    // a first visit: true once the first read lands
+    const first = live.resolve(firstPage({ agent: "a1" })).get();
+    expect(first).toBeInstanceOf(Promise);
+    tab.step();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await first).toBe(true);
+    expect(fake.listeners.size).toBe(1);
+
+    // the chat that shows takes the follow over: the switch's hold ends at 5 s, the stream stays
+    chat.release = openChat(live).release;
+    expect(live.resolve(firstPage({ agent: "a1" })).get()).toBe(true);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fake.listeners.size).toBe(1);
+
+    // the chat goes: so does the follow, with no hold left on it
+    chat.release();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(fake.listeners.size).toBe(0);
   } finally {
     vi.useRealTimers();
-    chat.release();
     await live.close();
   }
 
@@ -1373,7 +1381,11 @@ test("a switch waits for a chat's first page, 600 ms at most; the follow it star
     await vi.advanceTimersByTimeAsync(1);
     expect(await page).toBe(false);
 
-    await vi.advanceTimersByTimeAsync(4_400);
+    // the hand-over ends 5 s after the switch, not sooner
+    await vi.advanceTimersByTimeAsync(4_399);
+    expect(slow.listeners.size).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(1);
     expect(slow.listeners.size).toBe(0);
   } finally {
     vi.useRealTimers();
