@@ -985,15 +985,41 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     return "opened";
   };
 
-  /** A link in the menu, by its mission's key. */
-  const pick = async (key: string) => {
+  // each frame of a switch (menu-switch only): the chat's rows, its GenUI blocks, the first row's text, the column's opacity
+  const PROBE = "(() => { const w = window; w.__fl = []; const t0 = performance.now(); const tick = () => { const rows = [...document.querySelectorAll('[data-at]')]; const col = document.querySelector('[data-chat-column]'); w.__fl.push({ t: Math.round(performance.now() - t0), p: location.pathname.split('/').slice(2, 4).join('/'), n: rows.length, g: document.querySelectorAll('[data-genui]').length, f: (rows[0]?.textContent || '').slice(0, 24), o: col ? getComputedStyle(col).opacity : '-' }); if (performance.now() - t0 < 2500) requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()";
+  const Frames = z.array(
+    z.object({ t: z.number(), p: z.string(), n: z.number(), g: z.number(), f: z.string(), o: z.string() }),
+  );
+  const frames: string[] = [];
+  // the missions whose own chat showed a frame with no row
+  const empty: string[] = [];
+
+  const readFrames = async (key: string, atVideo: string) => {
+    const seen = Frames.catch([]).parse(await page.evaluate("window.__fl"));
+    const states = seen.filter((one, at) => {
+      const prev = seen[at - 1];
+      return !prev || prev.p !== one.p || prev.n !== one.n || prev.g !== one.g || prev.f !== one.f || prev.o !== one.o;
+    });
+
+    if (states.some((one) => one.p === key && one.n === 0)) empty.push(key);
+    const said = states.map((one) => one.t + "ms " + one.p + " rows " + one.n + " ui " + one.g + " o " + one.o + " '" + one.f + "'");
+    frames.push(key + " @" + atVideo + "s: " + said.join(" | "));
+  };
+
+  /** A link in the menu, by its mission's key; probe: read each frame of the switch (and wait out the probe). */
+  const pick = async (key: string, probe = false) => {
     await openMenu();
+    const atVideo = ((Date.now() - videoStart) / 1000).toFixed(2);
+    if (probe) await page.evaluate(PROBE);
+
     await page
       .locator("nav[aria-label='Missions menu'] li[data-mission='" + key + "'] a")
       .first()
       .click();
     await page.waitForURL((url) => url.pathname.startsWith("/m/" + key), { timeout: 10000 });
-    await page.waitForTimeout(1200);
+    await page.waitForTimeout(probe ? 2600 : 1200);
+
+    if (probe) await readFrames(key, atVideo);
   };
 
   let missions: z.infer<typeof Missions> = [];
@@ -1049,11 +1075,18 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     if (order.length < 3) throw new Error("fewer than 3 missions in the menu: " + order.length);
 
     for (const one of order) {
-      await pick(one.key);
+      await pick(one.key, true);
       heights.set(one.key, (await readScroll(page)).height);
     }
 
-    return "switched " + order.map((one) => one.key).join(" -> ");
+    // back to the first two: a recent mission's reads are held, so it draws at once
+    for (const one of order.slice(0, 2)) await pick(one.key, true);
+    // a lead's chat never shows empty on a switch (the route waits for its first page): said, not failed
+    const leads = new Set(order.filter((one) => one.lead).map((one) => one.key));
+    const blank = empty.filter((key) => leads.has(key));
+    const flash = blank.length ? "; EMPTY FRAME on " + blank.join(", ") : "";
+
+    return "switched " + order.map((one) => one.key).join(" -> ") + flash + "; frames: " + frames.join(" || ");
   });
 
   await step("recents-switch", async () => {
@@ -2650,6 +2683,8 @@ const report: {
   views: {},
 };
 
+/** When the view's video began (SWEEP_VIDEO): pick says each switch's second in it. */
+let videoStart = Date.now();
 const browser = await chromium.launch();
 
 /** The soak's paths and minutes, from --soak "/path=minutes,…"; none: the sweep runs. */
@@ -2708,7 +2743,12 @@ try {
     if (soaks.length || queueBench) break;
     if (only && only !== view) continue;
 
-    const context = await browser.newContext(viewports[view]);
+    const context = await browser.newContext({
+      ...viewports[view],
+      // SWEEP_VIDEO=<dir>: a video of each view, to see a switch frame by frame (pick logs its second in the video)
+      ...(process.env.SWEEP_VIDEO ? { recordVideo: { dir: process.env.SWEEP_VIDEO + "/" + view, size: viewports[view].viewport } } : {}),
+    });
+    videoStart = Date.now();
     if (proxy) {
       await context.addCookies([
         { name: tokenName, value: token, url: app, httpOnly: true, sameSite: "Strict" },
