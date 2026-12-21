@@ -38,7 +38,7 @@ board.pickNewFor exits{value} faults{} reads{} writes{board.newFor.set} calls{} 
 board.project.make exits{failed,made,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.projects.get} writes{board.newFor.set,board.projects.set} calls{board.api/project.add,board.project.place} uses{} tree{board.project.place if board.api/project.add if .filter} own{2} depth{1} reach{3} weight{5}
 board.project.place exits{failed,placed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if if} own{3} depth{1} reach{1} weight{3}
 board.projects.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.projects.get} writes{board.projects.set} calls{board.api/projects.read} uses{} tree{board.api/projects.read .map catch(?:)} own{3} depth{2} reach{1} weight{3}
-board.retire exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{board.api/mission.run,paseo.bridge.api/daemon.call} uses{} tree{.find(&&) if(paseo.bridge.api/daemon.call) &&(.some(&&)) for(Promise) board.api/mission.run && if} own{7} depth{2} reach{2} weight{8}
+board.retire exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.retiring.get,paseo.agents.get,paseo.live.farLeads.where} writes{board.retiring.set} calls{board.api/mission.run,paseo.chat.stop} uses{board.retiringHold,paseo.leadOf} tree{fn fn ?? fn(&&) fn fn(.filter) fn(if(paseo.chat.stop) && for(Promise) board.api/mission.run && && if else if) if .catch} own{14} depth{3} reach{4} weight{24}
 board.runNew exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/mission.run} uses{} tree{board.api/mission.run .catch(?:) .then .then} own{2} depth{2} reach{1} weight{2}
 board.setNewOpen exits{value} faults{} reads{board.making.get} writes{board.making.set,board.newFor.set,board.newFrom.set,board.newOpen.set} calls{} uses{} tree{if if && if} own{4} depth{1} reach{0} weight{4}
 board.startFromMenu exits{ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{board.adminFailed.set} calls{board.api/mission.run} uses{} tree{board.api/mission.run ?:(?:) if} own{4} depth{2} reach{1} weight{4}
@@ -403,7 +403,7 @@ view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get,paseo.live.far
 view src/board/life.tsx#AdminFailed reads{board.adminFailed.get} runs{board.failAdmin}
 view src/board/life.tsx#FootAsks reads{board.footAsked.get} runs{board.askFoot}
 view src/board/life.tsx#GoalField reads{board.newFrom.get,paseo.agents.get} runs{}
-view src/board/life.tsx#LeadAdmin reads{paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{board.api/mission.run,board.askFoot,board.retire,paseo.chat.stop}
+view src/board/life.tsx#LeadAdmin reads{board.retiring.get,paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{board.api/mission.run,board.askFoot,board.retire,paseo.chat.stop}
 view src/board/life.tsx#LeadControls reads{paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{board.askRetire,board.askStop,board.startFromMenu}
 view src/board/life.tsx#MakingFailed reads{} runs{board.letGo}
 view src/board/life.tsx#MakingSteps reads{board.making.get} runs{}
@@ -443,7 +443,7 @@ view src/chats/mission-chat.tsx#BriefStrip reads{board.missions.of,shell.briefOp
 view src/chats/mission-chat.tsx#ChatPane reads{shell.chat.get} runs{paseo.chat.find.toggle,shell.setChat}
 view src/chats/mission-chat.tsx#Head reads{board.missions.of} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{}
-view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
+view src/chats/mission-chat.tsx#MissionChat reads{board.retiring.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
@@ -677,4 +677,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{16} lines{3264}
-outside tests files{199} lines{38274}
+outside tests files{199} lines{38458}
