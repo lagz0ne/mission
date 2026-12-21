@@ -66,7 +66,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
   };
 
   // a chat's last turn, once for each change of the chat (a beat whose prompt did not go tells nothing new)
-  const fresh = (chat: PortAgent, name: string): Probe | null => {
+  const fresh = async (port: PaseoPort, chat: PortAgent, name: string): Promise<Probe | null> => {
     // no prompt on record: no turn to judge yet (an agent's update is no turn)
     const mark = chat.lastUserMessageAt;
     if (!mark || told.get(chat.id) === mark) return null;
@@ -75,8 +75,17 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     // chat, does not make it look new
     const at = Date.parse(mark);
     const probe = beatOf(chat, name, Number.isFinite(at) ? at : now());
+    if (probe?.ok && !(await answered(port, chat.id, at))) return null;
+
     if (probe) told.set(chat.id, mark);
     return probe;
+  };
+
+  // ok needs the model's answer after the prompt (a turn cancelled, or a runtime closed before it answered, is no
+  // proof); a timeline that does not read proves nothing either
+  const answered = async (port: PaseoPort, chat: string, at: number): Promise<boolean> => {
+    const items = await port.timeline?.(chat, 8).catch(() => null);
+    return (items ?? []).some((i) => i.type === "assistant_message" && Date.parse(i.at) >= at);
   };
 
   // one account on one host: start its chat, or read its last turn and beat again; a chat with work in hand waits; a
@@ -92,7 +101,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
 
     // a chat moved to another account tells nothing of this one
     const moved = chat.provider ? chat.provider !== account : false;
-    const probe = moved ? null : fresh(chat, name);
+    const probe = moved ? null : await fresh(port, chat, name);
     // a day-old chat makes way, and so does one on another model, thinking or folder than "probe" says now; once it is
     // archived. A day-old one that is not archived stays the account's chat; one that no longer matches gets no prompt
     // (it would beat on the wrong account or model)
@@ -116,15 +125,14 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     const w = probeWord(c);
     const ids = [...new Set([...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])])]
       .filter((id) => !usage.some((u) => u.id === id) && (!have || have.includes(id)));
-    const list: Probe[] = [];
-    for (const id of ids) {
+    // each account on its own, its word told as soon as it has one: a stalled one holds no other
+    await Promise.all(ids.map(async (id) => {
       const base = bases[id] ?? id;
       const cheap = w.cheap[base];
-      if (!cheap) { sayOnce(`accounts: ${id} on ${name}: no cheap model for ${base} in "probe": no heartbeat`); continue; }
+      if (!cheap) { sayOnce(`accounts: ${id} on ${name}: no cheap model for ${base} in "probe": no heartbeat`); return; }
       const p = await one(port, name, id, chats, w, cheap);
-      if (p) list.push(p);
-    }
-    if (list.length) o.probes?.(key, list);
+      if (p) o.probes?.(key, [p]);
+    }));
   };
 
   const read = (): Config | null => {

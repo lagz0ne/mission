@@ -26,6 +26,7 @@ function world(chats: PortAgent[], usage: PortUsage[] = [{ id: "claude", status:
     providers: async () => ["claude", "claude-t", "codex-t", "odd"],
     providerBases: async () => ({ "claude-t": "claude", "codex-t": "codex", odd: "gemini" }),
     agents: async () => chats,
+    timeline: async (id: string) => (id.includes("cancel") ? [{ type: "user_message", at: "2026-12-21T06:00:00Z" }] : [{ type: "assistant_message", at: "2026-12-21T06:00:01Z" }]),
     heartbeat: async (h: { account: string; model: string; thinking: string; dir: string; prompt: string }) => { did.push(`start ${h.account} ${h.model} ${h.thinking || "-"} ${h.dir} ${h.prompt === BEAT_PROMPT}`); return "new"; },
     send: async (id: string, text: string) => { did.push(`send ${id} ${text === BEAT_PROMPT}`); return {}; },
     queued: async (id: string) => id.includes("held"),
@@ -58,11 +59,12 @@ test("no chat yet: one starts on the cheapest model, in a background folder; no 
 test("a turn that ran is ok, one that failed is not ok with its error; both beat again in the same chat", async () => {
   const { port, did } = world([chat("claude-t", "idle", "", undefined, { cwd: "/srv/beat" }), chat("codex-t", "error", "Invalid API key", undefined, { cwd: "/srv/beat", thinking: "low" })]);
   const { got } = await beat(withCodex, port);
-  expect(got[0]).toEqual(["srv-s", [
-    { id: "claude-t", host: "smith", by: "heartbeat", ok: true, why: "", at: AT },
-    { id: "codex-t", host: "smith", by: "heartbeat", ok: false, why: "Invalid API key", at: AT },
-  ]]);
-  expect(did.slice(0, 2)).toEqual(["send hb-claude-t true", "send hb-codex-t true"]);
+  // each account's word goes on its own
+  expect(got.slice(0, 2).flatMap(([h, l]) => l.map((p) => ({ h, ...p }))).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+    { h: "srv-s", id: "claude-t", host: "smith", by: "heartbeat", ok: true, why: "", at: AT },
+    { h: "srv-s", id: "codex-t", host: "smith", by: "heartbeat", ok: false, why: "Invalid API key", at: AT },
+  ]);
+  expect(did.slice(0, 2).sort()).toEqual(["send hb-claude-t true", "send hb-codex-t true"]);
 });
 
 test("a turn still running is no news and gets no second prompt; a failed one with no words says so", async () => {
@@ -128,7 +130,7 @@ test("a day-old chat that is not archived stays the account's chat: no second ch
   const { said } = await beat(base, port);
   expect(did.filter((d) => d.startsWith("start"))).toEqual([]);
   expect(did.slice(0, 2)).toEqual(["archive hb-stuck", "send hb-stuck true"]);
-  expect(said[0]).toBe("accounts: claude-t on smith: its old heartbeat was not archived: archive refused");
+  expect(said).toContain("accounts: claude-t on smith: its old heartbeat was not archived: archive refused");
 });
 
 test("a chat whose queue holds messages waits, with no second prompt", async () => {
@@ -259,4 +261,10 @@ test("a host whose beat still runs is passed over by the next beat: no two beats
   await one;
   expect(reads).toBe(1);
   k.close();
+});
+
+test("a turn with no answer after its prompt (cancelled, or closed first) proves nothing yet", async () => {
+  const { port } = world([{ ...chat("claude-t", "idle"), id: "hb-cancel" }]);
+  const { got } = await beat(base, port);
+  expect(got).toEqual([]);
 });
