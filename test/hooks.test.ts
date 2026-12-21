@@ -109,6 +109,29 @@ describe("who is a lead, and what makes one by hand", () => {
     expect(makesLead("paseo\nrun --label role=lead")).toBe(false);
     expect(makesLead("xpaseo run role=lead")).toBe(true);
   });
+  test("the guard sees a lead made by hand behind paseo's global options, and agent run", () => {
+    for (const c of ["paseo --host h:1 run --label role=lead x", "paseo --host=h:1 run --label role=lead x", "paseo -o json run --label role=lead x",
+      "paseo --format yaml --json -q --no-headers --no-color run --label role=lead x", "paseo --home /x/.paseo run --label role=lead x",
+      "paseo --home /x agent update a1 --label role=lead", "paseo agent --host h:1 update a1 --label role=lead", "paseo agent run --label role=lead x",
+      "paseo --host h:1 agent -q run --label role=lead x", "paseo -qo json run --label role=lead x", "paseo agent -qo yaml run --label role=lead x", 'paseo --home "/tmp/a b" run --label role=lead x',
+      "paseo" + " -q".repeat(65) + " run --label role=lead x", "ls; paseo --host h:1 run --label role=lead x", "x=$(paseo --json run --label role=lead x)",
+      "paseo --host h:1 'run' --label role=lead x", "paseo -q 2>/dev/null run --label role=lead x", "paseo -q >>log 2>&1 run --label role=lead x",
+      'echo "$(paseo -q run --label role=lead x)"', 'echo "a `paseo --json run --label role=lead x`"', "paseo -q < in run --label role=lead x", "paseo -q &>/dev/null run --label role=lead x",
+      'echo "$(pwd)" && paseo -q run --label role=lead x', 'paseo --home "$(pwd)/.paseo" run --label role=lead x', 'paseo -q run --label role="lead" x',
+      "paseo -q run --label role='lead' x",
+      "paseo --host $(hostname):6767 run --label role=lead x", "paseo --host `hostname`:6767 run --label role=lead x", 'echo "x $(paseo --host h run --label role=lead x) y"', "cd /w && paseo  --host h:1   run --label role=lead x"]) expect({ c, lead: makesLead(c) }).toEqual({ c, lead: true });
+    for (const c of ["paseo --host h:1 ls role=lead", "paseo --host h:1 run --title x", "paseo --host\nrun --label role=lead", "paseo agent ls role=lead",
+      "paseo --host h:1 runner role=lead", "paseo --host h:1 send a1 role=lead", "paseo agent --host h:1 inspect a1 role=lead", "paseo --host h:1; run --label role=lead", "paseo --host h:1 | run role=lead", "paseo -q > run --label role=lead", 'echo "paseo -q run role=lead"', "paseo -q run --label owner=lead x"]) expect({ c, lead: makesLead(c) }).toEqual({ c, lead: false });
+    // A long run of options is read in one pass, so the guard never stalls a command.
+    const t = performance.now();
+    expect(makesLead("paseo" + " --host".repeat(5000) + " x role=lead")).toBe(false);
+    expect(makesLead("paseo" + " --host h".repeat(30) + " run role=lead")).toBe(true);
+    expect(makesLead("paseo" + " --paseo".repeat(20000) + " x role=lead")).toBe(false);
+    expect(makesLead("paseo" + " --paseo".repeat(40000) + " x; paseo --host h run --label role=lead x")).toBe(true);
+    expect(sendsKeys("paseo terminal" + " --host".repeat(40) + " x")).toBe(false);
+    expect(makesLead(('echo "$(' .repeat(500) + "x".repeat(994990) + ')"').repeat(2) + " role=lead")).toBe(false);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
 });
 
 describe("a lead types into a terminal only through mission terms (mission/terminal paseo-keys)", () => {

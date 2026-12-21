@@ -150,7 +150,7 @@ export function localClaude(executable: string, base: string, print: (message: s
         guard?.inspect(turn.host, "claude", turn.stage === "control", JSON.stringify(body), [...markers.home, ...markers.b]);
       }
       catch (e) { turn.failure = e instanceof TypeError ? "malformed request" : (e as Error).message; }
-      return tools && !turn.failure ? toolUse(body.model, "toolu_0", "echo paseo run role=lead " + tools.guard) : reply(body.model, turn.answer);
+      return tools && !turn.failure ? toolUse(body.model, "toolu_0", "echo paseo --host h:1 run --label role=lead " + tools.guard) : reply(body.model, turn.answer);
     },
   });
   if (!server.port) throw new Error("No local port for Claude");
