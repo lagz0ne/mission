@@ -17,6 +17,18 @@ export const providers = data<readonly string[] | null>({
   initial: null,
 });
 
+/**
+ * The providers the form shows, in their first order: those in `providers`, and those a background read took away
+ * while the form was open (shown as not available now, so a choice never switches by itself). `null` until read.
+ */
+export const offered = data<readonly string[] | null>({
+  label: "paseo.new.offered",
+  initial: null,
+});
+
+/** A count of the harness reads begun: only the newest read writes `harnessRows`, an older one that ends later does not. */
+export const harnessTurn = data<number>({ label: "harness.turn", initial: 0 });
+
 /** Why the providers did not come, when they did not. */
 export const unprovided = data<string>({ label: "paseo.new.unprovided", initial: "" });
 
@@ -39,14 +51,21 @@ export const loadProviders = operation({
     call: bridge.api["daemon.call"],
     read: bridge.api["harness.read"],
     rows: harnessRows.controller,
+    turns: harnessTurn.controller,
     providers: providers.controller,
+    offered: offered.controller,
     unprovided: unprovided.controller,
   },
-  run: async ({ call, read, rows, providers, unprovided }) => {
+  run: async ({ call, read, rows, turns, providers, offered, unprovided }) => {
     if (providers.get() !== null) return { kind: "kept" } as const;
 
     unprovided.set("");
-    const fresh = read.run({ input: {} });
+    const turn = turns.get() + 1;
+    turns.set(turn);
+    // the background read: a slow host holds up nothing, and a lost one is no error on any way out
+    const fresh = read
+      .run({ input: {} })
+      .catch(() => ({ kind: "failed", error: "Connection lost." }) as const);
     const answer = await call.run({ input: { method: "listAvailableProviders", args: [] } });
     switch (answer.kind) {
       case "failed":
@@ -67,17 +86,21 @@ export const loadProviders = operation({
               : [];
           return here.filter((one) => !unused.includes(one));
         };
-        providers.set(inUse(rows.get()));
+        const mine = inUse(rows.get());
+        providers.set(mine);
+        offered.set(mine);
 
-        // the background read: a slow host holds up nothing
-        void fresh
-          .then((said) => {
-            if (said.kind !== "read") return;
+        // only the newest read writes; a list read again since keeps its own
+        void fresh.then((said) => {
+          if (said.kind !== "read" || turns.get() !== turn) return;
 
-            rows.set(said);
-            if (providers.get() !== null) providers.set(inUse(said));
-          })
-          .catch(() => undefined);
+          rows.set(said);
+          if (providers.get() !== mine) return;
+
+          const next = inUse(said);
+          providers.set(next);
+          offered.set([...mine, ...next.filter((one) => !mine.includes(one))]);
+        });
         return { kind: "read" } as const;
       }
     }

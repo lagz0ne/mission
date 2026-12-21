@@ -36,7 +36,7 @@ const models = [
 ];
 
 /** One daemon with a Claude profile, Codex off and Gemini not installed; patches merge as Paseo's do in memory. */
-async function mount({ said = '{"loggedIn":true}', profile = true } = {}) {
+async function mount({ login = { said: '{"loggedIn":true}' }, profile = true } = {}) {
   const providers: Record<string, Provider> = {
     claude: { env: { OTHER: "x" }, shownModels: ["opus"] },
     ...(profile ? { work: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/c" } } } : {}),
@@ -81,7 +81,7 @@ async function mount({ said = '{"loggedIn":true}', profile = true } = {}) {
   const fake = fakeLink([], false, {
     call: async (method, args) => (reads[method] ?? (() => null))(args),
   });
-  const run = async () => ({ code: 0, out: said });
+  const run = async () => ({ code: 0, out: login.said });
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
     capsules: [],
@@ -246,7 +246,8 @@ test("a new chat lists only providers on a harness in use: Codex (no account) an
 test("a harness with only logins a read cannot check shows Turn off; the server checks, and says why it refuses", async () => {
   await page.viewport(1440, 900);
   // the CLI's answer says nothing, and Claude Code has no profile: its one login is not known
-  const { host, providers, close } = await mount({ said: "unclear", profile: false });
+  const login = { said: "unclear" };
+  const { host, providers, close } = await mount({ login, profile: false });
 
   try {
     await expect
@@ -254,9 +255,17 @@ test("a harness with only logins a read cannot check shows Turn off; the server 
       .toContain("0 accounts · 1 login not checked");
     await click(host.querySelector("[data-harness-detail=claude] [data-check-off] button"));
     await expect
-      .poll(() => host.querySelector("[data-check-off] [role=alert]")?.textContent)
+      .poll(() => host.querySelector("[data-turned] [role=alert]")?.textContent)
       .toBe("Claude Code: cannot check its login on This server");
     expect(providers.claude?.enabled).toBeUndefined();
+
+    // checked now, the CLI says signed out: it is turned off, and what each server said stays when the harness
+    // leaves the list it was turned in
+    login.said = '{"loggedIn":false}';
+    await click(host.querySelector("[data-harness-detail=claude] [data-check-off] button"));
+    await expect.poll(() => providers.claude?.enabled).toBe(false);
+    await expect.poll(() => host.querySelector("[data-harness-detail=claude]")).toBeNull();
+    expect(host.querySelector("[data-turned]")?.textContent).toBe("Claude CodeThis server: set");
   } finally {
     await close();
   }

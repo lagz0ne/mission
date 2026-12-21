@@ -10,7 +10,7 @@ import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 
 import { agents } from "./chat";
 import { ModelPicker } from "./model-picker";
-import { loadProviders, providers, start, unprovided } from "./start-agent";
+import { loadProviders, offered, providers, start, unprovided } from "./start-agent";
 import { draftModel, drafts, models, openPicker, undraftModel } from "./tune";
 
 // A new agent from the agents' bar: a form over the list, as Paseo's new agent has it. Its Model field opens the
@@ -100,6 +100,8 @@ function Picked({ form }: { form: string }) {
 export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
   const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
   const listed = useData(providers) ?? none;
+  // a provider a background read took away stays shown, not available now: the choice never switches by itself
+  const shown = useData(offered) ?? listed;
   const why = useData(unprovided);
   const load = useRun(loadProviders);
   const begin = useRun(start);
@@ -107,6 +109,18 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
   const sheet = `new-${place}`;
   // the model picked goes only with the provider it was picked for
   const drafted = useData(drafts, (all) => all[sheet]?.provider);
+
+  // no provider, or one taken away since it was chosen, stops the start: the form asks for another
+  const gone = (form: HTMLFormElement) => {
+    if (!listed.length) return true;
+
+    const select = form.elements.namedItem("provider");
+    if (!(select instanceof HTMLSelectElement) || listed.includes(select.value)) return false;
+
+    select.setCustomValidity(select.value + " is not available now: choose another provider.");
+    select.reportValidity();
+    return true;
+  };
 
   const title = place === "chats" ? "New chat" : "New agent";
   return (
@@ -133,7 +147,7 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (begin.status === "pending" || !listed.length) return;
+            if (begin.status === "pending" || gone(event.currentTarget)) return;
 
             const form = new FormData(event.currentTarget);
             const [provider = "", cwd = "", prompt = "", purpose = "", model, thinking] = [
@@ -161,11 +175,14 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
               name="provider"
               aria-label="Provider"
               // a model is the provider's: another provider starts on its own default
-              onChange={() => undraft.run({ input: sheet })}
+              onChange={(event) => {
+                event.currentTarget.setCustomValidity("");
+                undraft.run({ input: sheet });
+              }}
             >
-              {listed.map((one) => (
-                <option key={one} value={one}>
-                  {one}
+              {shown.map((one) => (
+                <option key={one} value={one} disabled={!listed.includes(one)}>
+                  {listed.includes(one) ? one : one + " (not available now)"}
                 </option>
               ))}
             </select>

@@ -1,9 +1,9 @@
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { harnessChange } from "./account-contract";
+import { harnessChange, type HarnessSaved } from "./account-contract";
 import { bridge } from "./bridge";
-import { harnessRows, providers } from "./start-agent";
+import { harnessRows, harnessTurn, providers } from "./start-agent";
 import { models, pinned } from "./tune";
 
 // Engines > Harnesses (mission horrible-account): each harness with an account, its pins, its auto compact, and the
@@ -12,16 +12,32 @@ import { models, pinned } from "./tune";
 /** The harness open in the detail; null: the list alone (on a phone, the list shows). */
 export const openHarness = data<string | null>({ label: "harness.open", initial: null });
 
-/** Reads every server's harnesses, through the server. */
+/**
+ * The last turn on or off and what each server said, by harness: kept apart from the harness it was for, which can
+ * leave the list it was turned in when the harnesses are read again.
+ */
+export const turned = data<{ harness: string; said: HarnessSaved } | null>({
+  label: "harness.turned",
+  initial: null,
+});
+
+/** Reads every server's harnesses, through the server; a read begun since writes in its place. */
 export const readHarnesses = operation({
   label: "harness.rows.read",
   input: z.object({}),
-  depends: { read: bridge.api["harness.read"], set: harnessRows.controller },
-  run: async ({ read, set }) => {
+  depends: {
+    read: bridge.api["harness.read"],
+    set: harnessRows.controller,
+    turns: harnessTurn.controller,
+  },
+  run: async ({ read, set, turns }) => {
+    const turn = turns.get() + 1;
+    turns.set(turn);
     const answer = await read
       .run({ input: {} })
       .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
-    set.set(answer);
+
+    if (turns.get() === turn) set.set(answer);
     return answer;
   },
 });
@@ -51,11 +67,13 @@ export const setHarness = operation({
     providers: providers.controller,
     models: models.controller,
     pinned: pinned.controller,
+    turned: turned.controller,
   },
-  run: async ({ save, readHarnesses, providers, models, pinned }, { input }) => {
+  run: async ({ save, readHarnesses, providers, models, pinned, turned }, { input }) => {
     const answer = await save
       .run({ input })
       .catch(() => ({ kind: "refused", why: "Connection lost. Refresh to try again." }) as const);
+    if (input.kind === "on") turned.set({ harness: input.harness, said: answer });
     if (answer.kind === "refused") return answer;
 
     providers.set(null);

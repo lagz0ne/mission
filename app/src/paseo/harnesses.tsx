@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Harness, HarnessRead, HarnessSaved } from "./account-contract";
-import { openHarness, pickHarness } from "./harness";
+import { openHarness, pickHarness, turned } from "./harness";
 import { saveHarness } from "./profiles";
 import { harnessRows } from "./start-agent";
 
@@ -60,6 +60,7 @@ function Harnesses({ got }: { got: Extract<HarnessRead, { kind: "read" }> }) {
       data-harnesses
       className="mx-auto grid w-full max-w-6xl items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]"
     >
+      <Turned harnesses={got.harnesses} />
       <div className={"flex min-w-0 flex-col gap-4" + (open ? " max-lg:hidden" : "")}>
         <HarnessList
           used={used}
@@ -226,9 +227,6 @@ function Unused({ unused }: { unused: readonly Harness[] }) {
           );
         })}
       </div>
-      <div className="px-3 pb-2 empty:hidden">
-        <Said said={save.data} what="Turned" />
-      </div>
     </details>
   );
 }
@@ -318,7 +316,20 @@ function CheckOff({ harness }: { harness: Harness }) {
           Turn off
         </Button>
       </div>
-      <Said said={save.data} what="Turned" />
+    </div>
+  );
+}
+
+/** What the last turn on or off said on each server, with the harness it was for: it stays when that harness moves. */
+function Turned({ harnesses }: { harnesses: readonly Harness[] }) {
+  const last = useData(turned);
+  if (!last) return null;
+
+  const label = harnesses.find((one) => one.id === last.harness)?.label ?? last.harness;
+  return (
+    <div data-turned className="flex flex-col gap-1 px-1 lg:col-span-2">
+      <span className="text-xs font-medium">{label}</span>
+      <Said said={last.said} what="Turned" />
     </div>
   );
 }
