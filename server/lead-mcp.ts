@@ -346,6 +346,10 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     };
   };
   const waitFile = resolve(ledgerDir, ".account-waits.json");
+  // each host's account probes (server/probe.ts), by its id, for Engines to show; a host keeps its last probes until its
+  // next usage read
+  const probeFile = resolve(ledgerDir, ".account-probes.json");
+  const probed: Record<string, unknown> = {};
   const accounts = keepAccounts({
     waits(snapshot) {
       const data = JSON.stringify(snapshot);
@@ -354,6 +358,12 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
       const tmp = waitFile + "." + process.pid;
       writeFileSync(tmp, data, { mode: 0o600 });
       renameSync(tmp, waitFile);
+    },
+    probes(host, list) {
+      probed[host] = list;
+      const tmp = probeFile + "." + process.pid;
+      writeFileSync(tmp, JSON.stringify(probed), { mode: 0o600 });
+      renameSync(tmp, probeFile);
     },
     cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
     ports,

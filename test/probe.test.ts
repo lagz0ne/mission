@@ -1,0 +1,51 @@
+// The probe (server/probe.ts): each account's usage read says if it can be used; an account with no read waits on a
+// heartbeat; the rotation keeper hands each host's probes on, and a read that failed hands none.
+import { expect, test } from "bun:test";
+
+import { NO_READ, probesOf } from "../server/probe.ts";
+import { keepAccounts } from "../server/rotation.ts";
+import type { Config, PaseoPort, PortUsage } from "../src/mission/types.ts";
+
+const AT = Date.parse("2026-12-21T06:00:00Z");
+const usage = (id: string, status = "available", error = ""): PortUsage => ({ id, status, error, windows: [] });
+
+test("a usage read proves an account; another status is not ok, with the daemon's words", () => {
+  expect(probesOf("home", [usage("claude"), usage("claude-b", "unavailable", "token expired"), usage("codex", "error")], [], null, AT)).toEqual([
+    { id: "claude", host: "home", by: "usage", ok: true, why: "", at: AT },
+    { id: "claude-b", host: "home", by: "usage", ok: false, why: "token expired", at: AT },
+    { id: "codex", host: "home", by: "usage", ok: false, why: "error", at: AT },
+  ]);
+});
+
+test("a rotation account with no read waits on a heartbeat, once, and only on a host that has it", () => {
+  expect(probesOf("vibea", [usage("claude")], ["claude", "claude-t", "claude-t", "claude-x"], ["claude", "claude-t"], AT)).toEqual([
+    { id: "claude", host: "vibea", by: "usage", ok: true, why: "", at: AT },
+    { id: "claude-t", host: "vibea", by: "heartbeat", ok: null, why: NO_READ, at: AT },
+  ]);
+});
+
+test("a usage read that failed says nothing", () => {
+  expect(probesOf("home", null, ["claude"], null, AT)).toEqual([]);
+});
+
+const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
+  checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {},
+  rotation: { accounts: ["claude", "claude-t"], switchAt: 95 } };
+const portOf = (read: () => Promise<PortUsage[]>): PaseoPort => ({ usage: read, agents: async () => [], switchProvider: async () => {} }) as unknown as PaseoPort;
+
+test("the keeper hands each host's probes on by its id; a host whose read failed hands none", async () => {
+  const got: [string, string[]][] = [];
+  const said: string[] = [];
+  const k = keepAccounts({
+    cfg: base, now: () => AT, everyMs: 0, say: (l) => said.push(l),
+    probes: (host, list) => got.push([host, list.map((p) => `${p.id} ${p.by} ${String(p.ok)}`)]),
+    ports: async () => ({ ports: [
+      { name: "home", id: "home", port: portOf(async () => [usage("claude", "unavailable", "signed out")]) },
+      { name: "vibea", id: "srv-v", port: portOf(async () => { throw new Error("daemon away"); }) },
+    ], close: async () => {} }),
+  });
+  await k.look();
+  k.close();
+  expect(got).toEqual([["home", ["claude usage false", "claude-t heartbeat null"]]]);
+  expect(said).toEqual(["accounts: vibea: daemon away"]);
+});

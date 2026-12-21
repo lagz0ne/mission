@@ -12,6 +12,8 @@ import { accountRooms, LIMIT, type Limit, type Move, planMoves, planResumes, typ
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
+import { type Probe, probesOf } from "./probe.ts";
+
 const moves = operation({
   label: "rotation.moves",
   depends: { planMoves },
@@ -49,6 +51,8 @@ export interface KeepAccounts {
    *  linked host is not moved. */
   ours?: (lead: PortAgent) => boolean;
   waits?: (snapshot: Record<string, number | "unknown">) => void;
+  /** each look at a host whose usage read: its accounts' probes (server/probe.ts), by the host's id */
+  probes?: (host: string, list: Probe[]) => void;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -89,6 +93,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   const lookAt = async (now0: Config, name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
     if (!port.switchProvider) { o.say?.(`accounts: ${name} gives no switch: no rotation there`); return []; }
     const [usage, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
+    if (usage) o.probes?.(key, probesOf(name, usage, every(now0), have, now()));
     const leads = agents.filter((a) => a.labels.role === "lead" && ours(a));
     const c = here(now0, have);
     const p = rotation({ cfg: c });
