@@ -448,8 +448,8 @@ const engines = createRoute({
     void import("@/paseo/engines")
       .then(({ readEngines, readCompact }) =>
         Promise.all([
-          context.scope.run(readEngines, { input: {} }),
-          context.scope.run(readCompact, { input: {} }),
+          context.scope.run(readEngines, { input: { automatic: true } }),
+          context.scope.run(readCompact, { input: { automatic: true } }),
         ]),
       )
       .catch(() => undefined);

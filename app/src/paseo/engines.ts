@@ -1,4 +1,4 @@
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import {
@@ -51,18 +51,76 @@ export const enginesDefaults = data<EnginesRead | { kind: "loading" }>({
   initial: { kind: "loading" },
 });
 
+/** Engines > Auto compacting as last read; `loading` until the first read answers. */
+export const compactRows = data<CompactRead | { kind: "loading" }>({
+  label: "engines.compact",
+  initial: { kind: "loading" },
+});
+
+const lost = { kind: "failed", error: "Connection lost. Refresh to try again." } as const;
+
+/**
+ * The page's reads of Engines (bugee's sweep, 12-20: a fast visit started and cut new reads), as readProfiles reads:
+ * an automatic read (the route's warmup) joins one in flight, or takes an answer under 15 s old; a read asked for (a
+ * refresh, a read after a save) always goes to the server, and an older one that answers late is not shown.
+ */
+const enginesReader = resource({
+  label: "engines.reader",
+  depends: {
+    engines: bridge.api["engines.read"],
+    compact: bridge.api["compact.read"],
+    defaults: enginesDefaults.controller,
+    rows: compactRows.controller,
+  },
+  factory: ({ engines, compact, defaults, rows }, { clock }) => {
+    const reuse = <T extends { kind: string }>(
+      read: () => Promise<T>,
+      set: (answer: T) => void,
+    ) => {
+      let pending: Promise<T> | undefined;
+      let last: T | undefined;
+      let turns = 0;
+      let freshUntil = 0;
+
+      return (automatic?: boolean): Promise<T> => {
+        if (automatic && pending) return pending;
+        const fresh = last && clock.currentTimeMillis() < freshUntil;
+        if (automatic && fresh && last) return Promise.resolve(last);
+
+        const turn = ++turns;
+        const now = read().then((answer) => {
+          if (turn !== turns) return answer;
+
+          pending = undefined;
+          last = answer;
+          freshUntil = answer.kind === "read" ? clock.currentTimeMillis() + 15_000 : 0;
+          set(answer);
+          return answer;
+        });
+        pending = now;
+        return now;
+      };
+    };
+
+    return {
+      engines: reuse(
+        () => engines.run({ input: {} }).catch(() => lost),
+        (answer) => defaults.set(answer),
+      ),
+      compact: reuse(
+        () => compact.run({ input: {} }).catch(() => lost),
+        (answer) => rows.set(answer),
+      ),
+    };
+  },
+});
+
 /** Reads the defaults and the rolling from the mission config, through the server. */
 export const readEngines = operation({
   label: "engines.defaults.read",
-  input: z.object({}),
-  depends: { read: bridge.api["engines.read"], set: enginesDefaults.controller },
-  run: async ({ read, set }) => {
-    const answer = await read
-      .run({ input: {} })
-      .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
-    set.set(answer);
-    return answer;
-  },
+  input: z.object({ automatic: z.optional(z.boolean()) }),
+  depends: { reader: enginesReader },
+  run: ({ reader }, { input }) => reader.engines(input.automatic),
 });
 
 /** Writes a change of the defaults and the rolling to the mission config, then reads them again. */
@@ -79,24 +137,12 @@ export const saveEngines = operation({
   },
 });
 
-/** Engines > Auto compacting as last read; `loading` until the first read answers. */
-export const compactRows = data<CompactRead | { kind: "loading" }>({
-  label: "engines.compact",
-  initial: { kind: "loading" },
-});
-
 /** Reads when each Claude account's sessions compact, through the server. */
 export const readCompact = operation({
   label: "engines.compact.read",
-  input: z.object({}),
-  depends: { read: bridge.api["compact.read"], set: compactRows.controller },
-  run: async ({ read, set }) => {
-    const answer = await read
-      .run({ input: {} })
-      .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
-    set.set(answer);
-    return answer;
-  },
+  input: z.object({ automatic: z.optional(z.boolean()) }),
+  depends: { reader: enginesReader },
+  run: ({ reader }, { input }) => reader.compact(input.automatic),
 });
 
 /** Sets one account's compaction, then reads them all again. */

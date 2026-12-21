@@ -208,10 +208,10 @@ const enginesWrote = operation({
 
 /** The mission config's defaults, as a test server answers them: one account to roll to; a saved change's lead and
  *  fallback show from then on, so a read after a save differs. */
-const enginesSaid = operation({
+export const enginesSaid = operation({
   label: "test.side.engines",
   input: paseoApi["engines.read"].input,
-  run: (): EnginesRead =>
+  run: async (): Promise<EnginesRead> =>
     enginesDown.now
       ? { kind: "failed", error: "config.json does not read" }
       : {
