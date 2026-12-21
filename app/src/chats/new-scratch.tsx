@@ -6,8 +6,15 @@ import { useRef } from "react";
 import { CreateDialog } from "@/components/create-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
-import { harnessRows, readHarnesses } from "@/paseo/harness";
-import { loadProviders, providers, startScratch, unprovided } from "@/paseo/start-agent";
+import { readHarnesses } from "@/paseo/harness";
+import { ProviderField } from "@/paseo/new-agent";
+import {
+  loadProviders,
+  pickProvider,
+  providers,
+  startScratch,
+  unprovided,
+} from "@/paseo/start-agent";
 
 // A new scratch chat from the Scratch head (src/chats/chats-screen.tsx): a provider and what to do. No folder to name:
 // the server makes it a new one (src/chats/scratch.server.ts); no purpose to name: it is scratch.
@@ -17,21 +24,9 @@ const none: readonly string[] = [];
 /** The + on the Scratch head and its form: a provider, what to do, Start. */
 export function NewScratch() {
   const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
-  const all = useData(providers) ?? none;
-  // the providers on a harness not in use here (none while the harnesses are not read): they leave the list
-  const unused = useData(
-    harnessRows,
-    (said) =>
-      said.kind === "read"
-        ? said.harnesses
-            .filter((one) => !one.inUse)
-            .flatMap((one) => one.servers.filter((at) => at.home))
-            .flatMap((at) => at.providers)
-        : none,
-    (a, b) => a.join("\n") === b.join("\n"),
-  );
-  const listed = all.filter((one) => !unused.includes(one));
+  const listed = useData(providers) ?? none;
   const refresh = useRun(readHarnesses);
+  const pick = useRun(pickProvider);
   const why = useData(unprovided);
   const load = useRun(loadProviders);
   const begin = useRun(startScratch);
@@ -40,6 +35,7 @@ export function NewScratch() {
 
   const title = "New scratch chat";
   const sheet = "new-scratch";
+
   return (
     <Dialog
       actionsRef={actions}
@@ -47,6 +43,7 @@ export function NewScratch() {
         if (!next) return;
         if (begin.status !== "pending") begin.reset();
 
+        pick.run({ input: { form: sheet, provider: "" } });
         load.run();
         refresh.run({ input: {} });
       }}
@@ -79,16 +76,7 @@ export function NewScratch() {
             });
           }}
         >
-          <label className="flex flex-col gap-1.5">
-            Provider
-            <select name="provider" aria-label="Provider">
-              {listed.map((one) => (
-                <option key={one} value={one}>
-                  {one}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ProviderField form={sheet} />
           <label className="flex flex-col gap-1.5">
             First message
             <textarea

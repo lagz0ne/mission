@@ -102,14 +102,13 @@ function Picked({ form }: { form: string }) {
 }
 
 /**
- * The form for a new agent: its provider, its folder, what it should do. In the chats on no mission (`place`), a new
- * chat: what it is for too, and it opens there.
+ * The provider field of every new-agent form (new agent, new chat, scratch): the one place for the rule. It shows the
+ * providers the daemon lists, less those on a harness not in use here (none left out while the harnesses are not
+ * read). A provider the human chose (by hand, or by picking a model for it) stays shown, not available now, when its
+ * harness leaves use: the select never switches by itself, and the field is invalid, so the form does not start.
  */
-export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
-  const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
-  const sheet = `new-${place}`;
+export function ProviderField({ form }: { form: string }) {
   const all = useData(providers) ?? none;
-  // the providers on a harness not in use here (none while the harnesses are not read): they leave the list
   const unused = useData(
     harnessRows,
     (said) =>
@@ -121,10 +120,53 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
         : none,
     (a, b) => a.join("\n") === b.join("\n"),
   );
-  const chosen = useData(pickedProvider, (picked) => picked[sheet] ?? "");
-  const listed = all.filter((one) => !unused.includes(one));
-  // one chosen by hand stays shown, not available now, when its harness leaves use: a choice never switches itself
-  const shown = all.filter((one) => listed.includes(one) || one === chosen);
+  const picked = useData(pickedProvider, (all) => all[form] ?? "");
+  const drafted = useData(drafts, (all) => all[form]?.provider ?? "");
+  const pick = useRun(pickProvider);
+  const undraft = useRun(undraftModel);
+
+  const usable = all.filter((one) => !unused.includes(one));
+  const shown = all.filter((one) => usable.includes(one) || one === picked || one === drafted);
+  // the field's own check, set as it shows: a provider not in use now, or none at all, stops the start
+  const check = (select: HTMLSelectElement | null) => {
+    const value = select?.value ?? "";
+    const why = !value
+      ? "No provider is in use: add an account in Engines."
+      : value + " is not available now: choose another provider.";
+    select?.setCustomValidity(usable.includes(value) ? "" : why);
+  };
+
+  return (
+    <label className="flex flex-col gap-1.5">
+      Provider
+      <select
+        name="provider"
+        aria-label="Provider"
+        ref={check}
+        // a model is the provider's: another provider starts on its own default
+        onChange={(event) => {
+          pick.run({ input: { form, provider: event.currentTarget.value } });
+          undraft.run({ input: form });
+        }}
+      >
+        {shown.map((one) => (
+          <option key={one} value={one} disabled={!usable.includes(one)}>
+            {usable.includes(one) ? one : one + " (not available now)"}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/**
+ * The form for a new agent: its provider, its folder, what it should do. In the chats on no mission (`place`), a new
+ * chat: what it is for too, and it opens there.
+ */
+export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
+  const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
+  const sheet = `new-${place}`;
+  const listed = useData(providers) ?? none;
   const refresh = useRun(readHarnesses);
   const pick = useRun(pickProvider);
   const why = useData(unprovided);
@@ -133,18 +175,6 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
   const undraft = useRun(undraftModel);
   // the model picked goes only with the provider it was picked for
   const drafted = useData(drafts, (all) => all[sheet]?.provider);
-
-  // no provider, or one taken away since it was chosen, stops the start: the form asks for another
-  const gone = (form: HTMLFormElement) => {
-    if (!listed.length) return true;
-
-    const select = form.elements.namedItem("provider");
-    if (!(select instanceof HTMLSelectElement) || listed.includes(select.value)) return false;
-
-    select.setCustomValidity(select.value + " is not available now: choose another provider.");
-    select.reportValidity();
-    return true;
-  };
 
   const title = place === "chats" ? "New chat" : "New agent";
   return (
@@ -175,7 +205,7 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (begin.status === "pending" || gone(event.currentTarget)) return;
+            if (begin.status === "pending" || !listed.length) return;
 
             const form = new FormData(event.currentTarget);
             const [provider = "", cwd = "", prompt = "", purpose = "", model, thinking] = [
@@ -197,25 +227,7 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
               });
           }}
         >
-          <label className="flex flex-col gap-1.5">
-            Provider
-            <select
-              name="provider"
-              aria-label="Provider"
-              // a model is the provider's: another provider starts on its own default
-              onChange={(event) => {
-                event.currentTarget.setCustomValidity("");
-                pick.run({ input: { form: sheet, provider: event.currentTarget.value } });
-                undraft.run({ input: sheet });
-              }}
-            >
-              {shown.map((one) => (
-                <option key={one} value={one} disabled={!listed.includes(one)}>
-                  {listed.includes(one) ? one : one + " (not available now)"}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ProviderField form={sheet} />
           <div className="flex min-w-0 flex-col gap-1.5">
             Model
             <ModelField form={sheet} />

@@ -8,13 +8,15 @@ import { expect, test } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser/context";
 import { z } from "zod/mini";
 
+import { NewScratch } from "@/chats/new-scratch";
 import { paseo } from "@/paseo";
 import type { HarnessRead } from "@/paseo/account-contract";
 import type { Daemon } from "@/paseo/daemon";
-import { harnessRows, readHarnesses } from "@/paseo/harness";
+import { harnessError, harnessRows, readHarnesses } from "@/paseo/harness";
 import { harnessRead } from "@/paseo/harness.server";
 import { NewAgent } from "@/paseo/new-agent";
 import { loadProviders, providers } from "@/paseo/start-agent";
+import { draftModel, openPicker } from "@/paseo/tune";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -731,6 +733,118 @@ test("a provider a background read takes away stays chosen, not available now, a
     await expect.poll(() => calls).toContain("createAgent");
   } finally {
     await close();
+    await live.close();
+  }
+});
+
+/** Why the last harness read failed, as the tab holds it. */
+const errorNow = operation({
+  label: "test.new-agent.error",
+  depends: { error: harnessError.controller },
+  run: ({ error }) => error.get(),
+});
+
+test("a harness read that fails keeps the last good one: what it left out stays out, and the failure is said", async () => {
+  const { live, reads } = await heldReads(async () => null);
+
+  try {
+    const good = live.run(readHarnesses, { input: {} });
+    await expect.poll(() => reads.length).toBe(1);
+    reads[0]?.(readOf(["codex"]));
+    await good;
+
+    const again = live.run(readHarnesses, { input: {} });
+    await expect.poll(() => reads.length).toBe(2);
+    reads[1]?.({ kind: "failed", error: "box is gone" });
+    expect(await again).toEqual({ kind: "failed", error: "box is gone" });
+    expect(live.run(rowsNow, { input: undefined })).toEqual(readOf(["codex"]));
+    expect(live.run(errorNow, { input: undefined })).toBe("box is gone");
+  } finally {
+    await live.close();
+  }
+});
+
+test("a model picked for the first provider makes it a choice: when its harness leaves use, it stays and stops the start", async () => {
+  const calls: string[] = [];
+  const { live, reads } = await heldReads(async (method) => {
+    calls.push(method);
+    return method === "listAvailableProviders" ? listed : { id: "a9" };
+  });
+  const { host, close } = await form(live);
+
+  try {
+    await userEvent.click(the(host, 'button[aria-label="New agent"]', HTMLElement));
+    const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
+    await expect.poll(() => provider.options.length).toBe(2);
+    // the provider is left as it came (claude), and a model is picked for it
+    await act(async () => {
+      await live.run(openPicker, {
+        input: { for: "new-agents", provider: "claude", cwd: "/repo" },
+      });
+      live.run(draftModel, { input: { for: "new-agents", model: "m1" } });
+    });
+
+    await expect.poll(() => reads.length).toBe(1);
+    await act(async () => reads[0]?.(readOf(["claude"])));
+    await expect
+      .poll(() => [...provider.options].map((one) => [one.textContent, one.disabled]))
+      .toEqual([
+        ["claude (not available now)", true],
+        ["codex", false],
+      ]);
+    expect(provider.value).toBe("claude");
+
+    the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
+    the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Fix the build";
+    the(host, 'button[type="submit"]', HTMLButtonElement).click();
+    expect(provider.validationMessage).toContain("not available now");
+    expect(calls).not.toContain("createAgent");
+  } finally {
+    await close();
+    await live.close();
+  }
+});
+
+test("a scratch chat keeps the provider chosen when its harness leaves use, and does not start until another is chosen", async () => {
+  const calls: string[] = [];
+  const { live, reads } = await heldReads(async (method) => {
+    calls.push(method);
+    return method === "listAvailableProviders" ? listed : { id: "a9" };
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <NewScratch />
+      </ScopeProvider>,
+    ),
+  );
+
+  try {
+    await userEvent.click(the(host, 'button[aria-label="New scratch chat"]', HTMLElement));
+    const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
+    await expect.poll(() => provider.options.length).toBe(2);
+    await userEvent.selectOptions(provider, "codex");
+
+    await expect.poll(() => reads.length).toBe(1);
+    await act(async () => reads[0]?.(readOf(["codex"])));
+    await expect
+      .poll(() => [...provider.options].map((one) => [one.textContent, one.disabled]))
+      .toEqual([
+        ["claude", false],
+        ["codex (not available now)", true],
+      ]);
+    expect(provider.value).toBe("codex");
+
+    the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Try a thing";
+    the(host, 'button[type="submit"]', HTMLButtonElement).click();
+    expect(provider.validationMessage).toContain("not available now");
+    expect(calls).not.toContain("createAgent");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
     await live.close();
   }
 });

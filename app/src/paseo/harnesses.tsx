@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Harness, HarnessRead, HarnessSaved } from "./account-contract";
-import { harnessRows, openHarness, pickHarness, turned } from "./harness";
+import { harnessError, harnessRows, openHarness, pickHarness, turned } from "./harness";
 import { saveHarness } from "./profiles";
 
 // Engines > Harnesses (docs/research/horrible-account/ux.md 5.7): the harnesses with an account, each with its pins,
@@ -45,8 +45,27 @@ export function HarnessesSection() {
         </p>
       );
     case "read":
-      return <Harnesses got={got} />;
+      return (
+        <>
+          <ReadFailed />
+          <Harnesses got={got} />
+        </>
+      );
   }
+}
+
+/** A read again that failed, beside the last good one the page still shows. */
+function ReadFailed() {
+  const error = useData(harnessError);
+  return error ? (
+    <p
+      role="alert"
+      data-read-failed
+      className="mx-auto mb-2 max-w-6xl px-1 text-xs text-destructive"
+    >
+      Could not read the harnesses again: {error}. These are from the last read.
+    </p>
+  ) : null;
 }
 
 /** The list, and the harness open (on a desktop, the first in use when none is picked). */

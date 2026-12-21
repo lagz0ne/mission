@@ -18,6 +18,9 @@ export const harnessRows = data<HarnessRead | { kind: "loading" }>({
 /** A count of the harness reads begun: only the newest writes `harnessRows`, an older one that ends later does not. */
 export const harnessTurn = data<number>({ label: "harness.turn", initial: 0 });
 
+/** Why the last harness read failed ("" when it did not): the rows keep the last good read beside it. */
+export const harnessError = data<string>({ label: "harness.error", initial: "" });
+
 /** The harness open in the detail; null: the list alone (on a phone, the list shows). */
 export const openHarness = data<string | null>({ label: "harness.open", initial: null });
 
@@ -30,23 +33,30 @@ export const turned = data<{ harness: string; said: HarnessSaved } | null>({
   initial: null,
 });
 
-/** Reads every server's harnesses, through the server; a read begun since writes in its place. */
+/**
+ * Reads every server's harnesses, through the server; a read begun since writes in its place. A failed read never
+ * takes the place of a good one: the good rows stay (the pickers keep leaving out what it found unused), and the
+ * failure is said beside them.
+ */
 export const readHarnesses = operation({
   label: "harness.rows.read",
   input: z.object({}),
   depends: {
     read: bridge.api["harness.read"],
     set: harnessRows.controller,
+    error: harnessError.controller,
     turns: harnessTurn.controller,
   },
-  run: async ({ read, set, turns }) => {
+  run: async ({ read, set, error, turns }) => {
     const turn = turns.get() + 1;
     turns.set(turn);
     const answer = await read
       .run({ input: {} })
       .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
+    if (turns.get() !== turn) return answer;
 
-    if (turns.get() === turn) set.set(answer);
+    error.set(answer.kind === "failed" ? answer.error : "");
+    if (answer.kind === "read" || set.get().kind !== "read") set.set(answer);
     return answer;
   },
 });
