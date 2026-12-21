@@ -187,7 +187,16 @@ export function setup(o: SetupOptions): { lines: string[]; code: number } {
       let there = true;
       try { lstatSync(file); } catch { there = false; }
       if (o.remove) { if (there && isOurs(file)) { if (!dry) rmSync(file); did(`took out the launcher ${file}`); } continue; }
-      if (there && isOurs(file) && readFileSync(file, "utf8") === text) { lines.push(`the launcher ${file} is up to date`); continue; }
+      if (there && isOurs(file) && readFileSync(file, "utf8") === text) {
+        // the right text with a mode an older setup left (0700 under umask 077): the mode alone is set, no new write
+        const s = lstatSync(file);
+        // launchers are 0755 on purpose (see put); a mode that cannot be set (another user's file) is said, and setup goes on
+        if (s.isFile() && (s.mode & 0o777) !== 0o755) {
+          try { if (!dry) chmodSync(file, 0o755); did(`set the mode of the launcher ${file} to 0755`); }
+          catch (e) { lines.push(`NOT set: the mode of the launcher ${file} (${(e as Error).message})`); code = 1; }
+        } else lines.push(`the launcher ${file} is up to date`);
+        continue;
+      }
       if (there && !isOurs(file)) {
         if (!o.replaceBash) { lines.push(`NOT written: ${file} is there and is no launcher of mission-setup. To move it aside and put the launcher there: --replace-bash`); code = 1; continue; }
         // moved, not copied: a link stays the link it was
