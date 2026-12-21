@@ -479,6 +479,11 @@ test("in a folded group, Alt+Shift+↑/↓ leaves the order and focus alone", as
   expect(items()).toEqual(["a", "b", "c", "d"]);
   await act(async () => toggle()?.click());
   await expect.poll(shown).toEqual(["b"]);
+  // folded, the one row it shows (not its last) draws no line under the group's own
+  expect(
+    getComputedStyle(element.querySelector("[data-mission='alpha/b']") ?? document.body)
+      .borderBottomWidth,
+  ).toBe("0px");
 
   const link = element.querySelector<HTMLElement>("[data-mission='alpha/b'] a");
   link?.focus();
