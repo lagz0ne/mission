@@ -375,8 +375,11 @@ files: the real Claude CLI writes a usage counter there on its first turn. Files
 for itself are read: .claude.json (mcpServers, also per project), Claude settings (mcpServers,
 enabledPlugins, extraKnownMarketplaces, hooks, enableAllProjectMcpServers, enabledMcpjsonServers),
 .pi/agent/settings.json (packages, extensions, skills, prompts) and .codex/config.toml
-(mcp_servers, developer_instructions, instruction files, notify, a [hooks] table; plain, quoted,
-dotted and inline spellings outside a comment; a key written with a backslash escape is not caught).
+(mcp_servers, developer_instructions, instruction files, notify, a hooks table; plain, quoted,
+dotted and inline spellings outside a whole-line comment, read line by line in one pass; a quoted key with a backslash escape is refused in one pass per line; a Windows path in a value stays fine).
+A hooks key is refused under any table too (for example [features] hooks), on purpose: a fake header
+inside a multi-line string could otherwise hide a root one. notify or hooks as any part of a key
+(a profile, dotted, inline or in a header) is refused too. A word in a path, such as a project folder named mcp_servers, is refused.
 Claude settings also refuse apiKeyHelper and statusLine, which run a program. Every link check
 runs before any of these files is read. A file over 16 MiB or JSON that does not parse is refused
 (a byte order mark and an empty file are fine). Not checked: Claude settings env and

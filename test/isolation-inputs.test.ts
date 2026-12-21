@@ -184,14 +184,40 @@ test("a private provider file that names its own servers, plugins, hooks or inst
       expect(() => f.open()).toThrow(key + " in " + path);
       rmSync(join(home, path));
     }
-    for (const line of ['["mcp_servers".x]', 'mcp_servers.x.command = "y"', "mcp_servers = { x = {} }", '"developer_instructions" = "y"', 'notify = ["x"]', "'notify' = [\"x\"]", "[hooks]"]) {
+    for (const line of ['["mcp_servers".x]', 'mcp_servers.x.command = "y"', "mcp_servers = { x = {} }", '"developer_instructions" = "y"', 'notify = ["x"]', "'notify' = [\"x\"]", "[hooks]", 'hooks.SessionStart = [{ hooks = [] }]', '"hooks" = {}', '[[hooks.SessionStart]]', '[ [ "hooks".SessionStart ] ]', 'profiles.default = { model = "#", developer_instructions = "x" }', 'profiles.default = { notify = ["x"] }', 'p = { model = "m", hooks = {} }', 'profiles.default.notify = ["x"]', '[profiles.default.hooks]', '[ profiles . "default" . hooks . x ]']) {
       writeFileSync(join(home, ".codex/config.toml"), line + "\n", { mode: 0o600 });
       expect(() => f.open()).toThrow(".codex/config.toml with MCP servers");
     }
     writeFileSync(join(home, ".codex/config.toml"), "# mcp_servers are granted by Mission\nmodel = \"m\"\n", { mode: 0o600 });
     expect(f.open()).toBe(home);
+    // Blank lines, a long header and line separators are each read in one pass.
+    for (const body of ["\n".repeat(1 << 20) + "model = \"m\"\n", "[" + " ".repeat(8 << 20) + "features]\n", "x = \"" + String.fromCharCode(0x2028).repeat(4 << 20) + "\"\n"]) {
+      writeFileSync(join(home, ".codex/config.toml"), body, { mode: 0o600 });
+      const t = Date.now();
+      expect(f.open()).toBe(home);
+      expect(Date.now() - t).toBeLessThan(5000);
+    }
     writeFileSync(join(home, ".claude.json"), Buffer.alloc((16 << 20) + 1, 32), { mode: 0o600 });
     expect(() => f.open()).toThrow(".claude.json over 16 MiB");
+  } finally { f.cleanup(); }
+});
+
+test("a Codex key written with a backslash escape refuses the open", () => {
+  const f = fixture("custom", false);
+  try {
+    const home = f.open();
+    // A quoted key with a backslash escape is refused in every key spot; a backslash in a value still opens.
+    for (const line of ['"mcp\\u005fservers".x.command = "y"', '["mcp\\u005fservers".x]', '[[ "a]" . "mcp\\u005fservers" ]]', 'a = { "developer\\u005finstructions" = "y" }', '"no\\u0074ify" = ["x"]', 'model = "' + '\\t'.repeat(20000) + '"\n"no\\u0074ify" = ["x"]', '"a\\"b" . c = 1']) {
+      writeFileSync(join(home, ".codex/config.toml"), "model = \"m\"\n" + line + "\n", { mode: 0o600 });
+      expect(() => f.open(), line).toThrow(".codex/config.toml with MCP servers");
+    }
+    writeFileSync(join(home, ".codex/config.toml"), 'model = "m"\nx = ["C:\\\\w", "a\\tb"]\ny = "p\\\\q" # = c\n# "a\\u0062" = 1\n[projects.\'C:\\work\']\ntrust_level = "trusted"\n', { mode: 0o600 });
+    expect(f.open()).toBe(home);
+    // A long line of escaped quotes is read in one pass.
+    writeFileSync(join(home, ".codex/config.toml"), 'x = "' + '\\"'.repeat(4 << 20) + '"\n', { mode: 0o600 });
+    const t = Date.now();
+    expect(f.open()).toBe(home);
+    expect(Date.now() - t).toBeLessThan(5000);
   } finally { f.cleanup(); }
 });
 
