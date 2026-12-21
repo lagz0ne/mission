@@ -21,7 +21,8 @@ the lead talks with the human and the other leads, reads, and takes every interr
 - A doer writes its own mission's ledger, at home and on far hosts, and never another mission's (test/far-doer.test.ts;
   live: the work/perf doer, 14:32, as paseo-3267081@vibea).
 - Speed: a doer's report reaches the lead on finish, not through the mailbox; turn times before and after the fix are on
-  this page (scripts/turn-times.ts).
+  this page (scripts/turn-times.ts). Measured 14:38 (rough, shared box): smith turn median 83 s before 10:33, 208 s with
+  the hold bug, 77 s after its fix (13:05), 12.5 s with pairs (first 38 min); turns per hour 21, 8, 20, 28. Met.
 - The pair is first class (the human, 12-21 14:40): `mission status` and the board show a DOER beside the LEAD;
   retire stops the doer; the app's mission row shows both states, and its screen shows the lead's and the doer's
   chats side by side, equal (browser tests + screenshots in dist/mediator-2/).
