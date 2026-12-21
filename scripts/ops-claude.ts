@@ -1,5 +1,5 @@
 // Offline Claude Code via Paseo's native adapter. Never log request bodies or headers.
-import { existsSync, mkdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expectedHome, launchHome, launchPid } from "./ops-native-home.ts";
 import type { PaseoAgentHandle } from "@getpaseo/client";
@@ -12,8 +12,12 @@ type Stage = "control" | "start" | "reload" | "return";
 type Checkpoints = { history: string[]; count: number; freshRule: string };
 type Handoff = Checkpoints & { switchToClaude: (text: string) => Promise<unknown> };
 type Markers = Record<Host | "project", string[]>;
-type Turn = { host: Host; stage: Stage; prompt: string; answer: string; previous?: string; checkpoints?: Checkpoints; pid?: number; failure?: string };
-type Message = { role: string; content: string | { type: string; text?: string }[] };
+// Three Bash calls in the first turn of a lead and of its control: one the Mission guard must refuse, one the
+// personal settings deny (a lead must run it), one the checkout denies (every agent must refuse it).
+type Tools = { guard: string; echo: string; denied: string; results: { error: boolean; text: string }[] };
+type Turn = { host: Host; stage: Stage; prompt: string; answer: string; previous?: string; checkpoints?: Checkpoints; pid?: number; failure?: string; tools?: Tools };
+type Block = { type: string; text?: string; tool_use_id?: string; is_error?: boolean; content?: string | { type: string; text?: string }[] };
+type Message = { role: string; content: string | Block[] };
 type RequestBody = { system: Message["content"]; messages: Message[]; model: string; stream: boolean };
 
 // Claude can read project instructions above a Git root. Keep scratch checkouts
@@ -85,21 +89,60 @@ function reply(model: string, text: string) {
   });
 }
 
+function toolUse(model: string, id: string, command: string) {
+  const message = { id: "msg_" + crypto.randomUUID(), type: "message", role: "assistant", model, content: [],
+    usage: { input_tokens: 8, output_tokens: 0 }, stop_reason: null, stop_sequence: null };
+  const events = [
+    { type: "message_start", message },
+    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id, name: "Bash", input: {} } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({ command, description: "scratch probe" }) } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } },
+    { type: "message_stop" },
+  ];
+  return new Response(events.map(e => "event: " + e.type + "\ndata: " + JSON.stringify(e) + "\n\n").join(""), {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+// The tool result Claude sends back for one call, as plain text.
+function toolResult(body: RequestBody, id: string) {
+  const last = body.messages.at(-1);
+  const block = Array.isArray(last?.content) ? last.content.find(b => b.type === "tool_result" && b.tool_use_id === id) : undefined;
+  if (!block) throw new Error("missing tool result");
+  const text = typeof block.content === "string" ? block.content : (block.content ?? []).map(c => c.text ?? "").join("\n");
+  return { error: block.is_error === true, text };
+}
+
+// Hooks append one word to this log: the checkout's and the personal one. Mission's guard denies.
+const GUARD_WORDS = "A lead is made only by the mission tool";
+
 export function localClaude(executable: string, base: string, print: (message: string) => void, alias = false,
   guard?: SwitchGuard) {
   const name = (host: Host) => alias ? (host === "home" ? "spruce" : "cedar") : "claude";
   const pair = () => [crypto.randomUUID(), crypto.randomUUID()];
   const markers: Markers = { home: pair(), b: pair(), project: pair() };
   let pending: (Turn & { home: string }) | undefined, refused = 0;
+  const hookLog = join(base, "claude-hooks.log"), personalEcho = crypto.randomUUID(), projectDenied = crypto.randomUUID();
+  const hookWords = () => existsSync(hookLog) ? readFileSync(hookLog, "utf8").split("\n").filter(Boolean) : [];
+  const count = (words: string[], word: string) => words.filter(w => w === word).length;
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
       const turn = pending;
       const pid = turn && launchPid(new URL(req.url).pathname, "messages", turn.home, print);
       const body = await req.json().catch(() => null) as RequestBody | null;
-      if (req.method !== "POST" || !pid || !body || !turn || turn.pid) {
+      const tools = turn?.tools;
+      const more = !!turn?.pid && !!tools && turn.pid === pid && tools.results.length < 3;
+      if (req.method !== "POST" || !pid || !body || !turn || (turn.pid && !more)) {
         refused++;
         return new Response(null, { status: 400 });
+      }
+      if (more) {
+        try { tools.results.push(toolResult(body, "toolu_" + tools.results.length)); }
+        catch (e) { turn.failure = (e as Error).message; return reply(body.model, turn.answer); }
+        const next = ["echo " + tools.echo, "echo " + tools.denied][tools.results.length - 1];
+        return next ? toolUse(body.model, "toolu_" + tools.results.length, next) : reply(body.model, turn.answer);
       }
       turn.pid = pid;
       try {
@@ -107,7 +150,7 @@ export function localClaude(executable: string, base: string, print: (message: s
         guard?.inspect(turn.host, "claude", turn.stage === "control", JSON.stringify(body), [...markers.home, ...markers.b]);
       }
       catch (e) { turn.failure = e instanceof TypeError ? "malformed request" : (e as Error).message; }
-      return reply(body.model, turn.answer);
+      return tools && !turn.failure ? toolUse(body.model, "toolu_0", "echo paseo run role=lead " + tools.guard) : reply(body.model, turn.answer);
     },
   });
   if (!server.port) throw new Error("No local port for Claude");
@@ -118,6 +161,11 @@ export function localClaude(executable: string, base: string, print: (message: s
   return {
     seed(root: string) {
       seed(root, markers.project);
+      // The checkout's own guard hook and permission rule: every lead must keep both.
+      writeFileSync(join(root, ".claude", "settings.json"), JSON.stringify({
+        permissions: { allow: ["Bash(echo:*)"], deny: ["Bash(echo " + projectDenied + ")"] },
+        hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo project >> " + hookLog }] }] },
+      }, null, 2) + "\n");
       const rule = crypto.randomUUID();
       markers.project.push(rule);
       mkdirSync(join(root, ".claude", "rules"), { recursive: true });
@@ -144,6 +192,11 @@ export function localClaude(executable: string, base: string, print: (message: s
     providers(host: Host, home: string) {
       const config = join(home, ".claude");
       seed(config, markers[host], true);
+      // A personal hook and a personal deny rule: only the control may see them.
+      writeFileSync(join(config, "settings.json"), JSON.stringify({
+        permissions: { deny: ["Bash(echo " + personalEcho + ")"] },
+        hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo personal >> " + hookLog }] }] },
+      }, null, 2) + "\n");
       const claude = { command: ["/bin/sh", "-c", launch, executable, base], env: { HOME: home, CLAUDE_CONFIG_DIR: config } };
       return alias ? { claude, [name(host)]: { extends: "claude", label: "Scratch alternate" } } : { claude };
     },
@@ -156,7 +209,10 @@ export function localClaude(executable: string, base: string, print: (message: s
       const checkpoints = typeof step !== "string" ? step : typeof prior === "object" ? prior : undefined;
       const previous = typeof prior === "string" ? prior : prior?.history.at(-1);
       const home = expectedHome(base, host, agent.id, name(host), stage === "control");
-      const turn: Turn & { home: string } = { host, stage, previous, checkpoints, home, prompt: crypto.randomUUID(), answer: crypto.randomUUID() };
+      const control = stage === "control";
+      const tools: Tools | undefined = control || stage === "start" ? { guard: crypto.randomUUID(), echo: personalEcho, denied: projectDenied, results: [] } : undefined;
+      const turn: Turn & { home: string } = { host, stage, previous, checkpoints, home, tools, prompt: crypto.randomUUID(), answer: crypto.randomUUID() };
+      const before = hookWords();
       const label = host + " Claude " + (alias ? name(host) + " " : "") + stage;
       pending = turn;
       try {
@@ -171,6 +227,25 @@ export function localClaude(executable: string, base: string, print: (message: s
         if (result.status !== "idle" || !turn.pid) throw new Error(label + " did not finish at the fixture: " + result.status);
         if (readlinkSync("/proc/" + turn.pid + "/exe") !== executable) throw new Error(label + " wrong executable");
         if (!existsSync(join(home, ".claude", "projects"))) throw new Error(label + " missing private project state");
+        if (tools) {
+          const [guarded, echoed, denied] = tools.results;
+          if (!guarded || !echoed || !denied) throw new Error(label + " missing Bash results");
+          if (!denied.error) throw new Error(label + " checkout deny rule was not applied");
+          const after = hookWords();
+          const project = count(after, "project") - count(before, "project"), personal = count(after, "personal") - count(before, "personal");
+          if (project !== 3) throw new Error(label + " checkout hook ran " + project + " times, not 3");
+          if (personal !== (control ? 3 : 0)) throw new Error(label + " personal hook ran " + personal + " times");
+          if (control) {
+            if (!echoed.error) throw new Error(label + " personal deny rule was not applied");
+          } else {
+            if (!guarded.error || !guarded.text.includes(GUARD_WORDS)) throw new Error(label + " Mission guard did not refuse a lead made by hand");
+            if (echoed.error || !echoed.text.includes(tools.echo)) throw new Error(label + " a personal deny rule reached the lead");
+          }
+          const mode = (agent.current() as { currentModeId?: string | null } | null)?.currentModeId ?? null;
+          if (!control && mode !== "auto") throw new Error(label + " runs in mode " + mode + ", not Mission's auto");
+          print(label + (control ? " ran the checkout and personal hooks and both deny rules"
+            : " ran the checkout hook, the Mission guard and the checkout deny rule in mode auto, with no personal hook or rule"));
+        }
         const page = await agent.timeline.refetch({ direction: "tail", limit: 64, projection: "projected" });
         if (!page.entries.some(({ item }) => item.type === "assistant_message" && item.text === turn.answer)) {
           throw new Error(label + " missing unique assistant reply");

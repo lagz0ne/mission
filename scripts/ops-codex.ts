@@ -9,6 +9,7 @@ function skill(root: string, name: string) {
 }
 
 export function codexFixture(executable: string, node: string, base: string) {
+  const hooks = (word: string) => JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: "echo " + word + " >> " + join(base, "codex-hooks.log") }] }] } }) + "\n";
   const tag = crypto.randomUUID().slice(0, 12);
   const project = ["repo-rules-" + tag, "repo-skill-" + tag] as const;
   const personal = (host: string) => ["user-rules", "user-config", "user-skill", "codex-skill"].map(key => `${key}-${host}-${tag}`);
@@ -21,8 +22,12 @@ export function codexFixture(executable: string, node: string, base: string) {
     verifyHandoff(found: unknown) {
       if (!Array.isArray(found) || found.some(value => !project.includes(value))) throw new Error("unexpected markers in the return handoff");
     },
+    // A UserPromptSubmit hook appends one word to this log each turn: the checkout's and the personal one.
+    hookLog: join(base, "codex-hooks.log"),
     seed(dir: string) {
       writeFileSync(join(dir, "AGENTS.md"), project[0]);
+      mkdirSync(join(dir, ".codex"), { recursive: true });
+      writeFileSync(join(dir, ".codex", "hooks.json"), hooks("project"));
       skill(join(dir, ".agents"), project[1]);
       const parent = join(base, "ws");
       skill(join(parent, ".agents"), ancestor[1]);
@@ -34,7 +39,9 @@ export function codexFixture(executable: string, node: string, base: string) {
       skill(join(home, ".agents"), userSkill);
       skill(codex, codexSkill);
       writeFileSync(join(codex, "AGENTS.md"), rules);
-      writeFileSync(join(codex, "config.toml"), `developer_instructions = "${config}"\n`);
+      // The human trusted the checkout in personal config, so an ordinary Codex runs its project hooks.
+      writeFileSync(join(codex, "config.toml"), `developer_instructions = "${config}"\n[projects."${join(base, "ws", host)}"]\ntrust_level = "trusted"\n`);
+      writeFileSync(join(codex, "hooks.json"), hooks("personal"));
       // The npm Codex launcher uses env node. Supply just that runtime in the scratch provider PATH.
       const bin = join(daemon, "lead-homes", "bin");
       mkdirSync(bin, { recursive: true, mode: 0o700 });
