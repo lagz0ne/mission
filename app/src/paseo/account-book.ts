@@ -1,122 +1,23 @@
 import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Login, LoginPlace, LoginsRead } from "./account-contract";
+import type { EnginesRead } from "./account-contract";
+import { keepLogins, loginBook, readLogins } from "./account-logins";
 import { bridge } from "./bridge";
 import { enginesDefaults, saveEngines } from "./engines";
 import { readProfiles } from "./profiles";
 
-// Accounts as logins, as a tab reads them (account-book.server.ts): each login once, with its servers.
+// The Accounts tab's own cells and actions; the logins themselves are in account-logins.ts.
 
-/** The logins as last read; `loading` until the first read answers. */
-export const loginBook = data<LoginsRead | { kind: "loading" }>({
-  label: "accounts.logins",
-  initial: { kind: "loading" },
-});
-
-/** What a login needs from the human, and on which of its servers: a new sign-in, a new token or key, or a probe. */
-export type LoginFix = {
-  kind: "signin" | "token" | "probe";
-  place: LoginPlace;
-  label: string;
-  why: string;
-};
-
-/** A login signed out on a server: a subscription signs in again there; a token or a key is pasted again. */
-const signedOutFix = operation({
-  label: "accounts.fix.signedout",
-  run: (_, { input: login }: { input: Login }) => {
-    const out = login.places.filter((one) => one.signedIn === false);
-    const [place] = out;
-    if (!place) return null;
-
-    const why = "Signed out on " + out.map((one) => one.serverName).join(", ");
-    switch (login.kind) {
-      case "token":
-        return { kind: "token", place, label: "Paste a new token", why } as const;
-      case "apikey":
-        return { kind: "token", place, label: "Paste a new key", why } as const;
-      case "subscription":
-        return { kind: "signin", place, label: "Sign in again", why } as const;
-    }
-  },
-});
-
-/** A login whose room is not known: a token is probed (again, when its last probe failed); another signs in again. */
-const uncheckedFix = operation({
-  label: "accounts.fix.unchecked",
-  run: (_, { input: login }: { input: Login }) => {
-    const place = login.places.find((one) => one.enabled) ?? login.places[0];
-    if (!place) return null;
-
-    const { failed } = login.room;
-    if (login.kind === "token" && failed) {
-      return {
-        kind: "probe",
-        place,
-        label: "Probe now",
-        why: "Probe failed: " + failed.why,
-      } as const;
-    }
-    if (login.status !== "notchecked") return null;
-
-    return login.kind === "token"
-      ? ({ kind: "probe", place, label: "Probe now", why: "Never probed" } as const)
-      : ({
-          kind: "signin",
-          place,
-          label: "Sign in again",
-          why: "Its usage does not read",
-        } as const);
-  },
-});
-
-/** The logins that need the human ("Needs you"), each with its fix, in the book's order. */
-export const loginFixes = data<readonly { key: string; fix: LoginFix }[]>({
-  label: "accounts.fixes",
-  initial: [],
-});
-
-/** Keeps a read of the logins, and the fix each one needs. */
-const keepLogins = operation({
-  label: "accounts.logins.keep",
-  depends: { book: loginBook.controller, fixes: loginFixes.controller, signedOutFix, uncheckedFix },
-  run: ({ book, fixes, signedOutFix, uncheckedFix }, { input }: { input: LoginsRead }) => {
-    book.set(input);
-
-    const logins = input.kind === "read" ? input.logins : [];
-    fixes.set(
-      logins.flatMap((login) => {
-        const fix = signedOutFix.run({ input: login }) ?? uncheckedFix.run({ input: login });
-        return fix ? [{ key: login.key, fix }] : [];
-      }),
-    );
-  },
-});
-
-/** Reads every server's logins through the server. */
-export const readLogins = operation({
-  label: "accounts.logins.read",
-  input: z.object({}),
-  depends: { read: bridge.api["accounts.book"], keepLogins },
-  run: async ({ read, keepLogins }) => {
-    const answer = await read
-      .run({ input: {} })
-      .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
-    keepLogins.run({ input: answer });
-    return answer;
-  },
-});
-
-/** The tab, once it shows: it reads the logins when none are read yet, and the profiles unless a read is fresh. */
+/** The tab, once it shows: it reads the logins (a sign-in may have changed them), and the profiles unless fresh. */
 export const accountsKit = resource({
   label: "accounts.kit",
-  depends: { book: loginBook.controller, readLogins, readProfiles },
-  factory: ({ book, readLogins, readProfiles }) => {
+  depends: { readLogins, readProfiles },
+  factory: ({ readLogins, readProfiles }) => {
     const self = {
       shows: (box: HTMLElement | null) => {
         if (!box) return undefined;
-        if (book.get().kind === "loading") void readLogins.run({ input: {} });
+        void readLogins.run({ input: {} });
         void readProfiles.run({ input: { automatic: true } });
         return undefined;
       },
@@ -198,15 +99,37 @@ export const probeLogin = operation({
   },
 });
 
+type Rotation = Extract<EnginesRead, { kind: "read" }>["rotation"];
+
+/** The rolling with these profiles put in (last) or taken out; the fallback keeps none of the rolling's. */
+const rollingNext = operation({
+  label: "accounts.rolling.next",
+  run: (
+    _,
+    { input }: { input: { rotation: Rotation; providers: readonly string[]; on: boolean } },
+  ) => {
+    const { rotation, providers, on } = input;
+    const ids = rotation ? rotation.rooms.map((one) => one.id) : [];
+    const kept = ids.filter((id) => !providers.includes(id));
+
+    const accounts = on ? [...kept, ...providers] : kept;
+    const fallback = (rotation ? rotation.fallback : []).filter((id) => !accounts.includes(id));
+    return accounts.length
+      ? { accounts, switchAt: rotation ? rotation.switchAt : 95, fallback }
+      : null;
+  },
+});
+
 /**
- * Puts an account in the rolling (last) or takes it out, by its profile id on this server; the rest of the defaults
- * stay as the mission config has them. Refused while the defaults are not read.
+ * Puts an account in the rolling (last) or takes it out, by its profile ids on this server; it leaves the fallback,
+ * which holds no rolling account. The rest of the defaults stay as the mission config has them. Refused while the
+ * defaults are not read.
  */
 export const useInRolling = operation({
   label: "accounts.rolling.use",
-  input: z.object({ provider: z.string(), on: z.boolean() }),
-  depends: { defaults: enginesDefaults.controller, saveEngines },
-  run: async ({ defaults, saveEngines }, { input }) => {
+  input: z.object({ providers: z.array(z.string()), on: z.boolean() }),
+  depends: { defaults: enginesDefaults.controller, saveEngines, rollingNext },
+  run: async ({ defaults, saveEngines, rollingNext }, { input }) => {
     const got = defaults.get();
     if (got.kind !== "read") {
       return {
@@ -215,16 +138,36 @@ export const useInRolling = operation({
       } as const;
     }
 
-    const was = got.rotation?.rooms.map((one) => one.id) ?? [];
-    const kept = was.filter((id) => id !== input.provider);
-    const accounts = input.on ? [...kept, input.provider] : kept;
+    const rotation = rollingNext.run({ input: { rotation: got.rotation, ...input } });
     return saveEngines.run({
-      input: {
-        lead: got.lead,
-        mode: got.mode,
-        thinking: got.thinking,
-        rotation: accounts.length ? { accounts, switchAt: got.rotation?.switchAt ?? 95 } : null,
-      },
+      input: { lead: got.lead, mode: got.mode, thinking: got.thinking, rotation },
     });
+  },
+});
+
+/** What a server row of a login shows of its actions: its menu, or one action's form. */
+export type PlaceAction = "menu" | "signin" | "token" | "power";
+
+/**
+ * The server row whose actions are open ("<server>/<provider>"), and which: under the row on a desktop, in a sheet on
+ * a phone (sheet). null: none.
+ */
+export const placeOpen = data<{ key: string; sheet: boolean; action: PlaceAction } | null>({
+  label: "accounts.place.open",
+  initial: null,
+});
+
+/** Opens a server row's actions (or one of them), or closes them (key null). */
+export const openPlace = operation({
+  label: "accounts.place.menu",
+  input: z.object({
+    key: z.nullable(z.string()),
+    sheet: z.boolean(),
+    action: z.enum(["menu", "signin", "token", "power"]),
+  }),
+  depends: { open: placeOpen.controller },
+  run: ({ open }, { input: { key, sheet, action } }) => {
+    open.set(key === null ? null : { key, sheet, action });
+    return key === null ? ({ kind: "closed" } as const) : ({ kind: "open" } as const);
   },
 });

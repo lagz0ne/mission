@@ -108,18 +108,22 @@ async function side() {
     self: { serverId: "home", label: "Home" },
     hosts: [{ serverId: "srv_a", label: "Box A", status: "online", enabled: true }],
   };
-  const call = async (method: string, _args: readonly unknown[] = [], server = "home") => {
-    calls.push(`${server} ${method}`);
-    const hold = held(method, server);
-    if (hold) return hold;
+  // the answers that come before the server's own: the host list, and a config that does not read
+  const before = (method: string, server: string) => {
     if (method === "listHosts") return directory;
     if (method === "getDaemonConfig" && garbled.has(server)) return { config: "not a config" };
+    return null;
+  };
+  const call = async (method: string, _args: readonly unknown[] = [], server = "home") => {
+    calls.push(`${server} ${method}`);
+    const early = held(method, server) ?? before(method, server);
+    if (early) return early;
 
     const one = servers[server];
     if (!one || one === "throw") throw new Error("Unknown host");
 
     const answers: Record<string, () => unknown> = {
-      getLastServerInfoMessage: () => ({ serverId: server ?? "home" }),
+      getLastServerInfoMessage: () => ({ serverId: server }),
       getProvidersSnapshot: () => ({
         entries: one.entries.map((provider) => ({
           provider,

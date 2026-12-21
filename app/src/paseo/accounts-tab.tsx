@@ -1,5 +1,13 @@
 import { useData, useResource, useRun } from "@tinkered/react";
-import { Activity, ChevronLeft, ChevronRight, CircleAlert, RotateCw, Rocket } from "lucide-react";
+import {
+  Activity,
+  ChevronLeft,
+  Ellipsis,
+  ChevronRight,
+  CircleAlert,
+  RotateCw,
+  Rocket,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { AddSetting } from "@/components/settings";
@@ -10,20 +18,28 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   accountsKit,
   filterLogins,
-  loginBook,
-  loginFixes,
-  type LoginFix,
   loginFilter,
   openLogin,
+  openPlace,
+  placeOpen,
+  type PlaceAction,
   openRolling,
   pickLogin,
   probeLogin,
-  readLogins,
   rollingOpen,
   useInRolling,
 } from "./account-book";
-import type { Login, LoginBook, LoginPlace, LoginStatus } from "./account-contract";
-import { DefaultsForm, RemoteLogin } from "./account-controls";
+import type {
+  AccountBook,
+  AccountEntry,
+  Login,
+  LoginBook,
+  LoginPlace,
+  LoginStatus,
+} from "./account-contract";
+import { Availability, DefaultsForm, RemoteLogin } from "./account-controls";
+import { loginBook, loginFixes, type LoginFix, readLogins } from "./account-logins";
+import type { Profile } from "./contract";
 import { enginesDefaults, readEngines } from "./engines";
 import { DefaultsSection } from "./engines-defaults";
 import { harnessRows, readHarnesses } from "./harness";
@@ -142,7 +158,8 @@ function Accounts({ book }: { book: LoginBook }) {
       filter === "h:" + one.harness ||
       one.places.some((place) => filter === "s:" + place.server),
   );
-  const picked = book.logins.find((one) => one.key === open);
+  // the login open, while the filter shows it
+  const picked = shown.find((one) => one.key === open);
   const current = picked ?? shown[0];
 
   return (
@@ -388,15 +405,17 @@ function LoginList({ logins, current }: { logins: readonly Login[]; current: str
   );
 }
 
-/** A login's place in the rolling (1 first), by its profile on this server; nothing when it is not in it. */
+/** A login's place in the rolling (1 first), by its profiles on this server; nothing when none is in it. */
 function RollingTag({ login }: { login: Login }) {
   const home = useData(profileList, (list) => list.book?.server ?? "");
   const got = useData(enginesDefaults);
 
   const ids = got.kind === "read" ? (got.rotation?.rooms.map((one) => one.id) ?? []) : [];
-  const place = login.places.find((one) => one.server === home);
-  const at = place ? ids.indexOf(place.provider) + 1 : 0;
-  return at ? <Tag>rolling {at}</Tag> : null;
+  const at = login.places
+    .filter((one) => one.server === home)
+    .map((one) => ids.indexOf(one.provider) + 1)
+    .filter((one) => one > 0);
+  return at.length ? <Tag>rolling {Math.min(...at)}</Tag> : null;
 }
 
 /** One login: name, kind, rolling place, status and room; its servers, reset and work; the room bar as its edge. */
@@ -634,6 +653,9 @@ function LoginDetail({ login }: { login: Login }) {
 
 /** The room card: left %, its bar, its reset, where it was read and when; a token's probe. */
 function Room({ login }: { login: Login }) {
+  const sticky = useData(loginFixes, (all) =>
+    all.some((one) => one.key === login.key && one.fix.kind === "probe"),
+  );
   const { left, failed } = login.room;
   const place = login.places.find((one) => one.enabled) ?? login.places[0];
   return (
@@ -652,7 +674,10 @@ function Room({ login }: { login: Login }) {
             <RoomRead login={login} />
           </span>
           {login.kind === "token" && place ? (
-            <ProbeButton login={login} place={place} label="Probe now" />
+            // on a phone whose fix is a probe, the sticky button at the bottom is the one
+            <span className={sticky ? "max-lg:hidden" : undefined}>
+              <ProbeButton login={login} place={place} label="Probe now" />
+            </span>
           ) : null}
         </div>
         {failed ? (
@@ -686,40 +711,248 @@ function RoomRead({ login }: { login: Login }) {
   );
 }
 
-/** Each server the login is on: signed in or not, its work; a signed-out one offers its sign-in. */
+/** Each server the login is on: signed in or not, its work, its actions; one that needs it offers its sign-in. */
 function Servers({ login }: { login: Login }) {
+  const fix = useData(loginFixes, (all) => all.find((one) => one.key === login.key)?.fix);
   return (
     <section data-servers className={section}>
       <h3 className="text-sm font-medium">Servers</h3>
       <p className={why}>Where this login is signed in. Each server runs its own work.</p>
       <div className={card}>
         {login.places.map((place) => (
-          <div
+          <PlaceRow
             key={place.server + "/" + place.provider}
-            data-place={place.server}
-            className="flex flex-col gap-2 px-3 py-2.5"
-          >
-            <div className="flex min-h-8 items-center justify-between gap-3">
-              <span className="flex min-w-0 flex-col">
-                <span className="text-sm font-medium">{place.serverName}</span>
-                <span className={why}>
-                  {place.signedIn === null
-                    ? "sign-in not known"
-                    : place.signedIn
-                      ? "signed in"
-                      : "signed out"}
-                  {place.enabled ? "" : " · off"} · <WorkWords places={[place]} />
-                </span>
-              </span>
-            </div>
-            {place.signedIn === false ? <PlaceSignIn login={login} place={place} /> : null}
-          </div>
+            login={login}
+            place={place}
+            needs={
+              place.signedIn === false ||
+              (fix?.kind === "signin" &&
+                fix.place.server === place.server &&
+                fix.place.provider === place.provider)
+            }
+          />
         ))}
       </div>
       {login.kind === "token" ? <p className={why}>A token runs on one server.</p> : null}
+      <PlaceSheet login={login} />
     </section>
   );
 }
+
+/** One server of a login: its state and work, "⋯" for its actions, and its sign-in when it needs one. */
+function PlaceRow({ login, place, needs }: { login: Login; place: LoginPlace; needs: boolean }) {
+  const key = place.server + "/" + place.provider;
+  const open = useData(placeOpen, (now) => (now?.key === key ? now : null));
+  const menu = useRun(openPlace);
+  return (
+    <div data-place={place.server} className="flex flex-col gap-2 px-3 py-2.5">
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <span className="flex min-w-0 flex-col">
+          <span className="text-sm font-medium">{place.serverName}</span>
+          <span className={why}>
+            {place.signedIn === null
+              ? "sign-in not known"
+              : place.signedIn
+                ? "signed in"
+                : "signed out"}
+            {place.enabled ? "" : " · off"} · <WorkWords places={[place]} />
+          </span>
+        </span>
+        <Button
+          size="icon-compact"
+          variant="ghost"
+          data-place-menu
+          aria-label={"Actions on " + place.serverName}
+          aria-expanded={Boolean(open)}
+          onClick={() =>
+            menu.run({
+              input: {
+                key: open ? null : key,
+                // a phone shows the actions in a sheet; a desktop, under the row
+                sheet: matchMedia("(max-width: 1023px)").matches,
+                action: "menu",
+              },
+            })
+          }
+        >
+          <Ellipsis />
+        </Button>
+      </div>
+      {needs ? <PlaceSignIn login={login} place={place} /> : null}
+      {open && !open.sheet ? (
+        <div data-place-actions={place.server} className="rounded-md border bg-muted/30 p-3">
+          <PlaceActions login={login} place={place} sheet={false} action={open.action} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** On a phone, the actions of the server row that is open, in a sheet from the bottom. */
+function PlaceSheet({ login }: { login: Login }) {
+  const open = useData(placeOpen);
+  const menu = useRun(openPlace);
+  const place = open?.sheet
+    ? login.places.find((one) => one.server + "/" + one.provider === open.key)
+    : undefined;
+  return (
+    <Sheet
+      open={Boolean(place)}
+      onOpenChange={(next) =>
+        next ? undefined : menu.run({ input: { key: null, sheet: true, action: "menu" } })
+      }
+    >
+      <SheetContent
+        side="bottom"
+        data-place-sheet
+        className="max-h-[92vh] overflow-y-auto rounded-t-xl px-4 pb-6"
+      >
+        <SheetHeader className="px-0">
+          <SheetTitle>{place?.serverName}</SheetTitle>
+        </SheetHeader>
+        {place && open ? (
+          <PlaceActions login={login} place={place} sheet action={open.action} />
+        ) : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** A server row's actions: sign in again, a token or key, turn on or off; then the form of the one picked. */
+function PlaceActions({
+  login,
+  place,
+  sheet,
+  action,
+}: {
+  login: Login;
+  place: LoginPlace;
+  sheet: boolean;
+  action: PlaceAction;
+}) {
+  const local = useData(profileList, (list) => list.book?.server === place.server);
+  const found = useData(profileList, (list) =>
+    list.profiles.find((one) => one.id === place.provider),
+  );
+  const custom = useData(profileList, (list) => {
+    const one = list.profiles.find((profile) => profile.id === place.provider);
+    return one?.custom && (one.base === "claude" || one.base === "codex") ? one.base : null;
+  });
+  const book = useData(profileList, (list) =>
+    [list.book, ...list.hosts.map((host) => host.book)].find((one) => one?.server === place.server),
+  );
+
+  const profile = local ? found : undefined;
+  const base = local ? custom : null;
+  const entry = book?.entries.find((one) => one.id === place.provider);
+  const target = { login, place, sheet, action };
+  return (
+    <div className="flex flex-col gap-3">
+      <PlaceChoices
+        {...target}
+        signs={!local || Boolean(profile)}
+        tokens={Boolean(base)}
+        power={entry ? (entry.enabled ? "Turn off" : "Turn on") : ""}
+      />
+      <PlaceForm {...target} profile={profile} base={base} book={book} entry={entry} />
+    </div>
+  );
+}
+
+/** The form of the action picked on a server row: sign in, a token or key, or turn on or off. */
+function PlaceForm({
+  login,
+  place,
+  action,
+  profile,
+  base,
+  book,
+  entry,
+}: {
+  login: Login;
+  place: LoginPlace;
+  action: PlaceAction;
+  profile: Profile | undefined;
+  base: "claude" | "codex" | null;
+  book: AccountBook | undefined;
+  entry: AccountEntry | undefined;
+}) {
+  if (action === "signin") {
+    return <PlaceSignIn login={{ ...login, kind: "subscription" }} place={place} />;
+  }
+
+  if (action === "token" && profile && base) {
+    return (
+      <div data-token={profile.id} className="text-xs">
+        <TokenFields profile={profile} base={base} />
+      </div>
+    );
+  }
+
+  return action === "power" && book && entry ? (
+    <div className="text-xs">
+      <Availability book={book} entry={entry} />
+    </div>
+  ) : null;
+}
+
+/** The buttons of a server row's actions: each one that this place has. */
+function PlaceChoices({
+  login,
+  place,
+  sheet,
+  action,
+  signs,
+  tokens,
+  power,
+}: {
+  login: Login;
+  place: LoginPlace;
+  sheet: boolean;
+  action: PlaceAction;
+  signs: boolean;
+  tokens: boolean;
+  /** the word of the turn on or off; "" when the server's book has no entry for it */
+  power: string;
+}) {
+  const menu = useRun(openPlace);
+  const choices = [
+    { action: "signin" as const, text: "Sign in again", shown: signs },
+    { action: "token" as const, text: tokenWords[login.kind], shown: tokens },
+    { action: "power" as const, text: power, shown: Boolean(power) },
+  ].filter((one) => one.shown);
+  return (
+    <div
+      role="group"
+      aria-label={"Actions on " + place.serverName}
+      className="flex flex-wrap gap-2"
+    >
+      {choices.map((one) => (
+        <Button
+          key={one.action}
+          size="sm"
+          variant={action === one.action ? "pick" : "plain"}
+          data-action={one.action}
+          className="max-lg:h-10 max-lg:flex-1"
+          onClick={() =>
+            menu.run({
+              input: { key: place.server + "/" + place.provider, sheet, action: one.action },
+            })
+          }
+        >
+          {one.text}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+/** What the token action says, by the kind of the login. */
+const tokenWords: Record<Login["kind"], string> = {
+  subscription: "Paste a token or key",
+  token: "Replace token",
+  apikey: "Replace key",
+};
 
 /** The sign-in of one signed-out place: a new token or the login here, the login in a terminal on a linked server. */
 function PlaceSignIn({ login, place }: { login: Login; place: LoginPlace }) {
@@ -866,39 +1099,69 @@ function Settings({ login }: { login: Login }) {
   );
 }
 
-/** In the rolling or not, by its profile on this server. */
+/** In the rolling or not, by its profiles on this server (more than one: each is named). */
 function UseFor({ login }: { login: Login }) {
   const home = useData(profileList, (list) => list.book?.server ?? "");
   const got = useData(enginesDefaults);
-  const place = login.places.find((one) => one.server === home);
-  if (!place) {
+  const local = login.places.filter((one) => one.server === home).map((one) => one.provider);
+  if (!local.length) {
     return <p className={why}>The rolling uses this server's accounts; this one is not on it.</p>;
   }
   if (got.kind !== "read") return <p className={why}>The defaults are not read.</p>;
 
-  const rolling = (got.rotation?.rooms.map((one) => one.id) ?? []).indexOf(place.provider) + 1;
-  return <RollingSwitch provider={place.provider} rolling={rolling} />;
+  const ids = got.rotation?.rooms.map((one) => one.id) ?? [];
+  const rolling = local.filter((one) => ids.includes(one));
+  const at = rolling.length ? Math.min(...rolling.map((one) => ids.indexOf(one))) + 1 : 0;
+  return <RollingSwitch local={local} rolling={rolling} at={at} />;
 }
 
-/** Its place in the rolling (0: not in it), and a button that puts it in (last) or takes it out. */
-function RollingSwitch({ provider, rolling }: { provider: string; rolling: number }) {
+/** Its place in the rolling (0: not in it); a button takes it out, or puts one of its profiles in (last). */
+function RollingSwitch({
+  local,
+  rolling,
+  at,
+}: {
+  local: readonly string[];
+  rolling: readonly string[];
+  at: number;
+}) {
   const use = useRun(useInRolling);
+  const profiles = useData(profileList, (list) => list.profiles);
+
   const said = use.data;
+  const name = (id: string) => profiles.find((one) => one.id === id)?.label ?? id;
+  const puts = rolling.length ? [] : local;
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <span data-use-for className="text-sm text-muted-foreground">
-          {rolling ? "In rolling, place " + rolling : "Not in rolling"}
+          {at ? "In rolling, place " + at : "Not in rolling"}
         </span>
-        <Button
-          size="sm"
-          variant="plain"
-          disabled={use.status === "pending"}
-          onClick={() => use.run({ input: { provider, on: !rolling } })}
-        >
-          {use.status === "pending" ? <Spinner /> : null}
-          {rolling ? "Take out of rolling" : "Put in rolling"}
-        </Button>
+        <span className="flex flex-wrap gap-2">
+          {rolling.length ? (
+            <Button
+              size="sm"
+              variant="plain"
+              data-rolling-out
+              disabled={use.status === "pending"}
+              onClick={() => use.run({ input: { providers: [...rolling], on: false } })}
+            >
+              Take out of rolling
+            </Button>
+          ) : null}
+          {puts.map((id) => (
+            <Button
+              key={id}
+              size="sm"
+              variant="plain"
+              data-rolling-in={id}
+              disabled={use.status === "pending"}
+              onClick={() => use.run({ input: { providers: [id], on: true } })}
+            >
+              {puts.length > 1 ? "Put " + name(id) + " in rolling" : "Put in rolling"}
+            </Button>
+          ))}
+        </span>
       </div>
       {said?.kind === "refused" ? (
         <p role="alert" className="text-xs text-destructive">

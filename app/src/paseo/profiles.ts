@@ -2,6 +2,7 @@ import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { accountRequest, harnessChange, type AccountBook } from "./account-contract";
+import { readLogins } from "./account-logins";
 import { bridge } from "./bridge";
 import type { HostUsage, Profile } from "./contract";
 import { readHarnesses, setHarness } from "./harness";
@@ -29,8 +30,8 @@ type Loaded = { kind: "read"; count: number } | { kind: "failed"; error: string 
  * and mutations always supersede it, even if an earlier host is still replying. */
 const profileReader = resource({
   label: "paseo.profiles.reader",
-  depends: { read: bridge.api["profiles.read"], list: profileList.controller },
-  factory: ({ read, list }, { clock }) => {
+  depends: { read: bridge.api["profiles.read"], list: profileList.controller, readLogins },
+  factory: ({ read, list, readLogins }, { clock }) => {
     let pending: Promise<Loaded> | undefined;
     let generation = 0;
     let freshUntil = 0;
@@ -64,9 +65,11 @@ const profileReader = resource({
           homePending: true,
           error: "",
         });
+        // the logins of Accounts come from the same profiles: a new or changed one shows there too
         const [home, hosts] = await Promise.all([
           self.section("home", turn),
           self.section("hosts", turn),
+          readLogins.run({ input: {} }),
         ]);
         const error = home || hosts;
 

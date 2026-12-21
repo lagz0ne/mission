@@ -97,6 +97,100 @@ export function DefaultsForm({ book, entry }: Target) {
   );
 }
 
+function MoveLeads({ entry, candidates }: { entry: AccountEntry; candidates: AccountEntry[] }) {
+  return (
+    <>
+      <strong>
+        Move {entry.leads.length} mission {entry.leads.length === 1 ? "lead" : "leads"} before
+        disabling
+      </strong>
+      <ul>
+        {entry.leads.map((one) => (
+          <li key={one.id}>
+            {one.name}
+            {one.background ? " · background" : ""}
+          </li>
+        ))}
+      </ul>
+      <label>
+        Replacement on this server
+        <select required className={field} name="replacement" defaultValue="">
+          <option value="">
+            {candidates.length ? "Choose a profile" : "No other ready profile for this provider"}
+          </option>
+          {candidates.map((one) => (
+            <option key={one.id} value={one.id}>
+              {one.label} · {one.id}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p>
+        Mission will check login and quota, then queue a switch in each existing lead. The old
+        profile stays enabled until every move is verified. Moves already made will stay in place.
+      </p>
+    </>
+  );
+}
+
+/** Turn a profile on or off on one server; a profile with leads moves them to another one first. */
+export function Availability({ book, entry }: Target) {
+  const apply = useRun(changeAccount);
+  const candidates = book.entries.filter(
+    (one) =>
+      one.enabled &&
+      one.status === "ready" &&
+      one.base === entry.base &&
+      one.id !== entry.id &&
+      !entry.shared.includes(one.id),
+  );
+  const move = entry.enabled && entry.leads.length > 0;
+
+  const blocked = () => apply.status === "pending" || (move && !candidates.length);
+  const label = () =>
+    move ? "Move leads and disable" : entry.enabled ? "Disable profile" : "Enable profile";
+  return (
+    <div className="border-t pt-3">
+      <form
+        key={JSON.stringify([entry.enabled, entry.leads])}
+        className="grid gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const replacement = new FormData(event.currentTarget).get("replacement");
+          const target = { id: entry.id, server: book.server };
+          apply.run({
+            input: entry.enabled
+              ? {
+                  ...target,
+                  action: "disable",
+                  replacement: typeof replacement === "string" ? replacement : "",
+                  leads: entry.leads.map((one) => one.id),
+                }
+              : { ...target, action: "enable" },
+          });
+        }}
+      >
+        {move ? <MoveLeads entry={entry} candidates={candidates} /> : null}
+        {entry.enabled ? (
+          <label className="flex min-h-10 items-center gap-2">
+            <input required type="checkbox" className="size-4 shrink-0" />
+            Disable {entry.label} on this server. Chats stay assigned. Enabling again keeps the new
+            assignments.
+          </label>
+        ) : null}
+        <Button type="submit" className="justify-self-start" variant="plain" disabled={blocked()}>
+          {label()}
+        </Button>
+      </form>
+      {apply.data ? (
+        <p className="mt-2" role={apply.data.ok ? "status" : "alert"}>
+          {apply.data.message}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** Signs a profile in on a linked server: its CLI's login runs in a terminal there, which opens. */
 export function RemoteLogin({ server, id }: { server: string; id: string }) {
   const login = useRun(signInProfile);

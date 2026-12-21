@@ -15,16 +15,15 @@ import { page } from "vite-plus/test/browser/context";
 
 import {
   filterLogins,
-  loginBook,
   openRolling,
   pickLogin,
   probeLogin,
-  readLogins,
   useInRolling,
 } from "@/paseo/account-book";
 import type { Login, LoginBook, LoginRoom } from "@/paseo/account-contract";
+import { loginBook, readLogins } from "@/paseo/account-logins";
 import { AccountsSection } from "@/paseo/accounts-tab";
-import { readEngines } from "@/paseo/engines";
+import { readEngines, saveEngines } from "@/paseo/engines";
 import { readHarnesses } from "@/paseo/harness";
 import { cli } from "@/paseo/profile-cli.server";
 import { readProfiles } from "@/paseo/profiles";
@@ -141,15 +140,17 @@ async function mount() {
   probeNow.answer = () => ({ kind: "refused", why: "not a token" });
   enginesDown.now = false;
 
-  const providers = {
+  const providers: Record<string, object> = {
     work: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/w" } },
     trip: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/t" } },
   };
+  const patched: unknown[] = [];
   const entry = (provider: string, label: string) => ({
     provider,
     label,
     status: "ready",
     enabled: true,
+    source: provider === "work" || provider === "trip" ? "custom" : "builtin",
     models,
   });
   const reads: Record<string, (args: readonly unknown[]) => unknown> = {
@@ -172,6 +173,10 @@ async function mount() {
       })),
     }),
     listProviderUsage: () => ({ providers: [] }),
+    patchDaemonConfig: (args) => {
+      patched.push(args[0]);
+      return {};
+    },
     fetchAgents: () => ({
       entries: agents.map((agent) => ({ agent })),
       pageInfo: { nextCursor: null },
@@ -225,7 +230,7 @@ async function mount() {
     host.remove();
     await live.close();
   };
-  return { live, host, close };
+  return { live, host, close, patched };
 }
 
 const click = async (button: Element | null | undefined) => {
@@ -414,25 +419,68 @@ test("the chips show one harness or one server; Use for puts an account in the r
     await click(host.querySelector("[data-filter='all']"));
     await expect.poll(rows).toHaveLength(5);
 
-    // Pro is not in the rolling: Put in rolling writes it last
+    // Codex is a fallback now
+    await live.run(saveEngines, {
+      input: {
+        lead: { provider: "claude", model: "opus" },
+        mode: "auto",
+        thinking: "high",
+        rotation: { accounts: ["claude", "work"], switchAt: 95, fallback: ["codex"] },
+      },
+    });
+    await live.run(readEngines, { input: {} });
+
+    // Pro is not in the rolling: Put in rolling writes it last, and takes it out of the fallback
     await click(host.querySelector("[data-login='sub-pro']"));
     await expect
       .poll(() => text(host, "[data-login-detail='sub-pro'] [data-use-for]"))
       .toBe("Not in rolling");
-    await click(host.querySelector("[data-login-detail='sub-pro'] [data-use-for] + button"));
+    await click(host.querySelector("[data-login-detail='sub-pro'] [data-rolling-in='codex']"));
     await expect
       .poll(() => enginesChanges.at(-1)?.rotation?.accounts)
       .toEqual(["claude", "work", "codex"]);
     expect(enginesChanges.at(-1)).toMatchObject({
       lead: { provider: "claude", model: "opus" },
       mode: "auto",
+      rotation: { fallback: [] },
     });
+
+    // a filter that hides the open login hides its detail too
+    await click(host.querySelector("[data-filter='h:claude']"));
+    await expect.poll(() => host.querySelector("[data-login-detail='sub-pro']")).toBeNull();
+    expect(host.querySelector("[data-login-detail='sub-max']")).not.toBeNull();
+    await click(host.querySelector("[data-filter='all']"));
+
+    // one login on two profiles here: its place is the one in the rolling, and it comes out whole
+    loginsNow.book = {
+      ...book(),
+      logins: [
+        ...logins(),
+        {
+          key: "sub-twin",
+          harness: "claude",
+          kind: "subscription",
+          name: "twin",
+          status: "ready",
+          room: room(50),
+          places: [place("home", "codex"), place("home", "work")],
+        },
+      ],
+    };
+    await live.run(readLogins, { input: {} });
+    await expect.poll(() => text(host, "[data-login='sub-twin']")).toContain("rolling 2");
+    await click(host.querySelector("[data-login='sub-twin']"));
+    await expect
+      .poll(() => text(host, "[data-login-detail='sub-twin'] [data-use-for]"))
+      .toBe("In rolling, place 2");
+    await click(host.querySelector("[data-login-detail='sub-twin'] [data-rolling-out]"));
+    await expect.poll(() => enginesChanges.at(-1)?.rotation?.accounts).toEqual(["claude"]);
 
     // with the defaults not read, a change is refused and nothing is written
     enginesDown.now = true;
     await live.run(readEngines, { input: {} });
     const before = enginesChanges.length;
-    expect(await live.run(useInRolling, { input: { provider: "codex", on: false } })).toEqual({
+    expect(await live.run(useInRolling, { input: { providers: ["codex"], on: false } })).toEqual({
       kind: "refused",
       why: "The defaults are not read yet. Refresh to try again.",
     });
@@ -472,7 +520,29 @@ test("on a phone: the list, then the detail with a back bar and its fix at the b
     const main = host.querySelector("[data-login-detail='tok-long'] [data-main-action] button");
     expect(main?.textContent).toBe("Probe now");
     expect(main?.getBoundingClientRect().width).toBe(358);
+    // the room card's own Probe now waits on a phone: the sticky one is the one
+    expect(
+      seen(host.querySelector("[data-login-detail='tok-long'] [data-room] [data-probe]")),
+    ).toBe(false);
     await shot("accounts-phone-detail");
+
+    // a server row's actions open in a sheet from the bottom
+    await click(
+      host.querySelector("[data-login-detail='tok-long'] [data-place='home'] [data-place-menu]"),
+    );
+    await expect
+      .poll(() => document.querySelector("[data-place-sheet] [data-action='token']"))
+      .not.toBeNull();
+    expect(host.querySelector("[data-place-actions]")).toBeNull();
+    await click(document.querySelector("[data-place-sheet] [data-action='token']"));
+    await expect
+      .poll(() =>
+        document.querySelector("[data-place-sheet] [data-token='work'] input[name='token']"),
+      )
+      .not.toBeNull();
+    await shot("accounts-server-actions-phone");
+    await click(document.querySelector("[data-place-sheet] [data-slot=sheet-close]"));
+    await expect.poll(() => document.querySelector("[data-place-sheet]")).toBeNull();
 
     await click(host.querySelector("[data-login-detail='tok-long'] > button"));
     await expect.poll(() => seen(host.querySelector("[data-login='sub-max']"))).toBe(true);
@@ -480,6 +550,69 @@ test("on a phone: the list, then the detail with a back bar and its fix at the b
     expect(await live.run(pickLogin, { input: { key: "sub-pro" } })).toEqual({ kind: "detail" });
     expect(await live.run(pickLogin, { input: { key: null } })).toEqual({ kind: "list" });
     expect(live.resolve(loginBook).kind).toBe("read");
+  } finally {
+    await close();
+  }
+});
+
+test("each server row has its actions: sign in, a token, turn off; a profile read reads the logins again", async () => {
+  await page.viewport(1440, 900);
+  const { live, host, close, patched } = await mount();
+
+  try {
+    await expect.poll(() => host.querySelector("[data-login='tok-long']")).not.toBeNull();
+    await click(host.querySelector("[data-login='tok-long']"));
+    const row = "[data-login-detail='tok-long'] [data-place='home']";
+    await click(host.querySelector(row + " [data-place-menu]"));
+    await expect
+      .poll(() =>
+        [...host.querySelectorAll(row + " [data-place-actions] [data-action]")].map(
+          (one) => one.textContent,
+        ),
+      )
+      .toEqual(["Sign in again", "Replace token", "Turn off"]);
+
+    // a token signed in here can be replaced from its row
+    await click(host.querySelector(row + " [data-action='token']"));
+    await expect
+      .poll(() => host.querySelector(row + " [data-token='work'] input[name='token']"))
+      .not.toBeNull();
+    await shot("accounts-server-actions-desktop");
+
+    // turn it off here: the existing form, ticked, then Paseo's config says so
+    await click(host.querySelector(row + " [data-action='power']"));
+    const form = host.querySelector(row + " [data-place-actions] form");
+    const tick = form?.querySelector("input[type=checkbox]");
+    if (!(form instanceof HTMLFormElement) || !(tick instanceof HTMLInputElement)) {
+      throw new Error("Missing the turn-off form");
+    }
+    tick.checked = true;
+    await act(async () => form.requestSubmit());
+    await expect.poll(() => text(host, row + " [data-place-actions] [role]")).not.toBe("");
+    expect(JSON.stringify(patched)).toContain('"enabled":false');
+
+    // the menu closes again
+    await click(host.querySelector(row + " [data-place-menu]"));
+    await expect.poll(() => host.querySelector(row + " [data-place-actions]")).toBeNull();
+
+    // a read of the profiles (after a sign-in, a token, a new profile) reads the logins too
+    loginsNow.book = {
+      ...book(),
+      logins: [
+        ...logins(),
+        {
+          key: "sub-new",
+          harness: "claude",
+          kind: "subscription",
+          name: "fresh",
+          status: "notchecked",
+          room: room(null),
+          places: [place("home", "trip", { signedIn: null })],
+        },
+      ],
+    };
+    await live.run(readProfiles, { input: {} });
+    await expect.poll(() => host.querySelector("[data-login='sub-new']")).not.toBeNull();
   } finally {
     await close();
   }

@@ -19,7 +19,7 @@ import { makeTestClock, memory, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
-import { loginBook, readLogins } from "@/paseo/account-book";
+import { loginBook, readLogins } from "@/paseo/account-logins";
 import { accountBook, seenWrite } from "@/paseo/account-book.server";
 import type { Login } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";

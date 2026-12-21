@@ -13,8 +13,8 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser/context";
 
-import { readLogins } from "@/paseo/account-book";
 import type { Login } from "@/paseo/account-contract";
+import { readLogins } from "@/paseo/account-logins";
 import { AccountsSection } from "@/paseo/accounts-tab";
 import { fsModule } from "@/paseo/own.server";
 import { loginProcess } from "@/paseo/pairing.server";
@@ -205,6 +205,7 @@ test("a signed-out Claude or Codex profile signs in from its account: the termin
   const entries = [
     { provider: "claude-work", label: "Work", status: "ready", enabled: true, source: "custom" },
     { provider: "gemini", label: "Gemini", status: "ready", enabled: true, source: "builtin" },
+    { provider: "other", label: "Other", status: "ready", enabled: true, source: "custom" },
   ];
   const work = { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/p/w" } };
   const made: { now: unknown } = { now: { terminal: null, error: "no pty" } };
@@ -254,6 +255,15 @@ test("a signed-out Claude or Codex profile signs in from its account: the termin
   await expect
     .poll(() => host.querySelector("[data-needs='k-other']")?.textContent)
     .toContain("Its usage does not read");
+  // its sign-in is not known: its detail offers the sign-in all the same
+  required(host, "[data-login='k-other']").click();
+  await expect
+    .poll(() =>
+      host.querySelector(
+        "[data-login-detail='k-other'] [data-fix-for='home'] [aria-label='Sign in to Other']",
+      ),
+    )
+    .not.toBeNull();
   await expect.poll(() => host.querySelector("[data-login='k-work']")).not.toBeNull();
   required(host, "[data-login='k-work']").click();
   await expect.poll(() => host.querySelector("[data-fix-for='home']")).not.toBeNull();
