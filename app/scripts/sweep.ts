@@ -103,6 +103,10 @@ const cells = new Set([
 /** The calls that only read. */
 const reads = new Set([
   "board.read",
+  // Engines and its Auto compacting rows: the config file, the daemon's agents, usage and providers; nothing written
+  // (src/paseo/engines.server.ts, compact.server.ts). Each is counted in the relay tally, so a sweep says how many went.
+  "engines.read",
+  "compact.read",
   // Startup prepares the Hub list. An expanded row reads one description. No Queue writes.
   "queue.follow",
   "queue.read",
@@ -283,6 +287,7 @@ const allowed = (frame: string) => {
       }
 
       const why = refused(one);
+      if (!why && (one.a === "engines.read" || one.a === "compact.read")) count("read " + one.a);
       if (why === "daemon.call invokePluginRpc") {
         const widget = genuiWidget.safeParse(parsed(one.t ?? "null"));
         if (widget.success) {
