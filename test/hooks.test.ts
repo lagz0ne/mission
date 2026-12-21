@@ -24,13 +24,17 @@ const said = (s: string): string => noAge(questioned(stopDelta(s)));
 // alpha have legs that are now or next, and no agent of the world is a worker. So these turn ends, which the bash hook
 // let pass or sent back for their road, now end in the hold. The road nudge under the hold still says what bash said.
 // The third mission has two asks too, and its ready legs wait on neither: its end on the human is held as well (the
-// cross-review, 12-21: an ask beside a ready leg does not let the turn end).
+// cross-review, 12-21: an ask beside a ready leg does not let the turn end). A turn that ends "WAITING: jobs" or the old
+// "WAITING: workers" is not held (speed.1, 12-21: the hold text says a running job ends a turn): those cases end in the
+// road nudge, as the bash hook did.
 const FX = fixtures(), HOLD_0 = holdSays(`alpha/${FX.missions.alpha[0]}`, "n8, n0h, n0b, n0c and 3 more"), HOLD_2 = holdSays(`alpha/${FX.missions.alpha[2]}`, "wonago, cipo, civow, wokihoh and 1 more");
 const HELD: Record<string, string> = Object.fromEntries([
-  ...["a report with its road, to the human", "a report with no road", "jobs, with a road and no leg that waits", "a turn that is no report", "WAITING in the middle is no report",
+  ...["a report with its road, to the human", "a report with no road", "a turn that is no report", "WAITING in the middle is no report",
     "signs before WAITING, small letters, empty lines after it", "an agent with two records", "no last message"].map((name) => ["stop: " + name, HOLD_0]),
-  ...["jobs, while legs wait on the human", "jobs and no road, while legs wait on the human", "to the human, while legs wait on the human", "the old word workers"].map((name) => ["stop: " + name, HOLD_2]),
+  ...["to the human, while legs wait on the human"].map((name) => ["stop: " + name, HOLD_2]),
 ]);
+// the ends the hold trusts: each is a lead with a ready leg and no worker, so only the word lets it pass
+const TRUSTED = ["jobs, while legs wait on the human", "jobs and no road, while legs wait on the human", "jobs, with a road and no leg that waits", "the old word workers"].map((name) => "stop: " + name);
 const block = (reason: string): string => JSON.stringify({ decision: "block", reason });
 /** what the hook says at the end of a case: the hold where it holds, else what bash said */
 const end = (name: string, gold: string): string => (name in HELD ? block(HELD[name]) : said(gold));
@@ -38,7 +42,8 @@ const end = (name: string, gold: string): string => (name in HELD ? block(HELD[n
 describe("the lead hooks say what the bash hooks said", () => {
   test("each case has its golden record, and some cases do say something", () => {
     expect(GOLD.map((g) => g.name)).toEqual(cases.map((c) => c.name));
-    for (const name of Object.keys(HELD)) expect(cases.map((c) => c.name)).toContain(name);
+    for (const name of [...Object.keys(HELD), ...TRUSTED]) expect(cases.map((c) => c.name)).toContain(name);
+    for (const name of TRUSTED) expect(name in HELD).toBe(false);
     for (const hook of ["stop", "session-start", "guard"]) expect(GOLD.filter((g) => g.name.startsWith(hook) && g.stdout !== "").length).toBeGreaterThan(2);
   });
   let built = false;

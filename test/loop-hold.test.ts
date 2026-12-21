@@ -48,17 +48,35 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
     const lead = mission("ready", [["a", "done"], ["b", "next"]]);
     // the words, once in full: the other tests take them from holdSays
     expect(why(stop(lead, "I fixed the test."))).toBe('Go on. Ready on your road: b. No worker of alpha/ready runs. Do the next step now. A turn ends only when nothing can move: a leg is ask (WAITING: human - <question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). A leg that waits on another leg: mission leg alpha/ready <leg> next "<what>" --waits <leg>.');
-    for (const last of ["I fixed the test. Next I run the build.", ROAD + "WAITING: jobs - the build runs", ROAD + "WAITING: human - retire", ROAD + "WAITING: human - which one? my pick: A", "WAITING: jobs - with no road", "", undefined])
+    for (const last of ["I fixed the test. Next I run the build.", ROAD + "WAITING: human - retire", ROAD + "WAITING: human - which one? my pick: A", "WAITING: human - with no road", "", undefined])
       expect({ last, why: why(stop(lead, last)) }).toEqual({ last, why: says("ready", "b") });
+  });
+  // speed.1 (12-21): 15 of 18 holds were turns that ended "WAITING: jobs", each ~37 s longer. The hold text says a
+  // running job ends a turn, so the hold trusts that word: "jobs" and the old "workers" pass, with no worker at all.
+  test("WAITING: jobs or WAITING: workers ends the turn while a leg is ready and no worker runs; the hold logs no line", () => {
+    rmSync(HOLD_LOG, { force: true }); rmSync(NUDGE_LOG, { force: true });
+    const lead = mission("trust", [["a", "done"], ["b", "next"], ["c", "now"]]);
+    for (const last of [ROAD + "WAITING: jobs - the build runs", ROAD + "> WAITING: workers - two run", ROAD + "**waiting: Jobs** - CI runs\n\n  \n"])
+      expect({ last, out: stop(lead, last) }).toEqual({ last, out: "" });
+    expect(existsSync(HOLD_LOG)).toBe(false);
+    expect(existsSync(NUDGE_LOG)).toBe(false);
+    // the same ready road, with no such word: held
+    expect(why(stop(lead, ROAD + "WAITING: human - which one? my pick: A"))).toBe(says("trust", "c, b"));
+    // past the hold, the road nudge still speaks: a report with no road, an ask that the end line hides
+    expect(why(stop(lead, "WAITING: jobs - with no road"))).toContain("Your report to the human has no road. Run: mission road alpha/trust.");
+    const asks = mission("trust-asks", [["q", "ask"], ["a", "next"]]);
+    expect(why(stop(asks, ROAD + "WAITING: workers - one runs"))).toContain("Legs on your road wait on the human: q. Your end line says WAITING: workers");
+    expect(why(stop(asks, ROAD + "WAITING: jobs - the build runs"))).toContain("Legs on your road wait on the human: q. Your end line says WAITING: jobs");
+    expect(readFileSync(HOLD_LOG, "utf8")).toBe(`2026-12-21T09:00:00.000Z ${lead.slice(0, 7)} alpha/trust human ready:c,b\n`);
   });
   test("a leg that is now and has no worker is ready too; the legs in work come first, four names at most", () => {
     const lead = mission("many", [["a", "next"], ["b", "now"], ["c", "next"], ["d", "now"], ["e", "next"], ["f", "next"]]);
     expect(why(stop(lead, "done for now"))).toBe(says("many", "b, d, a, c and 2 more"));
-    expect(why(stop(mission("one-now", [["a", "now"]]), ROAD + "WAITING: jobs - CI runs"))).toBe(says("one-now", "a"));
+    expect(why(stop(mission("one-now", [["a", "now"]]), ROAD + "WAITING: human - which one? my pick: A"))).toBe(says("one-now", "a"));
   });
   test("one block for a turn: the turn that was sent back ends; a helper inside the session is not the lead", () => {
     const lead = mission("once", [["a", "next"]]);
-    expect(stop(lead, "WAITING: jobs - a job that is no worker", { stop_hook_active: true })).toBe("");
+    expect(stop(lead, "WAITING: human - which one? my pick: A", { stop_hook_active: true })).toBe("");
     expect(stop(lead, "done", { agent_id: "helper-1" })).toBe("");
     expect(why(stop(lead, "done"))).toBe(says("once", "a"));
   });
@@ -66,7 +84,7 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
   test("a worker of the mission runs: the turn ends, with a report or with none", () => {
     const lead = mission("works", [["a", "now"], ["b", "next"]]);
     worker("works");
-    for (const last of [ROAD + "WAITING: jobs - the worker of a runs", ROAD + "> WAITING: workers - one runs", "I started the worker."]) expect({ last, out: stop(lead, last) }).toEqual({ last, out: "" });
+    for (const last of [ROAD + "WAITING: human - which one? my pick: A", ROAD + "The worker of a runs.", "I started the worker."]) expect({ last, out: stop(lead, last) }).toEqual({ last, out: "" });
   });
   test("only a worker of this mission that runs now counts", () => {
     const lead = mission("alone", [["a", "now"]]);
@@ -80,14 +98,14 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
     agent({ project: "alpha", mission: "alone" }, "running");
     agent({ "paseo.parent-agent-id": lead }, "running");
     put(join(LIVE, "agents", "d1", "broken.json"), '{"labels":{"role":"worker"');
-    expect(why(stop(lead, ROAD + "WAITING: jobs - a worker runs"))).toBe(says("alone", "a"));
+    expect(why(stop(lead, ROAD + "WAITING: human - which one? my pick: A"))).toBe(says("alone", "a"));
     worker("alone");
-    expect(stop(lead, ROAD + "WAITING: jobs - a worker runs")).toBe("");
+    expect(stop(lead, ROAD + "WAITING: human - which one? my pick: A")).toBe("");
   });
 
   test("an ask leg is open, and a leg that does not wait on it is ready: each end is held, also the one on the human", () => {
     const lead = mission("asks", [["q", "ask"], ["a", "next"], ["b", "next", "q"]]);
-    for (const last of [ROAD + "WAITING: human - q: which one? my pick: A", "I asked. Now I stop.", ROAD + "WAITING: jobs - the build runs"]) expect({ last, why: why(stop(lead, last)) }).toEqual({ last, why: says("asks", "a") });
+    for (const last of [ROAD + "WAITING: human - q: which one? my pick: A", "I asked. Now I stop.", "WAITING: human - q? with no road"]) expect({ last, why: why(stop(lead, last)) }).toEqual({ last, why: says("asks", "a") });
   });
   test("a leg that waits on an open ask, or on a leg that is not done, is not ready", () => {
     // each leg left waits on the ask, straight or through another leg: nothing can move
@@ -123,10 +141,10 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
   test("each hold is one line in loop-hold.log; the log of the road nudge gets none", () => {
     rmSync(HOLD_LOG, { force: true }); rmSync(NUDGE_LOG, { force: true });
     const lead = mission("logged", [["a", "now"], ["b", "next"]]);
-    stop(lead, "WAITING: jobs - no road and no worker");
+    stop(lead, "WAITING: human - no road and no worker");
     stop(lead, "done");
     stop(lead, "done", { stop_hook_active: true });
-    expect(readFileSync(HOLD_LOG, "utf8")).toBe(`2026-12-21T09:00:00.000Z ${lead.slice(0, 7)} alpha/logged jobs ready:a,b\n2026-12-21T09:00:00.000Z ${lead.slice(0, 7)} alpha/logged none ready:a,b\n`);
+    expect(readFileSync(HOLD_LOG, "utf8")).toBe(`2026-12-21T09:00:00.000Z ${lead.slice(0, 7)} alpha/logged human ready:a,b\n2026-12-21T09:00:00.000Z ${lead.slice(0, 7)} alpha/logged none ready:a,b\n`);
     expect(() => readFileSync(NUDGE_LOG, "utf8")).toThrow();
   });
 
@@ -159,7 +177,7 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
 describe("review: what the cross-review found in the hold", () => {
   test("review 2: an ask that no ready leg waits on does not let the turn end on the human", () => {
     const lead = mission("rv-ask", [["q", "ask"], ["a", "next"]]);
-    for (const last of [ROAD + "WAITING: human - q: which one? my pick: A", ROAD + "**waiting: Human** - which one?\n\n  \n", ROAD + "WAITING: jobs - the build runs", "I asked. Now I stop."])
+    for (const last of [ROAD + "WAITING: human - q: which one? my pick: A", ROAD + "**waiting: Human** - which one?\n\n  \n", "WAITING: human - q? with no road", "I asked. Now I stop."])
       expect({ last, why: why(stop(lead, last)) }).toEqual({ last, why: says("rv-ask", "a") });
     // held once: the turn that was sent back ends
     expect(stop(lead, ROAD + "WAITING: human - q?", { stop_hook_active: true })).toBe("");
@@ -171,7 +189,7 @@ describe("review: what the cross-review found in the hold", () => {
     expect(stop(lead, ROAD + "WAITING: human - q?")).toBe("");
   });
   test("review 6: a worker record that says running in the home of a daemon that stopped is no running worker", () => {
-    const lead = mission("rv-dead", [["a", "now"]]), last = ROAD + "WAITING: jobs - the worker of a runs";
+    const lead = mission("rv-dead", [["a", "now"]]), last = ROAD + "The worker of a runs.";
     worker("rv-dead", "running", OWN);
     const ask = (live: (home: string) => boolean): string => stopHook(cfg, lead, event(last), () => NOW, { homes: [LIVE, OWN], live });
     expect(ask(() => true)).toBe("");
@@ -186,7 +204,7 @@ describe("review: what the cross-review found in the hold", () => {
     const BIN = join(import.meta.dir, "..", "bin", "mission-hook");
     const run = (id: string, last: string) => spawnSync(BIN, ["stop"], { input: event(last), encoding: "utf8", cwd: ROOT,
       env: { PATH: process.env.PATH ?? "", HOME, MISSION_CONFIG: join(ROOT, "config.json"), MISSION_SOCKET: "off", MISSION_DAEMON_HOME: OWN, PASEO_AGENT_ID: id } });
-    const lead = mission("rv-bin", [["a", "now"]]), last = ROAD + "WAITING: jobs - the worker of a runs", pidFile = join(OWN, "paseo.pid"), before = readFileSync(pidFile, "utf8");
+    const lead = mission("rv-bin", [["a", "now"]]), last = ROAD + "The worker of a runs.", pidFile = join(OWN, "paseo.pid"), before = readFileSync(pidFile, "utf8");
     worker("rv-bin", "running", OWN);
     expect(run(lead, last)).toMatchObject({ stdout: "", status: 0 });
     try {
@@ -224,7 +242,7 @@ describe("plugin loaded: the Stop hook holds the turn and leaves the road nudge 
     const holdOnly = (lead: string, last: string): string => stopHook(cfg, lead, event(last), () => NOW, { holdOnly: true });
     const ready = mission("po-ready", [["a", "next"]]), met = mission("po-met", [["a", "done"]]), asks = mission("po-asks", [["q", "ask"], ["a", "next", "q"]]), none = mission("po-none", []);
     rmSync(NUDGE_LOG, { force: true });
-    expect(why(holdOnly(ready, "WAITING: jobs - no road and no worker"))).toBe(says("po-ready", "a"));
+    expect(why(holdOnly(ready, "WAITING: human - no road and no worker"))).toBe(says("po-ready", "a"));
     expect(why(holdOnly(ready, "done"))).toBe(says("po-ready", "a"));
     // each of these the hook alone sends back: no road in the report, no road at all, an ask that the end line hides
     for (const [lead, last] of [[met, NO_ROAD], [none, "WAITING: human - where to start?"], [asks, ROAD + "WAITING: jobs - the build runs"], [asks, "WAITING: human - q?"]] as const) {
@@ -242,7 +260,7 @@ describe("plugin loaded: the Stop hook holds the turn and leaves the road nudge 
     const run = (id: string, last: string, ...words: string[]) => spawnSync(BIN, ["stop", ...words], { input: event(last), encoding: "utf8", cwd: ROOT,
       env: { PATH: process.env.PATH ?? "", HOME, MISSION_CONFIG: join(ROOT, "config.json"), MISSION_SOCKET: "off", MISSION_DAEMON_HOME: OWN, PASEO_AGENT_ID: id } });
     const ready = mission("pb-ready", [["a", "now"]]), met = mission("pb-met", [["a", "done"]]);
-    expect(why(run(ready, "WAITING: jobs - no road", "--hold-only").stdout)).toBe(says("pb-ready", "a"));
+    expect(why(run(ready, "WAITING: human - no road", "--hold-only").stdout)).toBe(says("pb-ready", "a"));
     expect(run(met, NO_ROAD, "--hold-only")).toMatchObject({ stdout: "", status: 0 });
     expect(why(run(met, NO_ROAD).stdout)).toContain("Your report to the human has no road. Run: mission road alpha/pb-met.");
     // a word the hook does not know changes nothing
@@ -267,13 +285,13 @@ describe("a lead of Mission's own daemon: its record, and those of its workers, 
     const BIN = join(import.meta.dir, "..", "bin", "mission-hook");
     const run = (id: string, last: string, more: Record<string, string> = {}) => spawnSync(BIN, ["stop"], { input: event(last), encoding: "utf8", cwd: ROOT,
       env: { PATH: process.env.PATH ?? "", HOME, MISSION_CONFIG: join(ROOT, "config.json"), MISSION_SOCKET: "off", MISSION_DAEMON_HOME: OWN, PASEO_AGENT_ID: id, ...more } });
-    const lead = mission("bin-far", [["a", "done"], ["b", "next"]], OWN), r = run(lead, ROAD + "WAITING: jobs - nothing runs");
+    const lead = mission("bin-far", [["a", "done"], ["b", "next"]], OWN), r = run(lead, ROAD + "WAITING: human - which one? my pick: A");
     expect({ why: why(r.stdout), code: r.status }).toEqual({ why: says("bin-far", "b"), code: 0 });
     // the agent's own PASEO_HOME may name either home: the other one is read too
     expect(why(run(lead, "done", { PASEO_HOME: OWN }).stdout)).toBe(says("bin-far", "b"));
     expect(why(run(mission("bin-near", [["a", "next"]]), "done", { PASEO_HOME: OWN }).stdout)).toBe(says("bin-near", "a"));
     worker("bin-far", "running", OWN);
-    expect(run(lead, ROAD + "WAITING: jobs - the worker of b runs")).toMatchObject({ stdout: "", status: 0 });
+    expect(run(lead, ROAD + "The worker of b runs.")).toMatchObject({ stdout: "", status: 0 });
     // a home of some other Paseo (a scratch PASEO_HOME) has no other home beside it
     expect(run(lead, "done", { PASEO_HOME: join(ROOT, "scratch") })).toMatchObject({ stdout: "", status: 0 });
   }, 30_000);

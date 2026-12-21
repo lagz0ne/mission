@@ -74,6 +74,9 @@ export function loopHold(cfg: Config, L: Lead, lastMessage: string, agentId: str
   const ready = [...free("now"), ...free("next")];
   if (ready.length === 0) return null;
   const kind = waitsOn(lastMessage)?.toLowerCase() ?? "none", ps = `${L.project}/${L.mission}`;
+  // the lead says a job runs (a shell job, CI, a worker): its word ends the turn, as the hold text promises. Holding it
+  // made each such turn ~37 s longer and pushed reports later (speed.1, 12-21: 15 of 18 holds were WAITING: jobs).
+  if (kind === "jobs" || kind === "workers") return null;
   // last, as it reads each record of the homes: most turn ends never get here
   if (workerRuns(cfg, L, homes, live)) return null;
   try {
