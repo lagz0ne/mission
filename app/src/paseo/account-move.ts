@@ -253,7 +253,7 @@ const linesOf = operation({
 });
 
 /** One server's move: its lines sent to accounts.move, and each line's word back. */
-const serverMove = operation({
+export const serverMove = operation({
   label: "accounts.move.server",
   depends: { move: bridge.api["accounts.move"], linesOf },
   run: async ({ move, linesOf }, { input: lines }: { input: MoveView[] }) => {
@@ -355,7 +355,7 @@ const rowWord = operation({
  * What a read again says of a line that waits: the server refused, the agent is gone, or what its row says (rowWord). A
  * read that did not come back keeps it waiting.
  */
-const followWord = operation({
+export const followWord = operation({
   label: "accounts.move.follow.one",
   depends: { rowWord },
   run: (

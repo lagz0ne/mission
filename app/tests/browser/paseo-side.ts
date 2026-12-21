@@ -13,6 +13,7 @@ import type {
   ProbeAnswer,
 } from "@/paseo/account-contract";
 import { accountMove, accountWork } from "@/paseo/account-move.server";
+import { accountRetire } from "@/paseo/account-retire.server";
 import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
@@ -338,6 +339,7 @@ export function serverSide(fake: Link) {
           "accounts.add": addSaid,
           "accounts.work": accountWork,
           "accounts.move": accountMove,
+          "accounts.retire": accountRetire,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.signin": profileSignIn,

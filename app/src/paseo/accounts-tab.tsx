@@ -41,6 +41,7 @@ import type {
 import { Availability, DefaultsForm, RemoteLogin } from "./account-controls";
 import { loginBook, loginFixes, type LoginFix } from "./account-logins";
 import { MoveWorkButton, MoveWorkDialog } from "./account-move-dialog";
+import { RetireButtons, RetireDialog, TakeOffButton } from "./account-retire-dialog";
 import type { Profile } from "./contract";
 import { enginesDefaults, readEngines } from "./engines";
 import { DefaultsSection } from "./engines-defaults";
@@ -209,6 +210,7 @@ function Accounts({ book }: { book: LoginBook }) {
       <RollingSheet />
       <AddAccountDialog />
       <MoveWorkDialog />
+      <RetireDialog />
     </div>
   );
 }
@@ -649,6 +651,7 @@ function LoginDetail({ login }: { login: Login }) {
       <Work login={login} />
       <Settings login={login} />
       {fix ? <MainAction login={login} fix={fix} /> : null}
+      <RetireButtons login={login} />
     </div>
   );
 }
@@ -901,6 +904,7 @@ function PlaceActions({
         tokens={Boolean(base)}
         power={entry ? (entry.enabled ? "Turn off" : "Turn on") : ""}
       />
+      <TakeOffButton login={login} place={place} />
       <PlaceForm {...target} profile={profile} base={base} book={book} entry={entry} />
     </div>
   );
