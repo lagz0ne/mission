@@ -116,7 +116,8 @@ export const cmdBoard = operation({
     const rows: Row[] = [], seen = new Set<string>();
     // when Paseo gives no leads, the bash CLI shows the line of the paseo CLI and a board with no live lead
     let leads: PortAgent[] = [], A: PortAgent[] = [];
-    try { A = await (await d.paseo.get().open()).agents("ls"); leads = d.lsRows.run({ input: { A, want: { role: "lead" } } }); }
+    // a doer can run in the background: its finder reads every agent that is not archived (view all)
+    try { const P = await d.paseo.get().open(); leads = d.lsRows.run({ input: { A: await P.agents("ls"), want: { role: "lead" } } }); A = await P.agents("all"); }
     catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
     for (const r of leads) {
       const [id = "", pr = "", mi = "", gen = "", st = ""] = t.tsvRead([r.id, r.labels.project, r.labels.mission, r.labels.gen ?? "?", r.status], 5);
@@ -195,7 +196,8 @@ export const cmdStatus = operation({
     if (a.length > 0) { const m = d.split.run({ input: a[0] }); want.project = m.p; want.mission = m.s; }
     const head = ["PROJECT", "MISSION", "LEAD", "STATUS", "DOER", "GEN", "CTX", "AGE-H", "ROAD"];
     h.say(head.map((x, i) => (i < STATUS_W.length ? t.padBytes(x, STATUS_W[i] ?? 0) : x)).join(" "));
-    const P = await d.paseo.get().open(), A = await P.agents("ls");
+    // a doer can run in the background: its finder reads every agent that is not archived (view all)
+    const P = await d.paseo.get().open(), A = await P.agents("ls"), all = await P.agents("all");
     for (const r of d.lsRows.run({ input: { A, want } })) {
       const [id = "", pr = "", mi = "", st = "", gen = ""] = t.tsvRead([r.id, r.labels.project, r.labels.mission, r.status, r.labels.gen ?? "?"], 5);
       const road = d.roadShort.run({ input: d.legs.run({ input: d.readLedger.run({ input: `${d.cfg.ledgerDir}/${pr}/${mi}.jsonl` }) }) });
@@ -203,7 +205,7 @@ export const cmdStatus = operation({
       const born = Date.parse(r.createdAt.replace(/\.[0-9]+Z$/, "Z")), age = Number.isNaN(born) ? "" : String(Math.floor((now - born) / 3600_000));
       let page = "";
       try { page = d.pageText.run({ input: d.split.run({ input: `${pr}/${mi}` }) }); } catch (err) { if (!(err instanceof Die)) throw err; }
-      const doer = d.doerOf.run({ input: { A, m: { p: pr, s: mi }, page } }), dk = doerK(doer);
+      const doer = d.doerOf.run({ input: { A: all, m: { p: pr, s: mi }, page } }), dk = doerK(doer);
       const v = [pr, mi, id.slice(0, 7), st, doerCell(doer), gen, `${Math.trunc(d.contextTokens.run({ input: id }) / 1000)}k/${dk === null ? "-" : `${dk}k`}`, age, road];
       h.say(v.map((x, i) => (i < STATUS_W.length ? t.padBytes(x, STATUS_W[i] ?? 0) : x)).join(" "));
       let wl = "";

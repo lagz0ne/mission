@@ -69,3 +69,8 @@ test("none: no doer in Paseo, no line on the page (a line that only names a doer
   expect(pageDoer("Doer: 1a0340b5 (2026-12-21)")).toBe("1a0340b5");
   expect(pageDoer("doer: 1a0340b5")).toBe("");
 });
+
+test("a page id that starts two agents' ids names neither: unknown", async () => {
+  const twin = agent("abcdef12-1111", { project: "proj", mission: "one" }, "2026-12-21T09:30:00Z", "idle");
+  expect(await both([lead, plain, twin], "Doer: abcdef12 (2026-12-21)\n")).toEqual({ id: "abcdef12", status: "unknown", ctx: 0, leg: "", from: "page" });
+});

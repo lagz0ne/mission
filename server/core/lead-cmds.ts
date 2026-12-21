@@ -14,7 +14,7 @@ import { PaseoFail, type PaseoPort, type PortAgent } from "./port.ts";
 import { rules, takeover } from "./rules.ts";
 import { ARCHIVE, SCHEDULE, SEND, table, WS_ARCHIVE } from "./table.ts";
 import { REPORTER_README } from "./texts.ts";
-import { doerCell, doerK, doerOf, pageText } from "./pair.ts";
+import { doerCell, doerK, doerOf, doersToRetire, pageText } from "./pair.ts";
 
 const ORDER: Record<string, number> = { running: 0, idle: 1 };
 /** The rows of "paseo ls -g --label ...": the agents with these labels; the running first, then the idle, then the rest;
@@ -362,13 +362,14 @@ export async function cmdStatus(c: Ctx, a: string[]): Promise<void> {
   const want: Record<string, string> = { role: "lead" };
   if (a.length > 0) { const m = split(c, a[0]); want.project = m.p; want.mission = m.s; }
   c.w(statusLine(["PROJECT", "MISSION", "LEAD", "STATUS", "DOER", "GEN", "CTX", "AGE-H", "ROAD"]));
-  const P = await c.paseo(), A = await P.agents("ls");
+  // a doer can run in the background: its finder reads every agent that is not archived (view all)
+  const P = await c.paseo(), A = await P.agents("ls"), all = await P.agents("all");
   for (const r of lsRows(A, want)) {
     const [id, pr, mi, st, gen] = tsvRead([r.id, r.labels.project, r.labels.mission, r.status, r.labels.gen ?? "?"], 5);
     const road = roadShort(legs(readLedger(join(c.cfg.ledgerDir, pr, mi + ".jsonl"))));
     let page = "";
     try { page = pageText(split(c, `${pr}/${mi}`)); } catch (err) { if (!(err instanceof Die)) throw err; }
-    const doer = doerOf(c.cfg, A, { p: pr, s: mi }, page), dk = doerK(doer);
+    const doer = doerOf(c.cfg, all, { p: pr, s: mi }, page), dk = doerK(doer);
     c.w(statusLine([pr, mi, short(id), st, doerCell(doer), gen, `${Math.trunc(contextTokens(c.cfg, id) / 1000)}k/${dk === null ? "-" : `${dk}k`}`, ageH(c, r), road]));
     let wl = "";
     try { wl = worktreeStatus(c.cfg.home, split(c, `${pr}/${mi}`)); } catch (err) { if (!(err instanceof Die)) throw err; }
@@ -465,7 +466,9 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
     try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); }
   }
   // the doer goes with its lead (the pair, mission/mediator-2): Paseo's archive ends its turn, as a lead's
-  for (const d of lsRows(await P.agents("ls"), { project: m.p, mission: m.s, role: "doer" })) {
+  // background doers too (view all), and the one the page names (pair.ts doersToRetire)
+  const ofMission = (pid: string): boolean => { const r = agentRecord(c.cfg, pid); return r?.labels?.project === m.p && r?.labels?.mission === m.s; };
+  for (const d of doersToRetire(await P.agents("all"), m, pageText(m), ids, ofMission)) {
     let at = "";
     try { at = await P.archiveAgent(d.id); } catch (err) { c.e(`Error: ${(err as Error).message}`); die(`could not archive doer ${short(d.id)}`); }
     c.w(table(ARCHIVE, { agentId: d.id, status: "archived", archivedAt: at }));

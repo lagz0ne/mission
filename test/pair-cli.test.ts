@@ -34,7 +34,7 @@ const agent = (id: string, labels: Record<string, string>, status: string, ctx: 
   return { id, title: null, status, labels, metadata: {}, workspaceId: null, cwd: proj, createdAt: "2026-12-21T10:00:00Z", background: false, archivedAt: null };
 };
 beforeEach(() => {
-  for (const s of ["one", "two", "solo"]) writeFileSync(join(root, "ledgers", "proj", s + ".jsonl"), JSON.stringify({ t: "2026-12-21T14:00:00Z", by: "paseo-lead001", kind: "leg", leg: "build", state: "now", text: "the build" }) + "\n");
+  for (const s of ["one", "two", "solo", "three", "four"]) writeFileSync(join(root, "ledgers", "proj", s + ".jsonl"), JSON.stringify({ t: "2026-12-21T14:00:00Z", by: "paseo-lead001", kind: "leg", leg: "build", state: "now", text: "the build" }) + "\n");
   // two: its page names a doer that Paseo here does not list (a doer on a far host)
   writeFileSync(join(proj, "docs", "handoff", "two.md"), "# Mission: two\n\nLead: paseo-lead002.\nDoer: ffff1234 (2026-12-21).\n");
   const s: FakeState = { agents: [
@@ -42,7 +42,17 @@ beforeEach(() => {
     agent("doer001-bbbb", { project: "proj", mission: "one", role: "doer", leg: "build" }, "running", 85_000),
     agent("lead002-cccc", { project: "proj", mission: "two", role: "lead", gen: "2" }, "idle", 40_000),
     agent("lead003-dddd", { project: "proj", mission: "solo", role: "lead", gen: "1" }, "idle", 10_000),
+    // three: its doer runs in the background; four: its doer has no role label, its page names it
+    agent("lead004-eeee", { project: "proj", mission: "three", role: "lead", gen: "1" }, "idle", 20_000),
+    { ...agent("doer004-ffff", { project: "proj", mission: "three", role: "doer" }, "running", 30_000), background: true },
+    agent("lead005-gggg", { project: "proj", mission: "four", role: "lead", gen: "1" }, "idle", 20_000),
+    agent("doer005-hhhh", { "paseo.parent-agent-id": "lead005-gggg" }, "running", 30_000),
+    // a stranger the page of four names too (no label of four, another parent): never archived by four's retire
+    agent("strange6-iiii", { "paseo.parent-agent-id": "someone" }, "running", 1_000),
+    // a child of four's lead now labelled for two: never four's
+    agent("moved07-jjjj", { project: "proj", mission: "two", "paseo.parent-agent-id": "lead005-gggg" }, "running", 1_000),
   ], workspaces: [], schedules: [], seq: 0, calls: [] };
+  writeFileSync(join(proj, "docs", "handoff", "four.md"), "# Mission: four\n\nDoer: doer005 (2026-12-21).\n");
   writeFileSync(state, JSON.stringify(s));
 });
 
@@ -104,4 +114,39 @@ test("retire: the doer is archived with its lead, running or not; the same in bo
   expect(archived()).toEqual(["doer001-bbbb", "lead001-aaaa"]);
   expect(b.out).toContain("doer001-bbbb");
   expect(ledgers[0]).toContain("retired:");
+});
+
+test("a doer in the background is found and archived; one the page names is archived when it is the mission's", async () => {
+  const archived = () => (JSON.parse(readFileSync(state, "utf8")) as FakeState).agents.filter((x) => x.archivedAt !== null).map((x) => x.id).sort();
+  const s = await core(["status"]);
+  expect(s.out).toMatch(/^proj +three +lead004 +idle +doer004 running +1 +20k\/30k /m);
+  expect(s.out).toMatch(/^proj +four +lead005 +idle +doer005 running +1 +20k\/30k /m);
+  expect((await core(["retire", "proj/three"])).code).toBe(0);
+  expect((await core(["retire", "proj/four"])).code).toBe(0);
+  expect(archived()).toEqual(["doer004-ffff", "doer005-hhhh", "lead004-eeee", "lead005-gggg"]);
+  // the page of four names a stranger: not of four, so not archived
+  writeFileSync(join(proj, "docs", "handoff", "four.md"), "# Mission: four\n\nDoer: strange6 (2026-12-21).\n");
+  const st = JSON.parse(readFileSync(state, "utf8")) as FakeState;
+  for (const x of st.agents) { x.archivedAt = null; if (x.labels.role === "retired") x.labels.role = "lead"; }
+  writeFileSync(state, JSON.stringify(st));
+  expect((await app(["retire", "proj/four"])).code).toBe(0);
+  expect(archived()).toEqual(["lead005-gggg"]);
+  expect((await app(["retire", "proj/three"])).code).toBe(0);
+  expect(archived()).toEqual(["doer004-ffff", "lead004-eeee", "lead005-gggg"]);
+});
+
+test("a named doer labelled for another mission is not taken; a retire run again after a half one still finds its doer", async () => {
+  const archived = () => (JSON.parse(readFileSync(state, "utf8")) as FakeState).agents.filter((x) => x.archivedAt !== null).map((x) => x.id).sort();
+  writeFileSync(join(proj, "docs", "handoff", "four.md"), "# Mission: four\n\nDoer: moved07 (2026-12-21).\n");
+  expect((await core(["retire", "proj/four"])).code).toBe(0);
+  expect(archived()).toEqual(["lead005-gggg"]);
+  // a half retire: the lead is archived, its doer not; the page names the doer, which has only its parent
+  writeFileSync(join(proj, "docs", "handoff", "four.md"), "# Mission: four\n\nDoer: doer005 (2026-12-21).\n");
+  expect((await core(["retire", "proj/four"])).code).toBe(0);
+  expect(archived()).toEqual(["doer005-hhhh", "lead005-gggg"]);
+  const st = JSON.parse(readFileSync(state, "utf8")) as FakeState;
+  for (const x of st.agents) if (x.id === "doer005-hhhh") x.archivedAt = null;
+  writeFileSync(state, JSON.stringify(st));
+  expect((await app(["retire", "proj/four"])).code).toBe(0);
+  expect(archived()).toEqual(["doer005-hhhh", "lead005-gggg"]);
 });
