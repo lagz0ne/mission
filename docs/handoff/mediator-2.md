@@ -22,6 +22,9 @@ the lead talks with the human and the other leads, reads, and takes every interr
   live: the work/perf doer, 14:32, as paseo-3267081@vibea).
 - Speed: a doer's report reaches the lead on finish, not through the mailbox; turn times before and after the fix are on
   this page (scripts/turn-times.ts).
+- The pair is first class (the human, 12-21 14:40): `mission status` and the board show a DOER beside the LEAD;
+  retire stops the doer; the app's mission row shows both states, and its screen shows the lead's and the doer's
+  chats side by side, equal (browser tests + screenshots in dist/mediator-2/).
 - Day count: over the day after 12-21 14:00, the pair missions do at least half of their build legs by a doer
   (scripts/delegation.ts --missions ... --since 2026-12-21T14:00:00Z). Baseline before: 4 of 503 build legs (1%).
 
