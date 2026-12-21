@@ -122,7 +122,7 @@ for (const path of ["/queue", "/terminals", "/engines"] as const) {
         chunk.resolve();
         const action =
           path === "/engines"
-            ? '[aria-label="Read the profiles again"]'
+            ? '[aria-label="Read the accounts again"]'
             : path === "/queue"
               ? "[aria-label='Refresh queue']"
               : "[aria-label='New terminal']";
@@ -136,7 +136,7 @@ for (const path of ["/queue", "/terminals", "/engines"] as const) {
         read.resolve();
         const empty =
           path === "/engines"
-            ? "example"
+            ? "0 accounts"
             : path === "/queue"
               ? "Nothing waiting."
               : "No terminals.";

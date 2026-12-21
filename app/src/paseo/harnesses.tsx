@@ -682,7 +682,7 @@ function ServerChips({
 }
 
 /** How each kind of account signs in and reports room (ux.md section 4), by harness. */
-const natures: Record<string, readonly (readonly [string, string, string, string, string])[]> = {
+export const natures: Record<string, readonly (readonly [string, string, string, string, string])[]> = {
   claude: [
     [
       "Subscription",

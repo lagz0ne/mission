@@ -13,23 +13,26 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser/context";
 
+import { readLogins } from "@/paseo/account-book";
+import type { Login } from "@/paseo/account-contract";
+import { AccountsSection } from "@/paseo/accounts-tab";
 import { fsModule } from "@/paseo/own.server";
 import { loginProcess } from "@/paseo/pairing.server";
 import { cli } from "@/paseo/profile-cli.server";
-import { ProfilesSection } from "@/paseo/profiles-screen";
-import { accountChecks, osModule } from "@/paseo/profiles.server";
+import { readProfiles } from "@/paseo/profiles";
+import { osModule } from "@/paseo/profiles.server";
 
 import "@/style.css";
 
-import { fakeLink, joined } from "./paseo-side";
+import { fakeLink, joined, loginsNow } from "./paseo-side";
 
-/** Settings at "/", and a terminal's page that says which terminal it opened. */
+/** Engines > Accounts at "/", and a terminal's page that says which terminal it opened. */
 function routed() {
   const root = createRootRoute();
   const settings = createRoute({
     getParentRoute: () => root,
     path: "/",
-    component: ProfilesSection,
+    component: AccountsSection,
   });
   const terminal = createRoute({
     getParentRoute: () => root,
@@ -42,75 +45,41 @@ function routed() {
   });
 }
 
-// Settings > Profiles: each provider with what it is built on, whether it runs, and whether its CLI is signed in.
+// Engines > Accounts: the forms of a profile on this server it reuses: add one, sign one in, keep a token, set its
+// defaults. Every name and token here is made up.
 
-const listed = {
-  entries: [
-    { provider: "claude", label: "Claude", status: "ready", enabled: true, source: "builtin" },
-    { provider: "work", label: "Claude (work)", status: "ready", enabled: true, source: "custom" },
+/** One login signed out on this server: the Accounts tab offers its sign-in in its detail. */
+const signedOut = (key: string, kind: Login["kind"], harness: string, provider: string): Login => ({
+  key,
+  harness,
+  kind,
+  name: provider,
+  status: "signedout",
+  room: { left: null, resetsAt: "", source: "none", at: "" },
+  places: [
     {
-      provider: "gemini",
-      label: "Gemini",
-      status: "unavailable",
+      server: "home",
+      serverName: "This server",
+      provider,
       enabled: true,
-      source: "builtin",
-    },
-    {
-      provider: "opencode",
-      label: "OpenCode",
-      status: "unavailable",
-      enabled: false,
-      source: "builtin",
+      signedIn: false,
+      leads: 0,
+      chats: 0,
     },
   ],
-};
+});
 
-const config = {
-  config: {
-    providers: {
-      claude: { env: { CLAUDE_CODE_OAUTH_TOKEN: "test-token" } },
-      work: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/p/work" } },
-    },
-  },
-};
-
-/** The daemon's word on usage: Claude's 5-hour window is full, its weekly one is not. */
-const usage = {
-  providers: [
-    {
-      providerId: "claude",
-      displayName: "Claude",
-      status: "available",
-      planLabel: "Max 20x",
-      windows: [
-        { id: "five_hour", label: "5-hour", usedPct: 100, resetsAt: "2026-12-16T09:10:00Z" },
-        { id: "weekly", label: "Weekly", usedPct: 54.4, resetsAt: "2026-12-20T07:00:00Z" },
-      ],
-    },
-    // a plan with no windows yet, and a window with a reset time that is no date: no "Invalid Date"
-    {
-      providerId: "gemini",
-      displayName: "Gemini",
-      status: "available",
-      planLabel: "Free",
-      windows: [],
-    },
-    {
-      providerId: "opencode",
-      displayName: "OpenCode",
-      status: "available",
-      planLabel: null,
-      windows: [{ id: "day", label: "Day", usedPct: null, resetsAt: "soon" }],
-    },
-  ],
-};
-
-/** The daemon's answers by method: one linked host, whose usage comes through its route (the server says which). */
-const answers: Record<string, unknown> = {
-  getProvidersSnapshot: listed,
-  listProviderUsage: usage,
-  listHosts: { hosts: [{ serverId: "srv_box", label: "box", status: "online", enabled: true }] },
-};
+/** The tab's reads, as the route's loader runs them: the logins and the profiles. */
+async function loaded(live: Awaited<ReturnType<typeof joined>>, logins: Login[]) {
+  loginsNow.book = {
+    kind: "read",
+    logins,
+    servers: [{ server: "home", name: "This server", note: "" }],
+    note: "",
+  };
+  await live.run(readLogins, { input: {} });
+  await live.run(readProfiles, { input: {} });
+}
 
 function required(host: HTMLElement, selector: string) {
   const element = host.querySelector<HTMLElement>(selector);
@@ -118,265 +87,7 @@ function required(host: HTMLElement, selector: string) {
   return element;
 }
 
-const checkHeight = (control: Element, rect: DOMRect) => {
-  if (control.matches("input,select")) expect(rect.height).toBe(28);
-  else if (control.matches("button") && rect.height < 40) {
-    expect(rect.height).toBe(28);
-    expect(getComputedStyle(control, "::after").height).toBe("40px");
-  } else expect(rect.height, control.outerHTML).toBeGreaterThanOrEqual(40);
-};
-
-test("phone account controls fit long names, linked limits and expanded token forms", async () => {
-  const label = "EngineeringDesignAndIllustrationInternational";
-  const long = "claude-engineeringdesignandillustrationinternational";
-
-  const reports: Record<string, unknown> = {
-    ...answers,
-    getProvidersSnapshot: {
-      entries: [
-        { provider: "work", label, status: "unavailable", enabled: true, source: "custom" },
-      ],
-    },
-    listProviderUsage: {
-      providers: usage.providers.map((entry) => ({
-        ...entry,
-        providerId: entry.providerId === "claude" ? long : entry.providerId,
-      })),
-    },
-  };
-  const fake = fakeLink([], false, { call: async (method) => reports[method] ?? config });
-  const run = async () => ({ code: 0, out: '{"loggedIn":false}' });
-  const live = await joined(fake.link, {
-    first: () => exits({ store: localStorage }),
-    capsules: [],
-    server: [
-      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
-    ],
-  });
-  const host = document.createElement("div");
-
-  host.style.paddingInline = "16px";
-  document.body.append(host);
-  const root = createRoot(host);
-  try {
-    await act(async () =>
-      root.render(
-        <ScopeProvider scope={live}>
-          <RouterProvider router={routed()} />
-        </ScopeProvider>,
-      ),
-    );
-    await expect
-      .poll(() => host.querySelector(`[data-usage='srv_box/${long}']`)?.textContent)
-      .toContain("100%");
-
-    // A custom account must stay editable even while its provider is unavailable.
-    const account = required(host, "[data-profile='work']");
-    expect(account.hasAttribute("open")).toBe(false);
-    expect(required(account, "summary").checkVisibility()).toBe(true);
-    required(account, "summary").click();
-    expect(account.hasAttribute("open")).toBe(true);
-    required(host, "[data-add=profile] summary").click();
-    required(host, "[data-token] summary").click();
-    expect(host.querySelector("[data-token][open]")).not.toBeNull();
-
-    for (const width of [320, 390]) {
-      await browser.viewport(width, 840);
-      expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
-      const sign = host.querySelector(`[aria-label='Sign in to ${label}']`);
-      if (!sign) throw new Error("missing sign-in button");
-      expect(sign.scrollWidth).toBeLessThanOrEqual(sign.clientWidth);
-
-      const title = [...host.querySelectorAll("[data-profile] *")].find(
-        (node) => node.textContent === label,
-      );
-      if (!title) throw new Error("missing account name");
-
-      expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
-      expect(title.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-        sign.getBoundingClientRect().top,
-      );
-
-      for (const control of host.querySelectorAll("input, button, select, summary")) {
-        if (!control.checkVisibility()) continue;
-        const rect = control.getBoundingClientRect();
-        checkHeight(control, rect);
-        expect(rect.left).toBeGreaterThanOrEqual(16);
-        expect(rect.right).toBeLessThanOrEqual(width - 16);
-      }
-    }
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-    await live.close();
-  }
-});
-
-test("Settings lists the profiles as it shows, says how each signs in, and reads them again on a tap", async () => {
-  const asked: string[] = [];
-  const down = { now: false };
-  const item = (id: string, labels: Record<string, string>) =>
-    JSON.parse(
-      JSON.stringify({
-        agent: {
-          id,
-          title: id,
-          status: "idle",
-          provider: "claude",
-          workspaceId: "w1",
-          cwd: "/repo",
-          createdAt: "2026-12-11T10:00:00Z",
-          updatedAt: "2026-12-11T12:00:00Z",
-          requiresAttention: false,
-          labels,
-          pendingPermissions: [],
-        },
-        project: { projectName: "mission" },
-      }),
-    );
-  const fake = fakeLink(
-    [
-      item("chat1", {}),
-      item("child", { "paseo.parent-agent-id": "chat1" }),
-      item("lead", { role: "lead", project: "mission", mission: "app" }),
-    ],
-    false,
-    {
-      watchHost: (_server, listener) => {
-        listener({
-          kind: "all",
-          entries: [
-            item("there", {}),
-            item("remote", { role: "lead", project: "mission", mission: "far" }),
-          ],
-        });
-        return () => undefined;
-      },
-      call: async (method) => {
-        asked.push(method);
-        if (down.now) throw new Error("Paseo is down");
-        return answers[method] ?? config;
-      },
-    },
-  );
-  const run = async (
-    _name: string,
-    _args: readonly string[],
-    env: Readonly<Record<string, string>>,
-  ) =>
-    env.CLAUDE_CODE_OAUTH_TOKEN
-      ? { code: 0, out: '{"loggedIn":true,"authMethod":"oauth_token"}' }
-      : { code: 1, out: '{"loggedIn":false}' };
-  const live = await joined(fake.link, {
-    first: () => exits({ store: localStorage }),
-    capsules: [],
-    server: [
-      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
-    ],
-  });
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  await act(async () =>
-    root.render(
-      <ScopeProvider scope={live}>
-        <RouterProvider router={routed()} />
-      </ScopeProvider>,
-    ),
-  );
-
-  const row = (id: string) =>
-    host.querySelector(`[data-profile='${id}'] [data-identity]`)?.textContent;
-  // grouped by account (the human, 12-20): Claude is on this server and on box, one row with both inside
-  await expect
-    .poll(() => host.querySelector("[data-account='claude'] [data-account-places]")?.textContent)
-    .toBe("This server · box");
-  const group = required(host, "[data-account='claude'] > button");
-  expect(group.textContent).toContain("Claude");
-  expect(group.textContent).toContain("2 missions · 2 chats");
-  expect(group.textContent).toContain("100%");
-  expect(group.getBoundingClientRect().height).toBeLessThanOrEqual(125);
-  const summary = required(host, "[data-profile='claude'] > summary");
-  expect(summary.checkVisibility()).toBe(false);
-  group.click();
-  await expect.poll(() => summary.checkVisibility()).toBe(true);
-  expect(group.getAttribute("aria-expanded")).toBe("true");
-  group.click();
-  await expect.poll(() => summary.checkVisibility()).toBe(false);
-  group.click();
-  await expect.poll(() => summary.checkVisibility()).toBe(true);
-  expect(row("claude")).toBe("This serversigned in · oauth token");
-  expect(summary.textContent).toContain("1 mission · 1 chat");
-  const sign = required(host, "[aria-label='Sign in to Claude']");
-  expect(sign.checkVisibility()).toBe(false);
-  summary.click();
-  expect(sign.checkVisibility()).toBe(true);
-  expect(required(host, "[data-host-account='claude'] > summary").textContent).toContain(
-    "1 mission · 1 chat",
-  );
-  const links = (key: string) =>
-    [...host.querySelectorAll(`[data-account-use="${key}"] a`)]
-      .map((a) => a.getAttribute("href"))
-      .sort((a, b) => (a ?? "").localeCompare(b ?? ""));
-  await expect.poll(() => links("claude")).toEqual(["/chats/chat1", "/m/mission/app"]);
-  await expect
-    .poll(() => links("srv_box/claude"))
-    .toEqual(["/hosts/srv_box/a/there", "/m/mission/far"]);
-  // on one machine only: its own row, the machine beside the name
-  expect(row("work")).toBe("Claude (work)signed out");
-  const inactive = host
-    .querySelector("[data-profile='gemini']")
-    ?.closest<HTMLDetailsElement>("details[data-inactive]");
-  expect(inactive?.open).toBe(false);
-  inactive?.querySelector("summary")?.click();
-  expect(inactive?.open).toBe(true);
-  expect(row("gemini")).toBe("This serverunavailable");
-  // a provider turned off waits in the closed fold, where it can be turned on again
-  expect(row("opencode")).toBe("This serveroff");
-  expect(required(host, "[data-profile='opencode']").closest("details[data-inactive]")).toBe(
-    inactive,
-  );
-
-  // each account's usage under its row, as the daemon reports it: a full window in red; none for an account it skips
-  const at = (iso: string) =>
-    new Date(iso).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  const used = (id: string) => host.querySelector(`[data-usage='${id}']`)?.textContent ?? null;
-  const tone = (id: string, window: string) =>
-    host.querySelector(`[data-usage='${id}'] [data-window='${window}']`)?.className;
-  // one short line: a reset only on a full window; how full shows on the row's border
-  expect(used("claude")).toBe(`Max 20x5-hour 100% resets ${at("2026-12-16T09:10:00Z")}Weekly 54%`);
-  expect(
-    required(host, "[data-profile='claude'] [data-usage-edge]").getAttribute("data-usage-edge"),
-  ).toBe("100");
-  expect(tone("claude", "five_hour")).toBe("text-destructive");
-  expect(tone("claude", "weekly")).toBe("");
-  expect(used("work")).toBeNull();
-  expect(used("gemini")).toBe("Free");
-  expect(used("opencode")).toBe("Day —");
-
-  // box's row of Claude, inside the account, with its own usage
-  expect(used("srv_box/claude")).toBe(
-    `Max 20x5-hour 100% resets ${at("2026-12-16T09:10:00Z")}Weekly 54%`,
-  );
-
-  // a tap reads them again; a daemon that does not answer says why, and what was read stays
-  down.now = true;
-  const button = host.querySelector("[aria-label='Read the profiles again']");
-  if (!(button instanceof HTMLButtonElement)) throw new Error("no read again");
-  await act(async () => button.click());
-  await expect
-    .poll(() => host.querySelector("[role=alert]")?.textContent)
-    .toBe("Could not read the profiles: Paseo is down");
-  expect(row("claude")).toBe("Claudesigned in · oauth token");
-  // two reads of the profiles; the tap's read of Engines > Harnesses stops at the server's id, which does not come
-  await expect.poll(() => asked.filter((one) => one === "getProvidersSnapshot")).toHaveLength(2);
-
-  await act(async () => root.unmount());
-  host.remove();
-  await live.close();
-});
-
-test("a profile added in Settings shows in the list, signed out; a name with no letter says why", async () => {
+test("a profile added in Accounts says where it keeps its sign-in; a name with no letter says why", async () => {
   const patched: unknown[] = [];
   const made: string[] = [];
   const entries = [
@@ -439,7 +150,8 @@ test("a profile added in Settings shows in the list, signed out; a name with no 
     ),
   );
 
-  await expect.poll(() => host.querySelector("[data-profile='claude']")).not.toBeNull();
+  await loaded(live, []);
+  await expect.poll(() => host.querySelector("[data-add=profile]")).not.toBeNull();
   required(host, "[data-add=profile] summary").click();
   const form = host.querySelector("form[aria-label='Add a profile']");
   const name = host.querySelector("[aria-label='Profile name']");
@@ -461,8 +173,8 @@ test("a profile added in Settings shows in the list, signed out; a name with no 
   base.value = "codex";
   await act(async () => form.requestSubmit());
   await expect
-    .poll(() => host.querySelector("[data-profile='codex-gpt'] [data-identity]")?.textContent)
-    .toBe("GPTon codexsigned out");
+    .poll(() => host.querySelector("[role=status]")?.textContent)
+    .toContain("Added codex-gpt");
   const folder = "/.local/share/mission/profiles/codex-gpt";
   expect(made).toEqual([folder]);
   expect(patched).toEqual([
@@ -481,13 +193,15 @@ test("a profile added in Settings shows in the list, signed out; a name with no 
     .poll(() => host.querySelector("[role=alert]")?.textContent)
     .toBe("Could not add it: Paseo is down");
   expect(name.value).toBe("Home");
+  // a read of the profiles then fails too, and says why
+  expect(await live.run(readProfiles, { input: {} })).toMatchObject({ kind: "failed" });
 
   await act(async () => root.unmount());
   host.remove();
   await live.close();
 });
 
-test("a Claude or Codex profile signs in from its row: the terminal of its login opens; a failure says why", async () => {
+test("a signed-out Claude or Codex profile signs in from its account: the terminal of its login opens; a failure says why", async () => {
   const entries = [
     { provider: "claude-work", label: "Work", status: "ready", enabled: true, source: "custom" },
     { provider: "gemini", label: "Gemini", status: "ready", enabled: true, source: "builtin" },
@@ -498,6 +212,13 @@ test("a Claude or Codex profile signs in from its row: the terminal of its login
   const fake = fakeLink([], false, {
     call: async (method, args) => {
       asked.push(`${method} ${JSON.stringify(args)}`);
+      const reads: Record<string, unknown> = {
+        getLastServerInfoMessage: { serverId: "home" },
+        listHosts: { hosts: [] },
+        fetchAgents: { entries: [], pageInfo: { nextCursor: null } },
+        listProviderUsage: { providers: [] },
+      };
+      if (method in reads) return reads[method];
       if (method === "getProvidersSnapshot") return { entries };
       return method === "getDaemonConfig"
         ? { config: { providers: { "claude-work": work } } }
@@ -523,9 +244,19 @@ test("a Claude or Codex profile signs in from its row: the terminal of its login
     ),
   );
 
-  await expect.poll(() => host.querySelector("[data-profile='claude-work']")).not.toBeNull();
-  expect(host.querySelector("[data-profile='gemini'] [aria-label^='Sign in']")).toBeNull();
-  host.querySelector<HTMLElement>("[data-profile='claude-work'] > summary")?.click();
+  // a subscription whose usage does not read needs the human too: it signs in again
+  const unread = signedOut("k-other", "subscription", "claude", "other");
+  const places = unread.places.map((one) => ({ ...one, signedIn: null }));
+  await loaded(live, [
+    signedOut("k-work", "subscription", "claude", "claude-work"),
+    { ...unread, status: "notchecked", places },
+  ]);
+  await expect
+    .poll(() => host.querySelector("[data-needs='k-other']")?.textContent)
+    .toContain("Its usage does not read");
+  await expect.poll(() => host.querySelector("[data-login='k-work']")).not.toBeNull();
+  required(host, "[data-login='k-work']").click();
+  await expect.poll(() => host.querySelector("[data-fix-for='home']")).not.toBeNull();
   const button = () => host.querySelector("[aria-label='Sign in to Work']");
   const tap = async () => {
     const one = button();
@@ -537,14 +268,14 @@ test("a Claude or Codex profile signs in from its row: the terminal of its login
   work.extends = "opencode";
   await tap();
   await expect
-    .poll(() => host.querySelector("[data-profile='claude-work'] [role=alert]")?.textContent)
+    .poll(() => host.querySelector("[data-fix-for='home'] [role=alert]")?.textContent)
     .toBe("Mission signs in Claude and Codex profiles; claude-work is on opencode.");
 
   // Paseo makes no terminal: it says why
   work.extends = "claude";
   await tap();
   await expect
-    .poll(() => host.querySelector("[data-profile='claude-work'] [role=alert]")?.textContent)
+    .poll(() => host.querySelector("[data-fix-for='home'] [role=alert]")?.textContent)
     .toBe("no pty");
 
   // the terminal of its login opens
@@ -560,7 +291,7 @@ test("a Claude or Codex profile signs in from its row: the terminal of its login
   await live.close();
 });
 
-test("a profile keeps a long-term token from its row: Claude's in its folder, Codex's by codex login; Make one opens setup-token", async () => {
+test("a signed-out token or key is pasted from its account: Claude's in its folder, Codex's by codex login; Make one opens setup-token", async () => {
   const entries = [
     { provider: "claude", label: "Claude", status: "ready", enabled: true, source: "builtin" },
     { provider: "claude-work", label: "Work", status: "ready", enabled: true, source: "custom" },
@@ -576,6 +307,14 @@ test("a profile keeps a long-term token from its row: Claude's in its folder, Co
     call: async (method, args) => {
       asked.push(`${method} ${JSON.stringify(args)}`);
       if (down.now) throw new Error("Paseo is down");
+
+      const reads: Record<string, unknown> = {
+        getLastServerInfoMessage: { serverId: "home" },
+        listHosts: { hosts: [] },
+        fetchAgents: { entries: [], pageInfo: { nextCursor: null } },
+        listProviderUsage: { providers: [] },
+      };
+      if (method in reads) return reads[method];
       if (method === "getProvidersSnapshot") return { entries };
       return method === "getDaemonConfig"
         ? { config: { providers } }
@@ -626,13 +365,25 @@ test("a profile keeps a long-term token from its row: Claude's in its folder, Co
     ),
   );
 
-  await expect.poll(() => host.querySelector("[data-token='claude-work']")).not.toBeNull();
+  await loaded(live, [
+    signedOut("k-work", "token", "claude", "claude-work"),
+    signedOut("k-gpt", "apikey", "codex", "codex-gpt"),
+  ]);
+  const keys: Record<string, string> = { "claude-work": "k-work", "codex-gpt": "k-gpt" };
+  const pick = async (id: string) => {
+    await expect.poll(() => host.querySelector(`[data-login='${keys[id]}']`)).not.toBeNull();
+    await act(async () => required(host, `[data-login='${keys[id]}']`).click());
+    await expect.poll(() => host.querySelector(`[data-token='${id}']`)).not.toBeNull();
+  };
+  await pick("claude-work");
   expect(host.querySelector("[data-token='claude']")).toBeNull();
   const field = (id: string) => host.querySelector(`[data-token='${id}'] input[name='token']`);
   const said = (id: string) =>
     host.querySelector(`[data-token='${id}'] [role=status], [data-token='${id}'] p[role=alert]`)
       ?.textContent;
   const submit = async (id: string, token: string) => {
+    if (!field(id)) await pick(id);
+
     const box = field(id);
     const form = host.querySelector(`[data-token='${id}'] form`);
     if (!(box instanceof HTMLInputElement) || !(form instanceof HTMLFormElement)) {
@@ -669,6 +420,7 @@ test("a profile keeps a long-term token from its row: Claude's in its folder, Co
   down.now = false;
   expect(host.querySelector("[data-token='codex-gpt'] [aria-label^='Make a token']")).toBeNull();
 
+  await pick("claude-work");
   // Make one: claude setup-token in a terminal, with the profile's folder, and the terminal opens
   const make = host.querySelector("[aria-label='Make a token for Work']");
   if (!(make instanceof HTMLButtonElement)) throw new Error("no make");
@@ -683,7 +435,7 @@ test("a profile keeps a long-term token from its row: Claude's in its folder, Co
   await live.close();
 });
 
-test("manage an exact profile on a phone, save defaults and verify guided login again", async () => {
+test("on a phone, an account saves its defaults and signs in again by the guided login", async () => {
   const methods: string[] = [];
   const settings = {
     providers: { work: { extends: "codex", env: { CODEX_HOME: "/work" } } },
@@ -753,9 +505,10 @@ test("manage an exact profile on a phone, save defaults and verify guided login 
     );
     const summary = (name: string) =>
       [...host.querySelectorAll("summary")].find((one) => one.textContent === name);
-    const manage = () => host.querySelector<HTMLElement>("[data-profile] > summary");
-    await expect.poll(manage).toBeTruthy();
-    manage()?.click();
+    await loaded(live, [signedOut("k-work", "subscription", "codex", "work")]);
+    await expect.poll(() => host.querySelector("[data-login='k-work']")).not.toBeNull();
+    await act(async () => required(host, "[data-login='k-work']").click());
+    await expect.poll(() => host.querySelector("select[name=model]")).not.toBeNull();
 
     const select = host.querySelector<HTMLSelectElement>("select[name=model]");
     if (!select) throw new Error("no model");
@@ -785,64 +538,3 @@ test("manage an exact profile on a phone, save defaults and verify guided login 
     await browser.viewport(1024, 768);
   }
 }, 15000);
-
-test("each account row shows its last check, short: checked at a time, or check failed with its words on hover; the account's line shows a failed one first", async () => {
-  const fake = fakeLink([], false, { call: async (method) => answers[method] ?? config });
-  const run = async () => ({ code: 0, out: '{"loggedIn":true,"authMethod":"oauth_token"}' });
-  // box's checks: now; this server's: two days ago (a day, not a time)
-  const at = Date.now() - 2 * 86_400_000;
-  const now = Date.now();
-  const live = await joined(fake.link, {
-    first: () => exits({ store: localStorage }),
-    capsules: [],
-    server: [
-      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
-      preset(accountChecks, async () => ({
-        home: { claude: { ok: true, why: "", at, by: "usage" as const } },
-        srv_box: {
-          claude: { ok: false, why: "Invalid API key", at: now, by: "heartbeat" as const },
-          // box reads no usage of work: its check still shows
-          work: { ok: false, why: "Token expired", at: now, by: "heartbeat" as const },
-        },
-      })),
-    ],
-  });
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  await act(async () =>
-    root.render(
-      <ScopeProvider scope={live}>
-        <RouterProvider router={routed()} />
-      </ScopeProvider>,
-    ),
-  );
-
-  // the line of Claude (this server and box): box's failed check first
-  await expect
-    .poll(() => host.querySelector("[data-account='claude'] > button [data-check]")?.textContent)
-    .toBe("check failed");
-  // inside: this server's row says when it was checked; box's says it failed
-  const checks = [
-    ...host.querySelectorAll(
-      "[data-account='claude'] [data-profile] [data-check], [data-account='claude'] [data-check]",
-    ),
-  ].map((one) => `${one.getAttribute("data-check")} ${one.textContent}`);
-  expect(checks).toContain(
-    `ok checked ${new Date(at).toLocaleDateString([], { month: "short", day: "numeric" })}`,
-  );
-  expect(checks.filter((one) => one.startsWith("failed")).length).toBeGreaterThanOrEqual(1);
-  expect(host.querySelector("[data-account='work'] > button [data-check]")?.textContent).toBe(
-    "check failed",
-  );
-  // the words show in the row too: a phone has no hover
-  expect(
-    [...host.querySelectorAll("[data-account='work'] [data-check-why]")].map(
-      (one) => one.textContent,
-    ),
-  ).toContain("Token expired");
-
-  await act(async () => root.unmount());
-  host.remove();
-  await live.close();
-});

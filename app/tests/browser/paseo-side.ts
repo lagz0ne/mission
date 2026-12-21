@@ -244,18 +244,32 @@ export const enginesSaid = operation({
         },
 });
 
-/** Accounts as logins, as a test server answers them: none (account-book.server.ts reads the config with node:fs). */
+/**
+ * Accounts as logins, as a test server answers them: none, unless a test sets its own (account-book.server.ts reads
+ * the config with node:fs).
+ */
+export const loginsNow: { book: LoginBook } = {
+  book: { kind: "read", logins: [], servers: [], note: "" },
+};
+
 const loginsSaid = operation({
   label: "test.side.logins",
   input: paseoApi["accounts.book"].input,
-  run: (): LoginBook => ({ kind: "read", logins: [], servers: [], note: "" }),
+  run: (): LoginBook => loginsNow.book,
 });
 
-/** A probe by hand, as a test server answers it: refused (account-probe.server.ts sends a real request). */
+/**
+ * A probe by hand, as a test server answers it: refused, unless a test sets its own answer (account-probe.server.ts
+ * sends a real request).
+ */
+export const probeNow: { answer: (ask: { server: string; provider: string }) => ProbeAnswer } = {
+  answer: () => ({ kind: "refused", why: "not a token" }),
+};
+
 const probeSaid = operation({
   label: "test.side.probe",
   input: paseoApi["accounts.probe"].input,
-  run: (): ProbeAnswer => ({ kind: "refused", why: "not a token" }),
+  run: (_, { input }): ProbeAnswer => probeNow.answer(input),
 });
 
 export function serverSide(fake: Link) {

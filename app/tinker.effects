@@ -7,8 +7,9 @@ accounts.eligible value writes{}
 accounts.inventory value writes{}
 accounts.leads value writes{}
 accounts.login value writes{}
-accounts.logins.read failed writes{accounts.logins}
-accounts.logins.read read writes{accounts.logins}
+accounts.logins.keep value writes{accounts.fixes,accounts.logins}
+accounts.logins.read failed writes{accounts.fixes,accounts.logins}
+accounts.logins.read read writes{accounts.fixes,accounts.logins}
 accounts.migrate value writes{}
 accounts.pair value writes{}
 accounts.prompt value writes{}

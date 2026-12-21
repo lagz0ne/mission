@@ -156,21 +156,6 @@ export const saveToken = operation({
   },
 });
 
-/** A direct mount also works without a route loader. */
-export const profilesKit = resource({
-  label: "paseo.profiles.kit",
-  depends: { readProfiles },
-  factory: ({ readProfiles }) => {
-    const self = {
-      shows: (box: HTMLElement | null) => {
-        if (box) void readProfiles.run({ input: { automatic: true } });
-        return undefined;
-      },
-    };
-    return self;
-  },
-});
-
 export const changeAccount = operation({
   label: "accounts.change.tab",
   input: accountRequest,
@@ -204,20 +189,5 @@ export const saveHarness = operation({
 
     await readProfiles.run({ input: {} });
     return answer;
-  },
-});
-
-/** The accounts on more machines whose rows are open in Engines > Accounts (by id); each starts closed. */
-export const openAccounts = data<readonly string[]>({ label: "paseo.profiles.open", initial: [] });
-
-/** Opens an account's machines, or closes them. */
-export const toggleAccount = operation({
-  label: "paseo.profiles.toggle",
-  input: z.object({ id: z.string() }),
-  depends: { open: openAccounts.controller },
-  run: ({ open }, { input: { id } }) => {
-    const opened = !open.get().includes(id);
-    open.set(opened ? [...open.get(), id] : open.get().filter((other) => other !== id));
-    return opened ? ({ kind: "opened" } as const) : ({ kind: "closed" } as const);
   },
 });

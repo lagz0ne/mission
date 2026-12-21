@@ -9,13 +9,13 @@ import { readEngines, saveEngines } from "@/paseo/engines";
 import { ChangeEngines } from "@/paseo/engines-change";
 import { DefaultsSection } from "@/paseo/engines-defaults";
 import { cli } from "@/paseo/profile-cli.server";
-import { ProfilesSection } from "@/paseo/profiles-screen";
+import { readProfiles } from "@/paseo/profiles";
 
 import "@/style.css";
 
 import { enginesChanges, enginesDown, fakeLink, joined } from "./paseo-side";
 
-// Engines > Accounts, Defaults and Rolling in a page.
+// Engines: the new-lead defaults and the rolling in a page (the sheet of Accounts holds them).
 
 const answers: Record<string, unknown> = {
   getProvidersSnapshot: {
@@ -55,111 +55,6 @@ const answers: Record<string, unknown> = {
   listProviderUsage: { providers: [] },
 };
 
-test("a linked host's accounts sit in the one list, and a provider it cannot run folds away", async () => {
-  const snapshot = {
-    entries: [
-      {
-        provider: "claude",
-        label: "Claude",
-        status: "ready",
-        enabled: true,
-        source: "builtin",
-        models: [
-          { id: "opus", label: "Opus" },
-          { id: "haiku", label: "Haiku" },
-        ],
-      },
-      {
-        provider: "gemini",
-        label: "Gemini",
-        status: "unavailable",
-        enabled: true,
-        source: "builtin",
-      },
-      {
-        provider: "opencode",
-        label: "OpenCode",
-        status: "ready",
-        enabled: false,
-        source: "builtin",
-      },
-    ],
-  };
-  const fake = fakeLink([], false, {
-    call: async (method, _args, server) =>
-      method === "listHosts"
-        ? { hosts: [{ serverId: "srv_box", label: "box", status: "online", enabled: true }] }
-        : method === "getLastServerInfoMessage"
-          ? { serverId: server ?? "home" }
-          : method === "getProvidersSnapshot"
-            ? snapshot
-            : method === "listProviderUsage"
-              ? {
-                  providers: [
-                    {
-                      providerId: "claude",
-                      displayName: "Claude",
-                      status: "unavailable",
-                      planLabel: null,
-                      windows: [],
-                    },
-                  ],
-                }
-              : (answers[method] ?? null),
-  });
-  const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
-
-  const live = await joined(fake.link, {
-    first: () => exits({ store: localStorage }),
-    capsules: [],
-    server: [
-      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
-    ],
-  });
-  const host = document.createElement("div");
-
-  document.body.append(host);
-  const root = createRoot(host);
-
-  try {
-    await act(async () =>
-      root.render(
-        <ScopeProvider scope={live}>
-          <ProfilesSection />
-        </ScopeProvider>,
-      ),
-    );
-
-    // grouped by account: box's rows sit inside each account, in the one list
-    const far = "[data-profiles]";
-    await expect
-      .poll(() => host.querySelector(`${far} details[data-inactive]`)?.textContent ?? "")
-      .toContain("Off or unavailable (2)");
-    expect(
-      host.querySelector(`${far} details[data-inactive] [data-host-account='gemini']`),
-    ).not.toBeNull();
-    expect(
-      host.querySelector(`${far} details[data-inactive] [data-host-account='claude']`),
-    ).toBeNull();
-    // a provider turned off on the host waits in its fold, to be turned on again
-    expect(
-      host.querySelector(`${far} details[data-inactive] [data-host-account='opencode']`),
-    ).not.toBeNull();
-    // the daemon's own "unavailable" is the same tag, not a red line
-    await expect
-      .poll(() => host.querySelector("[data-profile='claude'] [data-usage]")?.textContent)
-      .toBe("no usage");
-    // an account with no usage read is one tag, and its border has no bar
-    expect(
-      host.querySelector(`${far} [data-host-account='claude'] [data-usage]`)?.textContent,
-    ).toBe("no usage");
-    expect(host.querySelector(`${far} [data-host-account='claude'] [data-usage-edge]`)).toBeNull();
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-  }
-});
-
 test("Defaults and Rolling show the mission config, with each account's room", async () => {
   const fake = fakeLink([], false, {
     call: async (method) =>
@@ -198,10 +93,10 @@ test("Defaults and Rolling show the mission config, with each account's room", a
       root.render(
         <ScopeProvider scope={live}>
           <DefaultsSection />
-          <ProfilesSection />
         </ScopeProvider>,
       ),
     );
+    await live.run(readProfiles, { input: {} });
     await live.run(readEngines, { input: {} });
 
     await expect
@@ -249,10 +144,10 @@ test("the change form saves the lead and the rolling order, and says so", async 
       root.render(
         <ScopeProvider scope={live}>
           <DefaultsSection />
-          <ProfilesSection />
         </ScopeProvider>,
       ),
     );
+    await live.run(readProfiles, { input: {} });
     await live.run(readEngines, { input: {} });
     await expect.poll(() => host.querySelector("[data-change]")).not.toBeNull();
 
@@ -335,10 +230,10 @@ test("a lead model or rolling account the server does not offer now stays in the
               rotation: { ...got.rotation, fallback: [], rooms: [...got.rotation.rooms] },
             }}
           />
-          <ProfilesSection />
         </ScopeProvider>,
       ),
     );
+    await live.run(readProfiles, { input: {} });
     await expect.poll(() => host.querySelector("select[name=lead]")).not.toBeNull();
 
     const lead = host.querySelector("select[name=lead]");
