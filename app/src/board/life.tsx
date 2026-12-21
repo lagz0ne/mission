@@ -118,6 +118,20 @@ function RetireQuestion(props: {
 }
 
 /**
+ * Puts retire's question away as it mounts: a mark drawn only while the question is asked and its mission has more than
+ * one lead (leadOf, many). Hidden alone, the question stayed asked, and came back on its own once one lead was left.
+ */
+const retireDrop = resource({
+  label: "board.retireDrop",
+  depends: { ask: askRetire },
+  factory:
+    ({ ask }) =>
+    (node: HTMLElement | null) => {
+      if (node) void ask.run({ input: "" });
+    },
+});
+
+/**
  * Retire's question for a mission's held menu: outside the menu, open while its mission is the one asked (admin.ts),
  * so the menu shuts as it opens. A retire that did not go says why at the menu's foot.
  */
@@ -133,6 +147,7 @@ export function RetireAsk({ project, slug }: { project: string; slug: string }) 
     leads.same,
   );
   const working = pick.kind === "one" && pick.lead.agent.status === "running";
+  const drop = useResource(retireDrop);
 
   const ask = useRun(askRetire);
   const fail = useRun(failAdmin);
@@ -145,11 +160,13 @@ export function RetireAsk({ project, slug }: { project: string; slug: string }) 
   });
 
   return (
-    // more than one lead (a second came while it was open): the question shuts, as the menu offers no retire then
+    // more than one lead (a second came while it was open): the question shuts and is put away, as the menu offers no
+    // retire then
     <AlertDialog
       open={shown && pick.kind !== "many"}
       onOpenChange={(open) => (open ? undefined : ask.run({ input: "" }))}
     >
+      {shown && pick.kind === "many" ? <span hidden data-retire-drop ref={drop} /> : null}
       <RetireQuestion
         project={project}
         slug={slug}

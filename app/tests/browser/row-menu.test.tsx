@@ -1,7 +1,7 @@
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
 
-import { askRetire } from "@/board/admin";
+import { askRetire, retireAsked } from "@/board/admin";
 
 import { click, leg, mission, named, openMission } from "./mission-screen";
 
@@ -349,5 +349,7 @@ test("two open leads for one mission: its held menu offers no start, stop or ret
   await act(() => screen.tab.run(askRetire, { input: "mission/twin" }));
   await new Promise((done) => setTimeout(done, 100));
   expect(asking()).toBeNull();
+  // and it is put away, so it does not come back by itself once one lead is left
+  await expect.poll(() => screen.tab.controller(retireAsked).get()).toBe("");
   await screen.close();
 });
