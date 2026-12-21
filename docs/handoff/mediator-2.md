@@ -66,6 +66,10 @@ and stays free to talk with the human and the other leads.
    Way back: sh dist/mediator-2/goback.sh (in the mediator-2 worktree's dist, not in git).
 2. At a quiet time: restart the mission daemon, so running leads' MCP tools get the new code (it stops every lead).
 3. live-3 done 13:05 (the human's yes): bin + release cb9bed94; the hold trusts WAITING: jobs. Way back: goback-3.sh.
+   live-4 done 13:56: bin + release d9a4ba81 (doer rules round 3, far-hold code). Way back: goback-4.sh.
+   far-install done 13:57 (the human's yes): controller restarted (systemctl --user stop its unit; mission daemon start),
+   mission-setup --host vibea (settings backup on vibea). vibea2 runs no leads: install there when it does.
+   tell done 13:58: transition prompt (docs/research/mediator-2/transition.md) to 10 leads, delivery by 14:13.
 4. far-hold: design in docs/research/mediator-2/far-hold.md (worker far-hold.1), then build; tell the human what
    changes on vibea and vibea2 before installing. 5. doer: rules, hook and who for one doer per mission (docs/research/mediator-2/doer-rules.md), queued to the doer.
    tell: each live lead runs mission rules <key> (after live-3).
