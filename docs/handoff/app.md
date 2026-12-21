@@ -524,7 +524,16 @@ In the ledger: `mission ledger mission/app --verify`.
   several daemons names a workspace's owner with workspaceHost; the daemon beside the home is not checked).
 - xr-s3 (34719911, live src-6c63067 12-21 14:15; way back src-c1d53df): push scans farLeads too: a far lead's ended
   turn, error and new permission send a note (tag by mission; no terminal note for a far lead).
+- xr-s4 (986c85d1 + f51e15fb + 13c0fb37, codex clean): one picker of a mission's lead, leadOf (src/paseo/lead-of.ts):
+  one (the lead not closed; with none, the newest closed, a lead that sleeps), many (more than one not closed), none,
+  unknown (reach not on). Each screen reads it with useData(agents, ..., leads.same); tinker counts a custom hook as a
+  plain function, so each screen has the four lines. Many: no chat, no start, stop or retire; the foot names each
+  lead and says run mission doctor. retire.ts (cancels the running one), new-mission.ts (a lead not known before) and
+  terms.ts (by workspace) keep their own find.
 - mission-row-shift.test.tsx fails in each full tinker check (12-21) and passes alone: leg row-shift-flake.
+  genui-files.test.tsx failed once in a full run (15:38) and passes alone.
+- scripts/sweep.ts:283 (bugee's f4cab89b) fails the complexity rule on main: tinker check stops at rules. Told bugee;
+  my checks ran with that line changed locally, not committed.
 - eng-compact-args (d48acf9d, live src-c1d53df 12-21 13:57; way back src-9898018): Auto compacting reads the env in an
   account's --settings (Paseo's options.extraArgs.settings) over its env, also inherited from the provider it extends;
   Set writes the keys that text holds there (a profile gets its own copy) and both keys in the env.
