@@ -61,6 +61,11 @@ async function row(host: HTMLElement, selector: string) {
   return target;
 }
 
+/** The mission's facts and road sit above the chat; they come with the board, after the chat's first rows. */
+async function settled(host: HTMLElement) {
+  await row(host, "[data-facts]");
+}
+
 async function highlight(target: HTMLElement, focus = target) {
   // An expanding fold can bring another control under the pointer.
   await userEvent.unhover(target);
@@ -89,6 +94,7 @@ test("hover and keyboard focus distinguish the step, tool and sub-agent without 
   await page.viewport(1024, 900);
   const { element, close } = await view();
   try {
+    await settled(element);
     const card = await row(element, "[data-subagent] > summary");
     const steps = await row(element, "[data-steps] > summary");
     await highlight(steps);
@@ -106,6 +112,7 @@ test("the work summary, sub-agent and job highlight individually over the compos
   await page.viewport(480, 900);
   const { element, close } = await view();
   try {
+    await settled(element);
     const summary = await row(element, "[data-subagents] > summary");
     await highlight(summary);
     await userEvent.click(summary);
