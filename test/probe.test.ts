@@ -79,7 +79,7 @@ test("a usage read names the host's accounts: one it leaves out goes; its wait k
 });
 
 test("a kept probe that does not read is left out", () => {
-  const ok = { id: "a", host: "h", by: "usage", ok: true, why: "", at: 1 };
+  const ok = { id: "a", host: "h", by: "usage" as const, ok: true, why: "", at: 1 };
   expect(probesRead([ok, { ...ok, by: "x" }, { ...ok, ok: "yes" }, null, { ...ok, at: "1" }, { ...ok, ok: null }])).toEqual([ok, { ...ok, ok: null }]);
   expect(probesRead({})).toEqual([]);
 });

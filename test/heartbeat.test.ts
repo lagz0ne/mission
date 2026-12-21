@@ -12,7 +12,7 @@ const AT = Date.parse("2026-12-21T06:00:00Z");
 const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
   checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {},
   rotation: { accounts: ["claude", "claude-t"], switchAt: 95, fallback: ["claude-t", "codex-t", "odd"] } };
-const chat = (account: string, status: string, lastError = "", createdAt = "2026-12-21T05:00:00Z"): PortAgent => ({ id: "hb-" + account, title: null, status,
+const chat = (account: string, status: string, lastError = "", createdAt = "2026-12-21T05:00:00Z", more: Partial<PortAgent> = {}): PortAgent => ({ id: "hb-" + account, title: null, status, ...more,
   metadata: {}, workspaceId: "w", cwd: "/tmp", createdAt, background: true, provider: account, model: "claude-haiku-5-5", mode: null, thinking: null,
   labels: { role: "heartbeat", account }, ...(lastError ? { lastError } : {}) });
 
@@ -25,7 +25,7 @@ function world(chats: PortAgent[], usage: PortUsage[] = [{ id: "claude", status:
     agents: async () => chats,
     heartbeat: async (h: { account: string; model: string; thinking: string; dir: string; prompt: string }) => { did.push(`start ${h.account} ${h.model} ${h.thinking || "-"} ${h.dir} ${h.prompt === BEAT_PROMPT}`); return "new"; },
     send: async (id: string, text: string) => { did.push(`send ${id} ${text === BEAT_PROMPT}`); return {}; },
-    archiveAgent: async (id: string) => { did.push(`archive ${id}`); return ""; },
+    archiveAgent: async (id: string) => { did.push(`archive ${id}`); if (id.includes("stuck")) throw new Error("archive refused"); return ""; },
   } as unknown as PaseoPort;
   return { port, did };
 }
@@ -100,4 +100,28 @@ test('"probe" in the config: the pace is kept between 1 and 5 min; a cheap model
   expect(probeOf({ beatMs: 900_000, cheap: { claude: { model: "claude-haiku-5-5", thinking: "low" }, codex: { thinking: "low" } } }))
     .toEqual({ probe: { beatMs: 300_000, dir: "/tmp", cheap: { claude: { model: "claude-haiku-5-5", thinking: "low" } } } });
   expect(probeOf({ beatMs: 1000, dir: "/w" })).toEqual({ probe: { beatMs: 60_000, dir: "/w", cheap: {} } });
+});
+
+test("an idle chat whose last turn hit the usage limit is not ok; a chat with work queued or held waits, with no second prompt", async () => {
+  const { port, did } = world([chat("claude-t", "idle", "You've hit your session limit · resets 3pm (UTC)"), chat("codex-t", "idle", "", undefined, { busy: true })]);
+  const { got } = await beat(withCodex, port);
+  expect(got[0]?.[1].map((p) => `${p.id} ${String(p.ok)}`)).toEqual(["claude-t false"]);
+  expect(did.filter((d) => d.includes("codex-t"))).toEqual([]);
+});
+
+test("the same turn is told once: a beat whose prompt did not go makes no fresh probe", async () => {
+  const chats = [chat("claude-t", "idle", "", undefined, { updatedAt: "2026-12-21T05:59:00Z" })];
+  const { port } = world(chats);
+  const { got } = await beat(base, port);
+  expect(got.length).toBe(1);
+});
+
+test("a day-old chat that is not archived stays the account's chat: no second chat, it beats on", async () => {
+  const old = new Date(AT - CHAT_MS).toISOString();
+  const stuck = { ...chat("claude-t", "idle", "", old), id: "hb-stuck" };
+  const { port, did } = world([stuck]);
+  const { said } = await beat(base, port);
+  expect(did.filter((d) => d.startsWith("start"))).toEqual([]);
+  expect(did.slice(0, 2)).toEqual(["archive hb-stuck", "send hb-stuck true"]);
+  expect(said[0]).toBe("accounts: claude-t on smith: its old heartbeat was not archived: archive refused");
 });

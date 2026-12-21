@@ -5,6 +5,7 @@
 // reads how the chat's last turn ended, then sends one short prompt into the same chat. A turn that ended in an error:
 // the account is not ok, with that error. A turn that ran: ok. A turn still running: no news yet. A chat that is gone:
 // a new one. A chat a day old is archived and a new one starts, so its history stays short.
+import { LIMIT } from "mission-core/accounts.ts";
 import type { Config, PaseoPort, PortAgent } from "mission-core/types.ts";
 
 import type { KeepAccounts } from "./rotation.ts";
@@ -20,12 +21,16 @@ export const CHEAP: Record<string, { model: string; thinking: string }> = { clau
 export const probeWord = (c: Config): { beatMs: number; dir: string; cheap: Record<string, { model: string; thinking: string }> } =>
   ({ beatMs: c.probe?.beatMs ?? 270_000, dir: c.probe?.dir ?? "/tmp", cheap: { ...CHEAP, ...c.probe?.cheap } });
 
-/** What a chat's last turn says of its account: null while a turn runs or the chat starts. */
+/** Whether a chat has work in hand: a turn runs, waits in its queue or on a permission, or it starts. */
+export const pending = (chat: PortAgent): boolean => chat.busy === true || chat.status === "running" || chat.status === "initializing";
+
+/** What a chat's last turn says of its account: null while it has work in hand. A turn that failed, or that stopped on
+ *  the usage limit (Paseo can put such a chat back to idle with the limit in its last error), is not ok. */
 export function beatOf(chat: PortAgent, host: string, at: number): Probe | null {
-  if (chat.status === "running" || chat.status === "initializing") return null;
+  if (pending(chat)) return null;
 
   const id = chat.labels.account ?? "";
-  if (chat.status === "error") return { id, host, by: "heartbeat", ok: false, why: chat.lastError || "its turn failed", at };
+  if (chat.status === "error" || LIMIT.test(chat.lastError ?? "")) return { id, host, by: "heartbeat", ok: false, why: chat.lastError || "its turn failed", at };
   return { id, host, by: "heartbeat", ok: true, why: "", at };
 }
 
@@ -44,6 +49,8 @@ export interface KeepBeats {
 export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close: () => void } {
   const now = o.now ?? Date.now;
   const said = new Set<string>();
+  // each chat's last change that a probe told: the same change again is no new turn, so no new probe
+  const told = new Map<string, string>();
   const sayOnce = (line: string): void => { if (!said.has(line)) { said.add(line); o.say?.(line); } };
   const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -52,18 +59,28 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     catch (e) { o.say?.(`accounts: ${account} on ${name}: its heartbeat did not start: ${why(e)}`); }
   };
 
-  // one account on one host: start its chat, or read its last turn and beat again
+  // a chat's last turn, once for each change of the chat (a beat whose prompt did not go tells nothing new)
+  const fresh = (chat: PortAgent, name: string): Probe | null => {
+    const mark = chat.updatedAt ?? chat.lastUserMessageAt ?? "";
+    if (told.get(chat.id) === mark) return null;
+
+    const probe = beatOf(chat, name, now());
+    if (probe) told.set(chat.id, mark);
+    return probe;
+  };
+
+  // one account on one host: start its chat, or read its last turn and beat again; a chat with work in hand waits
   const one = async (port: PaseoPort, name: string, account: string, chats: PortAgent[], w: ReturnType<typeof probeWord>, cheap: { model: string; thinking: string }): Promise<Probe | null> => {
     const chat = chats.find((a) => a.labels.role === "heartbeat" && a.labels.account === account && a.status !== "closed");
     if (!chat) { await start(port, name, account, w, cheap); return null; }
 
-    const probe = beatOf(chat, name, now());
-    if (!probe) return null;
+    if (pending(chat)) return null;
 
+    const probe = fresh(chat, name);
+    // a day-old chat makes way, once it is archived (one that is not stays the account's chat)
     if (now() - Date.parse(chat.createdAt) >= CHAT_MS) {
-      await port.archiveAgent(chat.id).catch((e: unknown) => o.say?.(`accounts: ${account} on ${name}: its old heartbeat was not archived: ${why(e)}`));
-      await start(port, name, account, w, cheap);
-      return probe;
+      const gone = await port.archiveAgent(chat.id).then(() => true, (e: unknown) => { o.say?.(`accounts: ${account} on ${name}: its old heartbeat was not archived: ${why(e)}`); return false; });
+      if (gone) { told.delete(chat.id); await start(port, name, account, w, cheap); return probe; }
     }
 
     await port.send(chat.id, BEAT_PROMPT, { steer: false, from: "" }).catch((e: unknown) => o.say?.(`accounts: ${account} on ${name}: no heartbeat sent: ${why(e)}`));
