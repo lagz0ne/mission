@@ -191,6 +191,9 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
    ship, a soak, the checks on main.
 
 ## Waiting on the human
+- 2026-12-21 08:2x UTC. Duke said "b-mail-size: A": `mission send` refuses text over 16 KB with a new error line
+  (use a commit or a file), and the mailbox shows a note over 4096 characters as its head plus a [cut: ...] line.
+  This is the yes for that output change (06c3b01).
 - 2026-12-17 07:58 UTC. Duke said “Yes, and fix attachment as well” to the recommended A and yes.
   Block start/new/adopt only for missions tied to an unreachable machine. Duke approved the needed output changes
   for doctor, retire, send errors and who @id. The app team will deploy the attachment fix after both sets of checks.
