@@ -5,10 +5,17 @@ import { describe, expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { createScope } from "@tinkered/core";
+import { readFileSync } from "node:fs";
+
+import { runCheckProcess } from "../server/core/check.ts";
+import { runCli } from "../server/core/cli.ts";
 import { rulesLead } from "../server/core/texts.ts";
+import { rulesLead as appRulesLead, USAGE } from "../src/mission/texts.ts";
+import { fakePort } from "./fake-paseo.ts";
 import { loadState } from "./fake-paseo.ts";
 import { runApp } from "./tinker/run-app.ts";
-import { buildWorld, NOW, ROOT, STATE, settle } from "./world.ts";
+import { buildWorld, NOW, ROOT, STATE, settle, worldConfig } from "./world.ts";
 
 const SELF = "/opt/mission/bin/mission";
 const MARK = join(ROOT, "home", ".paseo", ".mission-daemon");
@@ -18,6 +25,25 @@ const setState = (f: (st: ReturnType<typeof loadState>) => void) => { const st =
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const POINTER = 'Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".';
 const owned = () => { buildWorld(); writeFileSync(MARK, ""); };
+/** the lead rules of the app core (src/mission), as its scope runs them */
+const appRules = async (v: Parameters<typeof rulesLead>[0]): Promise<string> => {
+  const live = createScope({});
+  await live.ready;
+  try { return await live.run(appRulesLead, { input: v }); } finally { await live.close(); }
+};
+/** a command through the plugin core (server/core), as the golden tests run it */
+const core = (argv: string[], env: Record<string, string> = {}) => runCli(argv, { cfg: worldConfig(env), cwd: ROOT, agentId: "", taskActor: "", now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) });
+/** the agreed lead rules (docs/research/mediator-2/prompt-next.md, the human's yes 12-21 08:55), filled in */
+const agreed = (key: string, wt: string, br: string, mail?: number): string => {
+  const doc = readFileSync(join(import.meta.dir, "..", "docs", "research", "mediator-2", "prompt-next.md"), "utf8");
+  const block = /## Lead rules\n[\s\S]*?~~~text\n([\s\S]*?)\n~~~/.exec(doc)?.[1] ?? "";
+  const [p = ""] = key.split("/");
+  const lines = block.replaceAll("<p>/<s>", key).replaceAll("<p>/reporter", `${p}/reporter`).replace("<worktree>", wt).replace("<branch>", br)
+    .replace("<minutes>", String(mail ?? "")).split("\n");
+  const from = lines.findIndex((l) => l.startsWith("Mail ")), to = lines.findIndex((l) => l.startsWith("Handle "));
+  return (mail ? lines : [...lines.slice(0, from), ...lines.slice(to + 1)]).join("\n");
+};
+const FIRST = (slug: string, goal: string, long: boolean) => `${slug}: ${goal}.\n${long ? "Long run. Start as mediator. Repeat until stopped.\n" : ""}Write the mission page at the top of docs/handoff/${slug}.md. Use docs/handoff/README.md for the rest.\nGet the human's yes before anyone builds.\n`;
 
 describe("a lead's session on Mission's daemon", () => {
   test("start: its id chosen here, the rules of its mission as the system prompt, the mission tools told the id, home and config", async () => {
@@ -29,10 +55,10 @@ describe("a lead's session on Mission's daemon", () => {
     expect(id).toBe(c?.session?.agentId);
     const rules = (await run(["rules", "gamma/solo"])).stdout.replace(/\n$/, "");
     expect(c?.session?.systemPrompt).toBe(rules);
-    expect(rules).toStartWith("These are your lead rules");
+    expect(rules).toStartWith("Plan the work. Check the result. Report to the human.\n");
     expect(c?.session?.mcpServers).toEqual({ mission: { type: "stdio", command: SELF, args: ["mcp"], env: { PASEO_AGENT_ID: id, PASEO_HOME: join(ROOT, "home", ".paseo"), MISSION_CONFIG: join(ROOT, "config.json") } } });
     // the first prompt points to the rules instead of carrying them twice; the rest of the run is as before
-    expect(c?.prompt).not.toContain("These are your lead rules");
+    expect(c?.prompt).not.toContain("Plan the work. Check the result.");
     expect(c?.prompt).toEndWith(POINTER);
     expect(c?.labels).toEqual({ project: "gamma", mission: "solo", role: "lead", gen: "1" });
     expect(r.stderr).not.toContain("mission:");
@@ -46,27 +72,43 @@ describe("a lead's session on Mission's daemon", () => {
     expect(a?.session?.agentId).not.toBe(b?.session?.agentId);
     expect(a?.session?.systemPrompt).toContain("mission claim gamma/fresh");
     expect(b?.session?.systemPrompt).toContain("mission claim gamma/other");
-    expect(a?.prompt).toStartWith("fresh: a new goal.");
-    expect(a?.prompt).toEndWith(POINTER);
+    expect(a?.prompt).toBe(FIRST("fresh", "a new goal", false) + POINTER);
   });
-  test("orchestration keeps the lead available during long or high-traffic missions in both cores", async () => {
+  test("a long run starts as mediator: its first message says so, its rules have Mode, Solo and Mediator", async () => {
     owned();
     expect((await run(["new", "gamma/busy", "keep watch", "--long"])).code).toBe(0);
-    const system = lastRun()?.session?.systemPrompt;
-    const mission = { p: "gamma", s: "busy", dir: ROOT, hd: ROOT, id: "" };
-    const main = rulesLead(mission);
-    const branch = rulesLead({ ...mission, wt: ROOT, br: "m-busy" });
-    expect(main).toContain("share one checkout");
-    expect(branch).toContain("on branch m-busy");
-    for (const rules of [system, main, branch]) {
-      expect(rules).toContain("For long-running or high-traffic missions");
-      expect(rules).toContain("orchestration mode");
-      expect(rules).toContain("project manager");
-      expect(rules).toContain("Delegate implementation to workers");
-      expect(rules).toContain("available to the human");
-      expect(rules).toContain("owner, scope, progress, evidence, blockers and next step");
+    const c = lastRun(), system = c?.session?.systemPrompt ?? "";
+    expect(c?.prompt).toBe(FIRST("busy", "keep watch", true) + POINTER);
+    expect(system).toStartWith("Plan the work. Check the result. Report to the human.\n");
+    for (const line of ["\nGoal\n", "\nMode\n", "Start solo by default. Start as mediator for --long.\n", "\nSolo\nBuild it yourself.\n", "\nMediator\n", "with mission claim gamma/busy <paths>.\n", "\nReport\n"]) expect(system).toContain(line);
+    expect(system).not.toContain("orchestration mode");
+    expect(system).toEndWith("End a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.");
+  });
+  test("the lead rules are the agreed text, the same in both cores, with mail lines only when mail is on", async () => {
+    const v = { p: "gamma", s: "busy", dir: ROOT, hd: ROOT, id: "", wt: "/w/busy", br: "m-busy" };
+    for (const mail of [undefined, 15]) {
+      const want = agreed("gamma/busy", "/w/busy", "m-busy", mail), core = rulesLead({ ...v, mail });
+      expect(core).toBe(want);
+      expect(await appRules({ ...v, mail })).toBe(want);
+      expect(core.includes("Mail goes once per 15 min window.")).toBe(mail !== undefined);
     }
-    expect((await run(["rules", "gamma/reporter"])).stdout).not.toContain("orchestration mode");
+    // a mission in the main checkout: the folder, no branch; the rest as with a worktree
+    const main = rulesLead({ ...v, wt: undefined, br: undefined });
+    expect(main).toContain("\nWork and test only in " + ROOT + ".\n");
+    expect(await appRules({ ...v, wt: undefined, br: undefined })).toBe(main);
+    // the rules command of both cores, mail off and on
+    buildWorld();
+    const cfg = JSON.parse(readFileSync(join(ROOT, "config.json"), "utf8"));
+    writeFileSync(join(ROOT, "config-mail.json"), JSON.stringify({ ...cfg, mediator: "on", mediatorWindow: 15 }));
+    for (const env of [{}, { MISSION_CONFIG: join(ROOT, "config-mail.json") }] as Record<string, string>[]) {
+      const app = await runApp({ argv: ["rules", "gamma/solo"], env }, NOW), plugin = await core(["rules", "gamma/solo"], env);
+      expect(app.stdout).toStartWith("Plan the work.");
+      expect(plugin.stdout).toBe(app.stdout);
+    }
+    expect((await run(["rules", "gamma/reporter"])).stdout).toStartWith("You are the reporter of project gamma");
+  });
+  test("usage names --leg on claim and free", () => {
+    expect(USAGE).toContain(" | mission claim|free <project>/<slug> <file or folder>... [--leg <leg>] | ");
   });
   test("a reporter gets the reporter's rules", async () => {
     owned();
@@ -81,7 +123,7 @@ describe("a lead's session on Mission's daemon", () => {
     expect((await run(["start", "gamma/solo"])).code).toBe(0);
     const c = lastRun();
     expect("session" in (c ?? {})).toBe(false);
-    expect(c?.prompt).toContain("These are your lead rules");
+    expect(c?.prompt).toContain("Plan the work. Check the result. Report to the human.\n");
   });
   test("Mission's daemon but a program that cannot be named: one line, no session", async () => {
     owned();
@@ -101,7 +143,7 @@ describe("a lead's session on Mission's daemon", () => {
     expect((await run(["start", "gamma/solo"], { MISSION_SELF: SELF, MISSION_LEAD: "copilot/gpt-5" })).code).toBe(0);
     const c = lastRun();
     expect(c?.session?.mcpServers?.mission?.command).toBe(SELF);
-    expect(c?.prompt).toContain("These are your lead rules");
+    expect(c?.prompt).toContain("Plan the work. Check the result. Report to the human.\n");
     expect(c?.prompt).not.toContain(POINTER);
   });
   test("an old daemon: its error, then what to do", async () => {

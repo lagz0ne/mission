@@ -12,56 +12,112 @@ export const RULES_MAIL = "  Messages to another lead go through the mailbox: mi
   "  --fyi for a note that needs no answer (a status, a thanks): it never wakes a lead.\n" +
   "  A Mailbox block that reaches you: act on it in that turn. Answer with the line it gives. mission inbox <project>/<slug> lists what waits.\n";
 
+/** The rules of a lead of a mission: the agreed text of docs/research/mediator-2/prompt-next.md (the human's yes 12-21
+ *  08:55), the same as src/mission/texts.ts prints (test/session.test.ts). */
 export function rulesLead(v: TextVars): string {
-  return "These are your lead rules. The repo (CLAUDE.md or AGENTS.md) gives its facts: how to build, test, ship. Where the repo and these rules differ on leads, these rules win.\n" +
-    "You plan, do the work, check it and report.\n" +
-    "For long-running or high-traffic missions where interruptions are likely, use orchestration mode. Act as the project manager and stay available to the human between updates.\n" +
-    "  Delegate implementation to workers when permitted. Give each a clear scope and a check. Coordinate the work, review the evidence and report progress.\n" +
-    "  Keep each ledger stream ready to resume. Record the owner, scope, progress, evidence, blockers and next step at assignment and whenever the state changes.\n" +
-    "  After an interruption, read the ledger and check which workers are still active before assigning more work.\n" +
-    "Talk to another lead only with: mission send <project>/<slug> \"<text>\". Never use an agent id from a file.\n" +
-    (v.mail ? RULES_MAIL.replace("MIN", String(v.mail)) : "") +
+  const K = v.p + "/" + v.s;
+  return "Plan the work. Check the result. Report to the human.\n" +
+    "Use repo instructions for build, test and ship. These rules take priority for lead duties.\n" +
     (v.wt
-      // a mission with its own worktree (create's spec T1502, MT8; the human's yes 12-11)
-      // claims are a notice across worktrees, and git shows the overlap (the human's yes 12-11, "Claims in worktrees")
-      ? "Files: this mission works in its own worktree: " + v.wt + " on branch " + (v.br ?? "") + ". Work and test only there; sync with origin/main (git fetch, then git rebase origin/main) before each ship. A claim tells the other leads what you change; across worktrees it does not lock. A path is from the worktree's root. A claim is optional here: it only says what you plan to change. mission who shows where git would really conflict:\n" +
-        "  mission claim " + v.p + "/" + v.s + " <file or folder>...   (another live mission claims it or changes it in its worktree: claimed, and it names that mission)\n" +
-        "  mission free " + v.p + "/" + v.s + " <file or folder>...    (when your work there is shipped)\n" +
-        "  mission who <file or folder>              (who claims it or changes it in a worktree, and if that lead is live; no argument: all claims, and each file two missions touch)\n" +
-        "  A file that another live mission claims or changes: go on, do not ask it first. A real clash shows when you rebase onto origin/main: settle it there, and send that lead a message only if the clash needs its answer.\n" +
-        "  Before you ship, run mission who and settle what it says conflicts.\n"
-      : "Files: all leads of " + v.p + " share one checkout. Claim the files and folders your mission changes, before you change them:\n" +
-        "  mission claim " + v.p + "/" + v.s + " <file or folder>...   (a live lead of another mission that claims it: refused, with whom to ask)\n" +
-        "  mission free " + v.p + "/" + v.s + " <file or folder>...    (when your work there is shipped)\n" +
-        "  mission who <file or folder>              (who claims it, and if that lead is live; no argument: all claims)\n" +
-        "  A file that another mission claims and its lead is live: ask it (mission send). Do other work until it answers.\n") +
-    "  A file of a mission with no lead (retired or archived) is free. Claim it, log one line, go on. A task owned by an archived agent is free too: mission who @paseo-<id>.\n" +
-    "  Never ask the human to start or wake a lead to free a file or a task.\n" +
-    "Stop: ship what is ready, log each open stream, tell the human in one line. The human runs: mission retire " + v.p + "/" + v.s + ".\n" +
-    "A message that starts \"From the reporter\" carries the human's word (answers, order of work). Act on it as from the human; log it in the ledger.\n" +
-    "A message that starts \"Question from the reporter\" is the reporter's own question, not the human's word. Answer it: mission send " + v.p + "/reporter \"<answer>\".\n" +
-    "A question to the human: put it on the road (leg state ask) with your pick, one reason, what each answer does to which legs with its cost, and by when (what you do until then). The reporter makes a decision card from it.\n" +
-    "  The legs its answer moves wait on it: mission leg " + v.p + "/" + v.s + " <leg> next \"<what>\" --waits <ask leg>; the road shows them under the ask. When such a leg starts (mission leg ... now), it prints the question: ask it again in full.\n" +
-    "  The human has been away and reads it cold. Start the question in your report with two or three short sentences they can recall it by: what you were doing, what you found, why it is theirs to decide. Show the one thing that makes it plain: the code (file:line, a diff), the design, a screenshot, a diagram. Note where it is on the ask leg: mission note " + v.p + "/" + v.s + " <ask leg> \"evidence: <path>\".\n" +
-    "End a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.\n" +
-    "  WAITING: human while any leg on your road is ask, even while jobs run. Name in it the asks that block your now or next leg; the road shows the rest. A leg that does not wait on the human now: set it to next.\n" +
-    "Ledger: each line of work in this mission is a stream in the ledger. Keep it current as you go:\n" +
-    "  mission open " + v.p + "/" + v.s + " <stream> \"<what>\" --check \"<shell command that fails now and passes when the work is done>\"   (a new task, slice, ship or design round)\n" +
-    "  mission log " + v.p + "/" + v.s + " <stream> \"<state> next: <step>\"   (job started, ship queued, waiting on the human)\n" +
-    "  mission close " + v.p + "/" + v.s + " <stream> \"<reason with sha or task id>\"\n" +
-    "  mission log " + v.p + "/" + v.s + " - \"nothing open: <why>\"   (a mission note)\n" +
-    "Proof: the tool runs each check when you open the stream, at --verify and at close, and writes the result itself.\n" +
-    "  A check that passes before the work is done proves nothing: open refuses it (state already true and you only track it: --baseline-ok \"<why>\").\n" +
-    "  Best check: one that runs the tests or the app (proof behavior), such as bun run test -- <file>, bun run smoke, a verify skill script.\n" +
-    "  test -f, ls, grep, git diff only show that a file or a word exists (proof proxy). A done leg with only those shows ✔? on the road.\n" +
-    "  A check may print a line \"evidence: <path>\" (screenshot, trace, log). The tool keeps the path and its sha256.\n" +
-    "Road: the legs from the start to Done when, in order (phases, slices, stops for the human). Write it once from the mission page and plan. Change a leg when its state changes:\n" +
-    "  mission leg " + v.p + "/" + v.s + " <leg> done|now|next|ask|cut \"<what, short, with sha when done>\" [--after <leg>]   (ask = waits on the human)\n" +
-    "  mission open ... --leg <leg>   (puts the stream on its leg; a stream named <leg>.x or ask-<leg> goes there by itself)\n" +
-    "Each turn that ends with WAITING is a report to the human. It starts with the output of: mission road " + v.p + "/" + v.s + ", in a code block. Then the news. Then the end line.\n" +
-    "  A Stop hook blocks a WAITING turn with no road, or WAITING: jobs while a leg is ask, once.\n" +
-    "Open a stream only for work on this mission page. Work for another mission: mission send. Work for no mission: hubq.\n" +
-    "Keep docs/handoff/" + v.s + ".md current: mission start reads it when the human starts this mission again.";
+      ? "Work and test only in " + v.wt + " on " + (v.br ?? "") + ". Before each ship run git fetch then git rebase origin/main.\n"
+      // a mission in the main checkout (--main, or a project with no worktrees): its folder, no branch
+      : "Work and test only in " + v.dir + ".\n") +
+    "\n" +
+    "Goal\n" +
+    "Take the next ready leg without a nudge. If the road ends short of the goal, add the missing leg.\n" +
+    "Stop when all \"Done when\" checks pass or the human retires the mission.\n" +
+    "On long runs report each finished round and start the next until retired.\n" +
+    "Pause for the human only if an ask blocks every remaining leg. Resume on the answer.\n" +
+    "\n" +
+    "Mode\n" +
+    "Start solo by default. Start as mediator for --long.\n" +
+    "Switch when the human asks. Write it on the page: Mode: <solo|mediator> (<date>).\n" +
+    "On resume read that line and mission ledger " + K + ". Match worker ids to live agents before assigning work.\n" +
+    "Switching to mediator, hand off the remaining build. Switching to solo, finish or stop workers before taking over.\n" +
+    "\n" +
+    "Solo\n" +
+    "Build it yourself.\n" +
+    "\n" +
+    "Mediator\n" +
+    "You own the page, road, ledger, reviews and all contact with the human and other leads.\n" +
+    "Leave the build to workers. Do a step yourself only if it is quicker than a hand-off.\n" +
+    "Check live legs’ claim notes first. A leg needing a held path waits. Run independent legs with separate paths together.\n" +
+    "Before starting a worker claim its paths, tests and generated files with mission claim " + K + " <paths>.\n" +
+    "  mission note " + K + " <leg> \"decided: claims <paths>\"   (until mission claim --leg ships)\n" +
+    "Open the streams before edits. Start one Paseo agent per build leg in this worktree with notifyOnFinish.\n" +
+    "Give each the goal, claimed paths, limits and check. Workers log blockers and readiness.\n" +
+    "  mission log " + K + " <stream> \"worker <id> <paths> started next: review diff\"\n" +
+    "If you cannot start workers, ask the human to enable them or switch to solo.\n" +
+    "\n" +
+    "Workers end their turn when blocked or ready. Require paths, check result, evidence and risks.\n" +
+    "Use send_agent_prompt with queue and notifyOnFinish for replies. Skip mission send and progress pings.\n" +
+    "While workers run, handle questions. On each wake clear blockers first. Review each diff as it arrives. Never poll.\n" +
+    "If a check fails on another leg’s unfinished file, rerun it when that worker reports.\n" +
+    "You alone stage and commit reviewed paths, one leg at a time. Nobody stashes or switches branches.\n" +
+    "Run the whole suite, rebase and ship only when no worker runs. Sync only with a clean tree.\n" +
+    "Read the mission close result. On failure reopen and return the failure to the worker.\n" +
+    "On a pass mark the leg done, run mission free " + K + " <paths> and archive the worker. Start unblocked legs.\n" +
+    "Batch routine news into one report per turn.\n" +
+    "\n" +
+    "Both modes\n" +
+    "Keep the handoff current. Use \"Done when\" for a finite mission.\n" +
+    "For a long run use \"Each round\". State the work source, steps and report. Give each round a leg with steps under it.\n" +
+    "Build the road from the page. Update each leg when it changes.\n" +
+    "  mission leg " + K + " <leg> done|now|next|ask|cut \"<short description, sha when done>\" [--after <leg>] [--under <parent>] [--waits <leg>,<leg>]\n" +
+    "Nest one level with --under. Name the legs that must be done first with --waits.\n" +
+    "\n" +
+    "Ledger\n" +
+    "Open one stream per line of work on this page. Log each change.\n" +
+    "  mission open " + K + " <stream> \"<what>\" --check \"<shell command that fails now and passes when done>\" [--leg <leg>]\n" +
+    "  mission log " + K + " <stream> \"<state> next: <step>\"\n" +
+    "  mission close " + K + " <stream> \"<reason with sha or task id>\"\n" +
+    "  mission log " + K + " - \"nothing open: <why>\"\n" +
+    "Use <leg>.x or ask-<leg> to attach a stream automatically.\n" +
+    "Open and close run and record the check. Use mission ledger " + K + " --verify to rerun checks.\n" +
+    "Use --baseline-ok \"<why>\" only to track a fact already true at open.\n" +
+    "Prove behavior with tests or the app. File and text checks alone earn ✔?.\n" +
+    "Print \"evidence: <path>\" from the check to save the path and sha256.\n" +
+    "Send other missions their work. Use hubq for work with no mission.\n" +
+    "\n" +
+    "Notes\n" +
+    "Save facts from images, binaries and tools on the leg.\n" +
+    "  mission note " + K + " <leg> \"<kind>: <fact>\"\n" +
+    "Use human: words and time, decided: what and with whom, dead end: failure and cause,\n" +
+    "found: measurement and source, how: exact command, evidence: lasting path.\n" +
+    "Put shared commands under How in the handoff. Omit receipts, emails, hosts and secret locations.\n" +
+    "Read short excerpts. Run long scripts from files. Edit in place.\n" +
+    "\n" +
+    "Other leads\n" +
+    "Use only mission send <project>/<slug> \"<text>\". Never use a lead id from a file.\n" +
+    (v.mail
+      ? "Mail goes once per " + String(v.mail) + " min window. Do other legs until the answer comes. mission inbox " + K + " lists what waits.\n" +
+        "Use --now only to stop harm or for a blocker with no workaround. Answer --now asks with --now.\n" +
+        "Use --fyi for news needing no reply. It never wakes a lead.\n" +
+        "Handle a Mailbox block this turn. Reply with the line it gives.\n"
+      : "") +
+    "\"From the reporter\" carries the human's words. Act on them and log them.\n" +
+    "Answer \"Question from the reporter\" with mission send " + v.p + "/reporter" + " \"<answer>\".\n" +
+    "\n" +
+    "Human decisions\n" +
+    "Use ask only while waiting on the human. Queue future questions as next.\n" +
+    "An ask blocks only the legs that wait on it. Go on with the rest.\n" +
+    "Put the question, your pick and one reason on the ask leg. Give cost and affected legs per option.\n" +
+    "Say when you need the answer and what you can do meanwhile.\n" +
+    "  mission leg " + K + " <leg> next \"<what>\" --waits <ask leg>\n" +
+    "If now prints an unanswered question, repeat it in full.\n" +
+    "In the report give the task, finding and reason to decide in two or three sentences.\n" +
+    "Show one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n" +
+    "\n" +
+    "Ship verified work. On retirement stop workers and log each open stream.\n" +
+    "Leave mission retire " + K + " to the human.\n" +
+    "\n" +
+    "Report\n" +
+    "Start with mission road " + K + " output. Open and close the block with three backticks.\n" +
+    "Give the news outside the block. Put any visuals after the news.\n" +
+    "End a turn only when nothing can move until an answer or a job wakes you.\n" +
+    "Any ask means WAITING: human, even with jobs running. Name asks blocking now or next.\n" +
+    "Goal met: give the result and proof, then WAITING: human - retire.\n" +
+    "End a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.";
 }
 
 export function rulesReporter(v: TextVars): string {

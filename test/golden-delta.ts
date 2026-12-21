@@ -1,11 +1,12 @@
 // The changes of output the human said yes to (docs/handoff/road-loop.md, "Decisions"), applied to what the bash CLI
 // printed when its golden files were recorded. The golden files stay as bash wrote them.
-import { DONE_HINT, ORCHESTRATION, RULES_DEPTH, RULES_NOTES, USAGE, FENCE, VISUAL_CARD, VISUAL_REPORT } from "../src/mission/texts.ts";
+import { DONE_HINT, USAGE, FENCE, VISUAL_CARD } from "../src/mission/texts.ts";
+import { rulesLead } from "../server/core/texts.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Gold } from "./golden-run.ts";
-import { agents, fixtures } from "./world.ts";
+import { agents, fixtures, ROOT } from "./world.ts";
 
 /** The Bash list recorded only handoffs. The extra unarchived leads in the test world
  *  have no handoff. Keep the original rows and the unreadable-daemon case unchanged. */
@@ -32,20 +33,13 @@ const hinted = (s: string, argv: readonly string[]): string => {
   return m ? s + DONE_HINT.replace(/KEY|LEG/g, (w) => (w === "KEY" ? m[1] ?? "" : m[2] ?? "")) : s;
 };
 
-/** The lead rules gain two lines (notes, small results) after the lines of the road (the human's yes, road-loop), and
- *  before them one line on --under and --waits (the human's yes, depth, 12-14). */
-const ROAD_LINES = /(  mission leg (\S+) <leg> done\|now\|next\|ask\|cut [^\n]*\n  mission open \.\.\. --leg [^\n]*\n)/g;
-const ruled = (s: string): string => s.replace(ROAD_LINES, (_, head: string, key: string) => head + RULES_DEPTH.replaceAll("KEY", () => key) + RULES_NOTES.replaceAll("KEY", () => key));
-
-/** The rules name no visual tool (the human's yes 12-04): a lead gains a line after the Stop hook line, a reporter's
- *  card line about a ui block becomes one about a visual tool. The plugin core (server/core) keeps its rules. */
+/** The rules name no visual tool (the human's yes 12-04): a reporter's card line about a ui block becomes one about a
+ *  visual tool. The plugin core (server/core) keeps its reporter rules. */
 const BASH_CARD = "  A ui block with answer buttons can follow the full card. It does not replace the card.\n";
-const STOP_LINE = "  A Stop hook blocks a WAITING turn with no road, or WAITING: jobs while a leg is ask, once.\n";
-export const visual = (s: string): string => s.split(BASH_CARD).join(VISUAL_CARD).split(STOP_LINE).join(STOP_LINE + VISUAL_REPORT);
+export const visual = (s: string): string => s.split(BASH_CARD).join(VISUAL_CARD);
 
-/** The road of a lead and the board of a reporter go in a three-backtick fence (the human's word 12-04). */
+/** The board of a reporter goes in a three-backtick fence (the human's word 12-04). */
 const fenced = (s: string): string => s
-  .split(", in a code block. Then the news. Then the end line.\n").join(", in a code block" + FENCE + ". Then the news, outside the block. Then the end line.\n")
   .replace(/(  1 Board      the output of mission board \S+), in a code block\.\n/g, (_, head: string) => head + ", in a code block" + FENCE + ".\n");
 
 /** The lifecycle fixes (the human's yes 12-08, road-loop lifecycle), applied to a whole golden case:
@@ -127,9 +121,23 @@ const recalled = (s: string): string => s
   .replace(/(  The legs its answer moves wait on it: mission leg (\S+) <leg> next [^\n]*ask it again in full\.\n)(?!  The human has been away)/g, (_, line: string, key: string) => line + RECALL(key))
   .replace(new RegExp(FRAME_DECISION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\*\\*Context:)", "g"), () => FRAME_DECISION + FRAME_CONTEXT)
   .split(PUT + REPORTER_CONTEXT).join(PUT).split(PUT).join(PUT + REPORTER_CONTEXT);
-// The human asked both cores to use orchestration mode on interruption-prone missions (12-17).
-const LEAD_PLAN = "You plan, do the work, check it and report.\n";
-export const questioned = (s: string): string => recalled(sixed(s)).replaceAll(LEAD_PLAN, LEAD_PLAN + ORCHESTRATION);
+/** The lead rules and first message of mediator-2 (the human's yes 12-21 08:55, docs/research/mediator-2/prompt-next.md):
+ *  a new text as a whole. The old rules of a lead become the rules of now for the same mission, worktree and mail
+ *  window, as both cores print them (test/session.test.ts holds them to the agreed text); the old first message of new
+ *  becomes the new one. The rules of a reporter stay. */
+const OLD_RULES = /These are your lead rules\. [\s\S]*?\nKeep docs\/handoff\/[^\n]*?\.md current: mission start reads it when the human starts this mission again\./g;
+const OLD_FIRST = /Write the mission page and get the human's yes\. Then create docs\/handoff\/([^\n]+?)\.md from docs\/handoff\/README\.md and keep it current\.\n/g;
+const OLD_LONG = "This is a long run: it goes on round after round, with no end. Its page has \"Each round\" in place of \"Done when\": where the work comes from, what one round does, how a round reports. Put each round on the road as a leg, with its legs under it (--under).\n";
+export const mediated = (s: string): string => s
+  .replace(OLD_RULES, (old) => {
+    const [, p = "", sl = ""] = /The human runs: mission retire ([^/\s]+)\/(\S+?)\.\n/.exec(old) ?? [];
+    const wt = /this mission works in its own worktree: (\S+) on branch (\S*)\./.exec(old), mail = /\(one a window, (\d+) min\)/.exec(old)?.[1];
+    const dir = join(ROOT, "proj", p);
+    return rulesLead({ p, s: sl, dir, hd: dir, id: "", ...(wt ? { wt: wt[1], br: wt[2] } : {}), ...(mail ? { mail: Number(mail) } : {}) });
+  })
+  .split(OLD_LONG).join("Long run. Start as mediator. Repeat until stopped.\n")
+  .replace(OLD_FIRST, (_, slug: string) => `Write the mission page at the top of docs/handoff/${slug}.md. Use docs/handoff/README.md for the rest.\nGet the human's yes before anyone builds.\n`);
+export const questioned = (s: string): string => mediated(recalled(sixed(s)));
 const sixed = (s: string): string => {
   if (!s.includes(OLD_Q) && !s.includes(OLD_W)) return s;
   const key = /mission retire (\S+?)\.\n/.exec(s)?.[1] ?? "KEY";
@@ -150,4 +158,4 @@ export const stopDelta = (s: string): string => s.replace(/Then send the report 
  *  check (evidence and odd checks, stream bs); its verify result is now of the check itself, so the lists after the first
  *  verify (step 8 of 13: the list is printed before its checks run) show it. */
 const asWritten = (s: string): string => !/^- slow \(|^closed \(last 10\):/m.test(s) ? s : s.split("    check [proxy]: test -f 'a\\.b'\n").join("    check [proxy]: test -f 'a\\.b' · last run: fail 12-01T04:00\n");
-export const delta = (s: string, argv: readonly string[] = []): string => asWritten(questioned(smokeWord(hinted(ruled(fenced(visual(s.split(BASH_USAGE).join(USAGE)))), argv), argv)));
+export const delta = (s: string, argv: readonly string[] = []): string => asWritten(questioned(smokeWord(hinted(fenced(visual(s.split(BASH_USAGE).join(USAGE))), argv), argv)));

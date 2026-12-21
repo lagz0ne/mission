@@ -427,7 +427,8 @@ const newPrompt = operation({
   depends: { rules },
   run: ({ rules }, { input: { m, goal, long } }: Operation.Ctx<{ m: Mission; goal: string; long: boolean }>): string => {
     return `${m.s}: ${goal}.
-${long ? LONG_WORDS : ""}Write the mission page and get the human's yes. Then create docs/handoff/${m.s}.md from docs/handoff/README.md and keep it current.
+${long ? LONG_WORDS : ""}Write the mission page at the top of docs/handoff/${m.s}.md. Use docs/handoff/README.md for the rest.
+Get the human's yes before anyone builds.
 ${rules.run({ input: m })}`;
   },
 });
@@ -650,8 +651,8 @@ export const cmdWorktree = operation({
   },
 });
 
-/** What a long run's lead reads first, before the page (new-new). */
-const LONG_WORDS = "This is a long run: it goes on round after round, with no end. Its page has \"Each round\" in place of \"Done when\": where the work comes from, what one round does, how a round reports. Put each round on the road as a leg, with its legs under it (--under).\n";
+/** What a long run's lead reads first, before the page: it starts as mediator (mediator-2, the human's yes 12-21). */
+const LONG_WORDS = "Long run. Start as mediator. Repeat until stopped.\n";
 
 /** new <project/slug> "<goal>" [--main] [--long] [--host <name>]: a mission with no handoff file yet. It works in a worktree of its own in
  *  any git project with origin/main (the setup from the config, or none), unless --main or the config sets the project
