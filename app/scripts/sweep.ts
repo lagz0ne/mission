@@ -1033,6 +1033,18 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       .first()
       .click();
     await page.waitForURL((url) => url.pathname.startsWith("/m/" + key), { timeout: 10000 });
+    // the route entered, not only the address: until then the page still shows the mission before (a busy box can take
+    // over a second), and the route's entry (shell.showMission) puts the chat back over a brief opened meanwhile
+    // (b-brief-phone). The entry keeps the mission first in the tab's recents last of all; past 10 s the step goes on.
+    await page
+      .waitForFunction(
+        "(() => { try { const [one] = JSON.parse(localStorage.getItem('mission.recent') || '[]'); return one && one.project + '/' + one.slug === " +
+          JSON.stringify(key) +
+          "; } catch { return false; } })()",
+        undefined,
+        { timeout: 10000 },
+      )
+      .catch(() => undefined);
     await page.waitForTimeout(probe ? 2600 : 1200);
 
     if (probe) await readFrames(key, atVideo);
@@ -1500,10 +1512,17 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   // Round 3: what shipped 12-14 that no step saw: the brief's Commits, a workspace's files, a host's page, a host
   // agent's chat, and a host workspace's files. Each says "skipped" and why when the live app has none to show.
 
-  /** The brief in sight: beside the chat (wide), or over it (a phone). */
+  /**
+   * The brief in sight: beside the chat (wide), or with the chat aside (a phone). On a phone the chat that comes back
+   * over the brief hides it only after a 200 ms transition, longer on a busy page: till then the brief reads as
+   * visible, so the chat's pane says which shows (b-brief-phone).
+   */
   const openBrief = async () => {
     const brief = page.locator("[data-brief]").first();
-    if (await brief.isVisible()) return;
+    const covered = await page.evaluate(
+      "(() => { const pane = document.querySelector('[data-chat-pane]'); return Boolean(pane && !pane.hasAttribute('data-aside') && getComputedStyle(pane).position === 'relative'); })()",
+    );
+    if (!covered && (await brief.isVisible())) return;
 
     const button = await shown(page, "[aria-label='The brief'], [aria-label='Open the brief']");
     if (!button) throw new Error("no button opens the brief");
@@ -1674,6 +1693,8 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       looked.push(one.key);
       await pick(one.key);
       await openBrief();
+      // the brief reads its workspace after it draws: a moment on a busy box, so none yet is no skip (b-brief-phone)
+      await space.waitFor({ state: "visible", timeout: 5000 }).catch(() => undefined);
       if (await space.count()) break;
     }
 

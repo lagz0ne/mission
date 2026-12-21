@@ -677,5 +677,5 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
-outside scripts files{17} lines{3313}
+outside scripts files{17} lines{3326}
 outside tests files{202} lines{38756}
