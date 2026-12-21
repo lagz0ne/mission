@@ -2,6 +2,7 @@
 
 Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
 Mode: mediator (2026-12-21).
+Doer: 1a0340b5 (2026-12-21). The human, 13:01: one main doer for focus work; the lead talks and takes every interruption.
 
 ## Mission
 A lead on a long run works as a mediator by default: it plans, hands the build to workers, checks their proof,
@@ -65,7 +66,8 @@ and stays free to talk with the human and the other leads.
 3. live-3 (ask): golive-3.sh moves the release link and bin to cb9bed94; auto mode blocked it. Until then smith
    still holds WAITING: jobs ends. Way back: goback-3.sh.
 4. far-hold: design in docs/research/mediator-2/far-hold.md (worker far-hold.1), then build; tell the human what
-   changes on vibea and vibea2 before installing. 5. tell: each live lead runs mission rules <key> (after live-3).
+   changes on vibea and vibea2 before installing. 5. doer: rules, hook and who for one doer per mission (docs/research/mediator-2/doer-rules.md), queued to the doer.
+   tell: each live lead runs mission rules <key> (after live-3).
 6. After a week: bun scripts/delegation.ts --since 2026-12-21T10:33:00Z and compare with the 1% baseline.
 
 ## Follow-ups (not blockers)
