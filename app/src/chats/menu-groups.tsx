@@ -105,7 +105,8 @@ function ProjectLines({
       id={id}
       ref={kit.glide}
       data-folded={shut ? "" : undefined}
-      className={drops}
+      // the group's line closes it: its last row draws none, so no two lines meet over the next project
+      className={`${drops} [&>li:last-child]:border-b-0`}
       onDragStart={(event) => {
         const { line: on, slug } = kit.lineOf(event);
         if (!on) return;

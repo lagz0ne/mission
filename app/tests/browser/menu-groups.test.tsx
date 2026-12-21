@@ -30,7 +30,7 @@ const mission = (project: string, slug: string): Mission => ({
 function Row({ project, slug }: { project: string; slug: string }) {
   const state = useData(board.live.missions.of({ project, slug }))?.state;
   return (
-    <li data-mission={`${project}/${slug}`} data-state={state}>
+    <li data-mission={`${project}/${slug}`} data-state={state} className="border-b">
       <a href={`/m/${project}/${slug}`} aria-current={slug === "b" ? "page" : undefined}>
         {slug}
       </a>
@@ -205,6 +205,15 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
     expect(getComputedStyle(head).boxShadow).toContain(computed("text-primary").color);
   }
   document.documentElement.classList.remove("dark");
+
+  // one line between projects: the group's own; its last row draws none (no double line over the next head)
+  const rows = [...document.querySelectorAll("[data-group-of='alpha'] ul > li")];
+  expect(rows.length).toBeGreaterThan(1);
+  expect(rows.map((one) => getComputedStyle(one).borderBottomWidth)).toEqual([
+    ...rows.slice(1).map(() => "1px"),
+    "0px",
+  ]);
+  expect(getComputedStyle(at("[data-group-of='alpha']")).borderBottomWidth).toBe("1px");
 
   // Alt+Shift+↑ on b: it goes over a, and stays there; both glide to their places (side-motion), no jump
   const animated: string[] = [];
