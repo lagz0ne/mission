@@ -1,0 +1,445 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { disk } from "@repo/server/disk.ts";
+import { hostOf } from "@repo/src/mission/deps.ts";
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { makeTestClock, preset } from "@tinkered/core/testing";
+import { expect, test } from "vite-plus/test";
+
+import { missionPage } from "@/board/page.server";
+import { accountBook } from "@/paseo/account-book.server";
+import {
+  accountProbe,
+  accountProbes,
+  PROBE_EVERY,
+  probeFetch,
+  probeRound,
+  probesDue,
+} from "@/paseo/account-probe.server";
+import { probeKeep } from "@/paseo/account-probes.server";
+import { link, paseoServer } from "@/paseo/bridge.server";
+
+import { fakeLink } from "./browser/paseo-side";
+
+// A token account's room, from a probe: the anthropic-ratelimit-unified-* headers of a 1-token request. The network is
+// a fake; every token here is fake, and none may reach an answer, a file or an error.
+
+const now = Date.parse("2026-12-21T12:00:00Z");
+const hex = (secret: string) => createHash("sha256").update(secret).digest("hex").slice(0, 12);
+const resetsIn = (hours: number) => Math.round((now + hours * 3_600_000) / 1000);
+
+/** The headers Anthropic sends with an answer: the 5 h and 7 d windows, as fractions of 1, resets in Unix seconds. */
+function unified(five: number, week: number) {
+  return {
+    "anthropic-ratelimit-unified-status": "allowed",
+    "anthropic-ratelimit-unified-5h-utilization": String(five),
+    "anthropic-ratelimit-unified-5h-reset": String(resetsIn(3)),
+    "anthropic-ratelimit-unified-5h-status": "allowed",
+    "anthropic-ratelimit-unified-7d-utilization": String(week),
+    "anthropic-ratelimit-unified-7d-reset": String(resetsIn(48)),
+    "anthropic-ratelimit-unified-7d-status": "allowed",
+  };
+}
+
+type Reply = { status: number; headers: Record<string, string> } | "throw";
+
+/** This daemon ("home") and one host: token, subscription and key profiles; the mission config rolls on four. */
+async function side() {
+  const root = mkdtempSync(`${tmpdir()}/probe-`);
+  writeFileSync(
+    `${root}/config.json`,
+    JSON.stringify({
+      rotation: { accounts: ["tokA", "sub", "tokB", "kept", "twin"], switchAt: 80 },
+    }),
+  );
+  mkdirSync(`${root}/kept`);
+  writeFileSync(
+    `${root}/kept/settings.json`,
+    JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-kept" } }),
+  );
+
+  const servers: Record<
+    string,
+    { entries: string[]; providers: Record<string, unknown> } | "throw"
+  > = {
+    home: {
+      entries: ["tokA", "sub", "tokB", "kept", "twin", "tokC", "codex"],
+      providers: {
+        tokA: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-a" } },
+        sub: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/sub" } },
+        tokB: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-b" } },
+        kept: { extends: "claude", env: { CLAUDE_CONFIG_DIR: `${root}/kept` } },
+        // the same token as tokA: one login, probed once
+        twin: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-a" } },
+        // a token outside the rolling: probed only by hand
+        tokC: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-c" } },
+        codex: { extends: "codex", env: { OPENAI_API_KEY: "key-test-1" } },
+      },
+    },
+    srv_a: {
+      entries: ["far", "tokH"],
+      providers: {
+        far: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/far" } },
+        tokH: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-h" } },
+      },
+    },
+    srv_down: "throw",
+  };
+
+  const call = async (method: string, _args: readonly unknown[] = [], server?: string) => {
+    if (method === "listHosts") {
+      return {
+        self: { serverId: "home", label: "Home" },
+        hosts: [{ serverId: "srv_a", label: "Box A", status: "online", enabled: true }],
+      };
+    }
+
+    const one = servers[server ?? "home"];
+    if (!one || one === "throw") throw new Error("Unknown host");
+
+    const answers: Record<string, () => unknown> = {
+      getLastServerInfoMessage: () => ({ serverId: server ?? "home" }),
+      getProvidersSnapshot: () => ({
+        entries: one.entries.map((provider) => ({
+          provider,
+          label: provider,
+          status: "ready",
+          models: [],
+        })),
+      }),
+      getDaemonConfig: () => ({ config: { providers: one.providers } }),
+      fetchAgents: () => ({ entries: [], pageInfo: { nextCursor: null } }),
+      listUsageReports: () => ({ requestId: "r1", reports: [] }),
+    };
+    const answer = answers[method];
+    if (!answer) throw new Error(`no ${method} in this test`);
+    return answer();
+  };
+
+  // the network: each token's reply, and each request made (its token, url, body)
+  const replies: Record<string, Reply> = {};
+  const sent: { token: string; url: string; body: string; headers: Record<string, string> }[] = [];
+  const send = async (
+    url: string,
+    init: { method: string; headers: Record<string, string>; body: string },
+  ) => {
+    const token = (init.headers.authorization ?? "").replace(/^Bearer /, "");
+    sent.push({ token, url, body: init.body, headers: init.headers });
+
+    const reply = replies[token] ?? { status: 200, headers: unified(0.2, 0.1) };
+    if (reply === "throw") throw new Error(`fetch failed for ${token}`);
+
+    const headers = new Headers(reply.headers);
+    return { status: reply.status, headers };
+  };
+
+  const state = `${root}/state`;
+  const clock = makeTestClock({ now });
+  const fake = fakeLink([], false, { call });
+  const scope = await createScope({
+    clock,
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      paseoServer({ url: "ws://test/ws", env: { APP_STATE_DIR: state } }),
+      missionPage({
+        env: { HOME: root, MISSION_CONFIG: `${root}/config.json` },
+        ledgers: `${root}/ledgers`,
+        host: hostOf({ backend: disk }),
+      }),
+    ],
+    presets: [preset(link, async () => fake.link), preset(probeFetch, () => send)],
+  }).ready;
+
+  return {
+    scope,
+    clock,
+    root,
+    /** the fake daemon link and network, for a second scope on the same world */
+    presets: [preset(link, async () => fake.link), preset(probeFetch, () => send)],
+    replies,
+    sent,
+    file: `${state}/account-probes.json`,
+    probe: (server: string, provider: string) =>
+      scope.run(accountProbe, { input: { server, provider } }),
+    book: () => scope.run(accountBook, { input: {} }),
+    close: async () => {
+      await scope.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+test("a probe sends the smallest request with the token and reads the headers into a room", async () => {
+  const made = await side();
+  try {
+    made.replies["tok-test-a"] = { status: 200, headers: unified(0.42, 0.61) };
+    expect(await made.probe("home", "tokA")).toEqual({
+      kind: "probed",
+      room: {
+        left: 39,
+        resetsAt: new Date(resetsIn(48) * 1000).toISOString(),
+        source: "probe",
+        at: "2026-12-21T12:00:00.000Z",
+      },
+    });
+
+    const [one] = made.sent;
+    expect(one?.url).toBe("https://api.anthropic.com/v1/messages");
+    expect(one?.headers).toMatchObject({
+      "anthropic-version": "2023-06-01",
+      "anthropic-beta": "oauth-2025-04-20",
+    });
+    expect(JSON.parse(one?.body ?? "{}")).toMatchObject({
+      model: "claude-haiku-4-5",
+      max_tokens: 1,
+    });
+
+    // remaining in place of utilization; a refused request (429) with a full window: no room
+    made.replies["tok-test-b"] = {
+      status: 429,
+      headers: {
+        "anthropic-ratelimit-unified-5h-remaining": "0.25",
+        "anthropic-ratelimit-unified-5h-reset": new Date(now + 3_600_000).toISOString(),
+        "anthropic-ratelimit-unified-7d-status": "rejected",
+        "anthropic-ratelimit-unified-7d-reset": String(resetsIn(24)),
+      },
+    };
+    expect(await made.probe("home", "tokB")).toEqual({
+      kind: "probed",
+      room: {
+        left: 0,
+        resetsAt: new Date(resetsIn(24) * 1000).toISOString(),
+        source: "probe",
+        at: "2026-12-21T12:00:00.000Z",
+      },
+    });
+
+    // the token kept in the profile folder's settings.json, on this server
+    expect(await made.probe("home", "kept")).toMatchObject({ kind: "probed", room: { left: 80 } });
+    expect(made.sent.map((one) => one.token)).toEqual([
+      "tok-test-a",
+      "tok-test-b",
+      "tok-test-kept",
+    ]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a probe's room shows in Accounts with source probe and its time, so its age shows", async () => {
+  const made = await side();
+  try {
+    made.replies["tok-test-a"] = { status: 200, headers: unified(0.78, 0.3) };
+    expect((await made.probe("home", "tokA")).kind).toBe("probed");
+    made.clock.advance(4 * 60_000);
+
+    const book = await made.book();
+    const login = book.logins.find((one) => one.key === `tok:${hex("tok-test-a")}`);
+    expect(login).toMatchObject({
+      kind: "token",
+      status: "low",
+      room: { left: 22, source: "probe", at: "2026-12-21T12:00:00.000Z" },
+    });
+    expect(login?.places.map((one) => one.provider)).toEqual(["tokA", "twin"]);
+
+    // a token no probe has read stays not checked
+    expect(book.logins.find((one) => one.key === `tok:${hex("tok-test-c")}`)).toMatchObject({
+      status: "notchecked",
+      room: { left: null, source: "none" },
+    });
+  } finally {
+    await made.close();
+  }
+});
+
+test("the schedule probes only the rolling's token logins, once a token, every 30 minutes", async () => {
+  const made = await side();
+  try {
+    // tokB was probed 10 minutes ago: not due yet
+    expect((await made.probe("home", "tokB")).kind).toBe("probed");
+    made.clock.advance(10 * 60_000);
+    made.sent.length = 0;
+
+    expect(await made.scope.run(probesDue, {})).toEqual([
+      { server: "home", provider: "tokA" },
+      { server: "home", provider: "kept" },
+    ]);
+    const round = await made.scope.run(probeRound, {});
+    expect(round.map((one) => [one.provider, one.answer.kind])).toEqual([
+      ["tokA", "probed"],
+      ["kept", "probed"],
+    ]);
+    expect(made.sent.map((one) => one.token)).toEqual(["tok-test-a", "tok-test-kept"]);
+
+    // 21 minutes on, tokB is due; the two just probed are not
+    made.clock.advance(21 * 60_000);
+    expect(await made.scope.run(probesDue, {})).toEqual([{ server: "home", provider: "tokB" }]);
+    made.clock.advance(PROBE_EVERY);
+    expect((await made.scope.run(probesDue, {})).map((one) => one.provider)).toEqual([
+      "tokA",
+      "tokB",
+      "kept",
+    ]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("no rolling, or a config that does not read: the schedule probes none", async () => {
+  const made = await side();
+  try {
+    writeFileSync(`${made.root}/config.json`, JSON.stringify({}));
+    expect(await made.scope.run(probesDue, {})).toEqual([]);
+    writeFileSync(`${made.root}/config.json`, "{ not json");
+    expect(await made.scope.run(probesDue, {})).toEqual([]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("the server's schedule runs a round on its own as time passes", async () => {
+  const made = await side();
+  const probes = accountProbes();
+  const scope = await createScope({
+    clock: made.clock,
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      paseoServer({ url: "ws://test/ws", env: { APP_STATE_DIR: `${made.root}/state` } }),
+      missionPage({
+        env: { HOME: made.root, MISSION_CONFIG: `${made.root}/config.json` },
+        ledgers: `${made.root}/ledgers`,
+        host: hostOf({ backend: disk }),
+      }),
+      probes,
+    ],
+    presets: made.presets,
+  }).ready;
+  try {
+    expect(made.sent).toEqual([]);
+    made.clock.advance(5 * 60_000);
+    await expect
+      .poll(() => made.sent.map((one) => one.token))
+      .toEqual(["tok-test-a", "tok-test-b", "tok-test-kept"]);
+    expect(await scope.run(accountProbe, { input: { server: "home", provider: "sub" } })).toEqual({
+      kind: "refused",
+      why: "not a token",
+    });
+  } finally {
+    await scope.close();
+    await made.close();
+  }
+});
+
+test("a failed probe keeps the last room and says why; a token never reaches an answer, a file or an error", async () => {
+  const made = await side();
+  try {
+    made.replies["tok-test-a"] = { status: 200, headers: unified(0.3, 0.1) };
+    expect((await made.probe("home", "tokA")).kind).toBe("probed");
+    made.clock.advance(30 * 60_000);
+
+    made.replies["tok-test-a"] = { status: 401, headers: {} };
+    expect(await made.probe("home", "tokA")).toEqual({
+      kind: "refused",
+      why: "request failed: status 401",
+    });
+    let book = await made.book();
+    const key = `tok:${hex("tok-test-a")}`;
+    expect(book.logins.find((one) => one.key === key)?.room).toEqual({
+      left: 70,
+      resetsAt: new Date(resetsIn(3) * 1000).toISOString(),
+      source: "probe",
+      at: "2026-12-21T12:00:00.000Z",
+      failed: { why: "request failed: status 401", at: "2026-12-21T12:30:00.000Z" },
+    });
+
+    // the network fails: its error text (with the token in it) is not passed on
+    made.replies["tok-test-c"] = "throw";
+    const down = await made.probe("home", "tokC");
+    expect(down).toEqual({ kind: "refused", why: "request failed: no answer" });
+    book = await made.book();
+    expect(book.logins.find((one) => one.key === `tok:${hex("tok-test-c")}`)?.room).toMatchObject({
+      left: null,
+      source: "none",
+      failed: { why: "request failed: no answer" },
+    });
+
+    // a good probe again clears the failure
+    made.replies["tok-test-a"] = { status: 200, headers: unified(0.5, 0.1) };
+    expect(await made.probe("home", "tokA")).toMatchObject({ kind: "probed", room: { left: 50 } });
+    expect((await made.book()).logins.find((one) => one.key === key)?.room.failed).toBeUndefined();
+
+    const text = readFileSync(made.file, "utf8");
+    for (const seen of [text, JSON.stringify(book), JSON.stringify(down)]) {
+      expect(seen).not.toContain("tok-test");
+    }
+    expect(JSON.parse(text).probes.map((one: { key: string }) => one.key)).toEqual([
+      `tok:${hex("tok-test-c")}`,
+      key,
+    ]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a probe by hand is refused, with why, for a login that is not a token or whose token cannot be read", async () => {
+  const made = await side();
+  try {
+    expect(await made.probe("home", "sub")).toEqual({ kind: "refused", why: "not a token" });
+    expect(await made.probe("home", "codex")).toEqual({ kind: "refused", why: "not a token" });
+    // a host's Claude profile keeps its login in a folder Mission cannot read
+    expect(await made.probe("srv_a", "far")).toEqual({
+      kind: "refused",
+      why: "token not readable on that server",
+    });
+    expect(await made.probe("srv_down", "tokA")).toEqual({
+      kind: "refused",
+      why: "token not readable on that server",
+    });
+    // a host's token in its daemon config is read there
+    expect(await made.probe("srv_a", "tokH")).toMatchObject({ kind: "probed" });
+    expect(made.sent.map((one) => one.token)).toEqual(["tok-test-h"]);
+
+    // an answer with no usage headers: the limiter did not run
+    made.replies["tok-test-a"] = { status: 200, headers: {} };
+    expect(await made.probe("home", "tokA")).toEqual({
+      kind: "refused",
+      why: "request failed: status 200",
+    });
+  } finally {
+    await made.close();
+  }
+});
+
+test("keeping a probe never fails: a file that does not read is left as it is, and says why", async () => {
+  const made = await side();
+  try {
+    // the path is a folder: it cannot be read as a file
+    mkdirSync(made.file, { recursive: true });
+    const said = await made.scope.run(probeKeep, {
+      input: {
+        path: made.file,
+        key: `tok:${hex("tok-test-a")}`,
+        at: "2026-12-21T12:00:00.000Z",
+        outcome: { kind: "failed", why: "request failed: status 500" },
+      },
+    });
+    expect(said).toMatch(/^Could not read the probes, so they stay as they were: /);
+    expect(
+      await made.scope.run(probeKeep, {
+        input: {
+          path: "",
+          key: `tok:${hex("tok-test-a")}`,
+          at: "",
+          outcome: { kind: "failed", why: "x" },
+        },
+      }),
+    ).toBe("");
+    // the probe still answers; its outcome is not kept
+    expect(await made.probe("home", "tokA")).toMatchObject({ kind: "probed", room: { left: 80 } });
+  } finally {
+    await made.close();
+  }
+});

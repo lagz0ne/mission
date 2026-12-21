@@ -132,7 +132,15 @@ export type LoginRoom = {
   resetsAt: string;
   source: "usage" | "probe" | "none";
   at: string;
+  /** a token login whose last probe failed: why (a status code, never the token), and when; the room is the last good one */
+  failed?: { why: string; at: string };
 };
+
+/** One token login to probe now: the server it is on and its profile there. */
+export const probeAsk = z.object({ server: z.string().check(z.minLength(1)), provider: id });
+
+/** A probe by hand: the login's new room, or why there is none (not a token, token not readable, request failed). */
+export type ProbeAnswer = { kind: "probed"; room: LoginRoom } | { kind: "refused"; why: string };
 
 /** One server a login is on: the profile there, and the work on it. */
 export type LoginPlace = {

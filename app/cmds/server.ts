@@ -22,6 +22,7 @@ import { gate, gateRoutes, guard } from "@/gate.server";
 import { inspect } from "@/inspect";
 import { inspectServer } from "@/inspect/inspect.server";
 import { accountBook } from "@/paseo/account-book.server";
+import { accountProbe, accountProbes } from "@/paseo/account-probe.server";
 import { accountChange } from "@/paseo/accounts.server";
 import { attachment } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
@@ -166,6 +167,9 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   // Paseo: the server holds the one link to the daemon (`PASEO_URL`, or Mission's own when the config file says
   // "daemon": "own"); tabs get what they need.
   const daemonSide = paseoServer({ url: { ...defaults, ...env }.PASEO_URL, env });
+  // Token accounts' probes every 30 min for the rolling's token accounts (account-probe.server.ts); "Probe now" is
+  // accounts.probe.
+  const probes = accountProbes();
   const pushed = pushServer({ env });
   // The missions menu's order: the same on every device, kept in a file of the user's config (APP_STATE_DIR).
   const ordered = orderServer({ env });
@@ -214,6 +218,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       menus.live({ serve: true, onStart }),
       // Paseo: the server's one link to the daemon; its agents live for each tab, and its calls.
       daemonSide,
+      probes,
       bridge.api({
         implement: {
           "agent.send": daemonSide.send,
@@ -240,6 +245,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "compact.read": compactRead,
           "compact.set": compactSet,
           "accounts.book": accountBook,
+          "accounts.probe": accountProbe,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,

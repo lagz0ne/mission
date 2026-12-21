@@ -1,0 +1,375 @@
+import { loadConfig } from "@repo/server/core/config.ts";
+import { operation, resource, capsule } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { configOf } from "@/board/page.server";
+
+import { keptEnv, printOf, secretOf } from "./account-book.server";
+import type { ProbeAnswer } from "./account-contract";
+import {
+  probeKeep,
+  probeRoom,
+  probesFile,
+  probesRead,
+  type Probe,
+  type ProbeWindow,
+} from "./account-probes.server";
+import { link } from "./bridge.server";
+import { paseoApi } from "./contract";
+
+// A probe of a token login (the human, 12-21: Success 5): Paseo cannot read usage for a Claude long-lived token, so the
+// server makes the smallest request Claude Code makes with it (1 output token, the smallest model) and reads the
+// anthropic-ratelimit-unified-* headers of the answer: the 5 h and 7 d windows, how full, when they reset. The token
+// is read on the server from the daemon's config (or, on this server, the profile folder's settings.json), sent only
+// to Anthropic, and never put in an answer, a file, a log or an error.
+
+/** Where the probe goes, and what it sends besides the token (as Claude Code sends an OAuth token's requests). */
+const PROBE_URL = "https://api.anthropic.com/v1/messages";
+
+const PROBE_BODY = JSON.stringify({
+  model: "claude-haiku-4-5",
+  max_tokens: 1,
+  system: "You are Claude Code, Anthropic's official CLI for Claude.",
+  messages: [{ role: "user", content: "hi" }],
+});
+
+/** How long a probe waits for its answer. */
+const PROBE_MS = 15_000;
+
+/** How old a login's last probe is before the schedule probes it again (the human, 12-21: every 30 min). */
+export const PROBE_EVERY = 30 * 60_000;
+
+/** How often the schedule looks for a login that is due; the first look waits this long too, for the link to open. */
+const LOOK_EVERY = 5 * 60_000;
+
+/** The windows the unified headers name, as Claude Code reads them. */
+const WINDOWS = ["5h", "7d"] as const;
+
+/** What the probe reads of an answer: its status code and its headers. */
+type Answer = { status: number; headers: { get: (name: string) => string | null } };
+
+/** A request out, as the probe makes it. */
+type Send = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body: string },
+) => Promise<Answer>;
+
+/** The network: fetch, with a time limit. A test puts a fake one in its place. */
+export const probeFetch = resource({
+  label: "paseo.accounts.probe.fetch",
+  factory: () => {
+    const send: Send = (url, init) =>
+      fetch(url, { ...init, signal: AbortSignal.timeout(PROBE_MS) });
+    return send;
+  },
+});
+
+/** A number a header says; null when it is not there or is no number. */
+export const headerNumber = operation({
+  label: "paseo.accounts.probe.number",
+  run: (_, { input: text }: { input: string | null }) => {
+    if (text === null || text.trim() === "") return null;
+
+    const value = Number(text);
+    return Number.isFinite(value) ? value : null;
+  },
+});
+
+/** When a window resets, as a date: its header says Unix seconds, or a date; "" when it says neither. */
+export const headerReset = operation({
+  label: "paseo.accounts.probe.reset",
+  depends: { headerNumber },
+  run: ({ headerNumber }, { input: text }: { input: string }) => {
+    const seconds = headerNumber.run({ input: text });
+    const at = seconds === null ? Date.parse(text) : seconds * 1000;
+    return Number.isNaN(at) ? "" : new Date(at).toISOString();
+  },
+});
+
+/** How full a window is, in %: its utilization (a fraction of 1), else 1 - its remaining; null when it says neither. */
+export const headerUsed = operation({
+  label: "paseo.accounts.probe.used",
+  depends: { headerNumber },
+  run: (
+    { headerNumber },
+    { input }: { input: { used: string | null; remaining: string | null } },
+  ) => {
+    const used = headerNumber.run({ input: input.used });
+    const remaining = headerNumber.run({ input: input.remaining });
+    const fraction = used ?? (remaining === null ? null : 1 - remaining);
+    return fraction === null ? null : Math.round(fraction * 1000) / 10;
+  },
+});
+
+/**
+ * One window an answer's unified headers give: how full (utilization is a fraction of 1; else 1 - remaining), when it
+ * resets, and its status word. None when the headers say nothing of it.
+ */
+export const headerWindow = operation({
+  label: "paseo.accounts.probe.window",
+  depends: { headerUsed, headerReset },
+  run: (
+    { headerUsed, headerReset },
+    { input }: { input: { id: string; headers: Answer["headers"] } },
+  ): ProbeWindow[] => {
+    const said = (name: string) =>
+      input.headers.get(`anthropic-ratelimit-unified-${input.id}-${name}`);
+    const usedPct = headerUsed.run({
+      input: { used: said("utilization"), remaining: said("remaining") },
+    });
+    const reset = said("reset") ?? "";
+    const status = said("status") ?? "";
+    if (usedPct === null && !reset && !status) return [];
+
+    return [{ id: input.id, usedPct, resetsAt: headerReset.run({ input: reset }), status }];
+  },
+});
+
+/** The windows an answer's unified headers give, 5 h and 7 d; none when the limiter did not run on this request. */
+export const probeHeaders = operation({
+  label: "paseo.accounts.probe.headers",
+  depends: { headerWindow },
+  run: ({ headerWindow }, { input: headers }: { input: Answer["headers"] }): ProbeWindow[] =>
+    WINDOWS.flatMap((id) => headerWindow.run({ input: { id, headers } })),
+});
+
+/** One probe request with a token: the windows it read, or why not (a status code only; never the token). */
+export const probeRequest = operation({
+  label: "paseo.accounts.probe.request",
+  depends: { send: probeFetch, probeHeaders },
+  run: async ({ send, probeHeaders }, { input: token }: { input: string }) => {
+    const answer = await send(PROBE_URL, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": "oauth-2025-04-20",
+        "content-type": "application/json",
+      },
+      body: PROBE_BODY,
+    }).catch(() => null);
+    if (!answer) return { kind: "failed", why: "request failed: no answer" } as const;
+
+    // a refused request (429) still says its windows: the limit is reached
+    const windows = probeHeaders.run({ input: answer.headers });
+    if (windows.length > 0) return { kind: "read", windows } as const;
+    return { kind: "failed", why: `request failed: status ${answer.status}` } as const;
+  },
+});
+
+/** The daemon's providers, as far as the probe reads them: each one's base and env. */
+const configSaid = z.object({
+  config: z.object({
+    providers: z.optional(
+      z.record(
+        z.string(),
+        z.object({
+          extends: z.optional(z.string()),
+          env: z.optional(z.record(z.string(), z.string())),
+        }),
+      ),
+    ),
+  }),
+});
+
+/** This daemon's own server id, as listHosts says it; "" when it does not say. */
+const selfSaid = z.object({ self: z.object({ serverId: z.string() }) });
+
+/** The providers of one server's daemon config, and whether it is this one; null when its config cannot be read. */
+export const probeConfig = operation({
+  label: "paseo.accounts.probe.config",
+  depends: { link },
+  run: async ({ link }, { input: server }: { input: string }) => {
+    const self = selfSaid.safeParse(await link.call("listHosts", []).catch(() => null));
+    const home = self.success && self.data.self.serverId === server;
+    const said = configSaid.safeParse(
+      await link.call("getDaemonConfig", [], home ? undefined : server).catch(() => null),
+    );
+    return said.success ? { home, providers: said.data.config.providers ?? {} } : null;
+  },
+});
+
+/** Why a profile with no token is refused: on a host, a Claude profile's folder cannot be read; else it is no token. */
+export const tokenWhy = operation({
+  label: "paseo.accounts.probe.why",
+  run: (
+    _,
+    {
+      input,
+    }: { input: { home: boolean; base: string; env: Record<string, string>; secret: string } },
+  ) => {
+    const { home, base, env, secret } = input;
+    // a Claude profile on a host keeps its folder there: Mission cannot read a token in it
+    const unread =
+      !home && base === "claude" && Boolean(env.CLAUDE_CONFIG_DIR) && secret === "none";
+    return unread ? "token not readable on that server" : "not a token";
+  },
+});
+
+/**
+ * The token one profile signs in with, read on the server: from the daemon's config of its server, or on this server
+ * from the profile folder's settings.json too. Its login key with it. Refused, with why, when there is none to read.
+ */
+export const probeToken = operation({
+  label: "paseo.accounts.probe.token",
+  depends: { probeConfig, keptEnv, secretOf, printOf, tokenWhy },
+  run: async (
+    { probeConfig, keptEnv, secretOf, printOf, tokenWhy },
+    { input }: { input: { server: string; provider: string } },
+  ) => {
+    const read = await probeConfig.run({ input: input.server });
+    if (!read) return { kind: "refused", why: "token not readable on that server" } as const;
+
+    const { home, providers } = read;
+    const set = providers[input.provider] ?? {};
+    const env = set.env ?? {};
+    const base = set.extends ?? input.provider;
+    const kept = await keptEnv.run({ input: { home, base, env } });
+    const secret = secretOf.run({ input: { ...kept, ...env } });
+    if (secret.kind === "token") {
+      const key = printOf.run({ input: { prefix: "tok", secret: secret.secret } });
+      return { kind: "token", token: secret.secret, key } as const;
+    }
+
+    const why = tokenWhy.run({ input: { home, base, env, secret: secret.kind } });
+    return { kind: "refused", why } as const;
+  },
+});
+
+/**
+ * Probes one token login and keeps what it read: its new room; refused, with why, when it is not a token, its token
+ * cannot be read, or the request failed (then the last good probe is kept, with why this one failed).
+ */
+export const probeOne = operation({
+  label: "paseo.accounts.probe.one",
+  depends: { probeToken, probeRequest, probesFile, probeKeep, probesRead, probeRoom },
+  run: async (
+    { probeToken, probeRequest, probesFile, probeKeep, probesRead, probeRoom },
+    {
+      input,
+      clock,
+    }: {
+      input: { server: string; provider: string };
+      clock: { currentTimeMillis: () => number };
+    },
+  ): Promise<ProbeAnswer> => {
+    const read = await probeToken.run({ input });
+    if (read.kind === "refused") return { kind: "refused", why: read.why };
+
+    const at = new Date(clock.currentTimeMillis()).toISOString();
+    const outcome = await probeRequest.run({ input: read.token });
+    const path = probesFile.run();
+    await probeKeep.run({ input: { path, key: read.key, at, outcome } });
+    if (outcome.kind === "failed") return { kind: "refused", why: outcome.why };
+
+    const kept = (await probesRead.run({ input: path })).find((one) => one.key === read.key);
+    const probe: Probe =
+      kept?.at === at ? kept : { key: read.key, at, windows: outcome.windows, failed: null };
+    return {
+      kind: "probed",
+      room: probeRoom.run({ input: { probe, now: clock.currentTimeMillis() } }),
+    };
+  },
+});
+
+/** "Probe now": the screen's probe of one token login (RPC accounts.probe). */
+export const accountProbe = operation({
+  label: "paseo.accounts.probe",
+  input: paseoApi["accounts.probe"].input,
+  depends: { probeOne },
+  run: ({ probeOne }, { input }): Promise<ProbeAnswer> => probeOne.run({ input }),
+});
+
+/**
+ * The rolling's token logins that are due: each account in the mission config's rotation, on this server, that signs
+ * in with a token whose last probe (good or failed) is PROBE_EVERY old or more. None when there is no rolling.
+ */
+export const probesDue = operation({
+  label: "paseo.accounts.probe.due",
+  depends: { configOf, link, probeToken, probesFile, probesRead },
+  run: async (
+    { configOf, link, probeToken, probesFile, probesRead },
+    { clock }: { clock: { currentTimeMillis: () => number } },
+  ) => {
+    const { file, home } = configOf.run();
+    let accounts: string[];
+    try {
+      accounts = loadConfig({ HOME: home }, file).rotation?.accounts ?? [];
+    } catch {
+      return [];
+    }
+    if (accounts.length === 0) return [];
+
+    const self = selfSaid.safeParse(await link.call("listHosts", []).catch(() => null));
+    if (!self.success) return [];
+    const server = self.data.self.serverId;
+    const probes = await probesRead.run({ input: probesFile.run() });
+    const now = clock.currentTimeMillis();
+    const last = (key: string) => {
+      const one = probes.find((probe) => probe.key === key);
+      const tried = [one?.at ?? "", one?.failed?.at ?? ""].map((at) => Date.parse(at) || 0);
+      return Math.max(...tried);
+    };
+
+    const read = await Promise.all(
+      accounts.map(async (provider) => ({
+        provider,
+        token: await probeToken.run({ input: { server, provider } }),
+      })),
+    );
+    // one probe for each token, however many profiles share it
+    const keys = new Set<string>();
+    return read.flatMap(({ provider, token }) => {
+      if (token.kind !== "token" || keys.has(token.key)) return [];
+      keys.add(token.key);
+      return now - last(token.key) >= PROBE_EVERY ? [{ server, provider }] : [];
+    });
+  },
+});
+
+/** One round of the schedule: probes each due login, one after another; what each probe said. */
+export const probeRound = operation({
+  label: "paseo.accounts.probe.round",
+  depends: { probesDue, probeOne },
+  run: async ({ probesDue, probeOne }) => {
+    const said: { provider: string; answer: ProbeAnswer }[] = [];
+    for (const one of await probesDue.run()) {
+      said.push({ provider: one.provider, answer: await probeOne.run({ input: one }) });
+    }
+    return said;
+  },
+});
+
+/** The schedule: every LOOK_EVERY, a round of probes for the rolling's token logins that are due, until it closes. */
+export const probeSchedule = resource({
+  label: "paseo.accounts.probe.schedule",
+  depends: { probeRound },
+  factory: ({ probeRound }, { closing, clock }) => {
+    void Promise.resolve()
+      .then(async () => {
+        while (!closing.aborted) {
+          await clock.sleep(LOOK_EVERY, closing).catch(() => undefined);
+          if (closing.aborted) return;
+          await probeRound.run({}).catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
+    return { every: LOOK_EVERY };
+  },
+});
+
+/** The schedule of the probes on the server ("Probe now" is accountProbe, an RPC of its own). */
+export const accountProbes = capsule({
+  label: "paseo.accounts.probes",
+  exports: { schedule: probeSchedule },
+  hooks: {
+    async start({ next, load }) {
+      const done = await next();
+      await load(probeSchedule, {
+        role: "worker",
+        explain: "Probes the rolling's token accounts every 30 minutes",
+      });
+      return done;
+    },
+  },
+});

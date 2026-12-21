@@ -3,7 +3,13 @@ import { memory, preset } from "@tinkered/core/testing";
 import { z } from "zod/mini";
 
 import { menuOrder, menus, order } from "@/board/order";
-import type { EnginesChange, EnginesRead, EnginesSaved, LoginBook } from "@/paseo/account-contract";
+import type {
+  EnginesChange,
+  EnginesRead,
+  EnginesSaved,
+  LoginBook,
+  ProbeAnswer,
+} from "@/paseo/account-contract";
 import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
@@ -245,6 +251,13 @@ const loginsSaid = operation({
   run: (): LoginBook => ({ kind: "read", logins: [], servers: [], note: "" }),
 });
 
+/** A probe by hand, as a test server answers it: refused (account-probe.server.ts sends a real request). */
+const probeSaid = operation({
+  label: "test.side.probe",
+  input: paseoApi["accounts.probe"].input,
+  run: (): ProbeAnswer => ({ kind: "refused", why: "not a token" }),
+});
+
 export function serverSide(fake: Link) {
   const side = paseoServer({ url: "ws://test/ws" });
   return {
@@ -278,6 +291,7 @@ export function serverSide(fake: Link) {
           "compact.read": compactRead,
           "compact.set": compactSet,
           "accounts.book": loginsSaid,
+          "accounts.probe": probeSaid,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,

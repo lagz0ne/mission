@@ -14,6 +14,7 @@ import type {
   LoginRoom,
   LoginStatus,
 } from "./account-contract";
+import { probeRoom, probesFile, probesRead } from "./account-probes.server";
 import { accountInventory, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
@@ -503,11 +504,19 @@ export const timedLogins = operation({
   },
 });
 
-/** The places as logins: one for each key, its places in the order read, its room the freshest any place read. */
+/**
+ * The places as logins: one for each key, its places in the order read, its room the freshest any place read; a token
+ * login's room is its last probe's, when it has one.
+ */
 export const mergeLogins = operation({
   label: "paseo.accounts.book.merge",
   depends: { statusOf },
-  run: ({ statusOf }, { input }: { input: { placed: Placed[]; switchAt: number } }): Login[] => {
+  run: (
+    { statusOf },
+    {
+      input,
+    }: { input: { placed: Placed[]; switchAt: number; probes?: Record<string, LoginRoom> } },
+  ): Login[] => {
     const groups = new Map<string, { first: Placed; all: Placed[] }>();
     for (const one of input.placed) {
       const group = groups.get(one.key);
@@ -516,12 +525,15 @@ export const mergeLogins = operation({
     }
 
     return [...groups].map(([key, { first, all }]) => {
+      const probed = first.kind === "token" ? input.probes?.[key] : undefined;
       const room =
+        probed ??
         all
           .map((one) => one.room)
           .filter((one) => one.source !== "none")
           .sort((a, b) => b.at.localeCompare(a.at))
-          .at(0) ?? first.room;
+          .at(0) ??
+        first.room;
       const places = all.map((one) => one.place);
       const { kind, named } = first;
       return {
@@ -696,8 +708,7 @@ export const seenWrite = operation({
 export const accountBook = operation({
   label: "paseo.accounts.book",
   input: paseoApi["accounts.book"].input,
-  depends: { link, targetsOf, timedLogins, mergeLogins, switchAtOf, seenFile, seenRead, seenWrite },
-  run: async ({
+  depends: {
     link,
     targetsOf,
     timedLogins,
@@ -706,7 +717,26 @@ export const accountBook = operation({
     seenFile,
     seenRead,
     seenWrite,
-  }): Promise<LoginBook> => {
+    probesFile,
+    probesRead,
+    probeRoom,
+  },
+  run: async (
+    {
+      link,
+      targetsOf,
+      timedLogins,
+      mergeLogins,
+      switchAtOf,
+      seenFile,
+      seenRead,
+      seenWrite,
+      probesFile,
+      probesRead,
+      probeRoom,
+    },
+    { clock },
+  ): Promise<LoginBook> => {
     const path = seenFile.run();
     const before = await seenRead.run({ input: path });
     const saved = Object.fromEntries(
@@ -728,7 +758,14 @@ export const accountBook = operation({
     });
     const note = await seenWrite.run({ input: { path, now } });
 
-    const logins = mergeLogins.run({ input: { placed, switchAt: switchAtOf.run() } });
+    // each token login's last probe (account-probe.server.ts), as its room
+    const probed = await probesRead.run({ input: probesFile.run() });
+    const at = clock.currentTimeMillis();
+    const probes = Object.fromEntries(
+      probed.map((probe) => [probe.key, probeRoom.run({ input: { probe, now: at } })]),
+    );
+
+    const logins = mergeLogins.run({ input: { placed, switchAt: switchAtOf.run(), probes } });
     return {
       kind: "read",
       logins,

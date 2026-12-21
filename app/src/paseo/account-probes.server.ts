@@ -1,0 +1,216 @@
+import { operation, resource } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import type { LoginRoom } from "./account-contract";
+import { daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
+
+// The probes of token logins (account-probe.server.ts), kept in Mission's own data folder: for each login key, the
+// windows its last good probe read and when, and why its last probe failed. Never a token: a login is named by its
+// key ("tok:" and 12 hex of the token's hash).
+
+/** One window a probe read: the 5 h or the 7 d one, how full (null: not said), when it resets, and its status word. */
+const windowKept = z.object({
+  id: z.string(),
+  usedPct: z.nullable(z.number()),
+  resetsAt: z.string(),
+  status: z.string(),
+});
+
+export type ProbeWindow = z.infer<typeof windowKept>;
+
+/** A token login's probes: its last good read ("" at: none yet) and its last failure (null: the last one worked). */
+const probeKept = z.object({
+  key: z.string().check(z.regex(/^tok:[0-9a-f]{12}$/)),
+  at: z.string(),
+  windows: z.array(windowKept),
+  failed: z.nullable(z.object({ why: z.string(), at: z.string() })),
+});
+
+export type Probe = z.infer<typeof probeKept>;
+
+const probesFileSaid = z.object({ probes: z.array(probeKept) });
+
+/**
+ * The file of the probes: APP_STATE_DIR's account-probes.json, else the user's data folder's
+ * mission/account-probes.json; "" with no home to put it in (then nothing is kept).
+ */
+export const probesFile = operation({
+  label: "paseo.accounts.probes.file",
+  depends: { env: daemonEnv },
+  run: ({ env }) => {
+    if (env.APP_STATE_DIR) return `${env.APP_STATE_DIR}/account-probes.json`;
+    const data = env.XDG_DATA_HOME || (env.HOME ? `${env.HOME}/.local/share` : "");
+    return data ? `${data}/mission/account-probes.json` : "";
+  },
+});
+
+/** The probes kept; none when the file is not there or does not read. */
+export const probesRead = operation({
+  label: "paseo.accounts.probes.read",
+  depends: { textOf, jsonOf },
+  run: async ({ textOf, jsonOf }, { input: path }: { input: string }): Promise<Probe[]> => {
+    if (!path) return [];
+    const read = probesFileSaid.safeParse(jsonOf.run({ input: await textOf.run({ input: path }) }));
+    return read.success ? read.data.probes : [];
+  },
+});
+
+/** The probes as a write reads them first: none when there is no file yet; a read that fails says why. */
+export const probesLoad = operation({
+  label: "paseo.accounts.probes.load",
+  depends: { fs: fsModule, jsonOf },
+  run: async ({ fs, jsonOf }, { input: path }: { input: string }) => {
+    const text = await fs.readFile(path, "utf8").then(
+      (read) => ({ read, error: "" }),
+      (failed: unknown) => ({
+        read: "",
+        error:
+          failed instanceof Error && "code" in failed && failed.code === "ENOENT"
+            ? ""
+            : String(failed instanceof Error ? failed.message : failed),
+      }),
+    );
+    if (text.error) return { kind: "failed", error: text.error } as const;
+
+    // a file that is not the probes is no probes to lose: it is replaced
+    const read = probesFileSaid.safeParse(jsonOf.run({ input: text.read }));
+    return { kind: "read", probes: read.success ? read.data.probes : [] } as const;
+  },
+});
+
+/**
+ * One probe's outcome for a login, into what was kept: a good read replaces its windows and clears its failure; a
+ * failed one keeps the last good read and says why.
+ */
+export const probeNext = operation({
+  label: "paseo.accounts.probes.next",
+  run: (
+    _,
+    {
+      input,
+    }: {
+      input: {
+        before: Probe[];
+        key: string;
+        at: string;
+        outcome: { kind: "read"; windows: ProbeWindow[] } | { kind: "failed"; why: string };
+      };
+    },
+  ): Probe[] => {
+    const { before, key, at, outcome } = input;
+    const was = before.find((one) => one.key === key) ?? { key, at: "", windows: [], failed: null };
+    const next: Probe =
+      outcome.kind === "read"
+        ? { key, at, windows: outcome.windows, failed: null }
+        : { ...was, failed: { why: outcome.why, at } };
+    return [...before.filter((one) => one.key !== key), next];
+  },
+});
+
+/** One file write at a time in this server, so two probes never lose each other. */
+export const probesQueue = resource({
+  label: "paseo.accounts.probes.queue",
+  factory: () => {
+    let tail: Promise<unknown> = Promise.resolve();
+    return {
+      run: <T>(work: () => Promise<T>): Promise<T> => {
+        const next = tail.then(work, work);
+        tail = next.catch(() => undefined);
+        return next;
+      },
+    };
+  },
+});
+
+/**
+ * Keeps one probe's outcome: in the queue, it reads the file again, merges, and replaces it whole (a temp file, 0600,
+ * in a 0700 folder, then a rename; a temp file that fails is removed). A file that is there but does not read is left
+ * as it is. Never fails: "" when kept, else why not.
+ */
+export const probeKeep = operation({
+  label: "paseo.accounts.probes.keep",
+  depends: { fs: fsModule, probesQueue, probesLoad, probeNext },
+  run: (
+    { fs, probesQueue, probesLoad, probeNext },
+    {
+      input,
+      random,
+    }: {
+      input: {
+        path: string;
+        key: string;
+        at: string;
+        outcome: { kind: "read"; windows: ProbeWindow[] } | { kind: "failed"; why: string };
+      };
+      random: { uuid: () => string };
+    },
+  ): Promise<string> => {
+    const { path, ...one } = input;
+    if (!path) return Promise.resolve("");
+
+    const keep = async () => {
+      const loaded = await probesLoad.run({ input: path });
+      if (loaded.kind === "failed") {
+        return `Could not read the probes, so they stay as they were: ${loaded.error}`;
+      }
+
+      const probes = probeNext.run({ input: { before: loaded.probes, ...one } });
+      const temp = `${path}.${random.uuid()}.tmp`;
+      await fs.mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true, mode: 0o700 });
+      try {
+        await fs.writeFile(temp, `${JSON.stringify({ probes }, null, 2)}\n`, { mode: 0o600 });
+        await fs.rename(temp, path);
+      } catch (failed) {
+        await fs.rm(temp, { force: true }).catch(() => undefined);
+        throw failed;
+      }
+      return "";
+    };
+    return probesQueue
+      .run(keep)
+      .catch(
+        (failed: unknown) =>
+          `Could not keep the probe: ${failed instanceof Error ? failed.message : String(failed)}`,
+      );
+  },
+});
+
+/**
+ * The room a probe gives: 100 - its most used window whose reset has not passed (a window the limiter "rejected" with
+ * no figure counts as full), source "probe", at the probe's time; with why its last probe failed. A login that no
+ * probe has read yet has no room, source "none".
+ */
+export const probeRoom = operation({
+  label: "paseo.accounts.probes.room",
+  run: (_, { input }: { input: { probe: Probe; now: number } }): LoginRoom => {
+    const { probe, now } = input;
+    const failed = probe.failed ? { failed: probe.failed } : {};
+    if (!probe.at) {
+      return {
+        left: null,
+        resetsAt: "",
+        source: "none",
+        at: new Date(now).toISOString(),
+        ...failed,
+      };
+    }
+
+    const used = probe.windows.flatMap((one) => {
+      const pct = one.usedPct ?? (one.status === "rejected" ? 100 : null);
+      if (pct === null) return [];
+      const live = !one.resetsAt || Date.parse(one.resetsAt) > now;
+      return [{ pct: live ? pct : 0, resetsAt: live ? one.resetsAt : "" }];
+    });
+    const most = used.reduce<{ pct: number; resetsAt: string } | null>(
+      (top, one) => (top === null || one.pct > top.pct ? one : top),
+      null,
+    );
+    return {
+      left: most ? Math.max(0, Math.min(100, 100 - most.pct)) : null,
+      resetsAt: most ? most.resetsAt : "",
+      source: "probe",
+      at: probe.at,
+      ...failed,
+    };
+  },
+});
