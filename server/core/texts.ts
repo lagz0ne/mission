@@ -5,13 +5,6 @@ export interface TextVars { p: string; s: string; dir: string; hd: string; id: s
 
 export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
 
-/** The mailbox lines of the lead rules (mission-mediator, Design 5), only with the config word mediator "on". MIN: the
- *  window in minutes. */
-export const RULES_MAIL = "  Messages to another lead go through the mailbox: mission send <project>/<slug> \"<text>\" waits and goes with that lead's next delivery (one a window, MIN min).\n" +
-  "  --now only when waiting a window costs more than a turn: a stop (the receiver is about to do harm) or a blocker you cannot work around. The answer to a --now ask is --now.\n" +
-  "  --fyi for a note that needs no answer (a status, a thanks): it never wakes a lead.\n" +
-  "  A Mailbox block that reaches you: act on it in that turn. Answer with the line it gives. mission inbox <project>/<slug> lists what waits.\n";
-
 /** The rules of a lead of a mission: the agreed text of docs/research/mediator-2/prompt-next.md (the human's yes 12-21
  *  08:55), the same as src/mission/texts.ts prints (test/session.test.ts). */
 export function rulesLead(v: TextVars): string {

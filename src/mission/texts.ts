@@ -31,13 +31,6 @@ export const FENCE = " that opens and closes with three backticks (```)";
 /** A reporter uses a visual tool when the chat has one; the rules name no tool (the human's yes 12-04). */
 export const VISUAL_CARD = "  A visual tool, if the chat has one (buttons, a diagram, a drawing), can follow the full card. It does not replace the card.\n";
 
-/** The mailbox lines of the lead rules (mission-mediator, Design 5), only with the config word mediator "on". MIN: the
- *  window in minutes. */
-export const RULES_MAIL = "  Messages to another lead go through the mailbox: mission send <project>/<slug> \"<text>\" waits and goes with that lead's next delivery (one a window, MIN min).\n" +
-  "  --now only when waiting a window costs more than a turn: a stop (the receiver is about to do harm) or a blocker you cannot work around. The answer to a --now ask is --now.\n" +
-  "  --fyi for a note that needs no answer (a status, a thanks): it never wakes a lead.\n" +
-  "  A Mailbox block that reaches you: act on it in that turn. Answer with the line it gives. mission inbox <project>/<slug> lists what waits.\n";
-
 /** The rules of a lead of a mission: the agreed text of docs/research/mediator-2/prompt-next.md (the human's yes 12-21
  *  08:55). A lead starts solo, or as mediator on a long run (--long); the mail lines only with the config word mediator
  *  "on". server/core/texts.ts prints the same text (test/session.test.ts). */
