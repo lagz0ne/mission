@@ -1,5 +1,6 @@
 // The test world: a fixed folder with scrubbed ledgers, made-up projects, agents and cards. The bash CLI (when the
 // golden files are recorded) and the new core (in the tests) both run in it, with the same fixed clock.
+import { Database } from "bun:sqlite";
 import { cpSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -129,10 +130,8 @@ const cmdOf = (pid: number): string | null => { try { return readFileSync(`/proc
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; } };
 export const selfHolder = (): Holder => ({ pid: process.pid, start: startOf(process.pid), ns: (() => { try { return readlinkSync("/proc/self/ns/pid"); } catch { return ""; } })() });
 /** A lock that nothing touched for this long is stale, when its holder cannot be seen from here (another pid namespace,
- *  or a lock of the old form whose pid is no test run). The holder touches its lock (beatLock) far more often. */
+ *  or a lock of the old form whose pid is no test run). The holder touches its lock (beat) far more often. */
 export const FAR_MS = 180_000;
-/** The holder keeps its lock young. */
-export function beatLock(lock: string): void { try { const t = new Date(); utimesSync(lock, t, t); } catch { /* the lock is gone: the next take says so */ } }
 /**
  * Did the run that made this lock leave it behind?
  * - no pid in it yet: the holder writes it in a moment; after 5 seconds, yes;
@@ -156,11 +155,36 @@ export function lockIsStale(lock: string, now = Date.now()): boolean {
   const cmd = cmdOf(pid);
   return cmd !== null && !cmd.includes("bun") && age > FAR_MS;
 }
+// Serialize the stale check and replacement, and each ownership check and its writes. A rename alone
+// could move a successor's lock. SQLite's file lock dies with the process; the empty guard file stays.
+function guarded<T>(lock: string, run: () => T, wait = true): T {
+  const db = new Database(lock + ".guard");
+  try {
+    if (wait) db.run("PRAGMA busy_timeout = 5000");
+    db.run("BEGIN IMMEDIATE");
+    return run();
+  } finally { db.close(); }
+}
+
 /** Takes a lock: waits while a run that lives holds it, clears a lock that was left behind. Fails after waitMs. */
-export function takeLock(lock: string, waitMs = 600_000): void {
+export function takeLock(lock: string, waitMs = 600_000) {
+  const token = crypto.randomUUID(), file = join(lock, "token");
   for (const until = Date.now() + waitMs; ;) {
-    try { mkdirSync(lock); break; } catch { /* held */ }
-    if (lockIsStale(lock)) { rmSync(lock, { recursive: true, force: true }); continue; }
+    try {
+      if (guarded(lock, () => {
+        if (lockIsStale(lock)) rmSync(lock, { recursive: true });
+        try { mkdirSync(lock); } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+          throw e;
+        }
+        writeFileSync(join(lock, "pid"), String(process.pid));
+        writeFileSync(join(lock, "holder"), JSON.stringify(selfHolder()));
+        writeFileSync(file, token);
+        return true;
+      }, false)) break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "SQLITE_BUSY") throw e;
+    }
     if (Date.now() > until) {
       let pid = "";
       try { pid = readFileSync(join(lock, "pid"), "utf8").trim(); } catch { /* none */ }
@@ -168,24 +192,35 @@ export function takeLock(lock: string, waitMs = 600_000): void {
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
   }
-  writeFileSync(join(lock, "pid"), String(process.pid));
-  writeFileSync(join(lock, "holder"), JSON.stringify(selfHolder()));
-}
-let mine = false;
-function takeWorld(): void {
-  // each use of the world, and a timer between them, keeps the lock young for a run that cannot see this pid
-  if (mine) { beatLock(LOCK); return; }
-  takeLock(LOCK);
-  mine = true;
-  // unref: the timer alone does not keep the run alive
-  const beat: unknown = setInterval(() => beatLock(LOCK), 20_000);
-  if (typeof beat === "object" && beat !== null && "unref" in beat && typeof beat.unref === "function") beat.unref();
-  process.on("exit", () => { try { rmSync(LOCK, { recursive: true, force: true }); } catch { /* gone */ } });
+  function owns(): boolean {
+    try { return readFileSync(file, "utf8") === token; } catch { return false; }
+  }
+  function use<T>(run: () => T): T {
+    return guarded(lock, () => {
+      if (!owns()) throw new Error(`lost the test world lock ${lock}`);
+      const t = new Date();
+      utimesSync(lock, t, t);
+      return run();
+    });
+  }
+  const beat = () => use(() => {});
+  const release = () => guarded(lock, () => { if (owns()) rmSync(lock, { recursive: true }); });
+  return { use, beat, release };
 }
 
+let mine: ReturnType<typeof takeLock> | undefined;
 /** Makes the world new, from the fixtures. Gives its config. */
 export function buildWorld(): Config {
-  takeWorld();
+  if (!mine) {
+    mine = takeLock(LOCK);
+    const beat: unknown = setInterval(mine.beat, 20_000);
+    if (typeof beat === "object" && beat !== null && "unref" in beat && typeof beat.unref === "function") beat.unref();
+    process.on("exit", mine.release);
+  }
+  return mine.use(rebuildWorld);
+}
+
+function rebuildWorld(): Config {
   const fx = fixtures(), A = agents(fx);
   rmSync(ROOT, { recursive: true, force: true });
   mkdirSync(ROOT, { recursive: true });
@@ -244,7 +279,8 @@ export function settle(): void {
       else if (f.includes("/decisions/") && ![NOW - 600_000, NOW - 3600_000, NOW - 7200_000].includes(statSync(f).mtimeMs)) utimesSync(f, (NOW - 60_000) / 1000, (NOW - 60_000) / 1000);
     }
   };
-  try { walk(root); } catch { /* no reporter folder */ }
+  if (!mine) throw new Error("test world lock not taken");
+  mine.use(() => { try { walk(root); } catch { /* no reporter folder */ } });
 }
 
 /** Every file under a folder with its text: to see what a command wrote. */
