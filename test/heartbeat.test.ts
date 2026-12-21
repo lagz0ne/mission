@@ -153,3 +153,9 @@ test("a chat moved to another account tells nothing of this one and makes way; a
   expect(got[0]).toEqual(["srv-s", [{ id: "codex-t", host: "smith", by: "heartbeat", ok: true, why: "", at: AT }]]);
   expect(did.slice(0, 4)).toEqual(["archive hb-claude-t", "start claude-t claude-haiku-5-5 - /srv/beat true", "archive hb-codex-t", "start codex-t gpt-mini low /srv/beat true"]);
 });
+
+test("a chat that no longer matches and is not archived gets no prompt", async () => {
+  const { port, did } = world([{ ...chat("claude-t", "idle", "", undefined, { model: "claude-opus-5-5" }), id: "hb-stuck" }]);
+  await beat(base, port);
+  expect(did).toEqual(["archive hb-stuck", "archive hb-stuck"]);
+});

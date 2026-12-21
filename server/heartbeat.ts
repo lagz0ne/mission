@@ -83,12 +83,14 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     const moved = chat.provider ? chat.provider !== account : false;
     const probe = moved ? null : fresh(chat, name);
     // a day-old chat makes way, and so does one on another model, thinking or folder than "probe" says now; once it is
-    // archived (one that is not stays the account's chat)
+    // archived. A day-old one that is not archived stays the account's chat; one that no longer matches gets no prompt
+    // (it would beat on the wrong account or model)
     // a thinking the config names must match (none named: the harness's default, whatever the daemon reports for it)
     const other = moved || (chat.model ? chat.model !== cheap.model : false) || (cheap.thinking ? (chat.thinking ?? "") !== cheap.thinking : false) || chat.cwd !== w.dir;
     if (other || now() - Date.parse(chat.createdAt) >= CHAT_MS) {
       const gone = await port.archiveAgent(chat.id).then(() => true, (e: unknown) => { o.say?.(`accounts: ${account} on ${name}: its old heartbeat was not archived: ${why(e)}`); return false; });
       if (gone) { told.delete(chat.id); await start(port, name, account, w, cheap); return probe; }
+      if (other) return probe;
     }
 
     await port.send(chat.id, BEAT_PROMPT, { steer: false, from: "" }).catch((e: unknown) => o.say?.(`accounts: ${account} on ${name}: no heartbeat sent: ${why(e)}`));
