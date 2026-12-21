@@ -121,22 +121,22 @@ test("rules use the assigned checkout only for the authenticated lead's own miss
   try {
     // Older registrations have only the last host note. The remote path need not exist here.
     note(`host: hostb (worktree ${there} there; gen 1)`);
-    await check(`own worktree: ${there} on branch m-one.`);
+    await check(`Work and test only in ${there} on m-one.`);
     note(previous, `host: srv_b (worktree ${there} there; gen 2)`);
-    await check(`own worktree: ${there} on branch m-one.`);
+    await check(`Work and test only in ${there} on m-one.`);
     const local = cli();
-    expect(local).toContain(`own worktree: ${old} on branch m-one.`);
+    expect(local).toContain(`Work and test only in ${old} on m-one.`);
     expect(cli({ ...remote, PASEO_AGENT_ID: "unregistered" })).toBe(local);
     expect(cli(remote, "demo/two")).toBe(cli({}, "demo/two"));
     note(previous, `host: hostb (main folder ${there} there; gen 3)`);
-    await check(`main checkout on this host (${there})`);
+    await check(`Work and test only in ${there}.\n`);
     note(previous, `host: hostb (worktree ${there} there; gen 4)`, "host: here");
     expect(cli(remote)).toBe(local);
     note(previous, "host: elsewhere (worktree /other there; gen 5)");
     expect(cli(remote)).toBe(local);
     // A new lead can ask for its rules before hostStart appends the new host note.
     tokenStore(leadTokensFile(ledgers)).setCheckout(token, { dir: there, branch: "m-one" });
-    await check(`own worktree: ${there} on branch m-one.`);
+    await check(`Work and test only in ${there} on m-one.`);
     expect(cli()).toBe(local);
   } finally {
     if (before) writeFileSync(file, before);

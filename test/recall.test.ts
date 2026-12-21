@@ -1,5 +1,7 @@
 // Recall (road-loop, the human's word 12-09): leads run on their own for hours, so a question to the human carries two or
 // three short sentences to recall it by and the one thing that shows it (code, a diff, a design, a screenshot); the card has room for both.
+// The agreed lead rules (mediator-2, docs/research/mediator-2/prompt-next.md) say it shorter: the task, the finding and the reason
+// to decide in two or three sentences, one piece of proof, saved as evidence on the ask leg.
 import { describe, expect, test } from "bun:test";
 
 import { runCheckProcess } from "../server/core/check.ts";
@@ -10,15 +12,16 @@ import { runApp } from "./tinker/run-app.ts";
 import { buildWorld, NOW, settle, STATE, worldConfig } from "./world.ts";
 
 const K = "gamma/solo";
-const RECALL = "  The human has been away and reads it cold. Start the question in your report with two or three short sentences they can recall it by: what you were doing, what you found, why it is theirs to decide. Show the one thing that makes it plain: the code (file:line, a diff), the design, a screenshot, a diagram. Note where it is on the ask leg: mission note " + K + " <ask leg> \"evidence: <path>\".\n";
+const WAITS = "  mission leg " + K + " <leg> next \"<what>\" --waits <ask leg>\nIf now prints an unanswered question, repeat it in full.\n";
+const RECALL = "In the report give the task, finding and reason to decide in two or three sentences.\nShow one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n";
 
 describe("recall: a question to the human can be read cold", () => {
-  test("the lead rules carry the recall line right after the --waits line, in the binary and in the plugin core", async () => {
+  test("the lead rules carry the recall line right after the --waits and repeat lines, in the binary and in the plugin core", async () => {
     buildWorld();
     const r = await runApp({ argv: ["rules", K] }, NOW); settle();
-    expect(r.stdout).toContain("it prints the question: ask it again in full.\n" + RECALL + "End a turn only with one line");
+    expect(r.stdout).toContain(WAITS + RECALL);
     const c = await runCli(["rules", K], { cfg: worldConfig(), now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) });
-    expect(c.stdout).toContain("it prints the question: ask it again in full.\n" + RECALL + "End a turn only with one line");
+    expect(c.stdout).toContain(WAITS + RECALL);
   });
   test("the card frame has Context and See right under Decision", () => {
     const f = cardFrame({ p: "gamma", s: "solo", id: "data" } as Parameters<typeof cardFrame>[0]);
