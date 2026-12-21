@@ -4,7 +4,10 @@
 import { expect, test } from "bun:test";
 
 import { probeOf } from "../server/core/config.ts";
-import { BEAT_PROMPT, CHAT_MS, keepHeartbeats } from "../server/heartbeat.ts";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BEAT_PROMPT, CHAT_MS, controllerId, keepHeartbeats } from "../server/heartbeat.ts";
 import type { Probe } from "../server/probe.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
 
@@ -14,7 +17,7 @@ const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-
   rotation: { accounts: ["claude", "claude-t"], switchAt: 95, fallback: ["claude-t", "codex-t", "odd"] } };
 const chat = (account: string, status: string, lastError = "", createdAt = "2026-12-21T05:00:00Z", more: Partial<PortAgent> = {}): PortAgent => ({ id: "hb-" + account, title: null, status,
   metadata: {}, workspaceId: "w", cwd: more.cwd ?? "/tmp", createdAt, background: true, provider: account, mode: null, thinking: null,
-  labels: { role: "heartbeat", account, owner: "me" }, ...(lastError ? { lastError } : {}), ...more });
+  labels: { role: "heartbeat", account, owner: "me" }, lastUserMessageAt: "2026-12-21T06:00:00Z", ...(lastError ? { lastError } : {}), ...more });
 
 function world(chats: PortAgent[], usage: PortUsage[] = [{ id: "claude", status: "available", error: "", windows: [] }]) {
   const did: string[] = [];
@@ -135,7 +138,7 @@ test("a chat whose queue holds messages waits, with no second prompt", async () 
 });
 
 test("a probe carries the time of the turn it read, not the time of the beat", async () => {
-  const { port } = world([chat("claude-t", "idle", "", undefined, { updatedAt: "2026-12-21T01:00:00Z" })]);
+  const { port } = world([chat("claude-t", "idle", "", undefined, { lastUserMessageAt: "2026-12-21T01:00:00Z" })]);
   const { got } = await beat(base, port);
   expect(got[0]?.[1][0]?.at).toBe(Date.parse("2026-12-21T01:00:00Z"));
 });
@@ -184,4 +187,19 @@ test("after a restart, a chat edited since its last turn still tells that turn's
   const { port } = world([chat("claude-t", "idle", "", undefined, { lastUserMessageAt: "2026-12-21T02:00:00Z", updatedAt: "2026-12-21T05:59:00Z" })]);
   const { got } = await beat(base, port);
   expect(got[0]?.[1][0]?.at).toBe(Date.parse("2026-12-21T02:00:00Z"));
+});
+
+test("a chat with no prompt on record tells nothing yet, and is not prompted twice", async () => {
+  const { port, did } = world([chat("claude-t", "idle", "", undefined, { lastUserMessageAt: undefined, updatedAt: "2026-12-21T05:59:00Z" })]);
+  const { got } = await beat(base, port);
+  expect(got).toEqual([]);
+  expect(did).toEqual(["send hb-claude-t true", "send hb-claude-t true"]);
+});
+
+test("the controller's id is made once and kept; a kept one that does not read is made again", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ctl-"));
+  const one = controllerId(join(dir, ".controller-id"));
+  expect(controllerId(join(dir, ".controller-id"))).toBe(one);
+  writeFileSync(join(dir, ".bad"), "x\n");
+  expect(controllerId(join(dir, ".bad"))).not.toBe("x");
 });

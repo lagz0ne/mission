@@ -5,6 +5,8 @@
 // reads how the chat's last turn ended, then sends one short prompt into the same chat. A turn that ended in an error:
 // the account is not ok, with that error. A turn that ran: ok. A turn still running: no news yet. A chat that is gone:
 // a new one. A chat a day old is archived and a new one starts, so its history stays short.
+import { readFileSync, writeFileSync } from "node:fs";
+
 import { LIMIT } from "mission-core/accounts.ts";
 import type { Config, PaseoPort, PortAgent } from "mission-core/types.ts";
 
@@ -63,12 +65,13 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
 
   // a chat's last turn, once for each change of the chat (a beat whose prompt did not go tells nothing new)
   const fresh = (chat: PortAgent, name: string): Probe | null => {
-    const mark = chat.lastUserMessageAt ?? chat.updatedAt ?? "";
-    if (told.get(chat.id) === mark) return null;
+    // no prompt on record: no turn to judge yet (an agent's update is no turn)
+    const mark = chat.lastUserMessageAt;
+    if (!mark || told.get(chat.id) === mark) return null;
 
     // the probe's time is its turn's (when its prompt went), so a restart that reads an old turn, or an edit of the
     // chat, does not make it look new
-    const at = Date.parse(chat.lastUserMessageAt ?? chat.updatedAt ?? "");
+    const at = Date.parse(mark);
     const probe = beatOf(chat, name, Number.isFinite(at) ? at : now());
     if (probe) told.set(chat.id, mark);
     return probe;
@@ -147,3 +150,17 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
   }
   return { beat, close: () => clearInterval(timer) };
 }
+
+/** What this controller is, kept in a file of its ledger folder: made once (a random id), so two controllers with the
+ *  same folder path on two machines are not taken for one (the heartbeat's owner label). One that cannot be kept lasts
+ *  this run. */
+export function controllerId(file: string): string {
+  try {
+    const kept = readFileSync(file, "utf8").trim();
+    if (/^[\w-]{8,64}$/.test(kept)) return kept;
+  } catch { /* none yet */ }
+  const made = crypto.randomUUID();
+  try { writeFileSync(file, made + "\n", { mode: 0o600, flag: "wx" }); } catch { return readKept(file) ?? made; }
+  return made;
+}
+const readKept = (file: string): string | null => { try { const k = readFileSync(file, "utf8").trim(); return /^[\w-]{8,64}$/.test(k) ? k : null; } catch { return null; } };
