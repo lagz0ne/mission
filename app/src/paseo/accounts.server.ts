@@ -20,24 +20,24 @@ const agent = z.object({
   thinkingOptionId: z.nullish(z.string()),
 });
 
-type Lead = z.infer<typeof agent>;
+export type Lead = z.infer<typeof agent>;
 
 const page = z.object({
   entries: z.array(z.object({ agent })),
   pageInfo: z.object({ nextCursor: z.nullish(z.string()) }),
 });
 
-type Settings = z.infer<typeof settingsSaid>["config"];
-type Provider = NonNullable<Settings["providers"]>[string];
+export type Settings = z.infer<typeof settingsSaid>["config"];
+export type Provider = NonNullable<Settings["providers"]>[string];
 type Snapshot = z.infer<typeof snapshotSaid>;
 
-/** Never use the merged UI list to authorize a move. A linked server can have the same agent IDs as home. */
-export const leadInventory = operation({
-  label: "accounts.leads",
+/** Every agent of one server that is not archived, every page: its leads and its chats. */
+export const liveAgents = operation({
+  label: "accounts.agents",
   depends: { link },
   run: async ({ link }, { input: server }: { input: string }) => {
     const seen = new Set<string>();
-    const leads: Lead[] = [];
+    const agents: Lead[] = [];
     let cursor: string | null | undefined;
     do {
       const answer = page.parse(
@@ -52,18 +52,22 @@ export const leadInventory = operation({
           server,
         ),
       );
-      leads.push(
-        ...answer.entries
-          .map((one) => one.agent)
-          .filter((one) => !one.archivedAt && one.labels?.role === "lead"),
-      );
+      agents.push(...answer.entries.map((one) => one.agent).filter((one) => !one.archivedAt));
       cursor = answer.pageInfo.nextCursor;
 
       if (cursor && seen.has(cursor)) throw new Error("Incomplete agent inventory");
       if (cursor) seen.add(cursor);
     } while (cursor);
-    return leads;
+    return agents;
   },
+});
+
+/** Never use the merged UI list to authorize a move. A linked server can have the same agent IDs as home. */
+export const leadInventory = operation({
+  label: "accounts.leads",
+  depends: { liveAgents },
+  run: async ({ liveAgents }, { input: server }: { input: string }) =>
+    (await liveAgents.run({ input: server })).filter((one) => one.labels?.role === "lead"),
 });
 
 export const accountRows = operation({

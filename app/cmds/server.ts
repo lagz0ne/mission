@@ -21,6 +21,7 @@ import { firstData, screenPaths, screens } from "@/first.server";
 import { gate, gateRoutes, guard } from "@/gate.server";
 import { inspect } from "@/inspect";
 import { inspectServer } from "@/inspect/inspect.server";
+import { accountBook } from "@/paseo/account-book.server";
 import { accountChange } from "@/paseo/accounts.server";
 import { attachment } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
@@ -238,6 +239,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "engines.set": enginesSet,
           "compact.read": compactRead,
           "compact.set": compactSet,
+          "accounts.book": accountBook,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,

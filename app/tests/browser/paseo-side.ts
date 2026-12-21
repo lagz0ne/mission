@@ -3,7 +3,7 @@ import { memory, preset } from "@tinkered/core/testing";
 import { z } from "zod/mini";
 
 import { menuOrder, menus, order } from "@/board/order";
-import type { EnginesChange, EnginesRead, EnginesSaved } from "@/paseo/account-contract";
+import type { EnginesChange, EnginesRead, EnginesSaved, LoginBook } from "@/paseo/account-contract";
 import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
@@ -238,6 +238,13 @@ export const enginesSaid = operation({
         },
 });
 
+/** Accounts as logins, as a test server answers them: none (account-book.server.ts reads the config with node:fs). */
+const loginsSaid = operation({
+  label: "test.side.logins",
+  input: paseoApi["accounts.book"].input,
+  run: (): LoginBook => ({ kind: "read", logins: [], servers: [] }),
+});
+
 export function serverSide(fake: Link) {
   const side = paseoServer({ url: "ws://test/ws" });
   return {
@@ -270,6 +277,7 @@ export function serverSide(fake: Link) {
           "engines.set": enginesWrote,
           "compact.read": compactRead,
           "compact.set": compactSet,
+          "accounts.book": loginsSaid,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,

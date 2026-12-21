@@ -1,0 +1,416 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { disk } from "@repo/server/disk.ts";
+import { hostOf } from "@repo/src/mission/deps.ts";
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { makeTestClock, memory, preset } from "@tinkered/core/testing";
+import { expect, test } from "vite-plus/test";
+
+import { missionPage } from "@/board/page.server";
+import { loginBook, readLogins } from "@/paseo/account-book";
+import { accountBook } from "@/paseo/account-book.server";
+import type { Login } from "@/paseo/account-contract";
+import { link, paseoServer } from "@/paseo/bridge.server";
+
+import { fakeLink, joined, serverSide, tabSide } from "./browser/paseo-side";
+
+// Accounts as logins: each server's profiles, named by who they sign in as, one row for each login with its servers.
+// Every secret, key and label here is fake.
+
+const now = Date.parse("2026-12-21T12:00:00Z");
+
+/** A usage report of Paseo's for one Claude account, `used` % into its session window; its label must never show. */
+function report(account: string, used: number, status: "available" | "expired" = "available") {
+  return {
+    id: `claude:${account}`,
+    account: { label: "Label-test-1" },
+    fetchedAt: "2026-12-21T11:00:00Z",
+    sourceId: "claude",
+    sourceLabel: "Claude",
+    report:
+      status === "available"
+        ? {
+            status,
+            windows: [
+              {
+                id: "five_hour",
+                label: "Session",
+                usedPct: used,
+                resetsAt: "2026-12-21T15:00:00Z",
+              },
+              // a window whose reset has passed counts as empty
+              { id: "old", label: "Old", usedPct: 99, resetsAt: "2026-12-01T00:00:00Z" },
+            ],
+          }
+        : {
+            status: "unavailable",
+            problem: { kind: "expired", expiresAt: "2026-12-20T00:00:00Z" },
+          },
+  };
+}
+
+type Server = {
+  entries: { provider: string; label?: string; enabled?: boolean }[];
+  providers: Record<string, { extends?: string; enabled?: boolean; env?: Record<string, string> }>;
+  agents: { id: string; provider: string; labels?: Record<string, string> }[];
+  /** each agent's usage reports; "throw": Paseo fails the call */
+  reports: Record<string, unknown[] | "throw">;
+  hang?: boolean;
+  nameless?: boolean;
+};
+
+const hex = (secret: string) => createHash("sha256").update(secret).digest("hex").slice(0, 12);
+
+/** A daemon with linked hosts: `world` has each server by id; this daemon is "home". */
+async function side(build: (root: string) => Record<string, Server>, hosts: unknown[]) {
+  const root = mkdtempSync(`${tmpdir()}/book-`);
+  const world = build(root);
+  // a server that hangs answers when the test ends, so the scope can close
+  const hung = new Set<() => void>();
+  writeFileSync(
+    `${root}/config.json`,
+    JSON.stringify({ rotation: { accounts: ["claude"], switchAt: 80 } }),
+  );
+  // a Claude profile that keeps its token in its own folder's settings.json, as Mission's token sign-in does
+  mkdirSync(`${root}/kept`);
+  writeFileSync(
+    `${root}/kept/settings.json`,
+    JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-2" } }),
+  );
+
+  const call = async (method: string, args: readonly unknown[] = [], server?: string) => {
+    if (method === "listHosts") return { self: { serverId: "home", label: "Home" }, hosts };
+    const id = server ?? "home";
+    const one = world[id];
+    if (!one) throw new Error(`no server ${id}`);
+    if (one.hang) return new Promise((done) => hung.add(() => done(null)));
+
+    const answers: Record<string, () => unknown> = {
+      getLastServerInfoMessage: () => (one.nameless ? {} : { serverId: id }),
+      getProvidersSnapshot: () => ({
+        entries: one.entries.map((entry) => ({ status: "ready", models: [], ...entry })),
+      }),
+      getDaemonConfig: () => ({ config: { providers: one.providers } }),
+      fetchAgents: () => ({
+        entries: one.agents.map((agent) => ({ agent })),
+        pageInfo: { nextCursor: null },
+      }),
+      listUsageReports: () => {
+        const agent = String(Object(args[0]).agentId);
+        const reports = one.reports[agent] ?? [];
+        if (reports === "throw") throw new Error("Unknown agent");
+        return { requestId: "r1", reports };
+      },
+    };
+    const answer = answers[method];
+    if (!answer) throw new Error(`no ${method} in this test`);
+    return answer();
+  };
+
+  const clock = makeTestClock({ now });
+  const fake = fakeLink([], false, { call });
+  const scope = await createScope({
+    clock,
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      paseoServer({ url: "ws://test/ws" }),
+      missionPage({
+        env: { HOME: root, MISSION_CONFIG: `${root}/config.json` },
+        ledgers: `${root}/ledgers`,
+        host: hostOf({ backend: disk }),
+      }),
+    ],
+    presets: [preset(link, async () => fake.link)],
+  }).ready;
+  return {
+    scope,
+    clock,
+    root,
+    /** how many calls hang now */
+    hung: () => hung.size,
+    close: async () => {
+      for (const release of hung) release();
+      await scope.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+const online = (serverId: string, label: string | null = serverId) => ({
+  serverId,
+  label,
+  status: "online",
+  enabled: true,
+});
+
+/** Home and two hosts: one Claude subscription on home and box A, and each other kind of login. */
+function world(root: string): { home: Server; srv_a: Server; srv_none: Server } {
+  return {
+    home: {
+      entries: [
+        { provider: "claude", label: "Claude" },
+        { provider: "idle", label: "Idle" },
+        { provider: "kept", label: "Kept" },
+        { provider: "spent", label: "Spent" },
+      ],
+      providers: {
+        idle: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/idle" } },
+        kept: { extends: "claude", env: { CLAUDE_CONFIG_DIR: `${root}/kept` } },
+        spent: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/spent" } },
+      },
+      agents: [
+        { id: "l1", provider: "claude", labels: { role: "lead", project: "demo", mission: "fix" } },
+        { id: "c0", provider: "claude" },
+        { id: "s1", provider: "spent" },
+      ],
+      reports: { l1: [report("acct-1.org-1", 10)], s1: [report("acct-3.org-1", 85)] },
+    },
+    srv_a: {
+      entries: [
+        { provider: "claude", label: "Claude on A" },
+        { provider: "work", label: "Work" },
+        { provider: "low", label: "Low" },
+        { provider: "gone", label: "Gone" },
+        { provider: "spare", label: "Spare" },
+        { provider: "broken", label: "Broken" },
+        { provider: "tok", label: "Token" },
+        { provider: "off", label: "Off", enabled: false },
+        { provider: "codex", label: "Codex key" },
+      ],
+      providers: {
+        work: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/w" } },
+        low: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/l" } },
+        gone: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/g" } },
+        spare: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/s" } },
+        broken: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/b" } },
+        tok: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-1" } },
+        off: { extends: "claude", enabled: false, env: { CLAUDE_CONFIG_DIR: "/o" } },
+        codex: { env: { OPENAI_API_KEY: "key-test-1" } },
+      },
+      agents: [
+        { id: "c1", provider: "claude" },
+        { id: "c2", provider: "claude" },
+        { id: "w1", provider: "work", labels: { role: "lead" } },
+        { id: "low1", provider: "low" },
+        { id: "g1", provider: "gone" },
+        { id: "sp1", provider: "spare" },
+        { id: "b1", provider: "broken" },
+      ],
+      reports: {
+        c1: [report("acct-1.org-1", 30)],
+        w1: [report("acct-2.org-1", 40)],
+        low1: [report("acct-4.org-1", 78)],
+        g1: [report("acct-5.org-1", 0, "expired")],
+        // Paseo names a login it cannot ask by a hash of where it is kept
+        sp1: [report("a".repeat(64), 10)],
+        b1: "throw",
+      },
+    },
+    srv_none: {
+      entries: [{ provider: "claude" }],
+      providers: {},
+      agents: [],
+      reports: {},
+      nameless: true,
+    },
+  };
+}
+
+const named = (logins: readonly Login[], name: string) => logins.find((one) => one.name === name);
+
+test("one Claude subscription on two servers is one row with two places; two logins on one server stay two rows", async () => {
+  const made = await side(world, [
+    online("srv_a", "Box A"),
+    online("srv_none"),
+    { ...online("srv_far"), status: "offline" },
+  ]);
+  try {
+    const read = await made.scope.run(accountBook, { input: {} });
+    expect(read.kind).toBe("read");
+
+    const shared = read.logins.filter((one) =>
+      one.places.some((place) => place.provider === "claude"),
+    );
+    expect(shared).toEqual([
+      {
+        key: `sub:${hex("claude:acct-1.org-1")}`,
+        harness: "claude",
+        kind: "subscription",
+        name: "Claude",
+        status: "ready",
+        // the freshest read: both read at the same time, so the first place's
+        room: {
+          left: 90,
+          resetsAt: "2026-12-21T15:00:00Z",
+          source: "usage",
+          at: "2026-12-21T11:00:00Z",
+        },
+        places: [
+          {
+            server: "home",
+            serverName: "Home",
+            provider: "claude",
+            enabled: true,
+            signedIn: true,
+            leads: 1,
+            chats: 1,
+          },
+          {
+            server: "srv_a",
+            serverName: "Box A",
+            provider: "claude",
+            enabled: true,
+            signedIn: true,
+            leads: 0,
+            chats: 2,
+          },
+        ],
+      },
+    ]);
+    expect(named(read.logins, "Work")?.key).toBe(`sub:${hex("claude:acct-2.org-1")}`);
+    expect(named(read.logins, "Work")?.places.map((one) => one.leads)).toEqual([1]);
+
+    // a login Mission cannot name is one row for each place
+    expect(named(read.logins, "Spare")?.key).toBe("srv_a/spare");
+    expect(named(read.logins, "Broken")?.key).toBe("srv_a/broken");
+    expect(named(read.logins, "Idle")?.key).toBe("home/idle");
+
+    // the server that does not say who it is shows none, and says why; the offline one is not read
+    expect(read.servers).toEqual([
+      { server: "home", name: "Home", note: "" },
+      { server: "srv_a", name: "Box A", note: "" },
+      { server: "srv_none", name: "srv_none", note: "Paseo did not say which server it is." },
+    ]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a token or a key is named by a hash of it, and no secret or account label reaches the answer", async () => {
+  const made = await side(world, [online("srv_a", "Box A")]);
+  try {
+    const read = await made.scope.run(accountBook, { input: {} });
+    expect(read.kind).toBe("read");
+
+    expect(named(read.logins, "Token")).toMatchObject({
+      key: `tok:${hex("tok-test-1")}`,
+      kind: "token",
+      status: "notchecked",
+      room: { left: null, source: "none", at: "2026-12-21T12:00:00.000Z" },
+    });
+    // this server's profile keeps its token in its folder's settings.json
+    expect(named(read.logins, "Kept")).toMatchObject({
+      key: `tok:${hex("tok-test-2")}`,
+      kind: "token",
+    });
+    expect(named(read.logins, "Codex key")).toMatchObject({
+      key: `key:${hex("key-test-1")}`,
+      kind: "apikey",
+      harness: "codex",
+      status: "ready",
+    });
+
+    const text = JSON.stringify(read);
+    for (const secret of ["tok-test-1", "tok-test-2", "key-test-1", "Label-test-1", "acct-1"]) {
+      expect(text).not.toContain(secret);
+    }
+  } finally {
+    await made.close();
+  }
+});
+
+test("each login has one word: ready, low, out, signed out, off, not checked", async () => {
+  const made = await side(world, [online("srv_a", "Box A")]);
+  try {
+    const read = await made.scope.run(accountBook, { input: {} });
+    expect(read.kind).toBe("read");
+
+    const words = Object.fromEntries(read.logins.map((one) => [one.name, one.status]));
+    expect(words).toEqual({
+      Claude: "ready",
+      Idle: "notchecked",
+      Kept: "notchecked",
+      // 15 left is out at the config's switchAt of 80
+      Spent: "out",
+      Work: "ready",
+      // 22 left: under 25, not yet out
+      Low: "low",
+      Gone: "signedout",
+      Spare: "ready",
+      Broken: "notchecked",
+      Token: "notchecked",
+      Off: "off",
+      "Codex key": "ready",
+    });
+    expect(named(read.logins, "Spent")?.room.left).toBe(15);
+    expect(named(read.logins, "Gone")?.places.map((one) => one.signedIn)).toEqual([false]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a host that does not answer in time shows none and says so; the other servers still show", async () => {
+  const made = await side(() => {
+    // no folder to read on any server: all but the slow host settle in the same tick
+    const one = (agent: string): Server => ({
+      entries: [{ provider: "claude", label: "Claude" }],
+      providers: {},
+      agents: [{ id: agent, provider: "claude" }],
+      reports: { [agent]: [report("acct-1.org-1", 10)] },
+    });
+    return { home: one("l1"), srv_a: one("c1"), srv_slow: { ...one("x1"), hang: true } };
+  }, [online("srv_a", "Box A"), online("srv_slow", null)]);
+  try {
+    // the slow host's wait starts before its first call; once that call hangs and the rest is done, its time runs out
+    const reading = made.scope.run(accountBook, { input: {} });
+    while (made.hung() === 0) await new Promise((tick) => setTimeout(tick, 10));
+    await new Promise((tick) => setTimeout(tick, 10));
+    made.clock.advance(5_000);
+    const read = await reading;
+    expect(read.kind).toBe("read");
+
+    expect(read.servers).toEqual([
+      { server: "home", name: "Home", note: "" },
+      { server: "srv_a", name: "Box A", note: "" },
+      { server: "srv_slow", name: "srv_slow", note: "no answer in 5 s" },
+    ]);
+    expect(read.logins.flatMap((one) => one.places.map((place) => place.server))).not.toContain(
+      "srv_slow",
+    );
+    expect(named(read.logins, "Claude")?.places).toHaveLength(2);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a tab reads the logins through the server, and says so when the connection is lost", async () => {
+  const first = () => exits({ file: process.env.TINKER_EXITS });
+  const live = await joined(fakeLink([]).link, { first, capsules: [] });
+
+  // a tab whose server has gone: its call never reaches one
+  const side = serverSide(fakeLink([]).link);
+  const gone = await createScope({
+    capsules: [first(), ...side.capsules, memory.server({ services: side.services })],
+    presets: side.presets,
+  }).ready;
+  const lost = await createScope({
+    capsules: [first(), memory.client({ peer: gone }), ...tabSide()],
+  }).ready;
+  await gone.close();
+
+  try {
+    const read = { kind: "read", logins: [], servers: [] };
+    expect(await live.run(readLogins, { input: {} })).toEqual(read);
+    expect(live.resolve(loginBook)).toEqual(read);
+
+    const failed = { kind: "failed", error: "Connection lost. Refresh to try again." };
+    expect(await lost.run(readLogins, { input: {} })).toEqual(failed);
+    expect(lost.resolve(loginBook)).toEqual(failed);
+  } finally {
+    await live.close();
+    await lost.close();
+  }
+});

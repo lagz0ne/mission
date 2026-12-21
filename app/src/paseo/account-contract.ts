@@ -119,3 +119,59 @@ export type Pairing = {
   url?: string;
   code?: string;
 };
+
+/** One login's word in Accounts: the first that holds, in this order. */
+export type LoginStatus = "signedout" | "off" | "out" | "low" | "notchecked" | "ready";
+
+/**
+ * How much room a login has: 100 - its most used live window (null: not known), when that window resets ("" when not
+ * said), where it was read (Paseo's usage report, a probe, or none), and when.
+ */
+export type LoginRoom = {
+  left: number | null;
+  resetsAt: string;
+  source: "usage" | "probe" | "none";
+  at: string;
+};
+
+/** One server a login is on: the profile there, and the work on it. */
+export type LoginPlace = {
+  server: string;
+  serverName: string;
+  /** the profile id on that server */
+  provider: string;
+  enabled: boolean;
+  /** false: Paseo says its sign-in expired or was refused; null: Mission cannot tell */
+  signedIn: boolean | null;
+  /** mission leads on it */
+  leads: number;
+  /** other agents on it */
+  chats: number;
+};
+
+/**
+ * One login, once, however many servers it is on (the human, 12-21). Its key never holds a secret: a subscription's is
+ * a hash of Paseo's account key, a token's or an API key's a hash of it ("tok:", "key:", 12 hex), and a login Mission
+ * cannot name is "<server>/<provider>".
+ */
+export type Login = {
+  key: string;
+  /** the provider it is built on: claude, codex, ... */
+  harness: string;
+  kind: "subscription" | "token" | "apikey";
+  /** the profile label of its first place */
+  name: string;
+  status: LoginStatus;
+  room: LoginRoom;
+  places: LoginPlace[];
+};
+
+/** Accounts as one list of logins; `servers` has each server read, with why it shows none ("" when read). */
+export type LoginBook = {
+  kind: "read";
+  logins: Login[];
+  servers: { server: string; name: string; note: string }[];
+};
+
+/** The logins as a tab reads them: the book, or why not (the connection was lost). */
+export type LoginsRead = LoginBook | { kind: "failed"; error: string };
