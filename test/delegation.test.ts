@@ -69,6 +69,67 @@ mkdirSync(join(home, "agents", "wc"), { recursive: true });
 writeFileSync(join(home, "agents", "wc", "bad.json"), "{not json");
 writeFileSync(join(home, "agents", "wc", ".hidden.json"), "{}");
 
+describe("historical delegation", () => {
+  const time = (h: number) => Date.parse(T(15, h));
+  const open = (h: number, stream: string, leg?: string) => ({ t: T(15, h), kind: "open", stream, leg });
+  const step = (h: number, stream: string, text: string) => ({ t: T(15, h), kind: "step", stream, text });
+  const close = (h: number, stream: string) => ({ t: T(15, h), kind: "close", stream, text: "shipped abc1234" });
+  const state = (h: number, leg: string, state = "done") => ({ t: T(15, h), kind: "leg", leg, state });
+  const worker = (h: number, labels: Record<string, string>) => ({
+    id: "abc12345", created: time(h), labels: { project: "p", mission: "a", role: "worker", ...labels },
+  });
+  const report = (lines: Record<string, unknown>[], agents: ReturnType<typeof worker>[] = []) =>
+    delegation([{ key: "p/a", lines }], agents, time(2), time(10)).missions[0];
+  const assignment = "worker 5c2bb236 src/a.ts started next: review diff";
+  const solo = [open(1, "job", "a"), close(3, "job"), state(4, "a")];
+
+  test("review: opens, steps and closes at or after until cannot rewrite a build", () => {
+    const before = report([...solo, state(5, "b")]);
+    for (const future of [open(10, "job", "b"), step(11, "job", assignment), close(12, "b.1")])
+      expect(report([...solo, state(5, "b"), future])).toEqual(before);
+  });
+
+  test("review: a future worker record cannot delegate a past build", () => {
+    expect(report(solo, [worker(10, { leg: "a" })])).toEqual(report(solo));
+  });
+
+  test("review: stream labels use the explicit leg at launch, even before since and before reuse", () => {
+    const row = report([...solo, open(5, "job", "b"), close(6, "job"), state(7, "b")], [worker(1, { stream: "job" })]);
+    expect(row.workers).toBe(0);
+    expect(row.legs).toEqual({ done: ["a", "b"], build: ["a", "b"], withWorker: ["a"] });
+  });
+
+  test("review: a worker stream label follows open --leg instead of the stream name", () => {
+    expect(report(solo, [worker(2, { stream: "job" })]).legs.withWorker).toEqual(["a"]);
+  });
+
+  test("review: legacy stream names preserve the longest dotted leg", () => {
+    const row = report([open(1, "a.b.1"), close(3, "a.b.1"), state(4, "a"), state(5, "a.b")], [worker(2, { stream: "a.b.1" })]);
+    expect(row.legs.build).toEqual(["a.b"]);
+    expect(row.legs.withWorker).toEqual(["a.b"]);
+  });
+
+  test("review: assignments stay in the leg lifetime where they were made", () => {
+    const lines = [open(0, "job", "a"), step(1, "job", assignment), state(2, "a", "cut"), state(3, "a", "now"),
+      open(4, "job", "a"), close(5, "job"), state(6, "a"), step(7, "job", assignment)];
+    expect(report(lines).legs.withWorker).toEqual([]);
+  });
+
+  test("review: reopening a completed leg cannot give its earlier build a worker", () => {
+    const row = report([...solo, open(5, "job", "a")], [worker(6, { stream: "job" })]);
+    expect(row.legs.withWorker).toEqual([]);
+  });
+
+  test("review: count assignment IDs, skip prose and malformed tokens", () => {
+    const assigned = (text: string) => report([solo[0], step(2, "job", text), ...solo.slice(1)]).legs.withWorker;
+    expect(assigned(assignment)).toEqual(["a"]);
+    expect(assigned("worker w2222222 src/a.ts started next: review diff")).toEqual(["a"]);
+    expect(assigned("worker 64d5b05a-51e7-4a76-954b-7ac6b06e4d86 started next: review diff")).toEqual(["a"]);
+    for (const text of ["worker unavailable, built solo", "worker unavailable", "worker unavailable started next: review diff", "worker 5c2bb236! started"])
+      expect(assigned(text)).toEqual([]);
+  });
+});
+
 describe("delegation", () => {
   test("legs done, build legs, workers and the share, per mission", () => {
     const agents = readAgents([home, other, home]);

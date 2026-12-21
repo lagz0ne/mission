@@ -441,7 +441,10 @@ export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
     if (!leg) return "";
     if (!workers) {
       workers = new Map();
-      for (const r of agentRecordsLike(c.cfg, "")) {
+      // A broken file must not hide unrelated workers. Keep prefix lookup's all-or-nothing behavior.
+      for (const file of agentFiles(c.cfg, (n) => n.endsWith(".json"))) {
+        let r: Record<string, any>;
+        try { r = JSON.parse(readFileSync(file, "utf8")); } catch { continue; }
         const labels = r?.labels;
         if (r?.archivedAt == null && labels?.role === "worker" && typeof labels.leg === "string" && typeof r.id === "string")
           workers.set(`${labels.project}/${labels.mission}/${labels.leg}`, r.id);

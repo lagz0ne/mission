@@ -20,6 +20,8 @@ export interface Report { since: string; until: string; missions: MissionRow[]; 
 const MAIL = new Set(["msg", "batch", "delivered", "void"]);
 /** A sha: 7 to 40 hex digits with a letter and a digit (as scripts/notes-read.ts marks one). */
 const SHA = /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/;
+/** Assignment logs use a short id (including forms like w2222222) or the full Paseo UUID. */
+const ASSIGNMENT = /^worker (?:[a-f0-9]{7,8}|[a-z]\d{6,7}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?=\s|$)/;
 const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 
 /** The agent records under <home>/agents/<folder>/<name>.json of each home, no hidden folder or file, as ctx.agentFiles
@@ -67,10 +69,70 @@ export function readLedgers(dir: string, projects: string[]): Ledger[] {
 
 const ratio = (a: number, b: number): number | null => (b === 0 ? null : a / b);
 
+/** Replay from the start: an open or assignment before since can belong to a build finished in the window. */
+function replay(lines: Line[], workers: Agent[], since: number, until: number): MissionRow["legs"] {
+  const history = lines.filter((l) => !MAIL.has(str(l.kind)))
+    .map((line) => ({ at: Date.parse(str(line.t)), line })).filter(({ at }) => at < until);
+  // Old ledgers may first name a leg when it finishes. Prefer a.b over a for a.b.1.
+  const names = [...new Set(history.filter(({ line }) => line.kind === "leg").map(({ line }) => str(line.leg)))]
+    .sort((a, b) => b.length - a.length);
+  const bindings = new Map<string, string>();
+  const legOf = (stream: string) => bindings.get(stream)
+    || names.find((name) => stream === name || stream.startsWith(name + ".") || stream === "ask-" + name || stream.startsWith("ask." + name + "."));
+
+  // A leg can finish more than once. Keep each build and its assignments together
+  // until a cut or a new run, then count the leg name just once in the report.
+  type Life = { built: boolean; assigned: boolean; done: boolean };
+  const current = new Map<string, Life>(), finished = new Map<string, Life[]>();
+  const life = (name: string): Life => {
+    if (!current.has(name)) current.set(name, { built: false, assigned: false, done: false });
+    return current.get(name)!;
+  };
+  // A stable sort keeps ledger order and applies same-time opens before worker labels.
+  const events = [...history, ...workers.map((worker) => ({ at: worker.created, worker }))];
+  for (const event of events.sort((a, b) => a.at - b.at)) {
+    if ("worker" in event) {
+      const { leg, stream } = event.worker.labels;
+      const name = leg || (stream && legOf(stream));
+      if (name) life(name).assigned = true;
+      continue;
+    }
+    const l = event.line, stream = str(l.stream), name = str(l.leg);
+    if (l.kind === "leg") {
+      if (l.state === "done") {
+        const run = life(name);
+        run.done = true;
+        if (event.at >= since) {
+          if (!finished.has(name)) finished.set(name, []);
+          finished.get(name)!.push(run);
+        }
+      } else if (l.state === "cut" || current.get(name)?.done) {
+        current.delete(name);
+      }
+      continue;
+    }
+    if (!stream || stream === "-") continue;
+    if (l.kind === "open") bindings.set(stream, name);
+    const owner = legOf(stream);
+    if (!owner) continue;
+    if (current.get(owner)?.done) {
+      if (l.kind === "open") current.delete(owner);
+      continue;
+    }
+    if (l.kind === "close" && SHA.test(str(l.text))) life(owner).built = true;
+    if (l.kind === "step" && ASSIGNMENT.test(str(l.text))) life(owner).assigned = true;
+  }
+  const done = [...finished.keys()];
+  const build = done.filter((name) => finished.get(name)!.some((run) => run.built));
+  const withWorker = build.filter((name) => finished.get(name)!.some((run) => run.built && run.assigned));
+  return { done, build, withWorker };
+}
+
 export function delegation(ledgers: Ledger[], agents: Agent[], since: number, until: number): Report {
   const inWin = (t: number): boolean => t >= since && t < until;
+  const known = agents.filter((a) => a.created < until);
   const leadsOf = new Map<string, Set<string>>();
-  for (const a of agents) if (a.labels.role === "lead" && a.labels.project && a.labels.mission) {
+  for (const a of known) if (a.labels.role === "lead" && a.labels.project && a.labels.mission) {
     const k = `${a.labels.project}/${a.labels.mission}`;
     leadsOf.set(k, (leadsOf.get(k) ?? new Set()).add(a.id));
   }
@@ -78,21 +140,10 @@ export function delegation(ledgers: Ledger[], agents: Agent[], since: number, un
   for (const { key, lines } of ledgers) {
     const leads = leadsOf.get(key) ?? new Set<string>();
     const [p, s] = [key.slice(0, key.indexOf("/")), key.slice(key.indexOf("/") + 1)];
-    const workers = agents.filter((a) => a.labels.role !== "lead"
+    const workers = known.filter((a) => a.labels.role !== "lead"
       && ((a.labels.role === "worker" && a.labels.project === p && a.labels.mission === s) || leads.has(a.labels["paseo.parent-agent-id"] ?? "")));
-    // the leg of each stream: its open line's leg, else the stream's name up to the first dot (old ledgers)
-    const legOf = new Map<string, string>(), done: string[] = [], build = new Set<string>(), named = new Set<string>();
-    for (const l of lines) if (l.kind === "open" && str(l.stream) !== "" && str(l.stream) !== "-") legOf.set(str(l.stream), str(l.leg) || str(l.stream).split(".")[0] || "");
-    const leg = (stream: string): string => legOf.get(stream) ?? stream.split(".")[0] ?? "";
-    for (const l of lines) {
-      if (MAIL.has(str(l.kind))) continue;
-      const st = str(l.stream);
-      if (l.kind === "leg" && l.state === "done" && inWin(Date.parse(str(l.t))) && !done.includes(str(l.leg))) done.push(str(l.leg));
-      if (l.kind === "close" && st !== "" && st !== "-" && SHA.test(str(l.text))) build.add(leg(st));
-      if (l.kind === "step" && st !== "" && st !== "-" && /^worker \S/.test(str(l.text))) named.add(leg(st));
-    }
-    for (const w of workers) for (const x of [w.labels.leg ?? "", (w.labels.stream ?? "").split(".")[0] ?? ""]) if (x !== "") named.add(x);
-    const b = done.filter((x) => build.has(x)), ww = b.filter((x) => named.has(x)), started = workers.filter((w) => inWin(w.created)).length;
+    const { done, build: b, withWorker: ww } = replay(lines, workers, since, until);
+    const started = workers.filter((w) => inWin(w.created)).length;
     if (done.length === 0 && started === 0) continue;
     missions.push({ mission: key, legsDone: done.length, buildLegs: b.length, workers: started, buildWithWorker: ww.length, share: ratio(ww.length, b.length), legs: { done, build: b, withWorker: ww } });
   }

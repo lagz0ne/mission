@@ -75,6 +75,13 @@ for (const [name, run] of Object.entries(runners)) describe(name + " leg claims"
     expect(await who("src")).toMatch(/leg build.*unassigned/);
   });
 
+  test("review: who still shows the worker beside a malformed agent file", async () => {
+    expect((await claim("build", "src")).code).toBe(0);
+    agent("worker1-1234");
+    writeFileSync(join(root, ".paseo", "agents", "d1", "bad.json"), "{");
+    expect(await who("src/a")).toContain("leg build, worker worker1-1234");
+  });
+
   test("free by leg or by path preserves other legs and byte-exact plain claims", async () => {
     const before = ledger();
     expect(await run(["claim", key, "a"])).toEqual({ code: 0, stdout: "claimed for gamma/bgm: a\n", stderr: "" });
