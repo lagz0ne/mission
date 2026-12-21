@@ -28,6 +28,8 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
     // the hosts with a lead's token; the ids a daemon's own listing leaves out (archived there just now); a send Paseo
     // answers as a duplicate; what each look asked the port to read too
     tokens: ["srv-b"], hidden: [] as string[], dup: false, asked: [] as string[][],
+    // why the port does not open now (null: it opens)
+    down: null as string | null,
     // what happens while the list of all agents is read (a note that lands during the lookup)
     onList: (): void => undefined };
   const daemon = (via: string, list: () => PortAgent[]) => ({ agents: async () => { if (via === "srv-b" && w.hostFail) throw new Error("host route closed"); return list().filter((a) => !w.hidden.includes(a.id)); },
@@ -43,11 +45,11 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
   // the port over all: reads give every daemon; a send goes to the lead's own daemon, never through it
   const all = { agents: async () => { w.onList(); return [...w.leads, ...(w.hostUp && !w.hostFail ? w.far : [])]; }, send: async () => { throw new Error("a send through the port over all"); } } as unknown as PaseoPort;
   const keeper = () => keepMail({ ledgerDir: dir, cfg: () => ({ mediator: w.mode, mediatorWindow: 15 }), now: () => at(w.min), everyMs: 0, say: (l) => said.push(l),
-    port: async (also: string[]) => ({ port: all, close: async () => {}, tokened: (sid: string) => w.tokens.includes(sid), ...(w.asked.push(also) ? {} : {}),
+    port: async (also: string[]) => { if (w.down !== null) throw new Error(w.down); return { port: all, close: async () => {}, tokened: (sid: string) => w.tokens.includes(sid), ...(w.asked.push(also) ? {} : {}),
       // each daemon alone (server/mission-port.ts at): a host only while it is reached
       at: (d: string) => (d === "home" ? home : d === "srv-b" && w.hostUp ? host : undefined),
       // where the read of all listed an id (server/many-port.ts owner)
-      owner: (id: string) => (!w.known ? undefined : w.leads.some((a) => a.id === id) ? "home" : w.hostUp && w.far.some((a) => a.id === id) ? "srv-b" : undefined) }) });
+      owner: (id: string) => (!w.known ? undefined : w.leads.some((a) => a.id === id) ? "home" : w.hostUp && w.far.some((a) => a.id === id) ? "srv-b" : undefined) }; } });
   return { ...w, w, keeper, note: (id: string, min: number, cls = "fold", from = "q/other") => appendFileSync(file, JSON.stringify({ t: iso(min), by: "paseo-lead-q-", kind: "msg", id, from, cls, text: `note ${id}` }) + "\n"),
     lines: () => readFileSync(file, "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => ["msg", "batch", "delivered", "void"].includes(String(l.kind))) };
 }
@@ -227,6 +229,26 @@ test("a ledger that cannot be read holds only its own receiver; the others go on
   const ky = keepMail({ ledgerDir: y.w.dir, cfg: () => ({ mediator: "on" }), now: () => at(15), everyMs: 0, say: (l) => y.said.push(l), port: async () => { opens++; throw new Error("the daemon does not answer"); } });
   expect(await ky.look()).toBe(0);
   expect([opens, y.said]).toEqual([1, ["mail: p/m: the daemon does not answer; the other receivers go on", "mail: p/x: the daemon does not answer; the other receivers go on"]]);
+});
+
+test("a receiver's failure is said once until its text changes; once it clears, the same failure is said again", async () => {
+  // a busy lead with a fold note waiting: each look (every 10 s) reads its state, so a port that does not open fails each look
+  const x = world(), k = x.keeper();
+  appendFileSync(join(x.w.dir, "p", "x.jsonl"), JSON.stringify({ t: iso(0), kind: "msg", id: "x1", from: "q/other", cls: "fold", text: "x" }) + "\n");
+  x.note("a", 0);
+  const fail = (key: string, why: string): string => `mail: ${key}: ${why}; the other receivers go on`;
+  x.w.down = "the daemon does not answer";
+  for (const min of [1, 2, 3]) { x.w.min = min; expect(await k.look()).toBe(0); }
+  expect(x.said).toEqual([fail("p/m", "the daemon does not answer"), fail("p/x", "the daemon does not answer")]);
+  // a new text is said, once
+  x.w.down = "connection refused";
+  for (const min of [4, 5]) { x.w.min = min; expect(await k.look()).toBe(0); }
+  expect(x.said.slice(2)).toEqual([fail("p/m", "connection refused"), fail("p/x", "connection refused")]);
+  // the port opens again (nothing to say), then fails with the old text: said again
+  x.w.down = null; x.w.min = 6; expect(await k.look()).toBe(0);
+  expect(x.said).toHaveLength(4);
+  x.w.down = "connection refused"; x.w.min = 7; expect(await k.look()).toBe(0);
+  expect(x.said.slice(4)).toEqual([fail("p/m", "connection refused"), fail("p/x", "connection refused")]);
 });
 
 test("going off: a mixed delivery that did not go goes again as it was, fyi and all; a new flush leaves fyi out", async () => {

@@ -85,6 +85,9 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
   const write = (file: string, line: Record<string, unknown>): void => appendFileSync(file, JSON.stringify(line).replace(/\x7f/g, DEL) + "\n");
   const iso = (ms: number): string => new Date(ms).toISOString().slice(0, 19) + "Z";
   const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+  // per receiver: the failure its look last said. A look fails each 10 s while it lasts (a busy lead with a fold note
+  // reads its state each look): it is said once, again only when its text changes or after a look that did not fail
+  const told = new Map<string, string>();
 
   const lookOnce = async (): Promise<number> => {
     let words: ReturnType<KeepMail["cfg"]>;
@@ -163,9 +166,12 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       try { for (const b of (await live.run(mediator.state, { input: grow(file) })).open) if (b.daemon && b.daemon !== "home" && b.daemon !== "beside" && !also.includes(b.daemon)) also = [...also, b.daemon]; }
       catch { /* the look of that receiver says it */ }
     }
+    // a receiver whose ledger is gone: its failure is forgotten, so it is said again if the ledger comes back
+    for (const k of told.keys()) if (!files.some((f) => f.key === k)) told.delete(k);
     try {
       for (const { key, file } of files) {
         // one ledger that cannot be read or written, or a read of Paseo that fails, holds only its own receiver
+        let failed: string | null = null;
         try {
           let lines = grow(file);
           if (lines.length === 0) continue;
@@ -197,7 +203,10 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           // the batch before the send: a crash after it sends this batch again, to the same lead, never a new mix
           write(file, { t: iso(now()), by: "mission", kind: "batch", id: b.id, to: key, members: b.members, text: b.text, agent: b.agent, daemon: b.daemon });
           await deliver(file, key, b, done);
-        } catch (e) { o.say?.(`mail: ${key}: ${why(e)}; the other receivers go on`); }
+        } catch (e) {
+          failed = why(e);
+          if (told.get(key) !== failed) { told.set(key, failed); o.say?.(`mail: ${key}: ${failed}; the other receivers go on`); }
+        } finally { if (failed === null) told.delete(key); }
       }
     } finally {
       await live.close();
