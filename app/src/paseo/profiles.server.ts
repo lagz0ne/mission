@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { accountInventory } from "./accounts.server";
 import { link } from "./bridge.server";
 import {
+  type AccountCheck,
   type AccountUsage,
   type HostUsage,
   paseoApi,
@@ -214,22 +215,80 @@ const localProfiles = resource({
     },
 });
 
+/** One host's checks in the controller's file: what it shows of each account (the repo's server/probe.ts shownProbes). */
+const checksSaid = z.object({
+  shown: z.catch(
+    z.array(
+      z.object({
+        id: z.string(),
+        ok: z.nullable(z.boolean()),
+        why: z.string(),
+        at: z.number(),
+        by: z.enum(["usage", "heartbeat"]),
+      }),
+    ),
+    [],
+  ),
+});
+
+/**
+ * Each host's account checks, from the controller's file in the ledger folder (`.account-probes.json`, by host: "home"
+ * for Mission's daemon, else the host's serverId). No ledger folder, no file, or one that does not read: none.
+ */
+export const accountChecks = operation({
+  label: "paseo.profiles.checks",
+  depends: { env: daemonEnv, textOf, jsonOf },
+  run: async ({ env, textOf, jsonOf }): Promise<Record<string, Record<string, AccountCheck>>> => {
+    const dir = env.APP_LEDGER_DIR;
+    if (!dir) return {};
+
+    const text = await textOf.run({ input: `${dir}/.account-probes.json` });
+    const read = z
+      .record(z.string(), checksSaid)
+      .safeParse(text ? jsonOf.run({ input: text }) : null);
+    if (!read.success) return {};
+
+    return Object.fromEntries(
+      Object.entries(read.data).map(([host, one]) => [
+        host,
+        Object.fromEntries(one.shown.map(({ id, ...check }) => [id, check])),
+      ]),
+    );
+  },
+});
+
 /** Each section can settle independently. Existing clients can still request both at once. */
 export const profilesRead = operation({
   label: "paseo.profiles.read",
   input: paseoApi["profiles.read"].input,
-  depends: { localProfiles, usageRead, hostsUsage },
-  run: async ({ localProfiles, usageRead, hostsUsage }, { input }): Promise<ProfilesRead> => {
+  depends: { localProfiles, usageRead, hostsUsage, accountChecks },
+  run: async (
+    { localProfiles, usageRead, hostsUsage, accountChecks },
+    { input },
+  ): Promise<ProfilesRead> => {
     try {
+      // each account's last check rides on its usage; a host also gives all of its own (an account it reads no usage of)
+      const checks = await accountChecks.run();
+      const withCheck = <T extends AccountUsage>(usage: T, host: string, id: string): T => {
+        const check = checks[host]?.[id];
+        return check ? { ...usage, check } : usage;
+      };
+      const checked = (hosts: readonly HostUsage[]) =>
+        hosts.map((host) => ({
+          ...host,
+          ...(checks[host.serverId] ? { checks: checks[host.serverId] } : {}),
+          accounts: host.accounts.map((one) => withCheck(one, host.serverId, one.id)),
+        }));
       if (input.section === "hosts") {
-        return { kind: "read", profiles: [], hosts: await hostsUsage.run() };
+        return { kind: "read", profiles: [], hosts: checked(await hostsUsage.run()) };
       }
 
-      const [local, used, hosts] = await Promise.all([
+      const [local, used, found] = await Promise.all([
         localProfiles(),
         usageRead.run({ input: {} }),
         input.section === "home" ? [] : hostsUsage.run(),
       ]);
+      const hosts = checked(found);
       const byId: Record<string, AccountUsage> = used.kind === "read" ? used.byId : {};
       const unread: AccountUsage = {
         plan: "",
@@ -237,7 +296,10 @@ export const profilesRead = operation({
         note: used.kind === "read" ? "" : `Could not read its usage: ${used.error}`,
       };
 
-      const profiles = local.profiles.map((one) => ({ ...one, usage: byId[one.id] ?? unread }));
+      const profiles = local.profiles.map((one) => ({
+        ...one,
+        usage: withCheck(byId[one.id] ?? unread, "home", one.id),
+      }));
       return { kind: "read", profiles, hosts, ...(local.book ? { book: local.book } : {}) };
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };

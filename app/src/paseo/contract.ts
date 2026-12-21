@@ -203,8 +203,26 @@ export type Profile = {
 /** One usage window of an account, as Paseo reports it: how full it is, and when it empties ("" when Paseo does not say). */
 export type UsageWindow = { id: string; label: string; usedPct: number | null; resetsAt: string };
 
-/** An account's usage: its plan and its windows; `note` says why there is none ("" when Paseo reported it). */
-export type AccountUsage = { plan: string; windows: readonly UsageWindow[]; note: string };
+/**
+ * An account's last check (eng-probe; the repo's server/probe.ts and server/heartbeat.ts): ok, not ok with the words of
+ * its failure, or not known yet (it waits on a heartbeat); by: what checked it (its usage read, or a heartbeat chat);
+ * at: when (ms).
+ */
+export type AccountCheck = {
+  ok: boolean | null;
+  why: string;
+  at: number;
+  by: "usage" | "heartbeat";
+};
+
+/** An account's usage: its plan and its windows; `note` says why there is none ("" when Paseo reported it); `check`:
+ *  its last check, when the controller has made one. */
+export type AccountUsage = {
+  plan: string;
+  windows: readonly UsageWindow[];
+  note: string;
+  check?: AccountCheck;
+};
 
 /**
  * The accounts of a host the daemon links to, with their usage: a lead that runs there uses that host's accounts, not
@@ -215,6 +233,8 @@ export type HostUsage = {
   name: string;
   serverId: string;
   accounts: readonly ({ id: string } & AccountUsage)[];
+  /** each account's last check by id, also of an account with no usage here */
+  checks?: Record<string, AccountCheck>;
   note: string;
 };
 

@@ -1,3 +1,7 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
@@ -134,11 +138,15 @@ const answers =
 
 async function side(
   call: (method: string, args?: readonly unknown[], server?: string) => Promise<unknown>,
+  env: Record<string, string> = {},
 ) {
   const fake = fakeLink([], false, { call });
   const made = clis();
   const scope = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      paseoServer({ url: "ws://test/ws", env }),
+    ],
     presets: [preset(link, async () => fake.link), preset(cli, async () => made.value)],
   }).ready;
   return { ran: made.ran, scope };
@@ -330,5 +338,69 @@ test("a CLI runs with a clean env: HOME, PATH and what the profile gives, nothin
 
   expect((await run.exec("/bin/sh", ["-c", "exit 3"], {})).code).toBe(1);
 
+  await scope.close();
+});
+
+test("each account's last check rides on its usage: this server's from home, a host's by its serverId", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "checks-"));
+  const file = join(dir, ".account-probes.json");
+  writeFileSync(
+    file,
+    JSON.stringify({
+      home: {
+        read: [],
+        beats: [],
+        shown: [
+          { id: "claude", host: "home", by: "usage", ok: true, why: "", at: 1 },
+          { id: "work", host: "home", by: "heartbeat", ok: false, why: "Invalid API key", at: 2 },
+        ],
+      },
+      srv_box: {
+        shown: [{ id: "claude", host: "box", by: "heartbeat", ok: null, why: "waits", at: 3 }],
+      },
+    }),
+  );
+
+  const { scope } = await side(answers(), { APP_LEDGER_DIR: dir });
+  const read = await scope.run(profilesRead, { input: {} });
+  if (read.kind !== "read") throw new Error("no read");
+
+  expect(read.profiles.map((one) => [one.id, one.usage.check])).toEqual([
+    ["claude", { ok: true, why: "", at: 1, by: "usage" }],
+    ["work", { ok: false, why: "Invalid API key", at: 2, by: "heartbeat" }],
+    ["odd", undefined],
+    ["codex", undefined],
+    ["codex-b", undefined],
+    ["opencode", undefined],
+  ]);
+  expect(read.hosts[0]?.accounts[0]?.check).toEqual({
+    ok: null,
+    why: "waits",
+    at: 3,
+    by: "heartbeat",
+  });
+  expect(read.hosts[0]?.checks?.claude?.why).toBe("waits");
+  await scope.close();
+});
+
+test("the hosts section carries checks too; a checks file that does not read gives none", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "checks-"));
+  const file = join(dir, ".account-probes.json");
+  writeFileSync(
+    file,
+    JSON.stringify({
+      srv_box: {
+        shown: [{ id: "claude", host: "box", by: "heartbeat", ok: false, why: "x", at: 3 }],
+      },
+    }),
+  );
+
+  const { scope } = await side(answers(), { APP_LEDGER_DIR: dir });
+  const hostsOnly = await scope.run(profilesRead, { input: { section: "hosts" } });
+  expect(hostsOnly.kind === "read" && hostsOnly.hosts[0]?.accounts[0]?.check?.by).toBe("heartbeat");
+
+  writeFileSync(file, "not json");
+  const again = await scope.run(profilesRead, { input: {} });
+  expect(again.kind === "read" && again.profiles.some((one) => one.usage.check)).toBe(false);
   await scope.close();
 });

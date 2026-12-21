@@ -153,6 +153,7 @@ paseo.plugins.sync unreachable writes{paseo.plugins.approved,paseo.reach}
 paseo.profiles.add added writes{}
 paseo.profiles.add failed writes{}
 paseo.profiles.add refused writes{}
+paseo.profiles.checks value writes{}
 paseo.profiles.home value writes{}
 paseo.profiles.hosts value writes{}
 paseo.profiles.one value writes{}

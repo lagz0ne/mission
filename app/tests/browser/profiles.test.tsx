@@ -17,7 +17,7 @@ import { fsModule } from "@/paseo/own.server";
 import { loginProcess } from "@/paseo/pairing.server";
 import { cli } from "@/paseo/profile-cli.server";
 import { ProfilesSection } from "@/paseo/profiles-screen";
-import { osModule } from "@/paseo/profiles.server";
+import { accountChecks, osModule } from "@/paseo/profiles.server";
 
 import "@/style.css";
 
@@ -781,3 +781,64 @@ test("manage an exact profile on a phone, save defaults and verify guided login 
     await browser.viewport(1024, 768);
   }
 }, 15000);
+
+test("each account row shows its last check, short: checked at a time, or check failed with its words on hover; the account's line shows a failed one first", async () => {
+  const fake = fakeLink([], false, { call: async (method) => answers[method] ?? config });
+  const run = async () => ({ code: 0, out: '{"loggedIn":true,"authMethod":"oauth_token"}' });
+  // box's checks: now; this server's: two days ago (a day, not a time)
+  const at = Date.now() - 2 * 86_400_000;
+  const now = Date.now();
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+      preset(accountChecks, async () => ({
+        home: { claude: { ok: true, why: "", at, by: "usage" as const } },
+        srv_box: {
+          claude: { ok: false, why: "Invalid API key", at: now, by: "heartbeat" as const },
+          // box reads no usage of work: its check still shows
+          work: { ok: false, why: "Token expired", at: now, by: "heartbeat" as const },
+        },
+      })),
+    ],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={routed()} />
+      </ScopeProvider>,
+    ),
+  );
+
+  // the line of Claude (this server and box): box's failed check first
+  await expect
+    .poll(() => host.querySelector("[data-account='claude'] > button [data-check]")?.textContent)
+    .toBe("check failed");
+  // inside: this server's row says when it was checked; box's says it failed
+  const checks = [
+    ...host.querySelectorAll(
+      "[data-account='claude'] [data-profile] [data-check], [data-account='claude'] [data-check]",
+    ),
+  ].map((one) => `${one.getAttribute("data-check")} ${one.textContent}`);
+  expect(checks).toContain(
+    `ok checked ${new Date(at).toLocaleDateString([], { month: "short", day: "numeric" })}`,
+  );
+  expect(checks.filter((one) => one.startsWith("failed")).length).toBeGreaterThanOrEqual(1);
+  expect(host.querySelector("[data-account='work'] > button [data-check]")?.textContent).toBe(
+    "check failed",
+  );
+  // the words show in the row too: a phone has no hover
+  expect(
+    [...host.querySelectorAll("[data-account='work'] [data-check-why]")].map(
+      (one) => one.textContent,
+    ),
+  ).toContain("Token expired");
+
+  await act(async () => root.unmount());
+  host.remove();
+  await live.close();
+});

@@ -16,6 +16,7 @@ import { AccountControls } from "./account-controls";
 import { AccountUse } from "./account-use";
 import { bridge } from "./bridge";
 import type {
+  AccountCheck,
   AccountUsage,
   Agent,
   HostUsage,
@@ -178,26 +179,39 @@ function AccountGroups({ rows }: { rows: readonly Agent[] }) {
     const entries = host.book?.entries ?? [];
     const unread = { plan: "", windows: [], note: host.note ? "" : "Usage unavailable" };
     // what the host lists, and a provider only its chats name (its usage and list may have failed)
+    // an account the controller checks there (a heartbeat: the host has it, and reads no usage of it); only when the
+    // host's list did not read: a list that read and has it not says it is gone (an old check does not bring it back)
+    const checkedIds = () => (host.book ? [] : Object.keys(host.checks ?? {}));
     const ids = [
       ...new Set([
         ...host.accounts.map((one) => one.id),
         ...entries.map((one) => one.id),
+        ...checkedIds(),
         ...there
           .filter((row) => row.labels["paseo.parent-agent-id"] === undefined)
           .map((row) => row.provider),
       ]),
     ];
+    // an account the host reads no usage of still shows its last check
+    const usageAt = (id: string) => {
+      const found = host.accounts.find((one) => one.id === id) ?? unread;
+      // a list that read and has it not: the account is gone; its old check is no news
+      const listed = !host.book || entries.some((one) => one.id === id);
+      return { ...found, check: listed ? host.checks?.[id] : undefined };
+    };
     return ids.map((id) => {
       const entry = entries.find((one) => one.id === id);
       return {
         id,
         server: host.serverId,
         name: host.name,
-        usage: host.accounts.find((one) => one.id === id) ?? unread,
+        usage: usageAt(id),
         book: host.book,
         rows: there,
-        // a provider the host did not list (no book): idle unless a chat there uses it
-        idle: entry ? !entry.enabled || (entry.status === "unavailable" && !ran(id)) : !ran(id),
+        // a provider the host did not list (no book): idle unless a chat there uses it, or it is checked
+        idle: entry
+          ? !entry.enabled || (entry.status === "unavailable" && !ran(id))
+          : !ran(id) && !checkedIds().includes(id),
       };
     });
   });
@@ -309,6 +323,13 @@ function GroupLine({
   const best = [...places].sort((a, b) => fullest(b) - fullest(a))[0];
   if (!best) return null;
 
+  // the check the line shows: a failed one first (the newest), else the newest known one
+  const known = places.flatMap((place) =>
+    place.usage.check && place.usage.check.ok !== null ? [place.usage.check] : [],
+  );
+  const sorted = [...known].sort((a, b) => b.at - a.at);
+  const check = sorted.find((one) => !one.ok) ?? sorted[0];
+
   const id = best.id;
   const label =
     places
@@ -335,6 +356,7 @@ function GroupLine({
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="text-sm font-medium text-foreground">{label}</span>
             <UsageTag id={"all/" + id} usage={best.usage} />
+            <CheckTag check={check} />
             <span data-account-places className="text-xs text-muted-foreground">
               {places.map((place) => place.name).join(" · ")}
             </span>
@@ -349,6 +371,52 @@ function GroupLine({
       />
       <UsageEdge usage={best.usage} />
     </button>
+  );
+}
+
+/**
+ * An account's last check, short (eng-probe; the human, 12-20: the probe for accounts; "just show the compact tag"):
+ * "checked 09:41" when it could be used then, "check failed" with its words when not; nothing while it is not known.
+ */
+function CheckTag({ check }: { check?: AccountCheck }) {
+  if (!check || check.ok === null) return null;
+
+  // today: the time; an older check: its day, so an old word does not look new
+  const day = new Date(check.at);
+  const when =
+    day.toDateString() === new Date().toDateString()
+      ? day.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : day.toLocaleDateString([], { month: "short", day: "numeric" });
+  const how = check.by === "heartbeat" ? "a heartbeat chat" : "its usage read";
+  if (check.ok) {
+    return (
+      <Tip label={`Checked by ${how} at ${when}`}>
+        <span data-check="ok" className="text-xs text-muted-foreground">
+          checked {when}
+        </span>
+      </Tip>
+    );
+  }
+
+  return (
+    <Tip label={`${check.why} (${how}, ${when})`}>
+      <span data-check="failed" className="text-xs font-medium text-destructive">
+        check failed
+      </span>
+    </Tip>
+  );
+}
+
+/** A failed check's words, in the row itself: a phone or a keyboard has no hover for the tag's tip. */
+function CheckWhy({ check, note }: { check?: AccountCheck; note: string }) {
+  // a usage read's failure that the usage line already says: not twice (it hides "unavailable": that one shows here)
+  const said =
+    !["Usage unavailable", "unavailable"].includes(note) && note.includes(check?.why ?? "");
+  if (check?.ok !== false || !check.why || said) return null;
+  return (
+    <span data-check-why className="mt-0.5 block text-xs break-words text-destructive">
+      {check.why}
+    </span>
   );
 }
 
@@ -483,10 +551,12 @@ function AccountRow({ id, profile, usage, book, server, rows, title, where }: Ac
             <span className="flex min-w-0 flex-wrap items-center gap-2">
               <RowName name={name} title={title} where={where} account={account} />
               <UsageTag id={key} usage={usage} />
+              <CheckTag check={usage.check} />
             </span>
             <Assignments rows={matches} />
           </span>
           <Usage id={key} usage={usage} meters />
+          <CheckWhy check={usage.check} note={usage.note} />
         </span>
       }
       edge={<UsageEdge usage={usage} />}
