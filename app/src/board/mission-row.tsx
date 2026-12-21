@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useData } from "@tinkered/react";
+import { useData, useResource } from "@tinkered/react";
 import { cn } from "cn";
 import { CircleAlert, GitCommitVertical } from "lucide-react";
 import { lazy, memo, Suspense, type ComponentType, type ReactNode } from "react";
@@ -8,6 +8,7 @@ import { LongRun } from "@/components/long-run";
 import { Tip } from "@/components/tip";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
+import { leadOf } from "@/paseo/lead-of";
 
 import type { Leg, Mission } from "./contract";
 import { board } from "./index";
@@ -310,34 +311,18 @@ function Key({
   state: Mission["state"];
   grouped: boolean;
 }) {
-  const far = useData(bridge.live.farLeads.where({}));
-  const lead = useData(agents, (list) => {
-    const one = list.find(
-      (agent) =>
-        agent.labels.role === "lead" &&
-        agent.labels.project === project &&
-        agent.labels.mission === slug,
-    );
-    if (one) return `${one.status} ${one.terminal ? "terminal" : ""}`;
-
-    // none here: a lead on a linked host (far.ts); its host out of reach, how it is now is not known
-    const there = [...far].find(
-      (lead) =>
-        lead.agent.labels.role === "lead" &&
-        lead.agent.labels.project === project &&
-        lead.agent.labels.mission === slug,
-    );
-    if (there === undefined) return "";
-
-    const status = there.stale ? "unknown" : there.agent.status;
-    return `${status} ${there.agent.terminal ? "terminal" : ""} ${there.host}`;
-  });
-  const [listed = "", waits = "", ...at] = lead.split(" ");
-  const known = useData(bridge.live.reach, (reach) => reach === "on");
-  // a lead already listed keeps its look through a short drop of Paseo; only none listed while out of reach is unknown
-  const status = listed === "" && !known ? "unknown" : listed;
+  // leadOf: one lead, here or on a linked host (its host out of reach: not known now); more than one is an error the
+  // foot names; none while Paseo's reach is not on is not known, not no lead
   // a lead that waits on the human in a terminal (mission term, its metadata's terminal) waits as an ask does
-  const inTerminal = waits === "terminal";
+  const leads = useResource(leadOf);
+  const farLeads = useData(bridge.live.farLeads.where({}));
+  const reach = useData(bridge.live.reach);
+  const pick = useData(
+    agents,
+    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
+    leads.same,
+  );
+  const { status, host, terminal: inTerminal } = leads.said(pick);
 
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -361,7 +346,7 @@ function Key({
         ) : null}
       </Link>
       <Marks project={project} slug={slug} quiet />
-      <Where host={at.join(" ")} />
+      <Where host={host} />
     </span>
   );
 }

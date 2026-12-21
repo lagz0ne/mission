@@ -1,0 +1,88 @@
+import { resource } from "@tinkered/core";
+
+import type { Agent } from "./contract";
+import type { FarLead } from "./far";
+
+// Which agent is a mission's lead (bugee xr2 item 4; the human, 12-17 03:21: "one lead per mission no matter what").
+// Twelve places took the first agent with the labels, home before far, closed or not: after a move to a host, an old
+// closed lead here took the page, and a message woke it. The CLI refuses more than one (src/mission/lead-cmds.ts).
+
+/** A lead and where it runs: server "" is the home daemon; stale: its host is out of reach, its row is the last seen. */
+export type LeadAt = { agent: Agent; server: string; host: string; stale: boolean };
+
+/**
+ * A mission's lead: one (the one not closed; with none, the newest closed: a lead that sleeps, which a message wakes);
+ * many (more than one not closed: the page refuses send, start and retire); none; unknown (the home daemon is not read
+ * yet, or out of reach, and no host shows one: no lead is not known).
+ */
+export type LeadPick =
+  | { kind: "one"; lead: LeadAt }
+  | { kind: "many"; leads: LeadAt[] }
+  | { kind: "none" }
+  | { kind: "unknown" };
+
+export type LeadOfInput = {
+  project: string;
+  slug: string;
+  agents: readonly Agent[];
+  far: Iterable<FarLead>;
+  reach: "unknown" | "on" | "out";
+};
+
+/** The one picker of a mission's lead: `useResource(leadOf).of({ project, slug, agents, far, reach })`. */
+export const leadOf = resource({
+  label: "paseo.leadOf",
+  factory: () => ({
+    of: ({ project, slug, agents, far, reach }: LeadOfInput): LeadPick => {
+      // each agent with the mission's lead labels, here and on the linked hosts
+      const ours = (agent: Agent) =>
+        agent.labels.role === "lead" &&
+        agent.labels.project === project &&
+        agent.labels.mission === slug;
+      const all = [
+        ...agents.filter(ours).map((agent) => ({ agent, server: "", host: "", stale: false })),
+        ...[...far].filter((one) => ours(one.agent)),
+      ];
+      const open = all.filter((one) => one.agent.status !== "closed");
+      if (open.length > 1) return { kind: "many", leads: open };
+
+      // one not closed; else the newest closed (an old one of a gone generation never wins over it)
+      const [lead = all.sort((a, b) => b.agent.updatedAt.localeCompare(a.agent.updatedAt))[0]] =
+        open;
+      if (lead) return { kind: "one", lead };
+
+      return reach === "on" ? { kind: "none" } : { kind: "unknown" };
+    },
+    /** the one lead's agent; many, none or unknown: undefined */
+    agentOf: (pick: LeadPick) => (pick.kind === "one" ? pick.lead.agent : undefined),
+    /** the same pick for a screen: kind, and each lead by id, change time, status and host (useData's isEqual) */
+    same: (a: LeadPick, b: LeadPick) => {
+      const [x, y] = [a, b].map((pick) =>
+        [
+          pick.kind,
+          ...(pick.kind === "one" ? [pick.lead] : pick.kind === "many" ? pick.leads : []).map(
+            (one) =>
+              `${one.agent.id} ${one.agent.updatedAt} ${one.agent.status} ${one.server} ${one.stale}`,
+          ),
+        ].join("|"),
+      );
+      return x === y;
+    },
+    /** the one lead's agent when it runs here (the home daemon); on a host, many, none or unknown: undefined */
+    homeOf: (pick: LeadPick) =>
+      pick.kind === "one" && pick.lead.server === "" ? pick.lead.agent : undefined,
+    /**
+     * How a mission's row says its lead: its status (many: error, a fault the foot names; not known: unknown), the host
+     * it runs on ("" here), and whether it waits in a terminal.
+     */
+    said: (pick: LeadPick) => {
+      if (pick.kind !== "one") {
+        const status = { many: "error", unknown: "unknown", none: "" }[pick.kind];
+        return { status, host: "", terminal: false };
+      }
+
+      const { agent, stale, host } = pick.lead;
+      return { status: stale ? "unknown" : agent.status, host, terminal: Boolean(agent.terminal) };
+    },
+  }),
+});

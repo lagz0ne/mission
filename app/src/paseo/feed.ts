@@ -10,6 +10,7 @@ import { firstItems } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { finds } from "./find";
 import { agentCall, homes } from "./homes";
+import { leadOf as leadPick } from "./lead-of";
 import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
 import { running, seed } from "./state";
@@ -739,19 +740,17 @@ const firstWait = 600;
 const handOver = 5_000;
 
 /**
- * A mission's lead, as its screen shows it (src/chats/mission-chat.tsx): one on this daemon, else one on a linked host
- * once `homes` routes it there; none: "".
+ * A mission's lead, as its screen shows it (src/chats/mission-chat.tsx): its one lead (lead-of.ts), here, or on a linked
+ * host once `homes` routes it there; none or many: "".
  */
 export const leadOf = operation({
   label: "paseo.chat.leadOf",
   input: z.object({ project: z.string(), slug: z.string() }),
-  depends: { agents, far: bridge.live.farLeads.where({}), homes },
-  run: ({ agents, far, homes }, { input: { project, slug } }) => {
-    const leads = (one: { labels: Readonly<Record<string, string>> }) =>
-      one.labels.role === "lead" && one.labels.project === project && one.labels.mission === slug;
-    const here = agents.find(leads);
-    const there = [...far.get()].find((one) => leads(one.agent));
-    return here?.id ?? (there && homes[there.agent.id] === there.server ? there.agent.id : "");
+  depends: { agents, far: bridge.live.farLeads.where({}), homes, pick: leadPick },
+  run: ({ agents, far, homes, pick }, { input: { project, slug } }) => {
+    const found = pick.of({ project, slug, agents, far: far.get(), reach: "on" });
+    const one = found.kind === "one" ? found.lead : undefined;
+    return one && (one.server === "" || homes[one.agent.id] === one.server) ? one.agent.id : "";
   },
 });
 
@@ -1213,7 +1212,10 @@ const fitPicture = operation({
   input: z.object({ width: z.number(), height: z.number(), bytes: z.number() }),
   run: (_, { input: { width, height, bytes } }) => {
     const scale = Math.min(1, pictureEdge / Math.max(width, height));
-    const size = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+    const size = {
+      width: Math.max(1, Math.round(width * scale)),
+      height: Math.max(1, Math.round(height * scale)),
+    };
     return { ...size, keep: scale === 1 && bytes <= pictureBytes };
   },
 });
@@ -1234,7 +1236,9 @@ export const shrinkPicture = operation({
     if (!bitmap) return file;
 
     try {
-      const size = fitPicture.run({ input: { width: bitmap.width, height: bitmap.height, bytes: file.size } });
+      const size = fitPicture.run({
+        input: { width: bitmap.width, height: bitmap.height, bytes: file.size },
+      });
       if (size.keep) return file;
 
       const types = file.type === "image/png" ? ["image/png", "image/jpeg"] : ["image/jpeg"];

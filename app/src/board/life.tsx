@@ -32,6 +32,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { stop } from "@/paseo/feed";
 import { loadHosts } from "@/paseo/hosts";
+import { leadOf } from "@/paseo/lead-of";
 import { ServerField } from "@/paseo/server-field";
 
 import {
@@ -123,15 +124,15 @@ function RetireQuestion(props: {
 export function RetireAsk({ project, slug }: { project: string; slug: string }) {
   const key = `${project}/${slug}`;
   const shown = useData(retireAsked, (asked) => asked === key);
-  const working = useData(agents, (list) =>
-    list.some(
-      (agent) =>
-        agent.labels.role === "lead" &&
-        agent.labels.project === project &&
-        agent.labels.mission === slug &&
-        agent.status === "running",
-    ),
+  const leads = useResource(leadOf);
+  const farLeads = useData(bridge.live.farLeads.where({}));
+  const reach = useData(bridge.live.reach);
+  const pick = useData(
+    agents,
+    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
+    leads.same,
   );
+  const working = pick.kind === "one" && pick.lead.agent.status === "running";
 
   const ask = useRun(askRetire);
   const fail = useRun(failAdmin);
@@ -162,16 +163,15 @@ export function RetireAsk({ project, slug }: { project: string; slug: string }) 
 export function StopAsk({ project, slug }: { project: string; slug: string }) {
   const key = `${project}/${slug}`;
   const shown = useData(stopAsked, (asked) => asked === key);
-  const lead = useData(
+  const leads = useResource(leadOf);
+  const farLeads = useData(bridge.live.farLeads.where({}));
+  const reach = useData(bridge.live.reach);
+  const pick = useData(
     agents,
-    (list) =>
-      list.find(
-        (agent) =>
-          agent.labels.role === "lead" &&
-          agent.labels.project === project &&
-          agent.labels.mission === slug,
-      )?.id ?? "",
+    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
+    leads.same,
   );
+  const lead = leads.homeOf(pick)?.id ?? "";
   const ask = useRun(askStop);
   const halt = useRun(stopFromMenu);
 
@@ -340,6 +340,8 @@ function Commands(props: {
   lead: { id: string; status: string } | undefined;
   /** Its lead runs on a linked host (far.ts): no second one starts here. */
   far?: boolean;
+  /** More than one lead (leadOf): no start, stop or retire, which could reach the wrong one. */
+  many?: boolean;
   busy: boolean;
   starting: boolean;
   stopping: boolean;
@@ -348,6 +350,15 @@ function Commands(props: {
   onRetire: () => void;
 }) {
   const working = props.lead?.status === "running";
+  if (props.many) {
+    return (
+      <Control look={props.look} disabled onClick={() => undefined}>
+        <X />
+        More than one lead: run mission doctor
+      </Control>
+    );
+  }
+
   return (
     <>
       {props.lead ? (
@@ -396,18 +407,17 @@ export function LeadControls({
   slug: string;
   look: Extract<Look, { kind: "menu" }>;
 }) {
-  const lead = useData(agents, (list) =>
-    list.find(
-      (agent) =>
-        agent.labels.role === "lead" &&
-        agent.labels.project === project &&
-        agent.labels.mission === slug,
-    ),
+  const leads = useResource(leadOf);
+  const farLeads = useData(bridge.live.farLeads.where({}));
+  const reach = useData(bridge.live.reach);
+  const pick = useData(
+    agents,
+    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
+    leads.same,
   );
-  // its lead on a linked host: the held menu starts no second one here
-  const far = [...useData(bridge.live.farLeads.where({}))].some(
-    (one) => one.agent.labels.project === project && one.agent.labels.mission === slug,
-  );
+  const lead = leads.homeOf(pick);
+  // its lead on a linked host, or more than one: the held menu starts no second one here
+  const far = pick.kind === "many" || (pick.kind === "one" && pick.lead.server !== "");
   const key = `${project}/${slug}`;
   const ask = useRun(askRetire);
   const askHalt = useRun(askStop);
@@ -419,6 +429,7 @@ export function LeadControls({
         look={look}
         lead={lead}
         far={far}
+        many={pick.kind === "many"}
         busy={start.status === "pending"}
         starting={start.status === "pending"}
         stopping={false}
@@ -603,14 +614,15 @@ const footHold = resource({
  * commands run here, so what they said shows under the line once the menu has shut.
  */
 export function LeadAdmin({ project, slug }: { project: string; slug: string }) {
-  const lead = useData(agents, (list) =>
-    list.find(
-      (agent) =>
-        agent.labels.role === "lead" &&
-        agent.labels.project === project &&
-        agent.labels.mission === slug,
-    ),
+  const leads = useResource(leadOf);
+  const farLeads = useData(bridge.live.farLeads.where({}));
+  const reach = useData(bridge.live.reach);
+  const pick = useData(
+    agents,
+    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
+    leads.same,
   );
+  const lead = leads.homeOf(pick);
   const key = `${project}/${slug}`;
   const ask = useRun(askFoot);
   const life = useRun(board.api["mission.run"]);

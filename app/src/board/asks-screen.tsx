@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { useData, useRun, useResource } from "@tinkered/react";
 import { cn } from "cn";
 import { SendHorizontal } from "lucide-react";
 import { memo } from "react";
@@ -7,6 +7,7 @@ import { memo } from "react";
 import { Button } from "@/components/ui/button";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
+import { leadOf } from "@/paseo/lead-of";
 import { Permits } from "@/paseo/permits";
 import { TopBar } from "@/shell/top-bar";
 
@@ -184,24 +185,15 @@ const MissionAsks = memo(function MissionAsks({
   const mission = useData(board.live.missions.of({ project, slug }));
   // its lead in Paseo: the agent labelled as this mission's lead, the newest one, awake or asleep; here, else on a
   // linked host (its answer goes there, through homes)
-  const here = useData(
+  const leads = useResource(leadOf);
+  const farLeads = useData(bridge.live.farLeads.where({}));
+  const reach = useData(bridge.live.reach);
+  const pick = useData(
     agents,
-    (list) =>
-      list.find(
-        (agent) =>
-          agent.labels.role === "lead" &&
-          agent.labels.project === project &&
-          agent.labels.mission === slug,
-      )?.id ?? "",
+    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
+    leads.same,
   );
-
-  const far = [...useData(bridge.live.farLeads.where({}))].find(
-    (one) =>
-      one.agent.labels.role === "lead" &&
-      one.agent.labels.project === project &&
-      one.agent.labels.mission === slug,
-  );
-  const lead = here || (far?.agent.id ?? "");
+  const lead = pick.kind === "one" ? pick.lead.agent.id : "";
 
   return (mission?.legs ?? [])
     .filter((leg) => leg.state === "ask")

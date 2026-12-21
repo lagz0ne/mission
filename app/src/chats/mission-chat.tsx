@@ -26,6 +26,7 @@ import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
 import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
+import { leadOf } from "@/paseo/lead-of";
 import { MissionSpace } from "@/paseo/spaces-screen";
 import { keys } from "@/shell/keys";
 import {
@@ -767,25 +768,19 @@ function Paged({ lead, children }: { lead: string; children: ReactNode }) {
  * (far-homes.ts), so the chat never reads here first (the human, 12-17: "i just want to always talk to the chat lead").
  */
 export function MissionChat({ project, slug }: Key) {
-  const far = useData(bridge.live.farLeads.where({}));
   const routed = useData(homes);
-  const lead = useData(agents, (list) => {
-    const here = list.find(
-      (agent) =>
-        agent.labels.role === "lead" &&
-        agent.labels.project === project &&
-        agent.labels.mission === slug,
-    );
-    if (here) return here.id;
-
-    const there = [...far].find(
-      (one) =>
-        one.agent.labels.role === "lead" &&
-        one.agent.labels.project === project &&
-        one.agent.labels.mission === slug,
-    );
-    return there && routed[there.agent.id] === there.server ? there.agent.id : "";
-  });
+  // one lead (leadOf): here, or on a host once homes routes to it; many, none: no chat, the foot says why
+  const leads = useResource(leadOf);
+  const farLeads = useData(bridge.live.farLeads.where({}));
+  const reach = useData(bridge.live.reach);
+  const pick = useData(
+    agents,
+    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
+    leads.same,
+  );
+  const one = pick.kind === "one" ? pick.lead : undefined;
+  const lead =
+    one && (one.server === "" || routed[one.agent.id] === one.server) ? one.agent.id : "";
   const swiper = useResource(swipe);
   const shown = useData(chat);
   const brief = useRun(setChat);

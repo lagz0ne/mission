@@ -1,0 +1,82 @@
+import { createScope } from "@tinkered/core";
+import { expect, test } from "vite-plus/test";
+
+import type { Agent } from "@/paseo/contract";
+import { leadOf } from "@/paseo/lead-of";
+
+// The one picker of a mission's lead (bugee xr2 item 4): one, none, many, unknown.
+
+const agent = (
+  id: string,
+  status: string,
+  updatedAt = "2026-12-12T10:00:00Z",
+  slug = "app",
+): Agent => ({
+  id,
+  title: "m: mission/" + slug,
+  status,
+  provider: "claude",
+  project: "mission",
+  workspaceId: "w1",
+  cwd: "/repo",
+  model: null,
+  mode: "plan",
+  modes: [],
+  thinking: null,
+  features: [],
+  createdAt: "2026-12-12T10:00:00Z",
+  updatedAt,
+  attention: false,
+  labels: { role: "lead", project: "mission", mission: slug },
+  asks: [],
+  terminal: null,
+});
+
+const far = (one: Agent, stale = false) => ({ agent: one, server: "srv_b", host: "b", stale });
+
+test("an old closed lead here never takes the page from the running one on a host", async () => {
+  const scope = await createScope({ capsules: [] }).ready;
+  const pick = scope.resolve(leadOf);
+  const base = { project: "mission", slug: "app", reach: "on" as const };
+
+  const moved = pick.of({
+    ...base,
+    agents: [agent("old", "closed")],
+    far: [far(agent("new", "running"))],
+  });
+  expect(moved.kind === "one" && [moved.lead.agent.id, moved.lead.server]).toEqual([
+    "new",
+    "srv_b",
+  ]);
+
+  // two that are not closed: many, never the first one found
+  const two = pick.of({ ...base, agents: [agent("a", "idle")], far: [far(agent("b", "running"))] });
+  expect(two.kind === "many" && two.leads.map((one) => one.agent.id)).toEqual(["a", "b"]);
+
+  // none open: the newest closed (a lead that sleeps); another mission's lead is not this one
+  const ended = pick.of({
+    ...base,
+    agents: [
+      agent("x", "closed", "2026-12-12T10:00:00Z"),
+      agent("y", "closed", "2026-12-13T10:00:00Z"),
+      agent("z", "running", "2026-12-14T10:00:00Z", "other"),
+    ],
+    far: [],
+  });
+  expect(ended.kind === "one" && ended.lead.agent.id).toBe("y");
+  expect(pick.of({ ...base, agents: [], far: [] })).toEqual({ kind: "none" });
+
+  // the home daemon not read yet or out of reach, and no host shows one: not known
+  expect(pick.of({ ...base, reach: "out", agents: [], far: [] })).toEqual({ kind: "unknown" });
+  expect(pick.of({ ...base, reach: "unknown", agents: [], far: [] })).toEqual({ kind: "unknown" });
+
+  // a host out of reach keeps its last row: still the lead, marked stale
+  const stale = pick.of({
+    ...base,
+    reach: "out",
+    agents: [],
+    far: [far(agent("s", "running"), true)],
+  });
+  expect(stale.kind === "one" && stale.lead.stale).toBe(true);
+  await scope.close();
+});

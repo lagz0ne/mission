@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
+import { leadOf } from "@/paseo/lead-of";
 
 // A mission started from a scratch chat (the human, 12-16: "scratch-move: yes, both from the chat's menu"): once its
 // lead is up, the lead gets the scratch chat's whole conversation, as Paseo gives it for a fork, and where its files
@@ -25,17 +26,20 @@ export const handOver = operation({
     call: bridge.api["daemon.call"],
     agents: agents.controller,
     far: bridge.live.farLeads.where({}),
+    pick: leadOf,
   },
-  run: async ({ call, agents, far }, { input: { project, slug, from, host } }) => {
+  run: async ({ call, agents, far, pick }, { input: { project, slug, from, host } }) => {
     const list = agents.get();
     const source = list.find((one) => one.id === from);
-    const lead = (
-      host
-        ? [...far.get()].filter((one) => one.server === host && !one.stale).map((one) => one.agent)
-        : list
-    ).find(
-      (one) =>
-        one.labels.role === "lead" && one.labels.project === project && one.labels.mission === slug,
+    // the new lead, on its host: its one open lead (lead-of.ts), so an old closed one never gets the chat
+    const lead = pick.agentOf(
+      pick.of({
+        project,
+        slug,
+        agents: host ? [] : list,
+        far: [...far.get()].filter((one) => host && one.server === host && !one.stale),
+        reach: "on",
+      }),
     );
     if (!source || !lead) {
       return { kind: "failed", error: "The scratch chat or the new lead is not listed" } as const;

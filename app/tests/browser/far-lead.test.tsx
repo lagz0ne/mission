@@ -12,7 +12,10 @@ import { leg, mission, openMission } from "./mission-screen";
 
 test("the board shows a lead on a linked host as one here: its state, not no lead", async () => {
   const screen = await openMission("/m/mission/idle-one", {
-    missions: [mission("zero-issues", [leg("build", "now")]), mission("idle-one", [leg("build", "now")])],
+    missions: [
+      mission("zero-issues", [leg("build", "now")]),
+      mission("idle-one", [leg("build", "now")]),
+    ],
     farLeads: { "zero-issues": "running" },
   });
 
@@ -20,7 +23,8 @@ test("the board shows a lead on a linked host as one here: its state, not no lea
   await expect.poll(() => said("zero-issues")).toBe("zero-issues, lead running");
   expect(said("idle-one")).toBe("idle-one, no lead");
   // where it runs, small beside its name (the human, 12-17: "very subtle"); a lead here, or none, says nothing
-  const host = (slug: string) => document.querySelector(`[data-mission='mission/${slug}'] [data-lead-host]`);
+  const host = (slug: string) =>
+    document.querySelector(`[data-mission='mission/${slug}'] [data-lead-host]`);
   expect(host("zero-issues")?.textContent).toBe("lead on far");
   expect(host("idle-one")).toBeNull();
   await screen.close();
@@ -32,7 +36,11 @@ test("a far lead's mission page: its chat shows in place, read through its host;
     farLeads: { "zero-issues": "running" },
     timelines: {
       "far-zero-issues": [
-        { seqStart: 1, timestamp: "2026-12-17T00:00:00Z", item: { type: "assistant_message", text: "Built on far." } },
+        {
+          seqStart: 1,
+          timestamp: "2026-12-17T00:00:00Z",
+          item: { type: "assistant_message", text: "Built on far." },
+        },
       ],
     },
   });
@@ -43,12 +51,16 @@ test("a far lead's mission page: its chat shows in place, read through its host;
   expect(screen.tab.controller(homes).get()["far-zero-issues"]).toBe("srv-far");
 
   const foot = () => document.querySelector("[data-admin='mission/zero-issues'] [data-far-lead]");
-  await expect.poll(() => foot()?.querySelector("[data-lead-word]")?.textContent).toBe("The lead works on far");
+  await expect
+    .poll(() => foot()?.querySelector("[data-lead-word]")?.textContent)
+    .toBe("The lead works on far");
   expect(foot()?.getAttribute("data-far-lead")).toBe("srv-far");
   expect(foot()?.querySelector("a")).toBeNull();
 
   // no Actions menu, so no Start a lead: the mission has its lead, there
-  expect(document.querySelector("[data-admin='mission/zero-issues']")?.textContent).not.toContain("Actions");
+  expect(document.querySelector("[data-admin='mission/zero-issues']")?.textContent).not.toContain(
+    "Actions",
+  );
   await screen.close();
 });
 
@@ -121,7 +133,9 @@ test("a far lead's permission shows live on its mission page and on /asks; /asks
   await act(() => screen.router.navigate({ to: "/asks" }));
   const permit = () => document.querySelector("[data-agent-ask='far-zero-issues']");
   await expect.poll(() => permit()?.textContent ?? "").toContain("Run a command");
-  expect(permit()?.querySelector("a")?.getAttribute("href")).toBe("/hosts/srv-far/a/far-zero-issues");
+  expect(permit()?.querySelector("a")?.getAttribute("href")).toBe(
+    "/hosts/srv-far/a/far-zero-issues",
+  );
 
   const ask = () => document.querySelector("[data-ask='mission/zero-issues build']");
   await expect.poll(() => ask()?.querySelector("textarea")).not.toBeNull();
@@ -139,5 +153,49 @@ test("a far lead's permission shows live on its mission page and on /asks; /asks
     ]);
   expect(screen.routed).toContain("sendAgentMessage srv-far");
   expect(screen.sends).toEqual([]);
+  await screen.close();
+});
+
+test("an old closed lead here and the running lead on a host: the page is the far lead's; no composer on the closed one", async () => {
+  // bugee xr2 item 4: the page took the first lead with the labels, home first, closed or not; a message woke it
+  const screen = await openMission("/m/mission/zero-issues", {
+    missions: [mission("zero-issues", [leg("build", "now")])],
+    leads: { "zero-issues": "closed" },
+    farLeads: { "zero-issues": "running" },
+    timelines: {
+      "far-zero-issues": [
+        {
+          seqStart: 1,
+          timestamp: "2026-12-17T00:00:00Z",
+          item: { type: "assistant_message", text: "Built on far." },
+        },
+      ],
+    },
+  });
+
+  const pane = () => document.querySelector("[data-chat-pane]");
+  await expect.poll(() => pane()?.textContent ?? "").toContain("Built on far.");
+  const foot = () => document.querySelector("[data-admin='mission/zero-issues'] [data-far-lead]");
+  await expect.poll(() => foot()?.getAttribute("data-far-lead")).toBe("srv-far");
+  expect(screen.routed).not.toContain("fetchAgentTimeline home");
+  await screen.close();
+});
+
+test("two open leads for one mission: no chat, no start, stop or retire; the foot names both and says run mission doctor", async () => {
+  const screen = await openMission("/m/mission/zero-issues", {
+    missions: [mission("zero-issues", [leg("build", "now")])],
+    leads: { "zero-issues": "idle" },
+    farLeads: { "zero-issues": "running" },
+  });
+
+  const foot = () => document.querySelector("[data-admin='mission/zero-issues']");
+  await expect
+    .poll(() => foot()?.querySelector("[data-many-leads]")?.textContent)
+    .toBe("2 leads run (here, far). Run mission doctor to keep one.");
+  expect(document.querySelector("[data-chat-pane]")).toBeNull();
+  expect(foot()?.textContent).not.toContain("Actions");
+  // the menu row: an error, not a lead at work
+  const said = () => document.querySelector("[data-lead-of='zero-issues']")?.textContent;
+  expect(said()).toBe("zero-issues, lead error");
   await screen.close();
 });

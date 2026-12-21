@@ -5,8 +5,10 @@ import { ArrowDown, ArrowUp, ClipboardCopy, MessageSquare, ScrollText, Search } 
 import type { ReactNode } from "react";
 
 import { swipe } from "@/chats/swipe";
+import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { finds, toggleFind } from "@/paseo/find";
+import { leadOf } from "@/paseo/lead-of";
 import { setChat } from "@/shell/state";
 
 import { LeadControls, RetireAsk, StopAsk } from "./life";
@@ -28,9 +30,12 @@ function MoveItems({ project, slug }: { project: string; slug: string }) {
   const groups = useData(groupsOf({}));
   const move = useRun(moveMission);
   const shown =
-    [...groups.active, ...groups.older].find((one) => one.project === project && one.missions.includes(slug))
-      ?.missions ?? [];
-  const full = (groups.all.find((one) => one.project === project)?.missions ?? []).filter((one) => one !== slug);
+    [...groups.active, ...groups.older].find(
+      (one) => one.project === project && one.missions.includes(slug),
+    )?.missions ?? [];
+  const full = (groups.all.find((one) => one.project === project)?.missions ?? []).filter(
+    (one) => one !== slug,
+  );
   const at = shown.indexOf(slug);
 
   return (
@@ -38,7 +43,9 @@ function MoveItems({ project, slug }: { project: string; slug: string }) {
       <ContextMenu.Item
         className={item}
         disabled={at <= 0}
-        onClick={() => move.run({ input: { project, slug, to: full.indexOf(shown[at - 1] ?? "") } })}
+        onClick={() =>
+          move.run({ input: { project, slug, to: full.indexOf(shown[at - 1] ?? "") } })
+        }
       >
         <ArrowUp />
         Move up
@@ -46,7 +53,9 @@ function MoveItems({ project, slug }: { project: string; slug: string }) {
       <ContextMenu.Item
         className={item}
         disabled={at < 0 || at >= shown.length - 1}
-        onClick={() => move.run({ input: { project, slug, to: full.indexOf(shown[at + 1] ?? "") + 1 } })}
+        onClick={() =>
+          move.run({ input: { project, slug, to: full.indexOf(shown[at + 1] ?? "") + 1 } })
+        }
       >
         <ArrowDown />
         Move down
@@ -75,16 +84,15 @@ export function RowMenu({
   const router = useRouter();
   const swiper = useResource(swipe);
   const chat = useRun(setChat);
-  const lead = useData(
+  const leads = useResource(leadOf);
+  const farLeads = useData(bridge.live.farLeads.where({}));
+  const reach = useData(bridge.live.reach);
+  const pick = useData(
     agents,
-    (list) =>
-      list.find(
-        (agent) =>
-          agent.labels.role === "lead" &&
-          agent.labels.project === project &&
-          agent.labels.mission === slug,
-      )?.id ?? "",
+    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
+    leads.same,
   );
+  const lead = leads.homeOf(pick)?.id ?? "";
   const finding = useData(finds.of({ agent: lead }));
   const find = useRun(toggleFind);
   const params = { project, slug };

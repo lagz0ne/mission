@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { agents } from "./chat";
 import { forget } from "./feed";
+import { leadOf } from "./lead-of";
 import { loadSlashes } from "./slash";
 import { readFiles, seen } from "./suggest";
 import { loadModels } from "./tune";
@@ -17,6 +18,7 @@ export const warmChat = operation({
   input: z.object({ agent: z.string(), project: z.string(), slug: z.string() }),
   depends: {
     agents: agents.controller,
+    pick: leadOf,
     models: loadModels,
     commands: loadSlashes,
     files: readFiles,
@@ -24,17 +26,14 @@ export const warmChat = operation({
     forget,
   },
   run: async (
-    { agents, models, commands, files, seen, forget },
+    { agents, pick, models, commands, files, seen, forget },
     { input: { agent, project, slug } },
   ) => {
     const list = agents.get();
-    const row = list.find(
-      (one) =>
-        one.id === agent ||
-        (one.labels.role === "lead" &&
-          one.labels.project === project &&
-          one.labels.mission === slug),
-    );
+    // the chat by its id, else the mission's one lead here (lead-of.ts)
+    const lead = pick.of({ project, slug, agents: list, far: [], reach: "on" });
+    const row =
+      list.find((one) => one.id === agent) ?? (lead.kind === "one" ? lead.lead.agent : undefined);
     if (!row) return { kind: "none" } as const;
 
     // every provider's models: a chip in any chat names its model at once

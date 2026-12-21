@@ -1,4 +1,4 @@
-import { useData, useRun } from "@tinkered/react";
+import { useData, useRun, useResource } from "@tinkered/react";
 import { GitCommitVertical } from "lucide-react";
 import { Suspense, use, useDeferredValue } from "react";
 
@@ -10,9 +10,10 @@ import { LongRun } from "@/components/long-run";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { agents } from "@/paseo/chat";
 import { bridge } from "@/paseo/bridge";
+import { agents } from "@/paseo/chat";
 import { hostList } from "@/paseo/hosts";
+import { leadOf } from "@/paseo/lead-of";
 import { linkRounds } from "@/shell/connection";
 import { recents } from "@/shell/state";
 
@@ -140,26 +141,17 @@ export function HowItRuns({ project, slug }: { project: string; slug: string }) 
 
 /** The host its lead runs on, by Paseo's name for it (HowItRuns says when it shows). */
 function LeadHost({ project, slug }: { project: string; slug: string }) {
-  const here = useData(agents, (list) =>
-    list.some(
-      (agent) =>
-        agent.labels.role === "lead" &&
-        agent.labels.project === project &&
-        agent.labels.mission === slug,
-    ),
+  // a lead on a linked host: its host's name, as its live row has it (src/paseo/far.ts); here: this host's
+  const leads = useResource(leadOf);
+  const farLeads = useData(bridge.live.farLeads.where({}));
+  // none and not known show the same: no host; so Paseo's reach is not read
+  const pick = useData(
+    agents,
+    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach: "on" }),
+    leads.same,
   );
-
-  // a lead on a linked host: its host's name, as its live row has it (src/paseo/far.ts)
-  const away =
-    [...useData(bridge.live.farLeads.where({}))].find(
-      (one) =>
-        one.agent.labels.role === "lead" &&
-        one.agent.labels.project === project &&
-        one.agent.labels.mission === slug,
-    )?.host ?? "";
-
   const self = useData(hostList).self;
-  const where = here ? self : away;
+  const where = pick.kind !== "one" ? "" : pick.lead.server === "" ? self : pick.lead.host;
 
   return where ? <Fact label="Host">{where}</Fact> : null;
 }
