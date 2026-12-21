@@ -417,6 +417,7 @@ export const serverLogins = operation({
           kind: who.kind,
           named: who.named,
           live: who.live,
+          seenAt: new Date(now).toISOString(),
           harness: entry.base,
           name: entry.label,
           room: roomOf.run({ input: { report: who.report, now } }),
@@ -520,11 +521,15 @@ export const mergeLogins = operation({
   },
 });
 
-/** One profile's login as a live agent's usage report last named it: the hashed key only, never an id or a label. */
+/**
+ * One profile's login as a read last saw it, and when that read was: the hashed sub: key a live agent's usage report
+ * gave it, or "" when it signed in another way (a token, a key) and its old key must not come back. Never an id or a
+ * label.
+ */
 const seenSaid = z.object({
   server: z.string(),
   provider: z.string(),
-  key: z.string().check(z.regex(/^sub:[0-9a-f]{12}$/)),
+  key: z.string().check(z.regex(/^(sub:[0-9a-f]{12})?$/)),
   at: z.string(),
 });
 
@@ -557,22 +562,49 @@ export const seenRead = operation({
   },
 });
 
+/** The logins seen, as the queue reads them before it writes: none when there is no file yet; a read that fails throws. */
+export const seenLoad = operation({
+  label: "paseo.accounts.book.seenLoad",
+  depends: { fs: fsModule, jsonOf },
+  run: async ({ fs, jsonOf }, { input: path }: { input: string }) => {
+    const text = await fs.readFile(path, "utf8").then(
+      (read) => ({ read, error: "" }),
+      (failed: unknown) => ({
+        read: "",
+        error:
+          failed instanceof Error && "code" in failed && failed.code === "ENOENT"
+            ? ""
+            : String(failed instanceof Error ? failed.message : failed),
+      }),
+    );
+    if (text.error) return { kind: "failed", error: text.error } as const;
+
+    // a file that is not the logins seen is no keys to lose: it is replaced
+    const read = seenFileSaid.safeParse(jsonOf.run({ input: text.read }));
+    return { kind: "read", seen: read.success ? read.data.seen : [] } as const;
+  },
+});
+
 /**
- * The logins seen next: the ones before, less each profile seen now (a live subscription's key wins) or seen signing in
- * another way (a token, an API key: its old key must not come back); null when nothing changes.
+ * The logins seen next: for each profile, the newest of what the file has and what reads saw (an older read that ends
+ * late never undoes a newer one); null when nothing changes.
  */
 export const seenNext = operation({
   label: "paseo.accounts.book.seenNext",
-  run: (_, { input }: { input: { before: Seen[]; now: Seen[]; drop: string[] } }) => {
-    const { before, now, drop } = input;
-    const gone = new Set([...drop, ...now.map((one) => `${one.server}/${one.provider}`)]);
-    const next = [...before.filter((one) => !gone.has(`${one.server}/${one.provider}`)), ...now];
+  run: (_, { input }: { input: { before: Seen[]; now: Seen[] } }) => {
+    const { before, now } = input;
+    const next = new Map(before.map((one) => [`${one.server}/${one.provider}`, one]));
+    for (const one of now) {
+      const was = next.get(`${one.server}/${one.provider}`);
+      if (!was || was.at <= one.at) next.set(`${one.server}/${one.provider}`, one);
+    }
 
-    const was = new Set(before.map((one) => `${one.server}/${one.provider}/${one.key}`));
+    const seen = [...next.values()];
+    const was = new Set(before.map((one) => `${one.server}/${one.provider}/${one.key}/${one.at}`));
     const changed =
-      next.length !== before.length ||
-      next.some((one) => !was.has(`${one.server}/${one.provider}/${one.key}`));
-    return changed ? next : null;
+      seen.length !== before.length ||
+      seen.some((one) => !was.has(`${one.server}/${one.provider}/${one.key}/${one.at}`));
+    return changed ? seen : null;
   },
 });
 
@@ -593,33 +625,37 @@ export const seenQueue = resource({
 
 /**
  * Keeps the logins seen: in the queue, it reads the file again, merges, and replaces it whole (a temp file, 0600, in a
- * 0700 folder, then a rename). The book never fails on this: "" when kept, else why not.
+ * 0700 folder, then a rename; a temp file that fails is removed). A file that is there but does not read is left as it
+ * is. The book never fails on this: "" when kept, else why not (the first error).
  */
 export const seenWrite = operation({
   label: "paseo.accounts.book.seenWrite",
-  depends: { fs: fsModule, seenQueue, seenRead, seenNext },
+  depends: { fs: fsModule, seenQueue, seenLoad, seenNext },
   run: (
-    { fs, seenQueue, seenRead, seenNext },
-    {
-      input,
-      random,
-    }: { input: { path: string; now: Seen[]; drop: string[] }; random: { uuid: () => string } },
+    { fs, seenQueue, seenLoad, seenNext },
+    { input, random }: { input: { path: string; now: Seen[] }; random: { uuid: () => string } },
   ): Promise<string> => {
-    const { path, now, drop } = input;
+    const { path, now } = input;
     if (!path) return Promise.resolve("");
 
     const keep = async () => {
-      const before = await seenRead.run({ input: path });
-      const seen = seenNext.run({ input: { before, now, drop } });
+      const loaded = await seenLoad.run({ input: path });
+      if (loaded.kind === "failed") {
+        return `Could not read the logins seen, so they stay as they were: ${loaded.error}`;
+      }
+
+      const seen = seenNext.run({ input: { before: loaded.seen, now } });
       if (!seen) return "";
 
       const temp = `${path}.${random.uuid()}.tmp`;
       await fs.mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true, mode: 0o700 });
-      await fs.writeFile(temp, `${JSON.stringify({ seen }, null, 2)}\n`, { mode: 0o600 });
-      await fs.rename(temp, path).catch(async (failed: unknown) => {
-        await fs.rm(temp, { force: true });
+      try {
+        await fs.writeFile(temp, `${JSON.stringify({ seen }, null, 2)}\n`, { mode: 0o600 });
+        await fs.rename(temp, path);
+      } catch (failed) {
+        await fs.rm(temp, { force: true }).catch(() => undefined);
         throw failed;
-      });
+      }
       return "";
     };
     return seenQueue
@@ -640,14 +676,20 @@ export const accountBook = operation({
   label: "paseo.accounts.book",
   input: paseoApi["accounts.book"].input,
   depends: { link, targetsOf, timedLogins, mergeLogins, switchAtOf, seenFile, seenRead, seenWrite },
-  run: async (
-    { link, targetsOf, timedLogins, mergeLogins, switchAtOf, seenFile, seenRead, seenWrite },
-    { clock },
-  ): Promise<LoginBook> => {
+  run: async ({
+    link,
+    targetsOf,
+    timedLogins,
+    mergeLogins,
+    switchAtOf,
+    seenFile,
+    seenRead,
+    seenWrite,
+  }): Promise<LoginBook> => {
     const path = seenFile.run();
     const before = await seenRead.run({ input: path });
     const saved = Object.fromEntries(
-      before.map((one) => [`${one.server}/${one.provider}`, one.key]),
+      before.flatMap((one) => (one.key ? [[`${one.server}/${one.provider}`, one.key]] : [])),
     );
 
     const targets = targetsOf.run({ input: await link.call("listHosts", []).catch(() => null) });
@@ -656,17 +698,13 @@ export const accountBook = operation({
     );
     const placed = read.flatMap((one) => one.placed);
 
-    const at = new Date(clock.currentTimeMillis()).toISOString();
-    const now = placed.flatMap((one) =>
-      one.live
-        ? [{ server: one.place.server, provider: one.place.provider, key: one.key, at }]
-        : [],
-    );
-    // a profile that signs in with a token or a key now: the subscription it had is not its login any more
-    const drop = placed.flatMap((one) =>
-      one.kind === "subscription" ? [] : [`${one.place.server}/${one.place.provider}`],
-    );
-    const note = await seenWrite.run({ input: { path, now, drop } });
+    // each with the time its server was read; a profile that signs in with a token or a key now drops the key it had
+    const now = placed.flatMap((one) => {
+      const { server, provider } = one.place;
+      if (one.live) return [{ server, provider, key: one.key, at: one.seenAt }];
+      return one.kind === "subscription" ? [] : [{ server, provider, key: "", at: one.seenAt }];
+    });
+    const note = await seenWrite.run({ input: { path, now } });
 
     const logins = mergeLogins.run({ input: { placed, switchAt: switchAtOf.run() } });
     return {

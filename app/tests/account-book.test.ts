@@ -8,6 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import * as fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 import { disk } from "@repo/server/disk.ts";
@@ -22,7 +23,7 @@ import { loginBook, readLogins } from "@/paseo/account-book";
 import { accountBook, seenWrite } from "@/paseo/account-book.server";
 import type { Login } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";
-import { daemonEnv } from "@/paseo/own.server";
+import { daemonEnv, fsModule } from "@/paseo/own.server";
 
 import { fakeLink, joined, serverSide, tabSide } from "./browser/paseo-side";
 
@@ -587,7 +588,7 @@ test("keeping the logins seen is best-effort, one write at a time, and forgets a
     made.scope.run(accountBook, { input: {}, tags: [daemonEnv({ APP_STATE_DIR: state })] });
   const kept = () =>
     JSON.parse(readFileSync(file, "utf8"))
-      .seen.map((seen: { server: string }) => seen.server)
+      .seen.flatMap((seen: { server: string; key: string }) => (seen.key ? [seen.server] : []))
       .sort();
 
   try {
@@ -595,7 +596,7 @@ test("keeping the logins seen is best-effort, one write at a time, and forgets a
     writeFileSync(`${made.root}/blocked`, "");
     const blocked = await read(`${made.root}/blocked/state`);
     expect(blocked.logins.map((login) => login.places.length)).toEqual([2]);
-    expect(blocked.note).toMatch(/^Could not keep the logins seen: /);
+    expect(blocked.note).toMatch(/^Could not read the logins seen, so they stay as they were: /);
 
     // two reads at once: both keys are kept, and no temp file is left
     expect((await Promise.all([read(), read()])).map((book) => book.note)).toEqual(["", ""]);
@@ -603,7 +604,7 @@ test("keeping the logins seen is best-effort, one write at a time, and forgets a
     const at = "2026-12-21T12:00:00.000Z";
     const key = (server: string) => ({ server, provider: "p", key: "sub:aaaaaaaaaaaa", at });
     const writes = ["x1", "x2", "x3"].map((server) =>
-      made.scope.run(seenWrite, { input: { path: file, now: [key(server)], drop: [] } }),
+      made.scope.run(seenWrite, { input: { path: file, now: [key(server)] } }),
     );
     expect(await Promise.all(writes)).toEqual(["", "", ""]);
     expect(kept()).toEqual(["home", "srv_a", "x1", "x2", "x3"]);
@@ -621,5 +622,63 @@ test("keeping the logins seen is best-effort, one write at a time, and forgets a
     ]);
   } finally {
     await made.close();
+  }
+});
+
+test("a file that is there but does not read is never replaced; a failed write leaves no temp file; an older read never undoes a newer one", async () => {
+  const root = mkdtempSync(`${tmpdir()}/seen-`);
+  const file = `${root}/account-logins.json`;
+  const odd = { unread: false, unwritten: false };
+  const scope = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS })],
+    presets: [
+      preset(fsModule, async () => ({
+        ...fsp,
+        readFile: async (...args: unknown[]) => {
+          if (odd.unread) throw new Error("EACCES (test)");
+          return Reflect.apply(fsp.readFile, fsp, args);
+        },
+        // a full disk: part of the file is written, then the write fails
+        writeFile: async (...args: unknown[]) => {
+          if (!odd.unwritten) return Reflect.apply(fsp.writeFile, fsp, args);
+          await fsp.writeFile(String(args[0]), '{"se');
+          throw new Error("ENOSPC (test)");
+        },
+      })),
+    ],
+  }).ready;
+  const seen = (key: string, at: string) => ({ server: "s1", provider: "p", key, at });
+  const keep = (...now: ReturnType<typeof seen>[]) =>
+    scope.run(seenWrite, { input: { path: file, now } });
+  const kept = () => JSON.parse(readFileSync(file, "utf8")).seen;
+
+  try {
+    const a = "sub:aaaaaaaaaaaa";
+    expect(await keep(seen(a, "2026-12-21T10:00:00.000Z"))).toBe("");
+
+    // the file is there but cannot be read: it stays as it was, and the note says why
+    odd.unread = true;
+    expect(await keep(seen("sub:bbbbbbbbbbbb", "2026-12-21T11:00:00.000Z"))).toBe(
+      "Could not read the logins seen, so they stay as they were: EACCES (test)",
+    );
+    expect(kept()).toEqual([seen(a, "2026-12-21T10:00:00.000Z")]);
+    odd.unread = false;
+
+    // the write fails half way: the first error is the note, the temp file is gone, the file is as it was
+    odd.unwritten = true;
+    expect(await keep(seen("sub:bbbbbbbbbbbb", "2026-12-21T11:00:00.000Z"))).toBe(
+      "Could not keep the logins seen: ENOSPC (test)",
+    );
+    expect(readdirSync(root)).toEqual(["account-logins.json"]);
+    expect(kept()).toEqual([seen(a, "2026-12-21T10:00:00.000Z")]);
+    odd.unwritten = false;
+
+    // a newer read saw the profile sign in another way; an older read that ends after it does not bring the key back
+    expect(await keep(seen("", "2026-12-21T12:00:00.000Z"))).toBe("");
+    expect(await keep(seen(a, "2026-12-21T11:30:00.000Z"))).toBe("");
+    expect(kept()).toEqual([seen("", "2026-12-21T12:00:00.000Z")]);
+  } finally {
+    await scope.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });
