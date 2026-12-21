@@ -8,6 +8,8 @@ import {
   ChevronRight,
   ChevronUp,
   CircleAlert,
+  Image,
+  Paperclip,
   Search,
   X,
 } from "lucide-react";
@@ -675,9 +677,37 @@ function History({ text }: { text: string }) {
 /** A fork's history at the start of a message, and what follows it. */
 const forked = /^<chat-history-summary>\n([^]*)\n<\/chat-history-summary>\n*([^]*)$/;
 
+/** A file the human sent with a message, as Paseo keeps it. */
+type Sent = { fileName: string; mimeType: string };
+
+/** Under the human's message, one chip for each file it carried: its kind's icon and its name. */
+function SentFiles({ files = [] }: { files?: readonly Sent[] }) {
+  return files.length ? (
+    <ul className="ml-auto flex max-w-[85%] flex-wrap justify-end gap-1">
+      {files.map((one, at) => {
+        const kind = one.mimeType.startsWith("image/") ? "image" : "file";
+        const name = one.fileName || kind;
+        const Icon = kind === "image" ? Image : Paperclip;
+        return (
+          <li
+            key={at}
+            data-sent-file={kind}
+            aria-label={`Attached: ${name}`}
+            title={name}
+            className="flex max-w-48 items-center gap-1 rounded-md border bg-card px-1.5 py-0.5 text-xs text-muted-foreground"
+          >
+            <Icon className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate">{name}</span>
+          </li>
+        );
+      })}
+    </ul>
+  ) : null;
+}
+
 /**
  * A message from the human, as written, its links live (links.tsx); beside it on hover, rewind to before it. A fork's
- * first message folds its history.
+ * first message folds its history. Under it, a chip for each file it carried.
  */
 function You({ line }: { line: Line }) {
   const item = line.item;
@@ -685,7 +715,7 @@ function You({ line }: { line: Line }) {
 
   const [, history = "", said = item.text] = forked.exec(item.text) ?? [];
   return (
-    <div className="flex flex-col gap-1">
+    <div data-you className="flex flex-col gap-1">
       <History text={history} />
       <div className="group ml-auto flex w-fit max-w-[85%] items-start gap-1">
         {item.messageId ? (
@@ -700,6 +730,7 @@ function You({ line }: { line: Line }) {
           <LinkedText text={said} />
         </div>
       </div>
+      <SentFiles files={item.images} />
     </div>
   );
 }
