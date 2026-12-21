@@ -245,7 +245,7 @@ function HarnessDetail({
       <button
         type="button"
         onClick={() => pick.run({ input: { id: null } })}
-        className="sticky top-0 z-10 -mx-4 flex min-h-11 items-center gap-1 border-b bg-background px-2 text-sm lg:hidden"
+        className="sticky top-0 z-10 flex min-h-11 items-center gap-1 border-b bg-background text-sm lg:hidden"
       >
         <ChevronLeft aria-hidden="true" className="size-4" />
         Harnesses
@@ -260,7 +260,7 @@ function HarnessDetail({
           </span>
         </div>
       </div>
-      <MyModels harness={harness} />
+      <MyModels harness={harness} offline={offline} />
       <AutoCompact harness={harness} offline={offline} />
       <Nature harness={harness} />
       <section className={section}>
@@ -285,7 +285,13 @@ function HarnessDetail({
 }
 
 /** My models: the pins in order, the first the default; drag or the arrows order them. The rest fold below. */
-function MyModels({ harness }: { harness: Harness }) {
+function MyModels({
+  harness,
+  offline,
+}: {
+  harness: Harness;
+  offline: readonly { server: string; name: string }[];
+}) {
   const save = useRun(setHarness);
   const pins = harness.pins;
   const name = (id: string) => harness.models.find((one) => one.id === id)?.label ?? id;
@@ -306,7 +312,8 @@ function MyModels({ harness }: { harness: Harness }) {
         {busy ? <Spinner /> : null}
       </div>
       <p className={why}>
-        Pinned models come first in every model picker. Drag to order. The star is the default.
+        Pinned models come first in every model picker. Drag to order. The first pin is the default:
+        the star moves a model to the top.
       </p>
       <div
         className="divide-y rounded-md border bg-card"
@@ -408,7 +415,22 @@ function MyModels({ harness }: { harness: Harness }) {
           ))}
         </div>
       </details>
-      <Said said={save.data} what="Pinned" />
+      {save.data ? (
+        <Said said={save.data} what="Pinned" />
+      ) : (
+        <ServerChips
+          servers={harness.servers
+            .filter((at) => at.accounts.length)
+            .map((at) => ({
+              server: at.server,
+              name: at.name,
+              same: JSON.stringify(at.pins) === JSON.stringify(pins),
+            }))}
+          offline={offline}
+          differs="pins differ"
+          kind="pins"
+        />
+      )}
     </section>
   );
 }
@@ -434,12 +456,8 @@ function AutoCompact({
   }
 
   const { compact } = harness;
-  const biggest = Math.max(0, ...harness.models.map((one) => one.max ?? 0));
-  const window = compact.window ?? biggest;
   const same = (at: Harness["servers"][number]) =>
-    at.compact.window === compact.window &&
-    at.compact.pct === compact.pct &&
-    at.compact.off === compact.off;
+    JSON.stringify(at.compact) === JSON.stringify(compact);
   return (
     <section data-auto-compact className={section}>
       <h3 className="text-sm font-medium">Auto compact</h3>
@@ -457,8 +475,9 @@ function AutoCompact({
               kind: "compact",
               harness: harness.id,
               off: fields.get("on") !== "on",
-              window: Number(fields.get("window")) * 1000,
-              pct: Number(fields.get("pct")),
+              // an empty field keeps Claude Code's own value
+              window: fields.get("window") ? Number(fields.get("window")) * 1000 : null,
+              pct: fields.get("pct") ? Number(fields.get("pct")) : null,
             },
           });
         }}
@@ -468,70 +487,22 @@ function AutoCompact({
           <input name="on" type="checkbox" defaultChecked={!compact.off} className="size-4" />
           On: it compacts by itself
         </label>
-        <label htmlFor={"window-" + harness.id} className="text-sm text-muted-foreground">
-          Window
-        </label>
-        <span className="flex items-center gap-2">
-          <input
-            id={"window-" + harness.id}
-            name="window"
-            type="number"
-            min={10}
-            max={10000}
-            required
-            defaultValue={window ? Math.round(window / 1000) : ""}
-            className={field}
-          />
-          <span className="text-xs text-muted-foreground">k</span>
-        </span>
-        <span className="text-xs text-muted-foreground max-sm:col-span-2">
-          the window a session counts
-        </span>
-        <label htmlFor={"pct-" + harness.id} className="text-sm text-muted-foreground">
-          At
-        </label>
-        <span className="flex items-center gap-2">
-          <input
-            id={"pct-" + harness.id}
-            name="pct"
-            type="number"
-            min={1}
-            max={100}
-            required
-            defaultValue={compact.pct ?? ""}
-            className={field}
-          />
-          <span className="text-xs text-muted-foreground">%</span>
-        </span>
-        <span className="text-xs text-muted-foreground max-sm:col-span-2">
-          {compact.pct && window
-            ? `now: compacts at ${Math.round((window * compact.pct) / 100_000)}k tokens`
-            : ""}
-        </span>
-        <div className="col-span-full flex flex-wrap gap-1.5">
-          {harness.servers.map((at) => (
-            <span
-              key={at.server}
-              data-compact-server={at.server}
-              className="flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs"
-            >
-              {same(at) ? (
-                <Check aria-hidden="true" className="size-3" />
-              ) : (
-                <X aria-hidden="true" className="size-3" />
-              )}
-              {at.name} {same(at) ? "set" : "differs"}
-            </span>
-          ))}
-          {offline.map((one) => (
-            <span
-              key={one.server}
-              className="flex items-center gap-1 rounded border border-dashed px-1.5 py-0.5 text-xs text-muted-foreground"
-            >
-              <Clock aria-hidden="true" className="size-3" />
-              {one.name} waits: offline
-            </span>
-          ))}
+        <CompactFields harness={harness} />
+        <div className="col-span-full">
+          {save.data ? (
+            <Said said={save.data} what="Set" />
+          ) : (
+            <ServerChips
+              servers={harness.servers.map((at) => ({
+                server: at.server,
+                name: at.name,
+                same: same(at),
+              }))}
+              offline={offline}
+              differs="differs"
+              kind="compact"
+            />
+          )}
         </div>
         <div className="col-span-full">
           <Button type="submit" variant="primary" disabled={save.status === "pending"}>
@@ -539,11 +510,103 @@ function AutoCompact({
             Save for all servers
           </Button>
         </div>
-        <div className="col-span-full empty:hidden">
-          <Said said={save.data} what="Set" />
-        </div>
       </form>
     </section>
+  );
+}
+
+/** The window and the % of the compact form; an empty one keeps Claude Code's own. */
+function CompactFields({ harness }: { harness: Harness }) {
+  const { compact } = harness;
+  const biggest = Math.max(0, ...harness.models.map((one) => one.max ?? 0));
+  const window = compact.window ?? biggest;
+  return (
+    <>
+      <label htmlFor={"window-" + harness.id} className="text-sm text-muted-foreground">
+        Window
+      </label>
+      <span className="flex items-center gap-2">
+        <input
+          id={"window-" + harness.id}
+          name="window"
+          type="number"
+          min={10}
+          max={10000}
+          defaultValue={compact.window ? Math.round(compact.window / 1000) : ""}
+          placeholder={biggest ? `${Math.round(biggest / 1000)}: its own` : "its own"}
+          className={field}
+        />
+        <span className="text-xs text-muted-foreground">k</span>
+      </span>
+      <span className="text-xs text-muted-foreground max-sm:col-span-2">
+        the window a session counts
+      </span>
+      <label htmlFor={"pct-" + harness.id} className="text-sm text-muted-foreground">
+        At
+      </label>
+      <span className="flex items-center gap-2">
+        <input
+          id={"pct-" + harness.id}
+          name="pct"
+          type="number"
+          min={1}
+          max={100}
+          defaultValue={compact.pct ?? ""}
+          placeholder="its own"
+          className={field}
+        />
+        <span className="text-xs text-muted-foreground">%</span>
+      </span>
+      <span className="text-xs text-muted-foreground max-sm:col-span-2">
+        {compact.pct && window
+          ? `now: compacts at ${Math.round((window * compact.pct) / 100_000)}k tokens`
+          : ""}
+      </span>
+    </>
+  );
+}
+
+/** Each server's state for a setting: the same as the harness, different, or offline (it waits). */
+function ServerChips({
+  servers,
+  offline,
+  differs,
+  kind,
+}: {
+  servers: readonly { server: string; name: string; same: boolean }[];
+  offline: readonly { server: string; name: string }[];
+  differs: string;
+  kind: "pins" | "compact";
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {servers.map((at) => (
+        <span
+          key={at.server}
+          data-server-state={kind + "/" + at.server}
+          className={
+            "flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs" +
+            (at.same ? "" : " text-destructive")
+          }
+        >
+          {at.same ? (
+            <Check aria-hidden="true" className="size-3" />
+          ) : (
+            <X aria-hidden="true" className="size-3" />
+          )}
+          {at.name}: {at.same ? "set" : differs}
+        </span>
+      ))}
+      {offline.map((one) => (
+        <span
+          key={one.server}
+          className="flex items-center gap-1 rounded border border-dashed px-1.5 py-0.5 text-xs text-muted-foreground"
+        >
+          <Clock aria-hidden="true" className="size-3" />
+          {one.name}: waits, offline
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -588,18 +651,17 @@ function Nature({ harness }: { harness: Harness }) {
     <section data-nature className={section}>
       <h3 className="text-sm font-medium">How its accounts work</h3>
       <p className={why}>Each kind signs in and reports room in its own way.</p>
-      {/* a phone stacks each kind: five columns do not fit 390 px */}
-      <div className="divide-y rounded-md border bg-card sm:hidden">
+      {/* a phone stacks each kind: the kind, then a line for each part, as the mockup has it */}
+      <div data-nature-stack className="divide-y rounded-md border bg-card sm:hidden">
         {rows.map((row) => (
-          <dl key={row[0]} className="grid grid-cols-[5rem_1fr] gap-x-3 gap-y-1 px-3 py-2 text-sm">
-            <dt className="col-span-2 font-medium">{row[0]}</dt>
+          <div key={row[0]} className="flex flex-col gap-0.5 px-3 py-2 text-sm">
+            <span className="font-medium">{row[0]}</span>
             {["Signs in", "Usage", "Servers", "Ends"].map((head, index) => (
-              <div key={head} className="contents">
-                <dt className="text-xs text-muted-foreground">{head}</dt>
-                <dd>{row[index + 1]}</dd>
-              </div>
+              <span key={head}>
+                <span className="text-muted-foreground">{head}:</span> {row[index + 1]}
+              </span>
             ))}
-          </dl>
+          </div>
         ))}
       </div>
       <div className="overflow-x-auto rounded-md border bg-card max-sm:hidden">

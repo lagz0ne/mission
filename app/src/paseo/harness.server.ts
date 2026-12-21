@@ -12,7 +12,7 @@ import type {
 } from "./account-contract";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
-import { settingsSaid, snapshotSaid } from "./profile-cli.server";
+import { settingsSaid, signedIn, snapshotSaid } from "./profile-cli.server";
 import { hostsSaid } from "./profiles.server";
 
 // Engines > Harnesses (mission horrible-account, Success 7 and 8): a harness is Paseo's base provider (claude, codex,
@@ -56,6 +56,8 @@ type Seen = {
     snapshot: Snapshot;
     config: Config;
     windows: z.infer<typeof windowsSaid>["entries"];
+    /** the providers that hold a login: a CLI that says so, or usage Paseo could read */
+    signed: string[];
   } | null;
 };
 
@@ -99,11 +101,74 @@ const baseOf = operation({
   },
 });
 
+/** The env keys that hold a login of their own: a token, a key, or a CLI home apart. */
+const OWN_LOGIN = [
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "ANTHROPIC_API_KEY",
+  "OPENAI_API_KEY",
+  "CODEX_HOME",
+  "CLAUDE_CONFIG_DIR",
+];
+
+/** Paseo's usage list: a provider whose usage it read holds a login. */
+const usageSaid = z.object({
+  providers: z.array(z.object({ providerId: z.string(), status: z.string() })),
+});
+
+/** The providers of a server that Paseo read usage for. */
+const usedOf = operation({
+  label: "harness.used",
+  run: (_, { input }: { input: unknown }) =>
+    (usageSaid.safeParse(input).data?.providers ?? [])
+      .filter((one) => one.status === "available")
+      .map((one) => one.providerId),
+});
+
+/** Whether a provider holds its own login env, or Paseo read its usage. */
+const holdsLogin = operation({
+  label: "harness.holds",
+  run: (
+    _,
+    {
+      input: { id, env, used },
+    }: { input: { id: string; env: Record<string, string>; used: string[] } },
+  ) => used.includes(id) || OWN_LOGIN.some((key) => Boolean(env[key])),
+});
+
+/**
+ * The providers on a server that hold a login: their own login env, usage Paseo read, or (on this server, where the
+ * CLI runs) the CLI's own word. An installed CLI with no login holds none.
+ */
+const signedOf = operation({
+  label: "harness.signed",
+  depends: { signedIn, holdsLogin },
+  run: async (
+    { signedIn, holdsLogin },
+    {
+      input: { snapshot, config, used, home },
+    }: { input: { snapshot: Snapshot; config: Config; used: string[]; home: boolean } },
+  ) => {
+    const sets = config.providers ?? {};
+    const checks = snapshot.entries.map(async (entry) => {
+      const id = entry.provider;
+      const set = sets[id] ?? {};
+      const env = set.env ?? {};
+      if (holdsLogin.run({ input: { id, env, used } })) return id;
+      if (!home || entry.status === "unavailable") return "";
+
+      const base = set.extends ?? id;
+      const said = await signedIn.run({ input: { base, env, custom: id !== base } });
+      return said.signedIn === "yes" ? id : "";
+    });
+    return (await Promise.all(checks)).filter(Boolean);
+  },
+});
+
 /** One server's providers and config, read with HOST_MS to answer; null when it does not. */
 const readServer = operation({
   label: "harness.server",
-  depends: { link },
-  run: async ({ link }, { input }: { input: { server?: string } }) => {
+  depends: { link, usedOf, signedOf },
+  run: async ({ link, usedOf, signedOf }, { input }: { input: { server?: string } }) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<null>((done) => {
       timer = setTimeout(() => done(null), HOST_MS);
@@ -111,11 +176,21 @@ const readServer = operation({
     const read = Promise.all([
       link.call("getProvidersSnapshot", [{}], input.server),
       link.call("getDaemonConfig", [], input.server),
-    ]).then(([snapshot, config]) => ({
-      snapshot: snapshotSaid.parse(snapshot),
-      config: settingsSaid.parse(config).config,
-      windows: windowsSaid.safeParse(snapshot).data?.entries ?? [],
-    }));
+      link.call("listProviderUsage", [], input.server).catch(() => null),
+    ]).then(async ([listed, said, usage]) => {
+      const snapshot = snapshotSaid.parse(listed);
+      const config = settingsSaid.parse(said).config;
+      const used = usedOf.run({ input: usage });
+      const home = input.server === undefined;
+
+      const signed = await signedOf.run({ input: { snapshot, config, used, home } });
+      return {
+        snapshot,
+        config,
+        windows: windowsSaid.safeParse(listed).data?.entries ?? [],
+        signed,
+      };
+    });
     try {
       return await Promise.race([read, late]);
     } catch {
@@ -166,12 +241,14 @@ const seeServers = operation({
 type Read = NonNullable<Seen["read"]>;
 type Entry = Snapshot["entries"][number];
 
-/** A provider that is an account: on, and able to run (a CLI not installed is "unavailable"). */
+/** A provider that is an account: on, able to run (a CLI not installed is "unavailable"), and it holds a login. */
 const isAccount = operation({
   label: "harness.account",
-  run: (_, { input: { entry, config } }: { input: { entry: Entry; config: Config } }) => {
-    const on = config.providers?.[entry.provider]?.enabled ?? entry.enabled;
-    return on !== false && entry.status !== "unavailable";
+  run: (_, { input: { entry, read } }: { input: { entry: Entry; read: Read } }) => {
+    const on = read.config.providers?.[entry.provider]?.enabled ?? entry.enabled;
+    if (on === false || entry.status === "unavailable") return false;
+
+    return read.signed.includes(entry.provider);
   },
 });
 
@@ -206,7 +283,7 @@ const serverOf = operation({
       name: seen.name,
       on: baseOn.run({ input: { id, read } }),
       accounts: mine
-        .filter((entry) => isAccount.run({ input: { entry, config } }))
+        .filter((entry) => isAccount.run({ input: { entry, read } }))
         .map((entry) => ({ id: entry.provider, label: entry.label ?? entry.provider })),
       pins: base.shownModels ?? [],
       compact: compactOf.run({ input: base.env ?? {} }),
@@ -315,7 +392,7 @@ export const harnessRead = operation({
   },
 });
 
-/** The env a compact change leaves: the whole env as it was, with the window and %, and off only when asked or set. */
+/** The env a compact change leaves: the whole env as it was, with the window and % given, and off when asked or set. */
 const compactEnv = operation({
   label: "harness.compact.env",
   run: (
@@ -328,12 +405,20 @@ const compactEnv = operation({
         change: Extract<HarnessChange, { kind: "compact" }>;
       };
     },
-  ) => ({
-    ...env,
-    [WINDOW]: String(change.window),
-    [PCT]: String(change.pct),
-    ...(change.off ? { [OFF]: "1" } : env[OFF] !== undefined ? { [OFF]: "0" } : {}),
-  }),
+  ) => {
+    const next: Record<string, string> = { ...env };
+    if (change.window !== null) {
+      next[WINDOW] = String(change.window);
+    }
+    if (change.pct !== null) {
+      next[PCT] = String(change.pct);
+    }
+
+    if (change.off || env[OFF] !== undefined) {
+      next[OFF] = change.off ? "1" : "0";
+    }
+    return next;
+  },
 });
 
 type Patch = Record<

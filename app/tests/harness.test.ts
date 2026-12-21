@@ -6,6 +6,7 @@ import { expect, test } from "vite-plus/test";
 import type { HarnessRead, HarnessSaved } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
+import { cli } from "@/paseo/profile-cli.server";
 
 import { fakeLink } from "./browser/paseo-side";
 
@@ -25,6 +26,22 @@ type Daemon = {
   disk: Record<string, Provider>;
   fails?: string;
   keeps?: boolean;
+  /** the providers whose usage Paseo reads: each holds a login */
+  used?: string[];
+};
+
+/** This server's CLIs: signed in, or not (an installed CLI with no login). */
+const clis = (signed: boolean) => {
+  const run = async (name: string) =>
+    name === "claude"
+      ? { code: 0, out: JSON.stringify({ loggedIn: signed }) }
+      : { code: signed ? 0 : 1, out: signed ? "Logged in using ChatGPT" : "Not logged in" };
+  return preset(cli, async () => ({
+    run,
+    exec: run,
+    feed: run,
+    where: async (name: string) => name,
+  }));
 };
 
 const snapshotOf = (daemon: Daemon) => ({
@@ -79,7 +96,7 @@ const patchInto = (one: Daemon, patch: Record<string, Provider>) => {
 };
 
 /** This server and box online, lab offline; each call goes to its own daemon. */
-async function servers(home = daemon(), box = daemon()) {
+async function servers(home = daemon(), box = daemon({ used: ["claude"] }), signed = true) {
   const calls: { method: string; server?: string; args: readonly unknown[] }[] = [];
   const hosts = {
     hosts: [
@@ -92,6 +109,9 @@ async function servers(home = daemon(), box = daemon()) {
     listHosts: () => hosts,
     getProvidersSnapshot: snapshotOf,
     getDaemonConfig: (one) => ({ config: { providers: structuredClone(one.memory) } }),
+    listProviderUsage: (one) => ({
+      providers: (one.used ?? []).map((providerId) => ({ providerId, status: "available" })),
+    }),
   };
   const call = async (method: string, args: readonly unknown[], server?: string) => {
     calls.push({ method, server, args });
@@ -108,7 +128,7 @@ async function servers(home = daemon(), box = daemon()) {
   const fake = fakeLink([], false, { call });
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
-    presets: [preset(link, async () => fake.link)],
+    presets: [preset(link, async () => fake.link), clis(signed)],
   }).ready;
   const patches = (server?: string) =>
     calls
@@ -368,6 +388,51 @@ test("a daemon that does not answer: the read fails and says why, and a change i
     expect(
       await scope.run(harnessSet, { input: { kind: "on", harness: "claude", on: true } }),
     ).toEqual({ kind: "refused", why: "daemon gone" });
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a harness is in use only with an account: a login, a login env or usage; an installed CLI with no login is not", async () => {
+  // this server's CLIs say signed out, and box reads no usage
+  const { scope } = await servers(daemon(), daemon(), false);
+
+  try {
+    const read = await scope.run(harnessRead, { input: {} });
+    const claude = harnessIn(read, "claude");
+
+    // the profile keeps its own login folder (CLAUDE_CONFIG_DIR): it is an account; the base signed out is not
+    expect(claude.inUse).toBe(true);
+    expect(claude.servers.map((at) => at.accounts.map((one) => one.id))).toEqual([
+      ["work"],
+      ["work"],
+    ]);
+    // Codex runs here, but nobody signed in: not used, and it can be turned off
+    expect(harnessIn(read, "codex").inUse).toBe(false);
+    expect(
+      states(await scope.run(harnessSet, { input: { kind: "on", harness: "codex", on: false } })),
+    ).toEqual(["set", "set", "offline"]);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a server whose pins differ shows its own; the next pin write makes them the same", async () => {
+  const box = daemon({ used: ["claude"] });
+  box.memory.claude = { ...box.memory.claude, shownModels: ["sonnet"] };
+  const { scope } = await servers(daemon(), box);
+
+  try {
+    const before = harnessIn(await scope.run(harnessRead, { input: {} }), "claude");
+    expect(before.pins).toEqual(["opus"]);
+    expect(before.servers.map((at) => [at.name, at.pins])).toEqual([
+      ["This server", ["opus"]],
+      ["box", ["sonnet"]],
+    ]);
+
+    await scope.run(harnessSet, { input: { kind: "pins", harness: "claude", pins: ["opus"] } });
+    const after = harnessIn(await scope.run(harnessRead, { input: {} }), "claude");
+    expect(after.servers.map((at) => at.pins)).toEqual([["opus"], ["opus"]]);
   } finally {
     await scope.close();
   }

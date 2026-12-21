@@ -71,7 +71,7 @@ async function mount() {
   const fake = fakeLink([], false, {
     call: async (method, args) => (reads[method] ?? (() => null))(args),
   });
-  const run = async () => ({ code: 0, out: "{}" });
+  const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
     capsules: [],
@@ -86,7 +86,10 @@ async function mount() {
   await act(async () =>
     root.render(
       <ScopeProvider scope={live}>
-        <HarnessesSection />
+        {/* the Engines tab's own padding */}
+        <div className="px-4 py-2 sm:px-6">
+          <HarnessesSection />
+        </div>
         <ModelPicker id="new" onChoose={() => undefined} />
       </ScopeProvider>,
     ),
@@ -165,6 +168,9 @@ test("a pin and a new default show first in the model picker, in pin order", asy
 
   try {
     await expect.poll(() => host.querySelector("[data-unpinned=haiku] button")).not.toBeNull();
+    expect(host.querySelector("[data-server-state='pins/home']")?.textContent).toBe(
+      "This server: set",
+    );
     await click(host.querySelector("[data-unpinned=haiku] button"));
     await expect.poll(() => providers.work?.shownModels).toEqual(["opus", "haiku"]);
     await expect.poll(() => host.querySelector("[data-pin=haiku]")).not.toBeNull();
@@ -212,7 +218,15 @@ test("the compact form saves once for the harness; the profile keeps its folder;
     );
 
     const { form, window, pct } = compactForm(host, "claude");
-    expect(window.value).toBe("1000");
+    // Claude Code's own window shows as the hint, the field left empty
+    expect([window.value, window.placeholder, pct.placeholder]).toEqual([
+      "",
+      "1000: its own",
+      "its own",
+    ]);
+    expect(form.querySelector("[data-server-state='compact/home']")?.textContent).toBe(
+      "This server: set",
+    );
     window.value = "400";
     pct.value = "80";
     await act(async () => form.requestSubmit());
@@ -234,7 +248,8 @@ test("the compact form saves once for the harness; the profile keeps its folder;
     await expect
       .poll(() => host.querySelector("[data-harness=claude]")?.textContent)
       .toContain("Compacts at 80 % of 400k");
-    expect(host.querySelector("[data-compact-server=home]")?.textContent).toBe("This server set");
+    // the state shows once: the answer of the save in place of the chips
+    expect(form.querySelectorAll("[data-server-state]")).toHaveLength(0);
     if (import.meta.env.VITE_SHOT) {
       await page.screenshot({ path: "../../.shots/harnesses-phone.png" });
     }

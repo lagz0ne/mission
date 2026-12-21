@@ -120,8 +120,9 @@ export const harnessChange = z.discriminatedUnion("kind", [
     kind: z.literal("compact"),
     harness: harnessId,
     off: z.boolean(),
-    window: z.int().check(z.gte(10_000), z.lte(10_000_000)),
-    pct: z.int().check(z.gte(1), z.lte(100)),
+    /** null: Claude Code's own (a key set before stays: Paseo cannot take one out of the env) */
+    window: z.nullable(z.int().check(z.gte(10_000), z.lte(10_000_000))),
+    pct: z.nullable(z.int().check(z.gte(1), z.lte(100))),
   }),
   z.object({ kind: z.literal("on"), harness: harnessId, on: z.boolean() }),
 ]);
