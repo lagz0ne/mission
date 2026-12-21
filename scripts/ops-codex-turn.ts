@@ -1,7 +1,7 @@
 // The actual Paseo Codex adapter, with a local Responses endpoint in place of a remote model.
 // Use only from an offline network namespace. Never keep the prompt, headers or transcript.
 import { networkInterfaces } from "node:os";
-import { readlinkSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync } from "node:fs";
 import { basename } from "node:path";
 import type { PaseoAgentHandle } from "@getpaseo/client";
 import type { codexFixture } from "./ops-codex.ts";
@@ -52,7 +52,7 @@ type Turn = {
   home: string;
   prompt: string; answer: string; previous?: string; host: Host; stage: Stage;
   pid?: number; markers?: string[]; instructions?: boolean; replay?: boolean;
-  exchange?: Exchange; failure?: string;
+  exchange?: Exchange; failure?: string; sandbox?: string | null;
   withdraw?: () => void; held?: boolean;
   stream?: ReturnType<typeof pingStream>;
   history?: string[];
@@ -85,6 +85,8 @@ function inspect(turn: Turn, body: unknown, fixture: Probe) {
   turn.markers = markers;
   const instructions = "instructions" in body && typeof body.instructions === "string" ? body.instructions : "";
   const developer = [...texts("developer"), instructions].join("\n");
+  // The sandbox Codex tells the model it runs under: its own sentence, not words from other prose.
+  turn.sandbox ??= /`sandbox_mode` is `([a-z-]+)`/.exec(developer)?.[1] ?? null;
   const local = developer.includes("You are the lead of the mission ops/probe");
   const linked = developer.includes(linkedLeadSkill);
   turn.instructions = turn.instructions !== false && local === (turn.stage !== "control" && turn.host === "home") &&
@@ -164,6 +166,8 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
       const home = expectedHome(fixture.base, host, agent.id, "codex", stage === "control");
       const turn: Turn = { host, stage, home, prompt: crypto.randomUUID(), answer: crypto.randomUUID(), previous, withdraw, history };
       const approvals: string[] = [];
+      const hookWords = () => existsSync(fixture.hookLog) ? readFileSync(fixture.hookLog, "utf8").split("\n").filter(Boolean) : [];
+      const before = hookWords();
       if (tools) {
         const held = stage === "reload" || stage === "interrupted";
         if (streaming && held) turn.stream = pingStream(withdraw);
@@ -199,6 +203,16 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
           throw new Error(label + " missing unique assistant reply");
         }
         print(label + " launch home, instructions and reply verified" + (previous ? ", prior reply replayed" : ""));
+        if (stage === "control" || stage === "start" || stage === "switch") {
+          const after = hookWords(), ran = (w: string) => after.filter(x => x === w).length - before.filter(x => x === w).length;
+          const mode = (agent.current() as { currentModeId?: string | null } | null)?.currentModeId ?? null;
+          // Mission's mode auto is workspace-write in Paseo's Codex presets; its approvals are the mode's, not checked here.
+          if (stage === "start" && (mode !== "auto" || turn.sandbox !== "workspace-write")) {
+            throw new Error(label + " runs in mode " + mode + " with sandbox " + turn.sandbox + ", not Mission's auto");
+          }
+          // Codex runs a hook only once its hash is trusted in user config, so neither hook runs: this proves nothing about hooks.
+          print(label + " mode " + mode + ", sandbox " + turn.sandbox + "; hooks run (none is hash-trusted): checkout " + ran("project") + ", personal " + ran("personal"));
+        }
         if (turn.exchange && stage !== "control") {
           const result = stage === "revoked" ? "probe_ping denied with 403, mission_road still works"
             : turn.stream && stage === "interrupted" ? "client acknowledged stream, proxy disconnected on withdrawal, road still works"

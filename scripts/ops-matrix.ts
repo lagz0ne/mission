@@ -409,7 +409,8 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       await expectExit(controlPid, label + " archive");
     }
     const provider = claude ? claude.name(host) + "/sonnet" : turns && !nativeSwitch ? "codex/gpt-5.4" : "probe/probe";
-    agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
+    // A Claude or Codex lead starts in Mission's default mode, as mission start asks (server/core/config.ts mode).
+    agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider, ...(claude || (turns && !nativeSwitch) ? { modeId: "auto" } : {}) }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {
     const why = `no agent: ${short((e as Error).message)}`;
     if (views) mark(8, H, "FAIL", why);
