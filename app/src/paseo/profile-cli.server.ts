@@ -163,6 +163,8 @@ export const settingsSaid = z.object({
           extends: z.optional(z.string()),
           label: z.optional(z.string()),
           env: z.optional(z.record(z.string(), z.string())),
+          // the harness's own options, opaque here (Claude's --settings text is read in compact.server.ts)
+          options: z.optional(z.unknown()),
         }),
       ),
     ),

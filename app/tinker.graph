@@ -48,10 +48,14 @@ chats.scratch.make exits{failed,made} faults{} reads{} writes{} calls{} uses{mod
 chats.scratch.moveToMission exits{opened} faults{} reads{} writes{board.newFrom.set} calls{board.setNewOpen} uses{} tree{board.setNewOpen} own{0} depth{1} reach{1} weight{4}
 chats.scratch.moveToProject exits{failed,moved} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{.find if paseo.bridge.api/daemon.call if if .filter paseo.bridge.api/daemon.call if paseo.bridge.api/daemon.call} own{4} depth{1} reach{1} weight{4}
 compact.count exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& ?:} own{2} depth{1} reach{0} weight{2}
+compact.flag exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?: catch} own{3} depth{1} reach{0} weight{3}
+compact.flagEnv exits{value} faults{} reads{} writes{} calls{compact.flag} uses{} tree{??(compact.flag) .map} own{0} depth{1} reach{1} weight{3}
 compact.off exits{value} faults{} reads{} writes{} calls{} uses{} tree{&&} own{1} depth{0} reach{0} weight{1}
-compact.read exits{failed,read} faults{} reads{} writes{} calls{compact.row} uses{paseo.server.link} tree{?? .filter .map(compact.row) .filter catch(?:)} own{3} depth{2} reach{4} weight{15}
-compact.row exits{value} faults{} reads{} writes{} calls{compact.count,compact.off,compact.windows} uses{} tree{?? ?? if ?? || compact.count compact.count compact.off compact.windows} own{2} depth{1} reach{3} weight{6}
-compact.set exits{refused,saved} faults{} reads{} writes{} calls{compact.read} uses{paseo.server.link} tree{compact.read if .find if if compact.read ?:(.find) && ?:} own{6} depth{2} reach{5} weight{21}
+compact.options exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?? ?:} own{2} depth{1} reach{0} weight{2}
+compact.patch exits{value} faults{} reads{} writes{} calls{compact.flag,compact.options} uses{paseo.server.link} tree{compact.options ?? compact.flag .some || if .filter} own{2} depth{1} reach{2} weight{7}
+compact.read exits{failed,read} faults{} reads{} writes{} calls{compact.options,compact.row} uses{paseo.server.link} tree{?? .filter .map(compact.row compact.options) .filter catch(?:)} own{3} depth{2} reach{7} weight{28}
+compact.row exits{value} faults{} reads{} writes{} calls{compact.count,compact.flagEnv,compact.off,compact.windows} uses{} tree{?? ?? if compact.flagEnv || compact.count compact.count compact.off compact.windows} own{2} depth{1} reach{5} weight{9}
+compact.set exits{refused,saved} faults{} reads{} writes{} calls{compact.patch,compact.read} uses{paseo.server.link} tree{compact.read if .find if if compact.patch compact.read ?:(.find) && ?:} own{6} depth{2} reach{9} weight{29}
 compact.windows exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map(|| ??)} own{1} depth{1} reach{0} weight{1}
 connection.ask exits{value} faults{} reads{} writes{} calls{} uses{} tree{if Promise(setTimeout .addEventListener(??(.find))) .finally} own{1} depth{3} reach{0} weight{1}
 connection.back exits{value} faults{} reads{connection.facts.get} writes{connection.detail.set,connection.facts.set,connection.status.set} calls{} uses{} tree{?: ?: ?: if ?:} own{5} depth{1} reach{0} weight{5}
@@ -672,4 +676,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3146}
-outside tests files{195} lines{37809}
+outside tests files{195} lines{37912}

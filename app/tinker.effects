@@ -19,7 +19,11 @@ board.order.set value writes{board.order}
 chats.scratch.make failed writes{}
 chats.scratch.make made writes{}
 compact.count value writes{}
+compact.flag value writes{}
+compact.flagEnv value writes{}
 compact.off value writes{}
+compact.options value writes{}
+compact.patch value writes{}
 compact.read failed writes{}
 compact.read read writes{}
 compact.row value writes{}
