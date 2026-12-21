@@ -39,25 +39,31 @@ export function probesRead(v: unknown): Probe[] {
 }
 
 /**
- * A host's probes after new ones. whole: the list of a usage read, which names every account the host has now: one it
- * leaves out goes, and its "waits on a heartbeat" keeps the heartbeat's last word. Not whole: a heartbeat's, which
- * says only its own accounts, and never over a word that is as new or newer (a usage read that came while it ran, or a
- * kept heartbeat after a restart).
+ * What a host's probes are made of: its last usage read (every account it has, a token account as a wait; null before
+ * the first read) and the heartbeats' last word on each account. Kept apart, so neither has to guess the other's order.
  */
-export function mergeProbes(kept: readonly Probe[], list: readonly Probe[], whole: boolean): Probe[] {
-  const was = new Map(kept.map((p) => [p.id, p]));
-  const next = new Map(whole ? [] : was);
+export interface HostProbes { read: Probe[] | null; beats: Probe[] }
+
+/** A host's probes to show: the usage read's word on each account, a wait taking the heartbeat's word when it has one;
+ *  before the first read, the heartbeats' alone. An account the read left out is not shown. */
+export function shownProbes(h: HostProbes): Probe[] {
+  if (!h.read) return h.beats;
+  return h.read.map((p) => (p.ok === null && p.by === "heartbeat" ? h.beats.find((b) => b.id === p.id) ?? p : p));
+}
+
+/** A host after its heartbeats: each account's newest turn stays (a restart that reads an older turn changes nothing). */
+export function withBeats(h: HostProbes, list: readonly Probe[]): HostProbes {
+  const beats = new Map(h.beats.map((b) => [b.id, b]));
   for (const p of list) {
-    const old = was.get(p.id);
-    // a heartbeat names no account a usage read of the host left out (taken off the rotation meanwhile); before the
-    // host's first read it counts
-    if (!whole && !old && kept.length > 0) continue;
-    // nor a turn as old as the word it meets or older: a usage read's, its wait's (the read that found no usage), or a
-    // kept heartbeat's after a restart
-    if (!whole && old && p.at <= old.at) continue;
-    // a wait meets a heartbeat's word or an older wait: that one stays, with its time (a wait made new each minute
-    // would make every turn look old)
-    next.set(p.id, p.ok === null && old?.by === "heartbeat" ? old : p);
+    const old = beats.get(p.id);
+    if (!old || p.at > old.at) beats.set(p.id, p);
   }
-  return [...next.values()];
+  return { read: h.read, beats: [...beats.values()] };
+}
+
+/** A host as a file kept it; one that does not read starts empty. */
+export function hostRead(v: unknown): HostProbes {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { read: null, beats: [] };
+  const read = Reflect.get(v, "read");
+  return { read: Array.isArray(read) ? probesRead(read) : null, beats: probesRead(Reflect.get(v, "beats")) };
 }

@@ -5,6 +5,7 @@
 // tools and their text are those of mission mcp (cmds/mcp.ts). A remote lead writes only its own mission; send goes to any lead, as itself. Its checks run
 // on its own host, in a terminal there (server/remote-check.ts), never on this machine.
 // The tools run "this program" (cmds/mcp.ts runner): serve this only from the mission program itself.
+import type { HostProbes, Probe } from "./probe.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -330,7 +331,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
-  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { mergeProbes, probesRead }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts")]);
+  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, shownProbes, withBeats }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts")]);
   const ports = async () => {
     const d = await daemon();
     const rows = await paseoHosts(d.c).catch(() => [] as PaseoHost[]);
@@ -360,17 +361,20 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // each host's account probes (server/probe.ts), by its id, for Engines to show; a host keeps its last probes until its
   // next usage read, also across a restart (a file that does not read starts empty)
   const probeFile = resolve(ledgerDir, ".account-probes.json");
-  const probed: Record<string, ReturnType<typeof probesRead>> = (() => {
+  // the file: each host's usage read and heartbeats (kept apart: server/probe.ts HostProbes) and what to show from them
+  const probed: Record<string, HostProbes> = (() => {
     try {
       const kept: unknown = JSON.parse(readFileSync(probeFile, "utf8"));
-      return kept && typeof kept === "object" && !Array.isArray(kept) ? Object.fromEntries(Object.entries(kept).map(([h, l]) => [h, probesRead(l)])) : {};
+      return kept && typeof kept === "object" && !Array.isArray(kept) ? Object.fromEntries(Object.entries(kept).map(([h, v]) => [h, hostRead(v)])) : {};
     } catch { return {}; }
   })();
   // a usage read names every account of the host (whole); a heartbeat only its own
-  const keepProbes = (host: string, list: ReturnType<typeof probesRead>, whole: boolean): void => {
-    probed[host] = mergeProbes(probed[host] ?? [], list, whole);
+  const keepProbes = (host: string, list: Probe[], whole: boolean): void => {
+    const was = probed[host] ?? { read: null, beats: [] };
+    probed[host] = whole ? { read: list, beats: was.beats } : withBeats(was, list);
+    const file = Object.fromEntries(Object.entries(probed).map(([h, p]) => [h, { ...p, shown: shownProbes(p) }]));
     const tmp = probeFile + "." + process.pid;
-    writeFileSync(tmp, JSON.stringify(probed), { mode: 0o600 });
+    writeFileSync(tmp, JSON.stringify(file), { mode: 0o600 });
     renameSync(tmp, probeFile);
   };
   const accounts = keepAccounts({

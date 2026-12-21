@@ -2,7 +2,7 @@
 // heartbeat; the rotation keeper hands each host's probes on, and a read that failed hands none.
 import { expect, test } from "bun:test";
 
-import { mergeProbes, NO_READ, probesOf, probesRead } from "../server/probe.ts";
+import { hostRead, NO_READ, probesOf, probesRead, shownProbes, withBeats } from "../server/probe.ts";
 import { keepAccounts } from "../server/rotation.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
 
@@ -67,24 +67,33 @@ test("probes that are not kept are said, and the rotation goes on", async () => 
   expect(switched).toEqual(["aaaaaaa-1 claude-t"]);
 });
 
-test("a usage read names the host's accounts: one it leaves out goes; its wait keeps the heartbeat's word; a heartbeat adds only its own", () => {
-  const hb = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: false, why: "expired", at: AT - 1 };
-  const gone = { id: "old", host: "h", by: "usage" as const, ok: true, why: "", at: AT - 1 };
+test("shown: the usage read's word on each account; a wait takes the heartbeat's word; a left-out account is not shown", () => {
+  const read = { id: "claude", host: "h", by: "usage" as const, ok: false, why: "signed out", at: AT };
   const wait = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: null, why: NO_READ, at: AT };
-  const read = { id: "claude", host: "h", by: "usage" as const, ok: true, why: "", at: AT };
-  expect(mergeProbes([hb, gone], [read, wait], true)).toEqual([read, hb]);
-  expect(mergeProbes([wait], [read, wait], true)).toEqual([read, wait]);
-  // a wait keeps its first time across reads, so the heartbeat's turn after it still counts
-  expect(mergeProbes([wait], [read, { ...wait, at: AT + 600 }], true)).toEqual([read, wait]);
-  const turn = { ...hb, ok: true, why: "", at: AT + 300 };
-  expect(mergeProbes(mergeProbes([wait], [read, { ...wait, at: AT + 600 }], true), [turn], false)).toEqual([read, turn]);
-  const back = { ...hb, ok: true, why: "", at: AT };
-  expect(mergeProbes([read, hb], [back], false)).toEqual([read, back]);
-  // an account the last usage read left out is not brought back by a late heartbeat; before any read it counts
-  expect(mergeProbes([read], [back], false)).toEqual([read]);
-  expect(mergeProbes([], [back], false)).toEqual([back]);
-  // a turn older than the read that found no usage (its wait) is old news
-  expect(mergeProbes([{ ...wait, at: AT + 10 }], [back], false)).toEqual([{ ...wait, at: AT + 10 }]);
+  const beat = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: true, why: "", at: AT - 60 };
+  const gone = { id: "old", host: "h", by: "heartbeat" as const, ok: true, why: "", at: AT };
+  const claudeBeat = { id: "claude", host: "h", by: "heartbeat" as const, ok: true, why: "", at: AT + 5 };
+  // a turn before the wait still counts: the wait only says no usage is read
+  expect(shownProbes({ read: [read, wait], beats: [beat, gone, claudeBeat] })).toEqual([read, beat]);
+  expect(shownProbes({ read: [read, wait], beats: [] })).toEqual([read, wait]);
+  // before the host's first read: the heartbeats alone
+  expect(shownProbes({ read: null, beats: [beat] })).toEqual([beat]);
+});
+
+test("heartbeats keep each account's newest turn; an older one (a restart) changes nothing", () => {
+  const a = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: false, why: "expired", at: AT };
+  const older = { ...a, ok: true, why: "", at: AT - 10 };
+  const newer = { ...a, ok: true, why: "", at: AT + 10 };
+  const b = { ...a, id: "claude-u" };
+  expect(withBeats({ read: null, beats: [a] }, [older, b])).toEqual({ read: null, beats: [a, b] });
+  expect(withBeats({ read: [], beats: [a] }, [newer]).beats).toEqual([newer]);
+});
+
+test("a host the file kept reads back; one that does not read starts empty", () => {
+  const ok = { id: "a", host: "h", by: "usage" as const, ok: true, why: "", at: 1 };
+  expect(hostRead({ read: [ok], beats: [ok, { bad: 1 }], shown: [] })).toEqual({ read: [ok], beats: [ok] });
+  expect(hostRead({ beats: "x" })).toEqual({ read: null, beats: [] });
+  expect(hostRead([ok])).toEqual({ read: null, beats: [] });
 });
 
 test("a kept probe that does not read is left out", () => {
@@ -93,14 +102,3 @@ test("a kept probe that does not read is left out", () => {
   expect(probesRead({})).toEqual([]);
 });
 
-test("a heartbeat never writes over a usage read's word", () => {
-  const read = { id: "claude-t", host: "h", by: "usage" as const, ok: false, why: "signed out", at: AT };
-  const late = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: true, why: "", at: AT - 5 };
-  expect(mergeProbes([read], [late], false)).toEqual([read]);
-  // a heartbeat newer than the usage read it meets does count
-  const newer = { ...late, at: AT + 5 };
-  expect(mergeProbes([read], [newer], false)).toEqual([newer]);
-  // an older heartbeat (a restart that reads an old turn) does not replace a newer kept one
-  const kept = { ...late, ok: false, why: "expired", at: AT };
-  expect(mergeProbes([kept], [late], false)).toEqual([kept]);
-});
