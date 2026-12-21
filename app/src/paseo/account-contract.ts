@@ -82,6 +82,10 @@ export const COMPACT_KEYS = {
 export type HarnessServer = {
   server: string;
   name: string;
+  /** this server: the one the tab talks to */
+  home: boolean;
+  /** each provider id on this harness there: the base and each profile (a profile id may be another harness elsewhere) */
+  providers: string[];
   /** the base provider is on there */
   on: boolean;
   /** the accounts of this harness there: on, and able to run */
@@ -104,8 +108,6 @@ export type Harness = {
   label: string;
   /** it has an account on some server, or a provider whose login cannot be checked */
   inUse: boolean;
-  /** each provider id on it, on any server: the base and each profile */
-  providers: string[];
   /** the models pinned, in order; the first one is the default */
   pins: string[];
   compact: HarnessCompact;

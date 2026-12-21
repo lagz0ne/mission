@@ -532,3 +532,24 @@ test("the pins come from a server with an account, where pins are written, not f
     await scope.close();
   }
 });
+
+test("a lead blocks a turn off only where its provider is on that harness: a profile id can differ per server", async () => {
+  // here work is on Claude Code, with a lead; on box work is on Gemini, and off
+  const home = daemon({ leads: ["work"] });
+  const box = daemon({ used: ["claude"] });
+  box.memory.work = { extends: "gemini", enabled: false };
+  const { scope } = await servers(home, box);
+  const off = { kind: "on", harness: "gemini", on: false } as const;
+
+  try {
+    expect(states(await scope.run(harnessSet, { input: off }))).toEqual(["set", "set", "offline"]);
+
+    box.leads = ["work"];
+    expect(await scope.run(harnessSet, { input: off })).toEqual({
+      kind: "refused",
+      why: "Gemini has leads on box: move them first",
+    });
+  } finally {
+    await scope.close();
+  }
+});

@@ -2,6 +2,7 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { HarnessRead } from "./account-contract";
 import { bridge } from "./bridge";
 import { go } from "./state";
 
@@ -21,41 +22,62 @@ export const unprovided = data<string>({ label: "paseo.new.unprovided", initial:
 
 const listed = z.custom<Listed>();
 
+/** The harnesses as last read (Engines > Harnesses, and each new-agent form); `loading` until the first read answers. */
+export const harnessRows = data<HarnessRead | { kind: "loading" }>({
+  label: "harness.rows",
+  initial: { kind: "loading" },
+});
+
 /**
  * Reads the providers that run here into `providers`, once a tab. A provider on a harness not in use (no account on
- * any server, Engines > Harnesses) is left out; when the harnesses cannot be read, none is left out.
+ * any server, Engines > Harnesses) is left out, by this server's own providers; with no harnesses read yet, none is.
+ * The form never waits on the harnesses: it takes the last read, and a read in the background brings both up to date.
  */
 export const loadProviders = operation({
   label: "paseo.new.providers.load",
   depends: {
     call: bridge.api["daemon.call"],
-    harnesses: bridge.api["harness.read"],
+    read: bridge.api["harness.read"],
+    rows: harnessRows.controller,
     providers: providers.controller,
     unprovided: unprovided.controller,
   },
-  run: async ({ call, harnesses, providers, unprovided }) => {
+  run: async ({ call, read, rows, providers, unprovided }) => {
     if (providers.get() !== null) return { kind: "kept" } as const;
 
     unprovided.set("");
-    const [answer, said] = await Promise.all([
-      call.run({ input: { method: "listAvailableProviders", args: [] } }),
-      harnesses.run({ input: {} }).catch(() => ({ kind: "failed", error: "" }) as const),
-    ]);
-    const unused =
-      said.kind === "read"
-        ? said.harnesses.filter((one) => !one.inUse).flatMap((one) => one.providers)
-        : [];
+    const fresh = read.run({ input: {} });
+    const answer = await call.run({ input: { method: "listAvailableProviders", args: [] } });
     switch (answer.kind) {
       case "failed":
         unprovided.set(answer.error);
         return answer;
       case "done": {
-        const read = listed.parse(answer.value);
-        providers.set(
-          read.providers
-            .filter((one) => one.available && !unused.includes(one.provider))
-            .map((one) => one.provider),
-        );
+        const here = listed
+          .parse(answer.value)
+          .providers.filter((one) => one.available)
+          .map((one) => one.provider);
+        const inUse = (said: HarnessRead | { kind: "loading" }) => {
+          const unused =
+            said.kind === "read"
+              ? said.harnesses
+                  .filter((one) => !one.inUse)
+                  .flatMap((one) => one.servers.filter((at) => at.home))
+                  .flatMap((at) => at.providers)
+              : [];
+          return here.filter((one) => !unused.includes(one));
+        };
+        providers.set(inUse(rows.get()));
+
+        // the background read: a slow host holds up nothing
+        void fresh
+          .then((said) => {
+            if (said.kind !== "read") return;
+
+            rows.set(said);
+            if (providers.get() !== null) providers.set(inUse(said));
+          })
+          .catch(() => undefined);
         return { kind: "read" } as const;
       }
     }
@@ -102,11 +124,41 @@ export const startDefaults = operation({
       );
     const sets = config?.providers ?? {};
     // the pins of the provider, else of its base: Engines > Harnesses writes both the same
-    const pin = () =>
-      (sets[provider]?.shownModels ?? sets[sets[provider]?.extends ?? provider]?.shownModels)?.[0];
+    const pins = () =>
+      sets[provider]?.shownModels ?? sets[sets[provider]?.extends ?? provider]?.shownModels ?? [];
     return sets[provider]?.enabled === false
       ? ({ kind: "failed", error: "Profile disabled. Choose another account." } as const)
-      : ({ kind: "ready", profile: profile(), pin: pin() } as const);
+      : ({ kind: "ready", profile: profile(), pins: pins() } as const);
+  },
+});
+
+/** The models a provider lists for a folder: only their ids count here. */
+const modelsSaid = z.object({ models: z.array(z.object({ id: z.string() })) });
+
+/**
+ * The model a start runs on: the one chosen (picked, or the account's default), else the first pin the provider lists
+ * for this folder. Pins are written for the whole harness, from the models of every server, so a pin can be a model
+ * this provider lacks. None listed (or no answer): undefined, and its own default runs.
+ */
+const firstPin = operation({
+  label: "paseo.new.pin",
+  depends: { call: bridge.api["daemon.call"] },
+  run: async (
+    { call },
+    {
+      input: { provider, cwd, chosen, pins },
+    }: {
+      input: { provider: string; cwd: string; chosen?: string; pins: readonly string[] };
+    },
+  ) => {
+    if (chosen || !pins.length) return chosen;
+
+    const answer = await call.run({
+      input: { method: "listProviderModels", args: [provider, { cwd }] },
+    });
+    const listed = answer.kind === "done" ? modelsSaid.safeParse(answer.value).data?.models : [];
+    const ids = (listed ?? []).map((one) => one.id);
+    return pins.find((pin) => ids.includes(pin));
   },
 });
 
@@ -129,21 +181,28 @@ export const start = operation({
     model: z.optional(z.string()),
     thinking: z.optional(z.string()),
   }),
-  depends: { call: bridge.api["daemon.call"], go, startDefaults },
+  depends: { call: bridge.api["daemon.call"], go, startDefaults, firstPin },
   run: async (
-    { call, go, startDefaults },
+    { call, go, startDefaults, firstPin },
     { input: { provider, cwd, prompt, purpose = "", place = "agents", model, thinking } },
   ) => {
     const defaults = await startDefaults.run({ input: provider });
     if (defaults.kind === "failed") return defaults;
+
     const selected = () => ({
-      model: model || defaults.profile?.model || defaults.pin,
+      model: model || defaults.profile?.model,
       thinkingOptionId: thinking || (!model ? defaults.profile?.thinkingOptionId : undefined),
     });
 
+    // no model picked and none on the account: the harness's first pin this provider has
+    const chosen = await firstPin.run({
+      input: { provider, cwd, chosen: selected().model, pins: defaults.pins },
+    });
     const labels = purpose.trim() ? { labels: { purpose: purpose.trim() } } : {};
     // a model and its thinking only when picked: none, and the provider's default runs
-    const picked = Object.fromEntries(Object.entries(selected()).filter(([, value]) => value));
+    const picked = Object.fromEntries(
+      Object.entries({ ...selected(), model: chosen }).filter(([, value]) => value),
+    );
     const answer = await call.run({
       input: {
         method: "createAgent",

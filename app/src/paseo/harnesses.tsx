@@ -17,8 +17,9 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Harness, HarnessRead, HarnessSaved } from "./account-contract";
-import { harnessRows, openHarness, pickHarness } from "./harness";
+import { openHarness, pickHarness } from "./harness";
 import { saveHarness } from "./profiles";
+import { harnessRows } from "./start-agent";
 
 // Engines > Harnesses (docs/research/horrible-account/ux.md 5.7): the harnesses with an account, each with its pins,
 // its auto compact and how its accounts work; the rest fold away, off on every server. At 1024 px and up the list
@@ -292,7 +293,32 @@ function HarnessDetail({
             <p className="px-3 py-3 text-sm text-muted-foreground">No account.</p>
           )}
         </div>
+        {accounts.length === 0 && unknown.length ? <CheckOff harness={harness} /> : null}
       </section>
+    </div>
+  );
+}
+
+/**
+ * A harness with no account Mission is sure of, only logins a read could not check: Turn off asks each server to
+ * check them first, and it is refused when one holds a login or cannot be checked.
+ */
+function CheckOff({ harness }: { harness: Harness }) {
+  const save = useRun(saveHarness);
+  return (
+    <div data-check-off className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className={why}>No login is sure. Turn off checks each one first.</p>
+        <Button
+          size="sm"
+          variant="plain"
+          disabled={save.status === "pending"}
+          onClick={() => save.run({ input: { kind: "on", harness: harness.id, on: false } })}
+        >
+          Turn off
+        </Button>
+      </div>
+      <Said said={save.data} what="Turned" />
     </div>
   );
 }

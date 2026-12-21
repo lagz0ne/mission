@@ -1,14 +1,18 @@
 import { exits } from "@tinkered/cli/test";
+import { operation } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser/context";
+import { z } from "zod/mini";
 
 import { paseo } from "@/paseo";
+import type { HarnessRead } from "@/paseo/account-contract";
 import type { Daemon } from "@/paseo/daemon";
 import { NewAgent } from "@/paseo/new-agent";
+import { harnessRows, loadProviders, providers } from "@/paseo/start-agent";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -207,6 +211,10 @@ test("with no model picked and no account default, a new chat runs on the harnes
           },
         };
       }
+      if (method === "listProviderModels") {
+        // claude here lacks the first pin: a model of another server
+        return { provider: "claude", models: [{ id: "other" }, { id: "pinned-two" }] };
+      }
       return method === "listAvailableProviders" ? listed : { id: "a9" };
     },
   });
@@ -235,8 +243,10 @@ test("with no model picked and no account default, a new chat runs on the harnes
   the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Why is it slow";
   the(host, 'button[type="submit"]', HTMLButtonElement).click();
   await expect.poll(() => went).toEqual(["/chats/a9"]);
+  // the first pin claude lists for the folder
+  expect(calls).toContain('listProviderModels ["claude",{"cwd":"/repo"}]');
   expect(calls.at(-1)).toBe(
-    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Why is it slow","labels":{"purpose":"research"},"model":"pinned-one"}]',
+    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Why is it slow","labels":{"purpose":"research"},"model":"pinned-two"}]',
   );
 
   await act(async () => root.unmount());
@@ -466,4 +476,77 @@ test("providers that do not come say why", async () => {
   await act(async () => root.unmount());
   host.remove();
   await live.close();
+});
+
+/** Puts a harness read in the tab, as the last one Engines > Harnesses kept. */
+const keep = operation({
+  label: "test.new-agent.keep",
+  input: z.custom<HarnessRead>(),
+  depends: { rows: harnessRows.controller },
+  run: ({ rows }, { input }) => rows.set(input),
+});
+
+/** The providers a new agent can start on, as the tab holds them. */
+const pickable = operation({
+  label: "test.new-agent.pickable",
+  depends: { providers: providers.controller },
+  run: ({ providers }) => providers.get(),
+});
+
+test("the providers leave by this server's harnesses, from the last read; a slow host holds nothing up", async () => {
+  // a host that does not answer until the test ends: the harness read in the background waits, and the form does not
+  const held: (() => void)[] = [];
+  const fake = fakeLink([entry], false, {
+    call: (method) =>
+      method === "listAvailableProviders"
+        ? Promise.resolve(listed)
+        : new Promise((done) => held.push(() => done(null))),
+  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const at = (server: string, home: boolean, ids: string[]) => ({
+    server,
+    name: server,
+    home,
+    providers: ids,
+    on: true,
+    accounts: [],
+    unknown: [],
+    pins: [],
+    compact: { window: null, pct: null, off: false },
+  });
+  const harness = (id: string, inUse: boolean, servers: ReturnType<typeof at>[]) => ({
+    id,
+    label: id,
+    inUse,
+    pins: [],
+    compact: { window: null, pct: null, off: false },
+    compacts: false,
+    models: [],
+    servers,
+  });
+
+  try {
+    // here claude is in use; codex is not, and on another server a profile named claude is on codex
+    live.run(keep, {
+      input: {
+        kind: "read",
+        offline: [],
+        harnesses: [
+          harness("claude", true, [at("home", true, ["claude"])]),
+          harness("codex", false, [at("home", true, ["codex"]), at("box", false, ["claude"])]),
+        ],
+      },
+    });
+    expect(await live.run(loadProviders, { input: undefined })).toEqual({ kind: "read" });
+    expect(live.run(pickable, { input: undefined })).toEqual(["claude"]);
+    expect(held.length).toBeGreaterThan(0);
+  } finally {
+    for (const done of held) done();
+    await live.close();
+  }
 });

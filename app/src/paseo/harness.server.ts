@@ -302,6 +302,8 @@ const serverOf = operation({
     return {
       server: seen.server,
       name: seen.name,
+      home: seen.home,
+      providers: mine.map((entry) => entry.provider),
       on: baseOn.run({ input: { id, read } }),
       accounts: some("yes"),
       unknown: some("unknown"),
@@ -363,32 +365,15 @@ const modelsOf = operation({
   },
 });
 
-/** Each provider id on a harness, on any server, once: the base and each profile. */
-const providersOf = operation({
-  label: "harness.providers",
-  depends: { baseOf },
-  run: ({ baseOf }, { input: { id, seen } }: { input: { id: string; seen: readonly Seen[] } }) => {
-    const ids = seen.flatMap((one) =>
-      (one.read?.snapshot.entries ?? [])
-        .map((entry) => entry.provider)
-        .filter(
-          (provider) =>
-            baseOf.run({ input: { id: provider, config: one.read?.config ?? {} } }) === id,
-        ),
-    );
-    return [...new Set(ids)];
-  },
-});
-
 /**
  * Each harness seen on any server: its accounts, pins, compact and models; this server's word first. The pins are
  * those of the first server with an account on it: pins are written only there.
  */
 const harnessesOf = operation({
   label: "harness.list",
-  depends: { basesOf, serverOf, labelOf, modelsOf, providersOf },
+  depends: { basesOf, serverOf, labelOf, modelsOf },
   run: (
-    { basesOf, serverOf, labelOf, modelsOf, providersOf },
+    { basesOf, serverOf, labelOf, modelsOf },
     { input: seen }: { input: readonly Seen[] },
   ): Harness[] => {
     const harnesses = basesOf.run({ input: seen }).map((id) => {
@@ -402,7 +387,6 @@ const harnessesOf = operation({
         id,
         label: labelOf.run({ input: { id, seen } }),
         inUse: held.length > 0,
-        providers: providersOf.run({ input: { id, seen } }),
         // the first server with an account that pins any model gives the harness its pins: this server is first
         pins: held.find((at) => at.pins.length)?.pins ?? [],
         compact: servers[0]?.compact ?? { window: null, pct: null, off: false },
@@ -623,7 +607,7 @@ const changeWhy = operation({
   },
 });
 
-/** Why a harness cannot be turned off on one server: a lead on it there ("" when none). */
+/** Why a harness cannot be turned off on one server: a lead on it there, by that server's own providers ("" when none). */
 const leadsWhy = operation({
   label: "harness.why.leads",
   depends: { leadInventory },
@@ -633,7 +617,9 @@ const leadsWhy = operation({
   ) => {
     try {
       const leads = await leadInventory.run({ input: seen.server });
-      return leads.some((lead) => harness.providers.includes(lead.provider))
+      // a profile id can be on another harness on another server: only this server's say
+      const here = harness.servers.find((at) => at.server === seen.server)?.providers ?? [];
+      return leads.some((lead) => here.includes(lead.provider))
         ? `${harness.label} has leads on ${seen.name}: move them first`
         : "";
     } catch {
