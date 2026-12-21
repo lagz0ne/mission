@@ -184,6 +184,10 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
 
   const tools = localTools();
 
+  // A Claude lead in a private home has no personal settings, so no mission-hook guard: Mission writes its own there,
+  // run by the plugin's runtime (the clean PATH need not hold bun or node; Bun must not load a .env from the checkout).
+  const leadGuard = [process.execPath, ...(process.versions.bun ? ["--no-env-file"] : [])];
+
   // Keep isolation errors outside the normal best-effort fallback. A failed
   // isolated open must never retry with the original personal context.
   const off = addHook("agent.open.before", async ({ request }, context) => {
@@ -192,7 +196,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     if (root && request.labels.role !== "lead") shim.archive(request.agentId);
     if (root && request.labels.role === "lead") {
       const prepare = async (dir?: string, lead: Lead | null = leadOf(request.labels)) =>
-        isolatedOpen(request, root, dir, await needsClaudeExclusions(request.provider, context.paseo), withMission({}, lead));
+        isolatedOpen(request, root, dir, await needsClaudeExclusions(request.provider, context.paseo), withMission({}, lead), leadGuard);
       if (request.labels.missionLink === "home") {
         if (request.purpose === "history") return prepare();
         try {
