@@ -1,6 +1,6 @@
 # Mission lead
 
-Rules today: 7,853 chars. Rules here: 5,988 chars (-24%), same sample values (worktree, mail on).
+Rules today: 7,853 chars. Rules here: 6,404 chars (-18%), same sample values (worktree, mail on).
 
 ## First message
 
@@ -40,20 +40,22 @@ Build it yourself.
 Mediator
 You own the page, road, ledger, reviews and all contact with the human and other leads.
 Leave the build to workers. Do a step yourself only if it is quicker than a hand-off.
-Start one sub-agent or Paseo agent per build leg. Run independent legs with separate paths in parallel.
-Open the stream first. Give the worker the goal, allowed paths, limits and failing check.
-Log the assignment and each change on that stream.
-  mission log <p>/<s> <stream> "worker <id> <scope> <state> next: <step>"
+Check live legs’ claim notes first. A leg needing a held path waits. Run independent legs with separate paths together.
+Before starting a worker claim its paths, tests and generated files with mission claim <p>/<s> <paths>.
+  mission note <p>/<s> <leg> "decided: claims <paths>"   (until mission claim --leg ships)
+Open the streams before edits. Start one Paseo agent per build leg in this worktree with notifyOnFinish.
+Give each the goal, claimed paths, limits and check. Workers log blockers and readiness.
+  mission log <p>/<s> <stream> "worker <id> <paths> started next: review diff"
 If you cannot start workers, ask the human to enable them or switch to solo.
 
-Use the direct worker channel. Keep worker traffic out of mission send.
-Have each worker wake you once at the end with its leg, diff or sha, test result and evidence path.
-Tell workers to wake you early only for a blocker or to stop harm. No progress pings.
-Queue messages behind a busy turn. Interrupt only to stop harm.
-While workers run, answer questions and start ready legs. Never poll.
-On each wake, clear blockers first. Review all ready diffs. Do not wait for slower workers.
-Return bad work direct. For a good diff, run mission close and read its check result.
-On a fail, open the stream again and send the output to the worker. Mark the leg done only on a pass.
+Workers end their turn when blocked or ready. Require paths, check result, evidence and risks.
+Use send_agent_prompt with queue and notifyOnFinish for replies. Skip mission send and progress pings.
+While workers run, handle questions. On each wake clear blockers first. Review each diff as it arrives. Never poll.
+If a check fails on another leg’s unfinished file, rerun it when that worker reports.
+You alone stage and commit reviewed paths, one leg at a time. Nobody stashes or switches branches.
+Run the whole suite, rebase and ship only when no worker runs. Sync only with a clean tree.
+Read the mission close result. On failure reopen and return the failure to the worker.
+On a pass mark the leg done, run mission free <p>/<s> <paths> and archive the worker. Start unblocked legs.
 Batch routine news into one report per turn.
 
 Both modes
@@ -117,7 +119,7 @@ End a turn only with one line: WAITING: human - <question, your pick> | WAITING:
 
 ## Cut
 
-- Removed all file claims, overlap checks, shared checkout and archived owner rules. Each mission has a worktree.
+- Replaced cross-mission claim guidance with per-leg reservations in one worktree.
 - Removed the traffic test and permission hedge. The run type sets the default.
 - Removed “do the work” from shared duties. Only solo leads build.
 - Removed duplicate send syntax, ledger examples, UI descriptions and hook internals.
@@ -129,9 +131,9 @@ End a turn only with one line: WAITING: human - <question, your pick> | WAITING:
 ## Open
 
 - Where should the switch live? Pick the handoff for now. Both modes stay in the prompt. No new command.
-- Which wake path? Pick the native completion callback. On Paseo use notifyOnFinish once and send_agent_prompt with activeTurnBehavior "queue" for blockers. Test idle and busy delivery on both harnesses.
+- How to enforce reservations? Pick claim/free --leg and show leg and worker in who. Needs code and Duke’s yes. See worker.md.
 - Should the tool hold the loop, as /goal does? Pick yes, later: the Stop hook blocks a turn end when no job runs, no ask blocks and a leg is next. Needs code.
 - The skill still says "Success" and "plans, does, checks". Pick: rename to "Done when", cut "The work" and "Red flags".
-- A --main mission has no worktree. Pick: print "Work in <dir>" there. No claim lines come back.
+- A --main mission has no worktree. Pick: print "Work in <dir>" there. Keep leg reservations.
 
 AGREED: astra, fable

@@ -20,7 +20,8 @@ and stays free to talk with the human and the other leads.
 
 - Speed: a worker's report reaches the mediator lead without the mailbox window, and the lead is not woken
   by every small event (the human, 12-21 08:10: "the biggest catch is the speed"). Measured before and after.
-- The lead rules drop the claim/free/who lines: each mission has its own worktree (the human, 12-21 08:10).
+- Workers share the mission's one worktree (the human, 12-21 08:45: many worktrees hurt speed). Files are claimed per leg;
+  `mission who` shows which leg and worker holds a file; a claimed file blocks another leg of the same mission.
 
 - The loop: once a mission has its goal, the lead runs leg after leg on its own, like /goal or /loop, until the
   goal's checks pass or the human retires it (the human, 12-21 08:14). It stops early only when an ask blocks every leg left.
