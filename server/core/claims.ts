@@ -6,29 +6,61 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Config } from "./config.ts";
-import { actor, agentFiles, callerMission, type Ctx, die, globLedgers, lfile, type Mission, quit, scope, split, worktreeOf } from "./ctx.ts";
+import { actor, agentFiles, callerMission, type Ctx, Die, die, globLedgers, lfile, type Mission, quit, scope, split, worktreeOf } from "./ctx.ts";
 import { bashKeys, cmp, collate, iso, padBytes, S, sl } from "./jq.ts";
 import { type Line, parseLedger, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
 import { flock } from "./lock.ts";
 
-/** The files a ledger claims now, and by whom, in jq key order. null: the ledger cannot be read (jq fails: no claims). */
-export function activeClaims(lines: readonly Line[]): Map<string, string> | null {
-  const held = new Map<string, string>();
+interface Claim { path: string; leg: string; by: string }
+
+/** The plain claim and each leg hold their own paths. Keep a finished leg available to
+ *  free --leg after done/cut, but never bring its paths back when the leg reopens. */
+function replay(lines: readonly Line[], only?: string): Claim[] | null {
+  const held = new Map<string, Map<string, Claim>>(), ended = new Set<string>();
   for (const e of lines) {
+    const leg = typeof e.leg === "string" ? e.leg : "";
+    if (e.kind === "leg" && leg) {
+      if (e.state === "done" || e.state === "cut") ended.add(leg);
+      else if (ended.delete(leg)) held.delete(leg);
+    }
     if (e.kind !== "claim" && e.kind !== "free") continue;
     if (!Array.isArray(e.files)) return null;
-    for (const f of e.files) { if (e.kind === "claim") held.set(String(f), e.by); else held.delete(String(f)); }
+    const paths = held.get(leg) ?? new Map<string, Claim>();
+    held.set(leg, paths);
+    for (const f of e.files) {
+      const path = String(f);
+      if (e.kind === "claim") paths.set(path, { path, leg, by: e.by });
+      else if (leg) paths.delete(path);
+      else for (const owner of held.values()) owner.delete(path); // plain free and retire release the mission's path
+    }
   }
-  return new Map([...held].sort((a, b) => cmp(a[0], b[0])));
+  const out: Claim[] = [];
+  for (const [leg, paths] of held) if (only === undefined ? !ended.has(leg) : leg === only) for (const claim of paths.values()) out.push(claim);
+  return out.sort((a, b) => cmp(a.path, b.path));
 }
-function readClaims(file: string): string[] {
-  try { return [...(activeClaims(parseLedger(readFileSync(file, "utf8"))) ?? new Map()).keys()]; } catch { return []; }
+
+function claimArgs(a: string[]): { args: string[]; leg: string } {
+  const args = a.slice(1), i = args.indexOf("--leg");
+  if (i < 0) return { args, leg: "" };
+  const leg = args[i + 1];
+  if (!leg || leg.startsWith("--") || args.lastIndexOf("--leg") !== i) throw new Die("give one leg after --leg");
+  args.splice(i, 2);
+  return { args, leg };
 }
-/** "<slug> <path>" for each claim held in the project's ledgers now (live lead or not), in glob order. */
-export function claimsOf(cfg: Config, p: string): [string, string][] {
-  const out: [string, string][] = [], dir = join(cfg.ledgerDir, p);
-  for (const s of globLedgers(dir)) for (const f of readClaims(join(dir, s + ".jsonl"))) out.push([s, f]);
+
+/** The files a ledger claims now, and by whom, in jq key order. null: the ledger cannot be read (jq fails: no claims). */
+export function activeClaims(lines: readonly Line[]): Map<string, string> | null {
+  const claims = replay(lines);
+  return claims && new Map(claims.map(({ path, by }) => [path, by]));
+}
+function readClaims(file: string, only?: string): Claim[] {
+  try { return replay(parseLedger(readFileSync(file, "utf8")), only) ?? []; } catch { return []; }
+}
+/** [slug, path, leg] for each claim held in the project's ledgers now (live lead or not), in glob order. */
+export function claimsOf(cfg: Config, p: string): [string, string, string][] {
+  const out: [string, string, string][] = [], dir = join(cfg.ledgerDir, p);
+  for (const s of globLedgers(dir)) for (const { path, leg } of readClaims(join(dir, s + ".jsonl"))) out.push([s, path, leg]);
   return out;
 }
 /** {"<project>/<slug>": "<lead id>"} for each lead that is not archived, from the agent files (no daemon call). */
@@ -233,9 +265,9 @@ export function cpath(c: Ctx, dir: string, arg: string): string {
 const over = (a: string, b: string): boolean => a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
 const short = (id: string): string => sl(id, 0, 7) ?? "";
 
-/** claim <project/slug> <file or folder>...: this mission changes these files now */
+/** claim <project/slug> <file or folder>... [--leg <leg>]: this mission changes these files now */
 export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
-  const m = split(c, a[0]), args = a.slice(1);
+  const m = split(c, a[0]), { args, leg } = claimArgs(a);
   if (args.length === 0) die("give a file or a folder");
   scope(c, m);
   const dir = join(c.cfg.ledgerDir, m.p);
@@ -259,9 +291,24 @@ export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
       try { lines = readLedger(join(c.cfg.ledgerDir, f.with.slice(0, at), `${f.with.slice(at + 1)}.jsonl`)); } catch { return [`  ${who}: its ledger cannot be read.`]; }
       return lookback(lines, f.c.file, who);
     };
+    let mine: Claim[] = [];
+    if (leg) {
+      const lines = readLedger(lfile(c, m));
+      const current = lines.findLast((e) => e.kind === "leg" && e.leg === leg);
+      if (!current) throw new Die(`no leg ${leg} on the road. Add it: mission leg ${m.p}/${m.s} ${leg} next "<what>"`);
+      if (current.state === "done" || current.state === "cut") throw new Die(`leg ${leg} is ${current.state}`);
+      const claims = replay(lines);
+      if (!claims) throw new Die(`cannot read claims for ${m.p}/${m.s}`);
+      mine = claims;
+    }
+    const claims = claimsOf(c.cfg, m.p);
     for (const arg of args) {
       const x = cpath(c, m.dir, arg); files.push(x);
-      for (const [o, y] of claimsOf(c.cfg, m.p)) {
+      for (const held of mine) {
+        if (held.leg && held.leg !== leg && over(x, held.path))
+          throw new Die(`${x}: leg ${held.leg} of ${m.p}/${m.s} claims ${held.path}. Not claimed.`);
+      }
+      for (const [o, y] of claims) {
         if (o === "" || o === m.s || !over(x, y)) continue;
         const k = `${m.p}/${o}`;
         if (!L.has(k)) took.push(`${x} (inside ${y} of ${k}, which has no lead)`);
@@ -272,8 +319,8 @@ export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
       for (const f of cf.found) if (over(f.c.file, x)) told.push(`${x}: ${f.c.file} ${conflictText(f.c, f.with)}`, ...back(f));
     }
     if (bad.length > 0) { for (const b of bad) c.e(b); die("not claimed. Do other work until that lead answers."); }
-    append(lfile(c, m), { t: isoNow(c), by: actor(c), kind: "claim", files });
-    c.w(`claimed for ${m.p}/${m.s}: ${files.join(" ")}`);
+    append(lfile(c, m), { t: isoNow(c), by: actor(c), kind: "claim", files, ...(leg ? { leg } : {}) });
+    c.w(`claimed for ${m.p}/${m.s}${leg ? ` leg ${leg}` : ""}: ${files.join(" ")}`);
     for (const t of took) c.w(`free before, now yours: ${t}`);
     for (const t of told) c.w(t);
     for (const o of git.failed) if (o !== m.s) c.e(`git could not read the worktree of ${m.p}/${o}: what it changes is unknown`);
@@ -281,23 +328,30 @@ export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
   } finally { await free(); }
 }
 
-/** free <project/slug> <file or folder>... | --all: this mission is done with these files */
+/** free <project/slug> <file or folder>... | --all | --leg <leg>: this mission is done with these files */
 export async function cmdFree(c: Ctx, a: string[]): Promise<void> {
-  const m = split(c, a[0]), args = a.slice(1);
-  if (args.length === 0) die("give a file or a folder, or --all");
+  const m = split(c, a[0]), { args, leg } = claimArgs(a);
+  if (!leg && args.length === 0) throw new Die("give a file or a folder, or --all");
   scope(c, m);
-  const held = readClaims(lfile(c, m));
-  let files: string[] = [];
-  if (args[0] === "--all") {
-    if (held.length === 0) { c.w(`${m.p}/${m.s} holds no claim`); return; }
-    files = held;
-  } else for (const arg of args) {
-    const x = cpath(c, m.dir, arg);
-    if (!held.includes(x)) die(`${m.p}/${m.s} does not claim ${x}. It claims: ${held.join(" ")} `);
-    files.push(x);
-  }
-  append(lfile(c, m), { t: isoNow(c), by: actor(c), kind: "free", files });
-  c.w(`freed for ${m.p}/${m.s}: ${files.join(" ")}`);
+  const dir = join(c.cfg.ledgerDir, m.p);
+  if (leg) mkdirSync(dir, { recursive: true });
+  const unlock = leg ? await flock(join(dir, ".claims.lock"), 20, () => die(`another claim in ${m.p} runs now. Try again.`)) : undefined;
+  try {
+    const claims = readClaims(lfile(c, m), leg || undefined);
+    const held = [...new Set(claims.map(({ path }) => path))];
+    const owner = `${m.p}/${m.s}${leg ? ` leg ${leg}` : ""}`;
+    let files: string[] = [];
+    if (args.length === 0 || args[0] === "--all") {
+      if (held.length === 0) { c.w(`${owner} holds no claim`); return; }
+      files = held;
+    } else for (const arg of args) {
+      const x = cpath(c, m.dir, arg);
+      if (!held.includes(x)) die(`${owner} does not claim ${x}. It claims: ${held.join(" ")} `);
+      files.push(x);
+    }
+    append(lfile(c, m), { t: isoNow(c), by: actor(c), kind: "free", files, ...(leg ? { leg } : {}) });
+    c.w(`freed for ${owner}: ${files.join(" ")}`);
+  } finally { await unlock?.(); }
 }
 
 /** The records of an agent whose id starts with id, in glob order. */
@@ -381,11 +435,25 @@ export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
     memo.cf = s === "" ? Promise.resolve({ found: [], failed: [] }) : git(base.p).then((got) => conflictsOf(c, base.p, s, got, L));
     return memo.cf;
   };
+  // Only read worker labels when a leg appears, once for all requested paths.
+  let workers: Map<string, string> | undefined;
+  const assignment = (key: string, leg: string): string => {
+    if (!leg) return "";
+    if (!workers) {
+      workers = new Map();
+      for (const r of agentRecordsLike(c.cfg, "")) {
+        const labels = r?.labels;
+        if (r?.archivedAt == null && labels?.role === "worker" && typeof labels.leg === "string" && typeof r.id === "string")
+          workers.set(`${labels.project}/${labels.mission}/${labels.leg}`, r.id);
+      }
+    }
+    return `, leg ${leg}, worker ${workers.get(`${key}/${leg}`) ?? "unassigned"}`;
+  };
   if (a.length === 0) {
     const claims = claimsOf(c.cfg, base.p);
-    for (const [o, y] of claims) {
+    for (const [o, y, leg] of claims) {
       const k = `${base.p}/${o}`;
-      c.w(`${padBytes(y, 48)} ${k} ${L.has(k) ? `lead ${short(L.get(k)!)}, live` : "no lead: free"}`);
+      c.w(`${padBytes(y, 48)} ${k} ${L.has(k) ? `lead ${short(L.get(k)!)}, live` : "no lead: free"}${assignment(k, leg)}`);
     }
     // a file a worktree changes, and another live mission changes or claims it too
     const got = await git(base.p), ch = got.files, files = [...new Set(ch.map(([, f]) => f))].sort();
@@ -407,14 +475,15 @@ export async function cmdWho(c: Ctx, a: string[]): Promise<void> {
     const own = arg.startsWith("/") ? locate(c, canon(arg) + "/") : base, { p, dir } = own.p !== "" ? own : base;
     const x = cpath(c, dir, arg);
     let hit = false;
-    for (const [o, y] of claimsOf(c.cfg, p)) {
+    for (const [o, y, leg] of claimsOf(c.cfg, p)) {
       if (o === "" || !over(x, y)) continue;
       hit = true;
       const k = `${p}/${o}`;
-      if (k === me) c.w(`${x}: yours (${k} claims ${y})`);
+      const claim = `${k} claims ${y}${assignment(k, leg)}`;
+      if (k === me) c.w(`${x}: yours (${claim})`);
       // the claim of a mission in another checkout (a worktree) is a notice: no ask (the human 12-16)
-      else if (L.has(k)) c.w(same(k, dir) ? `${x}: ${k} claims ${y} (lead ${short(L.get(k)!)}, live). Ask it: mission send ${k} "..."` : `${x}: ${k} claims ${y} too (lead ${short(L.get(k)!)}, live), in another checkout.`);
-      else c.w(`${x}: free (${k} claims ${y}, but has no lead). Claim it: mission claim ${me || "<project>/<mission>"} ${x}`);
+      else if (L.has(k)) c.w(same(k, dir) ? `${x}: ${claim} (lead ${short(L.get(k)!)}, live). Ask it: mission send ${k} "..."` : `${x}: ${claim} too (lead ${short(L.get(k)!)}, live), in another checkout.`);
+      else c.w(`${x}: free (${claim}, but has no lead). Claim it: mission claim ${me || "<project>/<mission>"} ${x}`);
     }
     const got = await git(p);
     for (const [o, ys] of changesAt(got.files, x, "")) {

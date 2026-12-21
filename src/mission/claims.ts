@@ -12,37 +12,76 @@ import { append } from "./ledger-cmds.ts";
 import { order, text } from "./text.ts";
 import type { Line } from "./types.ts";
 
+interface Claim { path: string; leg: string; by: unknown }
+
+/** The plain claim and each leg hold their own paths. Keep a finished leg available to
+ *  free --leg after done/cut, but never bring its paths back when the leg reopens. */
+const reservations = resource({
+  label: "claims.reservations",
+  depends: { order },
+  factory: ({ order }) => ({
+    replay: (lines: readonly Line[], only?: string): Claim[] | null => {
+      const held = new Map<string, Map<string, Claim>>(), ended = new Set<string>();
+      for (const e of lines) {
+        const leg = typeof e.leg === "string" ? e.leg : "";
+        if (e.kind === "leg" && leg) {
+          if (e.state === "done" || e.state === "cut") ended.add(leg);
+          else if (ended.delete(leg)) held.delete(leg);
+        }
+        if (e.kind !== "claim" && e.kind !== "free") continue;
+        if (!Array.isArray(e.files)) return null;
+        const paths = held.get(leg) ?? new Map<string, Claim>();
+        held.set(leg, paths);
+        for (const f of e.files) {
+          const path = String(f);
+          if (e.kind === "claim") paths.set(path, { path, leg, by: e.by });
+          else if (leg) paths.delete(path);
+          else for (const owner of held.values()) owner.delete(path); // plain free and retire release the mission's path
+        }
+      }
+      const out: Claim[] = [];
+      for (const [leg, paths] of held) if (only === undefined ? !ended.has(leg) : leg === only) for (const claim of paths.values()) out.push(claim);
+      return out.sort((a, b) => order.cmp(a.path, b.path));
+    },
+    claimArgs: (a: string[]): { args: string[]; leg: string } => {
+      const args = a.slice(1), i = args.indexOf("--leg");
+      if (i < 0) return { args, leg: "" };
+      const leg = args[i + 1];
+      if (!leg || leg.startsWith("--") || args.lastIndexOf("--leg") !== i) throw new Die("give one leg after --leg");
+      args.splice(i, 2);
+      return { args, leg };
+    },
+  }),
+});
+
 /** The files a ledger claims now, in jq key order. null: the ledger cannot be read (jq fails: no claims). */
 export const activeClaims = operation({
   label: "claims.active",
-  depends: { order },
-  run: ({ order }, { input }: { input: readonly Line[] }): string[] | null => {
-    const held = new Map<string, unknown>();
-    for (const e of input) {
-      if (e.kind !== "claim" && e.kind !== "free") continue;
-      if (!Array.isArray(e.files)) return null;
-      for (const f of e.files) { if (e.kind === "claim") held.set(String(f), e.by); else held.delete(String(f)); }
-    }
-    return [...held.keys()].sort(order.cmp);
+  depends: { reservations },
+  run: ({ reservations }, { input }: { input: readonly Line[] }): string[] | null => {
+    const claims = reservations.replay(input);
+    return claims && [...new Set(claims.map(({ path }) => path))];
   },
 });
 
-/** The files a ledger file claims now; none when it cannot be read. */
+/** The claims of a ledger file; none when it cannot be read. */
 export const readClaims = operation({
   label: "claims.read",
-  depends: { readLedger, activeClaims },
-  run: ({ readLedger, activeClaims }, { input: file }: { input: string }): string[] => {
-    try { return activeClaims.run({ input: readLedger.run({ input: file }) }) ?? []; } catch { return []; }
+  depends: { readLedger, reservations },
+  run: ({ readLedger, reservations }, { input }: { input: { file: string; only?: string } }): Claim[] => {
+    try { return reservations.replay(readLedger.run({ input: input.file }), input.only) ?? []; } catch { return []; }
   },
 });
 
-/** [slug, path] for each claim held in the project's ledgers now (live lead or not), in glob order. */
+/** [slug, path, leg] for each claim held in the project's ledgers now (live lead or not), in glob order. */
 export const claimsOf = operation({
   label: "claims.of",
   depends: { cfg, globLedgers, readClaims },
-  run: ({ cfg, globLedgers, readClaims }, { input: p }: { input: string }): [string, string][] => {
-    const out: [string, string][] = [], dir = `${cfg.ledgerDir}/${p}`;
-    for (const s of globLedgers.run({ input: dir })) for (const f of readClaims.run({ input: `${dir}/${s}.jsonl` })) out.push([s, f]);
+  run: ({ cfg, globLedgers, readClaims }, { input: p }: { input: string }): [string, string, string][] => {
+    const out: [string, string, string][] = [], dir = `${cfg.ledgerDir}/${p}`;
+    for (const s of globLedgers.run({ input: dir })) {
+      for (const { path, leg } of readClaims.run({ input: { file: `${dir}/${s}.jsonl` } })) out.push([s, path, leg]);
+    }
     return out;
   },
 });
@@ -293,12 +332,12 @@ export const cpath = operation({
   },
 });
 
-/** claim <project/slug> <file or folder>...: this mission changes these files now */
+/** claim <project/slug> <file or folder>... [--leg <leg>]: this mission changes these files now */
 export const cmdClaim = operation({
   label: "cmd.claim",
-  depends: { cfg, host: host.required, text, split, scope, liveLeads, cpath, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, lfile, append, actor },
+  depends: { cfg, host: host.required, text, split, scope, reservations, liveLeads, cpath, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, lfile, append, actor },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
-    const h = d.host.get(), m = d.split.run({ input: a[0] }), args = a.slice(1);
+    const h = d.host.get(), m = d.split.run({ input: a[0] }), { args, leg } = d.reservations.claimArgs(a);
     if (args.length === 0) throw new Die("give a file or a folder");
     d.scope.run({ input: m });
     const dir = `${d.cfg.ledgerDir}/${m.p}`;
@@ -322,9 +361,24 @@ export const cmdClaim = operation({
         try { lines = d.readLedger.run({ input: `${d.cfg.ledgerDir}/${f.with}.jsonl` }); } catch { return [`  ${who}: its ledger cannot be read.`]; }
         return d.merges.lookback(lines, f.c.file, who);
       };
+      let mine: Claim[] = [];
+      if (leg) {
+        const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
+        const current = lines.findLast((e) => e.kind === "leg" && e.leg === leg);
+        if (!current) throw new Die(`no leg ${leg} on the road. Add it: mission leg ${m.p}/${m.s} ${leg} next "<what>"`);
+        if (current.state === "done" || current.state === "cut") throw new Die(`leg ${leg} is ${current.state}`);
+        const claims = d.reservations.replay(lines);
+        if (!claims) throw new Die(`cannot read claims for ${m.p}/${m.s}`);
+        mine = claims;
+      }
+      const claims = d.claimsOf.run({ input: m.p });
       for (const arg of args) {
         const x = d.cpath.run({ input: { dir: m.dir, arg } }); files.push(x);
-        for (const [o, y] of d.claimsOf.run({ input: m.p })) {
+        for (const held of mine) {
+          if (held.leg && held.leg !== leg && d.changes.over(x, held.path))
+            throw new Die(`${x}: leg ${held.leg} of ${m.p}/${m.s} claims ${held.path}. Not claimed.`);
+        }
+        for (const [o, y] of claims) {
           if (o === "" || o === m.s || !d.changes.over(x, y)) continue;
           const k = `${m.p}/${o}`, lead = L.get(k);
           if (lead === undefined) took.push(`${x} (inside ${y} of ${k}, which has no lead)`);
@@ -335,8 +389,8 @@ export const cmdClaim = operation({
         for (const f of cf.found) if (d.changes.over(f.c.file, x)) told.push(`${x}: ${f.c.file} ${d.merges.conflictText(f.c, f.with)}`, ...back(f));
       }
       if (bad.length > 0) { for (const b of bad) h.err(b + "\n"); throw new Die("not claimed. Do other work until that lead answers."); }
-      d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "claim", files } } });
-      h.say(`claimed for ${m.p}/${m.s}: ${files.join(" ")}`);
+      d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "claim", files, ...(leg ? { leg } : {}) } } });
+      h.say(`claimed for ${m.p}/${m.s}${leg ? ` leg ${leg}` : ""}: ${files.join(" ")}`);
       for (const t of took) h.say(`free before, now yours: ${t}`);
       for (const t of told) h.say(t);
       for (const o of git.failed) if (o !== m.s) h.err(`git could not read the worktree of ${m.p}/${o}: what it changes is unknown\n`);
@@ -345,26 +399,34 @@ export const cmdClaim = operation({
   },
 });
 
-/** free <project/slug> <file or folder>... | --all: this mission is done with these files */
+/** free <project/slug> <file or folder>... | --all | --leg <leg>: this mission is done with these files */
 export const cmdFree = operation({
   label: "cmd.free",
-  depends: { host: host.required, text, split, scope, readClaims, cpath, lfile, append, actor },
-  run: (d, { input: a, clock }: Operation.Ctx<string[]>): void => {
-    const h = d.host.get(), m = d.split.run({ input: a[0] }), args = a.slice(1);
-    if (args.length === 0) throw new Die("give a file or a folder, or --all");
+  depends: { cfg, host: host.required, text, split, scope, reservations, readClaims, cpath, lfile, append, actor },
+  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
+    const h = d.host.get(), m = d.split.run({ input: a[0] }), { args, leg } = d.reservations.claimArgs(a);
+    if (!leg && args.length === 0) throw new Die("give a file or a folder, or --all");
     d.scope.run({ input: m });
-    const held = d.readClaims.run({ input: d.lfile.run({ input: m }) });
-    let files: string[] = [];
-    if (args[0] === "--all") {
-      if (held.length === 0) { h.say(`${m.p}/${m.s} holds no claim`); return; }
-      files = held;
-    } else for (const arg of args) {
-      const x = d.cpath.run({ input: { dir: m.dir, arg } });
-      if (!held.includes(x)) throw new Die(`${m.p}/${m.s} does not claim ${x}. It claims: ${held.join(" ")} `);
-      files.push(x);
-    }
-    d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "free", files } } });
-    h.say(`freed for ${m.p}/${m.s}: ${files.join(" ")}`);
+    const dir = `${d.cfg.ledgerDir}/${m.p}`;
+    if (leg) h.mkdir(dir);
+    const unlock = leg ? await h.flock(`${dir}/.claims.lock`, 20) : undefined;
+    if (unlock === "busy") throw new Die(`another claim in ${m.p} runs now. Try again.`);
+    try {
+      const claims = d.readClaims.run({ input: { file: d.lfile.run({ input: m }), only: leg || undefined } });
+      const held = [...new Set(claims.map(({ path }) => path))];
+      const owner = `${m.p}/${m.s}${leg ? ` leg ${leg}` : ""}`;
+      let files: string[] = [];
+      if (args.length === 0 || args[0] === "--all") {
+        if (held.length === 0) { h.say(`${owner} holds no claim`); return; }
+        files = held;
+      } else for (const arg of args) {
+        const x = d.cpath.run({ input: { dir: m.dir, arg } });
+        if (!held.includes(x)) throw new Die(`${owner} does not claim ${x}. It claims: ${held.join(" ")} `);
+        files.push(x);
+      }
+      d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "free", files, ...(leg ? { leg } : {}) } } });
+      h.say(`freed for ${owner}: ${files.join(" ")}`);
+    } finally { await unlock?.(); }
   },
 });
 
@@ -465,11 +527,29 @@ export const cmdWho = operation({
       memo.cf = s === "" ? Promise.resolve({ found: [], failed: [] }) : git(base.p).then((got) => d.conflictsOf.run({ input: { p: base.p, s, got, live: L } }));
       return memo.cf;
     };
+    // Only read worker labels when a leg appears, once for all requested paths.
+    let workers: Map<string, string> | undefined;
+    const assignment = (key: string, leg: string): string => {
+      if (!leg) return "";
+      if (!workers) {
+        workers = new Map();
+        const past = d.cfg.pastHome ? `${d.cfg.pastHome}/agents/` : "";
+        for (const file of d.agentFiles.run({ input: { start: "", end: ".json" } })) {
+          if (past && file.startsWith(past)) continue;
+          let r: unknown;
+          try { r = JSON.parse(h.read(file) ?? ""); } catch { continue; }
+          const labels = t.obj(t.get(r, "labels")), id = t.get(r, "id");
+          if (t.get(r, "archivedAt") == null && labels.role === "worker" && typeof labels.leg === "string" && typeof id === "string")
+            workers.set(`${String(labels.project)}/${String(labels.mission)}/${labels.leg}`, id);
+        }
+      }
+      return `, leg ${leg}, worker ${workers.get(`${key}/${leg}`) ?? "unassigned"}`;
+    };
     if (a.length === 0) {
       const claims = d.claimsOf.run({ input: base.p });
-      for (const [o, y] of claims) {
+      for (const [o, y, leg] of claims) {
         const k = `${base.p}/${o}`, lead = L.get(k);
-        h.say(`${t.padBytes(y, 48)} ${k} ${lead !== undefined ? `lead ${lead}, live` : "no lead: free"}`);
+        h.say(`${t.padBytes(y, 48)} ${k} ${lead !== undefined ? `lead ${lead}, live` : "no lead: free"}${assignment(k, leg)}`);
       }
       // a file a worktree changes, and another live mission changes or claims it too
       const got = await git(base.p), ch = got.files, files = [...new Set(ch.map(([, f]) => f))].sort();
@@ -491,14 +571,15 @@ export const cmdWho = operation({
       const own = arg.startsWith("/") ? locate(d.canon.run({ input: arg }) + "/") : base, { p, dir } = own.p !== "" ? own : base;
       const x = d.cpath.run({ input: { dir, arg } });
       let hit = false;
-      for (const [o, y] of d.claimsOf.run({ input: p })) {
+      for (const [o, y, leg] of d.claimsOf.run({ input: p })) {
         if (o === "" || !(x === y || x.startsWith(y + "/") || y.startsWith(x + "/"))) continue;
         hit = true;
         const k = `${p}/${o}`, lead = L.get(k);
-        if (k === me) h.say(`${x}: yours (${k} claims ${y})`);
+        const claim = `${k} claims ${y}${assignment(k, leg)}`;
+        if (k === me) h.say(`${x}: yours (${claim})`);
         // the claim of a mission in another checkout (a worktree) is a notice: no ask (the human 12-16)
-        else if (lead !== undefined) h.say(same(k, dir) ? `${x}: ${k} claims ${y} (lead ${lead}, live). Ask it: mission send ${k} "..."` : `${x}: ${k} claims ${y} too (lead ${lead}, live), in another checkout.`);
-        else h.say(`${x}: free (${k} claims ${y}, but has no lead). Claim it: mission claim ${me || "<project>/<mission>"} ${x}`);
+        else if (lead !== undefined) h.say(same(k, dir) ? `${x}: ${claim} (lead ${lead}, live). Ask it: mission send ${k} "..."` : `${x}: ${claim} too (lead ${lead}, live), in another checkout.`);
+        else h.say(`${x}: free (${claim}, but has no lead). Claim it: mission claim ${me || "<project>/<mission>"} ${x}`);
       }
       const got = await git(p);
       for (const [o, ys] of d.changes.changesAt(got.files, x, "")) {
