@@ -367,37 +367,63 @@ export const secretKeep = operation({
   },
 });
 
-/**
- * Whether a server's config, read back, holds the profile on its harness, and (a token) the token by its fingerprint:
- * the daemon says nothing of what it kept.
- */
-export const keptBack = operation({
-  label: "accounts.add.kept",
-  depends: { configAt, keptEnv, secretOf, printOf },
+/** Whether a profile's env (and, here, its folder) holds the token with this fingerprint. */
+export const printKept = operation({
+  label: "accounts.add.kept.print",
+  depends: { keptEnv, secretOf, printOf },
   run: async (
-    { configAt, keptEnv, secretOf, printOf },
-    { input }: { input: { at: string | undefined; id: string; harness: string; print: string } },
+    { keptEnv, secretOf, printOf },
+    {
+      input,
+    }: {
+      input: {
+        at: string | undefined;
+        harness: string;
+        env: Record<string, string>;
+        print: string;
+      };
+    },
   ) => {
-    const after = await configAt.run({ input: input.at });
-    const set = after.kind === "read" ? after.config.providers?.[input.id] : undefined;
-    if (set?.extends !== input.harness) return false;
-    if (!input.print) return true;
-
-    const env = set.env ?? {};
-    const kept = await keptEnv.run({
-      input: { home: input.at === undefined, base: input.harness, env },
-    });
+    const { at, harness, env, print } = input;
+    const kept = await keptEnv.run({ input: { home: at === undefined, base: harness, env } });
     const secret = secretOf.run({ input: { ...kept, ...env } });
     return (
       secret.kind === "token" &&
-      printOf.run({ input: { prefix: "tok", secret: secret.secret } }) === input.print
+      printOf.run({ input: { prefix: "tok", secret: secret.secret } }) === print
     );
   },
 });
 
 /**
+ * What a server's config, read back, says of the profile: kept (on its harness, and a token by its fingerprint), absent
+ * (the read worked and the profile is not there), other (there, but not as written), or unread (no read: not known).
+ * The daemon says nothing of what it kept, so only this read tells.
+ */
+export const keptBack = operation({
+  label: "accounts.add.kept",
+  depends: { configAt, printKept },
+  run: async (
+    { configAt, printKept },
+    { input }: { input: { at: string | undefined; id: string; harness: string; print: string } },
+  ): Promise<"kept" | "absent" | "other" | "unread"> => {
+    const { at, id, harness, print } = input;
+    const after = await configAt.run({ input: at });
+    if (after.kind === "failed") return "unread";
+    const set = after.config.providers?.[id];
+    if (!set) return "absent";
+    if (set.extends !== harness) return "other";
+    if (!print) return "kept";
+
+    const env = set.env ?? {};
+    return (await printKept.run({ input: { at, harness, env, print } })) ? "kept" : "other";
+  },
+});
+
+/**
  * The profile's secret and its place in Paseo's config: the secret first (a profile Paseo shows never lacks its
- * login), then the config. A write that fails takes its new folder away again. "" when both are written, else why not.
+ * login), then the config. failed: the secret was not kept, so nothing reached Paseo and the new folder goes again.
+ * sent: Paseo's write threw, which does not prove it did not keep it (the line can drop after it saved); the folder
+ * stays until a read proves the profile is not there.
  */
 export const placeOn = operation({
   label: "accounts.add.place",
@@ -417,25 +443,68 @@ export const placeOn = operation({
     },
   ) => {
     const { at, ask, id, folder, secret } = input;
-    const why =
-      (await secretKeep.run({ input: { at, ask, folder, secret } })) ||
-      (await profileWrite.run({ input: { at, ask, id, folder, secret } }));
-    if (why && at === undefined) await fs.rm(folder, { recursive: true, force: true });
+    const lost = await secretKeep.run({ input: { at, ask, folder, secret } });
+    if (lost) {
+      if (at === undefined) await fs.rm(folder, { recursive: true, force: true });
+      return { kind: "failed", why: lost } as const;
+    }
 
-    return why;
+    const why = await profileWrite.run({ input: { at, ask, id, folder, secret } });
+    return why ? ({ kind: "sent", why } as const) : ({ kind: "written" } as const);
+  },
+});
+
+/**
+ * After Paseo was asked to write (written, or sent: the call threw), only the read back decides: kept is added; absent
+ * is failed, and the new folder here goes; a read that fails is unknown, and the folder stays.
+ */
+export const verdictOf = operation({
+  label: "accounts.add.verdict",
+  depends: { fs: fsModule, keptBack },
+  run: async (
+    { fs, keptBack },
+    {
+      input,
+    }: {
+      input: {
+        at: string | undefined;
+        id: string;
+        folder: string;
+        harness: string;
+        print: string;
+        name: string;
+        /** why the write threw, already without the secret ("" when it did not) */
+        threw: string;
+      };
+    },
+  ): Promise<Pick<AccountAddedOn, "state" | "why">> => {
+    const { at, id, folder, harness, print, name, threw } = input;
+    const back = await keptBack
+      .run({ input: { at, id, harness, print } })
+      .catch(() => "unread" as const);
+    if (back === "kept") return { state: "added", why: "" };
+    if (back === "unread") return { state: "unknown", why: `Not sure it arrived on ${name}.` };
+
+    // the read proves the profile is not there: its new folder (a token in it) goes
+    if (back === "absent" && at === undefined) {
+      await fs.rm(folder, { recursive: true, force: true });
+    }
+    return { state: "failed", why: threw || "Paseo did not keep the profile" };
   },
 });
 
 /**
  * The account on one server: its profile with a fresh id there (the server's route checked first), its secret kept in
- * its folder on this server before Paseo shows the profile, then read back, a token by its fingerprint.
- * An error never holds the secret, even when Paseo's does.
+ * its folder on this server before Paseo shows the profile, then read back, a token by its fingerprint. Once Paseo was
+ * asked to write, only the read back decides: kept is added; absent is failed, and its new folder goes; a read that
+ * fails is unknown ("not sure it arrived"), and the folder stays. An error never holds the secret, even when Paseo's
+ * does.
  */
 export const addOn = operation({
   label: "accounts.add.one",
-  depends: { configAt, freshFolder, placeOn, keptBack, scrubbed },
+  depends: { configAt, freshFolder, placeOn, verdictOf, scrubbed },
   run: async (
-    { configAt, freshFolder, placeOn, keptBack, scrubbed },
+    { configAt, freshFolder, placeOn, verdictOf, scrubbed },
     {
       input,
     }: {
@@ -454,12 +523,15 @@ export const addOn = operation({
       const taken = Object.keys(got.config.providers ?? {});
       const base = `${ask.harness}-${slug}`;
       const { id, folder } = await freshFolder.run({ input: { base, taken, at } });
-      const why = await placeOn.run({ input: { at, ask, id, folder, secret } });
-      if (why) return { ...said, id, state: "failed", why: plain(why) };
+      const placed = await placeOn.run({ input: { at, ask, id, folder, secret } });
+      if (placed.kind === "failed") return { ...said, id, state: "failed", why: plain(placed.why) };
 
-      return (await keptBack.run({ input: { at, id, harness: ask.harness, print } }))
-        ? { ...said, id, state: "added", why: "" }
-        : { ...said, id, state: "failed", why: "Paseo did not keep the profile" };
+      const threw = placed.kind === "sent" ? plain(placed.why) : "";
+      const name = target.name;
+      const verdict = await verdictOf.run({
+        input: { at, id, folder, harness: ask.harness, print, name, threw },
+      });
+      return { ...said, id, ...verdict };
     } catch (failed) {
       return {
         ...said,
@@ -726,7 +798,9 @@ export const printLocks = resource({
 
 /**
  * What a token's add says once it was saved here (kept in the file of the logins seen), or not: a move's token then is
- * on no server (adrift, with the server it left; the dialog still holds it).
+ * on no server (adrift, with the server it left; the dialog still holds it). Not known (unknown): it may be here, so it
+ * is kept as here too (the guard then stops a second copy while here is offline), and a move says where it came from;
+ * no recovery write is offered until a read says.
  */
 export const savedHere = operation({
   label: "accounts.add.saved.here",
@@ -740,6 +814,11 @@ export const savedHere = operation({
     },
   ): Promise<Extract<AccountAdded, { kind: "added" | "adrift" }>> => {
     const { one, from, here, print } = input;
+    if (one.state === "unknown") {
+      await placedKeep.run({ input: [{ server: here.id, provider: one.id, key: print }] });
+      const left = from ? { from: { server: from.server, name: from.name } } : {};
+      return { kind: "added", servers: [one], ...left };
+    }
     if (one.state === "failed" && from) {
       return {
         kind: "adrift",

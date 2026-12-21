@@ -69,6 +69,10 @@ async function servers(start: Record<string, Record<string, Set>>) {
   const wrong = new Set<string>();
   /** servers that keep a profile but drop its env (its token) */
   const strip = new Set<string>();
+  /** servers whose patch is kept, then the line drops (the call throws) */
+  const late = new Set<string>();
+  /** servers whose config stops reading after their next patch */
+  const fade = new Set<string>();
   const fed: string[] = [];
   const fail = { on: (_at: string, _patch: string) => "" };
 
@@ -90,6 +94,7 @@ async function servers(start: Record<string, Record<string, Set>>) {
       const why = fail.on(at, JSON.stringify(args[0]));
       if (why) throw new Error(why);
       patched.push(`${at} ${JSON.stringify(args[0])}`);
+      if (fade.has(at)) broken.add(at);
       if (deaf.has(at)) return {};
 
       const patch = Object.fromEntries(Object.entries(Object(args[0]).providers ?? {}));
@@ -100,6 +105,7 @@ async function servers(start: Record<string, Record<string, Set>>) {
           strip.has(at) && id in patch ? { ...Object(set), env: {} } : Object(set),
         ]),
       );
+      if (late.has(at)) throw new Error("the line dropped");
       return {};
     },
     fetchAgents: (at) => ({
@@ -149,6 +155,8 @@ async function servers(start: Record<string, Record<string, Set>>) {
     deaf,
     wrong,
     strip,
+    late,
+    fade,
     fed,
     fail,
     add,
@@ -208,6 +216,51 @@ test("a subscription is added on this server with its name; an id taken gets a n
         },
       ],
     });
+    // the read proves the profile is not there: its new folder goes
+    expect(existsSync(made.folder("codex-pro"))).toBe(false);
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("a write that threw is not a failure until a read says: kept is added, not read is unknown; the folder stays", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  try {
+    // Paseo kept it, then the line dropped: the read back finds it
+    made.late.add("home");
+    expect(
+      await made.add({
+        harness: "claude",
+        kind: "token",
+        servers: ["home"],
+        name: "kept",
+        secret: TOKEN,
+      }),
+    ).toEqual({
+      kind: "added",
+      servers: [{ server: "home", name: "Home", id: "claude-kept", state: "added", why: "" }],
+    });
+    expect(existsSync(made.folder("claude-kept"))).toBe(true);
+    made.late.delete("home");
+
+    // the write threw and the read back fails too: not known, and the folder (its token) stays for the profile
+    made.late.add("home");
+    made.fade.add("home");
+    expect(
+      await made.add({ harness: "claude", kind: "subscription", servers: ["home"], name: "dim" }),
+    ).toEqual({
+      kind: "added",
+      servers: [
+        {
+          server: "home",
+          name: "Home",
+          id: "claude-dim",
+          state: "unknown",
+          why: "Not sure it arrived on Home.",
+        },
+      ],
+    });
+    expect(existsSync(made.folder("claude-dim"))).toBe(true);
   } finally {
     await made.scope.close();
   }
@@ -508,6 +561,57 @@ test("Move it here, step 2: a save here that fails leaves the token on no server
     expect(made.providers.lab?.["claude-old"]?.env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "" });
     // the write failed, so its new folder (with the token in it) is gone
     expect(existsSync(made.folder("claude-five"))).toBe(false);
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("Move it here, not sure it arrived: unknown (not adrift), kept as here, and no second copy goes back", async () => {
+  const made = await servers({
+    home: {},
+    lab: { "claude-old": { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } } },
+  });
+  try {
+    made.fade.add("home");
+    const moved = await made.add({
+      harness: "claude",
+      kind: "token",
+      servers: ["home"],
+      name: "six",
+      secret: TOKEN,
+      move: true,
+    });
+    expect(moved).toEqual({
+      kind: "added",
+      servers: [
+        {
+          server: "home",
+          name: "Home",
+          id: "claude-six",
+          state: "unknown",
+          why: "Not sure it arrived on Home.",
+        },
+      ],
+      from: { server: "lab", name: "lab" },
+    });
+    // it may be here: the guard knows it, and its folder stays
+    expect(made.seen()).toContainEqual(
+      expect.objectContaining({ server: "home", provider: "claude-six", key: made.print }),
+    );
+    expect(existsSync(made.folder("claude-six"))).toBe(true);
+
+    // a put back now (home still not read) is refused, and writes nothing on lab
+    const before = made.patched.length;
+    expect(
+      await made.add({
+        harness: "claude",
+        kind: "token",
+        servers: ["lab"],
+        name: "six",
+        secret: TOKEN,
+      }),
+    ).toMatchObject({ kind: "refused" });
+    expect(made.patched.length).toBe(before);
   } finally {
     await made.scope.close();
   }

@@ -22,6 +22,7 @@ import {
   leadsFirst,
   nextAdd,
   openAdd,
+  recheckAdd,
   setAdd,
   stepAdd,
 } from "@/paseo/account-add";
@@ -667,6 +668,117 @@ test("a move whose save here fails: the token is on no server; Try again here, o
     await expect.poll(step).toBe("4");
     expect(addNow.asked.at(-1)).toMatchObject({ servers: ["lab"], secret: "secret" });
     expect(document.body.innerHTML).not.toContain(TOKEN);
+  } finally {
+    await close();
+  }
+});
+
+test("after adrift a retry that fails keeps both choices; a save not known says so, and Check again only reads", async () => {
+  await page.viewport(1440, 900);
+  const { live, close } = await mount();
+
+  try {
+    await live.run(openAdd, { input: { open: true } });
+    await live.run(setAdd, { input: { kind: "token", name: "Moved" } });
+    await live.run(stepAdd, { input: { step: 3 } });
+    addNow.answer = () => ({
+      kind: "adrift",
+      why: "Not saved on This server: disk full. The token left lab, so it is on no server now.",
+      from: { server: "lab", name: "lab" },
+    });
+    await type("input[name='secret']", TOKEN);
+    await click(inDialog("[data-save-secret]"));
+    await expect.poll(() => inDialog("[data-adrift-back]")).not.toBeNull();
+
+    // Try again here finds the token on a server again: the guard shows, and Move it here can be adrift again
+    addNow.answer = () => ({ kind: "elsewhere", server: "lab", provider: "claude-old" });
+    await click(inDialog("[data-adrift-retry]"));
+    await expect.poll(() => inDialog("[data-token-guard]")).not.toBeNull();
+    addNow.answer = () => ({
+      kind: "adrift",
+      why: "Not saved on This server: disk full. The token left lab, so it is on no server now.",
+      from: { server: "lab", name: "lab" },
+    });
+    await click(inDialog("[data-move-here]"));
+    await expect.poll(() => inDialog("[data-adrift-back]")).not.toBeNull();
+
+    // Try again here fails again: still adrift, with the new why and both choices
+    const on = (state: "failed" | "unknown", why: string) => ({
+      kind: "added" as const,
+      servers: [{ server: "home", name: "This server", id: "claude-moved", state, why }],
+    });
+    addNow.answer = () => on("failed", "disk still full");
+    await click(inDialog("[data-adrift-retry]"));
+    await expect
+      .poll(() => words("[data-adrift]"))
+      .toContain("Not saved on This server: disk still full. The token left lab");
+    expect(inDialog("[data-adrift-back]")).not.toBeNull();
+
+    // a retry not known to have arrived: no Save, no Put it back; Check again only
+    addNow.answer = () => on("unknown", "Not sure it arrived on This server.");
+    await click(inDialog("[data-adrift-retry]"));
+    await expect
+      .poll(() => words("[data-add-unsure]"))
+      .toContain("Not sure it arrived on This server. Check again.");
+    expect(inDialog("[data-save-secret]")).toBeNull();
+    expect(inDialog("[data-adrift-back]")).toBeNull();
+    await shot("account-add-unsure-1440");
+
+    // Check again while this server is not read: still not known, and nothing is written
+    const asked = addNow.asked.length;
+    loginsNow.book = {
+      ...loginsNow.book,
+      servers: [
+        { server: "home", name: "This server", note: "Did not answer in 5 s." },
+        { server: "lab", name: "lab", note: "" },
+      ],
+    };
+    expect(await live.run(recheckAdd, { input: {} })).toMatchObject({ kind: "checked" });
+    expect(inDialog("[data-add-unsure]")).not.toBeNull();
+
+    // read, and not there: the token is on no server, and both choices come back
+    loginsNow.book = {
+      ...loginsNow.book,
+      servers: [
+        { server: "home", name: "This server", note: "" },
+        { server: "lab", name: "lab", note: "" },
+      ],
+    };
+    await click(inDialog("[data-recheck]"));
+    await expect.poll(() => words("[data-adrift]")).toContain("it did not arrive");
+    expect(inDialog("[data-adrift-back]")).not.toBeNull();
+
+    // not known again, then read there: added, and Next goes on
+    addNow.answer = () => on("unknown", "Not sure it arrived on This server.");
+    await click(inDialog("[data-adrift-retry]"));
+    await expect.poll(() => inDialog("[data-recheck]")).not.toBeNull();
+    loginsNow.book = {
+      ...loginsNow.book,
+      logins: [
+        ...loginsNow.book.logins,
+        login("tok-moved", "Moved", "token", [place("home", "claude-moved")]),
+      ],
+    };
+    await click(inDialog("[data-recheck]"));
+    await expect.poll(() => inDialog("[data-add-unsure]")).toBeNull();
+    expect(inDialog("[data-next]")?.hasAttribute("disabled")).toBe(false);
+    expect(addNow.asked.length).toBe(asked + 1);
+    expect(await live.run(recheckAdd, { input: {} })).toEqual({ kind: "none" });
+
+    // a Check again whose dialog moved to a new draft before the read came back: dropped
+    await live.run(openAdd, { input: { open: true } });
+    await live.run(setAdd, { input: { kind: "token", name: "Late" } });
+    addNow.answer = () => on("unknown", "Not sure it arrived on This server.");
+    await live.run(addAccount, { input: { secret: TOKEN } });
+    let release = () => {};
+    loginsNow.wait = () => new Promise<void>((done) => (release = done));
+    const reads = loginsNow.reads;
+    const late = live.run(recheckAdd, { input: {} });
+    await expect.poll(() => loginsNow.reads).toBeGreaterThan(reads);
+    await live.run(openAdd, { input: { open: true } });
+    release();
+    expect(await late).toEqual({ kind: "stale" });
+    loginsNow.wait = async () => undefined;
   } finally {
     await close();
   }

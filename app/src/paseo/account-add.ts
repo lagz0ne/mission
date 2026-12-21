@@ -203,20 +203,67 @@ export const stepAdd = operation({
   },
 });
 
+/** Why an answer did not put the token anywhere, in one line. */
+const missOf = operation({
+  label: "accounts.add.miss",
+  run: (_, { input: answer }: { input: AccountAdded }) => {
+    switch (answer.kind) {
+      case "refused":
+        return answer.why;
+      case "failed":
+        return answer.error;
+      case "added":
+        return answer.servers.map((one) => `Not saved on ${one.name}: ${one.why}.`).join(" ");
+      case "elsewhere":
+      case "adrift":
+        return "";
+    }
+  },
+});
+
 /**
- * What the add says after a try again: each server that failed before takes its new word; the rest stay. The first add
- * is the answer as it is.
+ * After a move left the token on no server (adrift), a try again or a put back that did not land keeps the recovery:
+ * the server it left and both choices stay, with the new why. One that landed, or may have (unknown), takes over.
+ */
+const adriftOf = operation({
+  label: "accounts.add.adrift",
+  depends: { missOf },
+  run: (
+    { missOf },
+    {
+      input: { before, answer },
+    }: { input: { before: Extract<AccountAdded, { kind: "adrift" }>; answer: AccountAdded } },
+  ): Extract<AccountAdded, { kind: "added" | "adrift" | "elsewhere" }> => {
+    // elsewhere: the token is on a server again, so the guard shows; adrift: the server's own word
+    if (answer.kind === "elsewhere" || answer.kind === "adrift") return answer;
+    if (answer.kind === "added" && answer.servers.some((one) => one.state !== "failed")) {
+      return { ...answer, from: answer.from ?? before.from };
+    }
+
+    const left = `The token left ${before.from.name}, so it is on no server now.`;
+    return { kind: "adrift", why: `${missOf.run({ input: answer })} ${left}`, from: before.from };
+  },
+});
+
+/**
+ * What the add says after a try again: each server that failed before takes its new word; the rest stay (one not known
+ * stays not known). After adrift, see adriftOf. The first add is the answer as it is.
  */
 const mergedOf = operation({
   label: "accounts.add.merged",
-  run: (_, { input }: { input: { before: AccountAdded | null; answer: AccountAdded } }) => {
+  depends: { adriftOf },
+  run: (
+    { adriftOf },
+    { input }: { input: { before: AccountAdded | null; answer: AccountAdded } },
+  ): AccountAdded => {
     const { before, answer } = input;
+    if (before?.kind === "adrift") return adriftOf.run({ input: { before, answer } });
     if (before?.kind !== "added" || answer.kind !== "added") return answer;
 
     const servers = before.servers.map((one) =>
       one.state === "failed" ? (answer.servers.find((at) => at.server === one.server) ?? one) : one,
     );
-    return { kind: "added", servers } as const;
+    return { ...before, servers };
   },
 });
 
@@ -298,7 +345,7 @@ export const addAccount = operation({
     { input },
   ) => {
     const was = draft.get();
-    const { before, ask } = askOf.run({
+    const { ask } = askOf.run({
       input: { was, secret: input.secret, move: input.move, back: input.back },
     });
     draft.set({ ...was, busy: true });
@@ -308,9 +355,13 @@ export const addAccount = operation({
       .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
     if (draft.get().gen !== was.gen) return { kind: "stale" } as const;
 
-    const added = mergedOf.run({ input: { before, answer } });
+    const added = mergedOf.run({ input: { before: was.added, answer } });
     draft.set({ ...draft.get(), added, busy: false });
     if (added.kind !== "added") return added;
+    // not sure it arrived: nothing more is written there; Check again (recheckAdd) reads it
+    if (!addedSome.run({ input: added }) && added.servers.some((one) => one.state === "unknown")) {
+      return { kind: "unsure" } as const;
+    }
 
     // a new account shows on its harness in Engines > Harnesses too, and in the new-agent pickers
     providers.set(null);
@@ -455,6 +506,83 @@ export const checkAdd = operation({
     );
     draft.set({ ...draft.get(), checks });
     return { kind: "checked", checks } as const;
+  },
+});
+
+/**
+ * One server not known after an add, as the logins read again say: there (added), not there while that server read
+ * fine (failed: it did not arrive), or still not known. A token counts only as a token login.
+ */
+const settledOne = operation({
+  label: "accounts.add.recheck.one",
+  run: (
+    _,
+    {
+      input: { one, book, token },
+    }: { input: { one: AccountAddedOn; book: LoginsRead; token: boolean } },
+  ): AccountAddedOn => {
+    if (one.state !== "unknown" || book.kind !== "read") return one;
+
+    const there = book.logins.some(
+      (login) =>
+        (!token || login.kind === "token") &&
+        login.places.some((at) => at.server === one.server && at.provider === one.id),
+    );
+    if (there) return { ...one, state: "added", why: "" };
+    const read = book.servers.some((at) => at.server === one.server && !at.note);
+    return read ? { ...one, state: "failed", why: "It did not arrive." } : one;
+  },
+});
+
+/**
+ * The add after Check again: each server not known takes what the read says. A move whose token is then on no server
+ * is adrift again, with both recovery choices.
+ */
+const settledOf = operation({
+  label: "accounts.add.recheck.all",
+  depends: { settledOne },
+  run: (
+    { settledOne },
+    {
+      input: { added, book, token },
+    }: {
+      input: {
+        added: Extract<AccountAdded, { kind: "added" }>;
+        book: LoginsRead;
+        token: boolean;
+      };
+    },
+  ): Extract<AccountAdded, { kind: "added" | "adrift" }> => {
+    const servers = added.servers.map((one) => settledOne.run({ input: { one, book, token } }));
+    const from = added.from;
+    if (!from || servers.some((one) => one.state !== "failed")) return { ...added, servers };
+
+    const names = servers.map((one) => one.name).join(", ");
+    const why = `Not saved on ${names}: it did not arrive. The token left ${from.name}, so it is on no server now.`;
+    return { kind: "adrift", why, from };
+  },
+});
+
+/**
+ * Check again, for an add not known to have arrived: the logins are read again, and nothing is written. none: no server
+ * is in doubt; stale: the dialog moved to another draft meanwhile.
+ */
+export const recheckAdd = operation({
+  label: "accounts.add.recheck",
+  input: z.object({}),
+  depends: { draft: addDraft.controller, readLogins, settledOf },
+  run: async ({ draft, readLogins, settledOf }) => {
+    const was = draft.get();
+    const added = was.added;
+    if (added?.kind !== "added" || !added.servers.some((one) => one.state === "unknown")) {
+      return { kind: "none" } as const;
+    }
+
+    const book = await readLogins.run({ input: {} });
+    if (draft.get().gen !== was.gen) return { kind: "stale" } as const;
+    const next = settledOf.run({ input: { added, book, token: was.kind === "token" } });
+    draft.set({ ...draft.get(), added: next });
+    return { kind: "checked", added: next } as const;
   },
 });
 

@@ -17,6 +17,7 @@ import {
   leadsFirst,
   nextAdd,
   openAdd,
+  recheckAdd,
   setAdd,
   stepAdd,
 } from "./account-add";
@@ -473,6 +474,22 @@ function SecretSaid({
   if (said?.kind === "adrift") {
     return <Adrift why={said.why} from={said.from.name} pending={pending} />;
   }
+  return <SaveSecret said={said} word={word} pending={pending} />;
+}
+
+/** Save, with why the last save did not add; not sure it arrived: no Save (it would write the token again), only Check again. */
+function SaveSecret({
+  said,
+  word,
+  pending,
+}: {
+  said: AccountAdded | null;
+  word: string;
+  pending: boolean;
+}) {
+  const unsure =
+    said?.kind === "added" ? said.servers.filter((one) => one.state === "unknown") : [];
+  if (unsure.length) return <Unsure servers={unsure} />;
   return (
     <span className="flex flex-col items-end gap-2">
       <Button type="submit" variant="primary" data-save-secret disabled={pending}>
@@ -481,6 +498,42 @@ function SecretSaid({
       </Button>
       <AddSaid />
     </span>
+  );
+}
+
+/**
+ * An add whose write was not confirmed on some servers: "Not sure it arrived". Check again reads those servers only and
+ * writes nothing; until it says, nothing more is written there (no Save, no Try again, no Put it back).
+ */
+function Unsure({ servers }: { servers: AccountAddedOn[] }) {
+  const recheck = useRun(recheckAdd);
+  const pending = recheck.status === "pending";
+  return (
+    <div
+      role="alert"
+      data-add-unsure
+      className="flex flex-col gap-3 rounded-md border border-signal-text/40 bg-card p-3 text-sm"
+    >
+      {servers.map((one) => (
+        <span key={one.server} className="flex items-start gap-2 text-signal-text">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          Not sure it arrived on {one.name}. Check again.
+        </span>
+      ))}
+      <span className={why}>Check again reads the server again. It writes nothing.</span>
+      <span>
+        <Button
+          type="button"
+          variant="primary"
+          data-recheck
+          disabled={pending}
+          onClick={() => recheck.run({ input: {} })}
+        >
+          {pending ? <Spinner /> : null}
+          Check again
+        </Button>
+      </span>
+    </div>
   );
 }
 
@@ -575,10 +628,16 @@ function AddSaid({ small = false }: { small?: boolean }) {
 
   const text = small ? "text-xs" : "text-sm";
   return said.kind === "added" ? (
-    <FailedAll servers={said.servers} text={text} />
+    <AddedSaid servers={said.servers} text={text} />
   ) : (
     <SaidWhy said={said} text={text} />
   );
+}
+
+/** An add with no server added: not sure it arrived on some (Check again), else why on each (Try again). */
+function AddedSaid({ servers, text }: { servers: AccountAddedOn[]; text: string }) {
+  const unsure = servers.filter((one) => one.state === "unknown");
+  return unsure.length ? <Unsure servers={unsure} /> : <FailedAll servers={servers} text={text} />;
 }
 
 /** An add that failed on every server: why on each, with Try again (nothing when one has it). */
