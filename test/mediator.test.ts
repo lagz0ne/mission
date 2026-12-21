@@ -11,7 +11,8 @@ import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
 const root = mkdtempSync(join(tmpdir(), "mediator-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const T = Date.parse("2026-12-17T09:00:00Z"), at = (min: number): number => T + min * 60_000, iso = (min: number): string => new Date(at(min)).toISOString().slice(0, 19) + "Z";
-const lead = (id: string, p: string, s: string): PortAgent => ({ id, title: `m: ${p}/${s}`, status: "idle", labels: { role: "lead", project: p, mission: s }, metadata: {}, workspaceId: "w", cwd: "/w", createdAt: "2026-12-17T00:00:00Z", background: false });
+// a lead at work by default: its mail waits for the window; an idle one takes it at once (the idle tests)
+const lead = (id: string, p: string, s: string, status = "running"): PortAgent => ({ id, title: `m: ${p}/${s}`, status, labels: { role: "lead", project: p, mission: s }, metadata: {}, workspaceId: "w", cwd: "/w", createdAt: "2026-12-17T00:00:00Z", background: false });
 let n = 0;
 
 type Sent = { to: string; text: string; how: { steer: boolean; from: string; messageId?: string }; ledger: string; via: string };
@@ -66,6 +67,26 @@ test("on: nothing before the window closes; at its close one queued send with th
   // nothing more to do
   x.w.min = 60; expect(await k.look()).toBe(0);
   expect(x.sent).toHaveLength(1);
+});
+
+test("an idle lead takes its mail without the window: once the fold notes are quiet 20 s, at the next look; a busy one waits", async () => {
+  const x = world({ leads: [lead("lead-m", "p", "m", "idle")] }), k = x.keeper();
+  // a run of sends (a reply in parts) is one delivery: nothing goes while they still come
+  x.note("a", 0); x.note("f", 0, "fyi"); x.note("b", 0.2);
+  x.w.min = 0.25; expect(await k.look()).toBe(0);
+  x.w.min = 0.2 + 20 / 60; expect(await k.look()).toBe(1);
+  expect(x.lines().find((l) => l.kind === "batch")).toMatchObject({ members: ["a", "f", "b"], agent: "lead-m", daemon: "home" });
+  // an fyi alone wakes no idle lead
+  x.note("g", 2, "fyi");
+  x.w.min = 10; expect(await k.look()).toBe(0);
+  // the lead at work: a new fold note waits for its window, fyi and all; idle again before it closes: it goes then
+  x.w.leads = [lead("lead-m", "p", "m", "running")];
+  x.note("c", 11);
+  x.w.min = 12; expect(await k.look()).toBe(0);
+  x.w.leads = [lead("lead-m", "p", "m", "idle")];
+  x.w.min = 12.5; expect(await k.look()).toBe(1);
+  expect(x.lines().filter((l) => l.kind === "batch").at(-1)).toMatchObject({ members: ["g", "c"] });
+  expect(x.sent).toHaveLength(2);
 });
 
 test("a note after the close opens the next window; fyi never wakes a lead and rides with the next delivery", async () => {

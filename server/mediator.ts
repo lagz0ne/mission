@@ -17,12 +17,14 @@ import { type Batch, mailBlock, mailOf, type MailState, type Note, planMail } fr
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 
 const state = operation({ label: "mediator.state", depends: { mailOf }, run: ({ mailOf }, { input }: { input: readonly Line[] }) => mailOf.run({ input }) });
-const plan = operation({ label: "mediator.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string } }) => planMail.run({ input }) });
+const plan = operation({ label: "mediator.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string; idle?: boolean } }) => planMail.run({ input }) });
 const block = operation({ label: "mediator.block", depends: { mailBlock }, run: ({ mailBlock }, { input }: { input: { members: readonly Note[]; now: number; to: string } }) => mailBlock.run({ input }) });
 const leads = operation({ label: "mediator.leads", depends: { lsRows }, run: ({ lsRows }, { input }: { input: { A: readonly PortAgent[]; want: Record<string, string> } }) => lsRows.run({ input }) });
 const mediator = capsule({ label: "mediator", exports: { state, plan, block, leads } });
 
-export const MAIL_MS = 30_000;
+/** How often the mediator looks: an idle lead's mail goes within MAIL_QUIET_MS + MAIL_MS of its last note (Paseo's
+ *  port has no event for an agent's state, so the look reads each receiver's lead state; the human, 12-21). */
+export const MAIL_MS = 10_000;
 /** The lines the mediator reads; JSON.stringify writes them with no space, so a plain search finds them. */
 const MAIL = ['"kind":"msg"', '"kind":"batch"', '"kind":"delivered"', '"kind":"void"'];
 /** The sign 127 as jq writes it (src/mission/ledger-cmds.ts append). */
@@ -96,7 +98,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     // the one lead of a mission over all the daemons, as mission send finds it (src/mission/lead-cmds.ts lead.one): none, or
     // more than one, is no lead; why, when there is none. daemon: where the read of all listed it (its host's serverId, or
     // "local"); not known is no lead either: a guess would send its retries to the wrong daemon
-    const leadOf = async (key: string): Promise<{ agent: string; daemon: string } | string> => {
+    const leadOf = async (key: string): Promise<{ agent: string; daemon: string; idle: boolean } | string> => {
       const P = await open();
       all ??= P.port.agents("ls");
       const [p = "", s = ""] = key.split("/");
@@ -104,7 +106,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       if (l.length > 1) return `more than one lead for ${key}`;
       if (!l[0]) return `no lead for ${key}`;
       const daemon = P.owner(l[0].id);
-      return daemon === undefined ? `the daemon of the lead of ${key} is not known` : { agent: l[0].id, daemon };
+      return daemon === undefined ? `the daemon of the lead of ${key} is not known` : { agent: l[0].id, daemon, idle: l[0].status === "idle" };
     };
     // where a batch goes: the agent and the daemon its line names, never another lead (Paseo knows a message id by its
     // agent: a new lead would take it again); a batch with none named goes to the lead of now
@@ -175,7 +177,12 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           // a block Paseo did not take whose lead is gone: void; its notes go into the next block, for the next lead
           for (const b of st.open) if (await gone(key, b)) { voidIt(file, key, b, `its lead ${String(b.agent).slice(0, 8)} on host ${b.daemon} is gone: no token there, and ${key} has another lead or none`); changed = true; }
           if (changed) { lines = grow(file); st = await live.run(mediator.state, { input: lines }); }
-          const { resend, members } = await live.run(mediator.plan, { input: { state: st, now: now(), windowMs, mode } });
+          // an idle lead takes its held notes without the window: read its state only when a fold note waits and no
+          // delivery is open (the list of agents is read once a look)
+          const asks = mode === "on" && st.open.length === 0 && st.pending.some((n) => n.cls === "fold");
+          const now0 = asks ? await leadOf(key) : "";
+          const idle = typeof now0 !== "string" && now0.idle;
+          const { resend, members } = await live.run(mediator.plan, { input: { state: st, now: now(), windowMs, mode, idle } });
           const done = doneOf(lines);
           // first in, first out: a delivery that did not go holds the ones after it, and no new one is made
           let held = false;
@@ -184,7 +191,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           // no lead: no batch, the notes stay held (a batch is written only for a send that can go)
           const lead = await leadOf(key);
           if (typeof lead === "string") { o.say?.(`mail: ${lead}: ${members.length} held ${members.length === 1 ? "note waits" : "notes wait"}`); continue; }
-          const b: Batch = { id: crypto.randomUUID(), to: key, members: members.map((x) => x.id), text: await live.run(mediator.block, { input: { members, now: now(), to: key } }), ...lead };
+          const b: Batch = { id: crypto.randomUUID(), to: key, members: members.map((x) => x.id), text: await live.run(mediator.block, { input: { members, now: now(), to: key } }), agent: lead.agent, daemon: lead.daemon };
           // the batch before the send: a crash after it sends this batch again, to the same lead, never a new mix
           write(file, { t: iso(now()), by: "mission", kind: "batch", id: b.id, to: key, members: b.members, text: b.text, agent: b.agent, daemon: b.daemon });
           await deliver(file, key, b, done);

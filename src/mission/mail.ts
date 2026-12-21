@@ -53,18 +53,26 @@ export const mailWindows = operation({
 
 /** What the mediator does now for one receiver. resend: each batch Paseo has not taken, as it was (same id, same text).
  *  members: the notes of a new delivery, first in first out. mode on: when the first window has closed, the notes up to
- *  its close (fold and fyi); a later note waits for its own window. Any other mode (the kill switch): every held fold
+ *  its close (fold and fyi); a later note waits for its own window; to an idle lead, every held note once the fold notes
+ *  are quiet for MAIL_QUIET_MS. Any other mode (the kill switch): every held fold
  *  note at once; fyi notes stay. */
 export const planMail = operation({
   label: "mail.plan",
   depends: { mailWindows },
-  run: (d, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string } }): { resend: Batch[]; members: Note[] } => {
+  run: (d, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string; idle?: boolean } }): { resend: Batch[]; members: Note[] } => {
     const { state, now, windowMs, mode } = input, held = state.pending.filter((n) => n.cls === "fold" || n.cls === "fyi");
     if (mode !== "on") return { resend: state.open, members: held.filter((n) => n.cls === "fold") };
+    // an idle lead waits for no window (the human, 12-21): every held note goes once the fold notes are quiet for
+    // MAIL_QUIET_MS, so a run of sends (a reply in parts) still goes as one delivery
+    const folds = held.filter((n) => n.cls === "fold"), last = folds.at(-1);
+    if (input.idle && last && now - last.at >= MAIL_QUIET_MS) return { resend: state.open, members: held };
     const w = d.mailWindows.run({ input: { notes: held, windowMs } })[0];
     return { resend: state.open, members: w && now >= w.close ? held.filter((n) => n.at <= w.close) : [] };
   },
 });
+
+/** How long the fold notes to an idle lead are quiet before they go: a run of sends close together is one delivery. */
+export const MAIL_QUIET_MS = 20_000;
 
 /** A mission key, as a lead names it: the sender a note can be answered with mission send. */
 const KEY = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;

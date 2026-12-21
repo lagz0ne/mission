@@ -16,15 +16,15 @@ const msg = (id: string, min: number, cls = "fold", more: Record<string, unknown
 const probe = capsule({ label: "probe.mail", exports: {
   mailOf: operation({ label: "probe.mail.of", depends: { mailOf }, run: ({ mailOf }, { input }: { input: readonly Line[] }) => mailOf.run({ input }) }),
   mailWindows: operation({ label: "probe.mail.windows", depends: { mailWindows }, run: ({ mailWindows }, { input }: { input: { notes: readonly Note[]; windowMs: number } }) => mailWindows.run({ input }) }),
-  planMail: operation({ label: "probe.mail.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string } }) => planMail.run({ input }) }),
+  planMail: operation({ label: "probe.mail.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string; idle?: boolean } }) => planMail.run({ input }) }),
   mailBlock: operation({ label: "probe.mail.block", depends: { mailBlock }, run: ({ mailBlock }, { input }: { input: { members: readonly Note[]; now: number; to: string } }) => mailBlock.run({ input }) }),
 } });
 const scope = async () => createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), probe] }).ready;
-const look = async (lines: Line[], min: number, mode = "on") => {
+const look = async (lines: Line[], min: number, mode = "on", idle = false) => {
   const s = await scope();
   try {
     const state = await s.run(probe.mailOf, { input: lines });
-    const p = await s.run(probe.planMail, { input: { state, now: at(min), windowMs: W, mode } });
+    const p = await s.run(probe.planMail, { input: { state, now: at(min), windowMs: W, mode, idle } });
     return { resend: p.resend.map((b) => b.id), members: p.members.map((n) => n.id) };
   } finally { await s.close(); }
 };
@@ -42,6 +42,20 @@ test("a window opens at the first held fold note and closes 15 min later; a late
   const sent = [...lines, { t: iso(17), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a", "b"], text: "x" }, { t: iso(17), kind: "delivered", id: "a", batch: "B1" }, { t: iso(17), kind: "delivered", id: "b", batch: "B1" }];
   expect(await look(sent, 30)).toEqual({ resend: [], members: [] });
   expect(await look(sent, 31)).toEqual({ resend: [], members: ["c"] });
+});
+
+test("an idle lead: every held note once the fold notes are quiet 20 s, no window; fyi alone waits; off ignores idle", async () => {
+  const lines = [msg("a", 0), msg("f", 0.1, "fyi"), msg("b", 0.2)];
+  // b came 6 s ago: still quiet time; 20 s after b: all three, fyi too
+  expect(await look(lines, 0.3, "on", true)).toEqual({ resend: [], members: [] });
+  expect(await look(lines, 0.2 + 20 / 60, "on", true)).toEqual({ resend: [], members: ["a", "f", "b"] });
+  // a busy lead at that time: the window still holds them
+  expect(await look(lines, 0.2 + 20 / 60, "on", false)).toEqual({ resend: [], members: [] });
+  expect(await look([msg("f", 0, "fyi")], 60, "on", true)).toEqual({ resend: [], members: [] });
+  // an open delivery goes first, idle or not
+  const open = [...lines, { t: iso(1), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a"], text: "x" }];
+  expect((await look(open, 5, "on", true)).resend).toEqual(["B1"]);
+  expect(await look(lines, 0.3, "off", true)).toEqual({ resend: [], members: ["a", "b"] });
 });
 
 test("fyi opens no window and rides with the next delivery; shadow notes, direct notes and delivered ones never go", async () => {
