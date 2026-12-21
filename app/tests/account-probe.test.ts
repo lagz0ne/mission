@@ -19,7 +19,7 @@ import {
   probeRound,
   probesDue,
 } from "@/paseo/account-probe.server";
-import { probeKeep } from "@/paseo/account-probes.server";
+import { type Probe, probeKeep, probeNext } from "@/paseo/account-probes.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
 
 import { fakeLink } from "./browser/paseo-side";
@@ -94,15 +94,25 @@ async function side() {
     srv_down: "throw",
   };
 
-  const call = async (method: string, _args: readonly unknown[] = [], server?: string) => {
-    if (method === "listHosts") {
-      return {
-        self: { serverId: "home", label: "Home" },
-        hosts: [{ serverId: "srv_a", label: "Box A", status: "online", enabled: true }],
-      };
-    }
+  // each call the daemon got ("<server> <method>"), and the servers whose daemon config hangs until the test ends
+  const calls: string[] = [];
+  const slow = new Set<string>();
+  const hung = new Set<() => void>();
+  const held = (method: string, server: string) =>
+    method === "getDaemonConfig" && slow.has(server)
+      ? new Promise((done) => hung.add(() => done(null)))
+      : null;
+  const directory = {
+    self: { serverId: "home", label: "Home" },
+    hosts: [{ serverId: "srv_a", label: "Box A", status: "online", enabled: true }],
+  };
+  const call = async (method: string, _args: readonly unknown[] = [], server = "home") => {
+    calls.push(`${server} ${method}`);
+    const hold = held(method, server);
+    if (hold) return hold;
+    if (method === "listHosts") return directory;
 
-    const one = servers[server ?? "home"];
+    const one = servers[server];
     if (!one || one === "throw") throw new Error("Unknown host");
 
     const answers: Record<string, () => unknown> = {
@@ -170,11 +180,14 @@ async function side() {
     replies,
     holds,
     sent,
+    calls,
+    slow,
     file: `${state}/account-probes.json`,
     probe: (server: string, provider: string) =>
       scope.run(accountProbe, { input: { server, provider } }),
     book: () => scope.run(accountBook, { input: {} }),
     close: async () => {
+      for (const release of hung) release();
       await scope.close();
       rmSync(root, { recursive: true, force: true });
     },
@@ -550,6 +563,70 @@ test("a probes file that cannot be kept: the schedule still waits 30 minutes aft
 
     made.clock.advance(20 * 60_000);
     expect((await made.scope.run(probesDue, {})).map((one) => one.provider)).toContain("tokB");
+  } finally {
+    await made.close();
+  }
+});
+
+test("a pass of the schedule reads each server's daemon config once, and leaves out a host that is slow", async () => {
+  const made = await side();
+  try {
+    expect((await made.scope.run(probesDue, {})).map((one) => one.server)).toEqual([
+      "home",
+      "home",
+      "home",
+      "srv_a",
+    ]);
+    expect(made.calls.filter((one) => /listHosts|getDaemonConfig/.test(one))).toEqual([
+      "home listHosts",
+      "home getDaemonConfig",
+      "srv_a getDaemonConfig",
+    ]);
+
+    // box A does not answer: after HOST_MS this server's logins go on without it
+    made.slow.add("srv_a");
+    const due = made.scope.run(probesDue, {});
+    await expect
+      .poll(() => made.calls.filter((one) => one === "srv_a getDaemonConfig").length)
+      .toBe(2);
+    made.clock.advance(5_000);
+    expect(await due).toEqual([
+      { server: "home", provider: "tokA" },
+      { server: "home", provider: "tokB" },
+      { server: "home", provider: "kept" },
+    ]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("the probes file keeps the newest outcome of each kind: late ones never undo newer ones", async () => {
+  const made = await side();
+  try {
+    const key = `tok:${hex("tok-test-a")}`;
+    const windows = [{ id: "5h", usedPct: 10, resetsAt: "", status: "allowed" }];
+    const at = (minute: number) => `2026-12-21T12:0${minute}:00.000Z`;
+    const next = (
+      before: Probe[],
+      minute: number,
+      outcome: { kind: "read"; windows: typeof windows } | { kind: "failed"; why: string },
+    ) => made.scope.run(probeNext, { input: { before, key, at: at(minute), outcome } });
+    const failed = { kind: "failed", why: "request failed: status 500" } as const;
+    const read = { kind: "read", windows } as const;
+
+    // good at :1, failed at :3; a good read that started at :2 ends last: the newer failure stays
+    const good = await next([], 1, read);
+    const broke = await next(good, 3, failed);
+    expect(await next(broke, 2, read)).toEqual([
+      { key, at: at(2), windows, failed: { why: failed.why, at: at(3) } },
+    ]);
+    // a good read after the failure clears it
+    expect(await next(broke, 4, read)).toEqual([{ key, at: at(4), windows, failed: null }]);
+    // a failure that started before a newer one, or before a newer good read, changes nothing
+    expect(await next(broke, 2, { kind: "failed", why: "request failed: no answer" })).toEqual(
+      broke,
+    );
+    expect(await next(good, 0, failed)).toEqual(good);
   } finally {
     await made.close();
   }

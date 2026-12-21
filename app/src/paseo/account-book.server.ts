@@ -80,7 +80,7 @@ const directorySaid = z.object({
 });
 
 /** Each server has this long to answer, as Accounts waits for a host (profiles.server.ts). */
-const HOST_MS = 5_000;
+export const HOST_MS = 5_000;
 
 /** The room a report gives: 100 - its most used window whose reset has not passed; none when there is no report. */
 export const roomOf = operation({

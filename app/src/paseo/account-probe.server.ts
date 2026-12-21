@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 
 import { configOf } from "@/board/page.server";
 
-import { keptEnv, printOf, secretOf, targetsOf } from "./account-book.server";
+import { HOST_MS, keptEnv, printOf, secretOf, targetsOf } from "./account-book.server";
 import type { ProbeAnswer } from "./account-contract";
 import {
   probeKeep,
@@ -208,21 +208,21 @@ export const tokenWhy = operation({
   },
 });
 
-/**
- * The token one profile signs in with, read on the server: from the daemon's config of its server, or on this server
- * from the profile folder's settings.json too. Its login key with it. Refused, with why, when there is none to read.
- */
-export const probeToken = operation({
-  label: "paseo.accounts.probe.token",
-  depends: { probeConfig, keptEnv, secretOf, printOf, tokenWhy },
-  run: async (
-    { probeConfig, keptEnv, secretOf, printOf, tokenWhy },
-    { input }: { input: { server: string; provider: string } },
-  ) => {
-    const read = await probeConfig.run({ input: input.server });
-    if (!read) return { kind: "refused", why: "token not readable on that server" } as const;
+/** A daemon config's providers, as the probe reads them. */
+type Providers = NonNullable<z.infer<typeof configSaid>["config"]["providers"]>;
 
-    const { home, providers } = read;
+/**
+ * The token one profile signs in with, from its server's daemon config (read once), or on this server from the profile
+ * folder's settings.json too. Its login key with it. Refused, with why, when there is none.
+ */
+export const tokenIn = operation({
+  label: "paseo.accounts.probe.tokenIn",
+  depends: { keptEnv, secretOf, printOf, tokenWhy },
+  run: async (
+    { keptEnv, secretOf, printOf, tokenWhy },
+    { input }: { input: { home: boolean; providers: Providers; provider: string } },
+  ) => {
+    const { home, providers } = input;
     const set = providers[input.provider] ?? {};
     const env = set.env ?? {};
     const base = set.extends ?? input.provider;
@@ -235,6 +235,55 @@ export const probeToken = operation({
 
     const why = tokenWhy.run({ input: { home, base, env, secret: secret.kind } });
     return { kind: "refused", why } as const;
+  },
+});
+
+/** The token one profile on a server signs in with: that server's daemon config, then tokenIn. */
+export const probeToken = operation({
+  label: "paseo.accounts.probe.token",
+  depends: { probeConfig, tokenIn },
+  run: async (
+    { probeConfig, tokenIn },
+    { input }: { input: { server: string; provider: string } },
+  ) => {
+    const read = await probeConfig.run({ input: input.server });
+    if (!read) return { kind: "refused", why: "token not readable on that server" } as const;
+
+    return tokenIn.run({ input: { ...read, provider: input.provider } });
+  },
+});
+
+/**
+ * One server's daemon config for a pass of the schedule (undefined: this daemon): its providers, or null when it fails
+ * or does not answer in HOST_MS, as Accounts waits for a host; the others go on.
+ */
+export const configWithin = operation({
+  label: "paseo.accounts.probe.configWithin",
+  depends: { link },
+  run: async (
+    { link },
+    {
+      input: server,
+      clock,
+    }: {
+      input: string | undefined;
+      clock: { sleep: (ms: number, signal?: AbortSignal) => Promise<void> };
+    },
+  ): Promise<Providers | null> => {
+    const stop = new AbortController();
+    const late = clock.sleep(HOST_MS, stop.signal).then(
+      () => null,
+      () => null,
+    );
+
+    const asked = link
+      .call("getDaemonConfig", [], server)
+      .then((data) => configSaid.safeParse(data).data?.config.providers ?? {})
+      .catch(() => null);
+
+    const got = await Promise.race([asked, late]);
+    stop.abort();
+    return got;
   },
 });
 
@@ -313,9 +362,9 @@ export const accountProbe = operation({
  */
 export const probesDue = operation({
   label: "paseo.accounts.probe.due",
-  depends: { configOf, link, targetsOf, probeToken, probesFile, probesRead, probesLive },
+  depends: { configOf, link, targetsOf, configWithin, tokenIn, probesFile, probesRead, probesLive },
   run: async (
-    { configOf, link, targetsOf, probeToken, probesFile, probesRead, probesLive },
+    { configOf, link, targetsOf, configWithin, tokenIn, probesFile, probesRead, probesLive },
     { clock }: { clock: { currentTimeMillis: () => number } },
   ) => {
     const { file, home } = configOf.run();
@@ -336,11 +385,28 @@ export const probesDue = operation({
       return Math.max(...tried, probesLive.tried.get(key) ?? 0);
     };
 
-    const places = servers
-      .filter((one) => one.id !== "")
-      .flatMap((one) => accounts.map((provider) => ({ server: one.id, provider })));
+    // each server's daemon config once in this pass; one that fails or is slow is left out of it
+    const snapshots = await Promise.all(
+      servers
+        .filter((one) => one.id !== "")
+        .map(async (one) => ({ ...one, providers: await configWithin.run({ input: one.server }) })),
+    );
+    const places = snapshots.flatMap(({ server, id, providers }) =>
+      providers === null
+        ? []
+        : accounts.map((provider) => ({
+            server: id,
+            home: server === undefined,
+            providers,
+            provider,
+          })),
+    );
     const read = await Promise.all(
-      places.map(async (place) => ({ ...place, token: await probeToken.run({ input: place }) })),
+      places.map(async ({ server, provider, ...rest }) => ({
+        server,
+        provider,
+        token: await tokenIn.run({ input: { ...rest, provider } }),
+      })),
     );
     // one probe for each token, however many profiles and servers share it
     const keys = new Set<string>();

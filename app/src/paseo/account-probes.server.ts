@@ -82,10 +82,24 @@ export const probesLoad = operation({
  * One probe's outcome for a login, into what was kept: a good read replaces its windows and clears its failure; a
  * failed one keeps the last good read and says why.
  */
+/**
+ * Whether a probe's outcome ends late: a good read that started before the last good one, or a failure that started
+ * before the last good one or the last failure. The newer one stays.
+ */
+export const probeLate = operation({
+  label: "paseo.accounts.probes.late",
+  run: (_, { input }: { input: { was: Probe; at: string; good: boolean } }) => {
+    const { was, at, good } = input;
+    const failedAt = was.failed?.at ?? "";
+    return good ? was.at > at : was.at > at || failedAt > at;
+  },
+});
+
 export const probeNext = operation({
   label: "paseo.accounts.probes.next",
+  depends: { probeLate },
   run: (
-    _,
+    { probeLate },
     {
       input,
     }: {
@@ -99,12 +113,13 @@ export const probeNext = operation({
   ): Probe[] => {
     const { before, key, at, outcome } = input;
     const was = before.find((one) => one.key === key) ?? { key, at: "", windows: [], failed: null };
-    // a probe that started before the last good one ends late: the newer one stays
-    if (was.at > at) return before;
+    if (probeLate.run({ input: { was, at, good: outcome.kind === "read" } })) return before;
 
+    // a good read clears only a failure older than itself
+    const newer = was.failed && was.failed.at > at ? was.failed : null;
     const next: Probe =
       outcome.kind === "read"
-        ? { key, at, windows: outcome.windows, failed: null }
+        ? { key, at, windows: outcome.windows, failed: newer }
         : { ...was, failed: { why: outcome.why, at } };
     return [...before.filter((one) => one.key !== key), next];
   },
