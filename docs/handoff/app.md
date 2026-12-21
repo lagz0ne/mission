@@ -522,6 +522,9 @@ In the ledger: `mission ledger mission/app --verify`.
   server side goes live with the next mission bin install (`~/.local/bin`, Duke's yes). `mission start` (home and
   --host) skips an account a heartbeat found out too (aedf415b: heartbeatOuts in src/mission/accounts.ts; a port of
   several daemons names a workspace's owner with workspaceHost; the daemon beside the home is not checked).
+- eng-read-reuse (b1844df3, live src-9898018 12-21 12:40; way back src-42e0870): engines.read and compact.read reuse a
+  read in flight and an answer under 15 s old for the route's warmup (enginesReader, src/paseo/engines.ts); a refresh
+  or a read after a save always reads. bugee's sweep had 5-6 drops of each when a page was left.
 - work-hover (8ed8a295): the test measured a row before the mission's facts came (the board, after the chat's first
   rows), so the row moved 120 px. It waits for [data-facts] now; in the app the board is read before a chat opens.
 
