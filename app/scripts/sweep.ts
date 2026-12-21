@@ -1090,36 +1090,10 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   });
 
   await step("recents-switch", async () => {
-    // desktop: the Rail's recents, while the menu is folded; a phone has no Rail, so back and forth through the menu
-    if (view === "phone") {
-      const visited = [...heights.keys()];
-      for (const key of visited.slice(-3).reverse()) await pick(key);
-      return "phone: no Rail; back through " + visited.slice(-3).reverse().join(" -> ");
-    }
-
-    const links = page.locator("nav[aria-label='Places'] a[data-recent]").filter({ visible: true });
-    const count = await links.count();
-    if (count === 0) {
-      return (
-        "no recents on the Rail (the menu shows as a column: data-fold " +
-        (await page.locator("nav[aria-label='Missions menu']").getAttribute("data-fold")) +
-        ")"
-      );
-    }
-
-    const went: string[] = [];
-    for (let at = 0; at < 3; at++) {
-      const link = page
-        .locator("nav[aria-label='Places'] a[data-recent]")
-        .filter({ visible: true })
-        .first();
-      if (!(await link.count())) break;
-      went.push((await link.getAttribute("data-recent")) ?? "");
-      await link.click();
-      await page.waitForTimeout(1200);
-    }
-
-    return count + " recents; went " + went.join(" -> ");
+    // back and forth through the menu on both views: the Rail draws no mission keys (mission/app 4a35c3d, 12-21)
+    const visited = [...heights.keys()];
+    for (const key of visited.slice(-3).reverse()) await pick(key);
+    return view + ": back through the menu " + visited.slice(-3).reverse().join(" -> ");
   });
 
   // --scroll-chat: this mission's chat, not the longest one seen
