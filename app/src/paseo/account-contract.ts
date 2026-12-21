@@ -171,6 +171,8 @@ export type LoginBook = {
   kind: "read";
   logins: Login[];
   servers: { server: string; name: string; note: string }[];
+  /** why the logins seen could not be kept for next time ("" when kept); the book still shows */
+  note: string;
 };
 
 /** The logins as a tab reads them: the book, or why not (the connection was lost). */

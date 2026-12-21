@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 
 import { disk } from "@repo/server/disk.ts";
@@ -11,7 +19,7 @@ import { expect, test } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
 import { loginBook, readLogins } from "@/paseo/account-book";
-import { accountBook } from "@/paseo/account-book.server";
+import { accountBook, seenWrite } from "@/paseo/account-book.server";
 import type { Login } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { daemonEnv } from "@/paseo/own.server";
@@ -407,7 +415,7 @@ test("a tab reads the logins through the server, and says so when the connection
   await gone.close();
 
   try {
-    const read = { kind: "read", logins: [], servers: [] };
+    const read = { kind: "read", logins: [], servers: [], note: "" };
     expect(await live.run(readLogins, { input: {} })).toEqual(read);
     expect(live.resolve(loginBook)).toEqual(read);
 
@@ -556,6 +564,61 @@ test("a Codex key kept in CODEX_HOME is its login; a report that proves nothing 
 
     // one read of the agents gives the leads, the chats and the agents to ask Paseo about
     expect(made.calls.filter((one) => one === "home fetchAgents")).toHaveLength(1);
+  } finally {
+    await made.close();
+  }
+});
+
+test("keeping the logins seen is best-effort, one write at a time, and forgets a key once the profile signs in another way", async () => {
+  const one = (agent: string, env: Record<string, string> = {}): Server => ({
+    entries: [{ provider: "claude", label: "Claude" }],
+    providers: { claude: { env } },
+    agents: agent ? [{ id: agent, provider: "claude" }] : [],
+    reports: agent ? { [agent]: [report("acct-1.org-1", 10)] } : {},
+  });
+  let servers: Record<string, Server> = {};
+  const made = await side(() => {
+    servers = { home: one("l1"), srv_a: one("c1") };
+    return servers;
+  }, [online("srv_a", "Box A")]);
+  const dir = `${made.root}/state`;
+  const file = `${dir}/account-logins.json`;
+  const read = (state = dir) =>
+    made.scope.run(accountBook, { input: {}, tags: [daemonEnv({ APP_STATE_DIR: state })] });
+  const kept = () =>
+    JSON.parse(readFileSync(file, "utf8"))
+      .seen.map((seen: { server: string }) => seen.server)
+      .sort();
+
+  try {
+    // a folder that cannot be made (a file is in its way): the logins still show, with why they were not kept
+    writeFileSync(`${made.root}/blocked`, "");
+    const blocked = await read(`${made.root}/blocked/state`);
+    expect(blocked.logins.map((login) => login.places.length)).toEqual([2]);
+    expect(blocked.note).toMatch(/^Could not keep the logins seen: /);
+
+    // two reads at once: both keys are kept, and no temp file is left
+    expect((await Promise.all([read(), read()])).map((book) => book.note)).toEqual(["", ""]);
+    expect(kept()).toEqual(["home", "srv_a"]);
+    const at = "2026-12-21T12:00:00.000Z";
+    const key = (server: string) => ({ server, provider: "p", key: "sub:aaaaaaaaaaaa", at });
+    const writes = ["x1", "x2", "x3"].map((server) =>
+      made.scope.run(seenWrite, { input: { path: file, now: [key(server)], drop: [] } }),
+    );
+    expect(await Promise.all(writes)).toEqual(["", "", ""]);
+    expect(kept()).toEqual(["home", "srv_a", "x1", "x2", "x3"]);
+    expect(readdirSync(dir)).toEqual(["account-logins.json"]);
+
+    // box A's profile signs in with a token now: its old key goes, so it does not come back when the token does
+    servers.srv_a = one("", { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-3" });
+    expect((await read()).note).toBe("");
+    expect(kept()).toEqual(["home", "x1", "x2", "x3"]);
+    servers.srv_a = one("");
+    const after = await read();
+    expect(after.logins.map((login) => login.key)).toEqual([
+      `sub:${hex("claude:acct-1.org-1")}`,
+      "srv_a/claude",
+    ]);
   } finally {
     await made.close();
   }

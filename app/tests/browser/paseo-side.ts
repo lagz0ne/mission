@@ -242,7 +242,7 @@ export const enginesSaid = operation({
 const loginsSaid = operation({
   label: "test.side.logins",
   input: paseoApi["accounts.book"].input,
-  run: (): LoginBook => ({ kind: "read", logins: [], servers: [] }),
+  run: (): LoginBook => ({ kind: "read", logins: [], servers: [], note: "" }),
 });
 
 export function serverSide(fake: Link) {

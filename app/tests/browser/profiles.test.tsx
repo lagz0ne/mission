@@ -416,6 +416,8 @@ test("a profile added in Settings shows in the list, signed out; a name with no 
     },
     chmod: async () => undefined,
     writeFile: async () => undefined,
+    rename: async () => undefined,
+    rm: async () => undefined,
   };
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
@@ -602,6 +604,8 @@ test("a profile keeps a long-term token from its row: Claude's in its folder, Co
       wrote.push(`${typeof file === "string" ? file : ""} ${typeof text === "string" ? text : ""}`);
       return undefined;
     },
+    rename: async () => undefined,
+    rm: async () => undefined,
   };
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),

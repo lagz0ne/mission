@@ -125,6 +125,7 @@ paseo.accounts.book.secret apikey writes{}
 paseo.accounts.book.secret none writes{}
 paseo.accounts.book.secret token writes{}
 paseo.accounts.book.seenFile value writes{}
+paseo.accounts.book.seenNext value writes{}
 paseo.accounts.book.seenRead value writes{}
 paseo.accounts.book.seenWrite value writes{}
 paseo.accounts.book.server value writes{}
