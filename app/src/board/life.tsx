@@ -460,8 +460,11 @@ export function LeadControls({
     leads.same,
   );
   const lead = leads.agentOf(pick);
-  // its lead on a linked host, or more than one: the held menu starts no second one here
-  const far = pick.kind === "many" || (pick.kind === "one" && pick.lead.server !== "");
+  // its lead on a linked host, or more than one: the held menu starts no second one here; that host out of reach:
+  // it cannot be told anything now, so no stop and no retire (as the foot's menu is off then)
+  const away = leads.farOf(pick);
+  const far = pick.kind === "many" || away !== undefined;
+  const stale = away?.stale === true;
   const key = `${project}/${slug}`;
   const ask = useRun(askRetire);
   const askHalt = useRun(askStop);
@@ -474,9 +477,9 @@ export function LeadControls({
         lead={lead}
         far={far}
         many={pick.kind === "many"}
-        busy={start.status === "pending"}
+        busy={start.status === "pending" || stale}
         starting={start.status === "pending"}
-        stopping={false}
+        stopping={stale}
         onStart={() => start.run({ input: { project, slug } })}
         onStop={() => askHalt.run({ input: key })}
         onRetire={() => ask.run({ input: key })}
@@ -613,7 +616,7 @@ function FootLine(props: {
   lead: { id: string; status: string } | undefined;
   /** its lead runs on a linked host: said with the host, and no second one starts here */
   far: LeadAt | undefined;
-  /** a retire runs and the lead is archived already: said so, and no start */
+  /** a retire runs and its lead is archived already: said so, and the menu is off */
   retiring: boolean;
   busy: boolean;
   starting: boolean;
@@ -628,22 +631,19 @@ function FootLine(props: {
       data-far-lead={props.far?.server}
       className="flex min-w-0 items-center gap-3"
     >
-      {props.retiring ? (
-        <LeadWord status="retiring" />
-      ) : props.far ? (
-        <FarWord lead={props.far} />
-      ) : (
-        <LeadWord status={props.lead?.status ?? ""} />
-      )}
-      <FootMenu busy={props.busy || props.stopping}>
-        <Commands
-          look={{ kind: "foot" }}
-          {...props}
-          far={props.far !== undefined || props.retiring}
-        />
+      <FootWord retiring={props.retiring} far={props.far} status={props.lead?.status ?? ""} />
+      <FootMenu busy={props.busy || props.stopping || props.retiring}>
+        <Commands look={{ kind: "foot" }} {...props} far={props.far !== undefined} />
       </FootMenu>
     </div>
   );
+}
+
+/** The foot's word: a retire that runs; a lead on a linked host, with its host; else the lead's state here. */
+function FootWord(props: { retiring: boolean; far: LeadAt | undefined; status: string }) {
+  if (props.retiring) return <LeadWord status="retiring" />;
+
+  return props.far ? <FarWord lead={props.far} /> : <LeadWord status={props.status} />;
 }
 
 /**
@@ -688,7 +688,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const lead = leads.agentOf(pick);
   const far = leads.farOf(pick);
   const key = `${project}/${slug}`;
-  const held = useData(retiring, (now) => now.mission === key);
+  const held = useData(retiring, (now) => (now.mission === key ? now.lead : ""));
   const ask = useRun(askFoot);
   const life = useRun(board.api["mission.run"]);
   const retire = useRun(retireMission);
@@ -704,7 +704,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
       <FootLine
         lead={lead}
         far={far}
-        retiring={held && !lead}
+        retiring={leads.heldOver(pick, held)}
         busy={busy}
         starting={life.status === "pending"}
         stopping={halt.status === "pending"}

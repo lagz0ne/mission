@@ -782,8 +782,11 @@ export function MissionChat({ project, slug }: Key) {
   const one = pick.kind === "one" ? pick.lead : undefined;
   // a retire that runs keeps its lead's chat: `mission retire` archives the lead first (retiring, board/admin.ts)
   const held = useData(retiring, (now) => (now.mission === `${project}/${slug}` ? now.lead : ""));
-  const lead =
-    (one && (one.server === "" || routed[one.agent.id] === one.server) ? one.agent.id : "") || held;
+  const lead = leads.heldOver(pick, held)
+    ? held
+    : one && (one.server === "" || routed[one.agent.id] === one.server)
+      ? one.agent.id
+      : "";
   const swiper = useResource(swipe);
   const shown = useData(chat);
   const brief = useRun(setChat);

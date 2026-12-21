@@ -71,6 +71,15 @@ export const leadOf = resource({
     /** the one lead when it runs on a linked host; here, many, none or unknown: undefined */
     farOf: (pick: LeadPick) =>
       pick.kind === "one" && pick.lead.server !== "" ? pick.lead : undefined,
+    /**
+     * A retire's lead (retiring, src/board/admin.ts) is shown over this pick: it holds one, and the pick has no open
+     * lead (none, not known, or an older closed one); never over many, and never over an open lead, the retire's own
+     * before `mission retire` archives it, or a new one started after.
+     */
+    heldOver: (pick: LeadPick, held: string) =>
+      held !== "" &&
+      pick.kind !== "many" &&
+      !(pick.kind === "one" && pick.lead.agent.status !== "closed"),
     /** the one lead's agent when it runs here (the home daemon); on a host, many, none or unknown: undefined */
     homeOf: (pick: LeadPick) =>
       pick.kind === "one" && pick.lead.server === "" ? pick.lead.agent : undefined,

@@ -38,8 +38,12 @@ export const retireMission = operation({
   run: async ({ agents, far, pick, halt, held, run, go }, { input }) => {
     const now = () =>
       pick.agentOf(pick.of({ ...input, agents: agents.get(), far: far.get(), reach: "on" }));
+    // a lead on a host out of reach cannot be stopped now: its row is the last seen (mission retire says what it can)
+    const reached = () =>
+      !pick.farOf(pick.of({ ...input, agents: agents.get(), far: far.get(), reach: "on" }))?.stale;
     const lead = now()?.id ?? "";
-    const working = () => lead !== "" && now()?.id === lead && now()?.status === "running";
+    const working = () =>
+      lead !== "" && now()?.id === lead && now()?.status === "running" && reached();
     held.set({ mission: `${input.project}/${input.slug}`, lead });
 
     // as the chat's stop (src/paseo/feed.ts): Paseo cancels the lead's turn, through its host for a far lead

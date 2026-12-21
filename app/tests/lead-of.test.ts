@@ -78,11 +78,25 @@ test("an old closed lead here never takes the page from the running one on a hos
     far: [far(agent("s", "running"), true)],
   });
   expect(stale.kind === "one" && stale.lead.stale).toBe(true);
-  await scope.close();
 
   // a lead that comes to wait in a terminal is a new pick for a screen, though its status and time stay
   const calm = pick.of({ ...base, agents: [agent("t", "idle")], far: [] });
-  const waits = pick.of({ ...base, agents: [{ ...agent("t", "idle"), terminal: { id: "t1", workspace: "w1", name: "lead" } }], far: [] });
+  const waits = pick.of({
+    ...base,
+    agents: [{ ...agent("t", "idle"), terminal: { id: "t1", workspace: "w1", name: "lead" } }],
+    far: [],
+  });
   expect(pick.same(calm, calm)).toBe(true);
   expect(pick.same(calm, waits)).toBe(false);
+
+  // a retire's lead (retiring) shows over none and over an older closed one; never over an open lead or many
+  const none = pick.of({ ...base, agents: [], far: [] });
+  expect(pick.heldOver(none, "far-1")).toBe(true);
+  expect(pick.heldOver(none, "")).toBe(false);
+  expect(
+    pick.heldOver(pick.of({ ...base, agents: [agent("old", "closed")], far: [] }), "far-1"),
+  ).toBe(true);
+  expect(pick.heldOver(calm, "far-1")).toBe(false);
+  expect(pick.heldOver(two, "far-1")).toBe(false);
+  await scope.close();
 });

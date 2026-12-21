@@ -259,6 +259,8 @@ test("a far lead retires from its foot: its turn stopped through its host, and t
   });
   const screen = await openMission("/m/mission/zero-issues", {
     missions: [mission("zero-issues", [leg("build", "now")])],
+    // an older lead here, closed: once the far one is archived, it must not take the page (codex, xr-s5)
+    leads: { "zero-issues": "closed" },
     farLeads: { "zero-issues": "running" },
     runHold: { held },
     timelines: {
