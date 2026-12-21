@@ -20,6 +20,7 @@ import {
   type HarnessRead,
   type HarnessSaved,
 } from "./account-contract";
+import { moveAsk, workAsk, type AccountMoved, type WorkRead } from "./account-move-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farLeads, farReach } from "./far";
 
@@ -412,6 +413,8 @@ export const paseoApi = rpc({
   "accounts.book": { input: z.object({}), output: z.custom<LoginsRead>() },
   "accounts.probe": { input: probeAsk, output: z.custom<ProbeAnswer>() },
   "accounts.add": { input: accountAdd, output: z.custom<AccountAdded>() },
+  "accounts.work": { input: workAsk, output: z.custom<WorkRead>() },
+  "accounts.move": { input: moveAsk, output: z.custom<AccountMoved>() },
   "harness.read": { input: z.object({}), output: z.custom<HarnessRead>() },
   "harness.set": { input: harnessChange, output: z.custom<HarnessSaved>() },
   "profiles.signin": {

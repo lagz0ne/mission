@@ -23,6 +23,7 @@ import { inspect } from "@/inspect";
 import { inspectServer } from "@/inspect/inspect.server";
 import { accountAdd } from "@/paseo/account-add.server";
 import { accountBook } from "@/paseo/account-book.server";
+import { accountMove, accountWork } from "@/paseo/account-move.server";
 import { accountProbe, accountProbes } from "@/paseo/account-probe.server";
 import { accountChange } from "@/paseo/accounts.server";
 import { attachment } from "@/paseo/attachment.server";
@@ -240,6 +241,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "accounts.book": accountBook,
           "accounts.probe": accountProbe,
           "accounts.add": accountAdd,
+          "accounts.work": accountWork,
+          "accounts.move": accountMove,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.signin": profileSignIn,

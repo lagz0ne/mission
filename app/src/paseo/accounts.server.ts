@@ -24,6 +24,8 @@ const agent = z.object({
   model: z.nullish(z.string()),
   currentModeId: z.nullish(z.string()),
   thinkingOptionId: z.nullish(z.string()),
+  title: z.nullish(z.string()),
+  status: z.optional(z.string()),
 });
 
 export type Lead = z.infer<typeof agent>;
@@ -265,7 +267,7 @@ const quota = z.object({
   ),
 });
 
-const eligible = operation({
+export const eligible = operation({
   label: "accounts.eligible",
   depends: { accountLogin, link },
   run: async (
@@ -417,7 +419,8 @@ const migrate = operation({
   },
 });
 
-const busy = resource({ label: "accounts.busy", factory: () => new Set<string>() });
+/** One account change at a time on a server: a toggle, a defaults save, a move. */
+export const busy = resource({ label: "accounts.busy", factory: () => new Set<string>() });
 
 const toggleAccount = operation({
   label: "accounts.toggle",
