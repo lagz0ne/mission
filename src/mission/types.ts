@@ -27,6 +27,8 @@ export interface Config {
   /** the accounts a lead may run on, and the used % at which an account counts as out (mission/account-auto-rotation);
    *  none: every lead runs on `lead`, as before */
   rotation?: Rotation;
+  /** "probe": the heartbeat of accounts with no usage read (server/heartbeat.ts); none: the defaults */
+  probe?: { beatMs: number; dir: string; cheap: Record<string, { model: string; thinking: string }> };
   /** idle compaction (server/compact.ts): an idle Claude or Codex agent with a big context gets "/compact" before its
    *  prompt cache expires; none: no compaction */
   compact?: Compact;
@@ -232,6 +234,9 @@ export interface PaseoPort {
   typeTerminal?(id: string, data: string): Promise<void>;
   /** each account's usage, as the daemon reports it (Paseo's listProviderUsage); only a port on a daemon has it */
   usage?(): Promise<PortUsage[]>;
+  /** starts the heartbeat chat of an account (server/heartbeat.ts): a background agent in a background workspace on dir,
+   *  on the account's cheapest model and lowest thinking, labelled role=heartbeat and account; gives its id */
+  heartbeat?(h: { account: string; model: string; thinking: string; dir: string; prompt: string }): Promise<string>;
   /** the providers the daemon has turned on (Paseo's providers snapshot): the accounts a lead there can move to */
   providers?(): Promise<string[]>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */

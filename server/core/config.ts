@@ -32,6 +32,9 @@ export interface Config {
   rotation?: { accounts: string[]; switchAt: number; fallback?: string[] };
   /** "compact": idle compaction (server/compact.ts); none: no compaction */
   compact?: CompactWord;
+  /** "probe": the heartbeat of accounts with no usage read (server/heartbeat.ts): how often, in which folder, and each
+   *  harness's cheapest model and lowest thinking; none: the defaults (probeOf) */
+  probe?: { beatMs: number; dir: string; cheap: Record<string, { model: string; thinking: string }> };
   /** the mediator of lead messages (docs/missions/mission-mediator.md): "off" (left out) or "shadow"; mission_send reads it */
   mediator?: "off" | "shadow" | "on";
   /** on: the minutes of a receiver's window (mediatorWindow; 15) */
@@ -57,6 +60,24 @@ export function rotationOf(v: unknown): { rotation?: { accounts: string[]; switc
 }
 
 type Window = { fromMin: number; toMin: number; minTokens: number };
+/** "probe": { "beatMs": <ms, 60000 to 300000; 270000 when not given>, "dir": <a folder every host has; "/tmp">,
+ *  "cheap": { <harness>: { "model": <id>, "thinking": <option id> } } } (the human 12-20: the heartbeat at the cheapest
+ *  model and lowest effort, no longer apart than 5 min). A harness the word does not name keeps its default. Gives none
+ *  when the word is not an object: the heartbeat runs with the defaults (server/heartbeat.ts). */
+export function probeOf(v: unknown): { probe?: { beatMs: number; dir: string; cheap: Record<string, { model: string; thinking: string }> } } {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  const ms = Number(Reflect.get(v, "beatMs"));
+  const dir = Reflect.get(v, "dir");
+  const said = Reflect.get(v, "cheap");
+  const cheap: Record<string, { model: string; thinking: string }> = {};
+  for (const [h, one] of Object.entries(said && typeof said === "object" ? said : {})) {
+    const model = one && typeof one === "object" ? Reflect.get(one, "model") : undefined;
+    const thinking = one && typeof one === "object" ? Reflect.get(one, "thinking") : undefined;
+    if (typeof model === "string" && model) cheap[h] = { model, thinking: typeof thinking === "string" ? thinking : "" };
+  }
+  return { probe: { beatMs: Number.isFinite(ms) ? Math.min(300_000, Math.max(60_000, ms)) : 270_000, dir: typeof dir === "string" && dir ? dir : "/tmp", cheap } };
+}
+
 /** "compact", as read: a window for each harness that is on, the labels left out, and whether every agent counts */
 export type CompactWord = { claude?: Window; codex?: Window; skipLabels: string[]; everyone?: boolean };
 /** the windows when the word does not say: Claude's 1-hour cache, Codex's about 30 minutes (box codex-idle-compact) */
@@ -138,6 +159,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     mainOnly: mainOnlyOf(raw.worktrees),
     ...rotationOf(raw.rotation),
     ...compactOf(raw.compact),
+    ...probeOf(raw.probe),
     mediator,
     mediatorWindow,
   };

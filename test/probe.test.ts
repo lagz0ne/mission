@@ -2,7 +2,7 @@
 // heartbeat; the rotation keeper hands each host's probes on, and a read that failed hands none.
 import { expect, test } from "bun:test";
 
-import { NO_READ, probesOf } from "../server/probe.ts";
+import { mergeProbes, NO_READ, probesOf, probesRead } from "../server/probe.ts";
 import { keepAccounts } from "../server/rotation.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
 
@@ -65,4 +65,21 @@ test("probes that are not kept are said, and the rotation goes on", async () => 
   k.close();
   expect(said[0]).toBe("accounts: home: its probes were not kept: disk full");
   expect(switched).toEqual(["aaaaaaa-1 claude-t"]);
+});
+
+test("a usage read names the host's accounts: one it leaves out goes; its wait keeps the heartbeat's word; a heartbeat adds only its own", () => {
+  const hb = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: false, why: "expired", at: AT - 1 };
+  const gone = { id: "old", host: "h", by: "usage" as const, ok: true, why: "", at: AT - 1 };
+  const wait = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: null, why: NO_READ, at: AT };
+  const read = { id: "claude", host: "h", by: "usage" as const, ok: true, why: "", at: AT };
+  expect(mergeProbes([hb, gone], [read, wait], true)).toEqual([read, hb]);
+  expect(mergeProbes([wait], [read, wait], true)).toEqual([read, wait]);
+  const back = { ...hb, ok: true, why: "", at: AT };
+  expect(mergeProbes([read, hb], [back], false)).toEqual([read, back]);
+});
+
+test("a kept probe that does not read is left out", () => {
+  const ok = { id: "a", host: "h", by: "usage", ok: true, why: "", at: 1 };
+  expect(probesRead([ok, { ...ok, by: "x" }, { ...ok, ok: "yes" }, null, { ...ok, at: "1" }, { ...ok, ok: null }])).toEqual([ok, { ...ok, ok: null }]);
+  expect(probesRead({})).toEqual([]);
 });

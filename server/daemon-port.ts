@@ -141,6 +141,13 @@ export function portOn(c: any): PaseoPort {
       return scheduleRow(r.schedule);
     },
     // each account's usage, as the Paseo app shows it (mission/account-auto-rotation)
+    heartbeat: (h) => as("Failed to create agent", async () => {
+      const w = await c.createWorkspace({ source: { kind: "directory", path: h.dir }, title: "mission heartbeat", background: true, idempotencyKey: "mission-heartbeat:" + h.dir });
+      if (!w?.workspace?.id) throw new Error("no workspace for the heartbeat on " + h.dir + ": " + String(w?.error ?? "no reason"));
+      const a = await c.createAgent({ provider: h.account, cwd: h.dir, workspaceId: String(w.workspace.id), title: "heartbeat " + h.account, model: h.model,
+        ...(h.thinking ? { thinkingOptionId: h.thinking } : {}), initialPrompt: h.prompt, labels: { role: "heartbeat", account: h.account }, background: true });
+      return String(a.id);
+    }),
     usage: () => as("Failed to list provider usage", async () =>
       ((await c.listProviderUsage()).providers ?? []).map((p: any) => ({ id: p.providerId, status: p.status, error: p.error ?? "",
         windows: (p.windows ?? []).map((w: any) => ({ id: w.id, usedPct: typeof w.usedPct === "number" ? w.usedPct : null, resetsAt: w.resetsAt ?? "" })) }))),

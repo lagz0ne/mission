@@ -330,7 +330,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
-  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig }, { portOn, hostPort }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts")]);
+  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig }, { portOn, hostPort }, { keepHeartbeats }, { mergeProbes, probesRead }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts")]);
   const ports = async () => {
     const d = await daemon();
     const rows = await paseoHosts(d.c).catch(() => [] as PaseoHost[]);
@@ -349,12 +349,19 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // each host's account probes (server/probe.ts), by its id, for Engines to show; a host keeps its last probes until its
   // next usage read, also across a restart (a file that does not read starts empty)
   const probeFile = resolve(ledgerDir, ".account-probes.json");
-  const probed: Record<string, unknown> = (() => {
+  const probed: Record<string, ReturnType<typeof probesRead>> = (() => {
     try {
       const kept: unknown = JSON.parse(readFileSync(probeFile, "utf8"));
-      return kept && typeof kept === "object" && !Array.isArray(kept) ? { ...kept } : {};
+      return kept && typeof kept === "object" && !Array.isArray(kept) ? Object.fromEntries(Object.entries(kept).map(([h, l]) => [h, probesRead(l)])) : {};
     } catch { return {}; }
   })();
+  // a usage read names every account of the host (whole); a heartbeat only its own
+  const keepProbes = (host: string, list: ReturnType<typeof probesRead>, whole: boolean): void => {
+    probed[host] = mergeProbes(probed[host] ?? [], list, whole);
+    const tmp = probeFile + "." + process.pid;
+    writeFileSync(tmp, JSON.stringify(probed), { mode: 0o600 });
+    renameSync(tmp, probeFile);
+  };
   const accounts = keepAccounts({
     waits(snapshot) {
       const data = JSON.stringify(snapshot);
@@ -364,16 +371,19 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
       writeFileSync(tmp, data, { mode: 0o600 });
       renameSync(tmp, waitFile);
     },
-    probes(host, list) {
-      probed[host] = list;
-      const tmp = probeFile + "." + process.pid;
-      writeFileSync(tmp, JSON.stringify(probed), { mode: 0o600 });
-      renameSync(tmp, probeFile);
-    },
+    probes: (host, list) => keepProbes(host, list, true),
     cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
     ports,
     // a lead of a mission with no ledger here is another controller's
     ours: (a) => statSync(`${ledgerDir}/${a.labels.project ?? ""}/${a.labels.mission ?? ""}.jsonl`, { throwIfNoEntry: false })?.isFile() === true,
+    say: (l) => say("lead-mcp: " + l + "\n"),
+  });
+  // the heartbeat (server/heartbeat.ts): a background chat for each rotation account that reads no usage (a long-term
+  // token), one short prompt each beat; a write of its probes that fails is said, and it beats on
+  const beats = keepHeartbeats({
+    cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
+    ports,
+    probes: (host, list) => { try { keepProbes(host, list, false); } catch (e) { say("lead-mcp: accounts: heartbeat probes were not kept: " + (e instanceof Error ? e.message : String(e)) + "\n"); } },
     say: (l) => say("lead-mcp: " + l + "\n"),
   });
   // the compaction keeper (server/compact.ts): "/compact" to an idle Claude agent before its prompt cache expires, on the
@@ -402,6 +412,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // a second signal while closing: exit now
   for (const sig of sigs) process.once(sig, () => process.exit(1));
   accounts.close();
+  beats.close();
   await compacts.close();
   mailer?.close();
   await s.close();

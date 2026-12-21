@@ -26,3 +26,29 @@ export function probesOf(host: string, usage: PortUsage[] | null, ids: string[],
   const quiet = [...new Set(ids)].filter((id) => !usage.some((u) => u.id === id) && (!have || have.includes(id)));
   return [...read, ...quiet.map((id): Probe => ({ id, host, by: "heartbeat", ok: null, why: NO_READ, at }))];
 }
+
+/** A probe as a file kept it: one that does not read is left out. */
+export function probesRead(v: unknown): Probe[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((p: unknown): Probe[] => {
+    if (!p || typeof p !== "object") return [];
+    const id = Reflect.get(p, "id"), host = Reflect.get(p, "host"), by = Reflect.get(p, "by"), ok = Reflect.get(p, "ok"), why = Reflect.get(p, "why"), at = Reflect.get(p, "at");
+    if (typeof id !== "string" || typeof host !== "string" || (by !== "usage" && by !== "heartbeat") || typeof why !== "string" || typeof at !== "number") return [];
+    return typeof ok === "boolean" || ok === null ? [{ id, host, by, ok, why, at }] : [];
+  });
+}
+
+/**
+ * A host's probes after new ones. whole: the list of a usage read, which names every account the host has now: one it
+ * leaves out goes, and its "waits on a heartbeat" keeps the heartbeat's last word. Not whole: a heartbeat's, which
+ * says only its own accounts.
+ */
+export function mergeProbes(kept: readonly Probe[], list: readonly Probe[], whole: boolean): Probe[] {
+  const was = new Map(kept.map((p) => [p.id, p]));
+  const next = new Map(whole ? [] : was);
+  for (const p of list) {
+    const old = was.get(p.id);
+    next.set(p.id, p.ok === null && old?.by === "heartbeat" && old.ok !== null ? old : p);
+  }
+  return [...next.values()];
+}

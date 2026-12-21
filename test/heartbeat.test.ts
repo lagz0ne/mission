@@ -1,0 +1,103 @@
+// The heartbeat (server/heartbeat.ts): a rotation account with no usage read gets one background chat on its cheapest
+// model; each beat reads its last turn (ok, not ok with its error, or no news while it runs) and sends one short prompt
+// into the same chat; a day-old chat makes way for a new one.
+import { expect, test } from "bun:test";
+
+import { probeOf } from "../server/core/config.ts";
+import { BEAT_PROMPT, CHAT_MS, keepHeartbeats } from "../server/heartbeat.ts";
+import type { Probe } from "../server/probe.ts";
+import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
+
+const AT = Date.parse("2026-12-21T06:00:00Z");
+const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
+  checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {},
+  rotation: { accounts: ["claude", "claude-t"], switchAt: 95, fallback: ["claude-t", "codex-t", "odd"] } };
+const chat = (account: string, status: string, lastError = "", createdAt = "2026-12-21T05:00:00Z"): PortAgent => ({ id: "hb-" + account, title: null, status,
+  metadata: {}, workspaceId: "w", cwd: "/tmp", createdAt, background: true, provider: account, model: "claude-haiku-5-5", mode: null, thinking: null,
+  labels: { role: "heartbeat", account }, ...(lastError ? { lastError } : {}) });
+
+function world(chats: PortAgent[], usage: PortUsage[] = [{ id: "claude", status: "available", error: "", windows: [] }]) {
+  const did: string[] = [];
+  const port = {
+    usage: async () => usage,
+    providers: async () => ["claude", "claude-t", "codex-t", "odd"],
+    providerBases: async () => ({ "claude-t": "claude", "codex-t": "codex", odd: "gemini" }),
+    agents: async () => chats,
+    heartbeat: async (h: { account: string; model: string; thinking: string; dir: string; prompt: string }) => { did.push(`start ${h.account} ${h.model} ${h.thinking || "-"} ${h.dir} ${h.prompt === BEAT_PROMPT}`); return "new"; },
+    send: async (id: string, text: string) => { did.push(`send ${id} ${text === BEAT_PROMPT}`); return {}; },
+    archiveAgent: async (id: string) => { did.push(`archive ${id}`); return ""; },
+  } as unknown as PaseoPort;
+  return { port, did };
+}
+async function beat(cfg: Config, port: PaseoPort) {
+  const got: [string, Probe[]][] = [];
+  const said: string[] = [];
+  const k = keepHeartbeats({ cfg, now: () => AT, everyMs: 0, say: (l) => said.push(l), probes: (h, l) => got.push([h, l]),
+    ports: async () => ({ ports: [{ name: "smith", id: "srv-s", port }, { name: "far", error: "no route" }], close: async () => {} }) });
+  await k.beat();
+  await k.beat();
+  k.close();
+  return { got, said };
+}
+const withCodex: Config = { ...base, probe: { beatMs: 270_000, dir: "/var/tmp", cheap: { codex: { model: "gpt-mini", thinking: "low" } } } };
+
+test("no chat yet: one starts on the cheapest model, in a background folder; no probe until its turn ends", async () => {
+  const { port, did } = world([]);
+  const { got, said } = await beat(withCodex, port);
+  expect(did).toEqual(["start claude-t claude-haiku-5-5 - /var/tmp true", "start codex-t gpt-mini low /var/tmp true",
+    "start claude-t claude-haiku-5-5 - /var/tmp true", "start codex-t gpt-mini low /var/tmp true"]);
+  expect(got).toEqual([]);
+  // a harness with no cheap model is said once; an account with a usage read gets no chat
+  expect(said).toEqual(['accounts: odd on smith: no cheap model for gemini in "probe": no heartbeat']);
+});
+
+test("a turn that ran is ok, one that failed is not ok with its error; both beat again in the same chat", async () => {
+  const { port, did } = world([chat("claude-t", "idle"), chat("codex-t", "error", "Invalid API key")]);
+  const { got } = await beat(withCodex, port);
+  expect(got[0]).toEqual(["srv-s", [
+    { id: "claude-t", host: "smith", by: "heartbeat", ok: true, why: "", at: AT },
+    { id: "codex-t", host: "smith", by: "heartbeat", ok: false, why: "Invalid API key", at: AT },
+  ]]);
+  expect(did.slice(0, 2)).toEqual(["send hb-claude-t true", "send hb-codex-t true"]);
+});
+
+test("a turn still running is no news and gets no second prompt; a failed one with no words says so", async () => {
+  const { port, did } = world([chat("claude-t", "running"), chat("codex-t", "error")]);
+  const { got } = await beat(withCodex, port);
+  expect(got[0]).toEqual(["srv-s", [{ id: "codex-t", host: "smith", by: "heartbeat", ok: false, why: "its turn failed", at: AT }]]);
+  expect(did.filter((d) => d.includes("claude-t"))).toEqual([]);
+});
+
+test("a day-old chat is archived and a new one starts; its last word still counts", async () => {
+  const old = new Date(AT - CHAT_MS).toISOString();
+  const { port, did } = world([chat("claude-t", "idle", "", old)]);
+  const { got } = await beat(base, port);
+  expect(did.slice(0, 2)).toEqual(["archive hb-claude-t", "start claude-t claude-haiku-5-5 - /tmp true"]);
+  expect(got[0]?.[1].map((p) => p.ok)).toEqual([true]);
+});
+
+test("no rotation: no beat; a port with no heartbeat: no chat", async () => {
+  const { port, did } = world([]);
+  const { rotation: _gone, ...none } = base;
+  expect((await beat(none, port)).got).toEqual([]);
+  expect(did).toEqual([]);
+  const bare = { usage: async () => [], agents: async () => [] } as unknown as PaseoPort;
+  expect((await beat(base, bare)).said).toEqual([]);
+});
+
+test("a heartbeat that does not start, or a beat that is not sent, is said", async () => {
+  const chats = [chat("claude-t", "idle")];
+  const port = { usage: async () => [], providers: async () => null, providerBases: async () => ({ "claude-t": "claude" }), agents: async () => chats,
+    heartbeat: async () => { throw new Error("no such model"); },
+    send: async () => { throw new Error("agent busy"); } } as unknown as PaseoPort;
+  const { said } = await beat({ ...base, rotation: { accounts: ["claude", "claude-t"], switchAt: 95 } }, port);
+  expect(said).toEqual(["accounts: claude on smith: its heartbeat did not start: no such model", "accounts: claude-t on smith: no heartbeat sent: agent busy",
+    "accounts: claude on smith: its heartbeat did not start: no such model", "accounts: claude-t on smith: no heartbeat sent: agent busy"]);
+});
+
+test('"probe" in the config: the pace is kept between 1 and 5 min; a cheap model needs a name', () => {
+  expect(probeOf(undefined)).toEqual({});
+  expect(probeOf({ beatMs: 900_000, cheap: { claude: { model: "claude-haiku-5-5", thinking: "low" }, codex: { thinking: "low" } } }))
+    .toEqual({ probe: { beatMs: 300_000, dir: "/tmp", cheap: { claude: { model: "claude-haiku-5-5", thinking: "low" } } } });
+  expect(probeOf({ beatMs: 1000, dir: "/w" })).toEqual({ probe: { beatMs: 60_000, dir: "/w", cheap: {} } });
+});
