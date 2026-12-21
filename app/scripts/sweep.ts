@@ -992,7 +992,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   );
   const frames: string[] = [];
   // the missions whose own chat showed a frame with no row
-  const empty: string[] = [];
+  const blanks: string[] = [];
 
   const readFrames = async (key: string, atVideo: string) => {
     const seen = Frames.catch([]).parse(await page.evaluate("window.__fl"));
@@ -1001,7 +1001,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       return !prev || prev.p !== one.p || prev.n !== one.n || prev.g !== one.g || prev.f !== one.f || prev.o !== one.o;
     });
 
-    if (states.some((one) => one.p === key && one.n === 0)) empty.push(key);
+    if (states.some((one) => one.p === key && one.n === 0)) blanks.push(key);
     const said = states.map((one) => one.t + "ms " + one.p + " rows " + one.n + " ui " + one.g + " o " + one.o + " '" + one.f + "'");
     frames.push(key + " @" + atVideo + "s: " + said.join(" | "));
   };
@@ -1083,7 +1083,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     for (const one of order.slice(0, 2)) await pick(one.key, true);
     // a lead's chat never shows empty on a switch (the route waits for its first page): said, not failed
     const leads = new Set(order.filter((one) => one.lead).map((one) => one.key));
-    const blank = empty.filter((key) => leads.has(key));
+    const blank = blanks.filter((key) => leads.has(key));
     const flash = blank.length ? "; EMPTY FRAME on " + blank.join(", ") : "";
 
     return "switched " + order.map((one) => one.key).join(" -> ") + flash + "; frames: " + frames.join(" || ");
