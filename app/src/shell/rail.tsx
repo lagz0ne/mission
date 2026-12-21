@@ -4,14 +4,9 @@ import { cn } from "cn";
 import {
   Cpu,
   ListClock,
-  ListOrdered,
   MessageCircleMore,
-  MessagesSquare,
-  PanelLeft,
   Rocket,
   Settings,
-  SlidersHorizontal,
-  SquareTerminal,
   Terminal,
 } from "lucide-react";
 import type { MouseEvent } from "react";
@@ -23,19 +18,19 @@ import { Tip } from "@/components/tip";
 
 import { recents, setMenu, type MissionKey } from "./state";
 
-/** Both menus use the same names and order. Settings stays at the foot of the desktop rail. */
+/** Both menus use the same names, order and icons (the human, 12-21: the icons on mobile and web were not the same).
+ *  Settings stays at the foot of the desktop rail. */
 const places = [
-  { to: "/chats", label: "Chats", Icon: MessagesSquare, PhoneIcon: MessageCircleMore },
-  { to: "/queue", label: "Queue", Icon: ListOrdered, PhoneIcon: ListClock },
-  { to: "/terminals", label: "Terminals", Icon: SquareTerminal, PhoneIcon: Terminal },
-  { to: "/engines", label: "Engines", Icon: Cpu, PhoneIcon: Cpu },
+  { to: "/chats", label: "Chats", Icon: MessageCircleMore },
+  { to: "/queue", label: "Queue", Icon: ListClock },
+  { to: "/terminals", label: "Terminals", Icon: Terminal },
+  { to: "/engines", label: "Engines", Icon: Cpu },
 ] as const;
 
 const settings = {
   to: "/settings",
   label: "Settings",
-  Icon: SlidersHorizontal,
-  PhoneIcon: Settings,
+  Icon: Settings,
 } as const;
 
 function RailLink({ place }: { place: (typeof places)[number] | typeof settings }) {
@@ -62,7 +57,7 @@ function RailLink({ place }: { place: (typeof places)[number] | typeof settings 
 }
 
 const destinations = [
-  { to: "/", label: "Missions", PhoneIcon: Rocket },
+  { to: "/", label: "Missions", Icon: Rocket },
   ...places,
   settings,
 ] as const;
@@ -93,7 +88,7 @@ export function PhonePlaces() {
       className="shrink-0 overflow-clip bg-card sm:hidden"
     >
       <div className="grid h-14 grid-cols-6 border-t">
-        {destinations.map(({ to, label, PhoneIcon }) => (
+        {destinations.map(({ to, label, Icon }) => (
           <Link
             key={to}
             to={to}
@@ -107,7 +102,7 @@ export function PhonePlaces() {
               "after:absolute after:bottom-2.5 after:h-[1.5px] after:w-3 after:rounded-full aria-[current=page]:after:bg-primary",
             )}
           >
-            <PhoneIcon aria-hidden="true" className="size-5" strokeWidth={1.5} />
+            <Icon aria-hidden="true" className="size-5" strokeWidth={1.5} />
           </Link>
         ))}
       </div>
@@ -139,7 +134,7 @@ function MissionsToggle() {
           if (!list) void navigate({ to: "/" });
         }}
       >
-        <PanelLeft className="size-4" />
+        <Rocket className="size-4" />
       </button>
     </Tip>
   );

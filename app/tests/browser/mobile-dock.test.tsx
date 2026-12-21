@@ -231,3 +231,22 @@ test("the composer stays put until the keyboard covers the dock and then tracks 
     await close();
   }
 });
+
+test("the desktop rail and the phone dock draw the same icon for each place", async () => {
+  const { host, close } = await open();
+  try {
+    const labels = ["Missions", "Chats", "Queue", "Terminals", "Engines", "Settings"];
+    const drawn = (scope: Element, label: string) =>
+      scope.querySelector("[aria-label='" + label + "'] svg")?.innerHTML ?? "";
+    const phone = labels.map((label) => drawn(footer(host), label));
+    expect(phone.every((icon) => icon !== "")).toBe(true);
+
+    await page.viewport(1280, 800);
+    const rail = host.querySelector("nav[aria-label='Places']");
+    if (!rail) throw new Error("Missing desktop rail");
+    await expect.poll(() => getComputedStyle(rail).display).not.toBe("none");
+    expect(labels.map((label) => drawn(rail, label))).toEqual(phone);
+  } finally {
+    await close();
+  }
+});
