@@ -256,8 +256,8 @@ paseo.server.folder.dir exits{value} faults{} reads{} writes{} calls{paseo.serve
 paseo.server.folder.known exits{value} faults{} reads{?,paseo.live.agents.get,paseo.live.workspaces.get} writes{?} calls{paseo.server.dirs.again,paseo.server.file.inside} uses{paseo.server.dirs} tree{||(paseo.server.file.inside) if fn(.some(paseo.server.file.inside)) ?:(.map .map) ??(??) if paseo.server.dirs.again} own{4} depth{3} reach{3} weight{40}
 paseo.server.folder.named exits{folder,none} faults{} reads{} writes{} calls{} uses{} tree{if(?:) ?:} own{4} depth{2} reach{0} weight{4}
 paseo.server.folder.refusal exits{value} faults{} reads{} writes{} calls{paseo.server.file.inside} uses{} tree{&&(paseo.server.file.inside) ?:} own{2} depth{3} reach{1} weight{20}
-paseo.server.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.follow if(Promise)} own{1} depth{2} reach{0} weight{1}
-paseo.server.host.agents exits{value} faults{} reads{} writes{} calls{paseo.server.host.seen} uses{paseo.server.link} tree{.watchHost(paseo.server.host.seen if) if(Promise)} own{3} depth{3} reach{4} weight{21}
+paseo.server.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.follow .follow if(Promise)} own{1} depth{2} reach{0} weight{1}
+paseo.server.host.agents exits{value} faults{} reads{} writes{} calls{paseo.server.host.seen} uses{paseo.server.link} tree{.watchHost(paseo.server.host.seen if if) if(Promise)} own{5} depth{3} reach{4} weight{23}
 paseo.server.host.read exits{failed,read} faults{} reads{} writes{} calls{paseo.server.agent,paseo.server.workspace} uses{paseo.server.link} tree{.map(paseo.server.workspace) .map(paseo.server.agent) catch(?:)} own{3} depth{2} reach{5} weight{16}
 paseo.server.host.seen exits{agent,all,gone,out,value} faults{} reads{} writes{} calls{paseo.server.agent} uses{} tree{switch(case(.map(paseo.server.agent)) case(paseo.server.agent) case case(?:))} own{3} depth{2} reach{3} weight{10}
 paseo.server.observe exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{if .observe if(Promise)} own{2} depth{2} reach{0} weight{2}
@@ -270,6 +270,7 @@ paseo.server.term.via exits{value} faults{} reads{} writes{} calls{paseo.server.
 paseo.server.terminal.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.term if(Promise)} own{1} depth{2} reach{0} weight{1}
 paseo.server.terminal.input exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{?:(Promise) if catch(?:)} own{5} depth{2} reach{0} weight{5}
 paseo.server.timeline exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{} own{0} depth{0} reach{0} weight{0}
+paseo.server.timeline.via exits{value} faults{} reads{} writes{} calls{} uses{} tree{fn(&& if) fn(if .catch if .subscribeConnectionStatus(if)) fn(for)} own{12} depth{3} reach{0} weight{12}
 paseo.server.usage exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?? ?? ??} own{1} depth{1} reach{0} weight{1}
 paseo.server.wait exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
 paseo.server.workspace exits{value} faults{} reads{} writes{} calls{paseo.server.workspace.git} uses{} tree{?? ?? paseo.server.workspace.git ?? ?: ??} own{1} depth{1} reach{1} weight{2}
@@ -677,4 +678,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{17} lines{3313}
-outside tests files{200} lines{38519}
+outside tests files{201} lines{38640}
