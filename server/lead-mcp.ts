@@ -330,7 +330,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
-  const [{ keepAccounts }, { keepMail }, { loadConfig }, { portOn, hostPort }] = await Promise.all([import("./rotation.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts")]);
+  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig }, { portOn, hostPort }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts")]);
   const ports = async () => {
     const d = await daemon();
     const rows = await paseoHosts(d.c).catch(() => [] as PaseoHost[]);
@@ -361,6 +361,9 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     ours: (a) => statSync(`${ledgerDir}/${a.labels.project ?? ""}/${a.labels.mission ?? ""}.jsonl`, { throwIfNoEntry: false })?.isFile() === true,
     say: (l) => say("lead-mcp: " + l + "\n"),
   });
+  // the compaction keeper (server/compact.ts): "/compact" to an idle Claude agent before its prompt cache expires, on the
+  // same daemons; nothing without "compact" in the config
+  const compacts = keepCompacts({ cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }), ports, say: (l) => say("lead-mcp: " + l + "\n") });
   // the mediator (server/mediator.ts): held notes go as one block per receiver a window; the config is read each look,
   // so "mediator": "off" sends what is held at the next look (the kill switch). It finds a lead as mission send does, on
   // the port the mission command gives (server/mission-port.ts); with none given, no mediator
@@ -370,6 +373,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // a second signal while closing: exit now
   for (const sig of sigs) process.once(sig, () => process.exit(1));
   accounts.close();
+  compacts.close();
   mailer?.close();
   await s.close();
   return 0;
