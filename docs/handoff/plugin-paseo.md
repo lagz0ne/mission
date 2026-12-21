@@ -242,9 +242,16 @@ A move to a different parent may therefore need a fresh private home.
 The plugin leaves existing settings and saved sessions
 intact. This limits automatic instruction loading. Files remain readable.
 The test checks for a clean outer parent path once at startup and seeds
-rules inside the scratch tree. Parent skills and commands had no positive
-control. Parent .mcp.json, other settings, imports, hooks, hidden rule
-files and machine-wide rules are untested.
+rules inside the scratch tree.
+canary sources (12-21, `--claude-turn`, `--claude-alias`, `--native-switch`, Claude CLI of this
+host): above the checkout, the ordinary control got both hidden rule files (.claude/rules/.hidden.md,
+.claude/rules/.deep/rule.md). No request of a lead got either, or any marker of the other host, on
+start, reload, compaction and switch, on home and B. A parent skill, command, agent, output style,
+`@` import from a parent CLAUDE.md and .mcp.json were absent for the control too, and the parent
+settings.json hook did not run during the control's Bash calls. Those have no positive control
+(external imports can need approval, a skill body loads only when used, the MCP marker is only a
+launch argument), so their isolation stays unproven. Machine-wide rules (/etc managed files) stay
+untested: writing them needs root.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts

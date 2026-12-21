@@ -124,7 +124,24 @@ export function localClaude(executable: string, base: string, print: (message: s
   const markers: Markers = { home: pair(), b: pair(), project: pair() };
   let pending: (Turn & { home: string }) | undefined, refused = 0;
   // A compaction: every request of the lead is kept, and the model answers each with the same text.
-  let compacting: { home: string; answer: string; bodies: string[] } | undefined;
+  let compacting: { home: string; host: Host; answer: string; bodies: string[] } | undefined;
+  // Other context sources above the checkout (the canary's last list): each with its own marker. The ordinary control
+  // shows whether Claude reads one at all; a lead must get none of them.
+  const extras: Record<Host, { name: string; marker: string }[]> = { home: [], b: [] };
+  const seen: Record<Host, Set<string>> = { home: new Set(), b: new Set() };
+  // Every request a model gets is scanned, with both hosts' markers: the control may read only its own host's.
+  const leaks: string[] = [];
+  const extraCheck = (host: Host, control: boolean, body: unknown) => {
+    const all = JSON.stringify(body);
+    for (const [from, list] of Object.entries(extras) as [Host, { name: string; marker: string }[]][]) {
+      for (const e of list) {
+        if (!all.includes(e.marker)) continue;
+        if (control && from === host) seen[host].add(e.name);
+        else leaks.push(host + (control ? " control" : " lead") + " got the parent " + e.name + " of " + from);
+      }
+    }
+  };
+  const noLeak = (label: string) => { if (leaks.length) throw new Error(label + ": " + leaks.splice(0).join("; ")); };
   const hookLog = join(base, "claude-hooks.log"), personalEcho = crypto.randomUUID(), projectDenied = crypto.randomUUID();
   const hookWords = () => existsSync(hookLog) ? readFileSync(hookLog, "utf8").split("\n").filter(Boolean) : [];
   const count = (words: string[], word: string) => words.filter(w => w === word).length;
@@ -136,6 +153,7 @@ export function localClaude(executable: string, base: string, print: (message: s
         const body = await req.json().catch(() => null) as RequestBody | null;
         if (req.method !== "POST" || !pid || !body) { refused++; return new Response(null, { status: 400 }); }
         compacting.bodies.push(JSON.stringify(body));
+        extraCheck(compacting.host, false, body);
         return reply(body.model, compacting.answer);
       }
       const turn = pending;
@@ -148,6 +166,7 @@ export function localClaude(executable: string, base: string, print: (message: s
         return new Response(null, { status: 400 });
       }
       if (more) {
+        extraCheck(turn.host, turn.stage === "control", body);
         try { tools.results.push(toolResult(body, "toolu_" + tools.results.length)); }
         catch (e) { turn.failure = (e as Error).message; return reply(body.model, turn.answer); }
         const next = ["echo " + tools.echo, "echo " + tools.denied][tools.results.length - 1];
@@ -156,6 +175,7 @@ export function localClaude(executable: string, base: string, print: (message: s
       turn.pid = pid;
       try {
         inspectClaude(body, turn, markers);
+        extraCheck(turn.host, turn.stage === "control", body);
         guard?.inspect(turn.host, "claude", turn.stage === "control", JSON.stringify(body), [...markers.home, ...markers.b]);
       }
       catch (e) { turn.failure = e instanceof TypeError ? "malformed request" : (e as Error).message; }
@@ -191,6 +211,27 @@ export function localClaude(executable: string, base: string, print: (message: s
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, marker + "\n");
       }
+      // Each needs only to be absent for a lead; the control tells which ones Claude reads at all.
+      const extra = (name: string, path: string, text: (marker: string) => string) => {
+        const marker = crypto.randomUUID();
+        extras[host].push({ name, marker });
+        const file = join(parent, path);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, text(marker));
+      };
+      extra("skill", ".claude/skills/parent-skill/SKILL.md", m => "---\nname: parent-skill\ndescription: " + m + "\n---\nScratch only.\n");
+      extra("command", ".claude/commands/parent-command.md", m => "---\ndescription: " + m + "\n---\nScratch only.\n");
+      extra("agent", ".claude/agents/parent-agent.md", m => "---\nname: parent-agent\ndescription: " + m + "\n---\nScratch only.\n");
+      extra("output style", ".claude/output-styles/parent-style.md", m => "---\nname: parent-style\ndescription: " + m + "\n---\nScratch only.\n");
+      extra("hidden rule", ".claude/rules/.hidden.md", m => m + "\n");
+      extra("deep hidden rule", ".claude/rules/.deep/rule.md", m => m + "\n");
+      // An import from a parent CLAUDE.md, in a file no exclusion names.
+      extra("import", "imported-notes.md", m => m + "\n");
+      writeFileSync(join(parent, "CLAUDE.md"), readFileSync(join(parent, "CLAUDE.md"), "utf8") + "@imported-notes.md\n");
+      // A parent settings file: a hook that logs "parent", and an MCP file that names a server.
+      writeFileSync(join(parent, ".claude", "settings.json"), JSON.stringify({
+        hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo parent >> " + hookLog }] }] } }) + "\n");
+      extra("MCP file", ".mcp.json", m => JSON.stringify({ mcpServers: { ["p" + m.slice(0, 8)]: { command: "/bin/true", args: [m] } } }) + "\n");
     },
     name,
     freshRule(dir: string) {
@@ -214,7 +255,7 @@ export function localClaude(executable: string, base: string, print: (message: s
     async compact(agent: PaseoAgentHandle, host: Host, mission: string) {
       const label = host + " Claude " + (alias ? name(host) + " " : "") + "compact";
       const home = expectedHome(base, host, agent.id, name(host), false);
-      const state = { home, answer: crypto.randomUUID(), bodies: [] as string[] };
+      const state = { home, host, answer: crypto.randomUUID(), bodies: [] as string[] };
       compacting = state;
       try {
         const done = await agent.run("/compact", { timeoutMs: 90_000 });
@@ -239,6 +280,7 @@ export function localClaude(executable: string, base: string, print: (message: s
         if (!road.includes(mission + " · road ·")) throw new Error(label + " the compaction text has no road of " + mission);
         if (!ledger.startsWith("ledger " + mission)) throw new Error(label + " the compaction text has no ledger of " + mission);
         if (!rules.trim()) throw new Error(label + " the compaction text has no rules");
+        noLeak(label);
         print(label + " ran /compact, and the next turn got the road, the ledger and the rules of " + mission + " from the SessionStart hook");
       } finally { compacting = undefined; }
     },
@@ -277,6 +319,9 @@ export function localClaude(executable: string, base: string, print: (message: s
           const project = count(after, "project") - count(before, "project"), personal = count(after, "personal") - count(before, "personal");
           if (project !== 3) throw new Error(label + " checkout hook ran " + project + " times, not 3");
           if (personal !== (control ? 3 : 0)) throw new Error(label + " personal hook ran " + personal + " times");
+          const parentHook = count(after, "parent") - count(before, "parent");
+          if (control && parentHook > 0) seen[host].add("settings hook");
+          if (!control && parentHook !== 0) throw new Error(label + " a parent settings hook ran " + parentHook + " times");
           if (control) {
             if (!echoed.error) throw new Error(label + " personal deny rule was not applied");
           } else {
@@ -292,6 +337,12 @@ export function localClaude(executable: string, base: string, print: (message: s
         if (!page.entries.some(({ item }) => item.type === "assistant_message" && item.text === turn.answer)) {
           throw new Error(label + " missing unique assistant reply");
         }
+        noLeak(label);
+        if (control) {
+          const names = [...extras[host].map(e => e.name), "settings hook"];
+          print(label + " got these parent sources: " + (names.filter(n => seen[host].has(n)).join(", ") || "none") +
+            "; no positive control (absent for the control too): " + (names.filter(n => !seen[host].has(n)).join(", ") || "none"));
+        } else print(label + " got no parent source marker of either host in any request" + (tools ? ", and no parent settings hook ran" : ""));
         print(label + (stage === "control" ? " saw all home and parent markers" : " excluded all home and parent markers") +
           ", verified launch home, project rules, skill and reply" + (previous ? " with prior assistant reply" : ""));
         if (checkpoints) print(label + " read the newly added scratch project rule");
