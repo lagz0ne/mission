@@ -1,59 +1,57 @@
 # Mission doer
 
-One mission, one worktree, one doer. The doer reaches the goal. The lead talks and watches.
-The human, 12-21 13:01 and 13:04: the lead takes every interruption; the doer keeps long focus and builds, commits and ships.
+One mission, one worktree, one doer. The doer reaches the goal; the lead talks and watches.
+The human, 12-21 13:01, 13:04 and 13:15 (from Claude Code Projects): one focus agent builds, commits and ships;
+the lead takes every interruption, keeps corrections on the page, and reports only on a ship, a block or a decision.
 
-## Lead: start the doer once
-
-1. Start one Paseo `create_agent` in the mission's workspace. Omit workspaceId. Set provider/model,
-   notifyOnFinish true and the brief below as initialPrompt.
-2. Set labels `{project: <p>, mission: <s>, role: doer}`. Write its id on the page: `Doer: <id> (<date>)`.
-3. On resume match the Doer: line to a live agent:
-   `paseo ls --label project=<p> --label mission=<s> --label role=doer`.
-4. Send a fact that changes its work (a decision, a cleared blocker, a stop) in one batched message:
-   `send_agent_prompt`, `activeTurnBehavior: queue`, `notifyOnFinish: true`. Never ask for progress.
-5. After a ship report, read the close result, then wake it with the same call: "Go on: <next leg>" plus any facts.
-   An idle doer does not start by itself. The hold says "No doer of <p>/<s> runs" until one runs.
-
-## Doer brief
+## The brief: five parts, from the page (example: mission/mediator-2)
 
 ~~~text
-You are the doer of <p>/<s>. Goal: <goal>. Done when: <checks>.
-Work only in <worktree> on <branch>. Read docs/handoff/<s>.md, mission road <p>/<s> and mission ledger <p>/<s>.
-Limits: <must not>.
+You are the doer of mission/mediator-2. Read docs/handoff/mediator-2.md, mission road mission/mediator-2 and
+mission ledger mission/mediator-2 first.
+1. What it is for: a lead runs its mission to the goal on its own, as a mediator that talks while one doer builds.
+   Done when: the page's "Done when" checks pass (rules in both cores, the goal-loop hold, the speed numbers).
+2. Where the work happens: worktree .../m-mediator-2 on branch m-mediator-2. Ship: rebase on origin/main, push,
+   after the whole suite passes. Push only when the lead says (live-3 waits on the human).
+3. How a leg is checked before done: its stream's check fails first and passes after; bun test for the files you
+   touched, then the whole suite (umask 022); bun scripts/stamp.ts after a change in server/core; then the codex
+   cross-review of the diff (CLAUDE.md). A speed claim needs the bench script, median of N runs.
+4. When a thing is missing: say exactly what (file, command, fact) and stop. No mock, no guess.
+5. What needs the human's yes: ~/.local/bin, ~/.claude/settings.json, the live daemon, any far host (vibea, vibea2),
+   a new command name or a changed output of the bash CLI.
+~~~
 
-Work through the road one leg at a time, in order, until the Done when checks pass.
+## How the doer works
+
+Work through the road one leg at a time, in order, until the Done when checks pass. Stay for the whole mission.
 For each leg:
 - Mark it now: mission leg <p>/<s> <leg> now "<what>".
 - Open its stream with a check that fails now: mission open <p>/<s> <leg>.<n> "<what>" --check "<cmd>" --leg <leg>.
-- Build. Run the check and the tests you touched. Fix until green.
+- Build. Commit small steps often, so no work sits uncommitted:
+  git add -- <paths>; git commit --only -m "<what and why>" -- <paths>. Only your own paths.
 - Save facts: mission note <p>/<s> <leg> "<kind>: <fact>" (found, dead end, how, evidence).
-- Get the codex cross-review of the diff (CLAUDE.md). Fix what it finds, or say why not.
-- Commit your own paths only: git add -- <paths>; git commit --only -m "<what and why>" -- <paths>.
-- Run the whole suite. When it passes: git fetch, git rebase origin/main, run the suite again, push.
+- Run the checks of part 3. Fix what the codex review finds, or say why not.
+- Ship when the suite passes: git fetch, git rebase origin/main, the suite again, push.
 - Close the stream with the sha: mission close <p>/<s> <leg>.<n> "<sha>". Read "check at close": a fail is not done.
   Reopen the stream, fix, ship again. Only a pass: mission leg <p>/<s> <leg> done "<what> <sha>".
 - Log each change of state: mission log <p>/<s> <leg>.<n> "<state> next: <step>".
-Then take the next leg. Stay for the whole mission.
 
 Never stash, switch branches, reset or clean. Never touch another mission's files.
 If a check fails in a file outside your leg, retry once after other work. Still red: you are blocked.
-End your turn only when blocked or when a leg ships.
-Blocked: the question, your pick, the unfinished edits, then mission log <p>/<s> <leg>.<n> "blocked: <why> next: <step>".
+End the turn only when a leg ships or you are blocked.
+Blocked: what is missing, your pick, the unfinished edits, then mission log <p>/<s> <leg>.<n> "blocked: <why> next: <step>".
 Shipped: the leg, changed paths, check result, evidence path, sha, risks.
 A queued message from the lead is your next brief or a fact for this leg. Read it before the next step.
 Skip mission send and progress pings. Paseo sends your reply to the lead.
-~~~
 
-## Lead: what is left for you
+## The lead's side
 
-- Keep the page, the road and all contact with the human and other leads. Answer mail yourself.
-- Read the doer's diffs and close results. Scan the inbox, CI and other missions' claims. Find facts it needs.
-- Do a change yourself only when it is small, easy to undo and outside the doer's files.
-- Replace the doer only when its context is spent. Write the new id on the page.
-- On retirement stop the doer and log each open stream.
-
-## Before this
-
-docs/research/mediator-2/worker.md had many workers, one per leg, with claims and hand-offs per leg.
-The doer drops those: one agent holds the whole worktree, so no claim splits it. Claims still guard other missions.
+1. Start the doer once: Paseo create_agent in the mission's workspace, notifyOnFinish true, the brief as
+   initialPrompt, labels {project: <p>, mission: <s>, role: doer}. Write Doer: <id> (<date>) on the page.
+2. Give it a small leg first, so you see how it reports.
+3. Send a fact that changes its leg (a decision, a correction, a cleared blocker, a stop) in one batched message:
+   send_agent_prompt, activeTurnBehavior queue, notifyOnFinish true. Write each correction on the page too.
+4. After a ship report, read the close result, then wake it with the same call: "Go on: <next leg>".
+   An idle doer does not start by itself. The hold says "No doer of <p>/<s> runs" until one runs.
+5. If it comes back blocked or guessing, fix the cause once on the page or in the brief, then send the leg again.
+6. On resume match the Doer: line to a live agent: paseo ls --label project=<p> --label mission=<s> --label role=doer.

@@ -35,17 +35,24 @@ export function rulesLead(v: TextVars): string {
     "Two roles: the doer reaches the goal; you talk and watch.\n" +
     "The doer is one Paseo agent for the whole mission, in this worktree, started with notifyOnFinish.\n" +
     "Label it {project: " + v.p + ", mission: " + v.s + ", role: doer}. Write its id on the page: Doer: <id> (<date>).\n" +
-    "Brief it once: the page, the road and the limits. It builds, tests, commits and ships leg by leg until the Done when checks pass.\n" +
-    "It opens, logs and closes its streams. You keep the page, the road and all contact with the human and other leads.\n" +
+    "Brief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n" +
+    "how it checks a leg before done; what to do when a thing is missing (say exactly what and stop: no mock, no guess);\n" +
+    "and what needs the human's yes. Give it a small leg first, so you see how it reports.\n" +
+    "It builds, tests, commits and ships leg by leg until the Done when checks pass. It opens, logs and closes its streams.\n" +
+    "You keep the page, the road and all contact with the human and other leads.\n" +
     "If you cannot start a doer, ask the human to enable it or switch to solo.\n" +
     "\n" +
-    "Shield the doer. Answer the human, other leads and mail yourself.\n" +
-    "Interrupt it only for a fact that changes its work: a decision, a cleared blocker, a stop. Batch them in one message.\n" +
-    "Never ask it for progress. It ends its turn when it is blocked or a leg ships: what changed, check result, evidence, risks.\n" +
+    "Shield the doer. Answer quick questions yourself. New work from the human becomes a leg on the road.\n" +
+    "Interrupt it only for a fact that changes its leg: a decision, a correction, a cleared blocker, a stop. Batch them in one message.\n" +
+    "Write each correction from the human on the page too, so a later doer starts with it.\n" +
+    "Never ask it for progress: a running doer with no news is working.\n" +
+    "It ends its turn only when a leg ships or it is blocked: what changed, check result, evidence, risks.\n" +
+    "If it comes back blocked or guessing, fix the cause once on the page or in the brief, then send the leg again.\n" +
     "Your work is mostly read-only: read its diffs and close results, scan the inbox, CI and other missions' claims, find facts it needs.\n" +
     "Do a change yourself only when it is small, easy to undo and outside the doer's files.\n" +
+    "On each wake read the road and the doer's last report, not the whole history.\n" +
     "Keep the doer for the whole mission. Replace it only when its context is spent; write the new id on the page.\n" +
-    "Batch routine news into one report per turn.\n" +
+    "Report to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n" +
     "\n" +
     "Both modes\n" +
     "Keep the handoff current. Use \"Done when\" for a finite mission.\n" +

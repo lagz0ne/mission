@@ -30,7 +30,11 @@ describe("the rules of a mission name one doer", () => {
       expect(app).toBe(core);
       expect(core).toContain("\nLabel it {project: gamma, mission: busy, role: doer}. Write its id on the page: Doer: <id> (<date>).\n");
       expect(core).toContain("\nTwo roles: the doer reaches the goal; you talk and watch.\n");
-      expect(core).toContain("\nIt opens, logs and closes its streams. You keep the page, the road and all contact with the human and other leads.\n");
+      // round 3 (the human 12-21 13:15, from Claude Code Projects): the five-part brief, corrections on the page, reports only on ship or block
+      expect(core).toContain("\nBrief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n");
+      expect(core).toContain("\nWrite each correction from the human on the page too, so a later doer starts with it.\n");
+      expect(core).toContain("\nReport to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n");
+      expect(core).not.toContain("Batch routine news into one report per turn.");
       expect(core).toContain("\nOn resume read that line, the Doer: line and mission ledger gamma/busy. Match the doer id to a live agent before you brief it.\n");
       expect(core).toContain("\nShip verified work. On retirement stop the doer and log each open stream.\n");
       expect(core).not.toContain("role: worker");
