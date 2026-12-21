@@ -42,14 +42,15 @@ const EVENTS: Record<string, string> = { PreToolUse: "guard", SessionStart: "ses
  * The lead hooks that Claude Code must run, since Paseo has no hook for them: the guard, the ledger after a
  * compaction, and the Stop hook (mission-hook stop). The Stop hook holds the turn of a lead while a leg is ready (the
  * goal loop, mission/mediator-2 12-21): Paseo cannot hold a turn back, so no plugin does this, and the hook goes in on
- * each machine. It is the road nudge too. Where Paseo loads the mission plugin, the plugin sends that nudge after the
- * turn as well: a lead that does not mend its report is told twice. stop: false leaves the hook out (--no-stop-hook).
+ * each machine. It is the road nudge too, but for holdOnly: where Paseo loads the mission plugin, the plugin sends that
+ * nudge after the turn, so the hook is written as "stop --hold-only" and a lead is not told twice.
+ * stop: false leaves the hook out (--no-stop-hook).
  */
-export const wantedHooks = (hookBin: string, stop = true): HookSpec[] => [
+export const wantedHooks = (hookBin: string, stop = true, holdOnly = false): HookSpec[] => [
   // Bash, and Paseo's tool that types into a terminal (server/core/guard.ts KEYS_TOOL)
   { event: "PreToolUse", matcher: "Bash|mcp__paseo__send_terminal_keys", command: `${q(hookBin)} guard`, timeout: 10 },
   { event: "SessionStart", matcher: "compact", command: `${q(hookBin)} session-start`, timeout: 90 },
-  ...(stop ? [{ event: "Stop", command: `${q(hookBin)} stop`, timeout: 30 }] : []),
+  ...(stop ? [{ event: "Stop", command: `${q(hookBin)} stop${holdOnly ? " --hold-only" : ""}`, timeout: 30 }] : []),
 ];
 
 /** Does the Paseo of this home load the mission plugin: an installed plugin folder (plugins/<id>/<some id>/checkout)
@@ -137,6 +138,8 @@ export interface SetupOptions {
   remove?: boolean; dryRun?: boolean;
   /** false: leave the Stop hook (the goal loop, the road nudge) out. It goes in when nothing is said. */
   stop?: boolean;
+  /** the Stop hook holds the turn and sends no road nudge: for a machine whose Paseo loads the mission plugin, which sends it */
+  holdOnly?: boolean;
   now?: Date;
   /** the skill folders the mission pointer skill goes into (a folder "mission" in each); none: no skill */
   skillDirs?: string[];
@@ -268,7 +271,7 @@ export function setup(o: SetupOptions): { lines: string[]; code: number } {
     let before: unknown = {};
     if (had) { try { before = JSON.parse(text); } catch (e) { return refuse(`is not JSON (${(e as Error).message})`); } }
     let merged: ReturnType<typeof mergeHooks>;
-    try { merged = mergeHooks(before, wantedHooks(join(o.binDir, "mission-hook"), o.stop !== false), { remove: o.remove, replaceBash: o.replaceBash }); }
+    try { merged = mergeHooks(before, wantedHooks(join(o.binDir, "mission-hook"), o.stop !== false, o.holdOnly === true), { remove: o.remove, replaceBash: o.replaceBash }); }
     catch (e) { return refuse(`has hooks this setup cannot read: ${(e as Error).message}`); }
     lines.push(...merged.notes);
     // the file keeps its own indent and its last line end

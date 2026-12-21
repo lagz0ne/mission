@@ -8,7 +8,8 @@
 // A file it did not write stays as it is, unless you say --replace-bash: then the bash "mission" is kept under a new
 // name and the hooks of the bash tools leave the settings. --remove takes out what it put in. --dry-run only says.
 // The Stop hook (the goal loop, the road nudge) goes in on each machine, also where Paseo loads the mission plugin: only
-// the hook can hold a turn. --no-stop-hook leaves it out; --stop-hook is the old word for what is now the rule.
+// the hook can hold a turn. There it is written as "stop --hold-only": the plugin sends the road nudge, the hook does not.
+// --no-stop-hook leaves it out; --stop-hook is the old word for what is now the rule.
 // The launchers name the folder as bin/mission-setup was called (MISSION_SETUP_DIR), so a release link stays a link.
 // bun follows links in the path of a script it runs, so "bun <link>/bin/mission-setup.ts" cannot see the link: give it
 // with --checkout <link> (it must be the same folder as this one).
@@ -34,10 +35,10 @@ try {
   const r = setup({
     checkout, bun: typeof Bun !== "undefined" ? process.execPath : undefined, binDir: resolve(value("--bin-dir") ?? join(cfg.home, ".local", "bin")), settings: resolve(value("--settings") ?? join(cfg.claudeHome, "settings.json")),
     launchers: !args.includes("--no-launchers"), hooks: !args.includes("--no-hooks"),
-    skillDirs: args.includes("--no-skill") ? [] : [join(cfg.home, ".agents", "skills"), join(cfg.claudeHome, "skills")], replaceBash: args.includes("--replace-bash"), remove: args.includes("--remove"), dryRun: args.includes("--dry-run"), stop,
+    skillDirs: args.includes("--no-skill") ? [] : [join(cfg.home, ".agents", "skills"), join(cfg.claudeHome, "skills")], replaceBash: args.includes("--replace-bash"), remove: args.includes("--remove"), dryRun: args.includes("--dry-run"), stop, holdOnly: plugin,
   });
   if (!args.includes("--no-hooks") && !args.includes("--remove")) console.log(stop
-    ? `the Stop hook (goal loop, road nudge) is in${plugin ? `; the mission plugin of Paseo in ${cfg.paseoHome} sends the road nudge too` : ""}`
+    ? (plugin ? `the Stop hook (goal loop) is in; the mission plugin of Paseo in ${cfg.paseoHome} sends the road nudge` : "the Stop hook (goal loop, road nudge) is in")
     : `no Stop hook (--no-stop-hook): no goal loop on this machine${plugin ? "; the mission plugin of Paseo sends the road nudge" : `, and no road nudge: no Paseo plugin of mission in ${cfg.paseoHome}`}`);
   for (const l of r.lines) console.log(l);
   if (!args.includes("--no-launchers") && !args.includes("--remove")) console.log(`the launchers run the bin in ${checkout}`);

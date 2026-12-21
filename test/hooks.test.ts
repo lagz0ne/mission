@@ -23,11 +23,13 @@ const said = (s: string): string => noAge(questioned(stopDelta(s)));
 // that has a ready leg and no worker, before it looks at the report. In the world the first and the third mission of
 // alpha have legs that are now or next, and no agent of the world is a worker. So these turn ends, which the bash hook
 // let pass or sent back for their road, now end in the hold. The road nudge under the hold still says what bash said.
+// The third mission has two asks too, and its ready legs wait on neither: its end on the human is held as well (the
+// cross-review, 12-21: an ask beside a ready leg does not let the turn end).
 const FX = fixtures(), HOLD_0 = holdSays(`alpha/${FX.missions.alpha[0]}`, "n8, n0h, n0b, n0c and 3 more"), HOLD_2 = holdSays(`alpha/${FX.missions.alpha[2]}`, "wonago, cipo, civow, wokihoh and 1 more");
 const HELD: Record<string, string> = Object.fromEntries([
   ...["a report with its road, to the human", "a report with no road", "jobs, with a road and no leg that waits", "a turn that is no report", "WAITING in the middle is no report",
     "signs before WAITING, small letters, empty lines after it", "an agent with two records", "no last message"].map((name) => ["stop: " + name, HOLD_0]),
-  ...["jobs, while legs wait on the human", "jobs and no road, while legs wait on the human", "the old word workers"].map((name) => ["stop: " + name, HOLD_2]),
+  ...["jobs, while legs wait on the human", "jobs and no road, while legs wait on the human", "to the human, while legs wait on the human", "the old word workers"].map((name) => ["stop: " + name, HOLD_2]),
 ]);
 const block = (reason: string): string => JSON.stringify({ decision: "block", reason });
 /** what the hook says at the end of a case: the hold where it holds, else what bash said */

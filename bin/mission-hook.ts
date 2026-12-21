@@ -4,7 +4,8 @@
 //                               types into a terminal only through mission terms --keys
 //   mission-hook session-start  SessionStart after a compaction: a lead gets its road, its ledger and its rules again
 //   mission-hook stop           Stop: a lead with a ready leg and nothing to wait on goes on (the goal loop), and a
-//                               WAITING report with no road goes back to the lead; one of them, once for a turn
+//                               WAITING report with no road goes back to the lead; one of them, once for a turn.
+//                               With --hold-only: the goal loop alone (the mission plugin of Paseo sends the road nudge)
 // A hook never stops a session by a fault of its own: each error ends with exit 0 and no output.
 export {};  // a module, so it may wait at the top
 
@@ -29,10 +30,13 @@ try {
     const [{ loadConfig }, hooks] = await Promise.all([import("../server/core/config.ts"), import("../server/core/hooks.ts")]);
     const cfg = loadConfig(env);
     if (event === "stop") {
-      // an agent of Mission's own daemon has its record in that daemon's home: the hook reads that home too
-      let homes = [cfg.paseoHome];
-      if (id !== "") { const d = await import("../server/daemon-port.ts"), { live, own } = d.daemonHomes(env), other = d.otherHomeOf(cfg.paseoHome, live, own); if (other !== "") homes = [cfg.paseoHome, other]; }
-      out = hooks.stopHook(cfg, id, input, Date.now, homes);
+      // a session outside Paseo is no lead: nothing more is loaded for it
+      if (id !== "") {
+        // an agent of Mission's own daemon has its record in that daemon's home: the hook reads that home too. The
+        // workers of a home count only while its daemon runs: a daemon that stopped leaves records that say "running".
+        const d = await import("../server/daemon-port.ts"), { live, own } = d.daemonHomes(env), other = d.otherHomeOf(cfg.paseoHome, live, own);
+        out = hooks.stopHook(cfg, id, input, Date.now, { homes: other === "" ? [cfg.paseoHome] : [cfg.paseoHome, other], live: d.running, holdOnly: process.argv.slice(3).includes("--hold-only") });
+      }
     }
     else {
       const { runCommand } = await import("./run.ts");

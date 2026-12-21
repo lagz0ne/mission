@@ -1,6 +1,6 @@
 // The test world: a fixed folder with scrubbed ledgers, made-up projects, agents and cards. The bash CLI (when the
 // golden files are recorded) and the new core (in the tests) both run in it, with the same fixed clock.
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Config, loadConfig } from "../server/core/config.ts";
@@ -116,23 +116,70 @@ export const TWIN = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
 // The world is one fixed folder (the golden files hold its path), so two test runs at once would break each other.
 // A run takes the world for itself until its process ends; the next run waits.
+// The lock is a folder. "pid" in it is the pid of the holder, a plain number (a run with older code reads only that);
+// "holder" says more, so that a lock a run left behind is known as such (12-21: a run in a sandbox with a pid namespace
+// of its own wrote pid 2 and was cut; on the host pid 2 lives forever, and each world test waited 10 minutes).
 const LOCK = ROOT + ".lock";
-let mine = false;
-function takeWorld(): void {
-  if (mine) return;
-  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; } };
-  for (const until = Date.now() + 600_000; ;) {
-    try { mkdirSync(LOCK); break; } catch { /* held */ }
-    let pid = NaN;
-    try { pid = Number(readFileSync(join(LOCK, "pid"), "utf8")); } catch { /* the holder writes it in a moment */ }
-    let age = 0;
-    try { age = Date.now() - statSync(LOCK).mtimeMs; } catch { continue; }
-    if ((Number.isFinite(pid) && !alive(pid)) || (!Number.isFinite(pid) && age > 5000)) { rmSync(LOCK, { recursive: true, force: true }); continue; }
-    if (Date.now() > until) throw new Error(`the test world ${ROOT} is held by process ${pid} for 10 minutes`);
+/** Who holds a lock: its pid, when that process started (ticks since the boot, field 22 of /proc/<pid>/stat) and its
+ *  pid namespace. start and ns are "" on a machine with no /proc. */
+export interface Holder { pid: number; start: string; ns: string }
+const startOf = (pid: number): string => { try { const s = readFileSync(`/proc/${pid}/stat`, "utf8"); return s.slice(s.lastIndexOf(")") + 2).split(" ")[19] ?? ""; } catch { return ""; } };
+/** the command line of a process; null when it cannot be read (no such process, or no /proc) */
+const cmdOf = (pid: number): string | null => { try { return readFileSync(`/proc/${pid}/cmdline`, "utf8"); } catch { return null; } };
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; } };
+export const selfHolder = (): Holder => ({ pid: process.pid, start: startOf(process.pid), ns: (() => { try { return readlinkSync("/proc/self/ns/pid"); } catch { return ""; } })() });
+/** A lock that nothing touched for this long is stale, when its holder cannot be seen from here (another pid namespace,
+ *  or a lock of the old form whose pid is no test run). The holder touches its lock (beatLock) far more often. */
+export const FAR_MS = 180_000;
+/** The holder keeps its lock young. */
+export function beatLock(lock: string): void { try { const t = new Date(); utimesSync(lock, t, t); } catch { /* the lock is gone: the next take says so */ } }
+/**
+ * Did the run that made this lock leave it behind?
+ * - no pid in it yet: the holder writes it in a moment; after 5 seconds, yes;
+ * - a holder in this pid namespace: yes when its pid is gone, or names a process that started at another time;
+ * - a holder in another pid namespace: its pid means nothing here, so only the age of the lock counts (FAR_MS);
+ * - the old form (a pid alone): yes when the pid is gone; a pid that lives and is no bun (such as a thread of the
+ *   kernel, which a pid of a sandbox names on the host) holds the lock no longer than FAR_MS.
+ */
+export function lockIsStale(lock: string, now = Date.now()): boolean {
+  let age = 0;
+  try { age = now - statSync(lock).mtimeMs; } catch { return false; }
+  let pid = NaN;
+  try { const text = readFileSync(join(lock, "pid"), "utf8").trim(); if (text !== "") pid = Number(text); } catch { /* the holder writes it in a moment */ }
+  if (!Number.isFinite(pid)) return age > 5000;
+  let h: Partial<Holder> | null = null;
+  try { const v: unknown = JSON.parse(readFileSync(join(lock, "holder"), "utf8")); if (v !== null && typeof v === "object") h = v; } catch { /* the old form, or not written yet */ }
+  const me = selfHolder();
+  if (h !== null && typeof h.ns === "string" && h.ns !== "" && me.ns !== "" && h.ns !== me.ns) return age > FAR_MS;
+  if (!alive(pid)) return true;
+  if (h !== null) { const start = startOf(pid); return typeof h.start === "string" && h.start !== "" && start !== "" && start !== h.start; }
+  const cmd = cmdOf(pid);
+  return cmd !== null && !cmd.includes("bun") && age > FAR_MS;
+}
+/** Takes a lock: waits while a run that lives holds it, clears a lock that was left behind. Fails after waitMs. */
+export function takeLock(lock: string, waitMs = 600_000): void {
+  for (const until = Date.now() + waitMs; ;) {
+    try { mkdirSync(lock); break; } catch { /* held */ }
+    if (lockIsStale(lock)) { rmSync(lock, { recursive: true, force: true }); continue; }
+    if (Date.now() > until) {
+      let pid = "";
+      try { pid = readFileSync(join(lock, "pid"), "utf8").trim(); } catch { /* none */ }
+      throw new Error(`the test world ${lock.replace(/\.lock$/, "")} is held by process ${pid} for ${waitMs === 600_000 ? "10 minutes" : `${waitMs} ms`}`);
+    }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
   }
-  writeFileSync(join(LOCK, "pid"), String(process.pid));
+  writeFileSync(join(lock, "pid"), String(process.pid));
+  writeFileSync(join(lock, "holder"), JSON.stringify(selfHolder()));
+}
+let mine = false;
+function takeWorld(): void {
+  // each use of the world, and a timer between them, keeps the lock young for a run that cannot see this pid
+  if (mine) { beatLock(LOCK); return; }
+  takeLock(LOCK);
   mine = true;
+  // unref: the timer alone does not keep the run alive
+  const beat: unknown = setInterval(() => beatLock(LOCK), 20_000);
+  if (typeof beat === "object" && beat !== null && "unref" in beat && typeof beat.unref === "function") beat.unref();
   process.on("exit", () => { try { rmSync(LOCK, { recursive: true, force: true }); } catch { /* gone */ } });
 }
 

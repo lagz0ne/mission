@@ -1,10 +1,10 @@
 // The goal loop (the human, 12-21: "the loop of a mission should work like /goal or /loop: once given, the mission runs
 // on until the goal is achieved or it is retired"). The Stop hook holds the turn of a lead while a leg of its road is
-// ready and nothing waits: no worker of the mission runs, and the turn does not end on the human with an ask leg open.
+// ready and nothing waits: no worker of the mission runs. An ask lets the turn end only when each leg left waits on it.
 // This file has a world of its own (a temp dir), so it never waits on the fixed world of the golden tests.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type Config, loadConfig } from "../server/core/config.ts";
@@ -17,6 +17,8 @@ const HOLD_LOG = join(HOME, ".cache", "lead-budget", "loop-hold.log"), NUDGE_LOG
 const put = (f: string, text: string): void => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
 put(join(ROOT, "config.json"), JSON.stringify({ projects: { alpha: join(ROOT, "proj", "alpha") }, ledgerDir: join(ROOT, "ledgers") }));
 const cfg: Config = loadConfig({ HOME, MISSION_CONFIG: join(ROOT, "config.json") });
+// the daemons of the two homes "run": the pid file of each names a process that is there (this one)
+for (const home of [LIVE, OWN]) put(join(home, "paseo.pid"), JSON.stringify({ pid: process.pid }));
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 
 type LegLine = [leg: string, state: string, waits?: string];
@@ -36,7 +38,7 @@ const mission = (slug: string, road: LegLine[], home = LIVE): string => {
 const worker = (slug: string, lastStatus = "running", home = LIVE, more: Record<string, unknown> = {}): string =>
   agent({ project: "alpha", mission: slug, role: "worker", leg: "a", stream: "a.1" }, lastStatus, home, more);
 const event = (last: string | undefined, more: Record<string, unknown> = {}): string => JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: last, ...more });
-const stop = (lead: string, last: string | undefined, more: Record<string, unknown> = {}, homes?: string[]): string => stopHook(cfg, lead, event(last, more), () => NOW, homes);
+const stop = (lead: string, last: string | undefined, more: Record<string, unknown> = {}, homes?: string[]): string => stopHook(cfg, lead, event(last, more), () => NOW, homes ? { homes } : {});
 /** the reason of a block; "" when the turn may end */
 const why = (out: string): string => { if (out === "") return ""; const j = JSON.parse(out); expect(j.decision).toBe("block"); return j.reason; };
 const says = (slug: string, legs: string): string => holdSays("alpha/" + slug, legs);
@@ -83,12 +85,9 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
     expect(stop(lead, ROAD + "WAITING: jobs - a worker runs")).toBe("");
   });
 
-  test("an ask leg is open: the turn ends on the human; each other end is held while a leg is ready", () => {
+  test("an ask leg is open, and a leg that does not wait on it is ready: each end is held, also the one on the human", () => {
     const lead = mission("asks", [["q", "ask"], ["a", "next"], ["b", "next", "q"]]);
-    expect(stop(lead, ROAD + "WAITING: human - q: which one? my pick: A")).toBe("");
-    expect(stop(lead, ROAD + "**waiting: Human** - which one?\n\n  \n")).toBe("");
-    expect(why(stop(lead, "I asked. Now I stop."))).toBe(says("asks", "a"));
-    expect(why(stop(lead, ROAD + "WAITING: jobs - the build runs"))).toBe(says("asks", "a"));
+    for (const last of [ROAD + "WAITING: human - q: which one? my pick: A", "I asked. Now I stop.", ROAD + "WAITING: jobs - the build runs"]) expect({ last, why: why(stop(lead, last)) }).toEqual({ last, why: says("asks", "a") });
   });
   test("a leg that waits on an open ask, or on a leg that is not done, is not ready", () => {
     // each leg left waits on the ask, straight or through another leg: nothing can move
@@ -111,7 +110,7 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
 
   test("the road nudge stays, with its log, where the hold says nothing", () => {
     rmSync(NUDGE_LOG, { force: true });
-    const met = mission("nudge-met", [["a", "done"]]), asks = mission("nudge-asks", [["q", "ask"], ["a", "next"]]);
+    const met = mission("nudge-met", [["a", "done"]]), asks = mission("nudge-asks", [["q", "ask"], ["a", "next", "q"]]);
     expect(why(stop(met, "All is done.\n\nWAITING: human - retire"))).toBe("Your report to the human has no road. Run: mission road alpha/nudge-met. Then send only the output of mission road alpha/nudge-met, in a code block, and the end line. Do not send the report again: the human has read the news.");
     expect(why(stop(asks, "WAITING: human - q?"))).toContain("Your report to the human has no road. Run: mission road alpha/nudge-asks.");
     const none = mission("nudge-none", []);
@@ -154,6 +153,101 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
     expect(stop("", "done")).toBe("");
     expect(stopHook(cfg, agent({ project: "alpha", mission: "who", role: "lead" }), "not json", () => NOW)).toBe("");
   });
+});
+
+// The cross-review of 772ea4fc..8b5b22e2 (dist/mediator-2/review.md, items 2, 6 and 7).
+describe("review: what the cross-review found in the hold", () => {
+  test("review 2: an ask that no ready leg waits on does not let the turn end on the human", () => {
+    const lead = mission("rv-ask", [["q", "ask"], ["a", "next"]]);
+    for (const last of [ROAD + "WAITING: human - q: which one? my pick: A", ROAD + "**waiting: Human** - which one?\n\n  \n", ROAD + "WAITING: jobs - the build runs", "I asked. Now I stop."])
+      expect({ last, why: why(stop(lead, last)) }).toEqual({ last, why: says("rv-ask", "a") });
+    // held once: the turn that was sent back ends
+    expect(stop(lead, ROAD + "WAITING: human - q?", { stop_hook_active: true })).toBe("");
+    // each ready leg waits on the ask now: nothing can move, the turn ends on the human
+    const waits = mission("rv-ask-waits", [["q", "ask"], ["a", "next", "q"], ["b", "now", "a"]]);
+    expect(stop(waits, ROAD + "WAITING: human - q?")).toBe("");
+    // a worker runs: the lead waits on it, with the ask in its end line
+    worker("rv-ask");
+    expect(stop(lead, ROAD + "WAITING: human - q?")).toBe("");
+  });
+  test("review 6: a worker record that says running in the home of a daemon that stopped is no running worker", () => {
+    const lead = mission("rv-dead", [["a", "now"]]), last = ROAD + "WAITING: jobs - the worker of a runs";
+    worker("rv-dead", "running", OWN);
+    const ask = (live: (home: string) => boolean): string => stopHook(cfg, lead, event(last), () => NOW, { homes: [LIVE, OWN], live });
+    expect(ask(() => true)).toBe("");
+    expect(why(ask((home) => home !== OWN))).toBe(says("rv-dead", "a"));
+    // the home of the lead itself is read for its record, whatever is said of its daemon
+    expect(why(ask(() => false))).toBe(says("rv-dead", "a"));
+    // a worker in a home whose daemon lives still counts
+    worker("rv-dead", "running", LIVE);
+    expect(ask((home) => home !== OWN)).toBe("");
+  });
+  test("review 6: the hook bin asks each home for its daemon (paseo.pid): a daemon that stopped, or a home that never had one, gives no worker", () => {
+    const BIN = join(import.meta.dir, "..", "bin", "mission-hook");
+    const run = (id: string, last: string) => spawnSync(BIN, ["stop"], { input: event(last), encoding: "utf8", cwd: ROOT,
+      env: { PATH: process.env.PATH ?? "", HOME, MISSION_CONFIG: join(ROOT, "config.json"), MISSION_SOCKET: "off", MISSION_DAEMON_HOME: OWN, PASEO_AGENT_ID: id } });
+    const lead = mission("rv-bin", [["a", "now"]]), last = ROAD + "WAITING: jobs - the worker of a runs", pidFile = join(OWN, "paseo.pid"), before = readFileSync(pidFile, "utf8");
+    worker("rv-bin", "running", OWN);
+    expect(run(lead, last)).toMatchObject({ stdout: "", status: 0 });
+    try {
+      // the daemon stopped: its pid names no process; then: its socket is gone; then: no pid file at all
+      writeFileSync(pidFile, JSON.stringify({ pid: 4_194_304 }));
+      expect(why(run(lead, last).stdout)).toBe(says("rv-bin", "a"));
+      writeFileSync(pidFile, JSON.stringify({ pid: process.pid, listen: "unix://" + join(OWN, "no-such.sock") }));
+      expect(why(run(lead, last).stdout)).toBe(says("rv-bin", "a"));
+      rmSync(pidFile);
+      expect(why(run(lead, last).stdout)).toBe(says("rv-bin", "a"));
+    } finally { writeFileSync(pidFile, before); }
+    expect(run(lead, last)).toMatchObject({ stdout: "", status: 0 });
+  }, 30_000);
+  test("review 7: a ledger written with spaces after its colons has its road too", () => {
+    const lead = mission("rv-spaces", []);
+    put(join(ROOT, "ledgers", "alpha", "rv-spaces.jsonl"), [
+      '{"t": "2026-12-21T08:00:00Z", "by": "human", "kind": "leg", "leg": "a", "state": "done", "text": "shipped"}',
+      '{ "t" : "2026-12-21T08:01:00Z", "by" : "human", "kind"  :  "leg", "leg" : "b", "state" : "next", "text" : "the next one", "waits" : "a" }',
+      '{"t":"2026-12-21T08:02:00Z","by":"human","kind":\t"leg","leg":"q","state":"ask","text":"which one?"}',
+      '{"t": "2026-12-21T08:03:00Z", "by": "human", "stream": "s", "kind": "step", "text": "a step that says \\"kind\\": \\"leg\\" in its text"}',
+      "",
+    ].join("\n"));
+    expect(why(stop(lead, "done"))).toBe(says("rv-spaces", "b"));
+    // the road nudge reads the same road: it sees the ask that the end line hides
+    worker("rv-spaces");
+    expect(why(stop(lead, ROAD + "WAITING: jobs - a worker runs"))).toContain("Legs on your road wait on the human: q.");
+  });
+});
+
+// Where Paseo loads the mission plugin, the plugin sends the road nudge after the turn. So the setup writes the hook as
+// "mission-hook stop --hold-only": the hook holds the turn (only it can), and a lead is not told twice about its road.
+describe("plugin loaded: the Stop hook holds the turn and leaves the road nudge to the plugin (--hold-only)", () => {
+  const NO_ROAD = "All is done.\n\nWAITING: human - retire";
+  test("plugin loaded: the hold stays; the road nudge says nothing and writes no line", () => {
+    const holdOnly = (lead: string, last: string): string => stopHook(cfg, lead, event(last), () => NOW, { holdOnly: true });
+    const ready = mission("po-ready", [["a", "next"]]), met = mission("po-met", [["a", "done"]]), asks = mission("po-asks", [["q", "ask"], ["a", "next", "q"]]), none = mission("po-none", []);
+    rmSync(NUDGE_LOG, { force: true });
+    expect(why(holdOnly(ready, "WAITING: jobs - no road and no worker"))).toBe(says("po-ready", "a"));
+    expect(why(holdOnly(ready, "done"))).toBe(says("po-ready", "a"));
+    // each of these the hook alone sends back: no road in the report, no road at all, an ask that the end line hides
+    for (const [lead, last] of [[met, NO_ROAD], [none, "WAITING: human - where to start?"], [asks, ROAD + "WAITING: jobs - the build runs"], [asks, "WAITING: human - q?"]] as const) {
+      expect({ last, out: holdOnly(lead, last) }).toEqual({ last, out: "" });
+      expect({ last, nudge: why(stop(lead, last)) === "" }).toEqual({ last, nudge: false });
+    }
+    // the four lines are those of the hook alone
+    expect(readFileSync(NUDGE_LOG, "utf8").split("\n").filter((l) => l !== "").length).toBe(4);
+    rmSync(NUDGE_LOG, { force: true });
+    holdOnly(met, NO_ROAD);
+    expect(existsSync(NUDGE_LOG)).toBe(false);
+  });
+  test("plugin loaded: the hook bin with --hold-only holds, and says nothing of a road; with no such word it nudges", () => {
+    const BIN = join(import.meta.dir, "..", "bin", "mission-hook");
+    const run = (id: string, last: string, ...words: string[]) => spawnSync(BIN, ["stop", ...words], { input: event(last), encoding: "utf8", cwd: ROOT,
+      env: { PATH: process.env.PATH ?? "", HOME, MISSION_CONFIG: join(ROOT, "config.json"), MISSION_SOCKET: "off", MISSION_DAEMON_HOME: OWN, PASEO_AGENT_ID: id } });
+    const ready = mission("pb-ready", [["a", "now"]]), met = mission("pb-met", [["a", "done"]]);
+    expect(why(run(ready, "WAITING: jobs - no road", "--hold-only").stdout)).toBe(says("pb-ready", "a"));
+    expect(run(met, NO_ROAD, "--hold-only")).toMatchObject({ stdout: "", status: 0 });
+    expect(why(run(met, NO_ROAD).stdout)).toContain("Your report to the human has no road. Run: mission road alpha/pb-met.");
+    // a word the hook does not know changes nothing
+    expect(why(run(met, NO_ROAD, "--other").stdout)).toContain("Your report to the human has no road.");
+  }, 30_000);
 });
 
 describe("a lead of Mission's own daemon: its record, and those of its workers, are in the home of that daemon", () => {

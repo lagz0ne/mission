@@ -23,11 +23,13 @@ interface LegNow { state: string; waits: string[] }
 /** The legs of a mission as the last lines of its ledger leave them: the state of each, and the legs it waits on (the
  *  last --waits wins, "" clears it, a cut ends it: as src/mission/ledger.ts reads them). A leg line of the bash CLI has
  *  no waits: such a leg waits on nothing. No ledger: no legs. */
+const LEG_LINE = /"kind"\s*:\s*"leg"/;
 function roadOf(cfg: Config, L: Lead): Record<string, LegNow> {
   const road: Record<string, LegNow> = Object.create(null);
   try {
     for (const x of readFileSync(join(cfg.ledgerDir, L.project, L.mission + ".jsonl"), "utf8").split("\n")) {
-      if (!x.includes('"kind":"leg"')) continue;
+      // most lines are no leg lines: only a line that may be one is parsed (with or without spaces after its colons)
+      if (!LEG_LINE.test(x)) continue;
       try {
         const j = JSON.parse(x);
         if (j.kind !== "leg" || !j.leg) continue;
@@ -42,9 +44,10 @@ function roadOf(cfg: Config, L: Lead): Record<string, LegNow> {
 }
 
 /** Does a worker of this mission run now: an agent with the labels role=worker and this project and mission (as
- *  docs/research/mediator-2/worker.md starts it), running, by the record Paseo keeps of it on disk in one of the homes. */
-function workerRuns(cfg: Config, L: Lead, homes: readonly string[]): boolean {
-  for (const home of homes) for (const f of agentFiles({ ...cfg, paseoHome: home }, (n) => n.endsWith(".json"))) {
+ *  docs/research/mediator-2/worker.md starts it), running, by the record Paseo keeps of it on disk in one of the homes.
+ *  Only a home whose daemon runs counts (live): a daemon that stopped leaves records that say "running" for good. */
+function workerRuns(cfg: Config, L: Lead, homes: readonly string[], live: (home: string) => boolean): boolean {
+  for (const home of homes) if (live(home)) for (const f of agentFiles({ ...cfg, paseoHome: home }, (n) => n.endsWith(".json"))) {
     try {
       const text = readFileSync(f, "utf8");
       if (!text.includes('"worker"')) continue;
@@ -58,12 +61,12 @@ function workerRuns(cfg: Config, L: Lead, homes: readonly string[]): boolean {
 /**
  * The hold of the goal loop (the human, 12-21: a mission, once given, runs on until its goal is met or it is retired).
  * A lead may end a turn only when nothing can move. A leg is ready when it is now or next and no leg it waits on is
- * ask, now or next. While a leg is ready, a turn end is held, but for two cases: a worker of the mission runs (the
- * lead waits on it), or the turn ends with "WAITING: human" while a leg is ask (the human sees the question). Gives
- * what to tell the lead, or null when the turn may end. A reporter has no road of its own.
+ * ask, now or next. While a leg is ready, a turn end is held, unless a worker of the mission runs (the lead waits on
+ * it). An ask lets the turn end only when each leg left waits on it: an ask beside a ready leg does not (the
+ * cross-review, 12-21). Gives what to tell the lead, or null when the turn may end. A reporter has no road of its own.
  * Each hold is one line in ~/.cache/lead-budget/loop-hold.log; the log of the road nudge keeps its own count.
  */
-export function loopHold(cfg: Config, L: Lead, lastMessage: string, agentId: string, homes: readonly string[] = [cfg.paseoHome], now: () => number = Date.now): string | null {
+export function loopHold(cfg: Config, L: Lead, lastMessage: string, agentId: string, homes: readonly string[] = [cfg.paseoHome], now: () => number = Date.now, live: (home: string) => boolean = () => true): string | null {
   if (L.mission === "reporter") return null;
   const road = roadOf(cfg, L), ids = Object.keys(road), open = (id: string): boolean => /^(ask|now|next)$/.test(road[id]?.state ?? "");
   const free = (state: string): string[] => ids.filter((id) => road[id].state === state && !road[id].waits.some(open));
@@ -71,9 +74,8 @@ export function loopHold(cfg: Config, L: Lead, lastMessage: string, agentId: str
   const ready = [...free("now"), ...free("next")];
   if (ready.length === 0) return null;
   const kind = waitsOn(lastMessage)?.toLowerCase() ?? "none", ps = `${L.project}/${L.mission}`;
-  if (kind === "human" && ids.some((id) => road[id].state === "ask")) return null;
   // last, as it reads each record of the homes: most turn ends never get here
-  if (workerRuns(cfg, L, homes)) return null;
+  if (workerRuns(cfg, L, homes, live)) return null;
   try {
     const dir = join(cfg.home, ".cache", "lead-budget");
     mkdirSync(dir, { recursive: true });
@@ -133,18 +135,22 @@ export function isLeadAgent(cfg: Config, agentId: string, home: string): boolean
 
 /**
  * The Stop hook of Claude Code: gets the event as JSON, gives the answer to print. "" lets the turn end.
- * homes: the homes of Paseo that hold the records of the lead and of its workers. The agents Mission starts in its own
- * daemon have theirs in that daemon's home, not in cfg.paseoHome (bin/mission-hook gives both).
+ * more.homes: the homes of Paseo that hold the records of the lead and of its workers. The agents Mission starts in its
+ * own daemon have theirs in that daemon's home, not in cfg.paseoHome (bin/mission-hook gives both).
+ * more.live: does the daemon of a home run. The workers of a home whose daemon stopped do not count (bin/mission-hook
+ * gives "running" of server/daemon-port.ts); the record of the lead is read in each home.
+ * more.holdOnly: the hold alone, no road nudge ("mission-hook stop --hold-only", as mission-setup writes it where Paseo
+ * loads the mission plugin: the plugin sends the road nudge after the turn, and a lead is not told twice).
  */
-export function stopHook(cfg: Config, agentId: string, input: string, now: () => number = Date.now, homes: readonly string[] = [cfg.paseoHome]): string {
+export function stopHook(cfg: Config, agentId: string, input: string, now: () => number = Date.now, more: { homes?: readonly string[]; live?: (home: string) => boolean; holdOnly?: boolean } = {}): string {
   let h: any;
   try { h = JSON.parse(input); } catch { return ""; }
   // stop_hook_active: this turn was sent back once already. agent_id: a helper inside the session, not the lead.
   if (!h || h.stop_hook_active || h.agent_id || !agentId) return "";
-  const all = [...new Set(homes)], L = leadIn(cfg, agentId, all);
+  const all = [...new Set(more.homes ?? [cfg.paseoHome])], L = leadIn(cfg, agentId, all);
   if (!L) return "";
   // the hold first: a lead with a ready leg goes on; it does not mend a report that it should not send yet
-  const reason = loopHold(cfg, L, h.last_assistant_message, agentId, all, now) ?? roadNudge(cfg, L, h.last_assistant_message, agentId, now);
+  const reason = loopHold(cfg, L, h.last_assistant_message, agentId, all, now, more.live) ?? (more.holdOnly ? null : roadNudge(cfg, L, h.last_assistant_message, agentId, now));
   return reason === null ? "" : JSON.stringify({ decision: "block", reason });
 }
 

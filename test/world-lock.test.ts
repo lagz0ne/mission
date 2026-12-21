@@ -1,0 +1,98 @@
+// The lock of the test world (test/world.ts): one run holds the world, the next waits, and a lock that a run left
+// behind does not hold the world forever. 12-21: a run in a sandbox with a pid namespace of its own wrote pid 2 and was
+// cut; on the host pid 2 is a thread of the kernel, alive forever, so each world test waited 10 minutes and failed.
+// Each lock here is a folder of its own in the temp dir: the lock of the real world is never touched.
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beatLock, FAR_MS, lockIsStale, selfHolder, takeLock } from "./world.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "world-lock-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+let n = 0;
+/** a lock folder as a holder left it: pid is the old file (a plain number), holder the new one */
+const lock = (pid: string | null, holder: object | null, ageMs = 0): string => {
+  const l = join(dir, "l" + ++n + ".lock");
+  mkdirSync(l);
+  if (pid !== null) writeFileSync(join(l, "pid"), pid);
+  if (holder !== null) writeFileSync(join(l, "holder"), JSON.stringify(holder));
+  if (ageMs > 0) { const t = (Date.now() - ageMs) / 1000; utimesSync(l, t, t); }
+  return l;
+};
+const me = selfHolder(), PROC = existsSync("/proc/self/stat");
+/** a pid that names no process: the highest pid the kernel gives is under 2^22 */
+const DEAD = 4_194_303 + 1;
+
+describe("a lock of the test world that its run left behind", () => {
+  test("this run writes who it is: its pid, when it started, its pid namespace", () => {
+    expect(me.pid).toBe(process.pid);
+    if (PROC) { expect(me.start).toMatch(/^\d+$/); expect(me.ns).toMatch(/^pid:\[\d+\]$/); }
+  });
+  test("a holder that lives is not stale, however old the lock; a holder that is gone is stale at once", () => {
+    expect(lockIsStale(lock(String(me.pid), me, 3_600_000))).toBe(false);
+    expect(lockIsStale(lock(String(DEAD), { ...me, pid: DEAD }))).toBe(true);
+  });
+  test.skipIf(!PROC)("the pid lives, but it is another process now (it started at another time): stale", () => {
+    expect(lockIsStale(lock(String(me.pid), { ...me, start: String(Number(me.start) + 1) }))).toBe(true);
+  });
+  test.skipIf(!PROC)("a pid from another pid namespace does not hold the lock forever: its lock is stale when nothing touched it for FAR_MS", () => {
+    // the pid of the holder means nothing here (it names some other process, alive or not): only the age counts
+    for (const pid of [me.pid, 2, DEAD]) {
+      const far = { pid, start: "1", ns: "pid:[1]" };
+      expect({ pid, stale: lockIsStale(lock(String(pid), far, FAR_MS - 5_000)) }).toEqual({ pid, stale: false });
+      expect({ pid, stale: lockIsStale(lock(String(pid), far, FAR_MS + 5_000)) }).toEqual({ pid, stale: true });
+    }
+    expect(FAR_MS).toBeLessThan(600_000);  // under the 10 minutes a run waits for the world
+  });
+  test("the holder keeps its lock young: a beat sets the time of the lock to now", () => {
+    const l = lock(String(me.pid), { ...me, ns: "pid:[1]" }, FAR_MS + 60_000);
+    expect(lockIsStale(l)).toBe(PROC);
+    beatLock(l);
+    expect(Date.now() - statSync(l).mtimeMs).toBeLessThan(5_000);
+    expect(lockIsStale(l)).toBe(false);
+    expect(() => beatLock(join(dir, "no-such.lock"))).not.toThrow();
+  });
+  test.skipIf(!PROC)("a lock of the old form (a pid alone): a pid that lives but is no test run does not hold it", async () => {
+    expect(lockIsStale(lock(String(process.pid), null, 3_600_000))).toBe(false);
+    expect(lockIsStale(lock(String(DEAD), null))).toBe(true);
+    // a process that lives and is no bun, as pid 2 was on the host: it may be a run in a sandbox that still works, so
+    // its lock stays for FAR_MS, and no longer
+    const other = spawn("sleep", ["30"], { stdio: "ignore" });
+    try {
+      await new Promise((ok) => other.once("spawn", ok));
+      expect(lockIsStale(lock(String(other.pid), null, FAR_MS - 5_000))).toBe(false);
+      expect(lockIsStale(lock(String(other.pid), null, FAR_MS + 5_000))).toBe(true);
+    } finally { other.kill(); }
+  });
+  test("a lock with no pid yet: its holder writes it in a moment; after 5 seconds it is stale", () => {
+    expect(lockIsStale(lock(null, null))).toBe(false);
+    expect(lockIsStale(lock(null, null, 6_000))).toBe(true);
+    expect(lockIsStale(lock("not a number", null, 6_000))).toBe(true);
+    expect(lockIsStale(lock(String(me.pid), "not an object" as unknown as object, 3_600_000))).toBe(false);
+    expect(lockIsStale(join(dir, "no-such.lock"))).toBe(false);
+  });
+});
+
+describe("taking the lock", () => {
+  test("a free lock is taken: the pid file is a plain number, as a run with the old code reads it", () => {
+    const l = join(dir, "free.lock");
+    takeLock(l, 1_000);
+    expect(readFileSync(join(l, "pid"), "utf8")).toBe(String(process.pid));
+    expect(JSON.parse(readFileSync(join(l, "holder"), "utf8"))).toEqual(me);
+    expect(lockIsStale(l)).toBe(false);
+  });
+  test("a lock that is held is waited for, then the run fails and says who holds it", () => {
+    const l = lock(String(me.pid), me), t = Date.now();
+    expect(() => takeLock(l, 600)).toThrow(`is held by process ${me.pid}`);
+    expect(Date.now() - t).toBeGreaterThanOrEqual(600);
+    expect(existsSync(join(l, "pid"))).toBe(true);
+  });
+  test.skipIf(!PROC)("a stale lock is taken over: of a run in another pid namespace, of a pid that is gone", () => {
+    for (const l of [lock("2", { pid: 2, start: "1", ns: "pid:[1]" }, FAR_MS + 5_000), lock("2", null, FAR_MS + 5_000), lock(String(DEAD), null)]) {
+      takeLock(l, 1_000);
+      expect(JSON.parse(readFileSync(join(l, "holder"), "utf8"))).toEqual(me);
+    }
+  });
+});

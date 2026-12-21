@@ -292,6 +292,8 @@ describe("stop hook always: it goes in on each machine, also where Paseo loads t
     expect(wantedHooks("/b/mission-hook").map((s) => s.event)).toEqual(["PreToolUse", "SessionStart", "Stop"]);
     expect(wantedHooks("/b/mission-hook", true)).toEqual(wantedHooks("/b/mission-hook"));
     expect(wantedHooks("/b/mission-hook", false).map((s) => s.event)).toEqual(["PreToolUse", "SessionStart"]);
+    expect(wantedHooks("/b/mission-hook", true, true).at(-1)).toEqual({ event: "Stop", command: "'/b/mission-hook' stop --hold-only", timeout: 30 });
+    expect(wantedHooks("/b/mission-hook", false, true).map((s) => s.event)).toEqual(["PreToolUse", "SessionStart"]);
     expect(mergeHooks(OLD, wantedHooks("/b/mission-hook")).settings.hooks.Stop).toEqual([...OLD.hooks.Stop, STOP("/b/mission-hook")]);
   });
   test("setup on files: with no word on stop the Stop hook is in; with stop: false it goes out, and each other hook stays", () => {
@@ -304,7 +306,7 @@ describe("stop hook always: it goes in on each machine, also where Paseo loads t
     expect(out.hooks.Stop).toEqual(OLD.hooks.Stop);
     expect(commands(out).filter((c) => c.includes("mission-hook"))).toEqual([`'${bin}' guard`, `'${bin}' session-start`]);
   });
-  test("the command, on a machine whose Paseo loads the mission plugin: the Stop hook is in, and it says both will speak; --no-stop-hook leaves it out", () => {
+  test("the command, on a machine whose Paseo loads the mission plugin: the Stop hook is in as stop --hold-only (the plugin sends the road nudge); --no-stop-hook leaves it out", () => {
     const f = fresh(), paseo = join(f.home, "paseo"), bin = join(REPO, "bin", "mission-setup"), hook = join(f.bin, "mission-hook");
     mkdirSync(join(paseo, "plugins", "mission", "b2", "checkout", "bin"), { recursive: true });
     writeFileSync(join(paseo, "plugins", "mission", "b2", "checkout", "bin", "mission-hook.ts"), "");
@@ -314,8 +316,14 @@ describe("stop hook always: it goes in on each machine, also where Paseo loads t
     const ours = (): string[] => commands(JSON.parse(readFileSync(f.settings, "utf8")));
     const first = run();
     expect({ code: first.status, err: first.stderr }).toEqual({ code: 0, err: "" });
-    expect(ours()).toEqual([`'${hook}' guard`, `'${hook}' session-start`, `'${hook}' stop`]);
-    expect(first.stdout).toContain(`the Stop hook (goal loop, road nudge) is in; the mission plugin of Paseo in ${paseo} sends the road nudge too`);
+    expect(ours()).toEqual([`'${hook}' guard`, `'${hook}' session-start`, `'${hook}' stop --hold-only`]);
+    expect(first.stdout).toContain(`the Stop hook (goal loop) is in; the mission plugin of Paseo in ${paseo} sends the road nudge\n`);
+    // a Stop hook of the whole form, as a setup before the plugin wrote it, is put right, not doubled; and the plugin gone, it comes back
+    writeFileSync(f.settings, JSON.stringify(mergeHooks({}, wantedHooks(hook)).settings));
+    expect(ours().at(-1)).toBe(`'${hook}' stop`);
+    expect(run().status).toBe(0);
+    expect(ours()).toEqual([`'${hook}' guard`, `'${hook}' session-start`, `'${hook}' stop --hold-only`]);
+    expect(commands(mergeHooks(JSON.parse(readFileSync(f.settings, "utf8")), wantedHooks(hook)).settings)).toEqual([`'${hook}' guard`, `'${hook}' session-start`, `'${hook}' stop`]);
     // the old word for it is still a word of the command, and changes nothing
     expect(run("--stop-hook").status).toBe(0);
     expect(ours().length).toBe(3);
