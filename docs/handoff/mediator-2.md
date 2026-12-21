@@ -54,12 +54,19 @@ and stays free to talk with the human and the other leads.
 - scripts/delegation.ts baseline: 12-14..12-21, 4 of 503 build legs had a worker (1%) (95db1ead, 1ad41273).
 - Test-world lock: token + guard, stale lock expires (82a8900c).
 - Codex cross-review, 3 rounds: 16 findings fixed (dist/mediator-2/review*.md on the box). Full suite 1282 pass.
+- far: --leg through the far shim, MCP tools and runner (567dd0f6); live at home 12:38.
+- speed: the hold held WAITING: jobs ends (15 of 18 holds, +37 s each; smith turn median 83 -> 208 s). Now it trusts
+  WAITING: jobs|workers (336d8bec, stamp cb9bed94). scripts/turn-times.ts measures turns per lead per hour (69ea9ab6).
 
 ## Next steps
 1. Live since 2026-12-21 10:33 (bin 273a0153, release -> src-273a0153, Stop hook --hold-only, skill says Done when).
    Way back: sh dist/mediator-2/goback.sh (in the mediator-2 worktree's dist, not in git).
 2. At a quiet time: restart the mission daemon, so running leads' MCP tools get the new code (it stops every lead).
-3. After a week: bun scripts/delegation.ts --since 2026-12-21T10:33:00Z and compare with the 1% baseline.
+3. live-3 (ask): golive-3.sh moves the release link and bin to cb9bed94; auto mode blocked it. Until then smith
+   still holds WAITING: jobs ends. Way back: goback-3.sh.
+4. far-hold: design in docs/research/mediator-2/far-hold.md (worker far-hold.1), then build; tell the human what
+   changes on vibea and vibea2 before installing. 5. tell: each live lead runs mission rules <key> (after live-3).
+6. After a week: bun scripts/delegation.ts --since 2026-12-21T10:33:00Z and compare with the 1% baseline.
 
 ## Follow-ups (not blockers)
 - Long-run "next round" message is binary-only; the plugin core prints no leg review (split older than this mission).
