@@ -8,7 +8,8 @@ function skill(root: string, name: string) {
   writeFileSync(join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: Scratch discovery marker\n---\nScratch only.\n`);
 }
 
-export function codexFixture(executable: string, node: string, base: string) {
+// checkout: the checkout of each host, which the human's personal config trusts.
+export function codexFixture(executable: string, node: string, base: string, checkout: (host: string) => string = (host) => join(base, "ws", host)) {
   const hooks = (word: string) => JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: "echo " + word + " >> " + join(base, "codex-hooks.log") }] }] } }) + "\n";
   const tag = crypto.randomUUID().slice(0, 12);
   const project = ["repo-rules-" + tag, "repo-skill-" + tag] as const;
@@ -40,7 +41,7 @@ export function codexFixture(executable: string, node: string, base: string) {
       skill(codex, codexSkill);
       writeFileSync(join(codex, "AGENTS.md"), rules);
       // The human trusted the checkout in personal config, so an ordinary Codex runs its project hooks.
-      writeFileSync(join(codex, "config.toml"), `developer_instructions = "${config}"\n[projects."${join(base, "ws", host)}"]\ntrust_level = "trusted"\n`);
+      writeFileSync(join(codex, "config.toml"), `developer_instructions = "${config}"\n[projects."${checkout(host)}"]\ntrust_level = "trusted"\n`);
       writeFileSync(join(codex, "hooks.json"), hooks("personal"));
       // The npm Codex launcher uses env node. Supply just that runtime in the scratch provider PATH.
       const bin = join(daemon, "lead-homes", "bin");

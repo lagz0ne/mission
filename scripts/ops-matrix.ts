@@ -102,7 +102,7 @@ const withViews = viewsOnly || !(installOnly || toolsOnly || linkOnly || readyOn
 const scratch = claudeMode ? mkdtempSync(join(claudeParent(), "mission-claude-"))
   : withViews || peersOnly || isolationOnly ? mkdtempSync(join(isolationOnly ? realpathSync(cache) : cache, "run-")) : undefined;
 const base = scratch ?? cache;
-const prompts = codex ? codexFixture(codex, NODE, base) : undefined;
+const prompts = codex ? codexFixture(codex, NODE, base, (host) => wsOf(host as "home" | "b")) : undefined;
 const fakeHome = join(base, "fake-home");
 const names = ["home", "b", "c"] as const;
 type Name = (typeof names)[number];
@@ -438,6 +438,8 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     if (cross) {
       if (!turns || !guard) throw new Error("Missing native switch fixture");
       const history = [first.prompt, first.answer, resumed.prompt, resumed.answer];
+      // No modeId, as rotation's move to or from a fallback (src/mission/accounts.ts: mode null): Paseo then sends Codex
+      // no sandbox, and Codex picks its own (read-only in a private home, which trusts no project).
       const switched = await turns.check(agent, host, {
         history,
         switchToCodex: text => client.switchAgentProvider(agent.id, { provider: "codex", model: "gpt-5.4", text, activeTurnBehavior: "queue" }),

@@ -479,8 +479,17 @@ The older terminal path still handles checks outside a linked call, including ma
    `mission ledger <key> --verify`, which that shell refuses; it stays byte-equal to the ordinary hook.
    Codex 0.179 runs a hook only once its hash is trusted in user config (`hooks.state`), and project hooks only in a trusted project, so no Codex lead runs hooks, ordinary
    or isolated. `--codex-turn` proves mode auto and sandbox workspace-write for a lead (not its approvals); its hook counts
-   prove nothing until a hook is hash-trusted. Under the Claude layout (`--native-switch`) Codex reports sandbox
-   read-only in mode auto, for the ordinary control and the moved lead alike: find why before a live Codex lead.
+   prove nothing until a hook is hash-trusted.
+   codex-sandbox (12-21): why Codex ran read-only in mode auto under `--native-switch`. Paseo 0.22.1 sends Codex a
+   sandbox only when the agent has an explicit modeId or a providerOptions.sandbox_mode
+   (codex-app-server-agent.js: hasWorkflowModeOverride); with neither it still reports mode auto, and Codex picks the sandbox itself: workspace-write in a trusted
+   project, read-only elsewhere. The control: the scratch trusted `ws/<host>`, but the Claude layout's
+   checkout is `ws/[team] <host>/group/checkout`; fixed, the control now gets workspace-write and the run
+   asserts it. The moved lead: a provider switch carries a modeId only when the request names one, and the
+   scratch switch names none, as rotation does for a move to or from a fallback (src/mission/accounts.ts,
+   mode null; a move between accounts keeps the lead's mode). Its private home trusts no project, so read-only. With modeId auto in the switch it got
+   workspace-write (one run, not kept). Live: a lead that rotation moves to a Codex fallback gets Codex's own default.
+   A fix is in rotation code (Must not): it waits on the human.
    Guard gap, live until main is installed: `paseo --host h run ... role=lead` passes there. 4bc9101 closes it
    in the repo; only a backslash line break between paseo and run still passes (the human's A, 12-21).
    Pi is not installed here: Pi is untested.
