@@ -1,11 +1,12 @@
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
 
+import { retiring } from "@/board/admin";
 import { stop } from "@/paseo/feed";
 import { homes } from "@/paseo/homes";
 import { warmChat } from "@/paseo/warm";
 
-import { leg, mission, openMission } from "./mission-screen";
+import { click, leg, mission, named, openMission } from "./mission-screen";
 
 // A lead that runs on a linked host (`mission start --host`; make-mission-works-cross-hosts, Done when 4): the home
 // daemon does not list it, so the board took the mission for one with no lead. The server watches the linked hosts'
@@ -31,7 +32,7 @@ test("the board shows a lead on a linked host as one here: its state, not no lea
   await screen.close();
 });
 
-test("a far lead's mission page: its chat shows in place, read through its host; the foot says only how it is and where, and offers no second lead", async () => {
+test("a far lead's mission page: its chat shows in place, read through its host; the foot says how it is and where, and offers stop and retire, no second lead", async () => {
   const screen = await openMission("/m/mission/zero-issues", {
     missions: [mission("zero-issues", [leg("build", "now")])],
     farLeads: { "zero-issues": "running" },
@@ -58,10 +59,9 @@ test("a far lead's mission page: its chat shows in place, read through its host;
   expect(foot()?.getAttribute("data-far-lead")).toBe("srv-far");
   expect(foot()?.querySelector("a")).toBeNull();
 
-  // no Actions menu, so no Start a lead: the mission has its lead, there
-  expect(document.querySelector("[data-admin='mission/zero-issues']")?.textContent).not.toContain(
-    "Actions",
-  );
+  // its menu as a lead here has it (bugee xr2 item 5): stop its turn, or stop and retire; no Start a lead
+  await click(named(foot() ?? document.body, "Actions"));
+  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
   await screen.close();
 });
 
@@ -206,5 +206,95 @@ test("two open leads for one mission: no chat, no start, stop or retire; the foo
   // the menu row: an error, not a lead at work
   const said = () => document.querySelector("[data-lead-of='zero-issues']")?.textContent;
   expect(said()).toBe("zero-issues, lead error");
+  await screen.close();
+});
+
+/** The open menu (one shutting may still be on its way out), and its items' words. */
+const menu = () =>
+  document.querySelector<HTMLElement>("[role='menu']:not([data-closed])") ?? document.body;
+
+const items = () =>
+  [...menu().querySelectorAll("[role='menuitem']")].map((one) => one.textContent?.trim());
+
+/** The open question; none, an empty box. */
+const sure = () =>
+  document.querySelector<HTMLElement>("[data-slot='alert-dialog-content']") ??
+  document.createElement("div");
+
+/** The mission's foot line. */
+const footLine = () =>
+  document.querySelector<HTMLElement>("[data-admin='mission/zero-issues'] [data-admin-lead]");
+
+/** A pick from the foot's one menu, Actions, with a yes to its question. */
+const fromFoot = async (name: string, yes: string) => {
+  await click(named(footLine() ?? document.body, "Actions"));
+  await expect.poll(() => named(menu(), name)).toBeDefined();
+  await click(named(menu(), name));
+  await expect.poll(() => named(sure(), yes)).toBeDefined();
+  await click(named(sure(), yes));
+};
+
+test("a far lead stops from its mission's foot: the cancel goes to its host", async () => {
+  // bugee xr2 item 5: a far lead had no stop here
+  const screen = await openMission("/m/mission/zero-issues", {
+    missions: [mission("zero-issues", [leg("build", "now")])],
+    farLeads: { "zero-issues": "running" },
+  });
+
+  await expect
+    .poll(() => footLine()?.querySelector("[data-lead-word]")?.textContent)
+    .toBe("The lead works on far");
+  await fromFoot("Stop", "Stop");
+  await expect.poll(() => screen.routed).toContain("cancelAgent srv-far");
+  expect(screen.routed).not.toContain("cancelAgent home");
+  await screen.close();
+});
+
+test("a far lead retires from its foot: its turn stopped through its host, and the page keeps its chat while the retire runs", async () => {
+  // the human, 12-17 05:0x: "retiring a far lead works, but the screen flashes": mission retire archives the lead,
+  // and the page drew no lead (the brief alone, Start a lead) before the retire went to /
+  let open: () => void = () => undefined;
+  const held = new Promise<void>((done) => {
+    open = done;
+  });
+  const screen = await openMission("/m/mission/zero-issues", {
+    missions: [mission("zero-issues", [leg("build", "now")])],
+    farLeads: { "zero-issues": "running" },
+    runHold: { held },
+    timelines: {
+      "far-zero-issues": [
+        {
+          seqStart: 1,
+          timestamp: "2026-12-17T00:00:00Z",
+          item: { type: "assistant_message", text: "Built on far." },
+        },
+      ],
+    },
+  });
+  const pane = () => document.querySelector("[data-chat-pane]");
+  await expect.poll(() => pane()?.textContent ?? "").toContain("Built on far.");
+
+  await fromFoot("Stop and retire", "Stop and retire");
+  await expect.poll(() => screen.routed).toContain("cancelAgent srv-far");
+  // its turn ends there; then the retire runs, and archives it
+  screen.farNow({ "zero-issues": "idle" });
+  await expect.poll(() => screen.asked).toContain("retire mission/zero-issues");
+  screen.farNow({});
+
+  // the lead is gone from its host's list, and the retire runs still: its chat stays, the foot says it retires
+  await new Promise((done) => setTimeout(done, 200));
+  expect(pane()?.textContent ?? "").toContain("Built on far.");
+  expect(footLine()?.querySelector("[data-lead-word]")?.textContent).toBe("The mission retires");
+  expect(footLine()?.textContent).not.toContain("No lead");
+
+  // retired: it goes to / (go, which this test page leaves out); the chat stays until then
+  open();
+  await expect.poll(() => screen.asked.filter((one) => one.startsWith("retire")).length).toBe(1);
+  await new Promise((done) => setTimeout(done, 100));
+  expect(pane()?.textContent ?? "").toContain("Built on far.");
+  expect(screen.tab.controller(retiring).get()).toEqual({
+    mission: "mission/zero-issues",
+    lead: "far-zero-issues",
+  });
   await screen.close();
 });

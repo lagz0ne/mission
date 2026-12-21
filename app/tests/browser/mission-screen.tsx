@@ -20,6 +20,7 @@ import { menus } from "@/board/order";
 import { MissionChat } from "@/chats/mission-chat";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
+import type { Link } from "@/paseo/bridge.server";
 import { agents, workspaces } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { farLeads } from "@/paseo/far";
@@ -83,7 +84,15 @@ const lead = (id: string, slug: string, status: string) => ({
 /** The daemon's hosts when a test has far leads: one linked host, online. */
 const farHosts = {
   self: { label: "home" },
-  hosts: [{ serverId: "srv-far", label: "far", targetDescription: "ssh://far", status: "online", enabled: true }],
+  hosts: [
+    {
+      serverId: "srv-far",
+      label: "far",
+      targetDescription: "ssh://far",
+      status: "online",
+      enabled: true,
+    },
+  ],
 };
 
 const daemon: Daemon = {
@@ -119,6 +128,8 @@ export async function openMission(
     onHosts?: Record<string, object>;
     /** Leads on a linked host ("far", online), by slug: their status, as that host's daemon lists them. */
     farLeads?: Record<string, string>;
+    /** A retire (mission.run) answers only once this holds no more: a test sees the page while it runs. */
+    runHold?: { held: Promise<void> };
     /** The permissions a far lead waits on, by slug, as its host's daemon lists them (none: it waits on none). */
     farAsks?: Record<string, readonly object[]>;
     /** The leads' sub-agents, as the daemon lists them (listProviderSubagents). */
@@ -165,6 +176,8 @@ export async function openMission(
   // each message as `<agent> <server>: <text>`, "home" for none
   const sends: string[] = [];
   const answers: string[] = [];
+  // the linked host's watch, once the tab starts it: farNow tells it what that host lists now
+  const farTell: { listener?: Parameters<Link["watchHost"]>[1] } = {};
   const listed = (leads: Record<string, string>) =>
     JSON.parse(
       JSON.stringify(
@@ -208,11 +221,18 @@ export async function openMission(
       },
       hosts: async () => (given.farLeads ? farHosts : { self: { label: "home" }, hosts: [] }),
       watchHost: (_server, listener) => {
+        farTell.listener = listener;
         const far = Object.entries(given.farLeads ?? {}).map(([slug, status]) => {
           const one = lead(`far-${slug}`, slug, status);
-          return { ...one, agent: { ...one.agent, pendingPermissions: given.farAsks?.[slug] ?? [] } };
+          return {
+            ...one,
+            agent: { ...one.agent, pendingPermissions: given.farAsks?.[slug] ?? [] },
+          };
         });
-        const told = setTimeout(() => listener({ kind: "all", entries: JSON.parse(JSON.stringify(far)) }), 0);
+        const told = setTimeout(
+          () => listener({ kind: "all", entries: JSON.parse(JSON.stringify(far)) }),
+          0,
+        );
         return () => clearTimeout(told);
       },
       host: async (server) => {
@@ -247,8 +267,9 @@ export async function openMission(
       "mission.run": operation({
         label: "test.screen.run",
         input: boardApi["mission.run"].input,
-        run: (_, { input }) => {
+        run: async (_, { input }) => {
           asked.push(`${input.command} ${input.project}/${input.slug}`);
+          if (input.command === "retire") await given.runHold?.held;
           if (input.slug === "stuck") {
             return { kind: "failed", why: "mission/stuck is locked" } as const;
           }
@@ -379,6 +400,16 @@ export async function openMission(
     told: slow.told,
     /** The daemon lists these leads now, in place of the ones before (a lead gone, or a new one). */
     leadsNow: (leads: Record<string, string>) => fake.tell({ kind: "all", entries: listed(leads) }),
+    /** The linked host lists these leads now (by slug: status; ids far-<slug>), in place of the ones before. */
+    farNow: (leads: Record<string, string>) =>
+      farTell.listener?.({
+        kind: "all",
+        entries: JSON.parse(
+          JSON.stringify(
+            Object.entries(leads).map(([slug, status]) => lead(`far-${slug}`, slug, status)),
+          ),
+        ),
+      }),
     close: async () => {
       page.unmount();
       element.remove();

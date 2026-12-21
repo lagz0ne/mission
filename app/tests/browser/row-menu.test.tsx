@@ -146,7 +146,7 @@ test("a lead Paseo let go after an hour idle is still the lead: its menu has no 
   await close();
 });
 
-test("a lead on a linked host is the mission's lead: its held menu starts no second one here, and still retires", async () => {
+test("a lead on a linked host is the mission's lead: its held menu starts no second one here, stops it and retires", async () => {
   const { element, close } = await openMission("/m/mission/calm", {
     missions: [mission("calm", [leg("build", "now")]), mission("away", [leg("build", "now")])],
     leads: { calm: "idle" },
@@ -161,7 +161,8 @@ test("a lead on a linked host is the mission's lead: its held menu starts no sec
     .toBe("away, lead running");
 
   const away = await hold(element, "away");
-  await expect.poll(() => items(away()).at(-1)).toBe("Retire");
+  // bugee xr2 item 5: its stop goes through its host, as a lead's here does
+  await expect.poll(() => items(away()).slice(-2)).toEqual(["Stop", "Stop and retire"]);
   expect(named(away(), "Start a lead")).toBeUndefined();
 
   await close();

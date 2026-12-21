@@ -25,15 +25,12 @@ export function Admin({ project, slug }: Key) {
     (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
     leads.same,
   );
-  const far = pick.kind === "one" && pick.lead.server !== "" ? pick.lead : undefined;
 
   return (
     <section aria-label="Lead" data-admin={`${project}/${slug}`}>
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-2.5 px-6 py-3 max-sm:px-4">
         {pick.kind === "many" ? (
           <ManyFoot leads={pick.leads} />
-        ) : far ? (
-          <FarFoot lead={far} />
         ) : (
           <LeadAdmin project={project} slug={slug} />
         )}
@@ -57,33 +54,5 @@ function ManyFoot({ leads }: { leads: LeadAt[] }) {
     >
       {leads.length} leads run ({where}). Run mission doctor to keep one.
     </p>
-  );
-}
-
-/** What the far foot says of a lead, by its status there; another status is said as it is. */
-const farWords: Readonly<Record<string, string>> = {
-  running: "The lead works",
-  idle: "The lead waits",
-  initializing: "The lead starts",
-  error: "The lead has an error",
-  closed: "The lead sleeps",
-};
-
-/** A lead on a linked host: how it is and on which host (not known while the host is out of reach). */
-function FarFoot({ lead }: { lead: LeadAt }) {
-  const status = lead.agent.status;
-  const words = lead.stale
-    ? `The lead runs on ${lead.host}, out of reach now`
-    : `${farWords[status] ?? `The lead is ${status}`} on ${lead.host}`;
-
-  return (
-    <div data-admin-lead data-far-lead={lead.server} className="flex min-w-0 items-center gap-3">
-      <span
-        data-lead-word={lead.stale ? "unknown" : status}
-        className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-      >
-        {words}
-      </span>
-    </div>
   );
 }

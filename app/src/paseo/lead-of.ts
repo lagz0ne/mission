@@ -68,6 +68,9 @@ export const leadOf = resource({
       );
       return x === y;
     },
+    /** the one lead when it runs on a linked host; here, many, none or unknown: undefined */
+    farOf: (pick: LeadPick) =>
+      pick.kind === "one" && pick.lead.server !== "" ? pick.lead : undefined,
     /** the one lead's agent when it runs here (the home daemon); on a host, many, none or unknown: undefined */
     homeOf: (pick: LeadPick) =>
       pick.kind === "one" && pick.lead.server === "" ? pick.lead.agent : undefined,

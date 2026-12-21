@@ -3,14 +3,18 @@ import { z } from "zod/mini";
 
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
+import { stop } from "@/paseo/feed";
+import { leadOf } from "@/paseo/lead-of";
 import { go } from "@/paseo/state";
 
+import { retiring } from "./admin";
 import { board } from "./index";
 
 // Retire from the app (Duke, 12-12: "Not able to retire a mission yet"). `mission retire` refuses a lead at work, and
 // a lead is at work most of the time, so the app stops its turn first, as the command's own refusal says (`paseo
 // stop`), waits until it is idle, then retires. A mission retired leaves its page: the app goes to "/", the next
-// mission (Duke, 12-13: "When retire, the page stay at the mission, should go back to main").
+// mission (Duke, 12-13: "When retire, the page stay at the mission, should go back to main"). Its lead is the one
+// leadOf gives, here or on a linked host (bugee xr2 item 5): its stop goes through its host, as the chat's does.
 
 /** How long a stopped lead may take to end its turn, and how often the app looks. */
 const settle = { ms: 20_000, every: 250 };
@@ -24,35 +28,30 @@ export const retireMission = operation({
   input: z.object({ project: z.string(), slug: z.string() }),
   depends: {
     agents: agents.controller,
-    call: bridge.api["daemon.call"],
+    far: bridge.live.farLeads.where({}),
+    pick: leadOf,
+    halt: stop,
+    held: retiring.controller,
     run: board.api["mission.run"],
     go,
   },
-  run: async ({ agents, call, run, go }, { input }) => {
-    const lead = agents
-      .get()
-      .find(
-        (agent) =>
-          agent.labels.role === "lead" &&
-          agent.labels.project === input.project &&
-          agent.labels.mission === input.slug &&
-          agent.status === "running",
-      );
-    // as the chat's stop (src/paseo/feed.ts): Paseo cancels the lead's turn
-    if (lead) await call.run({ input: { method: "cancelAgent", args: [lead.id] } });
+  run: async ({ agents, far, pick, halt, held, run, go }, { input }) => {
+    const now = () =>
+      pick.agentOf(pick.of({ ...input, agents: agents.get(), far: far.get(), reach: "on" }));
+    const lead = now()?.id ?? "";
+    const working = () => lead !== "" && now()?.id === lead && now()?.status === "running";
+    held.set({ mission: `${input.project}/${input.slug}`, lead });
 
-    for (
-      let waited = 0;
-      lead &&
-      waited < settle.ms &&
-      agents.get().some((one) => one.id === lead.id && one.status === "running");
-      waited += settle.every
-    ) {
+    // as the chat's stop (src/paseo/feed.ts): Paseo cancels the lead's turn, through its host for a far lead
+    if (working()) await halt.run({ input: { agent: lead } });
+
+    for (let waited = 0; waited < settle.ms && working(); waited += settle.every) {
       await new Promise((done) => setTimeout(done, settle.every));
     }
 
     const said = await run.run({ input: { ...input, goal: "", command: "retire" } });
     if (said.kind === "ran" && said.code === 0) go("/");
+    else held.set({ mission: "", lead: "" });
     return said;
   },
 });

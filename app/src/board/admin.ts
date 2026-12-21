@@ -12,6 +12,16 @@ import { board } from "./index";
 /** The mission whose retire question is open, as `<project>/<slug>`; "" for none. */
 export const retireAsked = data<string>({ label: "board.retireAsked", initial: "" });
 
+/**
+ * The mission a retire runs for, and its lead then: `mission retire` archives the lead before it ends, and the page drew
+ * no lead (brief alone, Start a lead) until the retire went to "/" (the human, 12-17 05:0x: "the screen flashes").
+ * The page shows this lead while it has none of its own. A failed retire puts it away; the next retire writes over it.
+ */
+export const retiring = data<{ mission: string; lead: string }>({
+  label: "board.retiring",
+  initial: { mission: "", lead: "" },
+});
+
 /** Opens the retire question of a mission (`<project>/<slug>`), or shuts it (""). */
 export const askRetire = operation({
   label: "board.askRetire",

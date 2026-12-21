@@ -32,7 +32,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { stop } from "@/paseo/feed";
 import { loadHosts } from "@/paseo/hosts";
-import { leadOf } from "@/paseo/lead-of";
+import { leadOf, type LeadAt } from "@/paseo/lead-of";
 import { ServerField } from "@/paseo/server-field";
 
 import {
@@ -44,6 +44,7 @@ import {
   footAsked,
   forgetFoot,
   retireAsked,
+  retiring,
   stopAsked,
   startFromMenu,
   stopFromMenu,
@@ -192,7 +193,7 @@ export function StopAsk({ project, slug }: { project: string; slug: string }) {
     (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
     leads.same,
   );
-  const lead = leads.homeOf(pick)?.id ?? "";
+  const lead = leads.agentOf(pick)?.id ?? "";
   const ask = useRun(askStop);
   const halt = useRun(stopFromMenu);
 
@@ -241,6 +242,7 @@ const leadWords: Readonly<Record<string, string>> = {
   initializing: "The lead starts",
   error: "The lead has an error",
   closed: "The lead sleeps",
+  retiring: "The mission retires",
 };
 
 /**
@@ -268,6 +270,7 @@ function SleepHint({ lead, look }: { lead: { status: string } | undefined; look:
  */
 const leadLooks: Readonly<Record<string, string>> = {
   "": "text-muted-foreground",
+  retiring: "text-muted-foreground",
   running: "font-medium text-foreground",
   closed: "text-muted-foreground",
   error: "text-destructive",
@@ -282,6 +285,26 @@ function LeadWord({ status }: { status: string }) {
     >
       {leadWords[status] ?? `The lead is ${status}`}
       {status === "" ? " · a new one reads the handoff" : null}
+    </span>
+  );
+}
+
+/**
+ * A lead on a linked host (far.ts), in the words of a lead here and on which host; not known while the host is out of
+ * reach (its row is the last seen).
+ */
+function FarWord({ lead }: { lead: LeadAt }) {
+  const status = lead.stale ? "unknown" : lead.agent.status;
+  const words = lead.stale
+    ? `The lead runs on ${lead.host}, out of reach now`
+    : `${leadWords[status] ?? `The lead is ${status}`} on ${lead.host}`;
+
+  return (
+    <span
+      data-lead-word={status}
+      className={cn("min-w-0 flex-1 truncate text-sm", leadLooks[status] ?? "text-foreground")}
+    >
+      {words}
     </span>
   );
 }
@@ -436,7 +459,7 @@ export function LeadControls({
     (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
     leads.same,
   );
-  const lead = leads.homeOf(pick);
+  const lead = leads.agentOf(pick);
   // its lead on a linked host, or more than one: the held menu starts no second one here
   const far = pick.kind === "many" || (pick.kind === "one" && pick.lead.server !== "");
   const key = `${project}/${slug}`;
@@ -588,6 +611,10 @@ function FootSaid(props: {
 /** The foot's line: how the lead is, and its one menu of commands, busy while one runs. */
 function FootLine(props: {
   lead: { id: string; status: string } | undefined;
+  /** its lead runs on a linked host: said with the host, and no second one starts here */
+  far: LeadAt | undefined;
+  /** a retire runs and the lead is archived already: said so, and no start */
+  retiring: boolean;
   busy: boolean;
   starting: boolean;
   stopping: boolean;
@@ -596,10 +623,24 @@ function FootLine(props: {
   onRetire: () => void;
 }) {
   return (
-    <div data-admin-lead className="flex min-w-0 items-center gap-3">
-      <LeadWord status={props.lead?.status ?? ""} />
+    <div
+      data-admin-lead
+      data-far-lead={props.far?.server}
+      className="flex min-w-0 items-center gap-3"
+    >
+      {props.retiring ? (
+        <LeadWord status="retiring" />
+      ) : props.far ? (
+        <FarWord lead={props.far} />
+      ) : (
+        <LeadWord status={props.lead?.status ?? ""} />
+      )}
       <FootMenu busy={props.busy || props.stopping}>
-        <Commands look={{ kind: "foot" }} {...props} />
+        <Commands
+          look={{ kind: "foot" }}
+          {...props}
+          far={props.far !== undefined || props.retiring}
+        />
       </FootMenu>
     </div>
   );
@@ -643,8 +684,11 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
     (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
     leads.same,
   );
-  const lead = leads.homeOf(pick);
+  // its one lead, here or on a linked host (bugee xr2 item 5: a far lead stops and retires from here too)
+  const lead = leads.agentOf(pick);
+  const far = leads.farOf(pick);
   const key = `${project}/${slug}`;
+  const held = useData(retiring, (now) => now.mission === key);
   const ask = useRun(askFoot);
   const life = useRun(board.api["mission.run"]);
   const retire = useRun(retireMission);
@@ -652,12 +696,15 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const hold = useResource(footHold);
 
   const working = lead?.status === "running";
-  const busy = life.status === "pending" || retire.status === "pending";
+  // a host out of reach: its lead cannot be told anything now
+  const busy = [life.status, retire.status].includes("pending") || Boolean(far?.stale);
   return (
     <div className="flex flex-col gap-2">
       <span hidden ref={hold.of(key)} />
       <FootLine
         lead={lead}
+        far={far}
+        retiring={held && !lead}
         busy={busy}
         starting={life.status === "pending"}
         stopping={halt.status === "pending"}
