@@ -107,13 +107,20 @@ test("a mission whose ledger names a host: its lead is not known while that host
   const pick = scope.resolve(leadOf);
   const base = { project: "mission", slug: "app", reach: "on" as const, agents: [], far: [], host: "b" };
 
+  // each host by its server id, with the names mission start --host takes for it
+  const b = (reach: "unread" | "on" | "out") => ({ "srv-b": { names: ["studio", "b", "srv-b"], reach } });
   expect(pick.of(base)).toEqual({ kind: "unknown" });
   expect(pick.of({ ...base, hosts: {} })).toEqual({ kind: "unknown" });
-  expect(pick.of({ ...base, hosts: { b: "unread" } })).toEqual({ kind: "unknown" });
-  expect(pick.of({ ...base, hosts: { b: "out", c: "on" } })).toEqual({ kind: "unknown" });
-  expect(pick.of({ ...base, hosts: { b: "on" } })).toEqual({ kind: "none" });
+  expect(pick.of({ ...base, hosts: b("unread") })).toEqual({ kind: "unknown" });
+  expect(pick.of({ ...base, hosts: { ...b("out"), "srv-c": { names: ["c"], reach: "on" } } })).toEqual({
+    kind: "unknown",
+  });
+  expect(pick.of({ ...base, hosts: b("on") })).toEqual({ kind: "none" });
+  // named by its config key or its server id: the same host
+  expect(pick.of({ ...base, host: "studio", hosts: b("on") })).toEqual({ kind: "none" });
+  expect(pick.of({ ...base, host: "srv-b", hosts: b("out") })).toEqual({ kind: "unknown" });
   // the lead its host showed last is still the lead
-  expect(pick.of({ ...base, hosts: { b: "out" }, far: [far(agent("s", "running"), true)] }).kind).toBe("one");
+  expect(pick.of({ ...base, hosts: b("out"), far: [far(agent("s", "running"), true)] }).kind).toBe("one");
   // no host named: none, as before
   expect(pick.of({ ...base, host: undefined, hosts: {} })).toEqual({ kind: "none" });
   await scope.close();

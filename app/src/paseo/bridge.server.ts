@@ -23,6 +23,7 @@ import {
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
 import { hostRefusal } from "./host-rule";
 import { farLeads, farReach, type FarReach } from "./far";
+import { hostEntries, type HostEntryWords } from "./far-names.server";
 import { daemonEnv, otherDaemon, ownDaemon, textOf } from "./own.server";
 import { paseoApiModule } from "./paseo-api";
 
@@ -1146,9 +1147,10 @@ type LinkedHost = z.infer<typeof linkedHosts>["hosts"][number];
  */
 export const farMirror = resource({
   label: "paseo.server.far",
-  depends: { link, agentOf, leads: farLeads.controller, reach: farReach.controller },
-  factory: async ({ link, agentOf, leads, reach }, { defer, closing, clock }) => {
-    const watched = new Map<string, () => void>();
+  depends: { link, agentOf, hostEntries, leads: farLeads.controller, reach: farReach.controller },
+  factory: async ({ link, agentOf, hostEntries, leads, reach }, { defer, closing, clock }) => {
+    // each host watched, with the name its rows carry: a host renamed is watched again, so its rows take the new one
+    const watched = new Map<string, { stop: () => void; host: string }>();
     const self = {
       /** One host's word: its leads as rows; its other agents are not kept. */
       told: (server: string, host: string) => (told: Told) => {
@@ -1162,7 +1164,7 @@ export const farMirror = resource({
           case "remove":
             return leads.delete({ id: told.id });
           case "reach":
-            return told.reach === "out" ? self.out(server, host) : undefined;
+            return told.reach === "out" ? self.out(server) : undefined;
         }
       },
       /** A host's whole list: its leads, and one it no longer lists leaves. */
@@ -1174,11 +1176,12 @@ export const farMirror = resource({
 
         for (const entry of entries) self.one(server, host, agentOf.run({ input: entry }));
         // its whole list is in: its leads are known now
-        self.reached(host, "on");
+        self.reached(server, "on");
       },
-      /** A host's reach, by its name, as `farReach` keeps it. */
-      reached: (host: string, now: FarReach) => {
-        if (reach.get()[host] !== now) reach.set({ ...reach.get(), [host]: now });
+      /** A host's reach, by its server id, as `farReach` keeps it; a host the last read did not list has none. */
+      reached: (server: string, now: FarReach) => {
+        const was = reach.get()[server];
+        if (was && was.reach !== now) reach.set({ ...reach.get(), [server]: { ...was, reach: now } });
       },
       /** One agent that changed: kept while it is a mission's lead, as `mission start --host` labels it there. */
       one: (server: string, host: string, agent: Agent) => {
@@ -1186,45 +1189,65 @@ export const farMirror = resource({
         if (role === "lead" && project && mission) leads.set({ agent, server, host, stale: false });
         else leads.delete({ id: agent.id });
       },
-      /** A host out of reach: its watch stops (the next read opens a new one); its leads stay, stale, not known. */
-      out: (server: string, host: string) => {
-        watched.get(server)?.();
+      /** A host's watch stops; the next read of the hosts opens a new one. */
+      drop: (server: string) => {
+        watched.get(server)?.stop();
         watched.delete(server);
-        self.reached(host, "out");
+      },
+      /** A host out of reach: its watch stops; its leads stay, stale, and are not known. */
+      out: (server: string) => {
+        self.drop(server);
+        self.reached(server, "out");
         for (const one of leads.get()) {
           if (one.server === server && !one.stale) leads.set({ ...one, stale: true });
         }
       },
-      /** The hosts now: each online one is watched, one offline goes stale, one not listed loses its leads. */
+      /**
+       * The hosts now: each online one is watched, one offline goes stale. One not listed, or listed with no server id
+       * now, loses its leads, its watch and its reach: a mission that names it has a lead not known.
+       */
       read: async () => {
         const listed = linkedHosts.safeParse(await link.hosts().catch(() => null));
         if (!listed.success || closing.aborted) return false;
 
-        const known = new Set(listed.data.hosts.map((one) => one.serverId ?? ""));
+        const hosts = listed.data.hosts.filter((one) => (one.serverId ?? "") !== "");
+        const known = new Set(hosts.map((one) => one.serverId ?? ""));
         for (const one of leads.get()) if (!known.has(one.server)) leads.delete({ id: one.agent.id });
-        // a host no longer listed: its reach goes (a mission that names it has a lead not known)
-        const named = new Set(listed.data.hosts.map((one) => one.label ?? one.targetDescription));
-        reach.set(Object.fromEntries(Object.entries(reach.get()).filter(([host]) => named.has(host))));
+        for (const server of watched.keys()) if (!known.has(server)) self.drop(server);
+        const entries = await hostEntries.run();
+        reach.set(Object.fromEntries(hosts.map((one) => self.named(one, entries))));
 
-        for (const one of listed.data.hosts) self.host(one);
+        for (const one of hosts) self.host(one);
         return true;
+      },
+      /**
+       * A listed host's place in `farReach`: the names `mission start --host` takes for it (server/host-list.ts: a
+       * config entry's key, its label, its server id), and its reach as it was (unread when it is new).
+       */
+      named: (one: LinkedHost, entries: readonly HostEntryWords[]) => {
+        const server = one.serverId ?? "";
+        const keys = entries
+          .filter((w) => w.serverId === server || (w.serverId === "" && [server, one.label].includes(w.key)))
+          .map((w) => w.key);
+        const names = [...new Set([...keys, one.label ?? "", server])].filter((name) => name !== "");
+        return [server, { names, reach: reach.get()[server]?.reach ?? "unread" }] as const;
       },
       /** One listed host: watched when it is on and online, else out of reach. */
       host: (one: LinkedHost) => {
         const server = one.serverId ?? "";
         const host = one.label ?? one.targetDescription;
-        if (server === "") return;
-        if (!one.enabled || one.status !== "online") return self.out(server, host);
-        if (watched.has(server)) return;
+        if (!one.enabled || one.status !== "online") return self.out(server);
+        if (watched.get(server)?.host === host) return;
 
-        // watched now: its leads are not known until its whole list comes
-        self.reached(host, "unread");
-        watched.set(server, link.watchHost(server, self.told(server, host)));
+        // watched now, or again under its new name: its leads are not known until its whole list comes
+        self.drop(server);
+        self.reached(server, "unread");
+        watched.set(server, { stop: link.watchHost(server, self.told(server, host)), host });
       },
     };
 
     defer(() => {
-      for (const stop of watched.values()) stop();
+      for (const one of watched.values()) one.stop();
     });
 
     // the reads run after the start, until the scope closes

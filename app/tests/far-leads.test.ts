@@ -1,10 +1,16 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+
 import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
 import { bridge } from "@/paseo/bridge";
-import type { Told } from "@/paseo/bridge.server";
+import { farMirror, type Told } from "@/paseo/bridge.server";
+import { farReach } from "@/paseo/far";
+import { daemonEnv } from "@/paseo/own.server";
 
-import { fakeLink, joined } from "./browser/paseo-side";
+import { fakeLink, joined, serverSide } from "./browser/paseo-side";
 
 // A lead on a host the daemon links to (`mission start --host`): the home daemon does not list it, so the server
 // watches each online host's agents through its route and keeps their leads for the board (far.ts).
@@ -94,28 +100,65 @@ test("each online host's leads come to the board's far leads; its other agents d
   await live.close();
 });
 
-test("each linked host's reach, by its name: unread until its leads are told, then on; out of reach, out; an offline one out", async () => {
-  const tell: { far: (told: Told) => void } = { far: () => undefined };
+test("each linked host's reach, by its server id, with every name mission start --host takes for it", async () => {
+  // bugee xr2 item 8: a far mission whose host is not read has a lead not known, never none; the ledger keeps the name
+  // the human gave (server/host-list.ts: a config entry's key, a label, a server id)
+  const dir = await mkdtemp(`${tmpdir()}/far-reach-`);
+  await writeFile(`${dir}/config.json`, JSON.stringify({ hosts: { studio: { serverId: "srv-far" }, odd: null } }));
+  const listed: { now: unknown } = { now: hosts };
+  const watching: string[] = [];
+  const stopped: string[] = [];
+  const tell = new Map<string, (told: Told) => void>();
   const fake = fakeLink([], false, {
-    hosts: async () => hosts,
-    watchHost: (_server, listener) => {
-      tell.far = listener;
-      return () => undefined;
+    hosts: async () => listed.now,
+    watchHost: (server, listener) => {
+      watching.push(server);
+      tell.set(server, listener);
+      return () => void stopped.push(server);
     },
   });
-  const live = await joined(fake.link, {
-    first: () => exits({ file: process.env.TINKER_EXITS }),
-    capsules: [],
-  });
-  const reach = live.resolve(bridge.live.farReach);
-  const held = reach.watch(() => undefined);
+  const side = serverSide(fake.link);
+  const server = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), ...side.capsules],
+    presets: side.presets,
+    tags: [daemonEnv({ MISSION_CONFIG: `${dir}/config.json` })],
+  }).ready;
+  // what the cell holds now
+  const reach = { get: () => server.resolve(farReach) };
+  const mirror = await server.resolve(farMirror);
 
-  // the host with no server id yet is not named: not read
-  await expect.poll(() => reach.get(), { timeout: 5_000 }).toEqual({ far: "unread", "ssh://off": "out" });
-  tell.far({ kind: "all", entries: [] });
-  await expect.poll(() => reach.get()).toEqual({ far: "on", "ssh://off": "out" });
-  tell.far({ kind: "reach", reach: "out" });
-  await expect.poll(() => reach.get()).toEqual({ far: "out", "ssh://off": "out" });
-  held();
-  await live.close();
+  // the online host: not read until its leads are told; the offline one: out; the one with no server id: not there
+  await expect
+    .poll(() => reach.get(), { timeout: 5_000 })
+    .toEqual({
+      "srv-far": { names: ["studio", "far", "srv-far"], reach: "unread" },
+      "srv-off": { names: ["srv-off"], reach: "out" },
+    });
+  tell.get("srv-far")?.({ kind: "all", entries: [] });
+  expect(reach.get()["srv-far"]?.reach).toBe("on");
+  tell.get("srv-far")?.({ kind: "reach", reach: "out" });
+  expect(reach.get()["srv-far"]?.reach).toBe("out");
+
+  // back online under a new label: watched again, so its leads come with the new name; not read until they are told
+  const renamed = (serverId: string | null, label: string) => ({
+    ...hosts,
+    hosts: [{ ...hosts.hosts[0], serverId, label }],
+  });
+  listed.now = renamed("srv-far", "far-b");
+  await mirror.read();
+  tell.get("srv-far")?.({ kind: "all", entries: [] });
+  await mirror.read();
+  expect(watching).toEqual(["srv-far", "srv-far"]);
+  expect(reach.get()).toEqual({ "srv-far": { names: ["studio", "far-b", "srv-far"], reach: "on" } });
+  listed.now = renamed("srv-far", "far-c");
+  await mirror.read();
+  expect([watching.length, stopped]).toEqual([3, ["srv-far", "srv-far"]]);
+
+  // listed with no server id now: its watch stops and its reach goes, so a mission that names it is not known
+  listed.now = renamed(null, "far-c");
+  await mirror.read();
+  expect(stopped).toEqual(["srv-far", "srv-far", "srv-far"]);
+  expect(reach.get()).toEqual({});
+  await server.close();
+  await rm(dir, { recursive: true, force: true });
 });
