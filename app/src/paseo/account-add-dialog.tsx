@@ -842,7 +842,9 @@ function NextButton({ last }: { last: boolean }) {
       (draft.step === 2 && (!draft.servers.length || !/[a-z0-9]/i.test(draft.name))) ||
       (draft.step === 3 &&
         !(
-          draft.added?.kind === "added" && draft.added.servers.some((one) => one.state === "added")
+          draft.added?.kind === "added" &&
+          draft.added.servers.some((one) => one.state === "added") &&
+          !draft.added.servers.some((one) => one.state === "unknown")
         )),
   );
   const word = useData(addDraft, (draft) =>

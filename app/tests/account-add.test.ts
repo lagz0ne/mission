@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -261,6 +262,42 @@ test("a write that threw is not a failure until a read says: kept is added, not 
       ],
     });
     expect(existsSync(made.folder("claude-dim"))).toBe(true);
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("a token whose file here cannot be read back is unknown, with its fingerprint, not a failure", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  try {
+    // the token is written to its folder first; then that file cannot be read
+    made.fail.on = (at) => {
+      if (at === "home") chmodSync(`${made.folder("claude-hidden")}/settings.json`, 0o000);
+      return "";
+    };
+    expect(
+      await made.add({
+        harness: "claude",
+        kind: "token",
+        servers: ["home"],
+        name: "hidden",
+        secret: TOKEN,
+      }),
+    ).toEqual({
+      kind: "added",
+      servers: [
+        {
+          server: "home",
+          name: "Home",
+          id: "claude-hidden",
+          state: "unknown",
+          why: "Not sure it arrived on Home.",
+          key: made.print,
+        },
+      ],
+    });
+    expect(existsSync(made.folder("claude-hidden"))).toBe(true);
+    chmodSync(`${made.folder("claude-hidden")}/settings.json`, 0o600);
   } finally {
     await made.scope.close();
   }
@@ -590,6 +627,7 @@ test("Move it here, not sure it arrived: unknown (not adrift), kept as here, and
           id: "claude-six",
           state: "unknown",
           why: "Not sure it arrived on Home.",
+          key: made.print,
         },
       ],
       from: { server: "lab", name: "lab" },

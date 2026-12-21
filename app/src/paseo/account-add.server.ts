@@ -367,7 +367,10 @@ export const secretKeep = operation({
   },
 });
 
-/** Whether a profile's env (and, here, its folder) holds the token with this fingerprint. */
+/**
+ * Whether a profile's env (and, here, its folder) holds the token with this fingerprint: kept, other, or unread. Here
+ * the token sits in a file whose read can fail as empty, so no token found here is unread, not a mismatch.
+ */
 export const printKept = operation({
   label: "accounts.add.kept.print",
   depends: { keptEnv, secretOf, printOf },
@@ -383,14 +386,14 @@ export const printKept = operation({
         print: string;
       };
     },
-  ) => {
+  ): Promise<"kept" | "other" | "unread"> => {
     const { at, harness, env, print } = input;
     const kept = await keptEnv.run({ input: { home: at === undefined, base: harness, env } });
     const secret = secretOf.run({ input: { ...kept, ...env } });
-    return (
-      secret.kind === "token" &&
-      printOf.run({ input: { prefix: "tok", secret: secret.secret } }) === print
-    );
+    if (secret.kind !== "token") return at === undefined ? "unread" : "other";
+
+    const same = printOf.run({ input: { prefix: "tok", secret: secret.secret } }) === print;
+    return same ? "kept" : "other";
   },
 });
 
@@ -415,7 +418,7 @@ export const keptBack = operation({
     if (!print) return "kept";
 
     const env = set.env ?? {};
-    return (await printKept.run({ input: { at, harness, env, print } })) ? "kept" : "other";
+    return printKept.run({ input: { at, harness, env, print } });
   },
 });
 
@@ -477,13 +480,20 @@ export const verdictOf = operation({
         threw: string;
       };
     },
-  ): Promise<Pick<AccountAddedOn, "state" | "why">> => {
+  ): Promise<Pick<AccountAddedOn, "state" | "why" | "key">> => {
     const { at, id, folder, harness, print, name, threw } = input;
     const back = await keptBack
       .run({ input: { at, id, harness, print } })
       .catch(() => "unread" as const);
     if (back === "kept") return { state: "added", why: "" };
-    if (back === "unread") return { state: "unknown", why: `Not sure it arrived on ${name}.` };
+    // a token's fingerprint goes with it (never the token), so Check again knows it by its login
+    if (back === "unread") {
+      return {
+        state: "unknown",
+        why: `Not sure it arrived on ${name}.`,
+        ...(print ? { key: print } : {}),
+      };
+    }
 
     // the read proves the profile is not there: its new folder (a token in it) goes
     if (back === "absent" && at === undefined) {

@@ -294,6 +294,8 @@ export type AccountAddedOn = {
   id: string;
   state: "added" | "failed" | "unknown";
   why: string;
+  /** unknown, a token: its fingerprint ("tok:", 12 hex; never the token), so Check again knows it by its login */
+  key?: string;
 };
 
 /**

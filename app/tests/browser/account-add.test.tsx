@@ -783,3 +783,96 @@ test("after adrift a retry that fails keeps both choices; a save not known says 
     await close();
   }
 });
+
+test("Check again knows a token by its fingerprint; nothing is written while a server is not known; a changed choice drops a late check", async () => {
+  await page.viewport(1440, 900);
+  const { live, close } = await mount();
+
+  try {
+    await live.run(openAdd, { input: { open: true } });
+    await live.run(setAdd, { input: { kind: "token", name: "Print" } });
+    await live.run(stepAdd, { input: { step: 3 } });
+    const unknown = {
+      server: "home",
+      name: "This server",
+      id: "claude-print",
+      state: "unknown" as const,
+      why: "Not sure it arrived on This server.",
+      key: "tok:aaaaaaaaaaaa",
+    };
+    addNow.answer = () => ({ kind: "added", servers: [unknown] });
+    expect(await live.run(addAccount, { input: { secret: TOKEN } })).toEqual({ kind: "unsure" });
+
+    // while not known, an add (an Enter in the field) writes nothing
+    const asked = addNow.asked.length;
+    expect(await live.run(addAccount, { input: { secret: TOKEN } })).toEqual({ kind: "unsure" });
+    expect(addNow.asked.length).toBe(asked);
+    expect(inDialog("[data-next]")?.hasAttribute("disabled")).toBe(true);
+
+    // a login there Mission cannot name (its token unread): still not known
+    const book = loginsNow.book;
+    loginsNow.book = {
+      ...book,
+      logins: [
+        ...book.logins,
+        login("home/claude-print", "Print", "token", [place("home", "claude-print")]),
+      ],
+    };
+    expect(await live.run(recheckAdd, { input: {} })).toMatchObject({
+      added: { servers: [{ state: "unknown" }] },
+    });
+
+    // another token there: failed, and Paste it again comes back
+    loginsNow.book = {
+      ...book,
+      logins: [
+        ...book.logins,
+        login("tok:bbbbbbbbbbbb", "Print", "token", [place("home", "claude-print")]),
+      ],
+    };
+    expect(await live.run(recheckAdd, { input: {} })).toMatchObject({
+      added: { servers: [{ state: "failed", why: "Another token is on it." }] },
+    });
+
+    // its own fingerprint there: added
+    await live.run(setAdd, { input: { name: "Print" } });
+    expect(await live.run(addAccount, { input: { secret: TOKEN } })).toEqual({ kind: "unsure" });
+    loginsNow.book = {
+      ...book,
+      logins: [
+        ...book.logins,
+        login("tok:aaaaaaaaaaaa", "Print", "token", [place("home", "claude-print")]),
+      ],
+    };
+    expect(await live.run(recheckAdd, { input: {} })).toMatchObject({
+      added: { servers: [{ state: "added" }] },
+    });
+
+    // one added, one not known: still Check again first, Next waits
+    await live.run(setAdd, { input: { kind: "apikey", servers: ["home", "lab"] } });
+    addNow.answer = () => ({
+      kind: "added",
+      servers: [
+        { ...unknown, state: "added", why: "", key: undefined },
+        { ...unknown, server: "lab", name: "lab", key: undefined },
+      ],
+    });
+    expect(await live.run(addAccount, { input: { secret: TOKEN } })).toEqual({ kind: "unsure" });
+    await expect.poll(() => inDialog("[data-add-unsure]")).not.toBeNull();
+    expect(inDialog("[data-next]")?.hasAttribute("disabled")).toBe(true);
+
+    // a choice changed while Check again reads: its answer is dropped
+    let release = () => {};
+    loginsNow.wait = () => new Promise<void>((done) => (release = done));
+    const reads = loginsNow.reads;
+    const late = live.run(recheckAdd, { input: {} });
+    await expect.poll(() => loginsNow.reads).toBeGreaterThan(reads);
+    await live.run(setAdd, { input: { name: "Other" } });
+    release();
+    expect(await late).toEqual({ kind: "stale" });
+    expect(live.resolve(addDraft).added).toBeNull();
+    loginsNow.wait = async () => undefined;
+  } finally {
+    await close();
+  }
+});

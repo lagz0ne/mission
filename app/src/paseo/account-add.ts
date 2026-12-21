@@ -345,6 +345,10 @@ export const addAccount = operation({
     { input },
   ) => {
     const was = draft.get();
+    // not sure an earlier write arrived: nothing is written until Check again reads it (an Enter in the field too)
+    if (was.added?.kind === "added" && was.added.servers.some((one) => one.state === "unknown")) {
+      return { kind: "unsure" } as const;
+    }
     const { ask } = askOf.run({
       input: { was, secret: input.secret, move: input.move, back: input.back },
     });
@@ -358,14 +362,12 @@ export const addAccount = operation({
     const added = mergedOf.run({ input: { before: was.added, answer } });
     draft.set({ ...draft.get(), added, busy: false });
     if (added.kind !== "added") return added;
-    // not sure it arrived: nothing more is written there; Check again (recheckAdd) reads it
-    if (!addedSome.run({ input: added }) && added.servers.some((one) => one.state === "unknown")) {
-      return { kind: "unsure" } as const;
-    }
 
     // a new account shows on its harness in Engines > Harnesses too, and in the new-agent pickers
     providers.set(null);
     await Promise.all([readProfiles.run({ input: {} }), readHarnesses.run({ input: {} })]);
+    // not sure it arrived on some: nothing more is written there; Check again (recheckAdd) reads them
+    if (added.servers.some((one) => one.state === "unknown")) return { kind: "unsure" } as const;
     return addedSome.run({ input: added })
       ? added
       : ({ kind: "failed", error: "Not added on any server: try again." } as const);
@@ -510,27 +512,50 @@ export const checkAdd = operation({
 });
 
 /**
- * One server not known after an add, as the logins read again say: there (added), not there while that server read
- * fine (failed: it did not arrive), or still not known. A token counts only as a token login.
+ * One server not known after an add, as the logins read again say: there (added; a token only by its fingerprint),
+ * another token there or not there while that server read fine (failed), or still not known (its token unread).
  */
-const settledOne = operation({
-  label: "accounts.add.recheck.one",
+const foundWord = operation({
+  label: "accounts.add.recheck.found",
   run: (
     _,
+    {
+      input: { one, login, key, read },
+    }: {
+      input: {
+        one: AccountAddedOn;
+        login: Login | undefined;
+        key: string | undefined;
+        read: boolean;
+      };
+    },
+  ): AccountAddedOn => {
+    if (!login) return read ? { ...one, state: "failed", why: "It did not arrive." } : one;
+    if (!key || login.key === key) return { ...one, state: "added", why: "" };
+
+    // a token login Mission names, with another fingerprint: another token is on it; else its token was not read
+    return login.key.startsWith("tok:")
+      ? { ...one, state: "failed", why: "Another token is on it." }
+      : one;
+  },
+});
+
+const settledOne = operation({
+  label: "accounts.add.recheck.one",
+  depends: { foundWord },
+  run: (
+    { foundWord },
     {
       input: { one, book, token },
     }: { input: { one: AccountAddedOn; book: LoginsRead; token: boolean } },
   ): AccountAddedOn => {
     if (one.state !== "unknown" || book.kind !== "read") return one;
 
-    const there = book.logins.some(
-      (login) =>
-        (!token || login.kind === "token") &&
-        login.places.some((at) => at.server === one.server && at.provider === one.id),
+    const login = book.logins.find((at) =>
+      at.places.some((place) => place.server === one.server && place.provider === one.id),
     );
-    if (there) return { ...one, state: "added", why: "" };
     const read = book.servers.some((at) => at.server === one.server && !at.note);
-    return read ? { ...one, state: "failed", why: "It did not arrive." } : one;
+    return foundWord.run({ input: { one, login, key: token ? one.key : undefined, read } });
   },
 });
 
@@ -570,8 +595,15 @@ const settledOf = operation({
 export const recheckAdd = operation({
   label: "accounts.add.recheck",
   input: z.object({}),
-  depends: { draft: addDraft.controller, readLogins, settledOf },
-  run: async ({ draft, readLogins, settledOf }) => {
+  depends: {
+    draft: addDraft.controller,
+    readLogins,
+    settledOf,
+    readProfiles,
+    readHarnesses,
+    providers: providers.controller,
+  },
+  run: async ({ draft, readLogins, settledOf, readProfiles, readHarnesses, providers }) => {
     const was = draft.get();
     const added = was.added;
     if (added?.kind !== "added" || !added.servers.some((one) => one.state === "unknown")) {
@@ -579,9 +611,20 @@ export const recheckAdd = operation({
     }
 
     const book = await readLogins.run({ input: {} });
-    if (draft.get().gen !== was.gen) return { kind: "stale" } as const;
+    // a new draft, or a choice changed meanwhile (setAdd forgets the add): this answer is not theirs
+    if (draft.get().added !== added) return { kind: "stale" } as const;
     const next = settledOf.run({ input: { added, book, token: was.kind === "token" } });
     draft.set({ ...draft.get(), added: next });
+
+    // one that arrived shows on its harness and in the new-agent pickers too, as after an add
+    const arrived = added.servers.some(
+      (one, at) =>
+        one.state === "unknown" && next.kind === "added" && next.servers[at]?.state === "added",
+    );
+    if (arrived) {
+      providers.set(null);
+      await Promise.all([readProfiles.run({ input: {} }), readHarnesses.run({ input: {} })]);
+    }
     return { kind: "checked", added: next } as const;
   },
 });
