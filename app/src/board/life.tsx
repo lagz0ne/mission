@@ -145,7 +145,11 @@ export function RetireAsk({ project, slug }: { project: string; slug: string }) 
   });
 
   return (
-    <AlertDialog open={shown} onOpenChange={(open) => (open ? undefined : ask.run({ input: "" }))}>
+    // more than one lead (a second came while it was open): the question shuts, as the menu offers no retire then
+    <AlertDialog
+      open={shown && pick.kind !== "many"}
+      onOpenChange={(open) => (open ? undefined : ask.run({ input: "" }))}
+    >
       <RetireQuestion
         project={project}
         slug={slug}

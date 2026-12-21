@@ -55,14 +55,14 @@ export const leadOf = resource({
     },
     /** the one lead's agent; many, none or unknown: undefined */
     agentOf: (pick: LeadPick) => (pick.kind === "one" ? pick.lead.agent : undefined),
-    /** the same pick for a screen: kind, and each lead by id, change time, status and host (useData's isEqual) */
+    /** the same pick for a screen: kind, and each lead by id, change time, status, terminal and host (useData's isEqual) */
     same: (a: LeadPick, b: LeadPick) => {
       const [x, y] = [a, b].map((pick) =>
         [
           pick.kind,
           ...(pick.kind === "one" ? [pick.lead] : pick.kind === "many" ? pick.leads : []).map(
             (one) =>
-              `${one.agent.id} ${one.agent.updatedAt} ${one.agent.status} ${one.server} ${one.stale}`,
+              `${one.agent.id} ${one.agent.updatedAt} ${one.agent.status} ${Boolean(one.agent.terminal)} ${one.server} ${one.stale}`,
           ),
         ].join("|"),
       );

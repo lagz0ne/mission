@@ -79,4 +79,10 @@ test("an old closed lead here never takes the page from the running one on a hos
   });
   expect(stale.kind === "one" && stale.lead.stale).toBe(true);
   await scope.close();
+
+  // a lead that comes to wait in a terminal is a new pick for a screen, though its status and time stay
+  const calm = pick.of({ ...base, agents: [agent("t", "idle")], far: [] });
+  const waits = pick.of({ ...base, agents: [{ ...agent("t", "idle"), terminal: { id: "t1", workspace: "w1", name: "lead" } }], far: [] });
+  expect(pick.same(calm, calm)).toBe(true);
+  expect(pick.same(calm, waits)).toBe(false);
 });

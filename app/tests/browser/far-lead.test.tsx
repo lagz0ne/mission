@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import { stop } from "@/paseo/feed";
 import { homes } from "@/paseo/homes";
+import { warmChat } from "@/paseo/warm";
 
 import { leg, mission, openMission } from "./mission-screen";
 
@@ -178,6 +179,14 @@ test("an old closed lead here and the running lead on a host: the page is the fa
   const foot = () => document.querySelector("[data-admin='mission/zero-issues'] [data-far-lead]");
   await expect.poll(() => foot()?.getAttribute("data-far-lead")).toBe("srv-far");
   expect(screen.routed).not.toContain("fetchAgentTimeline home");
+  // a point at the mission warms no chat here: its lead is the far one, not the closed one
+  expect(
+    await screen.tab.run(warmChat, {
+      input: { agent: "", project: "mission", slug: "zero-issues" },
+    }),
+  ).toEqual({
+    kind: "none",
+  });
   await screen.close();
 });
 

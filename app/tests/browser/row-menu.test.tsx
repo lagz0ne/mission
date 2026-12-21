@@ -1,6 +1,8 @@
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
 
+import { askRetire } from "@/board/admin";
+
 import { click, leg, mission, named, openMission } from "./mission-screen";
 
 // A mission's held menu (b-row-admin, the human 12-14: "add administrative command to menu off mission item,
@@ -324,4 +326,28 @@ test("held on its padding, off every cell, a row opens its held menu: the box of
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await expect.poll(shut).toBe(true);
   await close();
+});
+
+test("two open leads for one mission: its held menu offers no start, stop or retire, and its retire question does not open", async () => {
+  // bugee xr2 item 4: with more than one lead, a stop or a retire could reach the wrong one; mission doctor mends it
+  const screen = await openMission("/m/mission/twin", {
+    missions: [mission("twin", [leg("build", "now")])],
+    leads: { twin: "idle" },
+    farLeads: { twin: "running" },
+  });
+
+  const twin = await hold(screen.element, "twin");
+  await expect.poll(() => items(twin()).at(-1)).toBe("More than one lead: run mission doctor");
+  expect(items(twin())).not.toContain("Retire");
+  expect(items(twin())).not.toContain("Stop");
+  expect(items(twin())).not.toContain("Start a lead");
+  expect(
+    [...twin().querySelectorAll("[role='menuitem']")].at(-1)?.getAttribute("aria-disabled"),
+  ).toBe("true");
+
+  // a retire asked anyway (a question opened before the second lead came): it stays shut
+  await act(() => screen.tab.run(askRetire, { input: "mission/twin" }));
+  await new Promise((done) => setTimeout(done, 100));
+  expect(asking()).toBeNull();
+  await screen.close();
 });

@@ -1,6 +1,7 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { forget } from "./feed";
 import { leadOf } from "./lead-of";
@@ -18,6 +19,7 @@ export const warmChat = operation({
   input: z.object({ agent: z.string(), project: z.string(), slug: z.string() }),
   depends: {
     agents: agents.controller,
+    far: bridge.live.farLeads.where({}),
     pick: leadOf,
     models: loadModels,
     commands: loadSlashes,
@@ -26,14 +28,13 @@ export const warmChat = operation({
     forget,
   },
   run: async (
-    { agents, pick, models, commands, files, seen, forget },
+    { agents, far, pick, models, commands, files, seen, forget },
     { input: { agent, project, slug } },
   ) => {
     const list = agents.get();
-    // the chat by its id, else the mission's one lead here (lead-of.ts)
-    const lead = pick.of({ project, slug, agents: list, far: [], reach: "on" });
-    const row =
-      list.find((one) => one.id === agent) ?? (lead.kind === "one" ? lead.lead.agent : undefined);
+    // the chat by its id, else the mission's one lead (lead-of.ts) when it runs here; one on a host is not read here
+    const lead = pick.of({ project, slug, agents: list, far: far.get(), reach: "on" });
+    const row = list.find((one) => one.id === agent) ?? pick.homeOf(lead);
     if (!row) return { kind: "none" } as const;
 
     // every provider's models: a chip in any chat names its model at once
