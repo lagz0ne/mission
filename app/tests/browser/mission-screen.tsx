@@ -23,6 +23,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents, workspaces } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { farLeads } from "@/paseo/far";
+import { firstPage, leadOf } from "@/paseo/feed";
 import { shell } from "@/shell";
 import { terms } from "@/terms/contract";
 
@@ -332,7 +333,18 @@ export async function openMission(
       void tab.run(shell.showMission, { input: { ...params, path: pathname } }),
     onStay: ({ params, pathname }) =>
       void tab.run(shell.showMission, { input: { ...params, path: pathname } }),
-    loader: ({ params }) => given.hold?.[params.slug],
+    // as the app's route too: the lead's chat drawn first, 600 ms at most (feed.ts firstPage)
+    loader: ({ params, preload }) =>
+      given.hold?.[params.slug] ??
+      (preload
+        ? undefined
+        : Promise.resolve(params)
+            .then((input) => tab.run(leadOf, { input }))
+            .then((agent) => {
+              if (!agent) return false;
+
+              return tab.resolve(firstPage({ agent })).get();
+            })),
     component: () => <MissionChat {...screen.useParams()} />,
   });
   const router = createRouter({

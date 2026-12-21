@@ -8,6 +8,7 @@ import { bridge } from "@/paseo/bridge";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import {
   feeds,
+  firstPage,
   follow,
   lines,
   order,
@@ -1328,4 +1329,54 @@ test("a slash command goes to its plugin, told of the agent; a throw says why", 
   });
   expect(fake.sent).toEqual(["a1: /compact"]);
   await live.close();
+});
+
+// A switch to a mission waits for its chat's first page (src/routes.tsx), so its crossfade goes to the chat's lines (the
+// human, 12-21: "On switching mission view, the genui content, or past content might have flash").
+test("a switch waits for a chat's first page, 600 ms at most; the follow it starts goes 5 s on unless a chat takes it", async () => {
+  const fake = fakeDaemon();
+  const { live, tab } = await start(fake);
+  // a first visit: true once the first read lands
+  const first = live.resolve(firstPage({ agent: "a1" })).get();
+  expect(first).toBeInstanceOf(Promise);
+  await tab.draw();
+  expect(await first).toBe(true);
+
+  // the chat that shows takes the follow over: the switch's hold ends, the stream stays
+  const chat = openChat(live);
+  expect(live.resolve(firstPage({ agent: "a1" })).get()).toBe(true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fake.listeners.size).toBe(1);
+  } finally {
+    vi.useRealTimers();
+    chat.release();
+    await live.close();
+  }
+
+  // a read that lands late: the switch goes on after 600 ms; no chat took the follow, so it ends 5 s on
+  const slow = fakeDaemon();
+  const read = slow.link.timeline.bind(slow.link);
+  // the page comes 1 s late
+  slow.link.timeline = (...args) =>
+    new Promise((done) => setTimeout(() => done(read(...args)), 1_000));
+
+  const late = await start(slow);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const page = late.live.resolve(firstPage({ agent: "a1" })).get();
+    late.tab.step();
+    await vi.advanceTimersByTimeAsync(599);
+    expect(slow.listeners.size).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await page).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(4_400);
+    expect(slow.listeners.size).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    await late.live.close();
+  }
 });

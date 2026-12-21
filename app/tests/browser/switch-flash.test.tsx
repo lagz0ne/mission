@@ -287,3 +287,104 @@ test.each([
     ]);
   },
 );
+
+/** Each lead's first words: whose chat a frame shows. */
+const firstWords = [
+  ["a", "Show me the pick"],
+  ["b", "And b?"],
+] as const;
+
+/** The chat as one frame shows it: whose lines (a's, b's or none), how many, and how many ui blocks the plugin drew. */
+const chatNow = (element: HTMLElement) => {
+  const column = element.querySelector("[data-chat-column]") ?? document.createElement("div");
+  const text = column.textContent ?? "";
+  const whose = firstWords.find(([, words]) => text.includes(words));
+  return {
+    whose: whose ? whose[0] : "none",
+    rows: column.querySelectorAll("[data-at], [data-steps]").length,
+    ui: column.querySelectorAll("[data-genui]").length,
+  };
+};
+
+type ChatFrame = ReturnType<typeof chatNow> & { at: number };
+
+/** Each painted frame's chat until stopped, as it changed (read after the paint, as record does). */
+const sample = (element: HTMLElement) => {
+  const start = performance.now();
+  const seen: ChatFrame[] = [];
+  const state = { on: true, last: "" };
+  const each = () => {
+    if (!state.on) return;
+
+    const now = { ...chatNow(element), at: Math.round(performance.now() - start) };
+    const key = `${now.whose} ${now.rows} ${now.ui}`;
+    if (key !== state.last) seen.push(now);
+    state.last = key;
+
+    requestAnimationFrame(() => setTimeout(each, 0));
+  };
+
+  each();
+  return {
+    stop: () => {
+      state.on = false;
+      return seen;
+    },
+  };
+};
+
+// The human, 12-21: "On switching mission view, the genui content, or past content might have flash". On a first
+// visit to a mission (its chat never read in this tab, or forgotten after its gc time, feed.ts forget), the chat
+// showed the old mission's lines, then none (a spinner) while its first page was read, then its lines, the ui blocks
+// last. A switch now goes to the new chat once its first page is drawn: no frame with no lines between the two
+// chats, no old line once the new ones show, and the ui block with the first lines.
+test.each([
+  ["desktop", 1440, 900],
+  ["phone", 390, 844],
+])(
+  "on a %s, a first visit to a mission goes from the old chat straight to the new one's lines, its ui block with them",
+  async (_view, width, height) => {
+    await browser.viewport(width, height);
+    const { element, router, close } = await openMission("/m/mission/a", {
+      missions: [
+        mission("a", [leg("build", "now"), leg("ship", "next")]),
+        mission("b", [leg("look", "now")]),
+      ],
+      leads: { a: "idle", b: "idle" },
+      store: memoryStore({
+        "mission.plugins.approved": JSON.stringify(["genui"]),
+        "mission.menu": "open",
+      }),
+      daemon,
+      timelines,
+      // the first page of a chat takes as long as over a real link
+      timelineLate: 200,
+      pageLate: 200,
+      switchFade: true,
+      fill: true,
+    });
+    onTestFinished(close);
+    await expect
+      .poll(() => chatNow(element), { timeout: 15_000 })
+      .toMatchObject({ whose: "a", ui: 1 });
+    await wait(300);
+    await frames();
+
+    const trip = sample(element);
+    await act(async () =>
+      router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "b" } }),
+    );
+    await expect
+      .poll(() => chatNow(element), { timeout: 15_000 })
+      .toMatchObject({ whose: "b", ui: 1 });
+    await wait(500);
+    const seen = trip.stop();
+
+    // a's lines until b's show, b's with their ui block from their first frame
+    const whose = seen.map((one) => one.whose).filter((one, at, all) => one !== all[at - 1]);
+    expect({ whose, firstOfB: seen.find((one) => one.whose === "b") }).toEqual({
+      whose: ["a", "b"],
+      firstOfB: expect.objectContaining({ ui: 1 }),
+    });
+  },
+);

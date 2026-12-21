@@ -120,7 +120,7 @@ const missionChat = createRoute({
       .catch((error: unknown) => {
         if (!isError(error, "Disposed")) throw error;
       }),
-  loader: ({ context, params }) => {
+  loader: ({ context, params, preload }) => {
     void import("@/paseo/warm")
       .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
       .catch(() => undefined);
@@ -128,7 +128,19 @@ const missionChat = createRoute({
     void import("@/paseo/hosts")
       .then((m) => context.scope.run(m.loadHosts, { input: {} }))
       .catch(() => undefined);
-    return MissionChat.preload?.();
+    // the lead's chat drawn first, 600 ms at most (feed.ts firstPage): a switch's crossfade goes to its lines, not to
+    // an empty chat; a link only pointed at reads no chat
+    const drawn = preload
+      ? undefined
+      : import("@/paseo/feed")
+          .then(async (m) => {
+            const agent = await context.scope.run(m.leadOf, { input: params });
+            if (!agent) return false;
+
+            return context.scope.resolve(m.firstPage({ agent })).get();
+          })
+          .catch(() => false);
+    return Promise.all([MissionChat.preload?.(), drawn]);
   },
   component: () => <MissionChat {...missionChat.useParams()} />,
 });

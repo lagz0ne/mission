@@ -188,10 +188,11 @@ export const forget = resource({
 
 /**
  * Follows one agent while a chat on screen reads it: the newest items first, then each stream event, drawn once a
- * frame. Paseo's own reducer joins chunks the same way (APP/types/stream.ts, appendAssistantMessage).
+ * frame. Paseo's own reducer joins chunks the same way (APP/types/stream.ts, appendAssistantMessage). Built at once,
+ * so a resource can hold it (firstPage); a view reads it as `follow`.
  */
-export const follow = resource({
-  label: "paseo.chat.follow",
+const following = resource({
+  label: "paseo.chat.following",
   config: { agent: agentId.required },
   depends: {
     timeline: bridge.api["agent.timeline"],
@@ -205,7 +206,7 @@ export const follow = resource({
     homes: homes.controller,
     forget,
   },
-  factory: async (
+  factory: (
     { timeline, stream, rounds, pongs, screen, seed, lines, feeds, homes, forget },
     { config, defer },
   ) => {
@@ -720,6 +721,71 @@ export const follow = resource({
     // The first read waits for a frame: the build that a reader starts writes no cell.
     if (screen.visible()) cancel = screen.frame(feed.show);
     return feed;
+  },
+});
+
+/** A chat's follow, as a view reads it: reading it holds the follow; its steps once it is built. */
+export const follow = resource({
+  label: "paseo.chat.follow",
+  config: { agent: agentId.required },
+  depends: (c) => ({ feed: following({ agent: c.agent }) }),
+  factory: ({ feed }) => Promise.resolve(feed.get()),
+});
+
+/** How long a switch to another mission waits for its chat's first page at most: a slow read never holds the screen. */
+const firstWait = 600;
+
+/** How long a switch holds the chat's follow for the screen it goes to: that screen's chat takes it over. */
+const handOver = 5_000;
+
+/**
+ * A mission's lead, as its screen shows it (src/chats/mission-chat.tsx): one on this daemon, else one on a linked host
+ * once `homes` routes it there; none: "".
+ */
+export const leadOf = operation({
+  label: "paseo.chat.leadOf",
+  input: z.object({ project: z.string(), slug: z.string() }),
+  depends: { agents, far: bridge.live.farLeads.where({}), homes },
+  run: ({ agents, far, homes }, { input: { project, slug } }) => {
+    const leads = (one: { labels: Readonly<Record<string, string>> }) =>
+      one.labels.role === "lead" && one.labels.project === project && one.labels.mission === slug;
+    const here = agents.find(leads);
+    const there = [...far.get()].find((one) => leads(one.agent));
+    return here?.id ?? (there && homes[there.agent.id] === there.server ? there.agent.id : "");
+  },
+});
+
+/**
+ * A chat's first page, for a switch to its mission (src/routes.tsx; the human, 12-21: "On switching mission view, the
+ * genui content, or past content might have flash"): the route waits on it, so the switch's crossfade goes from the
+ * old chat to this one's lines, never to an empty chat. True at once when the chat has its feed (read before, inside
+ * its gc time); else a promise: true when its first read lands, false after 600 ms. It holds the chat's follow for 5 s,
+ * so the chat that then shows takes the same follow; a switch that went elsewhere lets it go.
+ */
+export const firstPage = resource({
+  label: "paseo.chat.firstPage",
+  config: { agent: agentId.required },
+  depends: (c) => ({ chat: following({ agent: c.agent }), feed: feeds.of({ agent: c.agent }) }),
+  factory: ({ chat, feed }, { defer }) => {
+    const leave = chat.watch(() => undefined);
+    const handed = setTimeout(leave, handOver);
+    defer(() => {
+      clearTimeout(handed);
+      leave();
+    });
+    if (feed.get()) return true;
+
+    return new Promise<boolean>((done) => {
+      const capped = setTimeout(() => done(false), firstWait);
+      const stop = feed.watch((now) => {
+        if (now) done(true);
+      });
+      defer(() => {
+        clearTimeout(capped);
+        stop();
+        done(false);
+      });
+    });
   },
 });
 
