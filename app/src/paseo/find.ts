@@ -112,15 +112,40 @@ export const marks = resource({
     CSS.highlights.set("find", lit);
     defer(() => void CSS.highlights.delete("find"));
 
-    const self = {
-      clear: () => lit.clear(),
+    // each chat's ranges in it: a pair's screen has two chats, each with its own find (pair.4)
+    // with the chat they are in: a range of a text that went moves to a parent, so the chat's box says it is gone
+    const mine = new Map<string, { chat: Element; ranges: Range[] }>();
+    const drop = (agent: string) => {
+      for (const range of mine.get(agent)?.ranges ?? []) lit.delete(range);
+      mine.delete(agent);
+    };
 
-      show: (seq: number, query: string) => {
-        const row = [...document.querySelectorAll<HTMLElement>("[data-at]")]
+    // the marks of a chat that is gone (another mission's, an old doer's) go with it
+    const sweep = () => {
+      for (const [gone, { chat }] of mine) {
+        if (!chat.isConnected) drop(gone);
+      }
+    };
+
+    const self = {
+      /** the agent's chat's marks, and no other's */
+      clear: (agent: string) => drop(agent),
+
+      show: (seq: number, query: string, agent: string) => {
+        // in that agent's chat: a pair's screen has two (the lead's and the doer's), each with its own numbers
+        // gone (another agent's chat now, or none): no mark
+        const chat = document.querySelector(`[data-chat-agent="${CSS.escape(agent)}"]`);
+        if (!chat) return;
+
+        const row = [...chat.querySelectorAll<HTMLElement>("[data-at]")]
           .filter((one) => Number(one.dataset.at) <= seq)
           .at(-1);
         if (!row) return;
 
+        drop(agent);
+        sweep();
+        const ranges: Range[] = [];
+        mine.set(agent, { chat, ranges });
         row.scrollIntoView({ block: "center" });
         const word = query.toLowerCase();
         const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
@@ -131,19 +156,20 @@ export const marks = resource({
             range.setStart(node, at);
             range.setEnd(node, at + word.length);
             lit.add(range);
+            ranges.push(range);
           }
         }
       },
 
       // A find's answer: its match's items in the chat, then, once they have drawn, the mark; no match clears it.
-      go: (chat: Jumps, answer: { kind: string; seq?: number }, query: string) => {
-        lit.clear();
+      go: (chat: Jumps, answer: { kind: string; seq?: number }, query: string, agent: string) => {
+        drop(agent);
         const seq = answer.seq;
         if (answer.kind !== "found" || seq === undefined) return;
 
         void chat
           .then((feed) => feed.jump(seq))
-          .then(() => screen.frame(() => screen.frame(() => self.show(seq, query))));
+          .then(() => screen.frame(() => screen.frame(() => self.show(seq, query, agent))));
       },
     };
     return self;

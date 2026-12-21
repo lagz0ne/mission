@@ -57,12 +57,13 @@ const old = pageOf(
   true,
 );
 
-/** The chat's lines as its body draws them, with the find bar over them and "Back to newest" below. */
+/** The chat's lines as its body draws them (in a box that names its agent, as ChatBody's), with the find bar over them and
+ * "Back to newest" below. */
 function Chat() {
   const ids = useData(order({ agent: "a1" }));
   const away = useData(feeds.of({ agent: "a1" }))?.away ?? false;
   return (
-    <>
+    <div data-chat-agent="a1">
       <ChatActions agent="a1" />
       <FindBar agent="a1" />
       {ids
@@ -72,7 +73,7 @@ function Chat() {
           <Row key={id} agent="a1" id={id} />
         ))}
       <Newest agent="a1" away={away} />
-    </>
+    </div>
   );
 }
 

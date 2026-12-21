@@ -195,7 +195,7 @@ test("Find in chat jumps to a row never drawn: it lands at the middle of the vie
 
   // a match the chat has: find's marks scroll its row to the middle two frames after the feed's jump
   const mark = await live.resolve(marks);
-  mark.go(Promise.resolve({ jump: async () => true }), { kind: "found", seq: 61 }, "Line 61");
+  mark.go(Promise.resolve({ jump: async () => true }), { kind: "found", seq: 61 }, "Line 61", "a1");
   const after = await lands(scroller, line, under);
   await end();
 

@@ -47,6 +47,7 @@ board.waitReady exits{let go,ready} faults{} reads{board.newOpen.get} writes{boa
 chats.scratch.make exits{failed,made} faults{} reads{} writes{} calls{} uses{module:node:fs/promises} tree{||(?:) ||(?:) if} own{5} depth{1} reach{0} weight{5}
 chats.scratch.moveToMission exits{opened} faults{} reads{} writes{board.newFrom.set} calls{board.setNewOpen} uses{} tree{board.setNewOpen} own{0} depth{1} reach{1} weight{4}
 chats.scratch.moveToProject exits{failed,moved} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{.find if paseo.bridge.api/daemon.call if if .filter paseo.bridge.api/daemon.call if paseo.bridge.api/daemon.call} own{4} depth{1} reach{1} weight{4}
+chats.seePair exits{value} faults{} reads{} writes{chats.pairSeen.update,chats.pairSide.update} calls{} uses{} tree{.update .update} own{0} depth{1} reach{0} weight{0}
 compact.count exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& ?:} own{2} depth{1} reach{0} weight{2}
 compact.flag exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?: catch} own{3} depth{1} reach{0} weight{3}
 compact.flagEnv exits{value} faults{} reads{} writes{} calls{compact.flag} uses{} tree{??(compact.flag) .map} own{0} depth{1} reach{1} weight{3}
@@ -423,7 +424,7 @@ view src/board/mission-row.tsx#Marks reads{board.missions.of} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/new-project.tsx#NewProject reads{board.projects.get} runs{board.project.make}
 view src/board/row-menu.tsx#MoveItems reads{?} runs{board.order.moveMission}
-view src/board/row-menu.tsx#RowMenu reads{paseo.agents.get,paseo.chat.finds.of,paseo.live.farLeads.where,paseo.live.reach.get} runs{paseo.chat.find.toggle,shell.setChat}
+view src/board/row-menu.tsx#RowMenu reads{paseo.agents.get,paseo.chat.finds.of,paseo.live.farLeads.where,paseo.live.reach.get} runs{chats.seePair,paseo.chat.find.toggle,shell.setChat}
 view src/chats/admin.tsx#Admin reads{paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{}
 view src/chats/brief-more.tsx#BriefMore reads{board.missions.of,board.page.tries.get,connection.linkRounds.get} runs{}
 view src/chats/brief-more.tsx#Held reads{?} runs{}
@@ -445,11 +446,13 @@ view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission
 view src/chats/mission-chat.tsx#AskBar reads{board.answered.get,board.missions.of} runs{}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.briefOpen.get,shell.chat.get} runs{}
 view src/chats/mission-chat.tsx#BriefStrip reads{board.missions.of,shell.briefOpen.get} runs{shell.setBrief}
-view src/chats/mission-chat.tsx#ChatPane reads{shell.chat.get} runs{paseo.chat.find.toggle,shell.setChat}
+view src/chats/mission-chat.tsx#ChatPane reads{paseo.agents.get,paseo.live.reach.get} runs{}
+view src/chats/mission-chat.tsx#Chats reads{chats.pairSide.get,shell.chat.get} runs{paseo.chat.find.toggle,shell.setChat}
 view src/chats/mission-chat.tsx#Head reads{board.missions.of} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{}
 view src/chats/mission-chat.tsx#MissionChat reads{board.retiring.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
+view src/chats/mission-chat.tsx#PairTabs reads{chats.pairSeen.get,shell.chat.get} runs{chats.seePair}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#Waits reads{board.missions.of} runs{}
@@ -682,4 +685,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{17} lines{3327}
-outside tests files{203} lines{39025}
+outside tests files{206} lines{39514}

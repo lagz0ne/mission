@@ -4,6 +4,7 @@ import { useData, useResource, useRun } from "@tinkered/react";
 import { ArrowDown, ArrowUp, ClipboardCopy, MessageSquare, ScrollText, Search } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { seePair } from "@/chats/pair";
 import { swipe } from "@/chats/swipe";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
@@ -95,6 +96,7 @@ export function RowMenu({
   const lead = leads.homeOf(pick)?.id ?? "";
   const finding = useData(finds.of({ agent: lead }));
   const find = useRun(toggleFind);
+  const see = useRun(seePair);
   const params = { project, slug };
 
   return (
@@ -126,6 +128,8 @@ export function RowMenu({
                   onClick={() => {
                     chat.run({ input: true });
                     if (!finding) find.run({ input: { agent: lead } });
+                    // a pair shows the lead's chat, which this finds in (narrow, the doer's may fill the area)
+                    see.run({ input: { key: `${project}/${slug}`, side: "lead", seen: {} } });
                     void navigate({ to: "/m/$project/$slug", params });
                   }}
                 >

@@ -390,7 +390,11 @@ export function ChatBody({
       {/* Reversed: the view keeps to the bottom as lines come, with no script. Scrolled up a screen, a button goes back
           down to the newest (the human, 12-13: "scroll to bottom"); a scroll marks it, with no render. Scrolled up at
           all, what the human reads stays where it is (reading.hold). */}
-      <div data-chat-scroll className="group/scroll relative flex min-h-0 flex-1 flex-col">
+      <div
+        data-chat-scroll
+        data-chat-agent={agent}
+        className="group/scroll relative flex min-h-0 flex-1 flex-col"
+      >
         <div
           data-scroller
           className="flex min-h-0 flex-1 flex-col-reverse overflow-auto"
@@ -501,7 +505,7 @@ function FindButton({ agent }: { agent: string }) {
         size="icon"
         aria-label="Find in chat"
         onClick={() => {
-          mark.clear();
+          mark.clear(agent);
           toggle.run({ input: { agent } });
         }}
       >
@@ -542,7 +546,7 @@ export function FindBar({ agent }: { agent: string }) {
         if (!query) return;
         void search
           .runAsync({ input: { agent, query } })
-          .then((answer) => mark.go(chat, answer, query));
+          .then((answer) => mark.go(chat, answer, query, agent));
       }}
     >
       <input
@@ -565,7 +569,7 @@ export function FindBar({ agent }: { agent: string }) {
         onClick={() =>
           void move
             .runAsync({ input: { agent, by: -1 } })
-            .then((answer) => mark.go(chat, answer, found.query))
+            .then((answer) => mark.go(chat, answer, found.query, agent))
         }
       >
         <ChevronUp className="size-4" />
@@ -579,7 +583,7 @@ export function FindBar({ agent }: { agent: string }) {
         onClick={() =>
           void move
             .runAsync({ input: { agent, by: 1 } })
-            .then((answer) => mark.go(chat, answer, found.query))
+            .then((answer) => mark.go(chat, answer, found.query, agent))
         }
       >
         <ChevronDown className="size-4" />
@@ -591,7 +595,7 @@ export function FindBar({ agent }: { agent: string }) {
           size="icon-sm"
           aria-label="Close find"
           onClick={() => {
-            mark.clear();
+            mark.clear(agent);
             toggle.run({ input: { agent } });
           }}
         >
@@ -614,7 +618,7 @@ export function Newest({ agent, away }: { agent: string; away: boolean }) {
       data-newest
       className="mx-auto text-xs"
       onClick={() => {
-        mark.clear();
+        mark.clear(agent);
         void chat.then((feed) => feed.open());
       }}
     >
