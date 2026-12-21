@@ -461,6 +461,19 @@ The older terminal path still handles checks outside a linked call, including ma
    loads the host workspace itself, even when first entering from a mission page.
 4. Isolation follows the file views. Prove the real provider launch and lead kit, marker
    removal, rotation accounts and two-host behavior before asking for a live switch.
+   lead-kit hooks (12-21): a Claude lead in a private home lost the mission-hook guard, which lives only in
+   personal settings. Mission now writes `.claude/mission-guard.cjs` (the guard of server/core/guard.ts, made
+   to run alone) and its PreToolUse hook into the private settings, run by the plugin's runtime. That hook is
+   the one hook the private settings may hold. `--claude-turn` proves on home and B, with the real CLI: the
+   checkout's hook and allow rule run, the guard refuses a hand-made lead, mode is auto, and no personal hook or
+   rule runs. Not carried yet: `mission-hook session-start` after a compaction (its rules are in the system
+   prompt; the road and ledger are not). Codex 0.179 runs a hook only once its hash is trusted in user
+   config (`hooks.state`), and project hooks only in a trusted project, so no Codex lead runs hooks, ordinary
+   or isolated. `--codex-turn` proves mode auto and sandbox workspace-write for a lead (not its approvals); its hook counts
+   prove nothing until a hook is hash-trusted. Under the Claude layout (`--native-switch`) Codex reports sandbox
+   read-only in mode auto, for the ordinary control and the moved lead alike: find why before a live Codex lead.
+   Known guard gap, live too: `paseo --host h run ... role=lead` passes (makesLead wants run right after paseo).
+   Pi is not installed here: Pi is untested.
 5. b-cut covers lost links, plugin restarts and stored results. The plugin call limit is 120 seconds.
    A lost reply gives an unknown result. Check the ledger before retrying.
 6. b-cut.log (the human, 12-20): home logs each granted MCP tool call to `<ledgerDir>/.mcp-calls.jsonl`,
