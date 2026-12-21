@@ -28,8 +28,8 @@
   --ring: #0a0a0a;
   --signal: #e4261c;
   --signal-foreground: #ffffff;
-  /* the red as text on the grounds and surfaces (WCAG AA, 4.5:1 on --background, --muted and --accent) */
-  --signal-text: #c81e15;
+  /* the red as text on the grounds and surfaces (WCAG AA, 4.5:1 on --background, --muted, --accent and the open row) */
+  --signal-text: #b91c14;
   --leg-done: #3a3a3a;
   --leg-now: #1c1c1c;
   --leg-next: #bdbdbd;

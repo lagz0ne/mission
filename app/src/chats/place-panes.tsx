@@ -9,7 +9,7 @@ import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
 
 export const placeRow =
-  "flex min-w-0 items-center border-b hover:bg-muted/60 has-[a[aria-current=page]]:bg-muted has-[a[aria-current=page]]:shadow-[inset_2px_0_0_var(--foreground)]";
+  "flex min-w-0 items-center border-b hover:bg-muted/60 has-[a[aria-current=page]]:bg-primary/10";
 
 export function PlaceFrame({ children }: { children: ReactNode }) {
   const widths = useData(panes);

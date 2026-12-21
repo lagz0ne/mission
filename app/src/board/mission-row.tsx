@@ -352,7 +352,12 @@ function Key({
         </span>
         <LeadName slug={slug} status={status} state={inTerminal ? "ask" : state} />
         {inTerminal ? (
-          <span role="img" aria-label="Lead waits on you in a terminal" data-lead-waits className="sr-only" />
+          <span
+            role="img"
+            aria-label="Lead waits on you in a terminal"
+            data-lead-waits
+            className="sr-only"
+          />
         ) : null}
       </Link>
       <Marks project={project} slug={slug} quiet />
@@ -423,8 +428,8 @@ export const MissionRow = memo(function MissionRow({ project, slug, grouped = fa
         // drawn only near the view; until then it holds its content's height: the box of its cells, two lines of
         // 1.25rem, 0.25rem between, and its padding of 0.625rem above and below (4rem); the border comes on top
         "relative border-b text-sm [contain-intrinsic-size:auto_4rem] [content-visibility:auto] hover:bg-muted/60",
-        // the open one (its link is the page the router shows: aria-current): in the menu, where the chat's edge goes back to
-        "has-[a[aria-current=page]]:bg-muted has-[a[aria-current=page]]:shadow-[inset_2px_0_0_var(--foreground)]",
+        // the open one (its link is the page the router shows: aria-current): a faded primary, no edge, so it is not a project head
+        "has-[a[aria-current=page]]:bg-primary/10",
       )}
     >
       <Suspense fallback={<div className={box}>{cells}</div>}>

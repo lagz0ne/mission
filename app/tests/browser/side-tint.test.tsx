@@ -36,17 +36,20 @@ const render = async (children: React.ReactNode) => {
   return { host, close };
 };
 
-/** A colour's relative luminance (WCAG 2), read through a canvas so any CSS colour form works. */
-const luminance = (colour: string) => {
+/** A colour's relative luminance (WCAG 2), read through a canvas so any CSS colour form works; a see-through colour
+ * lies on the ones before it. */
+const luminance = (...colours: string[]) => {
   const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!paint) throw new Error("no canvas");
 
   // a colour the canvas cannot parse leaves the last fill: a sentinel before it shows that
-  paint.fillStyle = "#010203";
-  paint.fillStyle = colour;
-  if (paint.fillStyle === "#010203") throw new Error(`not a colour: ${colour}`);
+  for (const colour of colours) {
+    paint.fillStyle = "#010203";
+    paint.fillStyle = colour;
+    if (paint.fillStyle === "#010203") throw new Error(`not a colour: ${colour}`);
+    paint.fillRect(0, 0, 1, 1);
+  }
 
-  paint.fillRect(0, 0, 1, 1);
   const [r = 0, g = 0, b = 0] = paint.getImageData(0, 0, 1, 1).data;
   const linear = (c: number) =>
     c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4;
@@ -54,26 +57,39 @@ const luminance = (colour: string) => {
 };
 
 /** The contrast of a text colour on a ground (WCAG 2): 1 to 21. */
-const contrast = (text: string, ground: string) => {
-  const [hi, lo] = [luminance(text), luminance(ground)].toSorted((a, b) => b - a);
+const contrast = (text: string, ground: readonly string[]) => {
+  const [hi, lo] = [luminance(text), luminance(...ground)].toSorted((a, b) => b - a);
   return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
 };
 
-/** The grounds a menu's row lies on: the page, the wide menu (card), a hovered or open row (muted), a picked chat (accent). */
-const grounds = ["bg-background", "bg-card", "bg-muted", "bg-accent"];
+/**
+ * The grounds a menu's row lies on: the page, the wide menu (card), a hovered row (muted), a picked chat (accent), the
+ * open one (faded primary, on the page or the menu).
+ */
+const grounds = [
+  ["bg-background"],
+  ["bg-card"],
+  ["bg-muted"],
+  ["bg-accent"],
+  ["bg-background", "bg-primary/10"],
+  ["bg-card", "bg-primary/10"],
+];
 
 /** The lowest contrast of a line's colour on every row ground, in the current look. */
 const worst = (host: Element, selector: string) => {
   const text = getComputedStyle(host.querySelector(selector) ?? document.body).color;
   return Math.min(
-    ...grounds.map((ground) => {
-      const probe = document.createElement("div");
-      probe.className = ground;
-      document.body.append(probe);
+    ...grounds.map((layers) => {
+      const colours = layers.map((ground) => {
+        const probe = document.createElement("div");
+        probe.className = ground;
+        document.body.append(probe);
 
-      const colour = getComputedStyle(probe).backgroundColor;
-      probe.remove();
-      return contrast(text, colour);
+        const colour = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return colour;
+      });
+      return contrast(text, colours);
     }),
   );
 };
