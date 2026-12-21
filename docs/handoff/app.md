@@ -530,6 +530,14 @@ In the ledger: `mission ledger mission/app --verify`.
   plain function, so each screen has the four lines. Many: no chat, no start, stop or retire; the foot names each
   lead and says run mission doctor. retire.ts (cancels the running one), new-mission.ts (a lead not known before) and
   terms.ts (by workspace) keep their own find.
+- xr-s5 + retire-flash (e72e4eb0..2554bf48, codex clean on the last of 6 rounds): a far lead's foot has the menu
+  a lead here has (Stop, Retire; no Start), its held menu has Stop; a stop goes through its host (agentCall,
+  farHomes); a host out of reach: no stop, no retire. retireMission takes leadOf's lead and stops a far one there.
+  The flash: `mission retire` archives the lead first, so the page drew no lead. retiring (board/admin.ts) holds
+  each mission's retire and its lead; leadOf.heldOver shows that lead over none or an older closed one (never over
+  many or an open lead); the foot says "The mission retires" and draws no menu. A retire that went is done: its page
+  puts the hold away as it goes (retiringHold), or at once when no page shows it; a failed or thrown one drops it; a
+  second retire of the same mission is refused while one runs.
 - mission-row-shift.test.tsx fails in each full tinker check (12-21) and passes alone: leg row-shift-flake.
   genui-files.test.tsx failed once in a full run (15:38) and passes alone.
 - scripts/sweep.ts:283 (bugee's f4cab89b) fails the complexity rule on main: tinker check stops at rules. Told bugee;
