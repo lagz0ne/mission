@@ -11,7 +11,7 @@ import { caller, cfg, host, ids, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { hasData, lstate, readLedger, readLines } from "./ledger.ts";
 import { append, missionPage } from "./ledger-cmds.ts";
-import { mailOf, mailWindows } from "./mail.ts";
+import { mailOf, mailWindows, SEND_MAX } from "./mail.ts";
 import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { REPORTER_README } from "./texts.ts";
@@ -710,6 +710,8 @@ export const cmdSend = operation({
     for (const x of a.slice(1)) { if (x === "--ask") own = true; else if (x === "--fyi") fyi = true; else if (x === "--now") now = true; else rest.push(x); }
     const txt = rest[0];
     if (!txt) throw new Die("give the text");
+    const size = new TextEncoder().encode(txt).length;
+    if (size > SEND_MAX) throw new Die(`the text is ${Math.ceil(size / 1024)} KB; a send takes ${SEND_MAX / 1024} KB at most. Put the rest in a commit (pushed) or a file the receiver can read, and send its sha or path`);
     if (fyi && now) throw new Die("give --fyi or --now, not both");
     const to = await d.leadOf.run({ input: m }), P = await d.paseo.get().open();
     let me = "";

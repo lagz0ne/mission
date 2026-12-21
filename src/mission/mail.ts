@@ -68,6 +68,11 @@ export const planMail = operation({
 
 /** A mission key, as a lead names it: the sender a note can be answered with mission send. */
 const KEY = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
+/** The most a send takes, in bytes: a patch or a log goes by a commit or a file, not as mail (a 977 KB patch in 11 sends
+ *  made one delivery of 1 MB, 12-21). */
+export const SEND_MAX = 16 * 1024;
+/** The most of one note a delivery shows, in characters; the rest is said cut (notes from before SEND_MAX, 12-21). */
+export const NOTE_MAX = 4096;
 /** The text of one delivery to the lead of to: the count by class, then each note, first in first out, with its sender,
  *  its age, its class when it is not fold, and for a lead the line to answer with. A reporter answers with --ask: its
  *  plain send is the human's word (src/mission/lead-cmds.ts cmdSend), its own reply is not. */
@@ -87,7 +92,9 @@ export const mailBlock = operation({
     const age = (at: number): string => { const m = Math.max(0, Math.floor((now - at) / 60_000)); return m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
     const out = [`Mailbox: ${n} ${n === 1 ? "note" : "notes"} (${by.join(", ")})`];
     for (const x of members) {
-      out.push(`${x.from}, ${age(x.at)} ago${x.cls === "fold" ? "" : `, ${x.cls}`}: ${x.text.replace(/\n/g, "\n  ")}`);
+      // a long note shows its head and says how much is cut, and whom to ask for the whole
+      const cut = x.text.length - NOTE_MAX, body = cut <= 0 ? x.text : `${x.text.slice(0, NOTE_MAX)}\n[cut: ${cut} more characters of this note; ask ${x.from} for a commit or a file]`;
+      out.push(`${x.from}, ${age(x.at)} ago${x.cls === "fold" ? "" : `, ${x.cls}`}: ${body.replace(/\n/g, "\n  ")}`);
       if (KEY.test(x.from)) out.push(`  answer: ${answer(x.from)}`);
     }
     return out.join("\n");
