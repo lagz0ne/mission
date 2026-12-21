@@ -56,9 +56,10 @@ and stays free to talk with the human and the other leads.
 - Codex cross-review, 3 rounds: 16 findings fixed (dist/mediator-2/review*.md on the box). Full suite 1282 pass.
 
 ## Next steps
-1. golive (the human): install main, run mission-setup (adds the Stop hook), restart the mission daemon.
-2. Update ~/.claude/skills/mission-lead: "Success" -> "Done when", cut "The work" and "Red flags" (agreed pick; live file, waits on golive).
-3. After a week: bun scripts/delegation.ts --since <iso> and compare with the 1% baseline.
+1. Live since 2026-12-21 10:33 (bin 273a0153, release -> src-273a0153, Stop hook --hold-only, skill says Done when).
+   Way back: sh dist/mediator-2/goback.sh (in the mediator-2 worktree's dist, not in git).
+2. At a quiet time: restart the mission daemon, so running leads' MCP tools get the new code (it stops every lead).
+3. After a week: bun scripts/delegation.ts --since 2026-12-21T10:33:00Z and compare with the 1% baseline.
 
 ## Follow-ups (not blockers)
 - Long-run "next round" message is binary-only; the plugin core prints no leg review (split older than this mission).
