@@ -7,6 +7,7 @@ import { preset } from "@tinkered/core/testing";
 import { afterAll, expect, test } from "vite-plus/test";
 
 import { accountAdd, claudeTokenOff, freeId } from "@/paseo/account-add.server";
+import { printOf } from "@/paseo/account-book.server";
 import type { AccountAdd } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { daemonEnv } from "@/paseo/own.server";
@@ -16,8 +17,8 @@ import { osModule } from "@/paseo/profiles.server";
 import { fakeLink } from "./browser/paseo-side";
 
 // Accounts > Add an account on the server: a profile with its name on each server picked; a token runs on one server,
-// so one whose fingerprint is on another server stops the add, or moves (taken off there first). Every token here is
-// fake, and no answer or error may hold it.
+// so one whose fingerprint is on another server (or was, on a server offline now) stops the add, or moves (saved here
+// first, then taken off there). Every token here is fake, and no answer or error may hold it.
 
 const root = mkdtempSync(`${tmpdir()}/account-add-`);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -39,11 +40,16 @@ function merged(was: Record<string, unknown>, patch: Record<string, unknown>) {
   return next;
 }
 
+/** The file of the logins seen, as the book keeps it under this test's HOME. */
+const seenPath = (home: string) => `${home}/.local/share/mission/account-logins.json`;
+
 /**
  * Two servers: this one ("home") and a linked one ("lab"), each with its providers and its agents; each patch kept as
- * `<server> <patch>`. `broken` lists the servers whose config does not read; `deaf` those whose patch is not kept.
+ * `<server> <patch>`; "far" is linked but offline. `broken` lists the servers whose config does not read; `deaf` those
+ * whose patch is not kept; `wrong` those whose route another server answers; `failOn` says why a patch throws.
  */
 async function servers(start: Record<string, Record<string, Set>>) {
+  const home = mkdtempSync(`${root}/home-`);
   const providers = start;
   const agents: Record<
     string,
@@ -52,22 +58,27 @@ async function servers(start: Record<string, Record<string, Set>>) {
   const patched: string[] = [];
   const broken = new Set<string>();
   const deaf = new Set<string>();
+  const wrong = new Set<string>();
   const fed: string[] = [];
-  const failPatch = { now: "" };
+  const fail = { on: (_at: string, _patch: string) => "" };
 
   /** Each call of the daemon by its method: what server `at` answers. */
   const answers: Record<string, (at: string, args: readonly unknown[]) => unknown> = {
     listHosts: () => ({
       self: { serverId: "home", label: "Home" },
-      hosts: [{ serverId: "lab", label: "lab", status: "online", enabled: true }],
+      hosts: [
+        { serverId: "lab", label: "lab", status: "online", enabled: true },
+        { serverId: "far", label: "far", status: "offline", enabled: true },
+      ],
     }),
-    getLastServerInfoMessage: (at) => ({ serverId: at }),
+    getLastServerInfoMessage: (at) => ({ serverId: wrong.has(at) ? "other" : at }),
     getDaemonConfig: (at) => {
-      if (broken.has(at)) throw new Error("lab is down");
+      if (broken.has(at)) throw new Error(`${at} is down`);
       return { config: { providers: providers[at] ?? {} } };
     },
     patchDaemonConfig: (at, args) => {
-      if (failPatch.now) throw new Error(failPatch.now);
+      const why = fail.on(at, JSON.stringify(args[0]));
+      if (why) throw new Error(why);
       patched.push(`${at} ${JSON.stringify(args[0])}`);
       if (deaf.has(at)) return {};
 
@@ -97,7 +108,7 @@ async function servers(start: Record<string, Record<string, Set>>) {
     fed.push(
       `${name} ${words.join(" ")} ${Object.keys(env).join(",")} ${text === TOKEN ? "the key" : "?"}`,
     );
-    return { code: 0, out: "" };
+    return { code: text === TOKEN ? 0 : 1, out: "" };
   };
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
@@ -108,79 +119,87 @@ async function servers(start: Record<string, Record<string, Set>>) {
     ],
   }).ready;
 
-  const config = `${root}/config.json`;
+  const config = `${home}/config.json`;
   writeFileSync(config, JSON.stringify({ profilesHome: "~/profiles" }));
-  const env = daemonEnv({ HOME: root, MISSION_CONFIG: config });
+  const env = daemonEnv({ HOME: home, MISSION_CONFIG: config });
   const add = (ask: AccountAdd) => scope.run(accountAdd, { input: ask, tags: [env] });
-  return { providers, agents, patched, broken, deaf, fed, failPatch, add, scope };
+  const seen = (): { server: string; provider: string; key: string }[] =>
+    JSON.parse(readFileSync(seenPath(home), "utf8")).seen;
+  const print = scope.run(printOf, { input: { prefix: "tok", secret: TOKEN } });
+  const folder = (id: string) => `${home}/profiles/${id}`;
+  return {
+    home,
+    providers,
+    agents,
+    patched,
+    broken,
+    deaf,
+    wrong,
+    fed,
+    fail,
+    add,
+    seen,
+    print,
+    folder,
+    scope,
+  };
 }
 
-test("a subscription is added on each server picked, with its name; an id taken there gets a number", async () => {
-  const made = await servers({ home: {}, lab: { "claude-research": { extends: "claude" } } });
+test("a subscription is added on this server with its name; an id taken gets a number; a linked server is refused", async () => {
+  const made = await servers({ home: { "claude-research": { extends: "claude" } }, lab: {} });
   try {
     const answer = await made.add({
       harness: "claude",
       kind: "subscription",
-      servers: ["home", "lab"],
+      servers: ["home"],
       name: " Research ",
     });
-    const folder = (id: string) => `${root}/profiles/${id}`;
     expect(answer).toEqual({
       kind: "added",
-      servers: [
-        { server: "home", name: "Home", id: "claude-research", state: "added", why: "" },
-        { server: "lab", name: "lab", id: "claude-research-2", state: "added", why: "" },
-      ],
+      servers: [{ server: "home", name: "Home", id: "claude-research-2", state: "added", why: "" }],
     });
-    expect(made.providers.home?.["claude-research"]).toEqual({
+    expect(made.providers.home?.["claude-research-2"]).toEqual({
       extends: "claude",
       label: "Research",
-      env: { CLAUDE_CONFIG_DIR: folder("claude-research") },
+      env: { CLAUDE_CONFIG_DIR: made.folder("claude-research-2") },
     });
-    expect(statSync(folder("claude-research")).mode & 0o777).toBe(0o700);
-    expect(made.providers.lab?.["claude-research-2"]).toEqual({
-      extends: "claude",
-      label: "Research",
-      env: { CLAUDE_CONFIG_DIR: folder("claude-research-2") },
+    expect(statSync(made.folder("claude-research-2")).mode & 0o777).toBe(0o700);
+
+    // a linked server: Paseo does not say where it keeps its folders, so no folder path is made up for it
+    expect(
+      await made.add({
+        harness: "codex",
+        kind: "subscription",
+        servers: ["home", "lab"],
+        name: "x",
+      }),
+    ).toEqual({
+      kind: "refused",
+      why: "A subscription signs in in a folder on its server, and Paseo does not tell Mission where lab keeps its folders. Add it on this server for now.",
     });
 
-    // a server that does not keep it says so; the others still add
-    made.deaf.add("lab");
-    const codex = await made.add({
-      harness: "codex",
-      kind: "subscription",
-      servers: ["home", "lab"],
-      name: "Pro",
-    });
-    expect(codex).toEqual({
+    // a server that does not keep it says so
+    made.deaf.add("home");
+    expect(
+      await made.add({ harness: "codex", kind: "subscription", servers: ["home"], name: "Pro" }),
+    ).toEqual({
       kind: "added",
       servers: [
-        { server: "home", name: "Home", id: "codex-pro", state: "added", why: "" },
         {
-          server: "lab",
-          name: "lab",
+          server: "home",
+          name: "Home",
           id: "codex-pro",
           state: "failed",
           why: "Paseo did not keep the profile",
         },
       ],
     });
-    expect(made.providers.home?.["codex-pro"]?.env).toEqual({ CODEX_HOME: folder("codex-pro") });
-
-    // a server whose config does not read: that server fails, with why
-    made.broken.add("lab");
-    expect(
-      await made.add({ harness: "claude", kind: "subscription", servers: ["lab"], name: "x" }),
-    ).toEqual({
-      kind: "added",
-      servers: [{ server: "lab", name: "lab", id: "", state: "failed", why: "lab is down" }],
-    });
   } finally {
     await made.scope.close();
   }
 });
 
-test("a token and a key: kept in the profile's folder here, in its env on a linked server; never in an answer", async () => {
+test("a token and a key: kept in the profile's folder here (before Paseo shows it), in its env on a linked server", async () => {
   const made = await servers({ home: {}, lab: {} });
   try {
     const here = await made.add({
@@ -194,11 +213,15 @@ test("a token and a key: kept in the profile's folder here, in its env on a link
       kind: "added",
       servers: [{ server: "home", name: "Home", id: "claude-longterm", state: "added", why: "" }],
     });
-    const file = `${root}/profiles/claude-longterm/settings.json`;
+    const file = `${made.folder("claude-longterm")}/settings.json`;
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
       env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
     });
     expect(made.patched.join("\n")).not.toContain(TOKEN);
+    // where it runs is kept, for the guard while this server is offline
+    expect(made.seen()).toEqual([
+      expect.objectContaining({ server: "home", provider: "claude-longterm", key: made.print }),
+    ]);
 
     const key = "key-test-1-abcdefgh";
     expect(
@@ -226,12 +249,42 @@ test("a token and a key: kept in the profile's folder here, in its env on a link
       }),
     ).toMatchObject({ kind: "added", servers: [{ id: "codex-gpt", state: "added" }] });
     expect(made.fed).toEqual(["codex login --with-api-key CODEX_HOME the key"]);
+
+    // a key codex does not take: not added, and Paseo never shows the profile
+    expect(
+      await made.add({
+        harness: "codex",
+        kind: "apikey",
+        servers: ["home"],
+        name: "bad",
+        secret: "key-test-bad-abcdefgh",
+      }),
+    ).toMatchObject({
+      kind: "added",
+      servers: [{ id: "codex-bad", state: "failed", why: "codex did not take the key." }],
+    });
+    expect(made.providers.home?.["codex-bad"]).toBeUndefined();
+
+    // a server whose config does not read: that server fails, with why
+    made.broken.add("lab");
+    expect(
+      await made.add({
+        harness: "claude",
+        kind: "apikey",
+        servers: ["lab"],
+        name: "x",
+        secret: key,
+      }),
+    ).toEqual({
+      kind: "added",
+      servers: [{ server: "lab", name: "lab", id: "", state: "failed", why: "lab is down" }],
+    });
   } finally {
     await made.scope.close();
   }
 });
 
-test("a token on another server stops the add and writes nothing; one here already is refused", async () => {
+test("a token on another server stops the add and writes nothing; here already, on a server offline, or not read: refused", async () => {
   const made = await servers({
     home: {},
     lab: {
@@ -262,13 +315,61 @@ test("a token on another server stops the add and writes nothing; one here alrea
       kind: "refused",
       why: "Could not check lab for this token: lab is down. A token runs on one server.",
     });
+
+    // another server answers on lab's route: not read, and nothing is sent there
+    made.broken.clear();
+    made.wrong.add("lab");
+    expect(await made.add(ask)).toEqual({
+      kind: "refused",
+      why: "Could not check lab for this token: another server answered on its route. A token runs on one server.",
+    });
+    expect(made.patched).toEqual([]);
+
+    // a server offline now that ran it when it was last read
+    made.wrong.clear();
+    made.providers.lab = {};
+    mkdirSync(`${made.home}/.local/share/mission`, { recursive: true });
+    writeFileSync(
+      seenPath(made.home),
+      JSON.stringify({
+        seen: [
+          { server: "far", provider: "claude-x", key: made.print, at: "2026-12-01T00:00:00Z" },
+        ],
+      }),
+    );
+    expect(await made.add(ask)).toEqual({
+      kind: "refused",
+      why: "This token runs on far, offline now. A token runs on one server.",
+    });
     expect(made.patched).toEqual([]);
   } finally {
     await made.scope.close();
   }
 });
 
-test("Move it here: refused while a lead runs on it there; else taken off there, then saved here", async () => {
+test("two adds of one token at once: the second waits for the first, then sees it", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  try {
+    const ask: AccountAdd = {
+      harness: "claude",
+      kind: "token",
+      servers: ["home"],
+      name: "one",
+      secret: TOKEN,
+    };
+    const [first, second] = await Promise.all([
+      made.add(ask),
+      made.add({ ...ask, servers: ["lab"], name: "two" }),
+    ]);
+    expect(first).toMatchObject({ kind: "added", servers: [{ id: "claude-one", state: "added" }] });
+    expect(second).toEqual({ kind: "elsewhere", server: "Home", provider: "claude-one" });
+    expect(made.providers.lab).toEqual({});
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("Move it here: refused while a lead runs on it there; else saved here first, then taken off there", async () => {
   const made = await servers({
     home: {},
     lab: {
@@ -291,7 +392,8 @@ test("Move it here: refused while a lead runs on it there; else taken off there,
     };
     expect(await made.add(ask)).toEqual({
       kind: "refused",
-      why: "1 lead runs on it on lab. Move them to another account on lab first (its server row: Turn off moves them), then move the token.",
+      why: "1 lead runs on it on lab. Move them to another account there first (Move leads first opens its server row: Turn off moves them), then move the token.",
+      leads: { server: "lab", provider: "claude-old" },
     });
     expect(made.patched).toEqual([]);
 
@@ -301,56 +403,98 @@ test("Move it here: refused while a lead runs on it there; else taken off there,
       kind: "added",
       servers: [{ server: "home", name: "Home", id: "claude-moved", state: "added", why: "" }],
     });
-    // off on lab first: its token emptied (every other env key kept), the profile off; then saved here
+    // saved here and read back first; then off on lab: its token emptied (every other env key kept), the profile off
+    expect(made.patched.map((one) => one.split(" ")[0])).toEqual(["home", "lab"]);
     expect(made.providers.lab?.["claude-old"]).toEqual({
       extends: "claude",
       label: "old",
       enabled: false,
       env: { CLAUDE_CODE_OAUTH_TOKEN: "", KEEP: "1" },
     });
-    expect(made.patched[0]?.startsWith("lab ")).toBe(true);
-    expect(made.patched.at(-1)?.startsWith("home ")).toBe(true);
     expect(JSON.stringify(answer)).not.toContain(TOKEN);
+    expect(made.seen()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ server: "lab", provider: "claude-old", key: "" }),
+        expect.objectContaining({ server: "home", provider: "claude-moved", key: made.print }),
+      ]),
+    );
+  } finally {
+    await made.scope.close();
+  }
+});
 
-    // a server that does not take it off: the token stays there, and nothing is saved here
-    made.providers.home = {};
-    made.providers.lab = {
-      "claude-old": { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } },
+test("a move that does not finish takes the token back off here, and says both results", async () => {
+  const made = await servers({
+    home: {},
+    lab: { "claude-old": { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } } },
+  });
+  try {
+    const ask: AccountAdd = {
+      harness: "claude",
+      kind: "token",
+      servers: ["home"],
+      name: "twice",
+      secret: TOKEN,
+      move: true,
     };
+    // lab does not keep the patch: the token stays there, so it comes back off here
     made.deaf.add("lab");
-    const before = made.patched.length;
-    expect(await made.add({ ...ask, name: "twice" })).toEqual({
+    expect(await made.add(ask)).toEqual({
       kind: "refused",
-      why: "The token is still on lab; nothing was saved here.",
+      why: "The token is still on lab. It was taken back off Home.",
     });
-    expect(made.patched.slice(before).every((one) => one.startsWith("lab "))).toBe(true);
+    const file = `${made.folder("claude-twice")}/settings.json`;
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ env: {} });
+    expect(made.providers.home?.["claude-twice"]?.enabled).toBe(false);
+    expect(made.providers.lab?.["claude-old"]?.env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN });
 
-    // a write that fails: why, and never the token, even when Paseo's error holds it
-    made.failPatch.now = `bad value ${TOKEN}`;
-    const failed = await made.add({ ...ask, name: "thrice" });
-    expect(failed).toEqual({ kind: "failed", error: "bad value •••" });
+    // lab refuses the write: why (never the token), and it comes back off here
+    made.deaf.clear();
+    made.providers.home = {};
+    made.fail.on = (at) => (at === "lab" ? `bad value ${TOKEN}` : "");
+    expect(await made.add({ ...ask, name: "thrice" })).toEqual({
+      kind: "failed",
+      error: "Could not take the token off lab: bad value •••. It was taken back off Home.",
+    });
+
+    // and when taking it back fails too, both are said
+    made.providers.home = {};
+    made.fail.on = (at, patch) =>
+      at === "lab" || patch.includes('"enabled":false') ? `bad value ${TOKEN}` : "";
+    expect(await made.add({ ...ask, name: "four" })).toEqual({
+      kind: "failed",
+      error:
+        "Could not take the token off lab: bad value •••. Taking it back off Home failed too: bad value •••. It runs on both now: take it off one by hand.",
+    });
+
+    // a write here that fails: not added, and lab keeps its token
+    made.providers.home = {};
+    made.fail.on = (at) => (at === "home" ? `bad value ${TOKEN}` : "");
+    expect(await made.add({ ...ask, name: "five" })).toEqual({
+      kind: "added",
+      servers: [{ server: "home", name: "Home", id: "", state: "failed", why: "bad value •••" }],
+    });
+    expect(made.providers.lab?.["claude-old"]?.env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN });
   } finally {
     await made.scope.close();
   }
 });
 
 test("Move it here from this server: the token leaves the profile's folder (the rest stays) and the profile goes off", async () => {
-  const folder = `${root}/profiles/claude-here`;
-  mkdirSync(folder, { recursive: true });
-
-  const file = `${folder}/settings.json`;
-  writeFileSync(
-    file,
-    JSON.stringify({ model: "x", env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN, KEEP: "1" } }),
-  );
-
-  const made = await servers({
-    home: {
-      "claude-here": { extends: "claude", label: "here", env: { CLAUDE_CONFIG_DIR: folder } },
-    },
-    lab: {},
-  });
+  const made = await servers({ home: {}, lab: {} });
   try {
+    const folder = made.folder("claude-here");
+    mkdirSync(folder, { recursive: true });
+
+    const file = `${folder}/settings.json`;
+    writeFileSync(
+      file,
+      JSON.stringify({ model: "x", env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN, KEEP: "1" } }),
+    );
+    made.providers.home = {
+      "claude-here": { extends: "claude", label: "here", env: { CLAUDE_CONFIG_DIR: folder } },
+    };
+
     const answer = await made.add({
       harness: "claude",
       kind: "token",

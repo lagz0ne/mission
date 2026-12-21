@@ -589,8 +589,14 @@ test("keeping the logins seen is best-effort, one write at a time, and forgets a
     made.scope.run(accountBook, { input: {}, tags: [daemonEnv({ APP_STATE_DIR: state })] });
   const kept = () =>
     JSON.parse(readFileSync(file, "utf8"))
-      .seen.flatMap((seen: { server: string; key: string }) => (seen.key ? [seen.server] : []))
+      .seen.flatMap((seen: { server: string; key: string }) =>
+        seen.key.startsWith("sub:") ? [seen.server] : [],
+      )
       .sort();
+  const tokens = () =>
+    JSON.parse(readFileSync(file, "utf8")).seen.flatMap((seen: { server: string; key: string }) =>
+      seen.key.startsWith("tok:") ? [seen.server] : [],
+    );
 
   try {
     // a folder that cannot be made (a file is in its way): the logins still show, with why they were not kept
@@ -617,10 +623,12 @@ test("keeping the logins seen is best-effort, one write at a time, and forgets a
     expect(kept()).toEqual(["home", "srv_a", "x1", "x2", "x3"]);
     expect(readdirSync(dir)).toEqual(["account-logins.json"]);
 
-    // box A's profile signs in with a token now: its old key goes, so it does not come back when the token does
+    // box A's profile signs in with a token now: its old key goes, so it does not come back when the token does; the
+    // token's fingerprint is kept in its place, for the token guard while box A is offline
     servers.srv_a = one("", { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-3" });
     expect((await read()).note).toBe("");
     expect(kept()).toEqual(["home", "x1", "x2", "x3"]);
+    expect(tokens()).toEqual(["srv_a"]);
     servers.srv_a = one("");
     const after = await read();
     expect(after.logins.map((login) => login.key)).toEqual([

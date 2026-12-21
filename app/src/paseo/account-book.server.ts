@@ -67,7 +67,7 @@ const reportsSaid = z.object({ reports: z.array(reportSaid) });
 const keptSaid = z.object({ env: z.optional(z.record(z.string(), z.string())) });
 
 /** The daemon's own name and the hosts it links to, as listHosts gives them. */
-const directorySaid = z.object({
+export const directorySaid = z.object({
   self: z.optional(z.object({ serverId: z.string(), label: z.string() })),
   hosts: z.array(
     z.object({
@@ -557,7 +557,7 @@ export const mergeLogins = operation({
 const seenSaid = z.object({
   server: z.string(),
   provider: z.string(),
-  key: z.string().check(z.regex(/^(sub:[0-9a-f]{12})?$/)),
+  key: z.string().check(z.regex(/^((sub|tok|key):[0-9a-f]{12})?$/)),
   at: z.string(),
   /** the read's place in this server's order, for two reads in the same millisecond; 0 in a file from before */
   seq: z.catch(z.number(), 0),
@@ -740,7 +740,10 @@ export const accountBook = operation({
     const path = seenFile.run();
     const before = await seenRead.run({ input: path });
     const saved = Object.fromEntries(
-      before.flatMap((one) => (one.key ? [[`${one.server}/${one.provider}`, one.key]] : [])),
+      // a subscription's key only: a token's or a key's is kept for the token guard (account-add.server.ts)
+      before.flatMap((one) =>
+        one.key.startsWith("sub:") ? [[`${one.server}/${one.provider}`, one.key]] : [],
+      ),
     );
 
     const targets = targetsOf.run({ input: await link.call("listHosts", []).catch(() => null) });
@@ -749,12 +752,14 @@ export const accountBook = operation({
     );
     const placed = read.flatMap((one) => one.placed);
 
-    // each with the time its server was read; a profile that signs in with a token or a key now drops the key it had
+    // each with the time its server was read; a token or a key is kept by its fingerprint, so the token guard knows
+    // where it runs while that server is offline (account-add.server.ts)
     const now = placed.flatMap((one) => {
       const { server, provider } = one.place;
       const when = { at: one.seenAt, seq: one.seenSeq };
-      if (one.live) return [{ server, provider, key: one.key, ...when }];
-      return one.kind === "subscription" ? [] : [{ server, provider, key: "", ...when }];
+      return one.live || one.kind !== "subscription"
+        ? [{ server, provider, key: one.key, ...when }]
+        : [];
     });
     const note = await seenWrite.run({ input: { path, now } });
 

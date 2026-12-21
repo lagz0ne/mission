@@ -1,7 +1,18 @@
-import { operation } from "@tinkered/core";
+import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { HOST_MS, keptEnv, printOf, secretOf, targetsOf } from "./account-book.server";
+import {
+  directorySaid,
+  HOST_MS,
+  keptEnv,
+  printOf,
+  secretOf,
+  seenFile,
+  seenRead,
+  seenTick,
+  seenWrite,
+  targetsOf,
+} from "./account-book.server";
 import type { AccountAdd, AccountAdded, AccountAddedOn } from "./account-contract";
 import { leadInventory, type Provider, type Settings } from "./accounts.server";
 import { link } from "./bridge.server";
@@ -13,8 +24,9 @@ import { claudeToken, codexToken, osModule, profilesHome } from "./profiles.serv
 // Accounts > Add an account (docs/research/horrible-account/ux.md 5.1): a profile on each server picked, named by the
 // human, built on Claude Code or Codex. A subscription gets a folder of its own and signs in next; a token or an API
 // key is saved with it. A token runs on one server (5.4): before it is saved, every server is asked for its
-// fingerprint (account-book.server.ts), and one found on another server stops the add, or moves it here. The token is
-// never in an answer, an error or a log.
+// fingerprint (account-book.server.ts), and in the last reads of the servers offline now; one found on another server
+// stops the add, or moves it here (saved here first, then taken off there). The token is never in an answer, an error
+// or a log.
 
 type Target = { server: string | undefined; id: string; name: string };
 
@@ -30,12 +42,31 @@ type TokenPlace = {
   set: Provider;
 };
 
-/** One server's config, or why not: it failed, or did not answer in HOST_MS. */
+const identity = z.object({ serverId: z.string() });
+
+/** Whether the link reaches the server asked for: a linked server says its own id on its route (this server: yes). */
+export const routeOk = operation({
+  label: "accounts.add.route",
+  depends: { link },
+  run: async ({ link }, { input: at }: { input: string | undefined }) => {
+    if (at === undefined) return true;
+
+    const info = identity.safeParse(
+      await link.call("getLastServerInfoMessage", [], at).catch(() => null),
+    );
+    return info.success && info.data.serverId === at;
+  },
+});
+
+/**
+ * One server's config, or why not: another server answers on its route, it failed, or it did not answer in HOST_MS.
+ * Every read and write of a credential starts here, or checks the route itself.
+ */
 export const configAt = operation({
   label: "accounts.add.config",
-  depends: { link },
+  depends: { link, routeOk },
   run: async (
-    { link },
+    { link, routeOk },
     {
       input: at,
       clock,
@@ -50,13 +81,17 @@ export const configAt = operation({
       () => ({ kind: "failed", error: `no answer in ${HOST_MS / 1000} s` }) as const,
       () => ({ kind: "failed", error: "" }) as const,
     );
-    const read = link.call("getDaemonConfig", [], at).then(
-      (data) => {
-        const said = settingsSaid.safeParse(data);
-        return said.success
-          ? ({ kind: "read", config: said.data.config } as const)
-          : ({ kind: "failed", error: "its config does not read" } as const);
-      },
+    const ask = async () => {
+      if (!(await routeOk.run({ input: at }))) {
+        return { kind: "failed", error: "another server answered on its route" } as const;
+      }
+
+      const said = settingsSaid.safeParse(await link.call("getDaemonConfig", [], at));
+      return said.success
+        ? ({ kind: "read", config: said.data.config } as const)
+        : ({ kind: "failed", error: "its config does not read" } as const);
+    };
+    const read = ask().catch(
       (failed: unknown) =>
         ({
           kind: "failed",
@@ -150,7 +185,7 @@ export const leadsWhy = operation({
     if (!leads.length) return "";
 
     const count = leads.length === 1 ? "1 lead runs" : `${leads.length} leads run`;
-    return `${count} on it on ${place.name}. Move them to another account on ${place.name} first (its server row: Turn off moves them), then move the token.`;
+    return `${count} on it on ${place.name}. Move them to another account there first (Move leads first opens its server row: Turn off moves them), then move the token.`;
   },
 });
 
@@ -172,22 +207,28 @@ export const offPatch = operation({
   },
 });
 
+/** A text without the secret in it, even when Paseo's error holds it. */
+export const scrubbed = operation({
+  label: "accounts.add.scrub",
+  run: (_, { input }: { input: { text: string; secret: string } }) =>
+    input.secret ? input.text.split(input.secret).join("•••") : input.text,
+});
+
 /**
- * Takes a token off its place: out of the profile's folder (this server) and its env, the profile off when it has no
- * other login. Held while a lead runs on it there.
+ * Takes a token off one place: out of the profile's folder (this server) and its env, the profile off when it has no
+ * other login. Written only when the server's route answers as that server.
  */
 export const tokenOff = operation({
   label: "accounts.add.move",
-  depends: { link, leadsWhy, offPatch, claudeTokenOff },
+  depends: { link, routeOk, offPatch, claudeTokenOff },
   run: async (
-    { link, leadsWhy, offPatch, claudeTokenOff },
+    { link, routeOk, offPatch, claudeTokenOff },
     { input: place }: { input: TokenPlace },
-  ): Promise<
-    { kind: "off" } | { kind: "held"; why: string } | { kind: "failed"; error: string }
-  > => {
+  ): Promise<{ kind: "off" } | { kind: "failed"; error: string }> => {
     try {
-      const why = await leadsWhy.run({ input: place });
-      if (why) return { kind: "held", why };
+      if (!(await routeOk.run({ input: place.at }))) {
+        return { kind: "failed", error: "another server answered on its route" };
+      }
 
       const folder = place.at === undefined ? place.set.env?.CLAUDE_CONFIG_DIR : undefined;
       if (folder) await claudeTokenOff.run({ input: folder });
@@ -214,7 +255,7 @@ export const freeId = operation({
   },
 });
 
-/** Where a profile keeps its sign-in: its own folder, where this server keeps profiles' folders. */
+/** Where a profile keeps its sign-in on this server: its own folder, where this server keeps profiles' folders. */
 export const folderOf = operation({
   label: "accounts.add.folder",
   depends: { os: osModule, profilesHome },
@@ -222,15 +263,29 @@ export const folderOf = operation({
     `${await profilesHome.run()}${os.platform() === "win32" ? "\\" : "/"}${id}`,
 });
 
+/** A profile's folder: on this server made 0700 (before its secret goes in it); a linked server's is not made here. */
+export const folderMade = operation({
+  label: "accounts.add.mkdir",
+  depends: { fs: fsModule, folderOf },
+  run: async ({ fs, folderOf }, { input }: { input: { id: string; at: string | undefined } }) => {
+    const folder = await folderOf.run({ input: input.id });
+    if (input.at !== undefined) return folder;
+
+    await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+    await fs.chmod(folder, 0o700);
+    return folder;
+  },
+});
+
 /**
- * The profile in Paseo's config on one server: built on its harness, with its name; its folder (made 0700 on this
- * server) for a subscription or a secret kept here; on a linked server a token or a key in its env.
+ * The profile in Paseo's config on one server: built on its harness, with its name; its folder on this server; on a
+ * linked server a token or a key in its env (a subscription is added on this server only). "" when written, else why not.
  */
 export const profileWrite = operation({
   label: "accounts.add.write",
-  depends: { link, fs: fsModule },
+  depends: { link },
   run: async (
-    { link, fs },
+    { link },
     {
       input,
     }: {
@@ -244,23 +299,20 @@ export const profileWrite = operation({
     },
   ) => {
     const { at, ask, id, folder, secret } = input;
-    if (at === undefined) {
-      await fs.mkdir(folder, { recursive: true, mode: 0o700 });
-      await fs.chmod(folder, 0o700);
-    }
-
     const own = ask.harness === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
     const key = ask.kind === "token" ? "CLAUDE_CODE_OAUTH_TOKEN" : "ANTHROPIC_API_KEY";
-    const subscription = ask.kind === "subscription";
-    const env = {
-      ...(at === undefined || subscription ? { [own]: folder } : {}),
-      ...(at !== undefined && !subscription ? { [key]: secret } : {}),
-    };
-    await link.call(
-      "patchDaemonConfig",
-      [{ providers: { [id]: { extends: ask.harness, label: ask.name.trim(), env } } }],
-      at,
-    );
+    const env = at === undefined ? { [own]: folder } : { [key]: secret };
+
+    return link
+      .call(
+        "patchDaemonConfig",
+        [{ providers: { [id]: { extends: ask.harness, label: ask.name.trim(), env } } }],
+        at,
+      )
+      .then(
+        () => "",
+        (failed: unknown) => (failed instanceof Error ? failed.message : String(failed)),
+      );
   },
 });
 
@@ -309,20 +361,21 @@ export const keptBack = operation({
 });
 
 /**
- * The account on one server: its profile with a free id there, a secret kept in its folder on this server, then read
- * back (the daemon says nothing of what it kept). An error never holds the secret, even when Paseo's does.
+ * The account on one server: its profile with a free id there (the server's route checked first), its secret kept in
+ * its folder on this server before Paseo shows the profile, then read back (the daemon says nothing of what it kept).
+ * An error never holds the secret, even when Paseo's does.
  */
 export const addOn = operation({
   label: "accounts.add.one",
-  depends: { configAt, freeId, folderOf, profileWrite, secretKeep, keptBack },
+  depends: { configAt, freeId, folderMade, profileWrite, secretKeep, keptBack, scrubbed },
   run: async (
-    { configAt, freeId, folderOf, profileWrite, secretKeep, keptBack },
+    { configAt, freeId, folderMade, profileWrite, secretKeep, keptBack, scrubbed },
     { input }: { input: { target: Target; ask: AccountAdd; slug: string; secret: string } },
   ): Promise<AccountAddedOn> => {
     const { target, ask, slug, secret } = input;
     const at = target.server;
     const said = { server: target.id, name: target.name, id: "" };
-    const plain = (text: string) => (secret ? text.split(secret).join("•••") : text);
+    const plain = (text: string) => scrubbed.run({ input: { text, secret } });
 
     try {
       const got = await configAt.run({ input: at });
@@ -330,18 +383,24 @@ export const addOn = operation({
 
       const taken = Object.keys(got.config.providers ?? {});
       const id = freeId.run({ input: { base: `${ask.harness}-${slug}`, taken } });
-      const folder = await folderOf.run({ input: id });
-      await profileWrite.run({ input: { at, ask, id, folder, secret } });
+      const folder = await folderMade.run({ input: { id, at } });
 
+      // the secret first: a profile Paseo shows never lacks its login
       const why = await secretKeep.run({ input: { at, ask, folder, secret } });
       if (why) return { ...said, id, state: "failed", why: plain(why) };
+
+      const wrote = await profileWrite.run({ input: { at, ask, id, folder, secret } });
+      if (wrote) return { ...said, state: "failed", why: plain(wrote) };
 
       return (await keptBack.run({ input: { at, id, harness: ask.harness } }))
         ? { ...said, id, state: "added", why: "" }
         : { ...said, id, state: "failed", why: "Paseo did not keep the profile" };
     } catch (failed) {
-      const error = failed instanceof Error ? failed.message : String(failed);
-      return { ...said, state: "failed", why: plain(error) };
+      return {
+        ...said,
+        state: "failed",
+        why: plain(String(failed instanceof Error ? failed.message : failed)),
+      };
     }
   },
 });
@@ -370,12 +429,31 @@ export const askWhy = operation({
 });
 
 /**
- * The servers picked, as the link reaches them; or why not: one is not online, or a Codex key is asked on a linked
- * server (Codex keeps its key in its folder, which Mission writes only here).
+ * Why the servers picked cannot take this ask, by the first linked one ("" when they can): a subscription signs in in a
+ * folder on its server, and Paseo does not say where a linked server keeps its folders; Codex keeps its key in its
+ * folder, which Mission writes only here.
  */
+export const farWhy = operation({
+  label: "accounts.add.far",
+  run: (_, { input }: { input: { ask: AccountAdd; chosen: readonly Target[] } }) => {
+    const { ask, chosen } = input;
+    const far = chosen.find((one) => one.server !== undefined);
+    if (!far) return "";
+
+    if (ask.kind === "subscription") {
+      return `A subscription signs in in a folder on its server, and Paseo does not tell Mission where ${far.name} keeps its folders. Add it on this server for now.`;
+    }
+    return ask.harness === "codex" && ask.kind === "apikey"
+      ? "Codex keeps its key in its own folder; Mission writes it there only on this server."
+      : "";
+  },
+});
+
+/** The servers picked, as the link reaches them; or why not: one is not online, or one cannot take this ask. */
 export const pickedOf = operation({
   label: "accounts.add.picked",
-  run: (_, { input }: { input: { ask: AccountAdd; targets: readonly Target[] } }) => {
+  depends: { farWhy },
+  run: ({ farWhy }, { input }: { input: { ask: AccountAdd; targets: readonly Target[] } }) => {
     const { ask, targets } = input;
     const missing = ask.servers.find((id) => !targets.some((one) => one.id === id));
     if (missing !== undefined) {
@@ -383,125 +461,284 @@ export const pickedOf = operation({
     }
 
     const chosen = targets.filter((one) => ask.servers.includes(one.id));
-    const far = chosen.some((one) => one.server !== undefined);
-    if (ask.harness === "codex" && ask.kind === "apikey" && far) {
-      return {
-        kind: "refused",
-        why: "Codex keeps its key in its own folder; Mission writes it there only on this server.",
-      } as const;
-    }
-    return { kind: "picked", chosen } as const;
+    const why = farWhy.run({ input: { ask, chosen } });
+    return why ? ({ kind: "refused", why } as const) : ({ kind: "picked", chosen } as const);
   },
 });
 
-/** Each place the token is on, taken off; null when all are off, else the answer that stops the add. */
+/** Each place the token is on, taken off: "" when all are off, else why not (never the token). */
 export const takeOff = operation({
   label: "accounts.add.takeoff",
-  depends: { tokenOff },
+  depends: { tokenOff, scrubbed },
   run: async (
-    { tokenOff },
+    { tokenOff, scrubbed },
     { input }: { input: { places: readonly TokenPlace[]; secret: string } },
-  ): Promise<Stop | null> => {
+  ) => {
     for (const place of input.places) {
       const off = await tokenOff.run({ input: place });
       switch (off.kind) {
         case "off":
           break;
-        case "held":
-          return { kind: "refused", why: off.why };
         case "failed":
-          // never the token, even when Paseo's error holds it
-          return { kind: "failed", error: off.error.split(input.secret).join("•••") };
+          return `Could not take the token off ${place.name}: ${scrubbed.run({ input: { text: off.error, secret: input.secret } })}.`;
       }
     }
-    return null;
+    return "";
   },
 });
 
-/** After a move: the token must be gone from every server before it is saved here; null when it is. */
-export const goneCheck = operation({
-  label: "accounts.add.gone",
-  depends: { tokenPlaces },
+/** A move that did not finish: the token taken back off the server it was saved on, and what that did. */
+export const takeBack = operation({
+  label: "accounts.add.takeback",
+  depends: { tokenOff, folderOf, scrubbed },
   run: async (
-    { tokenPlaces },
-    { input }: { input: { targets: readonly Target[]; print: string } },
-  ): Promise<Extract<Stop, { kind: "refused" }> | null> => {
-    const again = await tokenPlaces.run({ input });
-    const still = again.kind === "read" ? again.places[0]?.name : "a server Mission cannot read";
-    return still
-      ? { kind: "refused", why: `The token is still on ${still}; nothing was saved here.` }
-      : null;
+    { tokenOff, folderOf, scrubbed },
+    { input }: { input: { ask: AccountAdd; here: Target; one: AccountAddedOn; secret: string } },
+  ) => {
+    const { ask, here, one, secret } = input;
+    const env: Record<string, string> =
+      here.server === undefined
+        ? { CLAUDE_CONFIG_DIR: await folderOf.run({ input: one.id }) }
+        : { CLAUDE_CODE_OAUTH_TOKEN: secret };
+    const place = {
+      server: here.id,
+      at: here.server,
+      name: here.name,
+      id: one.id,
+      set: { extends: ask.harness, env },
+    };
+
+    const back = await tokenOff.run({ input: place });
+    switch (back.kind) {
+      case "off":
+        return `It was taken back off ${here.name}.`;
+      case "failed":
+        return `Taking it back off ${here.name} failed too: ${scrubbed.run({ input: { text: back.error, secret } })}. It runs on both now: take it off one by hand.`;
+    }
   },
 });
 
 /**
- * The token guard: the token looked for on every server. Here already, or a server not read: refused; on another
- * server: "elsewhere", unless the ask moves it (taken off there, and gone everywhere after). null: it may be saved.
+ * The servers Mission did not read now whose last read had this token, by the file of the logins seen
+ * (account-book.server.ts): a server offline now may still run it.
  */
-export const tokenGuard = operation({
-  label: "accounts.add.guard",
-  depends: { printOf, tokenPlaces, takeOff, goneCheck },
+export const savedPlaces = operation({
+  label: "accounts.add.saved",
+  depends: { seenFile, seenRead },
   run: async (
-    { printOf, tokenPlaces, takeOff, goneCheck },
-    {
-      input,
-    }: { input: { targets: readonly Target[]; here: Target; secret: string; move: boolean } },
-  ): Promise<Exclude<AccountAdded, { kind: "added" }> | null> => {
-    const { targets, here, secret, move } = input;
-    const print = printOf.run({ input: { prefix: "tok", secret } });
-    const found = await tokenPlaces.run({ input: { targets, print } });
-    if (found.kind === "failed") return { kind: "refused", why: found.why };
-
-    const same = found.places.find((one) => one.server === here.id);
-    if (same) {
-      const as = same.set.label || same.id;
-      return { kind: "refused", why: `This token already runs on ${here.name} as ${as}.` };
-    }
-
-    const [elsewhere] = found.places;
-    if (!elsewhere) return null;
-    if (!move) return { kind: "elsewhere", server: elsewhere.name, provider: elsewhere.id };
-
-    const stopped = await takeOff.run({ input: { places: found.places, secret } });
-    return stopped ?? (await goneCheck.run({ input: { targets, print } }));
+    { seenFile, seenRead },
+    { input }: { input: { print: string; read: readonly string[]; listed: unknown } },
+  ) => {
+    const seen = await seenRead.run({ input: seenFile.run() });
+    const listed = directorySaid.safeParse(input.listed);
+    const hosts = listed.success ? listed.data.hosts : [];
+    return seen
+      .filter((one) => one.key === input.print && !input.read.includes(one.server))
+      .map((one) => hosts.find((host) => host.serverId === one.server)?.label || one.server);
   },
 });
 
-/** The token guard for a token's one server; null for a subscription or a key (a key may sit on many servers). */
-export const guardOf = operation({
-  label: "accounts.add.guard.of",
-  depends: { tokenGuard },
+/** Before a move: the first place a lead runs on, refused (its server row moves them); else the places to move from. */
+export const heldOf = operation({
+  label: "accounts.add.held",
+  depends: { leadsWhy },
   run: async (
-    { tokenGuard },
+    { leadsWhy },
+    { input: places }: { input: readonly TokenPlace[] },
+  ): Promise<
+    | { kind: "refused"; why: string; leads: { server: string; provider: string } }
+    | { kind: "move"; places: readonly TokenPlace[] }
+  > => {
+    for (const place of places) {
+      const why = await leadsWhy.run({ input: place });
+      if (why) return { kind: "refused", why, leads: { server: place.server, provider: place.id } };
+    }
+    return { kind: "move", places };
+  },
+});
+
+/**
+ * The token guard: the token looked for on every server online, and in the last reads of those offline. Here already,
+ * on a server offline, or a server not read: refused; on another server: "elsewhere", unless the ask moves it (no lead
+ * on it there). free: nobody has it.
+ */
+export const tokenGuard = operation({
+  label: "accounts.add.guard",
+  depends: { tokenPlaces, savedPlaces, heldOf },
+  run: async (
+    { tokenPlaces, savedPlaces, heldOf },
+    {
+      input,
+    }: {
+      input: {
+        targets: readonly Target[];
+        here: Target;
+        print: string;
+        move: boolean;
+        listed: unknown;
+      };
+    },
+  ) => {
+    const { targets, here, print, move, listed } = input;
+    const found = await tokenPlaces.run({ input: { targets, print } });
+    if (found.kind === "failed") return { kind: "refused", why: found.why } as const;
+
+    const read = targets.map((one) => one.id);
+    const [offline] = await savedPlaces.run({ input: { print, read, listed } });
+    if (offline) {
+      return {
+        kind: "refused",
+        why: `This token runs on ${offline}, offline now. A token runs on one server.`,
+      } as const;
+    }
+
+    const same = found.places.find((one) => one.server === here.id);
+    if (same) {
+      return {
+        kind: "refused",
+        why: `This token already runs on ${here.name} as ${same.set.label || same.id}.`,
+      } as const;
+    }
+
+    const [elsewhere] = found.places;
+    if (!elsewhere) return { kind: "free" } as const;
+    if (!move) {
+      return { kind: "elsewhere", server: elsewhere.name, provider: elsewhere.id } as const;
+    }
+    return heldOf.run({ input: found.places });
+  },
+});
+
+/** Keeps where tokens are now in the file of the logins seen, so the guard knows them while a server is offline. */
+export const placedKeep = operation({
+  label: "accounts.add.placed",
+  depends: { seenFile, seenWrite, seenTick },
+  run: (
+    { seenFile, seenWrite, seenTick },
+    {
+      input,
+      clock,
+    }: {
+      input: readonly { server: string; provider: string; key: string }[];
+      clock: { currentTimeMillis: () => number };
+    },
+  ) => {
+    const at = new Date(clock.currentTimeMillis()).toISOString();
+    const now = input.map((one) => ({ ...one, at, seq: seenTick.next() }));
+    return seenWrite.run({ input: { path: seenFile.run(), now } });
+  },
+});
+
+/**
+ * Move it here, after the token was saved and read back here: taken off every other place, then looked for again. A
+ * place that does not let it go: the token taken back off here, and both results said. null: moved.
+ */
+export const moveOff = operation({
+  label: "accounts.add.move.off",
+  depends: { takeOff, tokenPlaces, takeBack, placedKeep },
+  run: async (
+    { takeOff, tokenPlaces, takeBack, placedKeep },
+    {
+      input,
+    }: {
+      input: {
+        places: readonly TokenPlace[];
+        ask: AccountAdd;
+        here: Target;
+        one: AccountAddedOn;
+        targets: readonly Target[];
+        print: string;
+        secret: string;
+      };
+    },
+  ): Promise<Stop | null> => {
+    const { places, ask, here, one, targets, print, secret } = input;
+    const back = () => takeBack.run({ input: { ask, here, one, secret } });
+
+    const stopped = await takeOff.run({ input: { places, secret } });
+    if (stopped) return { kind: "failed", error: `${stopped} ${await back()}` };
+
+    const again = await tokenPlaces.run({ input: { targets, print } });
+    const others = again.kind === "read" ? again.places.filter((at) => at.server !== here.id) : [];
+    const still = again.kind === "read" ? others[0]?.name : "a server Mission cannot read";
+    if (still) return { kind: "refused", why: `The token is still on ${still}. ${await back()}` };
+
+    await placedKeep.run({
+      input: places.map((place) => ({ server: place.server, provider: place.id, key: "" })),
+    });
+    return null;
+  },
+});
+
+/** One add of a token at a time for each fingerprint in this server: the guard through the write, moves too. */
+export const printLocks = resource({
+  label: "accounts.add.locks",
+  factory: () => {
+    const tails = new Map<string, Promise<unknown>>();
+    return {
+      run: <T>(key: string, work: () => Promise<T>): Promise<T> => {
+        const next = (tails.get(key) ?? Promise.resolve()).then(work, work);
+        const tail = next.catch(() => undefined);
+        tails.set(key, tail);
+        void tail.then(() => (tails.get(key) === tail ? tails.delete(key) : false));
+        return next;
+      },
+    };
+  },
+});
+
+/**
+ * A token on its one server, in its fingerprint's lock: the guard; then saved and read back here; then (a move) taken
+ * off its other places; then kept in the file of the logins seen.
+ */
+export const tokenAdd = operation({
+  label: "accounts.add.token",
+  depends: { tokenGuard, addOn, moveOff, placedKeep },
+  run: async (
+    { tokenGuard, addOn, moveOff, placedKeep },
     {
       input,
     }: {
       input: {
         ask: AccountAdd;
         targets: readonly Target[];
-        chosen: readonly Target[];
+        here: Target;
+        slug: string;
         secret: string;
+        print: string;
+        listed: unknown;
       };
     },
-  ) => {
-    const { ask, targets, chosen, secret } = input;
-    const [here] = chosen;
-    if (ask.kind !== "token" || !here) return null;
+  ): Promise<AccountAdded> => {
+    const { ask, targets, here, slug, secret, print, listed } = input;
+    const move = ask.move === true;
+    const guard = await tokenGuard.run({ input: { targets, here, print, move, listed } });
+    if (guard.kind !== "free" && guard.kind !== "move") return guard;
 
-    return tokenGuard.run({ input: { targets, here, secret, move: ask.move === true } });
+    const one = await addOn.run({ input: { target: here, ask, slug, secret } });
+    if (one.state === "failed") return { kind: "added", servers: [one] };
+
+    const places = guard.kind === "move" ? guard.places : [];
+    const moved = places.length
+      ? await moveOff.run({ input: { places, ask, here, one, targets, print, secret } })
+      : null;
+    if (moved) return moved;
+
+    await placedKeep.run({ input: [{ server: here.id, provider: one.id, key: print }] });
+    return { kind: "added", servers: [one] };
   },
 });
 
 /**
- * Adds an account: a profile with its name on each server picked. A token is first looked for on every server: on
- * another one it stops here ("elsewhere"), unless the ask moves it (taken off there, then saved here).
+ * Adds an account: a profile with its name on each server picked. A token is added in its fingerprint's lock, after the
+ * token guard (tokenAdd).
  */
 export const accountAdd = operation({
   label: "accounts.add",
   input: paseoApi["accounts.add"].input,
-  depends: { link, targetsOf, askWhy, pickedOf, guardOf, addOn },
+  depends: { link, targetsOf, askWhy, pickedOf, printOf, printLocks, tokenAdd, addOn },
   run: async (
-    { link, targetsOf, askWhy, pickedOf, guardOf, addOn },
+    { link, targetsOf, askWhy, pickedOf, printOf, printLocks, tokenAdd, addOn },
     { input: ask },
   ): Promise<AccountAdded> => {
     const slug = ask.name
@@ -514,12 +751,17 @@ export const accountAdd = operation({
     const why = askWhy.run({ input: { ask, slug, secret } });
     if (why) return { kind: "refused", why };
 
-    const targets = targetsOf.run({ input: await link.call("listHosts", []).catch(() => null) });
+    const listed = await link.call("listHosts", []).catch(() => null);
+    const targets = targetsOf.run({ input: listed });
     const picked = pickedOf.run({ input: { ask, targets } });
     if (picked.kind === "refused") return picked;
 
-    const stopped = await guardOf.run({ input: { ask, targets, chosen: picked.chosen, secret } });
-    if (stopped) return stopped;
+    const [here] = picked.chosen;
+    if (ask.kind === "token" && here) {
+      const print = printOf.run({ input: { prefix: "tok", secret } });
+      const input = { ask, targets, here, slug, secret, print, listed };
+      return printLocks.run(print, () => tokenAdd.run({ input }));
+    }
 
     const servers = [];
     for (const target of picked.chosen) {
