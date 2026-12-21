@@ -202,7 +202,11 @@ export const configWithin = operation({
 
     const asked = link
       .call("getDaemonConfig", [], server)
-      .then((data) => configSaid.safeParse(data).data?.config.providers ?? {})
+      .then((data) => {
+        // a config that does not read is not known, not empty: a login on it is not judged by it
+        const said = configSaid.safeParse(data);
+        return said.success ? (said.data.config.providers ?? {}) : null;
+      })
       .catch(() => null);
 
     const got = await Promise.race([asked, late]);

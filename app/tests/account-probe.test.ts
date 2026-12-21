@@ -97,6 +97,8 @@ async function side() {
   // each call the daemon got ("<server> <method>"), and the servers whose daemon config hangs until the test ends
   const calls: string[] = [];
   const slow = new Set<string>();
+  // the servers whose daemon config comes back in a shape Mission cannot read
+  const garbled = new Set<string>();
   const hung = new Set<() => void>();
   const held = (method: string, server: string) =>
     method === "getDaemonConfig" && slow.has(server)
@@ -111,6 +113,7 @@ async function side() {
     const hold = held(method, server);
     if (hold) return hold;
     if (method === "listHosts") return directory;
+    if (method === "getDaemonConfig" && garbled.has(server)) return { config: "not a config" };
 
     const one = servers[server];
     if (!one || one === "throw") throw new Error("Unknown host");
@@ -182,6 +185,7 @@ async function side() {
     sent,
     calls,
     slow,
+    garbled,
     file: `${state}/account-probes.json`,
     probe: (server: string, provider: string) =>
       scope.run(accountProbe, { input: { server, provider } }),
@@ -433,6 +437,14 @@ test("a probe by hand is refused, with why, for a login that is not a token or w
     // a host's token in its daemon config is read there
     expect(await made.probe("srv_a", "tokH")).toMatchObject({ kind: "probed" });
     expect(made.sent.map((one) => one.token)).toEqual(["tok-test-h"]);
+
+    // a daemon config Mission cannot read says so; it does not call the login not a token
+    made.garbled.add("home");
+    expect(await made.probe("home", "tokA")).toEqual({
+      kind: "refused",
+      why: "token not readable on that server",
+    });
+    made.garbled.delete("home");
 
     // an answer with no usage headers: the limiter did not run
     made.replies["tok-test-a"] = { status: 200, headers: {} };
