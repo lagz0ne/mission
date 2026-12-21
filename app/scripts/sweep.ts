@@ -32,6 +32,7 @@ import {
 import { z } from "zod";
 
 import { widgetRead } from "./sweep-guard";
+import { frameMove } from "./sweep-move";
 import { MARKER, pruneSweeps } from "./sweep-prune";
 
 const flag = (name: string, fallback: string) => {
@@ -574,13 +575,15 @@ await Bun.write(out + "/" + MARKER, "");
 // reads as 0.14-0.40 while no line a reader sees moves; b-card-cls, b-scroll-row). So, each frame while a step runs, the
 // chat lines in the view are measured after the frame is drawn (a message posted from requestAnimationFrame runs after
 // the chat's scroll hold, a ResizeObserver, and the paint: what the reader saw). Between two frames, each line's move is
-// the move of its edge that was in the view before (even if it left it), the smaller when both were: a line that only
-// grows at one edge does not move. With the scroll top the same, the largest move is kept; when it changed (a scroll),
-// the spread of the lines' moves (a pure scroll moves them all alike: 0). Kept apart: pinned (the view at the newest,
+// the move of its edge that was in the view before, nearest to the view's whole move: a line that only grows at one edge
+// does not move. With the scroll top the same, the largest move is kept, also of a line that left the view; when it
+// changed (a scroll), only the lines in the view on both frames, each against the whole move, so the sweep's own scroll
+// and a line that scrolled out are no move; a hold frame (the content grew, the sweep did not scroll) counts the whole
+// move too. A frame the page changed after it was drawn is skipped (scripts/sweep-move.ts). Kept apart: pinned (the view at the newest,
 // where a new line moves the older up) and scrolled up, and a move within 500 ms of a tap or key (the reader's own), or of
 // a scroll a step makes to reach what it taps (__sweepOwn: Playwright's click scrolls with no tap; b-agents-move).
 const probe = String.raw`(() => {
-  const fresh = () => ({ scrolledUpPx: 0, row: "", pinnedPx: 0, pinnedRow: "", inputPx: 0, frames: 0, quiet: 0 });
+  const fresh = () => ({ scrolledUpPx: 0, row: "", pinnedPx: 0, pinnedRow: "", inputPx: 0, frames: 0, quiet: 0, skipped: 0 });
   const s = { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [], move: fresh(), on: true };
   window.__sweep = s;
   // a move within 500 ms of a tap or a key is the reader's own (a fold they open), as Chrome's hadRecentInput: kept apart
@@ -621,51 +624,52 @@ const probe = String.raw`(() => {
       const b = line.getBoundingClientRect();
       lines.set(line, [b.top, b.bottom]);
     }
-    return { at: scroller.scrollTop, top, bottom, lines };
+    return { at: scroller.scrollTop, top, bottom, height: scroller.scrollHeight, lines };
   };
-  // each line's move from one frame to the next: the moves of its edges that were in the view
-  const edgesOf = (was, now) => {
-    const all = [];
-    for (const [line, before] of was.lines) {
-      // a line that left the view (or the page) since: measured where it went, so a jump larger than the view counts
-      const box = now.lines.has(line) || !line.isConnected ? null : line.getBoundingClientRect();
-      const edges = now.lines.get(line) ?? (box && box.height > 0 ? [box.top, box.bottom] : null);
-      if (!edges) continue;
-      const seen = [0, 1].filter((at) => before[at] >= was.top && before[at] <= was.bottom).map((at) => edges[at] - before[at]);
-      if (seen.length) all.push({ line, seen });
+  // the move math is scripts/sweep-move.ts's frameMove, its own source run here
+  const frameMove = ${frameMove.toString()};
+  // a scroller the sweep scrolled itself (scrollBy) since its last frame: a scripted scroll, not a hold
+  const scripted = new WeakSet();
+  const scrollBy = Element.prototype.scrollBy;
+  Element.prototype.scrollBy = function (...args) { scripted.add(this); return scrollBy.apply(this, args); };
+  // each line its own id, so the math sees plain numbers
+  const ids = new WeakMap();
+  let nextId = 1;
+  const idOf = (line) => { if (!ids.has(line)) ids.set(line, nextId++); return ids.get(line); };
+  const plain = (f) => ({ at: f.at, top: f.top, bottom: f.bottom, height: f.height, lines: [...f.lines].map(([line, [t, b]]) => [idOf(line), t, b]) });
+  const keep = (was, now, scroller) => {
+    // a line that left the view (or the page) since: measured where it went, so a jump larger than the view counts
+    const left = [], byId = new Map();
+    for (const [line] of was.lines) {
+      byId.set(idOf(line), line);
+      if (now.lines.has(line) || !line.isConnected) continue;
+      const b = line.getBoundingClientRect();
+      if (b.height > 0) left.push([idOf(line), b.top, b.bottom]);
     }
-    return all;
-  };
-  // a line's move is its edge nearest to how the view moved as a whole (0 with the same scroll top; a scroll: the
-  // middle of all the edges' moves), so a line that only grows at one edge does not move
-  const moves = (was, now) => {
-    const lines = edgesOf(was, now);
-    const sorted = lines.flatMap((one) => one.seen).sort((a, b) => a - b);
-    const whole = was.at === now.at ? 0 : (sorted[Math.floor(sorted.length / 2)] ?? 0);
-    return { whole, all: lines.map(({ line, seen }) => ({ line, d: seen.reduce((a, b) => (Math.abs(b - whole) < Math.abs(a - whole) ? b : a)) })) };
-  };
-  const keep = (was, now) => {
-    const { whole, all } = moves(was, now);
-    if (!all.length) return;
+    const r = frameMove(plain(was), { ...plain(now), left }, scripted.has(scroller));
+    scripted.delete(scroller);
+    if (!r) return;
     s.move.frames++;
     const own = performance.now() - input < 500;
     if (!own) s.move.quiet++;
-    // the same scroll top: the largest move; a scroll: the spread of the moves (a pure scroll: 0); the line named is the
-    // one farthest from how the view moved as a whole
-    const ds = all.map((one) => one.d);
-    const far = all.reduce((a, b) => (Math.abs(b.d - whole) > Math.abs(a.d - whole) ? b : a));
-    const px = Math.round((was.at === now.at ? Math.abs(far.d) : Math.max(...ds) - Math.min(...ds)) * 10) / 10;
+    const row = byId.get(r.row), px = r.px;
     if (own) s.move.inputPx = Math.max(s.move.inputPx, px);
-    else if (was.at >= -1 && px > s.move.pinnedPx) { s.move.pinnedPx = px; s.move.pinnedRow = label(far.line); }
-    else if (was.at < -1 && px > s.move.scrolledUpPx) { s.move.scrolledUpPx = px; s.move.row = label(far.line); }
+    else if (was.at >= -1 && px > s.move.pinnedPx) { s.move.pinnedPx = px; s.move.pinnedRow = row ? label(row) : ""; }
+    else if (was.at < -1 && px > s.move.scrolledUpPx) { s.move.scrolledUpPx = px; s.move.row = row ? label(row) : ""; }
   };
+  // a change to the page after the frame was drawn (a queued task that ran before the measure): that measure is not
+  // what the reader saw, so it is skipped (and counted); the next frame is held against the last one measured
+  let changed = false;
+  new MutationObserver(() => { changed = true; }).observe(document, { childList: true, subtree: true, characterData: true });
   const measure = () => {
+    if (changed) { s.move.skipped++; return; }
     for (const scroller of document.querySelectorAll("[data-scroller]")) {
       const now = sample(scroller);
       const was = last.get(scroller);
       if (now) last.set(scroller, now);
       else last.delete(scroller);
-      if (now && was) keep(was, now);
+      if (now && was) keep(was, now, scroller);
+      else scripted.delete(scroller);
     }
   };
   // after the frame is drawn: a message posted in requestAnimationFrame is handled after the frame's layout, its
@@ -676,6 +680,7 @@ const probe = String.raw`(() => {
     requestAnimationFrame(tick);
     // off (between steps) or hidden, the last frame is let go: a move is only seen between two frames of one step
     if (!s.on || document.hidden) { last = new WeakMap(); return; }
+    changed = false;
     after.port2.postMessage(0);
   };
   requestAnimationFrame(tick);
@@ -742,6 +747,7 @@ const Probe = z.object({
     pinnedRow: z.string(),
     inputPx: z.number(),
     frames: z.number(),
+    skipped: z.number(),
     quiet: z.number(),
   }),
 });
@@ -754,7 +760,7 @@ const empty = {
   sources: [],
   tasks: [],
   frames: [],
-  move: { scrolledUpPx: 0, row: "", pinnedPx: 0, pinnedRow: "", inputPx: 0, frames: 0, quiet: 0 },
+  move: { scrolledUpPx: 0, row: "", pinnedPx: 0, pinnedRow: "", inputPx: 0, frames: 0, quiet: 0, skipped: 0 },
 };
 
 type Event = { kind: string; text: string };
@@ -777,7 +783,8 @@ type Step = {
   shiftSources: z.infer<typeof Source>[];
   /** The largest move a reader sees in a chat (see the probe), scrolled up (scrolledUpPx, its line's data-at in row) and
    * at the newest (pinnedPx, pinnedRow); inputPx, the largest within 500 ms of a tap or key (the reader's own, as a fold
-   * opening), in neither; frames compared, and quiet: how many of them fell outside that 500 ms. */
+   * opening), in neither; frames compared, and quiet: how many of them fell outside that 500 ms;
+   * skipped: frames not measured, since the page changed after it drew them. */
   visibleMove: z.infer<typeof Probe>["move"];
   events: Event[];
   /** The page's telemetry the relay took during the step (a tab sends every 5 s, so some of it lands in the next). */
@@ -830,9 +837,9 @@ const readScroll = async (page: Page, where = scroller) =>
 
 /** A step's visibleMove for its stderr line; none when no chat was in the view. */
 const moveLine = (move: z.infer<typeof Probe>["move"]) =>
-  move.frames === 0
+  move.frames === 0 && move.skipped === 0
     ? ""
-    : `| visibleMove scrolled up ${move.scrolledUpPx}px ${move.row || "-"}, pinned ${move.pinnedPx}px ${move.pinnedRow || "-"}, after input ${move.inputPx}px (${move.quiet} of ${move.frames} frames outside input)`;
+    : `| visibleMove scrolled up ${move.scrolledUpPx}px ${move.row || "-"}, pinned ${move.pinnedPx}px ${move.pinnedRow || "-"}, after input ${move.inputPx}px (${move.quiet} of ${move.frames} frames outside input, ${move.skipped} skipped)`;
 
 const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   const page = await context.newPage();
@@ -885,7 +892,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       (await page
         .evaluate(
           "(() => { const s = window.__sweep; if (!s) return null; const now = { ...s, longs: [...s.longs], sources: [...s.sources], tasks: [...s.tasks], frames: [...s.frames], move: { ...s.move } }; " +
-            "Object.assign(s, { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [], move: { scrolledUpPx: 0, row: '', pinnedPx: 0, pinnedRow: '', inputPx: 0, frames: 0, quiet: 0 } }); return now; })()",
+            "Object.assign(s, { shift: 0, shifts: 0, inputShift: 0, longs: [], sources: [], tasks: [], frames: [], move: { scrolledUpPx: 0, row: '', pinnedPx: 0, pinnedRow: '', inputPx: 0, frames: 0, quiet: 0, skipped: 0 } }); return now; })()",
         )
         .catch(() => null)) ?? empty,
     );
