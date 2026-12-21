@@ -130,6 +130,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     try { return typeof o.cfg === "function" ? o.cfg() : o.cfg; } catch (e) { o.say?.(`accounts: heartbeat: ${why(e)}`); return null; }
   };
   let busy: Promise<void> | null = null;
+  const inFlight = new Set<string>();
   const beatOnce = async (): Promise<void> => {
     const c = read();
     if (!c?.rotation) return;
@@ -138,10 +139,15 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
       // each host on its own, with a bound: a slow one does not hold the others' beats past the cache
       await Promise.all(ports.map(async (p) => {
         if ("error" in p) return;
+        // a host whose last beat still runs (past its bound) is passed over until it settles: no two beats on one host
+        const key = p.id ?? p.name;
+        if (inFlight.has(key)) { o.say?.(`accounts: heartbeat on ${p.name}: its last beat still runs; this one passes`); return; }
+        inFlight.add(key);
+        const work = beatAt(c, p.name, key, p.port).finally(() => inFlight.delete(key));
         let late: ReturnType<typeof setTimeout> | undefined;
         const bound = new Promise<"slow">((done) => { late = setTimeout(() => done("slow"), HOST_MS); });
         try {
-          const r = await Promise.race([beatAt(c, p.name, p.id ?? p.name, p.port), bound]);
+          const r = await Promise.race([work, bound]);
           if (r === "slow") o.say?.(`accounts: heartbeat on ${p.name}: no answer in ${HOST_MS / 1000} s; the others go on`);
         } catch (e) { o.say?.(`accounts: heartbeat on ${p.name}: ${why(e)}`); }
         finally { clearTimeout(late); }

@@ -244,3 +244,19 @@ test("hosts beat each on their own: one that throws does not stop the next", asy
   expect(said).toContain("accounts: heartbeat on far: daemon away");
   expect(did).toEqual(["start claude-t claude-haiku-5-5 - /tmp true"]);
 });
+
+test("a host whose beat still runs is passed over by the next beat: no two beats on one host", async () => {
+  let release = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  let reads = 0;
+  const slow = { usage: async () => { reads++; await gate; return []; }, agents: async () => [], heartbeat: async () => "x" } as unknown as PaseoPort;
+  const said: string[] = [];
+  const k = keepHeartbeats({ cfg: base, owner: "me", now: () => AT, everyMs: 0, say: (l) => said.push(l),
+    ports: async () => ({ ports: [{ name: "far", id: "f", port: slow }], close: async () => {} }) });
+  const one = k.beat();
+  await new Promise((r) => setTimeout(r, 5));
+  release();
+  await one;
+  expect(reads).toBe(1);
+  k.close();
+});
