@@ -1,22 +1,14 @@
-import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
-import { useData, useResource, useRun } from "@tinkered/react";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import {
-  Cpu,
-  ListClock,
-  MessageCircleMore,
-  Rocket,
-  Settings,
-  Terminal,
-} from "lucide-react";
+import { Cpu, ListClock, MessageCircleMore, Rocket, Settings, Terminal } from "lucide-react";
 import type { MouseEvent } from "react";
 
-import { board } from "@/board";
 import { Logo } from "@/brand/logo";
 import { swipe } from "@/chats/swipe";
 import { Tip } from "@/components/tip";
 
-import { recents, setMenu, type MissionKey } from "./state";
+import { setMenu } from "./state";
 
 /** Both menus use the same names, order and icons (the human, 12-21: the icons on mobile and web were not the same).
  *  Settings stays at the foot of the desktop rail. */
@@ -56,11 +48,7 @@ function RailLink({ place }: { place: (typeof places)[number] | typeof settings 
   );
 }
 
-const destinations = [
-  { to: "/", label: "Missions", Icon: Rocket },
-  ...places,
-  settings,
-] as const;
+const destinations = [{ to: "/", label: "Missions", Icon: Rocket }, ...places, settings] as const;
 
 /** The phone dock belongs to the frame and stays still when a screen slides.
  *  A second tap on a selected place opens or closes the drawer without adding another history entry. */
@@ -140,92 +128,9 @@ function MissionsToggle() {
   );
 }
 
-/** An upright key's look: the mission's name, turned to read along the Rail. */
-const upright =
-  "block max-h-48 overflow-hidden rounded-md px-1.5 py-2 text-xs text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] hover:bg-accent";
-
 /**
- * A mission's name: its project faded against its own key's colour (the human, 12-14: "make the project name to be in
- * primitive faded"), so it is quieter in the key on screen, in the recent ones and on hover; then its slug.
- */
-function KeyName({ project, slug }: MissionKey) {
-  return (
-    <>
-      <span className="font-normal opacity-75">{project}/</span>
-      {slug}
-    </>
-  );
-}
-
-/** A recent mission, not the one on screen: its key, upright, a link to it. */
-function RecentKey({ project, slug }: MissionKey) {
-  return (
-    <Tip label={`${project}/${slug}`} side="right">
-      <Link
-        to="/m/$project/$slug"
-        params={{ project, slug }}
-        data-recent={`${project}/${slug}`}
-        aria-label={`${project}/${slug}`}
-        className={cn(upright, "text-foreground/80 hover:text-foreground")}
-      >
-        <KeyName project={project} slug={slug} />
-      </Link>
-    </Tip>
-  );
-}
-
-/**
- * The recent missions, while the menu is folded (the human, 12-14: the folded mission's title "turned to vertical and
- * taking a space on the sidebar, under the mission toggle icon with a splitter"; then "we actually should keep up to 3
- * recents"): the one on screen first, marked, a tap opens the menu; then the two others opened last (src/shell/state.ts,
- * recents) that the board has and that are not retired, each a link to its mission. The menu says when it is folded (`data-fold`, src/chats/mission-chat.tsx):
- * shut, or auto beside a lead's chat when wide; open below lg, where only over shows it.
- */
-function RailMission() {
-  const { project, slug } = useParams({ strict: false });
-  const fold = useRun(setMenu);
-  const kept = useData(recents);
-  const live = useData(board.live.missions.where({}));
-  if (!project || !slug) return null;
-
-  const shown = new Set(
-    live.filter((one) => !one.retired).map((one) => `${one.project}/${one.slug}`),
-  );
-  const others = kept
-    .filter(
-      (one) =>
-        (one.project !== project || one.slug !== slug) && shown.has(`${one.project}/${one.slug}`),
-    )
-    .slice(0, 2);
-  return (
-    <div
-      data-rail-mission
-      className="hidden min-h-0 flex-col items-center gap-1 overflow-hidden pt-1 md:group-has-[[data-fold=shut]]/frame:flex md:group-has-[[data-fold=split]]/frame:flex md:max-lg:group-has-[[data-fold=narrow]]/frame:flex md:max-lg:group-has-[[data-fold=open]]/frame:flex"
-    >
-      <span aria-hidden="true" className="mb-1 h-px w-6 bg-border" />
-      <Tip label={`${project}/${slug}`} side="right">
-        <button
-          type="button"
-          data-recent={`${project}/${slug}`}
-          aria-current="page"
-          aria-label={`${project}/${slug}: show the missions`}
-          onClick={() =>
-            fold.run({ input: window.matchMedia("(min-width: 64rem)").matches ? "open" : "over" })
-          }
-          className={cn(upright, "bg-accent font-medium")}
-        >
-          <KeyName project={project} slug={slug} />
-        </button>
-      </Tip>
-      {others.map((one) => (
-        <RecentKey key={`${one.project}/${one.slug}`} project={one.project} slug={one.slug} />
-      ))}
-    </div>
-  );
-}
-
-/**
- * The Rail: the mark, the missions' toggle and, folded, the mission on screen; the settings at the foot. No plugin
+ * The Rail: the mark, the missions' toggle and the places; the settings at the foot (no mission keys: the human, 12-21,
+ * took them off; the toggle opens the missions). No plugin
  * places and no theme (the human, 12-14: "the gallary icon and whatever else, remove those"): ⌘K and Settings have
  * them. On phones PhonePlaces takes its place below the screen.
  */
@@ -242,7 +147,6 @@ export function Rail() {
       {places.map((place) => (
         <RailLink key={place.to} place={place} />
       ))}
-      <RailMission />
       <div className="mt-auto flex flex-col items-center gap-1 max-sm:contents">
         <RailLink place={settings} />
       </div>

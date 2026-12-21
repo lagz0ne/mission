@@ -24,8 +24,9 @@ import { lastChatKey, menuKey, recentKey } from "@/shell/state";
 
 import "@/style.css";
 
-// The Rail keeps the three missions opened last (the human: "on the sidemenu (left), we actually should keep up to 3
-// recents"), the one on screen first; the tab keeps them over a reload. Made-up missions of a made-up project.
+// The tab keeps the missions opened last, the one on screen first, over a reload: the brief holds their page reads and a
+// switch reads the last one (shell/state.ts). The Rail no longer draws them (the human, 12-21). Made-up missions of a
+// made-up project.
 
 const mission = (slug: string, retired = ""): Mission => ({
   project: "demo",
@@ -95,16 +96,7 @@ const open = async (path: string) => {
   };
 };
 
-/** The keys the Rail shows, in order, each with its mark when it is the one on screen. */
-const keys = (element: HTMLElement) =>
-  [...element.querySelectorAll<HTMLElement>("nav[aria-label='Places'] [data-recent]")]
-    .filter((one) => one.checkVisibility())
-    .map(
-      (one) =>
-        `${one.dataset.recent}${one.getAttribute("aria-current") === "page" ? " (here)" : ""}`,
-    );
-
-test("the Rail shows the three missions opened last, the latest first, no twice; after a reload it shows those", async () => {
+test("the tab keeps the missions opened last, the latest first, no twice, six at most; after a reload it reads them back; the Rail draws none", async () => {
   localStorage.removeItem(recentKey);
   localStorage.removeItem(menuKey);
   await browser.viewport(1440, 900);
@@ -118,142 +110,21 @@ test("the Rail shows the three missions opened last, the latest first, no twice;
   // b again: to the front, not twice
   await keep("d");
   const kept = await keep("b");
-  expect(kept.slice(0, 3)).toEqual([
-    { project: "demo", slug: "b" },
-    { project: "demo", slug: "d" },
-    { project: "demo", slug: "c" },
-  ]);
+  expect(kept).toEqual(["b", "d", "c", "a"].map((slug) => ({ project: "demo", slug })));
   expect(first.tab.resolve(first.frame.recents).get()).toEqual(kept);
-  // the tab keeps a few more than the Rail draws, so a retired one leaves no gap; six at most
   for (const slug of ["e", "f", "g"]) await keep(slug);
   expect((await keep("b")).map((one) => one.slug)).toEqual(["b", "g", "f", "e", "d", "c"]);
+  // the Rail draws no mission keys (the human, 12-21: they are gone)
+  expect(first.element.querySelector("[data-rail-mission], [data-recent]")).toBeNull();
   await first.close();
 
-  // a reload: the start reads them back, and the Rail draws the three latest, the one on screen marked
+  // a reload: the start reads them back
   localStorage.setItem(recentKey, JSON.stringify(kept));
   const again = await open("/m/demo/b");
   expect(await again.tab.run(again.frame.keptRecents)).toEqual(kept);
   expect(again.tab.resolve(again.frame.recents).get()).toEqual(kept);
-  await expect.poll(() => keys(again.element)).toEqual(["demo/b (here)", "demo/d", "demo/c"]);
-
-  // each other key goes to its mission; the one on screen opens the menu, as before
-  const link = again.element.querySelector("[data-recent='demo/d']");
-  expect(link?.tagName).toBe("A");
-  expect(link?.getAttribute("href")).toBe("/m/demo/d");
-  expect(again.element.querySelector("[data-recent='demo/b']")?.tagName).toBe("BUTTON");
-  // the keys stand upright, as the mission's key did
-  expect(link instanceof HTMLElement ? getComputedStyle(link).writingMode : "").toBe("vertical-rl");
-
-  // a retired mission drops from the Rail when drawn, and the next one kept takes its place; so for one the board
-  // no longer has
-  await act(async () => again.write.set(mission("c", "2026-12-12T00:00:00Z")));
-  await expect.poll(() => keys(again.element)).toEqual(["demo/b (here)", "demo/d", "demo/a"]);
-  await act(async () => again.write.delete({ project: "demo", slug: "d" }));
-  await expect.poll(() => keys(again.element)).toEqual(["demo/b (here)", "demo/a"]);
   await again.close();
 
-  localStorage.removeItem(recentKey);
-  await browser.viewport(414, 896);
-});
-
-/** Colours laid one on another as the page paints them: the sRGB channels seen (a canvas reads any CSS colour). */
-const paint = (layers: { color: string; alpha: number }[]) => {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1;
-  canvas.height = 1;
-
-  const pen = canvas.getContext("2d", { willReadFrequently: true });
-  if (!pen) throw new Error("no 2d canvas");
-
-  for (const { color, alpha } of layers) {
-    pen.globalAlpha = alpha;
-    pen.fillStyle = color;
-    pen.fillRect(0, 0, 1, 1);
-  }
-
-  const [r = 0, g = 0, b = 0] = pen.getImageData(0, 0, 1, 1).data;
-  return [r, g, b];
-};
-
-/** WCAG 2's contrast ratio of two sRGB colours. */
-const contrast = (one: number[], two: number[]) => {
-  const light = (rgb: number[]) => {
-    const [r = 0, g = 0, b = 0] = rgb.map((c) => {
-      const s = c / 255;
-      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const [high, low] = [light(one), light(two)].sort((x, y) => y - x);
-  return ((high ?? 0) + 0.05) / ((low ?? 0) + 0.05);
-};
-
-/**
- * Each key on the Rail: the contrast of its project part and of its slug with the key's own background (the Rail's
- * card, then the key's own fill), as the page paints them.
- */
-const strength = (element: HTMLElement) =>
-  [...element.querySelectorAll<HTMLElement>("nav[aria-label='Places'] [data-recent]")]
-    .filter((one) => one.checkVisibility())
-    .map((one) => {
-      const project = one.querySelector("span");
-      const rail = one.closest("nav");
-      if (!project || !rail) throw new Error(`no project part in ${one.dataset.recent}`);
-
-      const key = getComputedStyle(one);
-      const part = getComputedStyle(project);
-      const ground = [
-        { color: getComputedStyle(rail).backgroundColor, alpha: 1 },
-        { color: key.backgroundColor, alpha: 1 },
-      ];
-
-      const back = paint(ground);
-      return {
-        key: one.dataset.recent,
-        project: contrast(
-          paint([...ground, { color: part.color, alpha: Number(part.opacity) }]),
-          back,
-        ),
-        slug: contrast(paint([...ground, { color: key.color, alpha: 1 }]), back),
-      };
-    });
-
-test("folded, each of the Rail's three keys draws its project fainter than its slug, still readable, in both looks and on hover", async () => {
-  // the human, 12-14: "when the sidebar collapse, and we have 3 entries on the left. Let's make the project name to
-  // be in primitive faded"
-  localStorage.setItem(
-    recentKey,
-    JSON.stringify(["b", "d", "c"].map((slug) => ({ project: "demo", slug }))),
-  );
-  await browser.viewport(1440, 900);
-  const { element, close } = await open("/m/demo/b");
-  await expect.poll(() => keys(element)).toEqual(["demo/b (here)", "demo/d", "demo/c"]);
-  const recent = element.querySelector<HTMLElement>("[data-recent='demo/d']");
-  if (!recent) throw new Error("no recent key");
-
-  for (const look of ["light", "dark"] as const) {
-    document.documentElement.classList.toggle("dark", look === "dark");
-
-    // at rest, then a recent key hovered (the foreground on the accent)
-    await userEvent.unhover(recent);
-    const rest = strength(element);
-    await userEvent.hover(recent);
-    const hovered = strength(element).filter((one) => one.key === "demo/d");
-
-    const seen = [...rest, ...hovered.map((one) => ({ ...one, key: `${one.key} (hover)` }))];
-    expect(
-      seen.map((one) => `${one.key} ${one.project < one.slug ? "faded" : "not faded"}`),
-    ).toEqual(["demo/b faded", "demo/d faded", "demo/c faded", "demo/d (hover) faded"]);
-    // the slug as body text (WCAG AA, 4.5:1); the faded project of 12 px text near AA still (4:1)
-    for (const one of seen) {
-      expect(one.slug).toBeGreaterThanOrEqual(4.5);
-      expect(one.project).toBeGreaterThanOrEqual(4);
-    }
-  }
-
-  await userEvent.unhover(recent);
-  document.documentElement.classList.remove("dark");
-  await close();
   localStorage.removeItem(recentKey);
   await browser.viewport(414, 896);
 });

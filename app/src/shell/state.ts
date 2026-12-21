@@ -378,15 +378,15 @@ const missionKey = z.object({
 export type MissionKey = z.infer<typeof missionKey>;
 
 /**
- * The missions opened last, the latest first, three at most (the human, 12-14: "on the sidemenu (left), we actually
- * should keep up to 3 recents"): the Rail shows them. Agents' chats do not count.
+ * The missions opened last, the latest first: a switch reads the last one (showMission) and the brief holds their page
+ * reads (chats/brief-more.tsx). The Rail no longer draws them (the human, 12-21). Agents' chats do not count.
  */
 export const recents = data<MissionKey[]>({ label: "shell.recents", initial: [] });
 
 /** Where the tab keeps the recent missions: a JSON list of keys. */
 export const recentKey = "mission.recent";
 
-/** How many recent missions the tab keeps: a few more than the Rail draws (3), so a retired one leaves no gap. */
+/** How many recent missions the tab keeps. */
 const recentCap = 6;
 
 /** A mission opened goes to the front of the recents, not twice; the seventh drops off. The tab keeps them. */

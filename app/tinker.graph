@@ -591,7 +591,6 @@ view src/shell/keys.tsx#TipWatch reads{} runs{shell.setTip}
 view src/shell/palette.tsx#Palette reads{shell.palette.get} runs{shell.setKeySheet,shell.setPalette,shell.toggleTheme}
 view src/shell/rail.tsx#MissionsToggle reads{} runs{shell.setMenu}
 view src/shell/rail.tsx#RailLink reads{} runs{shell.setMenu}
-view src/shell/rail.tsx#RailMission reads{board.missions.where,shell.recents.get} runs{shell.setMenu}
 view src/shell/stale-error.tsx#AppError reads{shell.stale.reloading.get} runs{}
 view src/shell/update-banner.tsx#UpdateBanner reads{?,shell.build.get} runs{shell.update}
 view src/terms/owned.tsx#OwnedTerms reads{paseo.agents.get,terms.list.get,terms.owners.where} runs{}
@@ -672,4 +671,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3169}
-outside tests files{193} lines{37642}
+outside tests files{193} lines{37522}

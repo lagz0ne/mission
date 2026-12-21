@@ -902,24 +902,20 @@ test("a chat shown is the one the tab opens on next; a path that is no chat is n
   await close();
 });
 
-test("wide, the Rail folds the missions: a lead's chat and brief side by side fold them by themselves, the mission's key stands on the Rail; its toggle opens and shuts them, shut is kept", async () => {
+test("wide, the Rail folds the missions: a lead's chat and brief side by side fold them by themselves, no mission's key on the Rail; its toggle opens and shuts them, shut is kept", async () => {
   localStorage.removeItem(menuKey);
   await browser.viewport(1440, 900);
   const { element, router, close } = await open("/m/mission/app", true);
   const shows = (node: Element | null | undefined) =>
     node ? getComputedStyle(node).display !== "none" : false;
   const menu = () => element.querySelector("[aria-label='Missions menu']");
-  const key = () => element.querySelector("[data-rail-mission]");
   const toggle = () =>
     element.querySelector<HTMLElement>("nav[aria-label='Places'] [aria-label='Missions']");
 
-  // the lead's chat and its brief share the width: the missions fold, the mission's key stands on the Rail, upright
+  // the lead's chat and its brief share the width: the missions fold; the Rail draws no mission's key (the human, 12-21)
   await expect.poll(() => shows(element.querySelector("[data-chat-pane]"))).toBe(true);
   await expect.poll(() => shows(menu())).toBe(false);
-  expect(shows(key())).toBe(true);
-  expect(key()?.textContent).toBe("mission/app");
-  const word = key()?.querySelector("button");
-  expect(word ? getComputedStyle(word).writingMode : "").toBe("vertical-rl");
+  expect(element.querySelector("[data-rail-mission], [data-recent]")).toBeNull();
 
   // the chat uses the width it has: its lines and its composer 48rem wide, not a phone's 30rem in the middle
   const wide = (selector: string) =>
@@ -927,39 +923,27 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
   expect(wide("[data-chat-column]")).toBe(768);
   expect(wide("[data-composer-column]")).toBe(768);
 
-  // the Rail: the mark, the missions' toggle, the primary places, the mission's key, the settings; no plugin
-  // places, no theme
+  // the Rail: the mark, the missions' toggle, the primary places, the settings; no plugin places, no theme
   expect(
     [...element.querySelectorAll("nav[aria-label='Places'] [aria-label]")]
-      .filter((one) => shows(one.closest("[data-rail-mission]") ?? one))
+      .filter((one) => shows(one))
       .map((one) => one.getAttribute("aria-label")),
-  ).toEqual([
-    "Mission",
-    "Missions",
-    "Chats",
-    "Queue",
-    "Terminals",
-    "Engines",
-    "mission/app: show the missions",
-    "Settings",
-  ]);
+  ).toEqual(["Mission", "Missions", "Chats", "Queue", "Terminals", "Engines", "Settings"]);
 
-  // the toggle opens them, the key goes; again, it shuts them, and the tab keeps that
+  // the toggle opens them; again, it shuts them, and the tab keeps that
   await act(async () => toggle()?.click());
   await expect.poll(() => shows(menu())).toBe(true);
-  expect(shows(key())).toBe(false);
   await act(async () => toggle()?.click());
   await expect.poll(() => shows(menu())).toBe(false);
-  expect(shows(key())).toBe(true);
   expect(localStorage.getItem(menuKey)).toBe("shut");
 
-  // shut, a mission with no lead keeps them shut; its key on the Rail opens them
+  // shut, a mission with no lead keeps them shut; the toggle opens them
   await act(async () =>
     router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "asks" } }),
   );
-  await expect.poll(() => key()?.textContent).toBe("mission/asks");
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/asks");
   expect(shows(menu())).toBe(false);
-  await act(async () => key()?.querySelector("button")?.click());
+  await act(async () => toggle()?.click());
   expect(shows(menu())).toBe(true);
 
   // opened by hand, a tap on a mission keeps them open, beside the lead's chat too (tests/browser/menu-stays.test.tsx)
@@ -1013,7 +997,6 @@ test("wide, no pane is squeezed: the chat keeps 30rem, its brief goes under it w
   );
   await act(async () => void tab.run(setMenu, { input: "auto" }));
   await expect.poll(() => shows(menu())).toBe(false);
-  expect(element.querySelector("[data-rail-mission]")?.checkVisibility()).toBe(true);
   await act(async () => toggle()?.click());
   expect(shows(menu())).toBe(true);
   const over = menu();

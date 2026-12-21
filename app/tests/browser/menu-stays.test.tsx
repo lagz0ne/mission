@@ -228,11 +228,8 @@ const parts = (element: HTMLElement) => ({
   menu: () => element.querySelector("[aria-label='Missions menu']"),
   fold: () => element.querySelector("[aria-label='Missions menu']")?.getAttribute("data-fold"),
   chat: () => element.querySelector("[data-chat-pane]"),
-  key: () => element.querySelector("[data-rail-mission]")?.checkVisibility() ?? false,
   toggle: () =>
     element.querySelector<HTMLElement>("nav[aria-label='Places'] [aria-label='Missions']"),
-  railKey: () =>
-    element.querySelector<HTMLElement>("[data-rail-mission] button[aria-current='page']"),
   line: (slug: string) =>
     element.querySelector<HTMLElement>(
       `[aria-label='Missions menu'] li[data-mission='mission/${slug}'] a`,
@@ -315,8 +312,6 @@ test("between md and lg, the menu opened by hand lies over the chat and a pick s
   await expect.poll(() => shows(one.menu())).toBe(false);
   expect(one.fold()).toBe("open");
   expect(localStorage.getItem(menuKey)).toBe("open");
-  // the mission's key on the Rail says where the menu went
-  expect(one.key()).toBe(true);
 
   // wider again, in the same tab: the column is back
   await browser.viewport(1440, 900);
@@ -340,20 +335,19 @@ test("between md and lg, the menu opened by hand lies over the chat and a pick s
   await browser.viewport(414, 896);
 });
 
-test("over the chat only below lg, and only until the mission changes: Ctrl+B and the Rail's key at 1440 and at 900; a menu opened wide folds when narrowed", async () => {
+test("over the chat only below lg, and only until the mission changes: Ctrl+B and the Rail's toggle at 1440 and at 900; a menu opened wide folds when narrowed", async () => {
   localStorage.removeItem(menuKey);
   await browser.viewport(1440, 900);
   const first = await open("/m/mission/app");
   const one = parts(first.element);
   await expect.poll(() => shows(one.chat()), { timeout: 10_000 }).toBe(true);
 
-  // Ctrl+B wide: a column; narrowed to 900, it folds (no overlay over the chat), open kept, the Rail's key shows
+  // Ctrl+B wide: a column; narrowed to 900, it folds (no overlay over the chat), open kept
   await press("b", { ctrlKey: true });
   await expect.poll(() => shows(one.menu())).toBe(true);
   await browser.viewport(900, 900);
   await expect.poll(() => shows(one.menu())).toBe(false);
   expect(one.fold()).toBe("open");
-  expect(one.key()).toBe(true);
 
   // at 900, from open: Ctrl+B shows it over the chat; again, it folds
   await press("b", { ctrlKey: true });
@@ -375,11 +369,11 @@ test("over the chat only below lg, and only until the mission changes: Ctrl+B an
   await press("b", { ctrlKey: true });
   await expect.poll(() => one.fold()).toBe("shut");
 
-  // kept open, at 900: the Rail's key shows it over the chat; the next mission by its key shuts it, open kept
+  // kept open, at 900: the Rail's toggle shows it over the chat; the next mission by its key shuts it, open kept
   await press("b", { ctrlKey: true });
   await browser.viewport(900, 900);
-  await expect.poll(() => one.key()).toBe(true);
-  await act(async () => one.railKey()?.click());
+  await expect.poll(() => shows(one.menu())).toBe(false);
+  await act(async () => one.toggle()?.click());
   await expect.poll(() => shows(one.menu())).toBe(true);
   expect([one.fold(), one.place()]).toEqual(["over", "fixed"]);
   await step(first.router);
