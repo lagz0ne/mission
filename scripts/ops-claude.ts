@@ -123,12 +123,21 @@ export function localClaude(executable: string, base: string, print: (message: s
   const pair = () => [crypto.randomUUID(), crypto.randomUUID()];
   const markers: Markers = { home: pair(), b: pair(), project: pair() };
   let pending: (Turn & { home: string }) | undefined, refused = 0;
+  // A compaction: every request of the lead is kept, and the model answers each with the same text.
+  let compacting: { home: string; answer: string; bodies: string[] } | undefined;
   const hookLog = join(base, "claude-hooks.log"), personalEcho = crypto.randomUUID(), projectDenied = crypto.randomUUID();
   const hookWords = () => existsSync(hookLog) ? readFileSync(hookLog, "utf8").split("\n").filter(Boolean) : [];
   const count = (words: string[], word: string) => words.filter(w => w === word).length;
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
+      if (compacting) {
+        const pid = launchPid(new URL(req.url).pathname, "messages", compacting.home, print);
+        const body = await req.json().catch(() => null) as RequestBody | null;
+        if (req.method !== "POST" || !pid || !body) { refused++; return new Response(null, { status: 400 }); }
+        compacting.bodies.push(JSON.stringify(body));
+        return reply(body.model, compacting.answer);
+      }
       const turn = pending;
       const pid = turn && launchPid(new URL(req.url).pathname, "messages", turn.home, print);
       const body = await req.json().catch(() => null) as RequestBody | null;
@@ -199,6 +208,39 @@ export function localClaude(executable: string, base: string, print: (message: s
       }, null, 2) + "\n");
       const claude = { command: ["/bin/sh", "-c", launch, executable, base], env: { HOME: home, CLAUDE_CONFIG_DIR: config } };
       return alias ? { claude, [name(host)]: { extends: "claude", label: "Scratch alternate" } } : { claude };
+    },
+    // An ordinary lead gets its road, ledger and rules again after a compaction (mission-hook session-start, from the
+    // personal settings); a lead in a private home must get the same from Mission's own hook.
+    async compact(agent: PaseoAgentHandle, host: Host, mission: string) {
+      const label = host + " Claude " + (alias ? name(host) + " " : "") + "compact";
+      const home = expectedHome(base, host, agent.id, name(host), false);
+      const state = { home, answer: crypto.randomUUID(), bodies: [] as string[] };
+      compacting = state;
+      try {
+        const done = await agent.run("/compact", { timeoutMs: 90_000 });
+        if (done.status !== "idle") throw new Error(label + " /compact did not finish: " + done.status);
+        if (state.bodies.length === 0) throw new Error(label + " /compact asked the model nothing");
+        const asked = state.bodies.length, prompt = crypto.randomUUID();
+        const next = await agent.run(prompt, { timeoutMs: 90_000 });
+        if (next.status !== "idle") throw new Error(label + " the turn after /compact did not finish: " + next.status);
+        const after = state.bodies.slice(asked).find(b => b.includes(prompt));
+        if (!after) throw new Error(label + " the turn after /compact never reached the model");
+        // The hook's text, with what each real command printed: the road, the ledger and the rules may not be empty.
+        const strings: string[] = [];
+        const walk = (v: unknown): void => { if (typeof v === "string") strings.push(v); else if (v && typeof v === "object") Object.values(v).forEach(walk); };
+        walk(JSON.parse(after));
+        const head = "Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n";
+        const text = strings.find(s => s.includes(head)) ?? "";
+        const m = new RegExp("^([\\s\\S]*?)\\n\\n(ledger " + mission + "[\\s\\S]*?)\\nBefore you act on a stream, run: mission ledger " + mission +
+          " --verify\\nYour next report to the human starts with: mission road " + mission +
+          "\\n\\nYour mission rules \\(the summary can drop them\\):\\n([\\s\\S]*?)\\n").exec(text.slice(text.indexOf(head) + head.length));
+        if (!m) throw new Error(label + " the model did not get the compaction text");
+        const [, road, ledger, rules] = m;
+        if (!road.includes(mission + " · road ·")) throw new Error(label + " the compaction text has no road of " + mission);
+        if (!ledger.startsWith("ledger " + mission)) throw new Error(label + " the compaction text has no ledger of " + mission);
+        if (!rules.trim()) throw new Error(label + " the compaction text has no rules");
+        print(label + " ran /compact, and the next turn got the road, the ledger and the rules of " + mission + " from the SessionStart hook");
+      } finally { compacting = undefined; }
     },
     async stop() {
       await server.stop(true);
