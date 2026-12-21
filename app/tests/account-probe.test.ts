@@ -52,7 +52,10 @@ async function side() {
   writeFileSync(
     `${root}/config.json`,
     JSON.stringify({
-      rotation: { accounts: ["tokA", "sub", "tokB", "kept", "twin"], switchAt: 80 },
+      rotation: {
+        accounts: ["tokA", "sub", "tokB", "kept", "twin", "tokH", "twinH"],
+        switchAt: 80,
+      },
     }),
   );
   mkdirSync(`${root}/kept`);
@@ -80,10 +83,12 @@ async function side() {
       },
     },
     srv_a: {
-      entries: ["far", "tokH"],
+      entries: ["far", "tokH", "twinH"],
       providers: {
         far: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/far" } },
         tokH: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-h" } },
+        // home's tokA token on a host too: one login, probed once across servers
+        twinH: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-a" } },
       },
     },
     srv_down: "throw",
@@ -121,6 +126,8 @@ async function side() {
 
   // the network: each token's reply, and each request made (its token, url, body)
   const replies: Record<string, Reply> = {};
+  // a token's request that waits for the test to let it answer
+  const holds: Record<string, Promise<void>> = {};
   const sent: { token: string; url: string; body: string; headers: Record<string, string> }[] = [];
   const send = async (
     url: string,
@@ -128,6 +135,7 @@ async function side() {
   ) => {
     const token = (init.headers.authorization ?? "").replace(/^Bearer /, "");
     sent.push({ token, url, body: init.body, headers: init.headers });
+    await holds[token];
 
     const reply = replies[token] ?? { status: 200, headers: unified(0.2, 0.1) };
     if (reply === "throw") throw new Error(`fetch failed for ${token}`);
@@ -160,6 +168,7 @@ async function side() {
     /** the fake daemon link and network, for a second scope on the same world */
     presets: [preset(link, async () => fake.link), preset(probeFetch, () => send)],
     replies,
+    holds,
     sent,
     file: `${state}/account-probes.json`,
     probe: (server: string, provider: string) =>
@@ -243,7 +252,7 @@ test("a probe's room shows in Accounts with source probe and its time, so its ag
       status: "low",
       room: { left: 22, source: "probe", at: "2026-12-21T12:00:00.000Z" },
     });
-    expect(login?.places.map((one) => one.provider)).toEqual(["tokA", "twin"]);
+    expect(login?.places.map((one) => one.provider)).toEqual(["tokA", "twin", "twinH"]);
 
     // a token no probe has read stays not checked
     expect(book.logins.find((one) => one.key === `tok:${hex("tok-test-c")}`)).toMatchObject({
@@ -263,16 +272,23 @@ test("the schedule probes only the rolling's token logins, once a token, every 3
     made.clock.advance(10 * 60_000);
     made.sent.length = 0;
 
+    // every server Mission reads, each with its own daemon config; home's tokA token on box A is not probed twice
     expect(await made.scope.run(probesDue, {})).toEqual([
       { server: "home", provider: "tokA" },
       { server: "home", provider: "kept" },
+      { server: "srv_a", provider: "tokH" },
     ]);
     const round = await made.scope.run(probeRound, {});
-    expect(round.map((one) => [one.provider, one.answer.kind])).toEqual([
-      ["tokA", "probed"],
-      ["kept", "probed"],
+    expect(round.map((one) => [one.server, one.provider, one.answer.kind])).toEqual([
+      ["home", "tokA", "probed"],
+      ["home", "kept", "probed"],
+      ["srv_a", "tokH", "probed"],
     ]);
-    expect(made.sent.map((one) => one.token)).toEqual(["tok-test-a", "tok-test-kept"]);
+    expect(made.sent.map((one) => one.token)).toEqual([
+      "tok-test-a",
+      "tok-test-kept",
+      "tok-test-h",
+    ]);
 
     // 21 minutes on, tokB is due; the two just probed are not
     made.clock.advance(21 * 60_000);
@@ -282,6 +298,7 @@ test("the schedule probes only the rolling's token logins, once a token, every 3
       "tokA",
       "tokB",
       "kept",
+      "tokH",
     ]);
   } finally {
     await made.close();
@@ -322,7 +339,7 @@ test("the server's schedule runs a round on its own as time passes", async () =>
     made.clock.advance(5 * 60_000);
     await expect
       .poll(() => made.sent.map((one) => one.token))
-      .toEqual(["tok-test-a", "tok-test-b", "tok-test-kept"]);
+      .toEqual(["tok-test-a", "tok-test-b", "tok-test-kept", "tok-test-h"]);
     expect(await scope.run(accountProbe, { input: { server: "home", provider: "sub" } })).toEqual({
       kind: "refused",
       why: "not a token",
@@ -439,6 +456,100 @@ test("keeping a probe never fails: a file that does not read is left as it is, a
     ).toBe("");
     // the probe still answers; its outcome is not kept
     expect(await made.probe("home", "tokA")).toMatchObject({ kind: "probed", room: { left: 80 } });
+  } finally {
+    await made.close();
+  }
+});
+
+test("an answer with no figure (no utilization, remaining or rejected window) keeps the last good probe", async () => {
+  const made = await side();
+  try {
+    made.replies["tok-test-a"] = { status: 200, headers: unified(0.3, 0.1) };
+    expect((await made.probe("home", "tokA")).kind).toBe("probed");
+    made.clock.advance(60_000);
+
+    made.replies["tok-test-a"] = {
+      status: 200,
+      headers: {
+        "anthropic-ratelimit-unified-5h-status": "allowed",
+        "anthropic-ratelimit-unified-5h-reset": String(resetsIn(2)),
+      },
+    };
+    expect(await made.probe("home", "tokA")).toEqual({
+      kind: "refused",
+      why: "request failed: status 200",
+    });
+    const room = (await made.book()).logins.find(
+      (one) => one.key === `tok:${hex("tok-test-a")}`,
+    )?.room;
+    expect(room).toMatchObject({
+      left: 70,
+      at: "2026-12-21T12:00:00.000Z",
+      failed: { why: "request failed: status 200", at: "2026-12-21T12:01:00.000Z" },
+    });
+  } finally {
+    await made.close();
+  }
+});
+
+test("one probe in flight for a login: a second ask joins it; an older probe ending last never wins", async () => {
+  const made = await side();
+  try {
+    let open = () => {};
+    made.holds["tok-test-a"] = new Promise<void>((done) => {
+      open = done;
+    });
+    const first = made.probe("home", "tokA");
+    await expect.poll(() => made.sent.length).toBe(1);
+    made.clock.advance(60_000);
+    // the same token through another profile is the same login
+    const second = made.probe("home", "twin");
+    await expect.poll(() => made.sent.length).toBe(1);
+    open();
+    const [one, two] = await Promise.all([first, second]);
+    expect(one).toMatchObject({
+      kind: "probed",
+      room: { left: 80, at: "2026-12-21T12:00:00.000Z" },
+    });
+    expect(two).toEqual(one);
+    expect(made.sent.map((sent) => sent.token)).toEqual(["tok-test-a"]);
+
+    // a newer probe is kept; an older one that ends after it does not replace it
+    const key = `tok:${hex("tok-test-a")}`;
+    const windows = [{ id: "5h", usedPct: 99, resetsAt: "", status: "allowed" }];
+    expect(
+      await made.scope.run(probeKeep, {
+        input: {
+          path: made.file,
+          key,
+          at: "2026-12-21T11:00:00.000Z",
+          outcome: { kind: "read", windows },
+        },
+      }),
+    ).toBe("");
+    const kept = JSON.parse(readFileSync(made.file, "utf8")).probes;
+    expect(kept.map((probe: { at: string }) => probe.at)).toEqual(["2026-12-21T12:00:00.000Z"]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a probes file that cannot be kept: the schedule still waits 30 minutes after a try", async () => {
+  const made = await side();
+  try {
+    // the state folder is a file: nothing can be kept there
+    writeFileSync(`${made.root}/state`, "not a folder");
+    expect(await made.probe("home", "tokB")).toMatchObject({ kind: "probed", room: { left: 80 } });
+
+    made.clock.advance(10 * 60_000);
+    expect((await made.scope.run(probesDue, {})).map((one) => one.provider)).toEqual([
+      "tokA",
+      "kept",
+      "tokH",
+    ]);
+
+    made.clock.advance(20 * 60_000);
+    expect((await made.scope.run(probesDue, {})).map((one) => one.provider)).toContain("tokB");
   } finally {
     await made.close();
   }

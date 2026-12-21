@@ -99,6 +99,9 @@ export const probeNext = operation({
   ): Probe[] => {
     const { before, key, at, outcome } = input;
     const was = before.find((one) => one.key === key) ?? { key, at: "", windows: [], failed: null };
+    // a probe that started before the last good one ends late: the newer one stays
+    if (was.at > at) return before;
+
     const next: Probe =
       outcome.kind === "read"
         ? { key, at, windows: outcome.windows, failed: null }

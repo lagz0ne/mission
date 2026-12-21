@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 
 import { configOf } from "@/board/page.server";
 
-import { keptEnv, printOf, secretOf } from "./account-book.server";
+import { keptEnv, printOf, secretOf, targetsOf } from "./account-book.server";
 import type { ProbeAnswer } from "./account-contract";
 import {
   probeKeep,
@@ -150,9 +150,11 @@ export const probeRequest = operation({
     }).catch(() => null);
     if (!answer) return { kind: "failed", why: "request failed: no answer" } as const;
 
-    // a refused request (429) still says its windows: the limit is reached
+    // a refused request (429) still says its windows: the limit is reached. An answer with no figure (no utilization,
+    // no remaining, no rejected window) is no read: it must not replace the last good one
     const windows = probeHeaders.run({ input: answer.headers });
-    if (windows.length > 0) return { kind: "read", windows } as const;
+    const figured = windows.some((one) => one.usedPct !== null || one.status === "rejected");
+    if (figured) return { kind: "read", windows } as const;
     return { kind: "failed", why: `request failed: status ${answer.status}` } as const;
   },
 });
@@ -237,14 +239,26 @@ export const probeToken = operation({
 });
 
 /**
+ * The probes in this process: the one in flight for each login key (a second ask joins it, so an older probe never ends
+ * after a newer one), and when each key was last tried, so the schedule still waits when the file cannot be kept.
+ */
+export const probesLive = resource({
+  label: "paseo.accounts.probe.live",
+  factory: () => ({
+    flying: new Map<string, Promise<ProbeAnswer>>(),
+    tried: new Map<string, number>(),
+  }),
+});
+
+/**
  * Probes one token login and keeps what it read: its new room; refused, with why, when it is not a token, its token
  * cannot be read, or the request failed (then the last good probe is kept, with why this one failed).
  */
 export const probeOne = operation({
   label: "paseo.accounts.probe.one",
-  depends: { probeToken, probeRequest, probesFile, probeKeep, probesRead, probeRoom },
+  depends: { probeToken, probeRequest, probesFile, probeKeep, probesRead, probeRoom, probesLive },
   run: async (
-    { probeToken, probeRequest, probesFile, probeKeep, probesRead, probeRoom },
+    { probeToken, probeRequest, probesFile, probeKeep, probesRead, probeRoom, probesLive },
     {
       input,
       clock,
@@ -256,19 +270,30 @@ export const probeOne = operation({
     const read = await probeToken.run({ input });
     if (read.kind === "refused") return { kind: "refused", why: read.why };
 
-    const at = new Date(clock.currentTimeMillis()).toISOString();
-    const outcome = await probeRequest.run({ input: read.token });
-    const path = probesFile.run();
-    await probeKeep.run({ input: { path, key: read.key, at, outcome } });
-    if (outcome.kind === "failed") return { kind: "refused", why: outcome.why };
+    // one probe in flight for a login: a second ask gets the same answer
+    const flying = probesLive.flying.get(read.key);
+    if (flying) return flying;
 
-    const kept = (await probesRead.run({ input: path })).find((one) => one.key === read.key);
-    const probe: Probe =
-      kept?.at === at ? kept : { key: read.key, at, windows: outcome.windows, failed: null };
-    return {
-      kind: "probed",
-      room: probeRoom.run({ input: { probe, now: clock.currentTimeMillis() } }),
+    const started = clock.currentTimeMillis();
+    probesLive.tried.set(read.key, started);
+    const at = new Date(started).toISOString();
+    const probe = async (): Promise<ProbeAnswer> => {
+      const outcome = await probeRequest.run({ input: read.token });
+      const path = probesFile.run();
+      await probeKeep.run({ input: { path, key: read.key, at, outcome } });
+      if (outcome.kind === "failed") return { kind: "refused", why: outcome.why };
+
+      const kept = (await probesRead.run({ input: path })).find((one) => one.key === read.key);
+      const last: Probe =
+        kept?.at === at ? kept : { key: read.key, at, windows: outcome.windows, failed: null };
+      return {
+        kind: "probed",
+        room: probeRoom.run({ input: { probe: last, now: clock.currentTimeMillis() } }),
+      };
     };
+    const answer = probe().finally(() => probesLive.flying.delete(read.key));
+    probesLive.flying.set(read.key, answer);
+    return answer;
   },
 });
 
@@ -281,14 +306,16 @@ export const accountProbe = operation({
 });
 
 /**
- * The rolling's token logins that are due: each account in the mission config's rotation, on this server, that signs
- * in with a token whose last probe (good or failed) is PROBE_EVERY old or more. None when there is no rolling.
+ * The rolling's token logins that are due: each account in the mission config's rotation (one list for all servers;
+ * the keeper picks per host), on every server Mission reads, that signs in with a token, read from that server's
+ * daemon config. One for each token, however many profiles or servers share it, when its last try (good or failed, in
+ * the file or in this process) is PROBE_EVERY old or more. None when there is no rolling.
  */
 export const probesDue = operation({
   label: "paseo.accounts.probe.due",
-  depends: { configOf, link, probeToken, probesFile, probesRead },
+  depends: { configOf, link, targetsOf, probeToken, probesFile, probesRead, probesLive },
   run: async (
-    { configOf, link, probeToken, probesFile, probesRead },
+    { configOf, link, targetsOf, probeToken, probesFile, probesRead, probesLive },
     { clock }: { clock: { currentTimeMillis: () => number } },
   ) => {
     const { file, home } = configOf.run();
@@ -300,26 +327,24 @@ export const probesDue = operation({
     }
     if (accounts.length === 0) return [];
 
-    const self = selfSaid.safeParse(await link.call("listHosts", []).catch(() => null));
-    if (!self.success) return [];
-    const server = self.data.self.serverId;
+    const servers = targetsOf.run({ input: await link.call("listHosts", []).catch(() => null) });
     const probes = await probesRead.run({ input: probesFile.run() });
     const now = clock.currentTimeMillis();
     const last = (key: string) => {
       const one = probes.find((probe) => probe.key === key);
       const tried = [one?.at ?? "", one?.failed?.at ?? ""].map((at) => Date.parse(at) || 0);
-      return Math.max(...tried);
+      return Math.max(...tried, probesLive.tried.get(key) ?? 0);
     };
 
+    const places = servers
+      .filter((one) => one.id !== "")
+      .flatMap((one) => accounts.map((provider) => ({ server: one.id, provider })));
     const read = await Promise.all(
-      accounts.map(async (provider) => ({
-        provider,
-        token: await probeToken.run({ input: { server, provider } }),
-      })),
+      places.map(async (place) => ({ ...place, token: await probeToken.run({ input: place }) })),
     );
-    // one probe for each token, however many profiles share it
+    // one probe for each token, however many profiles and servers share it
     const keys = new Set<string>();
-    return read.flatMap(({ provider, token }) => {
+    return read.flatMap(({ server, provider, token }) => {
       if (token.kind !== "token" || keys.has(token.key)) return [];
       keys.add(token.key);
       return now - last(token.key) >= PROBE_EVERY ? [{ server, provider }] : [];
@@ -332,9 +357,9 @@ export const probeRound = operation({
   label: "paseo.accounts.probe.round",
   depends: { probesDue, probeOne },
   run: async ({ probesDue, probeOne }) => {
-    const said: { provider: string; answer: ProbeAnswer }[] = [];
+    const said: { server: string; provider: string; answer: ProbeAnswer }[] = [];
     for (const one of await probesDue.run()) {
-      said.push({ provider: one.provider, answer: await probeOne.run({ input: one }) });
+      said.push({ ...one, answer: await probeOne.run({ input: one }) });
     }
     return said;
   },
