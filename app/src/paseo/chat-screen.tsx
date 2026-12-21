@@ -215,7 +215,7 @@ const reading = resource({
   factory: () => {
     const held: {
       scroller: HTMLElement | null;
-      lines: { line: Element; top: number }[];
+      lines: { line: Element; top: number; height: number }[];
       own: number;
       at: number;
       frame: number;
@@ -224,6 +224,33 @@ const reading = resource({
       // a line's place from the top of the held scroller
       place: (line: Element) =>
         line.getBoundingClientRect().top - (held.scroller?.getBoundingClientRect().top ?? 0),
+
+      // a line held: its place, and its height to see it grow
+      take: (line: Element) => ({
+        line,
+        top: self.place(line),
+        height: line.getBoundingClientRect().height,
+      }),
+
+      // the held line to keep in its place: the first one still in the page that kept its height since the last look (a
+      // part of a pixel apart is the same). A held line that grew itself (one the browser draws at last, content-visibility,
+      // at its real size) goes up, and the line under it holds: so the lines under it do not move (b-find-hold-52). A
+      // line that grew is taken again where the hold leaves it, so the next look does not scroll its growth back.
+      anchor: () => {
+        const live = held.lines
+          .filter((one) => one.line.isConnected)
+          .map((one) => ({ one, now: one.line.getBoundingClientRect().height }));
+        const kept = (live.find(({ one, now }) => Math.abs(now - one.height) < 0.5) ?? live[0])
+          ?.one;
+        const moved = kept ? self.place(kept.line) - kept.top : 0;
+
+        for (const { one, now } of live) {
+          if (Math.abs(now - one.height) < 0.5) continue;
+          one.height = now;
+          one.top = self.place(one.line) - moved;
+        }
+        return kept;
+      },
 
       // the chat's line in the middle of the held scroller, when it is scrolled up at all; a middle that falls in a gap
       // between lines, or in the padding, holds the line nearest to it
@@ -267,8 +294,10 @@ const reading = resource({
         if (kept && scroller.scrollTop === held.own) return;
 
         const line = self.pick();
-        const near = line ? [line, line.previousElementSibling, line.nextElementSibling] : [];
-        held.lines = near.flatMap((one) => (one ? [{ line: one, top: self.place(one) }] : []));
+        // the line under it before the one over it: the list grows up from its foot, so a line that grows moves the ones
+        // over it, never the ones under it
+        const near = line ? [line, line.nextElementSibling, line.previousElementSibling] : [];
+        held.lines = near.flatMap((one) => (one ? [self.take(one)] : []));
         held.at = scroller.scrollTop;
       },
 
@@ -285,7 +314,7 @@ const reading = resource({
 
         cancelAnimationFrame(held.frame);
         held.frame = 0;
-        held.lines = [{ line, top: self.place(line) }];
+        held.lines = [self.take(line)];
         held.at = scroller.scrollTop;
       },
 
@@ -295,7 +324,7 @@ const reading = resource({
       keep: (changed: ResizeObserverEntry[]) => {
         const scroller = held.scroller;
         const grew = changed.some((one) => one.target !== scroller);
-        const kept = held.lines.find((one) => one.line.isConnected);
+        const kept = self.anchor();
         if (!scroller || !grew || !kept || scroller.scrollTop !== held.at) {
           cancelAnimationFrame(held.frame);
           held.own = Number.NaN;
