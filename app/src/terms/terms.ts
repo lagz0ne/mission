@@ -33,17 +33,41 @@ export const liveTerms = data<{ terms: readonly LiveTerm[]; read: boolean; error
   initial: { terms: [], read: false, error: "" },
 });
 
+/**
+ * The daemon's terminals, or a host's (`server`): Paseo's answer, or a fault of the wire as a failed answer with why. An
+ * offline tab's socket fails each call unsent ("link"): the list says Paseo is out of reach, and no read throws into the
+ * page (mission/bugee b-offline-link).
+ */
+const listTerminals = operation({
+  label: "terms.listTerminals",
+  input: z.object({ server: z.optional(z.string()) }),
+  depends: { call: bridge.api["daemon.call"] },
+  run: async ({ call }, { input: { server } }) => {
+    try {
+      return await call.run({
+        input: { method: "listTerminals", args: [], ...(server ? { server } : {}) },
+      });
+    } catch (error) {
+      if (!bridge.api.fault.is(error)) throw error;
+      return {
+        kind: "failed",
+        error: error.fault === "link" ? "Paseo is out of reach" : error.message,
+      } as const;
+    }
+  },
+});
+
 /** One far lead's host's terminals, written into `liveTerms` as they come; why not, when that host cannot list them. */
 const loadHost = operation({
   label: "terms.loadHost",
   input: z.object({ server: z.string() }),
   depends: {
-    call: bridge.api["daemon.call"],
+    listTerminals,
     list: liveTerms.controller,
     hosts: farTerms.controller,
   },
-  run: async ({ call, list, hosts }, { input: { server } }) => {
-    const answer = await call.run({ input: { method: "listTerminals", args: [], server } });
+  run: async ({ listTerminals, list, hosts }, { input: { server } }) => {
+    const answer = await listTerminals.run({ input: { server } });
     const got = listed.safeParse(answer.kind === "done" ? answer.value : null);
     // a host that cannot list them cannot know: its last ones stay
     if (!got.success) {
@@ -67,13 +91,13 @@ export const loadAll = operation({
   label: "terms.load",
   input: z.object({}),
   depends: {
-    call: bridge.api["daemon.call"],
+    listTerminals,
     list: liveTerms.controller,
     far: bridge.live.farLeads.where({}),
     directory: hostList.controller,
     loadHost,
   },
-  run: async ({ call, list, far, directory, loadHost }) => {
+  run: async ({ listTerminals, list, far, directory, loadHost }) => {
     const linked = directory
       .get()
       .hosts.flatMap((host) =>
@@ -81,7 +105,7 @@ export const loadAll = operation({
       );
     const servers = [...new Set([...linked, ...[...far.get()].map((one) => one.server)])];
     const away = Promise.all(servers.map((server) => loadHost.run({ input: { server } })));
-    const answer = await call.run({ input: { method: "listTerminals", args: [] } });
+    const answer = await listTerminals.run({ input: {} });
     const read = listed.safeParse(answer.kind === "done" ? answer.value : null);
     if (!read.success) {
       const error = answer.kind === "failed" ? answer.error : "Paseo gave no terminals";
@@ -382,9 +406,15 @@ export const termsKit = resource({
         if (!document.hidden) void loadAll.run({ input: {} });
       };
       read();
-      void loadHosts.run({ input: {} }).then((answer) => {
-        if (answer.kind === "listed" && answer.count && box.isConnected) read();
-      });
+      // offline, the hosts' read is a fault of the wire: no hosts this time; the timer reads again
+      void loadHosts
+        .run({ input: {} })
+        .then((answer) => {
+          if (answer.kind === "listed" && answer.count && box.isConnected) read();
+        })
+        .catch((error: unknown) => {
+          if (!bridge.api.fault.is(error)) throw error;
+        });
 
       const timer = setInterval(read, every);
       document.addEventListener("visibilitychange", read);

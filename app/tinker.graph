@@ -373,15 +373,16 @@ shell.wake.unfreeze exits{value} faults{?} reads{} writes{} calls{slot:shell.wak
 telemetry.off exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 terms.destination exits{value} faults{} reads{} writes{} calls{terms.linkedPlace,terms.place,terms.scratch.place} uses{} tree{if(terms.scratch.place) if(??(terms.linkedPlace)) terms.place ?:} own{3} depth{2} reach{8} weight{42}
 terms.end.do exits{written} faults{} reads{} writes{} calls{terms.write} uses{} tree{terms.write} own{0} depth{3} reach{8} weight{32}
-terms.endOne exits{ended,failed} faults{} reads{} writes{} calls{paseo.terminals.kill,terms.load} uses{} tree{paseo.terminals.kill if terms.load} own{1} depth{3} reach{11} weight{62}
+terms.endOne exits{ended,failed} faults{} reads{} writes{} calls{paseo.terminals.kill,terms.load} uses{} tree{paseo.terminals.kill if terms.load} own{1} depth{3} reach{12} weight{68}
 terms.file exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 terms.hand.do exits{refused,written} faults{} reads{} writes{} calls{terms.handable,terms.read,terms.write} uses{} tree{??(terms.read .find) terms.handable if(?:) terms.write} own{3} depth{3} reach{9} weight{38}
 terms.handable exits{value} faults{} reads{} writes{} calls{} uses{} tree{if && ||} own{3} depth{1} reach{0} weight{3}
 terms.handedOn exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? && ?:} own{2} depth{1} reach{0} weight{2}
 terms.line exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?: catch} own{3} depth{1} reach{0} weight{3}
 terms.linkedPlace exits{value} faults{} reads{paseo.hosts.views.get} writes{} calls{} uses{} tree{if .find if .find(&&) ||(?:) ?:} own{6} depth{1} reach{0} weight{6}
-terms.load exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get,paseo.live.farLeads.where,terms.list.get} writes{terms.list.set} calls{paseo.bridge.api/daemon.call,terms.loadHost} uses{} tree{.flatMap(&& ?:) .map .map(terms.loadHost) paseo.bridge.api/daemon.call ?: if(?:) fn(.filter(&&)) .filter} own{8} depth{3} reach{2} weight{16}
-terms.loadHost exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.terminals.farTerms.get,terms.list.get} writes{paseo.terminals.farTerms.set,terms.list.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: if(?:) .map .filter .map} own{4} depth{2} reach{1} weight{4}
+terms.listTerminals exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: catch(if ?:)} own{6} depth{2} reach{1} weight{6}
+terms.load exits{failed,read} faults{} reads{paseo.hosts.get,paseo.live.farLeads.where,terms.list.get} writes{terms.list.set} calls{terms.listTerminals,terms.loadHost} uses{} tree{.flatMap(&& ?:) .map .map(terms.loadHost) terms.listTerminals ?: if(?:) fn(.filter(&&)) .filter} own{8} depth{3} reach{3} weight{22}
+terms.loadHost exits{value} faults{} reads{paseo.terminals.farTerms.get,terms.list.get} writes{paseo.terminals.farTerms.set,terms.list.set} calls{terms.listTerminals} uses{} tree{terms.listTerminals ?: if(?:) .map .filter .map} own{4} depth{2} reach{2} weight{10}
 terms.makeAt exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{?: paseo.bridge.api/daemon.call ?: ?:} own{3} depth{1} reach{1} weight{3}
 terms.new exits{failed,made} faults{?} reads{paseo.terminals.farTerms.get,terms.scratch.get} writes{paseo.terminals.farTerms.set,terms.scratch.set} calls{?,terms.destination,terms.makeAt} uses{} tree{terms.destination if terms.makeAt if(if(??)) if if(?)} own{6} depth{2} reach{10} weight{51}
 terms.next exits{value} faults{} reads{} writes{} calls{terms.handedOn} uses{} tree{if && if ?:(terms.handedOn)} own{4} depth{2} reach{1} weight{8}
@@ -675,5 +676,5 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
-outside scripts files{14} lines{3146}
-outside tests files{195} lines{37940}
+outside scripts files{14} lines{3148}
+outside tests files{196} lines{37988}
