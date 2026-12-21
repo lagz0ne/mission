@@ -522,6 +522,9 @@ In the ledger: `mission ledger mission/app --verify`.
   server side goes live with the next mission bin install (`~/.local/bin`, Duke's yes). `mission start` (home and
   --host) skips an account a heartbeat found out too (aedf415b: heartbeatOuts in src/mission/accounts.ts; a port of
   several daemons names a workspace's owner with workspaceHost; the daemon beside the home is not checked).
+- eng-compact-args (d48acf9d, live src-c1d53df 12-21 13:57; way back src-9898018): Auto compacting reads the env in an
+  account's --settings (Paseo's options.extraArgs.settings) over its env, also inherited from the provider it extends;
+  Set writes the keys that text holds there (a profile gets its own copy) and both keys in the env.
 - eng-read-reuse (b1844df3, live src-9898018 12-21 12:40; way back src-42e0870): engines.read and compact.read reuse a
   read in flight and an answer under 15 s old for the route's warmup (enginesReader, src/paseo/engines.ts); a refresh
   or a read after a save always reads. bugee's sweep had 5-6 drops of each when a page was left.
