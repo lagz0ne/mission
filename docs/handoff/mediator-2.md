@@ -1,6 +1,7 @@
 # Mission: mediator-2
 
-Lead: paseo-64d5b05. Accepted: not yet (draft 2026-12-21).
+Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
+Mode: mediator (2026-12-21).
 
 ## Mission
 A lead on a long run works as a mediator by default: it plans, hands the build to workers, checks their proof,
@@ -44,3 +45,14 @@ and stays free to talk with the human and the other leads.
 - Which missions start as mediator? Pick: a mission starts as mediator when the human says long run
   (`mission new ... --long`) or its road grows to 3+ build legs; the rest start solo; any one switches with `mission mode`.
   Reason: short missions stay fast, long ones get workers. The other: every mission starts as mediator.
+
+## In flight (2026-12-21 08:57, mode mediator)
+Workers share this worktree; only the lead writes git. Claims per leg are notes until --leg ships.
+- rules.1 worker 097db88e (opus high) · claims.1 ccb90bd8 (astra high) · loop.1 5c2bb236 (fable high) · baseline.1 0b816f25 (opus medium).
+- Review each report: git diff -- <paths>, git commit --only -- <paths>, then mission close (runs the check). Run bun run stamp and the full suite only when no worker runs.
+- Before review leg: codex cross-review of the whole diff. golive: the human installs; the mission-lead skill (~/.claude/skills) gets "Done when" then.
+
+## Traps
+- mission on PATH is the live tool; test this worktree with bun cmds/mission.ts.
+- Codex workers ask for each Paseo MCP call in mode auto: use auto-review.
+- src/mission/claims.ts and lead-cmds.ts are also claimed by mission/bugee (other checkout): settle at rebase.
