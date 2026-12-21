@@ -66,8 +66,9 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     const mark = chat.lastUserMessageAt ?? chat.updatedAt ?? "";
     if (told.get(chat.id) === mark) return null;
 
-    // the probe's time is the turn's (its last change), so a restart that reads an old turn does not make it look new
-    const at = Date.parse(chat.updatedAt ?? "");
+    // the probe's time is its turn's (when its prompt went), so a restart that reads an old turn, or an edit of the
+    // chat, does not make it look new
+    const at = Date.parse(chat.lastUserMessageAt ?? chat.updatedAt ?? "");
     const probe = beatOf(chat, name, Number.isFinite(at) ? at : now());
     if (probe) told.set(chat.id, mark);
     return probe;

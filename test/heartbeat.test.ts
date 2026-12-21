@@ -179,3 +179,9 @@ test("a title edit is no new turn: only a new prompt makes a fresh probe", async
   k.close();
   expect(got).toEqual([1]);
 });
+
+test("after a restart, a chat edited since its last turn still tells that turn's time", async () => {
+  const { port } = world([chat("claude-t", "idle", "", undefined, { lastUserMessageAt: "2026-12-21T02:00:00Z", updatedAt: "2026-12-21T05:59:00Z" })]);
+  const { got } = await beat(base, port);
+  expect(got[0]?.[1][0]?.at).toBe(Date.parse("2026-12-21T02:00:00Z"));
+});

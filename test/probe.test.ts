@@ -83,3 +83,9 @@ test("a kept probe that does not read is left out", () => {
   expect(probesRead([ok, { ...ok, by: "x" }, { ...ok, ok: "yes" }, null, { ...ok, at: "1" }, { ...ok, ok: null }])).toEqual([ok, { ...ok, ok: null }]);
   expect(probesRead({})).toEqual([]);
 });
+
+test("a heartbeat never writes over a usage read's word", () => {
+  const read = { id: "claude-t", host: "h", by: "usage" as const, ok: false, why: "signed out", at: AT };
+  const late = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: true, why: "", at: AT - 5 };
+  expect(mergeProbes([read], [late], false)).toEqual([read]);
+});

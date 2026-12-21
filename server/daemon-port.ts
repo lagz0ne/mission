@@ -144,7 +144,10 @@ export function portOn(c: any): PaseoPort {
     heartbeat: (h) => as("Failed to create agent", async () => {
       const room = (fresh: string) => c.createWorkspace({ source: { kind: "directory", path: h.dir }, title: "mission heartbeat", background: true, idempotencyKey: "mission-heartbeat:" + h.dir + fresh });
       const make = async (): Promise<string> => {
-        let w = await room("");
+        // one that is there and not archived first (a fresh one made after an archive has its own key)
+        const live = (await c.fetchWorkspaces({ filter: { includeBackground: true, query: "mission heartbeat" }, page: { limit: 200 } }).catch(() => null))?.entries
+          ?.find((e: any) => e.name === "mission heartbeat" && e.workspaceDirectory === h.dir && !e.archivedAt && !e.archivingAt);
+        let w = live ? { workspace: live } : await room("");
         // a workspace someone archived keeps its key: a fresh one (as the broker's); only then, so a chat that fails
         // to start for another reason makes no new workspace each beat
         if (w?.workspace && (w.workspace.archivedAt || w.workspace.archivingAt)) w = await room(":" + String(Date.now()));
