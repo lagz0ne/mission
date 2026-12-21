@@ -77,8 +77,8 @@ const argv = operation({
       case "log": return ["log", str(a.mission), str(a.stream), str(a.text)];
       case "close": return ["close", str(a.mission), str(a.stream), str(a.text)];
       case "note": return ["note", str(a.mission), str(a.leg), str(a.text)];
-      case "claim": return ["claim", str(a.mission), ...list(a.paths)];
-      case "free": return ["free", str(a.mission), ...(a.all === true ? ["--all"] : list(a.paths))];
+      case "claim": return ["claim", str(a.mission), ...list(a.paths), ...opt("--leg", a.leg)];
+      case "free": return ["free", str(a.mission), ...(a.all === true ? ["--all"] : list(a.paths)), ...opt("--leg", a.leg)];
       case "who": return ["who", ...list(a.paths)];
       case "rules": return ["rules", str(a.mission)];
       case "send": return ["send", str(a.mission), str(a.text), ...(a.ask === true ? ["--ask"] : []), ...(a.fyi === true ? ["--fyi"] : []), ...(a.now === true ? ["--now"] : [])];
