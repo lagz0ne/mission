@@ -90,18 +90,20 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
 
   // one account on one host: start its chat, or read its last turn and beat again; a chat with work in hand waits; a
   // closed one (Paseo closes an idle runtime) wakes on the prompt, so it stays the account's chat
-  const one = async (port: PaseoPort, name: string, account: string, chats: PortAgent[], w: ReturnType<typeof probeWord>, cheap: { model: string; thinking: string }): Promise<Probe | null> => {
+  const one = async (port: PaseoPort, name: string, account: string, chats: PortAgent[], w: ReturnType<typeof probeWord>, cheap: { model: string; thinking: string }, tell: (p: Probe) => void): Promise<void> => {
     const chat = chats.find((a) => a.labels.role === "heartbeat" && a.labels.account === account && a.labels.owner === o.owner);
-    if (!chat) { await start(port, name, account, w, cheap); return null; }
+    if (!chat) { await start(port, name, account, w, cheap); return; }
 
     // work in hand, or messages that wait in its queue (or a queue held): no news, and no second prompt
     // a queue that does not read (a host with no queue), or a port with no reader, is taken as held: no prompt into it
     const held = !port.queued || await port.queued(chat.id).catch((e: unknown) => { sayOnce(`accounts: ${account} on ${name}: the heartbeat's queue does not read: ${why(e)}`); return true; });
-    if (pending(chat) || held) return null;
+    if (pending(chat) || held) return;
 
     // a chat moved to another account tells nothing of this one
     const moved = chat.provider ? chat.provider !== account : false;
+    // a word is told at once: a next prompt that stalls does not hold it back
     const probe = moved ? null : await fresh(port, chat, name);
+    if (probe) tell(probe);
     // a day-old chat makes way, and so does one on another model, thinking or folder than "probe" says now; once it is
     // archived. A day-old one that is not archived stays the account's chat; one that no longer matches gets no prompt
     // (it would beat on the wrong account or model)
@@ -109,12 +111,11 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     const other = moved || (chat.model ? chat.model !== cheap.model : false) || (cheap.thinking ? (chat.thinking ?? "") !== cheap.thinking : false) || chat.cwd !== w.dir;
     if (other || now() - Date.parse(chat.createdAt) >= CHAT_MS) {
       const gone = await port.archiveAgent(chat.id).then(() => true, (e: unknown) => { o.say?.(`accounts: ${account} on ${name}: its old heartbeat was not archived: ${why(e)}`); return false; });
-      if (gone) { told.delete(chat.id); await start(port, name, account, w, cheap); return probe; }
-      if (other) return probe;
+      if (gone) { told.delete(chat.id); await start(port, name, account, w, cheap); return; }
+      if (other) return;
     }
 
     await port.send(chat.id, BEAT_PROMPT, { steer: false, from: "" }).catch((e: unknown) => o.say?.(`accounts: ${account} on ${name}: no heartbeat sent: ${why(e)}`));
-    return probe;
   };
 
   // the accounts of one host that need a beat: the rotation's and its fallback's that it has and reads no usage of
@@ -130,8 +131,12 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
       const base = bases[id] ?? id;
       const cheap = w.cheap[base];
       if (!cheap) { sayOnce(`accounts: ${id} on ${name}: no cheap model for ${base} in "probe": no heartbeat`); return; }
-      const p = await one(port, name, id, chats, w, cheap);
-      if (p) o.probes?.(key, [p]);
+      // an account whose last beat still runs is passed over until it settles: no two beats on one account, and the
+      // others go on
+      const at = key + " " + id;
+      if (inFlight.has(at)) { o.say?.(`accounts: ${id} on ${name}: its last heartbeat still runs; this one passes`); return; }
+      inFlight.add(at);
+      try { await one(port, name, id, chats, w, cheap, (p) => o.probes?.(key, [p])); } finally { inFlight.delete(at); }
     }));
   };
 
@@ -148,11 +153,8 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
       // each host on its own, with a bound: a slow one does not hold the others' beats past the cache
       await Promise.all(ports.map(async (p) => {
         if ("error" in p) return;
-        // a host whose last beat still runs (past its bound) is passed over until it settles: no two beats on one host
-        const key = p.id ?? p.name;
-        if (inFlight.has(key)) { o.say?.(`accounts: heartbeat on ${p.name}: its last beat still runs; this one passes`); return; }
-        inFlight.add(key);
-        const work = beatAt(c, p.name, key, p.port).finally(() => inFlight.delete(key));
+        // no two beats on one account (beatAt holds that); a host's reads that stall are bounded here
+        const work = beatAt(c, p.name, p.id ?? p.name, p.port);
         let late: ReturnType<typeof setTimeout> | undefined;
         const bound = new Promise<"slow">((done) => { late = setTimeout(() => done("slow"), HOST_MS); });
         try {

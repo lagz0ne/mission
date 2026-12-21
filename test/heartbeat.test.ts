@@ -268,3 +268,26 @@ test("a turn with no answer after its prompt (cancelled, or closed first) proves
   const { got } = await beat(base, port);
   expect(got).toEqual([]);
 });
+
+test("an account whose beat stalls holds no other: the next beat passes it over and beats the others; its word went out first", async () => {
+  let release = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  const chats = [chat("claude-t", "idle", "", undefined, { lastUserMessageAt: "2026-12-21T05:00:00Z" }), chat("claude-u", "idle", "", undefined, { lastUserMessageAt: "2026-12-21T05:00:00Z" })];
+  const sent: string[] = [];
+  const got: string[] = [];
+  const said: string[] = [];
+  const port = { usage: async () => [], providers: async () => null, providerBases: async () => ({ "claude-t": "claude", "claude-u": "claude" }), agents: async () => chats, queued: async () => false,
+    timeline: async () => [{ type: "assistant_message", at: "2026-12-21T05:00:01Z" }], heartbeat: async () => "x",
+    send: async (id: string) => { sent.push(id); if (id === "hb-claude-t") await gate; return {}; } } as unknown as PaseoPort;
+  const k = keepHeartbeats({ cfg: { ...base, rotation: { accounts: ["claude-t", "claude-u"], switchAt: 95 } }, owner: "me", now: () => AT, everyMs: 0,
+    say: (l) => said.push(l), probes: (_h, l) => got.push(...l.map((p) => p.id)),
+    ports: async () => ({ ports: [{ name: "smith", id: "s", port }], close: async () => {} }) });
+  const first = k.beat();
+  await new Promise((r) => setTimeout(r, 5));
+  // claude-t's word went out before its stalled send
+  expect(got.sort()).toEqual(["claude-t", "claude-u"]);
+  release();
+  await first;
+  k.close();
+  expect(sent.sort()).toEqual(["hb-claude-t", "hb-claude-u"]);
+});
