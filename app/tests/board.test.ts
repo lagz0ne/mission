@@ -519,10 +519,12 @@ test("the host a mission's lead runs on, as its ledger's last host step names it
   // started here again after: the last step says here
   writeFileSync(`${dir}/p/back.jsonl`, [there, step("host: here", "2026-12-15T05:02:00Z"), leg].join("\n") + "\n");
   writeFileSync(`${dir}/p/old.jsonl`, leg + "\n");
+  // a label with a space: all of the name before its checkout
+  writeFileSync(`${dir}/p/mac.jsonl`, [step("host: Build Mac (main folder /w x there; gen 3)", "2026-12-15T05:00:00Z"), leg].join("\n") + "\n");
   const { server, tab } = await joined(dir);
   const got = await tab.run(board.api["board.read"], { input: {} });
   const by = Object.fromEntries(got.projects.flatMap((p) => p.missions).map((m) => [m.slug, m.host]));
-  expect(by).toEqual({ far: "far", back: undefined, old: undefined });
+  expect(by).toEqual({ far: "far", back: undefined, old: undefined, mac: "Build Mac" });
 
   await tab.close();
   await server.close();

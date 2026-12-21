@@ -213,3 +213,33 @@ test("a name two hosts have goes to the first, as findHost takes it: an offline 
     .toEqual({ s2: { server: "srv-a", listed: true, reach: "out" } });
   await server.close();
 });
+
+test("two config keys for one server: the first is the listed host, found by its server id before the second", async () => {
+  const dir = await mkdtemp(`${tmpdir()}/far-keys-`);
+  await writeFile(`${dir}/config.json`, JSON.stringify({ hosts: { a: { serverId: "s1" }, b: { serverId: "s1" } } }));
+  const fake = fakeLink([], false, {
+    hosts: async () => ({
+      self: { label: "home" },
+      hosts: [{ serverId: "s1", label: "far", targetDescription: "ssh://far", status: "online", enabled: true }],
+    }),
+    watchHost: (_server, listener) => {
+      listener({ kind: "all", entries: [] });
+      return () => undefined;
+    },
+  });
+  const side = serverSide(fake.link);
+  const server = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), ...side.capsules],
+    presets: side.presets,
+    tags: [daemonEnv({ MISSION_CONFIG: `${dir}/config.json` })],
+  }).ready;
+  await server.resolve(farMirror);
+
+  await expect
+    .poll(() => server.resolve(farReach), { timeout: 5_000 })
+    .toEqual({ a: { server: "s1", listed: true, reach: "on" }, b: { server: "s1", listed: false, reach: "out" } });
+  // its order kept: a ledger that names s1 finds the listed host first, as findHost does
+  expect(Object.keys(server.resolve(farReach))).toEqual(["a", "b"]);
+  await server.close();
+  await rm(dir, { recursive: true, force: true });
+});

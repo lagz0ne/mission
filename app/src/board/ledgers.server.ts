@@ -110,8 +110,9 @@ export const landedOf = operation({
 /** The words `mission retire` starts its last line with. */
 const retiredWord = "retired: ";
 
-/** A ledger's host step (mission start --host): "host: <name> (...)", or "host: here". */
-const hostWord = /^host: (\S+)/;
+/** A ledger's host step (mission start --host): "host: <name> (<checkout> there; gen <n>)", or "host: here". A name may
+ *  hold spaces (a label): all of it before the checkout. */
+const hostWord = /^host: (\S.*?)(?: \(.* there; gen \d+\))?$/;
 
 /** The linked host the mission's lead runs on: its last host step's name; "here" for none, or a step that says so. */
 export const hostOf = operation({

@@ -1245,15 +1245,16 @@ export const farMirror = resource({
           online: one.status === "online",
         }));
         const was = Object.values(reach.get()).filter((one) => one.listed);
-        // a name two hosts have: the first keeps it, as findHost takes the first (reversed, so fromEntries keeps it)
+        const names = hostNames.run({ input: { words: entries, rows } });
+        // a name two hosts have: the first keeps it, as findHost takes the first; the order stays, so a server id finds
+        // the listed host before a config entry that names it too
         return Object.fromEntries(
-          hostNames
-            .run({ input: { words: entries, rows } })
+          names
+            .filter((one, at) => names.findIndex((other) => other.name === one.name) === at)
             .map(({ name, serverId, listed }) => {
               const before = was.find((one) => one.server === serverId)?.reach ?? "unread";
-              return [name, { server: serverId, listed, reach: listed ? before : "out" }] as const;
-            })
-            .reverse(),
+              return [name, { server: serverId, listed, reach: listed ? before : "out" }];
+            }),
         );
       },
       /** One listed host: watched when it is on and online, else out of reach. */
