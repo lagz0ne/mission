@@ -2,15 +2,16 @@
 // scripts/golden-record-hooks.ts recorded from lead-budget.mjs, lead-ledger.sh and mission-guard.sh.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
 import { guardHook, KEYS_REASON, KEYS_TOOL, keysAsked, makesLead, sendsKeys } from "../server/core/guard.ts";
-import { isLeadAgent, leadOf, sessionStartHook, stopHook } from "../server/core/hooks.ts";
+import { agentRecords } from "../server/core/ctx.ts";
+import { isLeadAgent, leadOf, roadNudge, sessionStartHook, stopHook } from "../server/core/hooks.ts";
 import { fakePort } from "./fake-paseo.ts";
 import { noAge, questioned, stopDelta } from "./golden-delta.ts";
-import { hookCases } from "./hook-cases.ts";
+import { hookCases, holdSays } from "./hook-cases.ts";
 import { agents, buildWorld, fixtures, NOW, ROOT, STATE, worldConfig } from "./world.ts";
 
 const GOLD: { name: string; stdout: string; code: number; log?: string }[] = JSON.parse(readFileSync(join(import.meta.dir, "golden-hooks.json"), "utf8"));
@@ -18,10 +19,24 @@ const LOG = join(ROOT, "home", ".cache", "lead-budget", "road-nudge.log");
 const cases = hookCases(fixtures());
 // what the bash hooks said, with the changes the human said yes to (leg six, 12-08: the Stop block, the question rule)
 const said = (s: string): string => noAge(questioned(stopDelta(s)));
+// The goal loop (the human, 12-21: a mission runs on until its goal is met or it is retired): the Stop hook holds a lead
+// that has a ready leg and no worker, before it looks at the report. In the world the first and the third mission of
+// alpha have legs that are now or next, and no agent of the world is a worker. So these turn ends, which the bash hook
+// let pass or sent back for their road, now end in the hold. The road nudge under the hold still says what bash said.
+const FX = fixtures(), HOLD_0 = holdSays(`alpha/${FX.missions.alpha[0]}`, "n8, n0h, n0b, n0c and 3 more"), HOLD_2 = holdSays(`alpha/${FX.missions.alpha[2]}`, "wonago, cipo, civow, wokihoh and 1 more");
+const HELD: Record<string, string> = Object.fromEntries([
+  ...["a report with its road, to the human", "a report with no road", "jobs, with a road and no leg that waits", "a turn that is no report", "WAITING in the middle is no report",
+    "signs before WAITING, small letters, empty lines after it", "an agent with two records", "no last message"].map((name) => ["stop: " + name, HOLD_0]),
+  ...["jobs, while legs wait on the human", "jobs and no road, while legs wait on the human", "the old word workers"].map((name) => ["stop: " + name, HOLD_2]),
+]);
+const block = (reason: string): string => JSON.stringify({ decision: "block", reason });
+/** what the hook says at the end of a case: the hold where it holds, else what bash said */
+const end = (name: string, gold: string): string => (name in HELD ? block(HELD[name]) : said(gold));
 
 describe("the lead hooks say what the bash hooks said", () => {
   test("each case has its golden record, and some cases do say something", () => {
     expect(GOLD.map((g) => g.name)).toEqual(cases.map((c) => c.name));
+    for (const name of Object.keys(HELD)) expect(cases.map((c) => c.name)).toContain(name);
     for (const hook of ["stop", "session-start", "guard"]) expect(GOLD.filter((g) => g.name.startsWith(hook) && g.stdout !== "").length).toBeGreaterThan(2);
   });
   let built = false;
@@ -34,6 +49,13 @@ describe("the lead hooks say what the bash hooks said", () => {
       if (c.hook === "guard") stdout = guardHook(c.stdin);
       else if (c.hook === "stop") stdout = stopHook(cfg, id, c.stdin, () => NOW);
       else stdout = await sessionStartHook(cfg, id, async (argv) => runCli(argv, { cfg, agentId: id, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) }));
+      if (c.name in HELD) {
+        // the hold speaks first, and the road nudge wrote no line; then the road nudge alone, as the bash hook was
+        expect({ name: c.name, stdout }).toEqual({ name: c.name, stdout: block(HELD[c.name]) });
+        expect(existsSync(LOG)).toBe(false);
+        const reason = roadNudge(cfg, leadOf(agentRecords(cfg, id)[0]?.labels)!, JSON.parse(c.stdin).last_assistant_message, id, () => NOW);
+        stdout = reason === null ? "" : block(reason);
+      }
       expect({ name: c.name, stdout: noAge(stdout) }).toEqual({ name: c.name, stdout: said(g.stdout) });
       // the new words of the Stop block, as they are (not only through stopDelta)
       if (c.name === "stop: a report with no road") expect(stdout).toContain("Then send only the output of mission road alpha/");
@@ -53,20 +75,21 @@ describe("the hook bin, as Claude Code starts it", () => {
   // no daemon of this machine is named here: a hook that needs Paseo and gets none says nothing, it reaches nothing real
   const env = (agent?: string): Record<string, string> => ({ PATH: process.env.PATH ?? "", HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: "off", MISSION_NOW: String(NOW / 1000), ...(agent ? { PASEO_AGENT_ID: agent } : {}) });
   const pick = (name: string) => { const i = cases.findIndex((c) => c.name === name); if (i === -1) throw new Error("no case: " + name); return { c: cases[i], g: GOLD[i] }; };
-  for (const name of ["guard: a lead made with paseo run", "guard: paseo run with no lead label", "stop: a report with no road", "stop: a report with its road, to the human", "session-start: a lead that runs", "session-start: a chat that is no lead"]) {
+  // two ends in the hold, two in the road nudge (no ledger, a reporter), one that passes (each leg of its road is done)
+  for (const name of ["guard: a lead made with paseo run", "guard: paseo run with no lead label", "stop: a report with no road", "stop: a report with its road, to the human", "stop: a lead of a mission with no ledger", "stop: a reporter with no board", "stop: jobs, with a road", "session-start: a lead that runs", "session-start: a chat that is no lead"]) {
     test(name, () => {
       buildWorld();
       const { c, g } = pick(name), r = spawnSync(BIN, [c.hook], { input: c.stdin, encoding: "utf8", cwd: ROOT, env: env(c.agent) });
-      expect({ stdout: noAge(r.stdout), code: r.status }).toEqual({ stdout: said(g.stdout), code: 0 });
+      expect({ stdout: noAge(r.stdout), code: r.status }).toEqual({ stdout: end(name, g.stdout), code: 0 });
     }, 30_000);
   }
   // the starter takes node when a machine has no bun; node runs TypeScript from version 22.18 on
   const node = spawnSync("node", ["--version"], { encoding: "utf8" }), [major, minor] = (node.stdout ?? "").replace("v", "").split(".").map(Number);
   test.skipIf(node.status !== 0 || major < 22 || (major === 22 && minor < 18))("with node in place of bun, the hooks say the same", () => {
     buildWorld();
-    for (const name of ["guard: a lead made with paseo run", "guard: paseo run with no lead label", "stop: a report with no road", "session-start: a lead that runs"]) {
+    for (const name of ["guard: a lead made with paseo run", "guard: paseo run with no lead label", "stop: a report with no road", "stop: a lead of a mission with no ledger", "session-start: a lead that runs"]) {
       const { c, g } = pick(name), r = spawnSync("node", [BIN + ".ts", c.hook], { input: c.stdin, encoding: "utf8", cwd: ROOT, env: { ...env(c.agent), NODE_NO_WARNINGS: "1" } });
-      expect({ name, stdout: noAge(r.stdout), code: r.status }).toEqual({ name, stdout: said(g.stdout), code: 0 });
+      expect({ name, stdout: noAge(r.stdout), code: r.status }).toEqual({ name, stdout: end(name, g.stdout), code: 0 });
     }
   }, 60_000);
   test("a fault of the hook itself never stops a session: no output, exit 0", () => {

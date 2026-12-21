@@ -1,15 +1,87 @@
-// The lead hooks: what a lead is told when its turn ends with a report that has no road, and when its context was
-// compacted. The plugin and the hooks of Claude Code both use these, so both say the same.
+// The lead hooks: what a lead is told when its turn ends while a leg of its road is ready (the hold of the goal loop),
+// when it ends with a report that has no road, and when its context was compacted. The plugin and the hooks of Claude
+// Code both use the road nudge, so both say the same; the hold is the Stop hook's alone (Paseo cannot hold a turn back).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
-import { agentRecords } from "./ctx.ts";
+import { agentFiles, agentRecords } from "./ctx.ts";
 
 export interface Lead { project: string; mission: string }
 /** The mission of a lead, from the labels of its agent; null for each other agent. */
 export function leadOf(labels: Record<string, unknown> | null | undefined): Lead | null {
   const L = labels ?? {};
   return L.role === "lead" && typeof L.project === "string" && L.project !== "" && typeof L.mission === "string" && L.mission !== "" ? { project: L.project, mission: L.mission } : null;
+}
+
+/** The word after "WAITING:" on the last line of the text a turn ended with, as written; null when it ends with no such line. */
+function waitsOn(lastMessage: string): string | null {
+  const end = String(lastMessage || "").trim().split("\n").filter((x) => x.trim()).pop() || "";
+  return /^\W*WAITING:\s*(human|jobs|workers)/i.exec(end)?.[1] ?? null;
+}
+
+interface LegNow { state: string; waits: string[] }
+/** The legs of a mission as the last lines of its ledger leave them: the state of each, and the legs it waits on (the
+ *  last --waits wins, "" clears it, a cut ends it: as src/mission/ledger.ts reads them). A leg line of the bash CLI has
+ *  no waits: such a leg waits on nothing. No ledger: no legs. */
+function roadOf(cfg: Config, L: Lead): Record<string, LegNow> {
+  const road: Record<string, LegNow> = Object.create(null);
+  try {
+    for (const x of readFileSync(join(cfg.ledgerDir, L.project, L.mission + ".jsonl"), "utf8").split("\n")) {
+      if (!x.includes('"kind":"leg"')) continue;
+      try {
+        const j = JSON.parse(x);
+        if (j.kind !== "leg" || !j.leg) continue;
+        const g = road[j.leg] ?? (road[j.leg] = { state: "", waits: [] });
+        g.state = j.state;
+        if (j.state === "cut") g.waits = [];
+        else if (typeof j.waits === "string") g.waits = j.waits.split(",").map((w: string) => w.trim()).filter((w: string) => w !== "");
+      } catch { /* a line that is not JSON */ }
+    }
+  } catch { /* no ledger: no road */ }
+  return road;
+}
+
+/** Does a worker of this mission run now: an agent with the labels role=worker and this project and mission (as
+ *  docs/research/mediator-2/worker.md starts it), running, by the record Paseo keeps of it on disk in one of the homes. */
+function workerRuns(cfg: Config, L: Lead, homes: readonly string[]): boolean {
+  for (const home of homes) for (const f of agentFiles({ ...cfg, paseoHome: home }, (n) => n.endsWith(".json"))) {
+    try {
+      const text = readFileSync(f, "utf8");
+      if (!text.includes('"worker"')) continue;
+      const r = JSON.parse(text), l = r.labels ?? {};
+      if (l.role === "worker" && l.project === L.project && l.mission === L.mission && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing")) return true;
+    } catch { /* a record that does not read is no worker */ }
+  }
+  return false;
+}
+
+/**
+ * The hold of the goal loop (the human, 12-21: a mission, once given, runs on until its goal is met or it is retired).
+ * A lead may end a turn only when nothing can move. A leg is ready when it is now or next and no leg it waits on is
+ * ask, now or next. While a leg is ready, a turn end is held, but for two cases: a worker of the mission runs (the
+ * lead waits on it), or the turn ends with "WAITING: human" while a leg is ask (the human sees the question). Gives
+ * what to tell the lead, or null when the turn may end. A reporter has no road of its own.
+ * Each hold is one line in ~/.cache/lead-budget/loop-hold.log; the log of the road nudge keeps its own count.
+ */
+export function loopHold(cfg: Config, L: Lead, lastMessage: string, agentId: string, homes: readonly string[] = [cfg.paseoHome], now: () => number = Date.now): string | null {
+  if (L.mission === "reporter") return null;
+  const road = roadOf(cfg, L), ids = Object.keys(road), open = (id: string): boolean => /^(ask|now|next)$/.test(road[id]?.state ?? "");
+  const free = (state: string): string[] => ids.filter((id) => road[id].state === state && !road[id].waits.some(open));
+  // the legs in work first: they are what the lead goes on with
+  const ready = [...free("now"), ...free("next")];
+  if (ready.length === 0) return null;
+  const kind = waitsOn(lastMessage)?.toLowerCase() ?? "none", ps = `${L.project}/${L.mission}`;
+  if (kind === "human" && ids.some((id) => road[id].state === "ask")) return null;
+  // last, as it reads each record of the homes: most turn ends never get here
+  if (workerRuns(cfg, L, homes)) return null;
+  try {
+    const dir = join(cfg.home, ".cache", "lead-budget");
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(join(dir, "loop-hold.log"), `${new Date(now()).toISOString()} ${String(agentId).slice(0, 7)} ${ps} ${kind} ready:${ready.join(",")}\n`);
+  } catch { /* the log is not worth a failure */ }
+  return `Go on. Ready on your road: ${ready.length > 4 ? `${ready.slice(0, 4).join(", ")} and ${ready.length - 4} more` : ready.join(", ")}. No worker of ${ps} runs. Do the next step now. `
+    + "A turn ends only when nothing can move: a leg is ask (WAITING: human - <question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). "
+    + `A leg that waits on another leg: mission leg ${ps} <leg> next "<what>" --waits <leg>.`;
 }
 
 /**
@@ -19,17 +91,10 @@ export function leadOf(labels: Record<string, unknown> | null | undefined): Lead
  * Each nudge is one line in ~/.cache/lead-budget/road-nudge.log, the file the bash hook wrote, so one count goes on.
  */
 export function roadNudge(cfg: Config, L: Lead, lastMessage: string, agentId: string, now: () => number = Date.now): string | null {
-  const msg = String(lastMessage || "").trim(), end = msg.split("\n").filter((x) => x.trim()).pop() || "";
-  const m = /^\W*WAITING:\s*(human|jobs|workers)/i.exec(end);
-  if (!m) return null;
-  const kind = m[1].toLowerCase(), ps = `${L.project}/${L.mission}`, last: Record<string, string> = {};
-  try {
-    for (const x of readFileSync(join(cfg.ledgerDir, L.project, L.mission + ".jsonl"), "utf8").split("\n")) {
-      if (!x.includes('"kind":"leg"')) continue;
-      try { const j = JSON.parse(x); if (j.kind === "leg" && j.leg) last[j.leg] = j.state; } catch { /* a line that is not JSON */ }
-    }
-  } catch { /* no ledger: no road */ }
-  const hasRoad = Object.keys(last).length > 0, asks = Object.keys(last).filter((k) => last[k] === "ask");
+  const msg = String(lastMessage || "").trim(), word = waitsOn(lastMessage);
+  if (word === null) return null;
+  const kind = word.toLowerCase(), ps = `${L.project}/${L.mission}`, road = roadOf(cfg, L);
+  const hasRoad = Object.keys(road).length > 0, asks = Object.keys(road).filter((k) => road[k].state === "ask");
   // A reporter shows the board of its project, not a road, and has no questions of its own.
   const rep = L.mission === "reporter", noRoad = !msg.includes("· road ·") && !(rep && msg.includes("· board ·")), hidden = !rep && kind !== "human" && asks.length > 0;
   if (!noRoad && !hidden) return null;
@@ -41,7 +106,7 @@ export function roadNudge(cfg: Config, L: Lead, lastMessage: string, agentId: st
   const parts: string[] = [];
   if (!hasRoad) parts.push(`Your mission has no road yet. Write it from the mission page and plan, from the start to the end, in order: mission leg ${ps} <leg> done|now|next|ask "<what>".`);
   else if (noRoad) parts.push(rep ? `Your report to the human has no board. Run: mission board ${L.project}.` : `Your report to the human has no road. Run: mission road ${ps}.`);
-  if (hidden) parts.push(`Legs on your road wait on the human: ${asks.join(", ")}. Your end line says WAITING: ${m[1]}, so the human does not see it. End with: WAITING: human - <question, your pick>, even while jobs run. A leg that does not wait on the human now: mission leg ${ps} <leg> next "<what>" [--after <leg>].`);
+  if (hidden) parts.push(`Legs on your road wait on the human: ${asks.join(", ")}. Your end line says WAITING: ${word}, so the human does not see it. End with: WAITING: human - <question, your pick>, even while jobs run. A leg that does not wait on the human now: mission leg ${ps} <leg> next "<what>" [--after <leg>].`);
   // not the whole report again: the human has read its news; a second copy made each miss a doubled report (leg six,
   // the human's yes 12-08: 47 of them since 12-01 in road-nudge.log)
   parts.push(!hasRoad || noRoad
@@ -52,6 +117,11 @@ export function roadNudge(cfg: Config, L: Lead, lastMessage: string, agentId: st
 
 /** The first record Paseo keeps of an agent names its mission, as the bash hook read it. */
 const leadByRecord = (cfg: Config, agentId: string): Lead | null => leadOf(agentRecords(cfg, agentId)[0]?.labels);
+/** The same over more than one home of Paseo: the first home that has a record of the agent names its mission. */
+const leadIn = (cfg: Config, agentId: string, homes: readonly string[]): Lead | null => {
+  for (const home of homes) { const all = agentRecords({ ...cfg, paseoHome: home }, agentId); if (all.length > 0) return leadOf(all[0].labels); }
+  return null;
+};
 
 /** Is this agent a lead: on another host, by the token file its start put there (server/lead-shim.ts, a fixed folder
  *  under home); at home, by the record Paseo keeps of it. An id that is no agent id, or a record that does not read: no. */
@@ -61,15 +131,20 @@ export function isLeadAgent(cfg: Config, agentId: string, home: string): boolean
   try { return leadByRecord(cfg, agentId) !== null; } catch { return false; }
 }
 
-/** The Stop hook of Claude Code: gets the event as JSON, gives the answer to print. "" lets the turn end. */
-export function stopHook(cfg: Config, agentId: string, input: string, now: () => number = Date.now): string {
+/**
+ * The Stop hook of Claude Code: gets the event as JSON, gives the answer to print. "" lets the turn end.
+ * homes: the homes of Paseo that hold the records of the lead and of its workers. The agents Mission starts in its own
+ * daemon have theirs in that daemon's home, not in cfg.paseoHome (bin/mission-hook gives both).
+ */
+export function stopHook(cfg: Config, agentId: string, input: string, now: () => number = Date.now, homes: readonly string[] = [cfg.paseoHome]): string {
   let h: any;
   try { h = JSON.parse(input); } catch { return ""; }
   // stop_hook_active: this turn was sent back once already. agent_id: a helper inside the session, not the lead.
   if (!h || h.stop_hook_active || h.agent_id || !agentId) return "";
-  const L = leadByRecord(cfg, agentId);
+  const all = [...new Set(homes)], L = leadIn(cfg, agentId, all);
   if (!L) return "";
-  const reason = roadNudge(cfg, L, h.last_assistant_message, agentId, now);
+  // the hold first: a lead with a ready leg goes on; it does not mend a report that it should not send yet
+  const reason = loopHold(cfg, L, h.last_assistant_message, agentId, all, now) ?? roadNudge(cfg, L, h.last_assistant_message, agentId, now);
   return reason === null ? "" : JSON.stringify({ decision: "block", reason });
 }
 
