@@ -96,35 +96,62 @@ export const openAdd = operation({
   },
 });
 
-/** The choices after a change: Codex has no token (a subscription then); a token keeps one server, the last picked. */
-const choiceOf = operation({
-  label: "accounts.add.choice",
+/** The servers a kind can use: a token one (the last picked); a subscription and a Codex key only this server (home). */
+const usableOf = operation({
+  label: "accounts.add.usable",
   run: (
     _,
     {
-      input: { was, input },
+      input,
+    }: {
+      input: {
+        harness: AddDraft["harness"];
+        kind: AddDraft["kind"];
+        servers: string[];
+        home: string;
+      };
+    },
+  ) => {
+    const { harness, kind, servers, home } = input;
+    const here = kind === "subscription" || (harness === "codex" && kind === "apikey");
+    const usable = here ? servers.filter((one) => one === home) : servers;
+    return kind === "token" ? usable.slice(-1) : usable;
+  },
+});
+
+/**
+ * The choices after a change: Codex has no token (a subscription then); a token keeps one server, the last picked; a
+ * subscription and a Codex key keep only this server (home), as only it can take them.
+ */
+const choiceOf = operation({
+  label: "accounts.add.choice",
+  depends: { usableOf },
+  run: (
+    { usableOf },
+    {
+      input: { was, input, home },
     }: {
       input: {
         was: AddDraft;
         input: { harness?: AddDraft["harness"]; kind?: AddDraft["kind"]; servers?: string[] };
+        home: string;
       };
     },
   ) => {
     const harness = input.harness ?? was.harness;
     const asked = input.kind ?? was.kind;
     const kind = harness === "codex" && asked === "token" ? "subscription" : asked;
-    const servers = input.servers ?? was.servers;
-    return {
-      harness,
-      asked,
-      chosen: kind,
-      servers: kind === "token" ? servers.slice(-1) : servers,
-    };
+
+    const servers = usableOf.run({
+      input: { harness, kind, servers: input.servers ?? was.servers, home },
+    });
+    return { harness, asked, chosen: kind, servers };
   },
 });
 
 /**
- * Sets a choice of the dialog. Codex has no token kind; a token runs on one server, so it keeps the first picked. A
+ * Sets a choice of the dialog. Codex has no token kind; a token runs on one server, so it keeps the first picked; a
+ * kind only this server can take drops the others. A
  * choice changed after the add starts again from it: the add is forgotten.
  */
 export const setAdd = operation({
@@ -135,10 +162,19 @@ export const setAdd = operation({
     servers: z.optional(z.array(z.string())),
     name: z.optional(z.string()),
   }),
-  depends: { draft: addDraft.controller, choiceOf },
-  run: ({ draft, choiceOf }, { input }) => {
+  depends: { draft: addDraft.controller, book: loginBook.controller, choiceOf },
+  run: ({ draft, book, choiceOf }, { input }) => {
     const was = draft.get();
-    const { harness, asked, chosen: kind, servers } = choiceOf.run({ input: { was, input } });
+    const got = book.get();
+    const home = (got.kind === "read" ? got.servers.at(0)?.server : undefined) ?? "";
+    const {
+      harness,
+      asked,
+      chosen: kind,
+      servers,
+    } = choiceOf.run({
+      input: { was, input, home },
+    });
 
     draft.set({
       ...was,
@@ -184,18 +220,44 @@ const mergedOf = operation({
   },
 });
 
-/** What the add asks: the draft's choices, on each server it picked; after an add, on those that failed (try again). */
+/**
+ * The servers an add asks: those picked; after an add, those that failed (try again); back: the server a move took the
+ * token off (put it back).
+ */
+const targetOf = operation({
+  label: "accounts.add.target",
+  run: (_, { input: { was, back } }: { input: { was: AddDraft; back: boolean } }) => {
+    const before = was.added?.kind === "added" ? was.added : null;
+    if (back && was.added?.kind === "adrift") return { before, servers: [was.added.from.server] };
+
+    const failed = before?.servers.flatMap((one) => (one.state === "failed" ? [one.server] : []));
+    return { before, servers: failed ?? was.servers };
+  },
+});
+
+/**
+ * What the add asks: the draft's choices, on each server it picked; after an add, on those that failed (try again);
+ * back: on the server a move took the token off.
+ */
 const askOf = operation({
   label: "accounts.add.ask",
+  depends: { targetOf },
   run: (
-    _,
-    { input }: { input: { was: AddDraft; secret: string | undefined; move: boolean | undefined } },
+    { targetOf },
+    {
+      input,
+    }: {
+      input: {
+        was: AddDraft;
+        secret: string | undefined;
+        move: boolean | undefined;
+        back: boolean | undefined;
+      };
+    },
   ) => {
-    const { was, secret, move } = input;
-    const before = was.added?.kind === "added" ? was.added : null;
-    const servers = before
-      ? before.servers.flatMap((one) => (one.state === "failed" ? [one.server] : []))
-      : was.servers;
+    const { was, secret, move, back } = input;
+    const { before, servers } = targetOf.run({ input: { was, back: back === true } });
+
     const ask: AccountAdd = {
       harness: was.harness,
       kind: was.kind,
@@ -216,7 +278,11 @@ const askOf = operation({
  */
 export const addAccount = operation({
   label: "accounts.add.tab",
-  input: z.object({ secret: z.optional(z.string()), move: z.optional(z.boolean()) }),
+  input: z.object({
+    secret: z.optional(z.string()),
+    move: z.optional(z.boolean()),
+    back: z.optional(z.boolean()),
+  }),
   depends: {
     add: bridge.api["accounts.add"],
     draft: addDraft.controller,
@@ -232,7 +298,9 @@ export const addAccount = operation({
     { input },
   ) => {
     const was = draft.get();
-    const { before, ask } = askOf.run({ input: { was, secret: input.secret, move: input.move } });
+    const { before, ask } = askOf.run({
+      input: { was, secret: input.secret, move: input.move, back: input.back },
+    });
     draft.set({ ...was, busy: true });
 
     const answer = await add
@@ -292,7 +360,13 @@ export const forgetAdd = operation({
   input: z.object({}),
   depends: { draft: addDraft.controller },
   run: ({ draft }) => {
-    draft.set({ ...draft.get(), added: null });
+    const was = draft.get();
+    // a partial add and a token on no server stay: the next paste tries again from them
+    if (was.added?.kind === "added" || was.added?.kind === "adrift") {
+      return { kind: "kept" } as const;
+    }
+
+    draft.set({ ...was, added: null });
     return { kind: "forgot" } as const;
   },
 });

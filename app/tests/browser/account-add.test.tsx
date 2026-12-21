@@ -484,24 +484,48 @@ test("an add that fails on a server: Try again asks only there; failed everywher
       servers: [on("home", "added"), on("lab", "failed")],
     });
 
-    // again: lab only, and its new word takes the place of its old one
-    addNow.answer = (ask) => ({ kind: "added", servers: ask.servers.map((at) => on(at, "added")) });
-    expect(await live.run(addAccount, { input: { secret: "key-test-1-abcdefgh" } })).toEqual({
-      kind: "added",
-      servers: [on("home", "added"), on("lab", "added")],
-    });
-    expect(addNow.asked.at(-1)?.servers).toEqual(["lab"]);
-
-    // the check: lab's profile is not in the logins yet
+    // the check: lab failed (Paste it again), and this server's profile is in the logins
     loginsNow.book = {
       ...loginsNow.book,
       logins: [login("key-keys", "Keys", "apikey", [place("home", "claude-keys")])],
     };
+    await live.run(stepAdd, { input: { step: 4 } });
     const checked = await live.run(checkAdd, { input: {} });
     expect(checked.kind === "checked" ? checked.checks.map((one) => one.state) : []).toEqual([
       "signedin",
+      "failed",
+    ]);
+
+    // Paste it again, through the form: the key typed keeps the partial add, and only lab is asked again
+    await expect.poll(() => inDialog("[data-check='lab'] [data-retry]")).not.toBeNull();
+    await click(inDialog("[data-check='lab'] [data-retry]"));
+    await expect.poll(step).toBe("3");
+    addNow.answer = (ask) => ({ kind: "added", servers: ask.servers.map((at) => on(at, "added")) });
+    await type("input[name='secret']", "key-test-1-abcdefgh");
+    expect(live.resolve(addDraft).added?.kind).toBe("added");
+    await click(inDialog("[data-save-secret]"));
+    await expect.poll(step).toBe("4");
+    expect(addNow.asked.at(-1)?.servers).toEqual(["lab"]);
+    expect(live.resolve(addDraft).added).toEqual({
+      kind: "added",
+      servers: [on("home", "added"), on("lab", "added")],
+    });
+
+    // a server not in the logins yet: not seen yet
+    loginsNow.book = { ...loginsNow.book, logins: [] };
+    const missing = await live.run(checkAdd, { input: {} });
+    expect(missing.kind === "checked" ? missing.checks.map((one) => one.state) : []).toEqual([
+      "missing",
       "missing",
     ]);
+
+    // a kind only this server takes drops the others picked
+    await live.run(setAdd, { input: { kind: "apikey", servers: ["home", "lab"] } });
+    await live.run(setAdd, { input: { kind: "subscription" } });
+    expect(live.resolve(addDraft).servers).toEqual(["home"]);
+    await live.run(setAdd, { input: { kind: "apikey", servers: ["home", "lab"] } });
+    await live.run(setAdd, { input: { harness: "codex" } });
+    expect(live.resolve(addDraft).servers).toEqual(["home"]);
 
     // a subscription added nowhere: not a success; Next stays, and Try again is offered
     expect(await live.run(openAdd, { input: { open: true } })).toEqual({ kind: "open" });
@@ -597,6 +621,52 @@ test("while an add runs the dialog stays; an add whose draft closed is dropped; 
     expect(
       await live.run(leadsFirst, { input: { server: "lab", provider: "gone", sheet: false } }),
     ).toEqual({ kind: "missing" });
+  } finally {
+    await close();
+  }
+});
+
+test("a move whose save here fails: the token is on no server; Try again here, or Put it back, with the token still pasted", async () => {
+  await page.viewport(1440, 900);
+  const { live, close } = await mount();
+
+  try {
+    expect(await live.run(openAdd, { input: { open: true } })).toEqual({ kind: "open" });
+    await live.run(setAdd, { input: { kind: "token", name: "Moved" } });
+    await live.run(stepAdd, { input: { step: 3 } });
+    const adrift = {
+      kind: "adrift",
+      why: "Not saved on This server: disk full. The token left lab, so it is on no server now.",
+      from: { server: "lab", name: "lab" },
+    } as const;
+    addNow.answer = () => adrift;
+    await type("input[name='secret']", TOKEN);
+    await click(inDialog("[data-save-secret]"));
+    await expect.poll(() => words("[data-adrift]")).toContain("it is on no server now");
+    expect(words("[data-adrift-back]")).toBe("Put it back on lab");
+
+    // Try again here: the same token, on this server, no move
+    await click(inDialog("[data-adrift-retry]"));
+    await expect.poll(() => addNow.asked.length).toBeGreaterThan(1);
+    expect(addNow.asked.at(-1)).toMatchObject({ servers: ["home"], secret: "secret" });
+    expect(addNow.asked.at(-1)?.move).toBeUndefined();
+
+    // Put it back on lab: the token goes back to the server it left
+    await expect.poll(() => inDialog("[data-adrift-back]")).not.toBeNull();
+    addNow.answer = (ask) => ({
+      kind: "added",
+      servers: ask.servers.map((at) => ({
+        server: at,
+        name: at,
+        id: "claude-moved",
+        state: "added",
+        why: "",
+      })),
+    });
+    await click(inDialog("[data-adrift-back]"));
+    await expect.poll(step).toBe("4");
+    expect(addNow.asked.at(-1)).toMatchObject({ servers: ["lab"], secret: "secret" });
+    expect(document.body.innerHTML).not.toContain(TOKEN);
   } finally {
     await close();
   }

@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 
 import { exits } from "@tinkered/cli/test";
@@ -59,6 +67,8 @@ async function servers(start: Record<string, Record<string, Set>>) {
   const broken = new Set<string>();
   const deaf = new Set<string>();
   const wrong = new Set<string>();
+  /** servers that keep a profile but drop its env (its token) */
+  const strip = new Set<string>();
   const fed: string[] = [];
   const fail = { on: (_at: string, _patch: string) => "" };
 
@@ -85,7 +95,10 @@ async function servers(start: Record<string, Record<string, Set>>) {
       const patch = Object.fromEntries(Object.entries(Object(args[0]).providers ?? {}));
       const next = merged(providers[at] ?? {}, patch);
       providers[at] = Object.fromEntries(
-        Object.entries(next).map(([id, set]) => [id, Object(set)]),
+        Object.entries(next).map(([id, set]) => [
+          id,
+          strip.has(at) && id in patch ? { ...Object(set), env: {} } : Object(set),
+        ]),
       );
       return {};
     },
@@ -135,6 +148,7 @@ async function servers(start: Record<string, Record<string, Set>>) {
     broken,
     deaf,
     wrong,
+    strip,
     fed,
     fail,
     add,
@@ -264,6 +278,7 @@ test("a token and a key: kept in the profile's folder here (before Paseo shows i
       servers: [{ id: "codex-bad", state: "failed", why: "codex did not take the key." }],
     });
     expect(made.providers.home?.["codex-bad"]).toBeUndefined();
+    expect(existsSync(made.folder("codex-bad"))).toBe(false);
 
     // a server whose config does not read: that server fails, with why
     made.broken.add("lab");
@@ -404,7 +419,7 @@ test("Move it here: refused while a lead runs on it there; else saved here first
       servers: [{ server: "home", name: "Home", id: "claude-moved", state: "added", why: "" }],
     });
     // saved here and read back first; then off on lab: its token emptied (every other env key kept), the profile off
-    expect(made.patched.map((one) => one.split(" ")[0])).toEqual(["home", "lab"]);
+    expect(made.patched.map((one) => one.split(" ")[0])).toEqual(["lab", "home"]);
     expect(made.providers.lab?.["claude-old"]).toEqual({
       extends: "claude",
       label: "old",
@@ -423,7 +438,7 @@ test("Move it here: refused while a lead runs on it there; else saved here first
   }
 });
 
-test("a move that does not finish takes the token back off here, and says both results", async () => {
+test("Move it here, step 1: the token must leave its server, confirmed, before anything is written here", async () => {
   const made = await servers({
     home: {},
     lab: { "claude-old": { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } } },
@@ -437,44 +452,102 @@ test("a move that does not finish takes the token back off here, and says both r
       secret: TOKEN,
       move: true,
     };
-    // lab does not keep the patch: the token stays there, so it comes back off here
+    // lab does not keep the patch: the token stays there
     made.deaf.add("lab");
     expect(await made.add(ask)).toEqual({
       kind: "refused",
-      why: "The token is still on lab. It was taken back off Home.",
+      why: "The token is still on lab. Nothing was written on Home.",
     });
-    const file = `${made.folder("claude-twice")}/settings.json`;
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ env: {} });
-    expect(made.providers.home?.["claude-twice"]?.enabled).toBe(false);
-    expect(made.providers.lab?.["claude-old"]?.env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN });
+    expect(made.providers.home).toEqual({});
 
-    // lab refuses the write: why (never the token), and it comes back off here
+    // lab refuses the write: why (never the token)
     made.deaf.clear();
-    made.providers.home = {};
     made.fail.on = (at) => (at === "lab" ? `bad value ${TOKEN}` : "");
-    expect(await made.add({ ...ask, name: "thrice" })).toEqual({
+    expect(await made.add(ask)).toEqual({
       kind: "failed",
-      error: "Could not take the token off lab: bad value •••. It was taken back off Home.",
+      error: "Could not take the token off lab: bad value •••. Nothing was written on Home.",
     });
+    expect(made.providers.home).toEqual({});
 
-    // and when taking it back fails too, both are said
-    made.providers.home = {};
-    made.fail.on = (at, patch) =>
-      at === "lab" || patch.includes('"enabled":false') ? `bad value ${TOKEN}` : "";
-    expect(await made.add({ ...ask, name: "four" })).toEqual({
-      kind: "failed",
-      error:
-        "Could not take the token off lab: bad value •••. Taking it back off Home failed too: bad value •••. It runs on both now: take it off one by hand.",
+    // lab takes the patch, then does not answer: it may still have it
+    made.fail.on = (at) => {
+      if (at === "lab") made.broken.add("lab");
+      return "";
+    };
+    expect(await made.add(ask)).toEqual({
+      kind: "refused",
+      why: "Could not confirm it left lab. Nothing was written on Home.",
     });
+    expect(made.providers.home).toEqual({});
+  } finally {
+    await made.scope.close();
+  }
+});
 
-    // a write here that fails: not added, and lab keeps its token
-    made.providers.home = {};
+test("Move it here, step 2: a save here that fails leaves the token on no server, and says so", async () => {
+  const made = await servers({
+    home: {},
+    lab: { "claude-old": { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } } },
+  });
+  try {
     made.fail.on = (at) => (at === "home" ? `bad value ${TOKEN}` : "");
-    expect(await made.add({ ...ask, name: "five" })).toEqual({
-      kind: "added",
-      servers: [{ server: "home", name: "Home", id: "", state: "failed", why: "bad value •••" }],
+    expect(
+      await made.add({
+        harness: "claude",
+        kind: "token",
+        servers: ["home"],
+        name: "five",
+        secret: TOKEN,
+        move: true,
+      }),
+    ).toEqual({
+      kind: "adrift",
+      why: "Not saved on Home: bad value •••. The token left lab, so it is on no server now.",
+      from: { server: "lab", name: "lab" },
     });
-    expect(made.providers.lab?.["claude-old"]?.env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN });
+    expect(made.providers.lab?.["claude-old"]?.env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "" });
+    // the write failed, so its new folder (with the token in it) is gone
+    expect(existsSync(made.folder("claude-five"))).toBe(false);
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("a token is added only when its fingerprint reads back; a failed add's folder is never taken up again", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  try {
+    // lab keeps the profile but not its token
+    made.strip.add("lab");
+    expect(
+      await made.add({
+        harness: "claude",
+        kind: "token",
+        servers: ["lab"],
+        name: "lost",
+        secret: TOKEN,
+      }),
+    ).toEqual({
+      kind: "added",
+      servers: [
+        {
+          server: "lab",
+          name: "lab",
+          id: "claude-lost",
+          state: "failed",
+          why: "Paseo did not keep the profile",
+        },
+      ],
+    });
+
+    // a folder left on disk with no profile: a new add takes a fresh one
+    mkdirSync(made.folder("claude-stale"), { recursive: true });
+    writeFileSync(`${made.folder("claude-stale")}/settings.json`, "{}");
+    expect(
+      await made.add({ harness: "claude", kind: "subscription", servers: ["home"], name: "stale" }),
+    ).toMatchObject({ kind: "added", servers: [{ id: "claude-stale-2", state: "added" }] });
+    expect(made.providers.home?.["claude-stale-2"]?.env).toEqual({
+      CLAUDE_CONFIG_DIR: made.folder("claude-stale-2"),
+    });
   } finally {
     await made.scope.close();
   }

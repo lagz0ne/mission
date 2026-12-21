@@ -299,10 +299,12 @@ export type AccountAddedOn = {
 /**
  * An account added (each server's word), or why not: the token runs on another server (its name, and the profile there:
  * a token runs on one server), a refusal (leads: the server row whose leads must move first), or a failure. No answer
- * holds the token or the key.
+ * holds the token or the key. adrift: a move took the token off its server (from) but could not save it here; the
+ * dialog still holds it, to try again here or put it back there.
  */
 export type AccountAdded =
   | { kind: "added"; servers: AccountAddedOn[] }
   | { kind: "elsewhere"; server: string; provider: string }
   | { kind: "refused"; why: string; leads?: { server: string; provider: string } }
-  | { kind: "failed"; error: string };
+  | { kind: "failed"; error: string }
+  | { kind: "adrift"; why: string; from: { server: string; name: string } };

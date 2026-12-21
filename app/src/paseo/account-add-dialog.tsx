@@ -20,7 +20,7 @@ import {
   setAdd,
   stepAdd,
 } from "./account-add";
-import type { AccountAdd, AccountAdded } from "./account-contract";
+import type { AccountAdd, AccountAdded, AccountAddedOn } from "./account-contract";
 import { RemoteLogin } from "./account-controls";
 import { loginBook } from "./account-logins";
 import { natures } from "./harnesses";
@@ -427,6 +427,7 @@ function SecretForm() {
             input: {
               secret: typeof secret === "string" ? secret : "",
               move: fields.get("move") === "1",
+              back: fields.get("back") === "1",
             },
           })
           .then(async (done) => {
@@ -453,23 +454,67 @@ function SecretForm() {
           onInput={() => (said ? forget.run({ input: {} }) : undefined)}
         />
       </label>
-      {said?.kind === "elsewhere" ? (
-        <TokenGuard server={said.server} pending={add.status === "pending"} />
-      ) : (
-        <span className="flex flex-col items-end gap-2">
-          <Button
-            type="submit"
-            variant="primary"
-            data-save-secret
-            disabled={add.status === "pending"}
-          >
-            {add.status === "pending" ? <Spinner /> : null}
-            Save {word}
-          </Button>
-          <AddSaid />
-        </span>
-      )}
+      <SecretSaid said={said} word={word} pending={add.status === "pending"} />
     </form>
+  );
+}
+
+/** Below the paste: the token guard, a token on no server, or Save with why the last save did not add. */
+function SecretSaid({
+  said,
+  word,
+  pending,
+}: {
+  said: AccountAdded | null;
+  word: string;
+  pending: boolean;
+}) {
+  if (said?.kind === "elsewhere") return <TokenGuard server={said.server} pending={pending} />;
+  if (said?.kind === "adrift") {
+    return <Adrift why={said.why} from={said.from.name} pending={pending} />;
+  }
+  return (
+    <span className="flex flex-col items-end gap-2">
+      <Button type="submit" variant="primary" data-save-secret disabled={pending}>
+        {pending ? <Spinner /> : null}
+        Save {word}
+      </Button>
+      <AddSaid />
+    </span>
+  );
+}
+
+/**
+ * A move that took the token off its server but could not save it here: it is on no server now. Both choices submit the
+ * form again with the token still in its field: here again, or back on the server it left.
+ */
+function Adrift({ why: text, from, pending }: { why: string; from: string; pending: boolean }) {
+  return (
+    <div
+      role="alert"
+      data-adrift
+      className="flex flex-col gap-3 rounded-md border border-destructive/40 bg-card p-3 text-sm"
+    >
+      <span className="flex items-start gap-2 text-destructive">
+        <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        {text}
+      </span>
+      <span className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" data-adrift-retry disabled={pending}>
+          Try again here
+        </Button>
+        <Button
+          type="submit"
+          name="back"
+          value="1"
+          variant="plain"
+          data-adrift-back
+          disabled={pending}
+        >
+          Put it back on {from}
+        </Button>
+      </span>
+    </div>
   );
 }
 
@@ -490,8 +535,8 @@ function TokenGuard({ server, pending }: { server: string; pending: boolean }) {
         This token already runs on {server}. A token runs on one server.
       </span>
       <span className={why}>
-        Move it here: it is saved here and checked first, then taken off {server} (its leads there
-        must move to another account first).
+        Move it here: it is taken off {server} first (its leads there must move to another account
+        first), then saved here. If saving here fails, this page still holds it to try again.
       </span>
       <span className="flex flex-wrap gap-2">
         <Button
@@ -526,25 +571,33 @@ function TokenGuard({ server, pending }: { server: string; pending: boolean }) {
  */
 function AddSaid({ small = false }: { small?: boolean }) {
   const said = useData(addDraft, (draft) => draft.added);
-  if (!said || said.kind === "elsewhere") return null;
-  if (said.kind === "added" && said.servers.some((one) => one.state === "added")) return null;
+  if (!said || said.kind === "elsewhere" || said.kind === "adrift") return null;
 
   const text = small ? "text-xs" : "text-sm";
   return said.kind === "added" ? (
+    <FailedAll servers={said.servers} text={text} />
+  ) : (
+    <SaidWhy said={said} text={text} />
+  );
+}
+
+/** An add that failed on every server: why on each, with Try again (nothing when one has it). */
+function FailedAll({ servers, text }: { servers: AccountAddedOn[]; text: string }) {
+  if (servers.some((one) => one.state === "added")) return null;
+
+  return (
     <div
       role="alert"
       data-add-said
       className={text + " flex flex-col items-end gap-1 text-destructive"}
     >
-      {said.servers.map((one) => (
+      {servers.map((one) => (
         <span key={one.server}>
           Not added on {one.name}: {one.why}
         </span>
       ))}
       <RetryButton />
     </div>
-  ) : (
-    <SaidWhy said={said} text={text} />
   );
 }
 
