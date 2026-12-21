@@ -321,3 +321,26 @@ test("a far lead retires from its foot: its turn stopped through its host, and t
   await expect.poll(() => screen.tab.controller(retiring).get()).toEqual({});
   await screen.close();
 });
+
+test("a far lead's chat whose host route drops follows it again: the tab opens a new follow through its host", async () => {
+  // bugee xr2 item 6: a dropped route left the follow open and silent, so the far chat stopped at its last line
+  const screen = await openMission("/m/mission/zero-issues", {
+    missions: [mission("zero-issues", [leg("build", "now")])],
+    farLeads: { "zero-issues": "running" },
+    timelines: {
+      "far-zero-issues": [
+        {
+          seqStart: 1,
+          timestamp: "2026-12-17T00:00:00Z",
+          item: { type: "assistant_message", text: "Built on far." },
+        },
+      ],
+    },
+  });
+
+  const followed = () => screen.follows.filter((one) => one === "far-zero-issues srv-far").length;
+  await expect.poll(followed).toBe(1);
+  act(() => screen.dropRoute("far-zero-issues"));
+  await expect.poll(followed, { timeout: 5_000 }).toBe(2);
+  await screen.close();
+});

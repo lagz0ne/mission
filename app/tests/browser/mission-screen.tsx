@@ -178,6 +178,9 @@ export async function openMission(
   const answers: string[] = [];
   // the linked host's watch, once the tab starts it: farNow tells it what that host lists now
   const farTell: { listener?: Parameters<Link["watchHost"]>[1] } = {};
+  // each chat follow as "<agent> <server>" ("home" for none), and how to end it as a lost route does
+  const follows: string[] = [];
+  const endOf = new Map<string, () => void>();
   const listed = (leads: Record<string, string>) =>
     JSON.parse(
       JSON.stringify(
@@ -220,6 +223,11 @@ export async function openMission(
         return () => undefined;
       },
       hosts: async () => (given.farLeads ? farHosts : { self: { label: "home" }, hosts: [] }),
+      follow: (agent, _listener, server, ended) => {
+        follows.push(`${agent} ${server ?? "home"}`);
+        if (ended) endOf.set(agent, ended);
+        return () => undefined;
+      },
       watchHost: (_server, listener) => {
         farTell.listener = listener;
         const far = Object.entries(given.farLeads ?? {}).map(([slug, status]) => {
@@ -411,6 +419,9 @@ export async function openMission(
           ),
         ),
       }),
+    /** Each chat follow, as "<agent> <server>"; and a host's route that drops under one, as its follow hears. */
+    follows,
+    dropRoute: (agent: string) => endOf.get(agent)?.(),
     close: async () => {
       page.unmount();
       element.remove();

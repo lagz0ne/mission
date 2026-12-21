@@ -331,3 +331,14 @@ test("a host's agent's permits show in its chat as the host's watch tells them, 
 
   await close();
 });
+
+test("a Host page whose host goes out of reach watches it again after a pause", async () => {
+  // bugee xr2 item 21: the Host page watched once; a route that dropped left it on its last word
+  const { calls, tell, close } = await setUp();
+
+  const watched = () => calls.filter((one) => one === "watch srv-h1").length;
+  await expect.poll(watched).toBe(1);
+  act(() => tell({ kind: "reach", reach: "out" }));
+  await expect.poll(watched, { timeout: 5_000 }).toBe(2);
+  await close();
+});

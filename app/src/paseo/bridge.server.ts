@@ -78,8 +78,11 @@ export type Link = {
     before?: TimelineCursor,
     server?: string,
   ): Promise<TimelinePage>;
-  /** Follows an agent's timeline; the call it gives stops that. */
-  follow(agent: string, listener: (message: TimelineMessage) => void, server?: string): () => void;
+  /**
+   * Follows an agent's timeline; the call it gives stops that. A host's follow whose route cannot open, or drops,
+   * calls `ended`: it streams no more (timelineVia).
+   */
+  follow(agent: string, listener: (message: TimelineMessage) => void, server?: string, ended?: () => void): () => void;
   /** The human's answer to a permission an agent waits on. */
   permit(agent: string, request: string, answer: PermitAnswer, server?: string): Promise<unknown>;
   /** Any call of the daemon's client, by its method name; with `server`, of that host's, through its route. */
@@ -390,6 +393,58 @@ export const followVia = operation({
   },
 });
 
+/** A daemon's client, as an agent's timeline follow needs it: the stream of one agent, whether its link holds. */
+type TimelineClient = Pick<DaemonClient, "subscribeAgentTimeline" | "subscribeConnectionStatus">;
+
+/**
+ * An agent's timeline followed on the daemon that has it: this one, or with `server` a host's, through its route
+ * (`via`). A host's route that cannot open, or that drops, ends the follow (`ended`): the tab's feed opens it again and
+ * reads what came meanwhile, so a far chat never waits on a stream that nothing feeds (bugee xr2 item 6). Home's own
+ * link comes back by itself, and its rounds wake the feed. Gives the call that lets it go, also before the route opens.
+ */
+export const timelineVia = operation({
+  label: "paseo.server.timeline.via",
+  run: (
+    _,
+    {
+      input: { via, agent, listener, server, ended },
+    }: Operation.Ctx<{
+      via: (server?: string) => Promise<TimelineClient>;
+      agent: string;
+      listener: (message: TimelineMessage) => void;
+      server?: string;
+      ended?: () => void;
+    }>,
+  ) => {
+    const held: { gone: boolean; stops: (() => void)[] } = { gone: false, stops: [] };
+    const end = () => {
+      if (!held.gone && server !== undefined) ended?.();
+    };
+    const open = (on: TimelineClient) => {
+      if (held.gone) return;
+
+      const followed = on.subscribeAgentTimeline(agent, listener);
+      // A failed subscribe reaches the listener as an error message; the promise has nothing more to say.
+      followed.ready.catch(() => undefined);
+      held.stops.push(followed);
+      if (server === undefined) return;
+
+      // the status watch tells the state now, then each change: a drop ends this follow
+      held.stops.push(
+        on.subscribeConnectionStatus((state) => {
+          if (state.status === "disconnected") end();
+        }),
+      );
+    };
+
+    void via(server).then(open, end);
+    return () => {
+      held.gone = true;
+      for (const stop of held.stops.splice(0)) stop();
+    };
+  },
+});
+
 /**
  * Keys or a new size to a host's terminal, through its route (`via`): sent, or why not (no route, or its link gone),
  * never a throw that nobody hears.
@@ -437,9 +492,10 @@ export const daemonLinks = resource({
     hosts: routeModule,
     followVia,
     inputVia,
+    timelineVia,
   },
   factory: async (
-    { url, own, beside, textOf, lib, host, paseo, hosts, followVia, inputVia },
+    { url, own, beside, textOf, lib, host, paseo, hosts, followVia, inputVia, timelineVia },
     { defer, closing },
   ): Promise<{ home: Link; other: Link | null }> => {
     // Paseo resumes a session by its client id: one id for each server process, so a check or a probe that starts
@@ -693,25 +749,8 @@ export const daemonLinks = resource({
             agent: string,
             listener: (message: TimelineMessage) => void,
             server?: string,
-          ) => {
-            // a host's agent: its route opens first, and a stop before then stops it as it comes
-            const held: { gone: boolean; followed?: () => void } = { gone: false };
-            void self.via(server).then(
-              (on) => {
-                if (held.gone) return;
-                const followed = on.subscribeAgentTimeline(agent, listener);
-                // A failed subscribe reaches the listener as an error message; the promise has nothing more to say.
-                followed.ready.catch(() => undefined);
-                held.followed = followed;
-              },
-              // no route: the chat's timeline read says why
-              () => undefined,
-            );
-            return () => {
-              held.gone = true;
-              held.followed?.();
-            };
-          },
+            ended?: () => void,
+          ) => timelineVia.run({ input: { via: self.via, agent, listener, server, ended } }),
           permit: async (agent: string, request: string, answer: PermitAnswer, server?: string) =>
             (await self.via(server)).respondToPermission(agent, request, answer),
           // A method found by name: the server checked it is one a tab may call (`calls`, `watches`).
@@ -938,8 +977,8 @@ export const link = resource({
         before?: TimelineCursor,
         server?: string,
       ) => self.of(agent, server).timeline(agent, limit, after, before, server),
-      follow: (agent: string, listener: (message: TimelineMessage) => void, server?: string) =>
-        self.of(agent, server).follow(agent, listener, server),
+      follow: (agent: string, listener: (message: TimelineMessage) => void, server?: string, ended?: () => void) =>
+        self.of(agent, server).follow(agent, listener, server, ended),
       permit: (agent: string, request: string, answer: PermitAnswer, server?: string) =>
         self.of(agent, server).permit(agent, request, answer, server),
       /** A terminal the other lists or makes: its screen and keys go there too. */
@@ -1296,15 +1335,20 @@ export const timelineOf = operation({
     link.timeline(input.agent, input.limit, input.after, input.before, input.server),
 });
 
-/** An agent's timeline as it streams, to the tab that follows it, until that tab leaves. */
+/**
+ * An agent's timeline as it streams, to the tab that follows it, until that tab leaves; or until a host's route drops:
+ * then the stream ends, and the tab's feed opens it again (timelineVia).
+ */
 export const followOf = operation({
   label: "paseo.server.follow",
   input: paseoApi["agent.follow"].input,
   depends: { link, channel },
   run: async ({ link, channel }, { input }) => {
-    const stop = link.follow(input.agent, (message) => channel.send(message), input.server);
-    if (!channel.closed.aborted) {
-      await new Promise((done) => channel.closed.addEventListener("abort", done, { once: true }));
+    const lost = new AbortController();
+    const stop = link.follow(input.agent, (message) => channel.send(message), input.server, () => lost.abort());
+    const end = AbortSignal.any([channel.closed, lost.signal]);
+    if (!end.aborted) {
+      await new Promise((done) => end.addEventListener("abort", done, { once: true }));
     }
     stop();
   },
@@ -1358,18 +1402,24 @@ export const hostSeenOf = operation({
   },
 });
 
-/** A host's agents for a tab, live, while it shows one of that host's pages. */
+/**
+ * A host's agents for a tab, live, while it shows one of that host's pages; out of reach (its route cannot open, or
+ * dropped), the watch says so and ends: the tab's watchHost watches again (bugee xr2 item 21).
+ */
 export const hostAgentsOf = operation({
   label: "paseo.server.host.agents",
   input: paseoApi["host.agents"].input,
   depends: { link, channel, hostSeenOf },
   run: async ({ link, channel, hostSeenOf }, { input }) => {
+    const lost = new AbortController();
     const stop = link.watchHost(input.server, (told) => {
       const seen = hostSeenOf.run({ input: told });
       if (seen) channel.send(seen);
+      if (seen?.kind === "out") lost.abort();
     });
-    if (!channel.closed.aborted) {
-      await new Promise((done) => channel.closed.addEventListener("abort", done, { once: true }));
+    const end = AbortSignal.any([channel.closed, lost.signal]);
+    if (!end.aborted) {
+      await new Promise((done) => end.addEventListener("abort", done, { once: true }));
     }
     stop();
   },

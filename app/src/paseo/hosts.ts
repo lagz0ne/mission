@@ -218,7 +218,12 @@ export const hostSaw = operation({
 
 const hostTag = tag<string>({ label: "paseo.hosts.server" });
 
-/** Keeps a host's agents live in its view while one of its pages shows, as the host's daemon tells each change. */
+/**
+ * Keeps a host's agents live in its view while one of its pages shows, as the host's daemon tells each change. A watch
+ * that ends (the server ends it when the host's route drops) or fails watches again while the page shows: after 1 s,
+ * then slower, at most every 30 s; the page shows what it read last meanwhile (bugee xr2 item 21: it stayed so until
+ * the next visit).
+ */
 export const watchHost = resource({
   label: "paseo.hosts.watch",
   config: { server: hostTag.required },
@@ -228,13 +233,33 @@ export const watchHost = resource({
     const left = new AbortController();
     defer(() => left.abort());
 
-    // a watch that ends or fails: the page shows what it read last, and the next visit watches again
-    void watch
-      .run({ input: { server }, signal: left.signal })
-      .then(async (told) => {
-        for await (const seen of told) saw.run({ input: { server, seen } });
-      })
-      .catch(() => undefined);
+    // the watches since one last told an agent: the wait before the next doubles with each
+    const held = { tries: 0 };
+    const once = () =>
+      watch
+        .run({ input: { server }, signal: left.signal })
+        .then(async (told) => {
+          for await (const seen of told) {
+            if (seen.kind !== "out") held.tries = 0;
+            saw.run({ input: { server, seen } });
+          }
+        })
+        .catch(() => undefined);
+    const pause = (ms: number) =>
+      new Promise<void>((done) => {
+        const timer = setTimeout(done, ms);
+        left.signal.addEventListener("abort", () => (clearTimeout(timer), done()), { once: true });
+      });
+    const again = async (): Promise<void> => {
+      await once();
+      if (left.signal.aborted) return;
+
+      await pause(Math.min(30_000, 1_000 * 2 ** held.tries));
+      held.tries += 1;
+      if (!left.signal.aborted) return again();
+    };
+
+    void again();
     return server;
   },
 });
