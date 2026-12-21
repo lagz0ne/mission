@@ -401,8 +401,6 @@ export const serverLogins = operation({
     });
     if (!book.server) throw new Error("Paseo did not say which server it is.");
 
-    // the room's age is from when the read came back
-    const now = clock.currentTimeMillis();
     return Promise.all(
       book.entries.map(async (entry) => {
         const on = agents.filter((one) => one.provider === entry.id);
@@ -417,6 +415,9 @@ export const serverLogins = operation({
             saved: input.saved[`${book.server}/${entry.id}`] ?? "",
           },
         });
+
+        // the room is judged when its usage report came back, so a window that reset meanwhile is not counted
+        const now = clock.currentTimeMillis();
         const place: LoginPlace = {
           server: book.server,
           serverName: input.name,
