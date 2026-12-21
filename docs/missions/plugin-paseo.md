@@ -1,6 +1,7 @@
 # Mission: plugin-paseo
 
 Lead: `mission status mission/plugin-paseo`.
+Mode: mediator (2026-12-21). Doer: d2673e9c-0aca-436a-88c2-cf3f49130e59 (2026-12-21).
 Accepted: 2026-12-17, the human: "yes" (to this page as shown inline, row 9's push included).
 
 The human, 2026-12-17: "mission -> paseo via paseo connections, and paseo -> mission via mission plugin". Then: "the
