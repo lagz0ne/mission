@@ -284,9 +284,13 @@ const firstInRolling = operation({
   depends: { book: loginBook.controller, useInRolling },
   run: async ({ book, useInRolling }, { input: key }: { input: string }) => {
     const got = book.get();
-    const home = got.kind === "read" ? got.servers.at(0)?.server : undefined;
-    const login = got.kind === "read" ? got.logins.find((one) => one.key === key) : undefined;
-    const place = login?.places.find((one) => one.server === home);
+    if (got.kind !== "read") return "It is not on this server, so not in rolling.";
+
+    const home = got.servers.at(0)?.server;
+    const login = got.logins.find((one) => one.key === key);
+    // the same profile the moves went to: the first one on there that is on
+    const there = login?.places.filter((one) => one.server === home) ?? [];
+    const place = there.find((one) => one.enabled) ?? there[0];
     if (!place) return "It is not on this server, so not in rolling.";
 
     const said = await useInRolling.run({
