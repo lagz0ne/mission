@@ -93,7 +93,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   const lookAt = async (now0: Config, name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
     if (!port.switchProvider) { o.say?.(`accounts: ${name} gives no switch: no rotation there`); return []; }
     const [usage, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
-    if (usage) o.probes?.(key, probesOf(name, usage, every(now0), have, now()));
+    // the probes only report: one that is not kept is said, and the rotation goes on
+    try { if (usage) o.probes?.(key, probesOf(name, usage, every(now0), have, now())); }
+    catch (e) { o.say?.(`accounts: ${name}: its probes were not kept: ${e instanceof Error ? e.message : String(e)}`); }
     const leads = agents.filter((a) => a.labels.role === "lead" && ours(a));
     const c = here(now0, have);
     const p = rotation({ cfg: c });

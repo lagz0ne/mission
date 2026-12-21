@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 
 import { NO_READ, probesOf } from "../server/probe.ts";
 import { keepAccounts } from "../server/rotation.ts";
-import type { Config, PaseoPort, PortUsage } from "../src/mission/types.ts";
+import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
 
 const AT = Date.parse("2026-12-21T06:00:00Z");
 const usage = (id: string, status = "available", error = ""): PortUsage => ({ id, status, error, windows: [] });
@@ -31,7 +31,10 @@ test("a usage read that failed says nothing", () => {
 const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
   checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {},
   rotation: { accounts: ["claude", "claude-t"], switchAt: 95 } };
-const portOf = (read: () => Promise<PortUsage[]>): PaseoPort => ({ usage: read, agents: async () => [], switchProvider: async () => {} }) as unknown as PaseoPort;
+const portOf = (read: () => Promise<PortUsage[]>, agents: PortAgent[] = [], switched: string[] = []): PaseoPort =>
+  ({ usage: read, agents: async () => agents, switchProvider: async (id: string, to: { provider: string }) => { switched.push(`${id} ${to.provider}`); } }) as unknown as PaseoPort;
+const lead: PortAgent = { id: "aaaaaaa-1", title: null, status: "error", metadata: {}, workspaceId: "w", cwd: "/w", createdAt: "2026-12-16T00:00:00Z",
+  background: false, provider: "claude", model: "claude-opus-5-5", mode: "bypassPermissions", thinking: "high", labels: { role: "lead", project: "p", mission: "m" } };
 
 test("the keeper hands each host's probes on by its id; a host whose read failed hands none", async () => {
   const got: [string, string[]][] = [];
@@ -48,4 +51,18 @@ test("the keeper hands each host's probes on by its id; a host whose read failed
   k.close();
   expect(got).toEqual([["home", ["claude usage false", "claude-t heartbeat null"]]]);
   expect(said).toEqual(["accounts: vibea: daemon away"]);
+});
+
+test("probes that are not kept are said, and the rotation goes on", async () => {
+  const said: string[] = [];
+  const switched: string[] = [];
+  const k = keepAccounts({
+    cfg: base, now: () => AT, everyMs: 0, say: (l) => said.push(l),
+    probes: () => { throw new Error("disk full"); },
+    ports: async () => ({ ports: [{ name: "home", id: "home", port: portOf(async () => [usage("claude", "unavailable", "signed out")], [lead], switched) }], close: async () => {} }),
+  });
+  await k.look();
+  k.close();
+  expect(said[0]).toBe("accounts: home: its probes were not kept: disk full");
+  expect(switched).toEqual(["aaaaaaa-1 claude-t"]);
 });
