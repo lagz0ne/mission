@@ -12,8 +12,8 @@ import { type Operation, operation } from "@tinkered/core";
 import { cfg } from "./deps.ts";
 import type { PortAgent, PortUsage } from "./types.ts";
 
-/** An account a turn found out: it stopped on the usage limit, which resets at until (ms). */
-export interface Limit { id: string; until: number }
+/** An account a turn found out: it stopped on the usage limit, which resets at until (ms). why: another reason (a failed heartbeat). */
+export interface Limit { id: string; until: number; why?: string }
 
 /** Claude's usage limit, in an error text. */
 export const LIMIT = /hit your .*limit|usage limit/i;
@@ -124,10 +124,12 @@ export const accountRooms = operation({
     // ids: other accounts to judge the same way (the fallback); none: the rotation's
     return (input.ids ?? rot.accounts).filter((id) => !input.have || input.have.includes(id)).map((id) => {
       const r = room(id);
-      const hit = Math.max(0, ...(input.limits ?? []).filter((l) => l.id === id && l.until > input.now).map((l) => l.until));
+      const mine = (input.limits ?? []).filter((l) => l.id === id && l.until > input.now);
+      const hit = Math.max(0, ...mine.map((l) => l.until));
       if (hit === 0) return r;
       const back = r.out && r.back && Date.parse(r.back) > hit ? r.back : new Date(hit).toISOString();
-      return { id, out: true, room: 0, back, why: r.out && r.why ? `${r.why}, usage limit` : "usage limit" };
+      const said = mine.find((l) => l.until === hit)?.why || "usage limit";
+      return { id, out: true, room: 0, back, why: r.out && r.why ? `${r.why}, ${said}` : said };
     });
   },
 });

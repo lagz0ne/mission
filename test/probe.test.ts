@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 
 import { hostRead, NO_READ, probesOf, probesRead, shownProbes, withBeats, withRead } from "../server/probe.ts";
-import { keepAccounts } from "../server/rotation.ts";
+import { keepAccounts, PROBE_OUT_MS } from "../server/rotation.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
 
 const AT = Date.parse("2026-12-21T06:00:00Z");
@@ -110,4 +110,33 @@ test("a usage read keeps only the heartbeats of accounts it says wait", () => {
   const bt = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: true, why: "", at: AT - 5 };
   const bu = { ...bt, id: "claude-u" };
   expect(withRead({ read: null, beats: [bt, bu] }, [read, wait])).toEqual({ read: [read, wait], beats: [bt] });
+});
+
+test("an account a heartbeat found out is out for rolling: its lead moves to one with room", async () => {
+  const switched: string[] = [];
+  const lead2 = { ...lead, status: "error", provider: "claude-t" };
+  const k = keepAccounts({
+    cfg: base, now: () => AT, everyMs: 0,
+    outs: (host) => (host === "home" ? [{ id: "claude-t", at: AT - 60_000, why: "Token expired" }, { id: "not-in-rotation", at: AT, why: "x" }] : []),
+    ports: async () => ({ ports: [{ name: "home", id: "home", port: portOf(async () => [usage("claude")], [lead2], switched) }], close: async () => {} }),
+  });
+  const moves = await k.look();
+  k.close();
+  expect(switched).toEqual(["aaaaaaa-1 claude"]);
+  // the lead is told why: the heartbeat's words, not a usage limit
+  expect(JSON.stringify(moves)).toContain("heartbeat failed: Token expired");
+  expect(JSON.stringify(moves)).not.toContain("usage limit");
+});
+
+test("a heartbeat that failed longer ago than PROBE_OUT_MS no longer puts its account out", async () => {
+  const switched: string[] = [];
+  const lead2 = { ...lead, status: "error", provider: "claude-t" };
+  const k = keepAccounts({
+    cfg: base, now: () => AT, everyMs: 0,
+    outs: () => [{ id: "claude-t", at: AT - PROBE_OUT_MS - 1, why: "Token expired" }],
+    ports: async () => ({ ports: [{ name: "home", id: "home", port: portOf(async () => [usage("claude")], [lead2], switched) }], close: async () => {} }),
+  });
+  await k.look();
+  k.close();
+  expect(switched).toEqual([]);
 });

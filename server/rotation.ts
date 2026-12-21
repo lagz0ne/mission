@@ -38,6 +38,8 @@ const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves,
 
 export const ROTATION_MS = 60_000;
 const ASKED_MS = 6 * 3600_000;
+/** how long a failed heartbeat keeps its account out (a few beats); a beat that goes through ends it sooner */
+export const PROBE_OUT_MS = 10 * 60_000;
 const TOLD_MS = 10 * 60_000;
 
 export interface KeepAccounts {
@@ -52,6 +54,8 @@ export interface KeepAccounts {
   ours?: (lead: PortAgent) => boolean;
   waits?: (snapshot: Record<string, number | "unknown">) => void;
   /** each look at a host whose usage read: its accounts' probes (server/probe.ts), by the host's id */
+  /** the accounts a host's heartbeat found out (server/heartbeat.ts), by the host's id: out for rolling as a limit is */
+  outs?: (host: string) => { id: string; at: number; why: string }[];
   probes?: (host: string, list: Probe[]) => void;
   say?: (line: string) => void;
   now?: () => number;
@@ -102,7 +106,11 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const live = await createScope({ capsules: [p] }).ready;
     let planned: Move[], goOn: Resume[];
     try {
-      const out = outOn(name, key, await live.run(p.limits, { input: { agents, now: now() } }), every(c));
+      // a heartbeat that failed puts its account out too, for PROBE_OUT_MS from that beat (its next beats may say otherwise)
+      const failed = (o.outs?.(key) ?? [])
+        .filter((f) => every(c).includes(f.id) && f.at + PROBE_OUT_MS > now())
+        .map((f) => ({ id: f.id, until: f.at + PROBE_OUT_MS, why: `heartbeat failed: ${f.why}` }));
+      const out = [...outOn(name, key, await live.run(p.limits, { input: { agents, now: now() } }), every(c)), ...failed];
       if (o.waits) {
         // a fallback with room: no lead waits
         const rooms = await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c) } });
