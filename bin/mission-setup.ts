@@ -2,12 +2,13 @@
 // mission-setup: puts the mission tools of this plugin to work on this machine.
 //   mission-setup [--bin-dir <folder>] [--settings <file>] [--checkout <folder>] [--no-launchers] [--no-hooks] [--no-skill] [--replace-bash] [--remove] [--dry-run] [--stop-hook | --no-stop-hook]
 // It writes two launchers, "mission" and "mission-hook", into a folder on your PATH (default ~/.local/bin), and it puts
-// the lead hooks that Paseo has no hook for (the guard, the ledger after a compaction) into the settings of Claude Code
+// the lead hooks that Paseo has no hook for (the guard, the ledger after a compaction, the Stop hook) into the settings of Claude Code
 // (default ~/.claude/settings.json), after it made a copy of that file. It writes the mission pointer skill into the
 // skill folders of the agents (~/.agents/skills) and of Claude Code (<claudeHome>/skills), with a manifest.
 // A file it did not write stays as it is, unless you say --replace-bash: then the bash "mission" is kept under a new
 // name and the hooks of the bash tools leave the settings. --remove takes out what it put in. --dry-run only says.
-// The Stop hook (the road nudge) goes in when this machine's Paseo does not load the mission plugin; the flags say it.
+// The Stop hook (the goal loop, the road nudge) goes in on each machine, also where Paseo loads the mission plugin: only
+// the hook can hold a turn. --no-stop-hook leaves it out; --stop-hook is the old word for what is now the rule.
 // The launchers name the folder as bin/mission-setup was called (MISSION_SETUP_DIR), so a release link stays a link.
 // bun follows links in the path of a script it runs, so "bun <link>/bin/mission-setup.ts" cannot see the link: give it
 // with --checkout <link> (it must be the same folder as this one).
@@ -29,13 +30,15 @@ let code = 1;
 try {
   const cfg = loadConfig(process.env), checkout = checkoutFor(resolve(dirname(fileURLToPath(import.meta.url)), ".."), value("--checkout") !== undefined ? resolve(value("--checkout")!) : process.env.MISSION_SETUP_DIR ? resolve(process.env.MISSION_SETUP_DIR, "..") : undefined);
   if (value("--checkout") !== undefined && checkout !== resolve(value("--checkout")!)) throw new Error(`--checkout ${value("--checkout")} is not this checkout (${checkout})`);
-  const stop = args.includes("--stop-hook") ? true : args.includes("--no-stop-hook") ? false : !missionPluginIn(cfg.paseoHome, checkout);
+  const stop = args.includes("--stop-hook") || !args.includes("--no-stop-hook"), plugin = missionPluginIn(cfg.paseoHome, checkout);
   const r = setup({
     checkout, bun: typeof Bun !== "undefined" ? process.execPath : undefined, binDir: resolve(value("--bin-dir") ?? join(cfg.home, ".local", "bin")), settings: resolve(value("--settings") ?? join(cfg.claudeHome, "settings.json")),
     launchers: !args.includes("--no-launchers"), hooks: !args.includes("--no-hooks"),
     skillDirs: args.includes("--no-skill") ? [] : [join(cfg.home, ".agents", "skills"), join(cfg.claudeHome, "skills")], replaceBash: args.includes("--replace-bash"), remove: args.includes("--remove"), dryRun: args.includes("--dry-run"), stop,
   });
-  if (!args.includes("--no-hooks") && !args.includes("--remove")) console.log(stop ? `the Stop hook (road nudge) is in: no Paseo plugin of mission in ${cfg.paseoHome}` : "no Stop hook: the mission plugin of Paseo sends the road nudge");
+  if (!args.includes("--no-hooks") && !args.includes("--remove")) console.log(stop
+    ? `the Stop hook (goal loop, road nudge) is in${plugin ? `; the mission plugin of Paseo in ${cfg.paseoHome} sends the road nudge too` : ""}`
+    : `no Stop hook (--no-stop-hook): no goal loop on this machine${plugin ? "; the mission plugin of Paseo sends the road nudge" : `, and no road nudge: no Paseo plugin of mission in ${cfg.paseoHome}`}`);
   for (const l of r.lines) console.log(l);
   if (!args.includes("--no-launchers") && !args.includes("--remove")) console.log(`the launchers run the bin in ${checkout}`);
   if (!existsSync(configPath(process.env))) console.log(`no config file yet: write ${configPath(process.env)} (the README shows one)`);

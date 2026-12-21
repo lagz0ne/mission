@@ -29,16 +29,16 @@ const commands = (s: any): string[] => Object.values(s.hooks ?? {}).flatMap((gro
 const one = (command: string, event = "Stop") => ({ hooks: { [event]: [{ hooks: [{ type: "command", command }] }] } });
 
 describe("the hooks in the settings of Claude Code", () => {
-  test("the guard and the compact hook go in; each other key and hook stays; the bash hooks stay and are named", () => {
+  test("the guard, the compact hook and the Stop hook go in; each other key and hook stays; the bash hooks stay and are named", () => {
     const { settings, notes } = mergeHooks(OLD, wantedHooks("/b/mission-hook"));
     expect({ ...settings, hooks: undefined }).toEqual({ ...OLD, hooks: undefined });
     expect(Object.keys(settings)).toEqual(Object.keys(OLD));
     expect(Object.keys(settings.hooks)).toEqual(Object.keys(OLD.hooks));
-    expect(commands(settings)).toEqual([GATE, GUARD_SH, "'/b/mission-hook' guard", BUDGET, OTHER, EFFORT, LEDGER_SH, "'/b/mission-hook' session-start", NOTIFY]);
+    expect(commands(settings)).toEqual([GATE, GUARD_SH, "'/b/mission-hook' guard", BUDGET, OTHER, EFFORT, "'/b/mission-hook' stop", LEDGER_SH, "'/b/mission-hook' session-start", NOTIFY]);
     expect(settings.hooks.PreToolUse.at(-1)).toEqual({ matcher: "Bash|mcp__paseo__send_terminal_keys", hooks: [{ type: "command", command: "'/b/mission-hook' guard", timeout: 10 }] });
     expect(settings.hooks.SessionStart.at(-1)).toEqual({ matcher: "compact", hooks: [{ type: "command", command: "'/b/mission-hook' session-start", timeout: 90 }] });
-    // the road nudge is the plugin's: no Stop hook goes in, so a lead is never told twice
-    expect(settings.hooks.Stop).toEqual(OLD.hooks.Stop);
+    // the Stop hook goes in after the Stop hooks of other tools, in a group of its own (the goal loop: mission/mediator-2 12-21)
+    expect(settings.hooks.Stop).toEqual([...OLD.hooks.Stop, { hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 30 }] }]);
     expect(notes.length).toBe(3);
     expect(notes.every((t) => t.includes("--replace-bash"))).toBe(true);
     expect(JSON.stringify(OLD)).not.toContain("mission-hook");  // what came in is not changed
@@ -50,18 +50,21 @@ describe("the hooks in the settings of Claude Code", () => {
     later.hooks.PreToolUse.push({ matcher: "Bash", hooks: [{ type: "command", command: "/opt/tools/late.sh" }] });
     expect(mergeHooks(later, wantedHooks("/b/mission-hook")).settings).toEqual(later);
     const moved = mergeHooks(once, wantedHooks("/c d/mission-hook")).settings;
-    expect(commands(moved).filter((c) => c.includes("mission-hook"))).toEqual(["'/c d/mission-hook' guard", "'/c d/mission-hook' session-start"]);
+    expect(commands(moved).filter((c) => c.includes("mission-hook"))).toEqual(["'/c d/mission-hook' guard", "'/c d/mission-hook' stop", "'/c d/mission-hook' session-start"]);
   });
   test("a hook of ours in an old form is put right, not doubled: with words after it, with another timeout, or the Stop hook of an older setup", () => {
     const old = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "'/b/mission-hook' guard 2>/dev/null", timeout: 10 }] }], SessionStart: [{ matcher: "compact", hooks: [{ type: "command", command: "'/b/mission-hook' session-start", timeout: 60 }] }],
       Stop: [{ hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 20 }, { type: "command", command: OTHER }] }] } };
     const got = mergeHooks(old, wantedHooks("/b/mission-hook")).settings;
-    expect(commands(got)).toEqual(["'/b/mission-hook' guard", "'/b/mission-hook' session-start", OTHER]);
+    expect(commands(got)).toEqual(["'/b/mission-hook' guard", "'/b/mission-hook' session-start", OTHER, "'/b/mission-hook' stop"]);
     expect(got.hooks.SessionStart[0].hooks[0].timeout).toBe(90);
+    expect(got.hooks.Stop.at(-1)).toEqual({ hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 30 }] });
+    // a setup that is told to leave the Stop hook out takes the old one out, and leaves the hook beside it
+    expect(commands(mergeHooks(old, wantedHooks("/b/mission-hook", false)).settings)).toEqual(["'/b/mission-hook' guard", "'/b/mission-hook' session-start", OTHER]);
   });
   test("--replace-bash takes the three bash hooks out and nothing else; a group left empty goes too", () => {
     const { settings, notes } = mergeHooks(OLD, wantedHooks("/b/mission-hook"), { replaceBash: true });
-    expect(commands(settings)).toEqual([GATE, "'/b/mission-hook' guard", OTHER, EFFORT, "'/b/mission-hook' session-start", NOTIFY]);
+    expect(commands(settings)).toEqual([GATE, "'/b/mission-hook' guard", OTHER, EFFORT, "'/b/mission-hook' stop", "'/b/mission-hook' session-start", NOTIFY]);
     expect(settings.hooks.PreToolUse.length).toBe(2);
     expect(settings.hooks.Stop[0]).toEqual({ hooks: [{ type: "command", command: OTHER }] });
     expect(notes.map((t) => t.split(": ")[0])).toEqual(["took out the bash hook", "took out the bash hook", "took out the bash hook"]);
@@ -86,7 +89,7 @@ describe("the hooks in the settings of Claude Code", () => {
     expect(mergeHooks({ hooks: mergeHooks({}, wantedHooks("/b/mission-hook")).settings.hooks }, wantedHooks("/x/mission-hook"), { remove: true }).settings).toEqual({});
   });
   test("settings with no hooks, and settings that are not what hooks look like", () => {
-    expect(commands(mergeHooks({ model: "m" }, wantedHooks("/b/mission-hook")).settings)).toEqual(["'/b/mission-hook' guard", "'/b/mission-hook' session-start"]);
+    expect(commands(mergeHooks({ model: "m" }, wantedHooks("/b/mission-hook")).settings)).toEqual(["'/b/mission-hook' guard", "'/b/mission-hook' session-start", "'/b/mission-hook' stop"]);
     for (const bad of [null, [], "x", { hooks: [] }, { hooks: "x" }, { hooks: { Stop: {} } }, { hooks: { Stop: [null] } }, { hooks: { PreToolUse: [{ matcher: "Bash" }] } }]) expect(() => mergeHooks(bad, wantedHooks("/b/mission-hook"))).toThrow();
   });
 });
@@ -122,7 +125,7 @@ describe("mission-setup on files", () => {
   test("no settings file yet: it is made, for the user only, with no copy; settings that are not JSON: nothing is touched", () => {
     const f = fresh();
     expect(setup({ checkout: REPO, binDir: f.bin, settings: f.settings, now: NOW }).code).toBe(0);
-    expect(commands(JSON.parse(readFileSync(f.settings, "utf8"))).length).toBe(2);
+    expect(commands(JSON.parse(readFileSync(f.settings, "utf8"))).length).toBe(3);
     expect(statSync(f.settings).mode & 0o777).toBe(0o600);
     expect(readdirSync(join(f.home, "claude"))).toEqual(["settings.json"]);
     const g = fresh();
@@ -150,7 +153,7 @@ describe("mission-setup on files", () => {
     symlinkSync(real, f.settings);
     expect(setup({ checkout: REPO, binDir: f.bin, settings: f.settings, launchers: false, now: NOW }).code).toBe(0);
     expect(lstatSync(f.settings).isSymbolicLink()).toBe(true);
-    expect(commands(JSON.parse(readFileSync(real, "utf8"))).filter((c) => c.includes("mission-hook")).length).toBe(2);
+    expect(commands(JSON.parse(readFileSync(real, "utf8"))).filter((c) => c.includes("mission-hook")).length).toBe(3);
     expect(JSON.parse(readFileSync(f.settings + ".bak-20261201-040000", "utf8"))).toEqual(OLD);
     expect(readdirSync(join(f.home, "dotfiles"))).toEqual(["claude-settings.json"]);
     const g = fresh();
@@ -262,7 +265,7 @@ describe("the launchers", () => {
     const r = spawnSync(bin, ["--bin-dir", f.bin, "--settings", f.settings], { encoding: "utf8", env: e });
     expect({ code: r.status, err: r.stderr }).toEqual({ code: 0, err: "" });
     expect(r.stdout).toContain("no config file yet");
-    expect(commands(JSON.parse(readFileSync(f.settings, "utf8"))).length).toBe(3);  // and stop: no Paseo plugin of mission in this made-up home
+    expect(commands(JSON.parse(readFileSync(f.settings, "utf8"))).length).toBe(3);  // the guard, the compact hook and the Stop hook
     const launcher = readFileSync(join(f.bin, "mission"), "utf8");
     expect(launcher).toContain(`for d in '${join(REPO, "bin")}'; do`);
     expect(launcher).toMatch(/if \[ -x '[^']*bun[^']*' \]; then exec/);
@@ -281,14 +284,63 @@ describe("the launchers", () => {
   }, 60_000);
 });
 
+// The hold of the goal loop (mission/mediator-2 12-21) is the Stop hook's alone: Paseo cannot hold a turn back, so the
+// plugin has no hold. The setup leaves the Stop hook out only when it is told to.
+describe("stop hook always: it goes in on each machine, also where Paseo loads the mission plugin", () => {
+  const STOP = (bin: string) => ({ hooks: [{ type: "command", command: `'${bin}' stop`, timeout: 30 }] });
+  test("the hooks the setup wants have the Stop hook when nothing is said; only stop: false leaves it out", () => {
+    expect(wantedHooks("/b/mission-hook").map((s) => s.event)).toEqual(["PreToolUse", "SessionStart", "Stop"]);
+    expect(wantedHooks("/b/mission-hook", true)).toEqual(wantedHooks("/b/mission-hook"));
+    expect(wantedHooks("/b/mission-hook", false).map((s) => s.event)).toEqual(["PreToolUse", "SessionStart"]);
+    expect(mergeHooks(OLD, wantedHooks("/b/mission-hook")).settings.hooks.Stop).toEqual([...OLD.hooks.Stop, STOP("/b/mission-hook")]);
+  });
+  test("setup on files: with no word on stop the Stop hook is in; with stop: false it goes out, and each other hook stays", () => {
+    const f = fresh(), bin = join(f.bin, "mission-hook");
+    writeFileSync(f.settings, JSON.stringify(OLD));
+    expect(setup({ checkout: REPO, binDir: f.bin, settings: f.settings, launchers: false, now: NOW }).code).toBe(0);
+    expect(JSON.parse(readFileSync(f.settings, "utf8")).hooks.Stop).toEqual([...OLD.hooks.Stop, STOP(bin)]);
+    expect(setup({ checkout: REPO, binDir: f.bin, settings: f.settings, launchers: false, stop: false, now: NOW }).code).toBe(0);
+    const out = JSON.parse(readFileSync(f.settings, "utf8"));
+    expect(out.hooks.Stop).toEqual(OLD.hooks.Stop);
+    expect(commands(out).filter((c) => c.includes("mission-hook"))).toEqual([`'${bin}' guard`, `'${bin}' session-start`]);
+  });
+  test("the command, on a machine whose Paseo loads the mission plugin: the Stop hook is in, and it says both will speak; --no-stop-hook leaves it out", () => {
+    const f = fresh(), paseo = join(f.home, "paseo"), bin = join(REPO, "bin", "mission-setup"), hook = join(f.bin, "mission-hook");
+    mkdirSync(join(paseo, "plugins", "mission", "b2", "checkout", "bin"), { recursive: true });
+    writeFileSync(join(paseo, "plugins", "mission", "b2", "checkout", "bin", "mission-hook.ts"), "");
+    expect(missionPluginIn(paseo, REPO)).toBe(true);
+    const env = { PATH: process.env.PATH ?? "", HOME: f.home, PASEO_HOME: paseo, MISSION_CONFIG: join(f.home, "none.json") };
+    const run = (...more: string[]) => spawnSync(bin, ["--bin-dir", f.bin, "--settings", f.settings, "--no-skill", "--no-launchers", ...more], { encoding: "utf8", env });
+    const ours = (): string[] => commands(JSON.parse(readFileSync(f.settings, "utf8")));
+    const first = run();
+    expect({ code: first.status, err: first.stderr }).toEqual({ code: 0, err: "" });
+    expect(ours()).toEqual([`'${hook}' guard`, `'${hook}' session-start`, `'${hook}' stop`]);
+    expect(first.stdout).toContain(`the Stop hook (goal loop, road nudge) is in; the mission plugin of Paseo in ${paseo} sends the road nudge too`);
+    // the old word for it is still a word of the command, and changes nothing
+    expect(run("--stop-hook").status).toBe(0);
+    expect(ours().length).toBe(3);
+    const out = run("--no-stop-hook");
+    expect(out.status).toBe(0);
+    expect(ours()).toEqual([`'${hook}' guard`, `'${hook}' session-start`]);
+    expect(out.stdout).toContain("no Stop hook (--no-stop-hook): no goal loop on this machine");
+    expect(run().status).toBe(0);
+    expect(ours().length).toBe(3);
+    // a machine with no plugin: the same hook, and nothing said of a plugin
+    const g = fresh(), bare = spawnSync(bin, ["--bin-dir", g.bin, "--settings", g.settings, "--no-skill", "--no-launchers"], { encoding: "utf8", env: { ...env, HOME: g.home, PASEO_HOME: join(g.home, "paseo") } });
+    expect(bare.status).toBe(0);
+    expect(bare.stdout).toContain("the Stop hook (goal loop, road nudge) is in\n");
+    expect(commands(JSON.parse(readFileSync(g.settings, "utf8"))).length).toBe(3);
+  }, 60_000);
+});
+
 describe("the Stop hook where no Paseo loads the plugin, and a release link in the launchers (mission/migrate-to-smith 12-16)", () => {
-  test("with stop, the road nudge goes in once; a hand-put one is put right, not doubled; without stop it goes out", () => {
+  test("with stop, the Stop hook goes in once; a hand-put one is put right, not doubled; with stop: false it goes out", () => {
     const got = mergeHooks(OLD, wantedHooks("/b/mission-hook", true)).settings;
     expect(got.hooks.Stop).toEqual([...OLD.hooks.Stop, { hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 30 }] }]);
     const byHand = { hooks: { Stop: [{ hooks: [{ type: "command", command: "/b/mission-hook stop", timeout: 30 }] }] } };
     expect(mergeHooks(byHand, wantedHooks("/b/mission-hook", true)).settings.hooks.Stop).toEqual([{ hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 30 }] }]);
     expect(mergeHooks(got, wantedHooks("/b/mission-hook", true)).settings).toEqual(got);
-    expect(mergeHooks(got, wantedHooks("/b/mission-hook")).settings.hooks.Stop).toEqual(OLD.hooks.Stop);
+    expect(mergeHooks(got, wantedHooks("/b/mission-hook", false)).settings.hooks.Stop).toEqual(OLD.hooks.Stop);
   });
   test("the plugin is there when a plugin folder of Paseo holds the mission bin, or the checkout is one", () => {
     const home = join(dir, "paseo-" + ++n);
@@ -314,7 +366,7 @@ describe("the Stop hook where no Paseo loads the plugin, and a release link in t
     const r = spawnSync(join(f.home, "tools", "mission-setup"), ["--bin-dir", f.bin, "--settings", f.settings, "--no-skill"], { encoding: "utf8", env });
     expect(r.status).toBe(0);
     expect(readFileSync(join(f.bin, "mission-hook"), "utf8")).toContain(`for d in '${join(link, "bin")}'`);
-    expect(r.stdout).toContain("the Stop hook (road nudge) is in");
+    expect(r.stdout).toContain("the Stop hook (goal loop, road nudge) is in\n");
     expect(r.stdout).toContain(`the launchers run the bin in ${link}`);
     // bun run straight on the .ts by the link: bun follows the link, so --checkout names it (mission/migrate-to-smith 12-16)
     const bun = process.execPath, ts = join(link, "bin", "mission-setup.ts"), g = fresh();
