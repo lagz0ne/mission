@@ -31,6 +31,12 @@ Kill Mission's bugs round after round: a failing test first, a fix by a subagent
 check and a cross-review, one commit per bug. The human picks the order and says what is a bug.
 
 ## Done
+- 2026-12-21: compact keeper in the mission daemon (a42799e..19d1910; leads only; Claude 45-56 min, Codex 26-29 min;
+  config word compact). Switch flash: the route waits for the chat's first page and frees it after 5 s (fcc7e05..5441527).
+  One icon per place on rail and dock (46c9425). Sent messages show a chip per file (d8fa78c). Mail: send refuses over
+  16 KB, the mailbox cuts a note over 4096 code points, an idle lead gets mail 20 s after the last note (4a283f2..fdc5158).
+  Live app src-3988fbb (build 1124, rollback src-57bbac2); bin from main fdc5158 (backup mission.bak.pre-fdc51582).
+- The app switch script checks that the release link is src-273a0153 (mediator-2 moved it 12-21 10:33).
 - Mission page agreed by the human 2026-12-14 ("yes to all asks"), committed c54546b.
 - b-worktree: the mission config now lists worktrees.mission (backup .bak-2026-12-14-bugee beside it); live leads move on their next start.
 - Baseline 2026-12-14: root bun test 486 pass, root tsc ok.
