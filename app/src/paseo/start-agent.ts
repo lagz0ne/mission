@@ -2,7 +2,6 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { HarnessRead } from "./account-contract";
 import { bridge } from "./bridge";
 import { go } from "./state";
 
@@ -11,99 +10,69 @@ import { go } from "./state";
 /** What the daemon lists: each provider, and whether it runs here. */
 type Listed = Awaited<ReturnType<DaemonClient["listAvailableProviders"]>>;
 
-/** The providers that run here, once read; `null` until then. */
+/** The providers that run here, as the daemon last listed them; `null` until then. */
 export const providers = data<readonly string[] | null>({
   label: "paseo.new.providers",
   initial: null,
 });
 
-/**
- * The providers the form shows, in their first order: those in `providers`, and those a background read took away
- * while the form was open (shown as not available now, so a choice never switches by itself). `null` until read.
- */
-export const offered = data<readonly string[] | null>({
-  label: "paseo.new.offered",
-  initial: null,
-});
+/** A count of the provider reads begun: only the newest writes `providers`, an older one that ends later does not. */
+export const providerTurn = data<number>({ label: "paseo.new.providers.turn", initial: 0 });
 
-/** A count of the harness reads begun: only the newest read writes `harnessRows`, an older one that ends later does not. */
-export const harnessTurn = data<number>({ label: "harness.turn", initial: 0 });
+/** The provider each form's human chose by hand, by form: it stays shown when its harness leaves use. */
+export const pickedProvider = data<Readonly<Record<string, string>>>({
+  label: "paseo.new.picked",
+  initial: {},
+});
 
 /** Why the providers did not come, when they did not. */
 export const unprovided = data<string>({ label: "paseo.new.unprovided", initial: "" });
 
 const listed = z.custom<Listed>();
 
-/** The harnesses as last read (Engines > Harnesses, and each new-agent form); `loading` until the first read answers. */
-export const harnessRows = data<HarnessRead | { kind: "loading" }>({
-  label: "harness.rows",
-  initial: { kind: "loading" },
-});
-
 /**
- * Reads the providers that run here into `providers`, once a tab. A provider on a harness not in use (no account on
- * any server, Engines > Harnesses) is left out, by this server's own providers; with no harnesses read yet, none is.
- * The form never waits on the harnesses: it takes the last read, and a read in the background brings both up to date.
+ * Reads the providers that run here into `providers`, once a tab. It writes only its own cell; the forms leave out a
+ * provider on a harness not in use as they show it (harness.ts reads the harnesses on its own).
  */
 export const loadProviders = operation({
   label: "paseo.new.providers.load",
   depends: {
     call: bridge.api["daemon.call"],
-    read: bridge.api["harness.read"],
-    rows: harnessRows.controller,
-    turns: harnessTurn.controller,
+    turns: providerTurn.controller,
     providers: providers.controller,
-    offered: offered.controller,
     unprovided: unprovided.controller,
   },
-  run: async ({ call, read, rows, turns, providers, offered, unprovided }) => {
+  run: async ({ call, turns, providers, unprovided }) => {
     if (providers.get() !== null) return { kind: "kept" } as const;
 
     unprovided.set("");
     const turn = turns.get() + 1;
     turns.set(turn);
-    // the background read: a slow host holds up nothing, and a lost one is no error on any way out
-    const fresh = read
-      .run({ input: {} })
-      .catch(() => ({ kind: "failed", error: "Connection lost." }) as const);
     const answer = await call.run({ input: { method: "listAvailableProviders", args: [] } });
+    // a newer read began since: its answer is the one kept
+    if (turns.get() !== turn) return { kind: "kept" } as const;
+
     switch (answer.kind) {
       case "failed":
         unprovided.set(answer.error);
         return answer;
       case "done": {
-        const here = listed
-          .parse(answer.value)
-          .providers.filter((one) => one.available)
-          .map((one) => one.provider);
-        const inUse = (said: HarnessRead | { kind: "loading" }) => {
-          const unused =
-            said.kind === "read"
-              ? said.harnesses
-                  .filter((one) => !one.inUse)
-                  .flatMap((one) => one.servers.filter((at) => at.home))
-                  .flatMap((at) => at.providers)
-              : [];
-          return here.filter((one) => !unused.includes(one));
-        };
-        const mine = inUse(rows.get());
-        providers.set(mine);
-        offered.set(mine);
-
-        // only the newest read writes; a list read again since keeps its own
-        void fresh.then((said) => {
-          if (said.kind !== "read" || turns.get() !== turn) return;
-
-          rows.set(said);
-          if (providers.get() !== mine) return;
-
-          const next = inUse(said);
-          providers.set(next);
-          offered.set([...mine, ...next.filter((one) => !mine.includes(one))]);
-        });
+        const read = listed.parse(answer.value);
+        providers.set(read.providers.filter((one) => one.available).map((one) => one.provider));
         return { kind: "read" } as const;
       }
     }
+  },
+});
+
+/** Notes the provider a form's human chose ("" when the form opens: none yet). */
+export const pickProvider = operation({
+  label: "paseo.new.pick",
+  input: z.object({ form: z.string(), provider: z.string() }),
+  depends: { picked: pickedProvider.controller },
+  run: ({ picked }, { input }) => {
+    picked.set({ ...picked.get(), [input.form]: input.provider });
+    return { kind: "picked" } as const;
   },
 });
 

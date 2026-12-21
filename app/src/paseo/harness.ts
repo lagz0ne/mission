@@ -1,13 +1,22 @@
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { harnessChange, type HarnessSaved } from "./account-contract";
+import { harnessChange, type HarnessRead, type HarnessSaved } from "./account-contract";
 import { bridge } from "./bridge";
-import { harnessRows, harnessTurn, providers } from "./start-agent";
+import { providers } from "./start-agent";
 import { models, pinned } from "./tune";
 
 // Engines > Harnesses (mission horrible-account): each harness with an account, its pins, its auto compact, and the
 // ones not used, off on every server. The page reads it through the server; a change goes to every server at once.
+
+/** The harnesses as last read (Engines > Harnesses, and the new-agent forms); `loading` until the first read answers. */
+export const harnessRows = data<HarnessRead | { kind: "loading" }>({
+  label: "harness.rows",
+  initial: { kind: "loading" },
+});
+
+/** A count of the harness reads begun: only the newest writes `harnessRows`, an older one that ends later does not. */
+export const harnessTurn = data<number>({ label: "harness.turn", initial: 0 });
 
 /** The harness open in the detail; null: the list alone (on a phone, the list shows). */
 export const openHarness = data<string | null>({ label: "harness.open", initial: null });

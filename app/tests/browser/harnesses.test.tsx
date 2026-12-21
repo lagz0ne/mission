@@ -7,12 +7,13 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 
+import { NewScratch } from "@/chats/new-scratch";
 import { readHarnesses, setHarness } from "@/paseo/harness";
 import { HarnessesSection } from "@/paseo/harnesses";
 import { ModelPicker } from "@/paseo/model-picker";
 import { cli } from "@/paseo/profile-cli.server";
 import { profileList, saveHarness } from "@/paseo/profiles";
-import { loadProviders, providers as pickable } from "@/paseo/start-agent";
+import { providers as pickable } from "@/paseo/start-agent";
 import { openPicker } from "@/paseo/tune";
 
 import "@/style.css";
@@ -233,12 +234,33 @@ test("a pin and a new default show first in the model picker, in pin order", asy
 
 test("a new chat lists only providers on a harness in use: Codex (no account) and Gemini (not installed) leave", async () => {
   const { live, close } = await mount();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <NewScratch />
+      </ScopeProvider>,
+    ),
+  );
 
   try {
-    expect(await live.run(loadProviders, { input: undefined })).toEqual({ kind: "read" });
-    // Codex runs here but is off: no account, so not in use; Gemini is not installed
-    expect(live.run(peek, { input: undefined }).pickable).toEqual(["claude", "work"]);
+    await click(host.querySelector('button[aria-label="New scratch chat"]'));
+    // the daemon lists Codex: it runs here, but is off with no account, so not in use; Gemini is not installed
+    await expect
+      .poll(() => live.run(peek, { input: undefined }).pickable)
+      .toEqual(["claude", "work", "codex"]);
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll<HTMLOptionElement>("select[name=provider] option")].map(
+          (one) => one.value,
+        ),
+      )
+      .toEqual(["claude", "work"]);
   } finally {
+    await act(async () => root.unmount());
+    host.remove();
     await close();
   }
 });

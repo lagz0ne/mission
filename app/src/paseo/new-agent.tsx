@@ -9,8 +9,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 
 import { agents } from "./chat";
+import { harnessRows, readHarnesses } from "./harness";
 import { ModelPicker } from "./model-picker";
-import { loadProviders, offered, providers, start, unprovided } from "./start-agent";
+import {
+  loadProviders,
+  pickedProvider,
+  pickProvider,
+  providers,
+  start,
+  unprovided,
+} from "./start-agent";
 import { draftModel, drafts, models, openPicker, undraftModel } from "./tune";
 
 // A new agent from the agents' bar: a form over the list, as Paseo's new agent has it. Its Model field opens the
@@ -99,14 +107,30 @@ function Picked({ form }: { form: string }) {
  */
 export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
   const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
-  const listed = useData(providers) ?? none;
-  // a provider a background read took away stays shown, not available now: the choice never switches by itself
-  const shown = useData(offered) ?? listed;
+  const sheet = `new-${place}`;
+  const all = useData(providers) ?? none;
+  // the providers on a harness not in use here (none while the harnesses are not read): they leave the list
+  const unused = useData(
+    harnessRows,
+    (said) =>
+      said.kind === "read"
+        ? said.harnesses
+            .filter((one) => !one.inUse)
+            .flatMap((one) => one.servers.filter((at) => at.home))
+            .flatMap((at) => at.providers)
+        : none,
+    (a, b) => a.join("\n") === b.join("\n"),
+  );
+  const chosen = useData(pickedProvider, (picked) => picked[sheet] ?? "");
+  const listed = all.filter((one) => !unused.includes(one));
+  // one chosen by hand stays shown, not available now, when its harness leaves use: a choice never switches itself
+  const shown = all.filter((one) => listed.includes(one) || one === chosen);
+  const refresh = useRun(readHarnesses);
+  const pick = useRun(pickProvider);
   const why = useData(unprovided);
   const load = useRun(loadProviders);
   const begin = useRun(start);
   const undraft = useRun(undraftModel);
-  const sheet = `new-${place}`;
   // the model picked goes only with the provider it was picked for
   const drafted = useData(drafts, (all) => all[sheet]?.provider);
 
@@ -129,8 +153,12 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
       onOpenChange={(next) => {
         if (!next) return;
         if (begin.status !== "pending") begin.reset();
+
         undraft.run({ input: sheet });
+        pick.run({ input: { form: sheet, provider: "" } });
+        // the providers and the harnesses: two reads, each its own; the list is made from both as it shows
         load.run();
+        refresh.run({ input: {} });
       }}
     >
       <NewTrigger chat={place === "chats"} title={title} />
@@ -177,6 +205,7 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
               // a model is the provider's: another provider starts on its own default
               onChange={(event) => {
                 event.currentTarget.setCustomValidity("");
+                pick.run({ input: { form: sheet, provider: event.currentTarget.value } });
                 undraft.run({ input: sheet });
               }}
             >

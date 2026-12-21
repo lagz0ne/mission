@@ -6,6 +6,7 @@ import { useRef } from "react";
 import { CreateDialog } from "@/components/create-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { harnessRows, readHarnesses } from "@/paseo/harness";
 import { loadProviders, providers, startScratch, unprovided } from "@/paseo/start-agent";
 
 // A new scratch chat from the Scratch head (src/chats/chats-screen.tsx): a provider and what to do. No folder to name:
@@ -16,7 +17,21 @@ const none: readonly string[] = [];
 /** The + on the Scratch head and its form: a provider, what to do, Start. */
 export function NewScratch() {
   const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
-  const listed = useData(providers) ?? none;
+  const all = useData(providers) ?? none;
+  // the providers on a harness not in use here (none while the harnesses are not read): they leave the list
+  const unused = useData(
+    harnessRows,
+    (said) =>
+      said.kind === "read"
+        ? said.harnesses
+            .filter((one) => !one.inUse)
+            .flatMap((one) => one.servers.filter((at) => at.home))
+            .flatMap((at) => at.providers)
+        : none,
+    (a, b) => a.join("\n") === b.join("\n"),
+  );
+  const listed = all.filter((one) => !unused.includes(one));
+  const refresh = useRun(readHarnesses);
   const why = useData(unprovided);
   const load = useRun(loadProviders);
   const begin = useRun(startScratch);
@@ -33,6 +48,7 @@ export function NewScratch() {
         if (begin.status !== "pending") begin.reset();
 
         load.run();
+        refresh.run({ input: {} });
       }}
     >
       <DialogTrigger

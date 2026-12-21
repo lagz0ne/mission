@@ -17,9 +17,8 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Harness, HarnessRead, HarnessSaved } from "./account-contract";
-import { openHarness, pickHarness, turned } from "./harness";
+import { harnessRows, openHarness, pickHarness, turned } from "./harness";
 import { saveHarness } from "./profiles";
-import { harnessRows } from "./start-agent";
 
 // Engines > Harnesses (docs/research/horrible-account/ux.md 5.7): the harnesses with an account, each with its pins,
 // its auto compact and how its accounts work; the rest fold away, off on every server. At 1024 px and up the list

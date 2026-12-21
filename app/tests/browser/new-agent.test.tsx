@@ -11,10 +11,10 @@ import { z } from "zod/mini";
 import { paseo } from "@/paseo";
 import type { HarnessRead } from "@/paseo/account-contract";
 import type { Daemon } from "@/paseo/daemon";
-import { readHarnesses } from "@/paseo/harness";
+import { harnessRows, readHarnesses } from "@/paseo/harness";
 import { harnessRead } from "@/paseo/harness.server";
 import { NewAgent } from "@/paseo/new-agent";
-import { harnessRows, loadProviders, providers } from "@/paseo/start-agent";
+import { loadProviders, providers } from "@/paseo/start-agent";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -488,97 +488,11 @@ const keep = operation({
   run: ({ rows }, { input }) => rows.set(input),
 });
 
-/** The providers a new agent can start on, as the tab holds them. */
+/** The providers the daemon last listed, as the tab holds them. */
 const pickable = operation({
   label: "test.new-agent.pickable",
   depends: { providers: providers.controller },
   run: ({ providers }) => providers.get(),
-});
-
-test("the providers leave by this server's harnesses, from the last read; a slow host holds nothing up", async () => {
-  // a host that does not answer until the test ends: the harness read in the background waits, and the form does not
-  const held: (() => void)[] = [];
-  const fake = fakeLink([entry], false, {
-    call: (method) =>
-      method === "listAvailableProviders"
-        ? Promise.resolve(listed)
-        : new Promise((done) => held.push(() => done(null))),
-  });
-  const backend = paseo({ store: localStorage, go: () => undefined });
-  const live = await joined(fake.link, {
-    first: () => exits({ store: localStorage }),
-    capsules: [backend],
-    presets: [preset(backend.daemon, async () => daemon)],
-  });
-  const at = (server: string, home: boolean, ids: string[]) => ({
-    server,
-    name: server,
-    home,
-    providers: ids,
-    on: true,
-    accounts: [],
-    unknown: [],
-    pins: [],
-    compact: { window: null, pct: null, off: false },
-  });
-  const harness = (id: string, inUse: boolean, servers: ReturnType<typeof at>[]) => ({
-    id,
-    label: id,
-    inUse,
-    pins: [],
-    compact: { window: null, pct: null, off: false },
-    compacts: false,
-    models: [],
-    servers,
-  });
-
-  try {
-    // here claude is in use; codex is not, and on another server a profile named claude is on codex
-    live.run(keep, {
-      input: {
-        kind: "read",
-        offline: [],
-        harnesses: [
-          harness("claude", true, [at("home", true, ["claude"])]),
-          harness("codex", false, [at("home", true, ["codex"]), at("box", false, ["claude"])]),
-        ],
-      },
-    });
-    expect(await live.run(loadProviders, { input: undefined })).toEqual({ kind: "read" });
-    expect(live.run(pickable, { input: undefined })).toEqual(["claude"]);
-    expect(held.length).toBeGreaterThan(0);
-  } finally {
-    for (const done of held) done();
-    await live.close();
-  }
-});
-
-/** A harness read of this server: claude and codex, each its own provider here; those in `unused` have no account. */
-const readOf = (unused: readonly string[]): HarnessRead => ({
-  kind: "read",
-  offline: [],
-  harnesses: ["claude", "codex"].map((id) => ({
-    id,
-    label: id,
-    inUse: !unused.includes(id),
-    pins: [],
-    compact: { window: null, pct: null, off: false },
-    compacts: false,
-    models: [],
-    servers: [
-      {
-        server: "home",
-        name: "This server",
-        home: true,
-        providers: [id],
-        on: true,
-        accounts: [],
-        unknown: [],
-        pins: [],
-        compact: { window: null, pct: null, off: false },
-      },
-    ],
-  })),
 });
 
 /** The harnesses as the tab holds them. */
@@ -586,6 +500,40 @@ const rowsNow = operation({
   label: "test.new-agent.rows",
   depends: { rows: harnessRows.controller },
   run: ({ rows }) => rows.get(),
+});
+
+/** One harness at one server: `ids` its providers there. */
+const at = (server: string, home: boolean, ids: string[]) => ({
+  server,
+  name: server,
+  home,
+  providers: ids,
+  on: true,
+  accounts: [],
+  unknown: [],
+  pins: [],
+  compact: { window: null, pct: null, off: false },
+});
+
+/** A harness, in use or not, at these servers. */
+const harnessAt = (id: string, inUse: boolean, servers: ReturnType<typeof at>[]) => ({
+  id,
+  label: id,
+  inUse,
+  pins: [],
+  compact: { window: null, pct: null, off: false },
+  compacts: false,
+  models: [],
+  servers,
+});
+
+/** A harness read of this server: claude and codex, each its own provider here; those in `unused` have no account. */
+const readOf = (unused: readonly string[]): HarnessRead => ({
+  kind: "read",
+  offline: [],
+  harnesses: ["claude", "codex"].map((id) =>
+    harnessAt(id, !unused.includes(id), [at("home", true, [id])]),
+  ),
 });
 
 /** A tab whose harness reads answer when the test says: each read waits in `reads`, in the order begun. */
@@ -603,25 +551,114 @@ async function heldReads(call: (method: string) => Promise<unknown>) {
   return { live, reads };
 }
 
-test("an older harness read that ends last does not write over a newer one", async () => {
+/** NewAgent in the page, on this tab. */
+async function form(live: Awaited<ReturnType<typeof heldReads>>["live"]) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <NewAgent />
+      </ScopeProvider>,
+    ),
+  );
+
+  const close = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  };
+  return { host, close };
+}
+
+test("the form leaves out providers by this server's harnesses, from the last read; a slow host holds nothing up", async () => {
   const { live, reads } = await heldReads(async (method) =>
     method === "listAvailableProviders" ? listed : null,
   );
+  // here claude is in use; codex is not, and on another server a profile named claude is on codex
+  const last: HarnessRead = {
+    kind: "read",
+    offline: [],
+    harnesses: [
+      harnessAt("claude", true, [at("home", true, ["claude"])]),
+      harnessAt("codex", false, [at("home", true, ["codex"]), at("box", false, ["claude"])]),
+    ],
+  };
+  live.run(keep, { input: last });
+  const { host, close } = await form(live);
 
   try {
-    // the form's read in the background, then a newer read (Engines > Harnesses after a change)
-    expect(await live.run(loadProviders, { input: undefined })).toEqual({ kind: "read" });
+    await userEvent.click(the(host, 'button[aria-label="New agent"]', HTMLElement));
+    const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
+    // the harness read the form began has not answered: the list shows from the last one
+    await expect.poll(() => [...provider.options].map((one) => one.value)).toEqual(["claude"]);
+    expect(reads).toHaveLength(1);
+  } finally {
+    for (const done of reads) done(last);
+    await close();
+    await live.close();
+  }
+});
+
+test("an older harness read that ends last does not write over a newer one", async () => {
+  const { live, reads } = await heldReads(async () => null);
+
+  try {
+    const older = live.run(readHarnesses, { input: {} });
     const newer = live.run(readHarnesses, { input: {} });
     await expect.poll(() => reads.length).toBe(2);
 
     reads[1]?.(readOf(["codex"]));
     await newer;
     reads[0]?.(readOf([]));
-    await new Promise((done) => setTimeout(done, 50));
-
+    await older;
     expect(live.run(rowsNow, { input: undefined })).toEqual(readOf(["codex"]));
-    // the form's list stays as it began: its own read lost to the newer one
+  } finally {
+    await live.close();
+  }
+});
+
+test("an older provider read that ends last does not write over a newer one", async () => {
+  const answers: ((value: unknown) => void)[] = [];
+  const { live } = await heldReads(
+    (method) =>
+      new Promise((done) =>
+        method === "listAvailableProviders" ? answers.push(done) : done(null),
+      ),
+  );
+
+  try {
+    // the form opened, closed and opened again before the daemon answered: two reads, both begun on no list
+    const older = live.run(loadProviders, { input: undefined });
+    const newer = live.run(loadProviders, { input: undefined });
+    await expect.poll(() => answers.length).toBe(2);
+
+    answers[1]?.(listed);
+    expect(await newer).toEqual({ kind: "read" });
+    answers[0]?.({ providers: [{ provider: "claude", available: true }] });
+    expect(await older).toEqual({ kind: "kept" });
     expect(live.run(pickable, { input: undefined })).toEqual(["claude", "codex"]);
+  } finally {
+    await live.close();
+  }
+});
+
+test("a provider read that fails leaves a good harness read in place: each read writes its own cell", async () => {
+  const { live, reads } = await heldReads(async (method) => {
+    throw new Error(method + ": Paseo is down");
+  });
+
+  try {
+    const harnesses = live.run(readHarnesses, { input: {} });
+    await expect.poll(() => reads.length).toBe(1);
+    expect(await live.run(loadProviders, { input: undefined })).toEqual({
+      kind: "failed",
+      error: "listAvailableProviders: Paseo is down",
+    });
+
+    reads[0]?.(readOf(["codex"]));
+    await harnesses;
+    expect(live.run(rowsNow, { input: undefined })).toEqual(readOf(["codex"]));
   } finally {
     await live.close();
   }
@@ -645,6 +682,7 @@ test("a harness read that is lost is no error, also when the providers cannot be
   });
 
   try {
+    expect(await live.run(readHarnesses, { input: {} })).toMatchObject({ kind: "failed" });
     expect(await live.run(loadProviders, { input: undefined })).toMatchObject({
       kind: "failed",
     });
@@ -662,16 +700,7 @@ test("a provider a background read takes away stays chosen, not available now, a
     calls.push(method);
     return method === "listAvailableProviders" ? listed : { id: "a9" };
   });
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  await act(async () =>
-    root.render(
-      <ScopeProvider scope={live}>
-        <NewAgent />
-      </ScopeProvider>,
-    ),
-  );
+  const { host, close } = await form(live);
 
   try {
     await userEvent.click(the(host, 'button[aria-label="New agent"]', HTMLElement));
@@ -701,8 +730,7 @@ test("a provider a background read takes away stays chosen, not available now, a
     the(host, 'button[type="submit"]', HTMLButtonElement).click();
     await expect.poll(() => calls).toContain("createAgent");
   } finally {
-    await act(async () => root.unmount());
-    host.remove();
+    await close();
     await live.close();
   }
 });
