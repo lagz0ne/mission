@@ -604,6 +604,18 @@ test("the dialog's own steps: missing, refused, closed, stale, pending; where a 
     expect(live.resolve(retireDraft)).toMatchObject({ open: true, key: "sub-max" });
     expect(await live.run(runRetire, { input: {} })).toEqual({ kind: "none" });
 
+    // a follow while one still reads: none; a new dialog meanwhile shows this one
+    let release = () => {};
+    state.hold = new Promise<void>((done) => (release = done));
+    const reading = live.run(followRetire, { input: {} });
+    await expect.poll(() => state.held).toBe(1);
+    expect(await live.run(followRetire, { input: {} })).toEqual({ kind: "none" });
+    expect(await live.run(openRetire, { input: { key: "sub-team", mode: "pause" } })).toEqual({
+      kind: "pending",
+    });
+    release();
+    expect(await reading).toMatchObject({ kind: "followed", waiting: 1 });
+
     // its turn ends, and the change of this server runs: nothing waits any more
     Object.assign(agents.home?.find((one) => one.id === "chat-a") ?? {}, {
       provider: "claude-team",
@@ -613,7 +625,6 @@ test("the dialog's own steps: missing, refused, closed, stale, pending; where a 
       kind: "followed",
       waiting: 0,
     });
-    expect(state.held).toBe(0);
     expect(await live.run(followRetire, { input: {} })).toEqual({ kind: "none" });
     expect(await live.run(openRetire, { input: { key: null } })).toEqual({ kind: "closed" });
   } finally {

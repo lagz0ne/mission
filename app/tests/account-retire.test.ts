@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { exits } from "@tinkered/cli/test";
@@ -323,15 +323,34 @@ test("a folder that cannot be deleted stays, and says so", async () => {
     ],
   }).ready;
 
-  expect(
-    await stuck.run(wipeFolder, { input: { folder: folder("max"), others: [] }, tags: [env] }),
-  ).toBe("Mission could not delete it. It stays.");
-  expect(
-    await stuck.run(wipeFolder, {
-      input: { folder: folder("max") + "/../pro", others: [] },
-      tags: [env],
-    }),
-  ).toBe("it is not a folder Mission made, so it stays.");
+  const wipe = (one: string, others: string[] = []) =>
+    stuck.run(wipeFolder, { input: { folder: one, others }, tags: [env] });
+
+  expect(await wipe(folder("max"))).toBe("Mission could not delete it. It stays.");
+
+  // only one name right under the profiles folder: never the profiles folder, a way out, or deeper
+  const profiles = folder("");
+  const made = "it is not a folder Mission made, so it stays.";
+  for (const odd of [profiles, profiles.slice(0, -1), folder("max") + "/sub", folder(".."), ""]) {
+    expect(await wipe(odd)).toBe(made);
+  }
+
+  // a link out of the profiles folder is followed: it is not one Mission made
+  symlinkSync(tmpdir(), folder("out"));
+  expect(await wipe(folder("out"))).toBe(made);
+
+  // another profile's folder: the same by another spelling or a link, inside it, or one that holds it
+  symlinkSync(folder("max"), folder("alias"));
+  const spellings = [
+    folder("max") + "/inner",
+    profiles.slice(0, -1),
+    profiles + "./max",
+    folder("pro") + "/../max/",
+    folder("alias"),
+  ];
+  for (const other of spellings) {
+    expect(await wipe(folder("max"), [other])).toBe("another account uses it, so it stays.");
+  }
   await stuck.close();
   await scope.close();
 });

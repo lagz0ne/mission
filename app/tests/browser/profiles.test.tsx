@@ -260,6 +260,10 @@ test("a signed-out token or key is pasted from its account: Claude's in its fold
     },
     rename: async () => undefined,
     rm: async () => undefined,
+    // no disk here: a caller falls back to the path as written
+    realpath: async () => {
+      throw new Error("no disk in this test");
+    },
   };
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),

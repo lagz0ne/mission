@@ -236,6 +236,13 @@ const readRetire = operation({
   },
 });
 
+/** Whether a hand-over is still on: it runs, or a move of it waits for its turn. */
+const handOn = operation({
+  label: "accounts.retire.on",
+  run: (_, { input: was }: { input: RetireDraft }) =>
+    was.busy || was.lines.some((line) => line.state === "waits"),
+});
+
 /**
  * Opens the dialog on a login, to pause, remove or take off a server (its work read at once); or closes it (key
  * null; not while the hand-over runs). missing: the login is not in the list, or not on that server; stale: another
@@ -251,20 +258,24 @@ export const openRetire = operation({
   depends: {
     draft: retireDraft.controller,
     book: loginBook.controller,
+    handOn,
     retireTarget,
     takersOf,
     readRetire,
     routeRows,
   },
-  run: async ({ draft, book, retireTarget, takersOf, readRetire, routeRows }, { input }) => {
+  run: async (
+    { draft, book, handOn, retireTarget, takersOf, readRetire, routeRows },
+    { input },
+  ) => {
     const was = draft.get();
     if (input.key === null) {
       if (was.busy) return { kind: "busy" } as const;
       draft.set({ ...was, open: false });
       return { kind: "closed" } as const;
     }
-    // a hand-over that waits for a turn stays until it is done: it opens again, not a new one
-    if (was.lines.some((line) => line.state === "waits")) {
+    // a hand-over that runs, or waits for a turn, stays until it is done: it opens again, not a new one
+    if (handOn.run({ input: was })) {
       draft.set({ ...was, open: true });
       return { kind: "pending" } as const;
     }
@@ -557,6 +568,8 @@ export const followRetire = operation({
     const was = draft.get();
     const waits = was.lines.filter((line) => line.state === "waits");
     if (!waits.length || was.busy) return { kind: "none" } as const;
+    // one follow at a time, and no other hand-over meanwhile (openRetire shows this one while it is busy)
+    draft.set({ ...was, busy: true });
 
     const reads = new Map<string, WorkRead | null>();
     for (const line of waits) {
@@ -576,13 +589,20 @@ export const followRetire = operation({
         : line,
     );
     // each server's change runs as soon as its own moves are done (oneChange keeps the rest waiting)
-    draft.set({ ...draft.get(), lines, busy: true });
+    draft.set({ ...draft.get(), lines });
     const changes = await runChanges.run({ input: ["waits"] });
     draft.set({ ...draft.get(), busy: false });
 
-    const waiting = lines.filter((line) => line.state === "waits").length;
-    if (!waiting) await readLogins.run({ input: {} });
-    return { kind: "followed", waiting, changes } as const;
+    // a server that changed now shows at once in Accounts
+    const newly = changes.some(
+      (one, at) => one.state === "done" && was.changes[at]?.state !== "done",
+    );
+    if (newly) await readLogins.run({ input: {} });
+    return {
+      kind: "followed",
+      waiting: lines.filter((line) => line.state === "waits").length,
+      changes,
+    } as const;
   },
 });
 

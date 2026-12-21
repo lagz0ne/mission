@@ -103,7 +103,11 @@ export function RetireButtons({ login }: { login: Login }) {
 /** "Take off this server" on one server row: the account stays on its other servers. */
 export function TakeOffButton({ login, place }: { login: Login; place: LoginPlace }) {
   const open = useRun(openRetire);
-  if (place.provider === login.harness) return null;
+  // as retireTarget does: every profile of this login on that server comes off, and the harness's own cannot
+  const own = login.places.some(
+    (one) => one.server === place.server && one.provider === login.harness,
+  );
+  if (own) return null;
 
   return (
     <Button

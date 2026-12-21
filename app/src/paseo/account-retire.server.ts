@@ -1,4 +1,4 @@
-import { operation } from "@tinkered/core";
+import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { AccountEntry } from "./account-contract";
@@ -8,7 +8,7 @@ import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { fsModule } from "./own.server";
 import { settingsSaid } from "./profile-cli.server";
-import { profilesHome } from "./profiles.server";
+import { osModule, profilesHome } from "./profiles.server";
 
 // Accounts > Hand-over (docs/research/horrible-account/ux.md 5.5). The work moves first (accounts.move); then this call
 // pauses or removes the profile on one server, only when a read now shows no lead or chat left on it. A write that
@@ -72,39 +72,47 @@ export const retireKept = operation({
   },
 });
 
+/** Node's path helpers, in the host's own spelling. */
+export const pathModule = resource({
+  label: "module:node:path",
+  factory: async () => {
+    const { resolve, relative, isAbsolute, sep } = await import("node:path");
+    return { resolve, relative, isAbsolute, sep };
+  },
+});
+
 /**
- * Deletes a removed profile's login folder on this server: only one inside the folder Mission keeps profiles in, and
- * used by no other profile. "" when deleted, else why it stays.
+ * Deletes a removed profile's login folder on this server: only one name right under the folder Mission keeps profiles
+ * in, and used by no other profile (its folder is not this one, inside it, or around it). Paths are compared where
+ * they really are: links followed, the host's spelling (case too on Windows). "" when deleted, else why it stays.
  */
 export const wipeFolder = operation({
   label: "accounts.retire.wipe",
-  depends: { fs: fsModule, profilesHome },
+  depends: { fs: fsModule, path: pathModule, os: osModule, profilesHome },
   run: async (
-    { fs, profilesHome },
+    { fs, path, os, profilesHome },
     { input }: { input: { folder: string; others: readonly string[] } },
   ) => {
-    const { folder, others } = input;
-    const home = await profilesHome.run();
-    // only a profile's own folder: one name right under the profiles folder (not the profiles folder itself)
-    const name = folder.slice(home.length + 1);
-    const own =
-      folder.startsWith(home) &&
-      /^[\\/]$/.test(folder.charAt(home.length)) &&
-      /^[^\\/]+$/.test(name) &&
-      name !== "." &&
-      name !== "..";
-    if (!own) return "it is not a folder Mission made, so it stays.";
+    const real = async (one: string) => {
+      const at = await fs.realpath(one).catch(() => path.resolve(one));
+      return os.platform() === "win32" ? at.toLowerCase() : at;
+    };
+    const under = (inner: string, outer: string) => {
+      const rel = path.relative(outer, inner);
+      return !rel.startsWith("..") && !path.isAbsolute(rel);
+    };
 
-    // another profile's folder is this one, inside it, or holds it
-    const inside = (other: string) =>
-      other.startsWith(folder) && /^[\\/]/.test(other.slice(folder.length));
-    const holds = (other: string) =>
-      folder.startsWith(other) && /^[\\/]/.test(folder.slice(other.length));
-    if (others.some((other) => other && (other === folder || inside(other) || holds(other)))) {
+    const home = await real(await profilesHome.run());
+    const own = await real(input.folder);
+    const name = path.relative(home, own);
+    const one = Boolean(name) && under(own, home) && !name.includes(path.sep);
+    if (!input.folder || !one) return "it is not a folder Mission made, so it stays.";
+
+    const others = await Promise.all(input.others.filter(Boolean).map(real));
+    if (others.some((other) => under(other, own) || under(own, other))) {
       return "another account uses it, so it stays.";
     }
-
-    return fs.rm(folder, { recursive: true, force: true }).then(
+    return fs.rm(own, { recursive: true, force: true }).then(
       () => "",
       () => "Mission could not delete it. It stays.",
     );
