@@ -7,7 +7,7 @@ Mode: mediator (2026-12-21).
 A lead on a long run works as a mediator by default: it plans, hands the build to workers, checks their proof,
 and stays free to talk with the human and the other leads.
 
-## Success
+## Done when
 - `mission rules <p>/<s>` for a lead says the mediator way as the default, with no "if long-running" hedge:
   the lead hands each build leg to a worker, and does only small steps itself (test: `bun test test/session.test.ts`).
 - The rules say what a hand-off holds: worker id, scope, check, on the ledger stream (`mission open ... --owner`
@@ -30,6 +30,7 @@ and stays free to talk with the human and the other leads.
 ## Not in
 - A new command to start a worker. The lead uses the tool its harness gives (sub-agent or Paseo agent).
   Back when the day count shows leads cannot start workers.
+- The goal-loop hold for Codex leads (no Stop hook there; the plugin would send it). Back when a Codex lead runs a long mission.
 - The mailbox (mission-mediator, done). The reporter's rules.
 
 ## Must not
