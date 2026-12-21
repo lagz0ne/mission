@@ -1,6 +1,6 @@
 import {
   createMemoryHistory,
-  createRootRoute,
+  createRootRouteWithContext,
   createRoute,
   createRouter,
   RouterProvider,
@@ -23,7 +23,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents, workspaces } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { farLeads } from "@/paseo/far";
-import { firstPage, leadOf } from "@/paseo/feed";
+import { missionChat } from "@/routes";
 import { shell } from "@/shell";
 import { terms } from "@/terms/contract";
 
@@ -150,6 +150,8 @@ export async function openMission(
     timelineLate?: number;
     /** How long the server takes to read a mission's page, in ms, as over a real link (none: at once). */
     pageLate?: number;
+    /** A link pointed at preloads its route, as the app's router does (cmds/browser.tsx). None: no preload. */
+    intent?: boolean;
     /** One mission to another crossfades the mission pane in a view transition, as the app's router does
      * (cmds/browser.tsx, shell.switchTypes). None: no view transition. */
     switchFade?: boolean;
@@ -305,7 +307,7 @@ export async function openMission(
   const store = given.store ?? localStorage;
   const answering = given.daemon ?? daemon;
   const backend = paseo({ store, go: () => undefined });
-  const tab = await createScope({
+  const starting = createScope({
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: slow.peer }),
@@ -321,30 +323,19 @@ export async function openMission(
       backend,
     ],
     presets: [preset(backend.daemon, async () => answering)],
-  }).ready;
+  });
+  const tab = await starting.ready;
 
-  const root = createRootRoute();
+  const root = createRootRouteWithContext<{ scope: Scope.Starting }>()();
   const screen = createRoute({
     getParentRoute: () => root,
     path: "/m/$project/$slug",
-    // as the app's route (src/routes.tsx): shown (entered, or another mission on the same route), the mission is kept
-    // as the last one and opens on its chat (shell.showMission)
-    onEnter: ({ params, pathname }) =>
-      void tab.run(shell.showMission, { input: { ...params, path: pathname } }),
-    onStay: ({ params, pathname }) =>
-      void tab.run(shell.showMission, { input: { ...params, path: pathname } }),
-    // as the app's route too: the lead's chat drawn first, 600 ms at most (feed.ts firstPage)
-    loader: ({ params, preload }) =>
-      given.hold?.[params.slug] ??
-      (preload
-        ? undefined
-        : Promise.resolve(params)
-            .then((input) => tab.run(leadOf, { input }))
-            .then((agent) => {
-              if (!agent) return false;
-
-              return tab.resolve(firstPage({ agent })).get();
-            })),
+    // the app's route's own (src/routes.tsx): shown (entered, or another mission on the same route), the mission is
+    // kept as the last one and opens on its chat (shell.showMission); before each move to it, its lead's chat is read
+    onEnter: missionChat.options.onEnter,
+    onStay: missionChat.options.onStay,
+    beforeLoad: missionChat.options.beforeLoad,
+    loader: ({ params }) => given.hold?.[params.slug]?.then(() => undefined),
     component: () => <MissionChat {...screen.useParams()} />,
   });
   const router = createRouter({
@@ -354,6 +345,8 @@ export async function openMission(
       screen,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
+    context: { scope: starting },
+    ...intentOf(given.intent === true),
     ...fadeOf(given.switchFade === true, (input) => tab.run(shell.switchTypes, { input })),
   });
   const element = document.createElement("div");
@@ -424,6 +417,9 @@ const timelinesOf = (given: {
   timelines?: Record<string, readonly object[]>;
   timelineLate?: number;
 }) => (given.timelines ? { timeline: timelineOf(given.timelines, given.timelineLate ?? 0) } : {});
+
+/** A link pointed at preloads its route, as the app's router does (cmds/browser.tsx); off: no preload. */
+const intentOf = (on: boolean) => (on ? { defaultPreload: "intent" as const } : {});
 
 /** The router's view transition from one mission to another, as the app's (cmds/browser.tsx); off: none. */
 const fadeOf = (on: boolean, types: (move: { from: string; to: string }) => string[] | false) =>

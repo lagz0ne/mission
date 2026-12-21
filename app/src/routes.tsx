@@ -102,7 +102,7 @@ const index = createRoute({
 });
 
 // A mission's chat: its lead's chat under a line of progress. Shown, it is the chat the tab opens on next.
-const missionChat = createRoute({
+export const missionChat = createRoute({
   getParentRoute: () => root,
   path: "/m/$project/$slug",
   // Shown (entered, or another mission on the same route), not when its loader runs: a link pointed at preloads it,
@@ -120,7 +120,19 @@ const missionChat = createRoute({
       .catch((error: unknown) => {
         if (!isError(error, "Disposed")) throw error;
       }),
-  loader: ({ context, params, preload }) => {
+  // The lead's chat drawn first, 600 ms at most (feed.ts firstPage): a switch's crossfade goes to its lines, not to an
+  // empty chat. Before the load, as each move to it runs it: a link pointed at (a preload) reads no chat, and the click
+  // after it reuses that preloaded loader, but waits here all the same.
+  beforeLoad: ({ context, params, preload }) =>
+    preload
+      ? undefined
+      : import("@/paseo/feed")
+          .then(async (m) => {
+            const agent = await context.scope.run(m.leadOf, { input: params });
+            if (agent) await context.scope.resolve(m.firstPage({ agent })).get();
+          })
+          .catch(() => undefined),
+  loader: ({ context, params }) => {
     void import("@/paseo/warm")
       .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
       .catch(() => undefined);
@@ -128,19 +140,7 @@ const missionChat = createRoute({
     void import("@/paseo/hosts")
       .then((m) => context.scope.run(m.loadHosts, { input: {} }))
       .catch(() => undefined);
-    // the lead's chat drawn first, 600 ms at most (feed.ts firstPage): a switch's crossfade goes to its lines, not to
-    // an empty chat; a link only pointed at reads no chat
-    const drawn = preload
-      ? undefined
-      : import("@/paseo/feed")
-          .then(async (m) => {
-            const agent = await context.scope.run(m.leadOf, { input: params });
-            if (!agent) return false;
-
-            return context.scope.resolve(m.firstPage({ agent })).get();
-          })
-          .catch(() => false);
-    return Promise.all([MissionChat.preload?.(), drawn]);
+    return MissionChat.preload?.();
   },
   component: () => <MissionChat {...missionChat.useParams()} />,
 });

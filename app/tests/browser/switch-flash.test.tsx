@@ -1,6 +1,6 @@
 import { act } from "react";
 import { expect, onTestFinished, test } from "vite-plus/test";
-import { commands, page as browser } from "vite-plus/test/browser/context";
+import { commands, page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import type { Daemon } from "@/paseo/daemon";
 
@@ -294,13 +294,14 @@ const firstWords = [
   ["b", "And b?"],
 ] as const;
 
-/** The chat as one frame shows it: whose lines (a's, b's or none), how many, and how many ui blocks the plugin drew. */
+/** The chat as one frame shows it: whose lines (a's, b's, both or none), how many, and how many ui blocks the plugin drew. */
 const chatNow = (element: HTMLElement) => {
   const column = element.querySelector("[data-chat-column]") ?? document.createElement("div");
   const text = column.textContent ?? "";
-  const whose = firstWords.find(([, words]) => text.includes(words));
+  // a frame with both chats' lines in it reads "a+b"
+  const whose = firstWords.filter(([, words]) => text.includes(words)).map(([one]) => one);
   return {
-    whose: whose ? whose[0] : "none",
+    whose: whose.join("+") || "none",
     rows: column.querySelectorAll("[data-at], [data-steps]").length,
     ui: column.querySelectorAll("[data-genui]").length,
   };
@@ -337,13 +338,15 @@ const sample = (element: HTMLElement) => {
 // visit to a mission (its chat never read in this tab, or forgotten after its gc time, feed.ts forget), the chat
 // showed the old mission's lines, then none (a spinner) while its first page was read, then its lines, the ui blocks
 // last. A switch now goes to the new chat once its first page is drawn: no frame with no lines between the two
-// chats, no old line once the new ones show, and the ui block with the first lines.
+// chats, no frame with both, no old line once the new ones show, and the ui block with the first lines. The app's
+// router preloads a link pointed at: the click after a hover waits for the chat all the same.
 test.each([
-  ["desktop", 1440, 900],
-  ["phone", 390, 844],
-])(
-  "on a %s, a first visit to a mission goes from the old chat straight to the new one's lines, its ui block with them",
-  async (_view, width, height) => {
+  ["desktop", 1440, 900, "navigate"],
+  ["phone", 390, 844, "navigate"],
+  ["desktop", 1440, 900, "hover, then click its row"],
+] as const)(
+  "on a %s (%i x %i), a first visit to a mission goes from the old chat straight to the new one's lines, its ui block with them (%s)",
+  async (_view, width, height, how) => {
     await browser.viewport(width, height);
     const { element, router, close } = await openMission("/m/mission/a", {
       missions: [
@@ -361,6 +364,7 @@ test.each([
       timelineLate: 200,
       pageLate: 200,
       switchFade: true,
+      intent: true,
       fill: true,
     });
     onTestFinished(close);
@@ -370,10 +374,24 @@ test.each([
     await wait(300);
     await frames();
 
-    const trip = sample(element);
-    await act(async () =>
-      router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "b" } }),
+    const row = element.querySelector<HTMLElement>(
+      "[aria-label='Missions menu'] li[data-mission='mission/b'] a",
     );
+    if (how !== "navigate" && row) {
+      // pointed at: the route preloads, and reads no chat
+      await userEvent.hover(row);
+      await wait(400);
+      expect(chatNow(element).whose).toBe("a");
+    }
+
+    const trip = sample(element);
+    if (how !== "navigate" && row) await userEvent.click(row);
+    else {
+      await act(async () =>
+        router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "b" } }),
+      );
+    }
+
     await expect
       .poll(() => chatNow(element), { timeout: 15_000 })
       .toMatchObject({ whose: "b", ui: 1 });
@@ -382,7 +400,12 @@ test.each([
 
     // a's lines until b's show, b's with their ui block from their first frame
     const whose = seen.map((one) => one.whose).filter((one, at, all) => one !== all[at - 1]);
-    expect({ whose, firstOfB: seen.find((one) => one.whose === "b") }).toEqual({
+    expect({
+      row: how === "navigate" || row !== null,
+      whose,
+      firstOfB: seen.find((one) => one.whose === "b"),
+    }).toEqual({
+      row: true,
       whose: ["a", "b"],
       firstOfB: expect.objectContaining({ ui: 1 }),
     });
