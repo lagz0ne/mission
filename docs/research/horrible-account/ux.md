@@ -145,6 +145,6 @@ Loading; a server offline (its logins keep their last state, dashed chip, a note
 readable; probe failed; all accounts out ("New leads wait until 15:00"); no accounts at all (empty state with Add);
 nothing to move (5.2 empty state).
 
-## 7. Open points for the human
-- Probe every 30 minutes for token accounts in rolling. Pick: on.
-- Hand-over default. Pick: "Rolling picks".
+## 7. Decided with the human (2026-12-21)
+- Probe every 30 minutes for token accounts in rolling: on.
+- Hand-over default: "Rolling picks".

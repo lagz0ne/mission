@@ -1,6 +1,6 @@
 # Mission: horrible-account
 
-Lead: this session (Opus 5.5). Accepted: not yet; waits on the human's yes (leg ask-design).
+Lead: this session (Opus 5.5). Accepted: 2026-12-21, "okie, let's do" (on UX v3, desktop and phone; picks: probe every 30 min on, hand-over default Rolling picks).
 
 Asked by the human, 2026-12-21: "redesign the account session of mission. Make it something that I can actually use."
 Then: "the problem is not the functional yet. The problem is onto the UX, and then the UI ... it doesn't understand
