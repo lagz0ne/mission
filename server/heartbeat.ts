@@ -79,9 +79,10 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     return probe;
   };
 
-  // one account on one host: start its chat, or read its last turn and beat again; a chat with work in hand waits
+  // one account on one host: start its chat, or read its last turn and beat again; a chat with work in hand waits; a
+  // closed one (Paseo closes an idle runtime) wakes on the prompt, so it stays the account's chat
   const one = async (port: PaseoPort, name: string, account: string, chats: PortAgent[], w: ReturnType<typeof probeWord>, cheap: { model: string; thinking: string }): Promise<Probe | null> => {
-    const chat = chats.find((a) => a.labels.role === "heartbeat" && a.labels.account === account && a.labels.owner === o.owner && a.status !== "closed");
+    const chat = chats.find((a) => a.labels.role === "heartbeat" && a.labels.account === account && a.labels.owner === o.owner);
     if (!chat) { await start(port, name, account, w, cheap); return null; }
 
     // work in hand, or messages that wait in its queue (or a queue held): no news, and no second prompt

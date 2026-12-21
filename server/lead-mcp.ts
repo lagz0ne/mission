@@ -335,7 +335,18 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     const d = await daemon();
     const rows = await paseoHosts(d.c).catch(() => [] as PaseoHost[]);
     // a route that does not open is said by the keeper, by host
-    const far = await Promise.all(rows.filter((h) => h.online).map((h) => hostPort(d.c, h.serverId).then(
+    // a route has 20 s to open: a slow one is said by the keeper (and closed when it does open), the others go on, so
+    // the heartbeat of a host that answers is not held past its cache
+    const bounded = (serverId: string) => {
+      const open = hostPort(d.c, serverId);
+      let late: ReturnType<typeof setTimeout> | undefined;
+      const slow = new Promise<never>((_, fail) => { late = setTimeout(() => {
+        fail(new Error("no answer in 20 s"));
+        void open.then((l) => l.close()).catch(() => {});
+      }, 20_000); });
+      return Promise.race([open, slow]).finally(() => clearTimeout(late));
+    };
+    const far = await Promise.all(rows.filter((h) => h.online).map((h) => bounded(h.serverId).then(
       (l) => ({ name: h.label || h.serverId, id: h.serverId, ...l }),
       (e: unknown) => ({ name: h.label || h.serverId, error: `its route did not open: ${e instanceof Error ? e.message : String(e)}` }),
     )));

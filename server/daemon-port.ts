@@ -143,11 +143,11 @@ export function portOn(c: any): PaseoPort {
     // each account's usage, as the Paseo app shows it (mission/account-auto-rotation)
     heartbeat: (h) => as("Failed to create agent", async () => {
       const room = (fresh: string) => c.createWorkspace({ source: { kind: "directory", path: h.dir }, title: "mission heartbeat", background: true, idempotencyKey: "mission-heartbeat:" + h.dir + fresh });
-      const make = async (): Promise<string> => {
+      const make = async (fresh = ""): Promise<string> => {
         // one that is there and not archived first (a fresh one made after an archive has its own key)
         const live = (await c.fetchWorkspaces({ filter: { includeBackground: true, query: "mission heartbeat" }, page: { limit: 200 } }).catch(() => null))?.entries
           ?.find((e: any) => e.name === "mission heartbeat" && e.background === true && e.workspaceDirectory === h.dir && !e.archivedAt && !e.archivingAt);
-        let w = live ? { workspace: live } : await room("");
+        let w = live && !fresh ? { workspace: live } : await room(fresh);
         // a workspace someone archived keeps its key: a fresh one (as the broker's); only then, so a chat that fails
         // to start for another reason makes no new workspace each beat
         if (w?.workspace && (w.workspace.archivedAt || w.workspace.archivingAt)) w = await room(":" + String(Date.now()));
@@ -156,7 +156,11 @@ export function portOn(c: any): PaseoPort {
           ...(h.thinking ? { thinkingOptionId: h.thinking } : {}), initialPrompt: h.prompt, labels: { role: "heartbeat", account: h.account, owner: h.owner }, background: true });
         return String(a.id);
       };
-      return make();
+      // a workspace whose archive the reply does not show: a fresh one, when the start says so
+      return make().catch(async (e: unknown) => {
+        if (!/archiv/i.test(e instanceof Error ? e.message : String(e))) throw e;
+        return make(":" + String(Date.now()));
+      });
     }),
     usage: () => as("Failed to list provider usage", async () =>
       ((await c.listProviderUsage()).providers ?? []).map((p: any) => ({ id: p.providerId, status: p.status, error: p.error ?? "",
