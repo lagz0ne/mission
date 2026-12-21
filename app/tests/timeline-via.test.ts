@@ -1,4 +1,5 @@
 import type { ConnectionState } from "@getpaseo/client";
+import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
@@ -33,7 +34,7 @@ const client = () => {
 };
 
 test("a host's route that drops, or cannot open, ends the follow; home's never; a stop before the route opens follows nothing", async () => {
-  const scope = await createScope({ capsules: [] }).ready;
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
   const home = client();
   const far = client();
   const late: { open?: (one: ReturnType<typeof client>) => void } = {};

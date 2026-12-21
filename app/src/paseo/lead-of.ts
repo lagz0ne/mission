@@ -1,4 +1,4 @@
-import { resource } from "@tinkered/core";
+import { operation, type Operation, resource } from "@tinkered/core";
 
 import type { Agent } from "./contract";
 import type { FarHost, FarLead } from "./far";
@@ -33,10 +33,29 @@ export type LeadOfInput = {
   hosts?: Readonly<Record<string, FarHost>>;
 };
 
+/**
+ * Whether the host a mission's ledger names has its leads read now; none named: yes. The host as findHost finds it
+ * (server/host-list.ts): by its name, else by its server id.
+ */
+export const hostRead = operation({
+  label: "paseo.leadOf.hostRead",
+  run: (
+    _,
+    { input: { host, hosts } }: Operation.Ctx<Pick<LeadOfInput, "host" | "hosts">>,
+  ): boolean => {
+    if (host === undefined) return true;
+
+    const listed = Object.entries(hosts ?? {});
+    const [, named] = listed.find(([, one]) => one.name === host) ?? listed.find(([id]) => id === host) ?? [];
+    return named?.reach === "on";
+  },
+});
+
 /** The one picker of a mission's lead: `useResource(leadOf).of({ project, slug, agents, far, reach })`. */
 export const leadOf = resource({
   label: "paseo.leadOf",
-  factory: () => ({
+  depends: { hostRead },
+  factory: ({ hostRead }) => ({
     of: ({ project, slug, agents, far, reach, host, hosts }: LeadOfInput): LeadPick => {
       // each agent with the mission's lead labels, here and on the linked hosts
       const ours = (agent: Agent) =>
@@ -55,10 +74,7 @@ export const leadOf = resource({
         open;
       if (lead) return { kind: "one", lead };
 
-      const known =
-        reach === "on" &&
-        (host === undefined ||
-          Object.values(hosts ?? {}).some((one) => one.reach === "on" && one.names.includes(host)));
+      const known = reach === "on" && hostRead.run({ input: { host, hosts } });
       return known ? { kind: "none" } : { kind: "unknown" };
     },
     /** the one lead's agent; many, none or unknown: undefined */
@@ -70,7 +86,7 @@ export const leadOf = resource({
           pick.kind,
           ...(pick.kind === "one" ? [pick.lead] : pick.kind === "many" ? pick.leads : []).map(
             (one) =>
-              `${one.agent.id} ${one.agent.updatedAt} ${one.agent.status} ${Boolean(one.agent.terminal)} ${one.server} ${one.stale}`,
+              `${one.agent.id} ${one.agent.updatedAt} ${one.agent.status} ${Boolean(one.agent.terminal)} ${one.server} ${one.host} ${one.stale}`,
           ),
         ].join("|"),
       );

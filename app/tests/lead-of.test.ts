@@ -1,3 +1,4 @@
+import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
@@ -35,7 +36,7 @@ const agent = (
 const far = (one: Agent, stale = false) => ({ agent: one, server: "srv_b", host: "b", stale });
 
 test("an old closed lead here never takes the page from the running one on a host", async () => {
-  const scope = await createScope({ capsules: [] }).ready;
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
   const pick = scope.resolve(leadOf);
   const base = { project: "mission", slug: "app", reach: "on" as const };
 
@@ -103,24 +104,41 @@ test("an old closed lead here never takes the page from the running one on a hos
 
 test("a mission whose ledger names a host: its lead is not known while that host's leads are not, never none", async () => {
   // bugee xr2 item 8: after a restart, or with its host off, a far mission read "No lead" and offered Start
-  const scope = await createScope({ capsules: [] }).ready;
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
   const pick = scope.resolve(leadOf);
-  const base = { project: "mission", slug: "app", reach: "on" as const, agents: [], far: [], host: "b" };
+  const base = {
+    project: "mission",
+    slug: "app",
+    reach: "on" as const,
+    agents: [],
+    far: [],
+    host: "b",
+  };
 
-  // each host by its server id, with the names mission start --host takes for it
-  const b = (reach: "unread" | "on" | "out") => ({ "srv-b": { names: ["studio", "b", "srv-b"], reach } });
+  // each host by its server id, with its name as mission start --host takes it (joinHosts, findHost)
+  const b = (reach: "unread" | "on" | "out") => ({ "srv-b": { name: "b", reach } });
   expect(pick.of(base)).toEqual({ kind: "unknown" });
   expect(pick.of({ ...base, hosts: {} })).toEqual({ kind: "unknown" });
   expect(pick.of({ ...base, hosts: b("unread") })).toEqual({ kind: "unknown" });
-  expect(pick.of({ ...base, hosts: { ...b("out"), "srv-c": { names: ["c"], reach: "on" } } })).toEqual({
+  expect(pick.of({ ...base, hosts: { ...b("out"), "srv-c": { name: "c", reach: "on" } } })).toEqual(
+    {
+      kind: "unknown",
+    },
+  );
+  expect(pick.of({ ...base, hosts: b("on") })).toEqual({ kind: "none" });
+  // named by its server id: the same host
+  expect(pick.of({ ...base, host: "srv-b", hosts: b("on") })).toEqual({ kind: "none" });
+  // a name first, as findHost: a host whose server id is another's name never stands in for it
+  expect(pick.of({ ...base, hosts: { ...b("out"), b: { name: "srv-x", reach: "on" } } })).toEqual({
     kind: "unknown",
   });
-  expect(pick.of({ ...base, hosts: b("on") })).toEqual({ kind: "none" });
-  // named by its config key or its server id: the same host
-  expect(pick.of({ ...base, host: "studio", hosts: b("on") })).toEqual({ kind: "none" });
-  expect(pick.of({ ...base, host: "srv-b", hosts: b("out") })).toEqual({ kind: "unknown" });
   // the lead its host showed last is still the lead
-  expect(pick.of({ ...base, hosts: b("out"), far: [far(agent("s", "running"), true)] }).kind).toBe("one");
+  expect(pick.of({ ...base, hosts: b("out"), far: [far(agent("s", "running"), true)] }).kind).toBe(
+    "one",
+  );
+  // its host renamed: a new pick for a screen, so the foot says the new name
+  const renamed = pick.of({ ...base, far: [{ ...far(agent("r", "running")), host: "b2" }] });
+  expect(pick.same(pick.of({ ...base, far: [far(agent("r", "running"))] }), renamed)).toBe(false);
   // no host named: none, as before
   expect(pick.of({ ...base, host: undefined, hosts: {} })).toEqual({ kind: "none" });
   await scope.close();

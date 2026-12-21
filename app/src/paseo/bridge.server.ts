@@ -1,3 +1,4 @@
+import type { HostWords } from "@repo/server/host-list.ts";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { capsule, channel, operation, type Operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
@@ -23,7 +24,7 @@ import {
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
 import { hostRefusal } from "./host-rule";
 import { farLeads, farReach, type FarReach } from "./far";
-import { hostEntries, type HostEntryWords } from "./far-names.server";
+import { hostEntries, hostNames } from "./far-names.server";
 import { daemonEnv, otherDaemon, ownDaemon, textOf } from "./own.server";
 import { paseoApiModule } from "./paseo-api";
 
@@ -1147,8 +1148,8 @@ type LinkedHost = z.infer<typeof linkedHosts>["hosts"][number];
  */
 export const farMirror = resource({
   label: "paseo.server.far",
-  depends: { link, agentOf, hostEntries, leads: farLeads.controller, reach: farReach.controller },
-  factory: async ({ link, agentOf, hostEntries, leads, reach }, { defer, closing, clock }) => {
+  depends: { link, agentOf, hostEntries, hostNames, leads: farLeads.controller, reach: farReach.controller },
+  factory: async ({ link, agentOf, hostEntries, hostNames, leads, reach }, { defer, closing, clock }) => {
     // each host watched, with the name its rows carry: a host renamed is watched again, so its rows take the new one
     const watched = new Map<string, { stop: () => void; host: string }>();
     const self = {
@@ -1208,29 +1209,37 @@ export const farMirror = resource({
        */
       read: async () => {
         const listed = linkedHosts.safeParse(await link.hosts().catch(() => null));
+        // the config's host names first: no wait between the cells' changes, so no tab sees a gone host as read
+        const entries = await hostEntries.run();
         if (!listed.success || closing.aborted) return false;
 
         const hosts = listed.data.hosts.filter((one) => (one.serverId ?? "") !== "");
         const known = new Set(hosts.map((one) => one.serverId ?? ""));
         for (const one of leads.get()) if (!known.has(one.server)) leads.delete({ id: one.agent.id });
         for (const server of watched.keys()) if (!known.has(server)) self.drop(server);
-        const entries = await hostEntries.run();
-        reach.set(Object.fromEntries(hosts.map((one) => self.named(one, entries))));
+        reach.set(self.named(hosts, entries));
 
         for (const one of hosts) self.host(one);
         return true;
       },
       /**
-       * A listed host's place in `farReach`: the names `mission start --host` takes for it (server/host-list.ts: a
-       * config entry's key, its label, its server id), and its reach as it was (unread when it is new).
+       * The listed hosts as `farReach` keeps them: each by its server id, with its name as `mission start --host`
+       * takes it (joinHosts: a config entry's key first, a label two hosts have goes by the server id), and its reach
+       * as it was (unread when it is new).
        */
-      named: (one: LinkedHost, entries: readonly HostEntryWords[]) => {
-        const server = one.serverId ?? "";
-        const keys = entries
-          .filter((w) => w.serverId === server || (w.serverId === "" && [server, one.label].includes(w.key)))
-          .map((w) => w.key);
-        const names = [...new Set([...keys, one.label ?? "", server])].filter((name) => name !== "");
-        return [server, { names, reach: reach.get()[server]?.reach ?? "unread" }] as const;
+      named: (hosts: readonly LinkedHost[], entries: HostWords[]) => {
+        const rows = hosts.map((one) => ({
+          label: one.label ?? "",
+          serverId: one.serverId ?? "",
+          online: one.status === "online",
+        }));
+        const names = hostNames.run({ input: { words: entries, rows } });
+        return Object.fromEntries(
+          rows.map(({ serverId }) => [
+            serverId,
+            { name: names.get(serverId) ?? serverId, reach: reach.get()[serverId]?.reach ?? "unread" },
+          ]),
+        );
       },
       /** One listed host: watched when it is on and online, else out of reach. */
       host: (one: LinkedHost) => {

@@ -104,7 +104,7 @@ test("each linked host's reach, by its server id, with every name mission start 
   // bugee xr2 item 8: a far mission whose host is not read has a lead not known, never none; the ledger keeps the name
   // the human gave (server/host-list.ts: a config entry's key, a label, a server id)
   const dir = await mkdtemp(`${tmpdir()}/far-reach-`);
-  await writeFile(`${dir}/config.json`, JSON.stringify({ hosts: { studio: { serverId: "srv-far" }, odd: null } }));
+  await writeFile(`${dir}/config.json`, JSON.stringify({ hosts: { far: { serverId: "srv-off" }, odd: null } }));
   const listed: { now: unknown } = { now: hosts };
   const watching: string[] = [];
   const stopped: string[] = [];
@@ -127,12 +127,13 @@ test("each linked host's reach, by its server id, with every name mission start 
   const reach = { get: () => server.resolve(farReach) };
   const mirror = await server.resolve(farMirror);
 
-  // the online host: not read until its leads are told; the offline one: out; the one with no server id: not there
+  // the online host: not read until its leads are told; the offline one: out; the one with no server id: not there.
+  // The config names the offline one "far", so the online one labelled far goes by its server id, as the CLI has it.
   await expect
     .poll(() => reach.get(), { timeout: 5_000 })
     .toEqual({
-      "srv-far": { names: ["studio", "far", "srv-far"], reach: "unread" },
-      "srv-off": { names: ["srv-off"], reach: "out" },
+      "srv-far": { name: "srv-far", reach: "unread" },
+      "srv-off": { name: "far", reach: "out" },
     });
   tell.get("srv-far")?.({ kind: "all", entries: [] });
   expect(reach.get()["srv-far"]?.reach).toBe("on");
@@ -149,7 +150,7 @@ test("each linked host's reach, by its server id, with every name mission start 
   tell.get("srv-far")?.({ kind: "all", entries: [] });
   await mirror.read();
   expect(watching).toEqual(["srv-far", "srv-far"]);
-  expect(reach.get()).toEqual({ "srv-far": { names: ["studio", "far-b", "srv-far"], reach: "on" } });
+  expect(reach.get()).toEqual({ "srv-far": { name: "far-b", reach: "on" } });
   listed.now = renamed("srv-far", "far-c");
   await mirror.read();
   expect([watching.length, stopped]).toEqual([3, ["srv-far", "srv-far"]]);
