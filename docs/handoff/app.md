@@ -513,6 +513,17 @@ In the ledger: `mission ledger mission/app --verify`.
   and Engines all judge it. The rotation keeper reads the config at each look. Open: the harness block (E3: Paseo's
   extraArgs, shownModels for each harness); shipping waits on the human.
 
+- eng-probe (12-21, the human's probe ask): P1 the usage read is a probe; P2 a heartbeat chat (cheapest model, every
+  4 min, one background chat a day) for each rotation account a host reads no usage of (server/heartbeat.ts); both
+  land in `.account-probes.json` in the ledger folder (server/probe.ts). P3 (a48edb28 + 58179c82): a failed heartbeat
+  puts its account out for rolling for 10 min from that beat (rotation.ts PROBE_OUT_MS; the move's prompt says
+  "heartbeat failed: <words>"), and Engines shows each account's last check ("checked 09:41", an older day as "Dec 20",
+  or "check failed" with its words in the row). Live app: src-42e0870 (57bbac2 + 58179c82); way back: src-57bbac2. The
+  server side goes live with the next mission bin install (`~/.local/bin`, Duke's yes). Open: `mission start`
+  (src/mission/lead-cmds.ts pickAccount) does not yet skip an account a heartbeat found out.
+- work-hover: app/tests/browser/work-hover.test.tsx fails on origin/main (12-21, also alone): the hovered row moves
+  120 px. Not from eng-probe.
+
 Heartbeats and crons: none; this lead relies on none.
 
 ## Next steps
