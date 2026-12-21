@@ -13,9 +13,14 @@
 //                 else the defaults below.
 // Limits file (JSON; every key optional; numbers finite and >= 0; sizes as bytes or "512M", "2G"):
 //   memoryBudget        { "<unit>": size } budget for MemoryCurrent per user unit, merged over the defaults
-//                       (paseo.service, mission.slice). The units checked are the keys of the merged map, so a box
-//                       adds its own units here (e.g. its app, auth or mcp services). A budget of 0 means 0.
-//   memoryHighFraction  current must stay under this fraction of MemoryHigh / MemoryMax when set (0.9)
+//                       (paseo.service, mission.slice). The units checked are the keys of the merged map, plus the
+//                       units found at run time (with --no-systemd, none): the live Paseo daemon's (from its home's
+//                       paseo.pid, while it runs and names Paseo, and that process's cgroup) and the Mission app's active
+//                       mission-app* services; their journal lines count too. So a box adds its own other units here
+//                       (e.g. its auth or mcp services). A budget of 0 means 0.
+//   memoryHighFraction  current must stay under this fraction of MemoryHigh / MemoryMax, and of the limit systemd gives
+//                       the unit through its slices or the box's memory (EffectiveMemoryHigh / EffectiveMemoryMax,
+//                       systemd 256 on; an older one shows none, and only a budget or the unit's own limit applies) (0.9)
 //   tmpOldCount         most mission-* / mt-* entries in the temp dir not modified for tmpOldHours (50)
 //   tmpOldHours         age that makes a temp entry old (2)
 //   tmpfsPct            most used % of the temp dir's filesystem when it is tmpfs (50)
@@ -33,7 +38,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { daemonHomes } from "../server/daemon-port.ts";
+import { daemonHomes, running } from "../server/daemon-port.ts";
 
 export type Status = "ok" | "trip" | "unknown" | "info";
 export interface Proc { pid: number; comm: string; rss: number }
@@ -101,7 +106,7 @@ export function memoryCheck(f: UnitFacts, l: Limits): Check {
   const cur = sysNum(f.props.MemoryCurrent);
   if (cur === undefined) return unknown(name, "MemoryCurrent " + (f.props.MemoryCurrent ?? "missing") + (f.props.ActiveState ? " (" + f.props.ActiveState + ")" : ""), bl);
   const caps: number[] = budget === undefined ? [] : [budget];
-  for (const p of ["MemoryHigh", "MemoryMax"]) { const n = sysNum(f.props[p]); if (n !== undefined) caps.push(n * l.memoryHighFraction); }
+  for (const p of ["MemoryHigh", "MemoryMax", "EffectiveMemoryHigh", "EffectiveMemoryMax"]) { const n = sysNum(f.props[p]); if (n !== undefined) caps.push(n * l.memoryHighFraction); }
   const limit = caps.length ? Math.min(...caps) : undefined;
   const peak = sysNum(f.props.MemoryPeak);
   const note = [peak !== undefined ? "peak " + human(peak) : "", "restarts " + (f.props.NRestarts ?? "?")].filter(Boolean).join(", ");
@@ -217,6 +222,37 @@ export function defaultHomes(env: Record<string, string | undefined>): string[] 
   for (const p of [env.PASEO_HOME, h.live, h.own]) if (p && !out.some((x) => resolve(x) === resolve(p))) out.push(p);
   return out;
 }
+/** The unit a process runs in: the last service or scope in its cgroup v2 path ("0::/.../app.slice/x.service"), or "". */
+export function unitOfCgroup(text: string): string {
+  const path = text.split("\n").find((l) => l.startsWith("0::"))?.slice(3) ?? "";
+  return path.split("/").filter((p) => /\.(service|scope)$/.test(p)).at(-1) ?? "";
+}
+/** The units of systemctl list-units --plain --no-legend: the first word of each line. */
+export const parseUnitList = (text: string): string[] => text.split("\n").map((l) => l.trim().split(/\s+/)[0] ?? "").filter(Boolean);
+/** The Mission app's services: its package and its traces are "mission-app" (app/package.json). */
+export const APP_UNITS = "mission-app*.service";
+/**
+ * The units to sample that no limits file names: the live Paseo daemon's (its home's paseo.pid, that pid's cgroup) and
+ * the Mission app's active services. A pid file is trusted only while its daemon runs (`alive`: the pid and its socket
+ * are there) and the pid's command names Paseo: a pid used again by another process is not sampled as Paseo. Each read
+ * that fails finds nothing; the run goes on.
+ */
+export async function activeUnits(env: Record<string, string | undefined>, io: { read: (path: string) => string; list: () => Promise<string>; alive: (home: string) => boolean }): Promise<string[]> {
+  const out: string[] = [];
+  try {
+    const live = daemonHomes(env).live;
+    const pid: unknown = JSON.parse(io.read(join(live, "paseo.pid"))).pid;
+    if (typeof pid === "number" && Number.isInteger(pid) && pid > 0 && io.alive(live) && /paseo/i.test(io.read("/proc/" + pid + "/cmdline"))) {
+      const u = unitOfCgroup(io.read("/proc/" + pid + "/cgroup"));
+      if (u) out.push(u);
+    }
+  } catch { /* no live daemon, or it is gone */ }
+  try { out.push(...parseUnitList(await io.list())); } catch { /* systemctl failed: the app is not found */ }
+  return out;
+}
+/** The units checked: the budget's, then the ones found, each once. */
+export const checkedUnits = (l: Limits, found: readonly string[]): string[] => [...new Set([...Object.keys(l.memoryBudget), ...found])];
+
 /** The default limits file: XDG_CONFIG_HOME (else ~/.config) / mission / health.json. */
 export const defaultLimitsPath = (env: Record<string, string | undefined>, home: string): string =>
   join(env.XDG_CONFIG_HOME || join(home, ".config"), "mission", "health.json");
@@ -279,7 +315,7 @@ export function topProcs(pids: number[], n = 3): Proc[] {
 async function collectUnits(units: string[]): Promise<{ facts: UnitFacts[]; underSlice: string[] }> {
   const underSlice: string[] = [];
   try {
-    const shown = parseShow(await run(["systemctl", "--user", "show", ...units, "-p", "Id,LoadState,ActiveState,MemoryCurrent,MemoryPeak,MemoryHigh,MemoryMax,NRestarts,ControlGroup"]));
+    const shown = parseShow(await run(["systemctl", "--user", "show", ...units, "-p", "Id,LoadState,ActiveState,MemoryCurrent,MemoryPeak,MemoryHigh,MemoryMax,EffectiveMemoryHigh,EffectiveMemoryMax,NRestarts,ControlGroup"]));
     const facts = units.map((unit): UnitFacts => {
       const props = shown[unit];
       if (!props) return { unit, props: null, error: "not in systemctl output" };
@@ -401,7 +437,10 @@ export async function main(argv: string[]): Promise<number> {
     try { l = mergeLimits(JSON.parse(readFileSync(tilde(limitsFile), "utf8"))); } catch (e) { console.error("limits: " + why(e)); return 2; }
   }
   if (homes.length === 0) homes.push(...defaultHomes(process.env));
-  const units = Object.keys(l.memoryBudget);
+  const found = systemd
+    ? await activeUnits(process.env, { read: (p) => readFileSync(p, "utf8"), alive: running, list: () => run(["systemctl", "--user", "list-units", "--type=service", "--state=active", "--plain", "--no-legend", APP_UNITS], 3000) })
+    : [];
+  const units = checkedUnits(l, found);
   const now = Date.now();
   const repoP = repo ? Promise.resolve().then(() => realpathSync(tilde(repo))) : mainRepo();
   const [unitsR, journalR, tmp, tmpDf, rootDf, wts, dbs] = await Promise.all([
