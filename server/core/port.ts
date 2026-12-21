@@ -21,6 +21,10 @@ export interface PortAgent {
   lastError?: string;
   /** its last change, as the daemon says (about when a failed turn stopped) */
   updatedAt?: string;
+  /** the tokens in its context window at its last model call (Paseo's lastUsage.contextWindowUsedTokens) */
+  contextTokens?: number;
+  /** a turn runs, a turn is queued, or a permission is open (Paseo's activeTurn, nextTurnPending, pendingPermissions) */
+  busy?: boolean;
 }
 export interface PortWorkspace {
   id: string;
@@ -85,6 +89,8 @@ export interface PaseoPort {
   usage?(): Promise<PortUsage[]>;
   /** the providers the daemon has turned on (Paseo's providers snapshot): the accounts a lead there can move to */
   providers?(): Promise<string[]>;
+  /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
+  providerBases?(): Promise<Record<string, string>>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   host?(serverId: string): Promise<PaseoPort>;

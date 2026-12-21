@@ -27,6 +27,8 @@ function scheduleRow(s: any): PortSchedule {
 const agentOf = (a: any): PortAgent => ({
   id: a.id, title: a.title ?? null, status: a.status, labels: a.labels ?? {}, metadata: a.metadata ?? {}, workspaceId: a.workspaceId ?? null, cwd: a.cwd, createdAt: a.createdAt, background: a.background === true,
   ...(typeof a.provider === "string" ? { provider: a.provider, model: a.model ?? null, mode: a.currentModeId ?? null, thinking: a.thinkingOptionId ?? null } : {}), ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}), ...(typeof a.updatedAt === "string" ? { updatedAt: a.updatedAt } : {}),
+  ...(typeof a.lastUsage?.contextWindowUsedTokens === "number" ? { contextTokens: a.lastUsage.contextWindowUsedTokens } : {}),
+  busy: a.activeTurn != null || a.nextTurnPending === true || (Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0),
 });
 const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w.workspaceDirectory, createdAt: w.createdAt, metadata: w.metadata ?? {}, background: w.background === true });
 
@@ -140,6 +142,11 @@ export function portOn(c: any): PaseoPort {
         windows: (p.windows ?? []).map((w: any) => ({ id: w.id, usedPct: typeof w.usedPct === "number" ? w.usedPct : null, resetsAt: w.resetsAt ?? "" })) }))),
     providers: () => as("Failed to list providers", async () =>
       ((await c.getProvidersSnapshot({})).entries ?? []).filter((e: any) => e.enabled !== false).map((e: any) => String(e.provider))),
+    // each provider's base in the daemon's config ("extends"): a profile account of claude is claude (idle compaction)
+    providerBases: () => as("Failed to read the daemon config", async () => {
+      const providers = c.getDaemonConfig ? (await c.getDaemonConfig()).config?.providers ?? {} : {};
+      return Object.fromEntries(Object.entries(providers).flatMap(([id, p]: [string, any]) => (typeof p?.extends === "string" ? [[id, p.extends]] : [])));
+    }),
     // after the running turn (queue), so a lead is never moved inside one
     switchProvider: (id, to, text) => as("Failed to switch provider", async () => {
       await c.switchAgentProvider(id, { provider: to.provider, model: to.model, modeId: to.mode, thinkingOptionId: to.thinking, text, activeTurnBehavior: "queue" });

@@ -30,6 +30,8 @@ export interface Config {
   mainOnly?: string[];
   /** "rotation": the accounts a lead may run on, and the used % at which one is out (mission/account-auto-rotation) */
   rotation?: { accounts: string[]; switchAt: number; fallback?: string[] };
+  /** "compact": idle compaction (server/compact.ts); none: no compaction */
+  compact?: { fromMin: number; toMin: number; minTokens: number };
   /** the mediator of lead messages (docs/missions/mission-mediator.md): "off" (left out) or "shadow"; mission_send reads it */
   mediator?: "off" | "shadow" | "on";
   /** on: the minutes of a receiver's window (mediatorWindow; 15) */
@@ -52,6 +54,18 @@ export function rotationOf(v: unknown): { rotation?: { accounts: string[]; switc
   // a fallback account that is in the rotation too is no fallback: it is judged with the others
   const fallback = Array.isArray(r.fallback) ? r.fallback.filter((a): a is string => typeof a === "string" && a !== "" && !accounts.includes(a)) : [];
   return { rotation: { accounts, switchAt: Number.isFinite(at) && at > 0 && at <= 100 ? at : 95, ...(fallback.length ? { fallback } : {}) } };
+}
+
+/** "compact": { "fromMin": <idle minutes, 45>, "toMin": <idle minutes, 56>, "minTokens": <context tokens, 100000> }.
+ *  An object turns idle compaction on; anything else (or none): off. A window that is not from < to falls back to 45..56. */
+export function compactOf(v: unknown): { compact?: { fromMin: number; toMin: number; minTokens: number } } {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
+  const word = (k: string, dflt: number): number => {
+    const n = Number(k in v ? Reflect.get(v, k) : dflt);
+    return Number.isFinite(n) && n >= 0 ? n : dflt;
+  };
+  const fromMin = word("fromMin", 45), toMin = word("toMin", 56);
+  return { compact: { ...(fromMin < toMin ? { fromMin, toMin } : { fromMin: 45, toMin: 56 }), minTokens: word("minTokens", 100000) } };
 }
 
 /** "worktrees": a list of project names, or { <project>: { "setup": "<command>" } }. */
@@ -103,6 +117,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     worktrees: worktreesOf(raw.worktrees),
     mainOnly: mainOnlyOf(raw.worktrees),
     ...rotationOf(raw.rotation),
+    ...compactOf(raw.compact),
     mediator,
     mediatorWindow,
   };

@@ -27,6 +27,9 @@ export interface Config {
   /** the accounts a lead may run on, and the used % at which an account counts as out (mission/account-auto-rotation);
    *  none: every lead runs on `lead`, as before */
   rotation?: Rotation;
+  /** idle compaction (server/compact.ts): an idle Claude agent with a big context gets "/compact" before its prompt
+   *  cache expires; none: no compaction */
+  compact?: Compact;
   /** the config file this program read, for the MCP server of a lead to read the same */
   configFile?: string;
   /** why self is empty: "remote" (PASEO_HOST names another daemon: no session, nothing said), or what to fix */
@@ -152,6 +155,10 @@ export interface PortAgent {
   lastError?: string;
   /** its last change, as the daemon says (about when a failed turn stopped) */
   updatedAt?: string;
+  /** the tokens in its context window at its last model call (Paseo's lastUsage.contextWindowUsedTokens) */
+  contextTokens?: number;
+  /** a turn runs, a turn is queued, or a permission is open (Paseo's activeTurn, nextTurnPending, pendingPermissions) */
+  busy?: boolean;
 }
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
@@ -174,6 +181,9 @@ export interface TerminalRequest { cwd: string; workspaceId: string; name: strin
 /** "rotation" in the config: accounts are Paseo provider ids (claude, or a profile built on it with its own sign-in) */
 /** fallback: the accounts a lead goes to, in order, when every account of the rotation is out (Engines; the human,
  *  12-19: "fallbacks"); a lead there runs on that account's own default model */
+/** "compact" in the config: the idle minutes after the last model call in which "/compact" is sent (from, to), and the
+ *  least context in tokens worth a compaction */
+export interface Compact { fromMin: number; toMin: number; minTokens: number }
 export interface Rotation { accounts: string[]; switchAt: number; fallback?: string[] }
 /** One account's usage as the daemon reports it: "available", or why not (error: its words); each window with how full
  *  it is (null: not said) and when it resets ("" : not said). */
@@ -210,6 +220,8 @@ export interface PaseoPort {
   usage?(): Promise<PortUsage[]>;
   /** the providers the daemon has turned on (Paseo's providers snapshot): the accounts a lead there can move to */
   providers?(): Promise<string[]>;
+  /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
+  providerBases?(): Promise<Record<string, string>>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   host?(serverId: string): Promise<PaseoPort>;
