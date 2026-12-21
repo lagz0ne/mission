@@ -105,7 +105,10 @@ export const placesOf = operation({
       : input.login.places,
 });
 
-/** The login a hand-over opens on, and the places it changes; null when it is not in the list, or not there. */
+/**
+ * The login a hand-over opens on, and the places it changes. missing: it is not in the list, or not there; own: a
+ * remove or take off of the harness's own login (only a pause is offered for it).
+ */
 export const retireTarget = operation({
   label: "accounts.retire.target",
   depends: { placesOf },
@@ -126,7 +129,13 @@ export const retireTarget = operation({
     const mode = input.mode ?? "pause";
     const server = input.server ?? "";
     const places = login ? placesOf.run({ input: { login, mode, server } }) : [];
-    return login && places.length ? { login, mode, server, places } : null;
+    if (!login || !places.length) return { kind: "missing" } as const;
+
+    // the harness's own login cannot be removed: say so before any work moves
+    const own = mode !== "pause" && places.some((one) => one.provider === login.harness);
+    return own
+      ? ({ kind: "own" } as const)
+      : ({ kind: "found", login, mode, server, places } as const);
   },
 });
 
@@ -148,7 +157,7 @@ export const takersOf = operation({
     const fit = (one: Login) => one.status === "ready" || one.status === "low";
     const takers: Taker[] = others.filter(fit).flatMap((one) =>
       one.places
-        .filter((at) => at.enabled && servers.includes(at.server))
+        .filter((at) => at.enabled && at.signedIn !== false && servers.includes(at.server))
         .map((at) => ({
           server: at.server,
           provider: at.provider,
@@ -254,11 +263,23 @@ export const openRetire = operation({
       draft.set({ ...was, open: false });
       return { kind: "closed" } as const;
     }
+    // a hand-over that waits for a turn stays until it is done: it opens again, not a new one
+    if (was.lines.some((line) => line.state === "waits")) {
+      draft.set({ ...was, open: true });
+      return { kind: "pending" } as const;
+    }
 
     const got = book.get();
+    if (got.kind !== "read") return { kind: "missing" } as const;
     const ask = { key: input.key, mode: input.mode, server: input.server };
-    const target = got.kind === "read" ? retireTarget.run({ input: { book: got, ...ask } }) : null;
-    if (got.kind !== "read" || !target) return { kind: "missing" } as const;
+    const target = retireTarget.run({ input: { book: got, ...ask } });
+    if (target.kind === "missing") return target;
+    if (target.kind === "own") {
+      return {
+        kind: "refused",
+        why: "This is the harness's own login. Pause it instead.",
+      } as const;
+    }
 
     const { login, mode, server, places } = target;
     const gen = was.gen + 1;
@@ -380,27 +401,51 @@ export const leaveRolling = operation({
 });
 
 /**
+ * One change's moves (the lines from its profile on its server) and its ask: pause or remove; its folder deleted only
+ * on the tick, and only on this server.
+ */
+const changeAsk = operation({
+  label: "accounts.retire.ask",
+  run: (_, { input }: { input: { was: RetireDraft; change: RetireChange; home: string } }) => {
+    const { was, change, home } = input;
+    const mode = was.mode === "pause" ? ("pause" as const) : ("remove" as const);
+    const fromOf = (line: MoveView) =>
+      was.rows?.find((row) => row.server === line.server && row.id === line.id)?.on;
+
+    const lines = was.lines.filter(
+      (line) => line.server === change.server && fromOf(line) === change.provider,
+    );
+    const wipe = was.wipe && mode === "remove" && change.server === home;
+    return { lines, ask: { server: change.server, id: change.provider, mode, wipe } };
+  },
+});
+
+/**
  * Each change that is not done, by the moves from its profile (oneChange): its folder deleted only on the tick and
  * only on this server. Then a profile that left this server leaves the rolling.
  */
 const runChanges = operation({
   label: "accounts.retire.change",
-  depends: { draft: retireDraft.controller, book: loginBook.controller, oneChange, leaveRolling },
-  run: async ({ draft, book, oneChange, leaveRolling }) => {
+  depends: {
+    draft: retireDraft.controller,
+    book: loginBook.controller,
+    changeAsk,
+    oneChange,
+    leaveRolling,
+  },
+  run: async (
+    { draft, book, changeAsk, oneChange, leaveRolling },
+    { input: states }: { input: readonly RetireChange["state"][] },
+  ) => {
     const was = draft.get();
     const got = book.get();
     const home = (got.kind === "read" ? got.servers.at(0)?.server : undefined) ?? "";
-    const mode = was.mode === "pause" ? ("pause" as const) : ("remove" as const);
-    const fromOf = (line: MoveView) =>
-      (was.rows ?? []).find((row) => row.server === line.server && row.id === line.id)?.on;
 
     const changes = [...was.changes];
     for (const [at, change] of was.changes.entries()) {
-      const lines = was.lines.filter(
-        (line) => line.server === change.server && fromOf(line) === change.provider,
-      );
-      const wipe = was.wipe && mode === "remove" && change.server === home;
-      const ask = { server: change.server, id: change.provider, mode, wipe };
+      if (!states.includes(change.state)) continue;
+
+      const { lines, ask } = changeAsk.run({ input: { was, change, home } });
       changes[at] = await oneChange.run({ input: { change, lines, ask } });
       draft.set({ ...draft.get(), changes: [...changes] });
     }
@@ -431,6 +476,20 @@ const moveRows = operation({
 });
 
 /**
+ * The rows a hand-over may run with now; null while it runs or a move waits, before the work is read, or when a row
+ * has nowhere to go.
+ */
+const handRows = operation({
+  label: "accounts.retire.rows",
+  run: (_, { input: was }: { input: RetireDraft }) => {
+    const waits = was.lines.some((line) => line.state === "waits");
+    if (was.busy || waits || !was.rows) return null;
+
+    return was.rows.every((row) => row.to) ? was.rows : null;
+  },
+});
+
+/**
  * "Hand over": each row moves to where it goes (one server and account at a time, in parts), each line Queued, then
  * Moving, then its word; then each change (runChanges), and the logins are read again. none: nothing to hand over
  * yet, or a row has nowhere to go.
@@ -442,18 +501,17 @@ export const runRetire = operation({
     draft: retireDraft.controller,
     book: loginBook.controller,
     placesOf,
+    handRows,
     moveRows,
     runChanges,
     readLogins,
   },
-  run: async ({ draft, book, placesOf, moveRows, runChanges, readLogins }) => {
+  run: async ({ draft, book, placesOf, handRows, moveRows, runChanges, readLogins }) => {
     const was = draft.get();
     const got = book.get();
     const login = got.kind === "read" ? got.logins.find((one) => one.key === was.key) : undefined;
-    const rows = was.rows ?? [];
-    if (was.busy || was.rows === null || !login || rows.some((row) => !row.to)) {
-      return { kind: "none" } as const;
-    }
+    const rows = handRows.run({ input: was });
+    if (!rows || !login) return { kind: "none" } as const;
 
     const places = placesOf.run({ input: { login, mode: was.mode, server: was.server } });
     const changes = places.map((place): RetireChange => ({
@@ -474,7 +532,7 @@ export const runRetire = operation({
     draft.set({ ...was, step: 3, busy: true, lines, changes, rolled: "" });
 
     const moved = await moveRows.run({ input: lines });
-    const done = await runChanges.run();
+    const done = await runChanges.run({ input: ["waits"] });
     draft.set({ ...draft.get(), busy: false });
     await readLogins.run({ input: {} });
     return { kind: "handed", lines: moved, changes: done } as const;
@@ -483,7 +541,7 @@ export const runRetire = operation({
 
 /**
  * Reads again each move that waits for its turn, one read for each server and account (followWord says its word);
- * when none waits any more, the changes run. none: nothing waits; stale: another dialog opened meanwhile.
+ * then each server's change whose moves are all done runs. none: nothing waits, or the hand-over runs.
  */
 export const followRetire = operation({
   label: "accounts.retire.follow",
@@ -510,7 +568,6 @@ export const followRetire = operation({
       );
     }
 
-    if (draft.get().gen !== was.gen) return { kind: "stale" } as const;
     const lines = draft.get().lines.map((line) =>
       line.state === "waits"
         ? followWord.run({
@@ -518,15 +575,14 @@ export const followRetire = operation({
           })
         : line,
     );
-    draft.set({ ...draft.get(), lines });
-    const waiting = lines.filter((line) => line.state === "waits").length;
-    if (waiting) return { kind: "followed", waiting } as const;
-
-    draft.set({ ...draft.get(), busy: true });
-    const changes = await runChanges.run();
+    // each server's change runs as soon as its own moves are done (oneChange keeps the rest waiting)
+    draft.set({ ...draft.get(), lines, busy: true });
+    const changes = await runChanges.run({ input: ["waits"] });
     draft.set({ ...draft.get(), busy: false });
-    await readLogins.run({ input: {} });
-    return { kind: "changed", changes } as const;
+
+    const waiting = lines.filter((line) => line.state === "waits").length;
+    if (!waiting) await readLogins.run({ input: {} });
+    return { kind: "followed", waiting, changes } as const;
   },
 });
 
@@ -541,7 +597,7 @@ export const checkRetire = operation({
     if (was.busy || !again) return { kind: "none" } as const;
 
     draft.set({ ...was, busy: true });
-    const changes = await runChanges.run();
+    const changes = await runChanges.run({ input: ["failed", "unknown"] });
     draft.set({ ...draft.get(), busy: false });
     await readLogins.run({ input: {} });
     return { kind: "checked", changes } as const;

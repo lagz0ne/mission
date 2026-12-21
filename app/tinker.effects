@@ -64,6 +64,7 @@ accounts.retire refused writes{}
 accounts.retire unknown writes{}
 accounts.retire.folders value writes{}
 accounts.retire.gone done writes{}
+accounts.retire.gone failed writes{}
 accounts.retire.gone refused writes{}
 accounts.retire.kept value writes{}
 accounts.retire.left value writes{}

@@ -64,7 +64,10 @@ const hows: { how: RetireHow; title: string; detail: string }[] = [
 /** Retire: pause the account on every server, or remove it from every server. */
 export function RetireButtons({ login }: { login: Login }) {
   const open = useRun(openRetire);
+
   const on = login.places.some((one) => one.enabled);
+  // the harness's own login can only pause
+  const own = login.places.some((one) => one.provider === login.harness);
   return (
     <section data-retire-section className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">Retire</h3>
@@ -81,15 +84,17 @@ export function RetireButtons({ login }: { login: Login }) {
             Pause
           </Button>
         ) : null}
-        <Button
-          size="sm"
-          variant="plain"
-          data-retire="remove"
-          onClick={() => open.run({ input: { key: login.key, mode: "remove" } })}
-        >
-          <Trash2 aria-hidden="true" />
-          Remove
-        </Button>
+        {own ? null : (
+          <Button
+            size="sm"
+            variant="plain"
+            data-retire="remove"
+            onClick={() => open.run({ input: { key: login.key, mode: "remove" } })}
+          >
+            <Trash2 aria-hidden="true" />
+            Remove
+          </Button>
+        )}
       </span>
     </section>
   );
@@ -98,6 +103,8 @@ export function RetireButtons({ login }: { login: Login }) {
 /** "Take off this server" on one server row: the account stays on its other servers. */
 export function TakeOffButton({ login, place }: { login: Login; place: LoginPlace }) {
   const open = useRun(openRetire);
+  if (place.provider === login.harness) return null;
+
   return (
     <Button
       size="sm"
@@ -111,7 +118,28 @@ export function TakeOffButton({ login, place }: { login: Login; place: LoginPlac
   );
 }
 
-/** The dialog, while it is open. */
+/** While a move waits for its turn: read again every 5 s, the dialog open or not (the change runs when it is done). */
+function RetireFollow() {
+  const follow = useRun(followRetire);
+  const waiting = useData(retireDraft, (draft) =>
+    draft.lines.some((line) => line.state === "waits"),
+  );
+  return waiting ? (
+    <span
+      hidden
+      data-retire-follow
+      ref={(node) => {
+        if (!node) return;
+        const timer = setInterval(() => {
+          if (!document.hidden) follow.run({ input: {} });
+        }, 5000);
+        return () => clearInterval(timer);
+      }}
+    />
+  ) : null;
+}
+
+/** The dialog, while it is open; its follow runs while it is closed too. */
 export function RetireDialog() {
   const draft = useData(retireDraft);
   const open = useRun(openRetire);
@@ -127,63 +155,71 @@ export function RetireDialog() {
     <HandStep key={3} />,
   ];
   return (
-    <Dialog
-      open={draft.open}
-      onOpenChange={(next) => (next ? undefined : open.run({ input: { key: null } }))}
-    >
-      <DialogContent
-        data-retire-dialog
-        data-step={draft.step}
-        className="grid gap-0 overflow-hidden p-0 sm:max-w-none lg:h-[min(600px,calc(100vh-3rem))] lg:w-[min(860px,calc(100vw-3rem))] lg:grid-cols-[200px_minmax(0,1fr)] max-lg:inset-0 max-lg:h-dvh max-lg:max-w-none max-lg:translate-x-0 max-lg:translate-y-0 max-lg:grid-rows-[auto_minmax(0,1fr)_auto] max-lg:rounded-none"
+    <>
+      <RetireFollow />
+      <Dialog
+        open={draft.open}
+        onOpenChange={(next) => (next ? undefined : open.run({ input: { key: null } }))}
       >
-        <nav aria-label="Steps" className="border-r bg-card px-4 py-5 max-lg:hidden">
-          <p className="mb-4 truncate text-sm font-medium">{title}</p>
-          <ol className="flex flex-col gap-1">
-            {RETIRE_STEPS.map((step, index) => (
-              <li
-                key={step}
-                data-step-of={index}
-                aria-current={index === draft.step ? "step" : undefined}
-                className={
-                  "flex min-h-9 items-center gap-2 rounded-md px-2 text-sm " +
-                  (index === draft.step
-                    ? "bg-accent font-medium"
-                    : index < draft.step
-                      ? "text-foreground"
-                      : "text-muted-foreground")
-                }
+        <DialogContent
+          data-retire-dialog
+          data-step={draft.step}
+          className="grid gap-0 overflow-hidden p-0 sm:max-w-none lg:h-[min(600px,calc(100vh-3rem))] lg:w-[min(860px,calc(100vw-3rem))] lg:grid-cols-[200px_minmax(0,1fr)] max-lg:inset-0 max-lg:h-dvh max-lg:max-w-none max-lg:translate-x-0 max-lg:translate-y-0 max-lg:grid-rows-[auto_minmax(0,1fr)_auto] max-lg:rounded-none"
+        >
+          <nav aria-label="Steps" className="border-r bg-card px-4 py-5 max-lg:hidden">
+            <p className="mb-4 truncate text-sm font-medium">{title}</p>
+            <ol className="flex flex-col gap-1">
+              {RETIRE_STEPS.map((step, index) => (
+                <li
+                  key={step}
+                  data-step-of={index}
+                  aria-current={index === draft.step ? "step" : undefined}
+                  className={
+                    "flex min-h-9 items-center gap-2 rounded-md px-2 text-sm " +
+                    (index === draft.step
+                      ? "bg-accent font-medium"
+                      : index < draft.step
+                        ? "text-foreground"
+                        : "text-muted-foreground")
+                  }
+                >
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px]">
+                    {index < draft.step ? <Check className="size-3" /> : index + 1}
+                  </span>
+                  {step}
+                </li>
+              ))}
+            </ol>
+          </nav>
+          <div className="flex min-h-0 min-w-0 flex-col max-lg:contents">
+            <div className="flex flex-col gap-2 px-6 pt-5 max-lg:px-4 max-lg:pt-4">
+              <p data-step-bar className={why + " lg:hidden"}>
+                {title} · step {draft.step + 1} of {RETIRE_STEPS.length}
+              </p>
+              <div
+                className="h-1 overflow-hidden rounded-full bg-muted lg:hidden"
+                aria-hidden="true"
               >
-                <span className="flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px]">
-                  {index < draft.step ? <Check className="size-3" /> : index + 1}
-                </span>
-                {step}
-              </li>
-            ))}
-          </ol>
-        </nav>
-        <div className="flex min-h-0 min-w-0 flex-col max-lg:contents">
-          <div className="flex flex-col gap-2 px-6 pt-5 max-lg:px-4 max-lg:pt-4">
-            <p data-step-bar className={why + " lg:hidden"}>
-              {title} · step {draft.step + 1} of {RETIRE_STEPS.length}
-            </p>
-            <div className="h-1 overflow-hidden rounded-full bg-muted lg:hidden" aria-hidden="true">
-              <span
-                className="block h-full bg-foreground"
-                style={{ width: Math.round(((draft.step + 1) / RETIRE_STEPS.length) * 100) + "%" }}
-              />
+                <span
+                  className="block h-full bg-foreground"
+                  style={{
+                    width: Math.round(((draft.step + 1) / RETIRE_STEPS.length) * 100) + "%",
+                  }}
+                />
+              </div>
+              <DialogTitle className="pr-8 text-lg">{RETIRE_STEPS[draft.step]}</DialogTitle>
+              <DialogDescription className="sr-only">
+                {title}: step {draft.step + 1} of {RETIRE_STEPS.length}
+              </DialogDescription>
             </div>
-            <DialogTitle className="pr-8 text-lg">{RETIRE_STEPS[draft.step]}</DialogTitle>
-            <DialogDescription className="sr-only">
-              {title}: step {draft.step + 1} of {RETIRE_STEPS.length}
-            </DialogDescription>
+            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 max-lg:px-4">
+              {steps[draft.step]}
+            </div>
+            <RetireFooter step={draft.step} />
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 max-lg:px-4">
-            {steps[draft.step]}
-          </div>
-          <RetireFooter step={draft.step} />
-        </div>
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -459,7 +495,6 @@ const lineIcons: Record<MoveView["state"], ReactNode> = {
 /** Step 4: each move's line, then each server's change; a move that waits is read again every 5 s. */
 function HandStep() {
   const lines = useData(retireDraft, (draft) => draft.lines);
-  const follow = useRun(followRetire);
   const waiting = lines.some((line) => line.state === "waits");
   return (
     <div className="flex max-w-xl flex-col gap-3">
@@ -486,16 +521,7 @@ function HandStep() {
       ) : null}
       <Changes />
       {waiting ? (
-        <span
-          className={why}
-          ref={(node) => {
-            if (!node) return;
-            const timer = setInterval(() => {
-              if (!document.hidden) follow.run({ input: {} });
-            }, 5000);
-            return () => clearInterval(timer);
-          }}
-        >
+        <span className={why}>
           You can close this. The moves go on, and the account changes when they are verified.
         </span>
       ) : null}

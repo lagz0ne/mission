@@ -359,13 +359,17 @@ test("desktop: Remove moves its work to the account with most room on each serve
     await shot("account-retire-hand-1440");
 
     // a read again while its turn runs: it still waits
-    expect(await live.run(followRetire, { input: {} })).toEqual({ kind: "followed", waiting: 1 });
+    expect(await live.run(followRetire, { input: {} })).toMatchObject({
+      kind: "followed",
+      waiting: 1,
+    });
 
     // the turn ends and the chat moves: read again, verified, then this server changes, and its folder
     const chat = agents.home?.find((one) => one.id === "chat-a");
     Object.assign(chat ?? {}, { provider: "claude-solo", status: "idle" });
     expect(await live.run(followRetire, { input: {} })).toMatchObject({
-      kind: "changed",
+      kind: "followed",
+      waiting: 0,
       changes: [
         { state: "done", said: "Removed from this server. Its login folder: it has none." },
         { state: "done", said: "Removed from this server." },
@@ -536,12 +540,25 @@ test("a move that fails holds its server's change; a change refused or not sure 
   }
 });
 
-test("the dialog's own steps: missing, closed, stale; a follow with nothing waiting or a newer dialog; where a row goes", async () => {
+test("the dialog's own steps: missing, refused, closed, stale, pending; where a row goes", async () => {
   await page.viewport(1440, 900);
-  const { live, close, state } = await mount();
+  const { live, close, state, agents } = await mount();
 
   try {
     expect(await live.run(openRetire, { input: { key: "gone" } })).toEqual({ kind: "missing" });
+    // the harness's own login: only a pause; a remove is refused before any work moves
+    loginsNow.book = {
+      ...loginsNow.book,
+      logins: [
+        ...loginsNow.book.logins,
+        login("sub-own", "Claude", "out", 0, [place("home", "claude")]),
+      ],
+    };
+    await live.run(readLogins, { input: {} });
+    expect(await live.run(openRetire, { input: { key: "sub-own", mode: "remove" } })).toEqual({
+      kind: "refused",
+      why: "This is the harness's own login. Pause it instead.",
+    });
     expect(
       await live.run(openRetire, { input: { key: "sub-solo", mode: "takeoff", server: "lab" } }),
     ).toEqual({ kind: "missing" });
@@ -577,18 +594,59 @@ test("the dialog's own steps: missing, closed, stale; a follow with nothing wait
     });
     expect(await live.run(runRetire, { input: {} })).toEqual({ kind: "none" });
 
-    // the chat waits; a new dialog opens before its read again comes back: that read is dropped
+    // the chat waits: a hand-over that waits opens again, not a new one; it cannot run twice
     await live.run(routeRetire, { input: { how: "roll" } });
     expect(await live.run(runRetire, { input: {} })).toMatchObject({ kind: "handed" });
-    let release = () => {};
-    state.hold = new Promise<void>((done) => (release = done));
-    const late = live.run(followRetire, { input: {} });
-    await expect.poll(() => state.held).toBe(1);
-    await live.run(openRetire, { input: { key: "sub-max", mode: "pause" } });
-    release();
-    expect(await late).toEqual({ kind: "stale" });
+    expect(await live.run(openRetire, { input: { key: null } })).toEqual({ kind: "closed" });
+    expect(await live.run(openRetire, { input: { key: "sub-solo", mode: "pause" } })).toEqual({
+      kind: "pending",
+    });
+    expect(live.resolve(retireDraft)).toMatchObject({ open: true, key: "sub-max" });
+    expect(await live.run(runRetire, { input: {} })).toEqual({ kind: "none" });
+
+    // its turn ends, and the change of this server runs: nothing waits any more
+    Object.assign(agents.home?.find((one) => one.id === "chat-a") ?? {}, {
+      provider: "claude-team",
+      status: "idle",
+    });
+    expect(await live.run(followRetire, { input: {} })).toMatchObject({
+      kind: "followed",
+      waiting: 0,
+    });
+    expect(state.held).toBe(0);
     expect(await live.run(followRetire, { input: {} })).toEqual({ kind: "none" });
     expect(await live.run(openRetire, { input: { key: null } })).toEqual({ kind: "closed" });
+  } finally {
+    await close();
+  }
+});
+
+test("an account signed out on a server is not offered there, even when it is ready elsewhere", async () => {
+  await page.viewport(1440, 900);
+  const { live, close } = await mount();
+
+  try {
+    loginsNow.book = {
+      ...loginsNow.book,
+      logins: loginsNow.book.logins.map((one) =>
+        one.key === "sub-team"
+          ? {
+              ...one,
+              places: [
+                place("home", "claude-team"),
+                { ...place("lab", "claude-team"), signedIn: false },
+              ],
+            }
+          : one,
+      ),
+    };
+    await live.run(readLogins, { input: {} });
+
+    await live.run(openRetire, { input: { key: "sub-max", mode: "remove" } });
+    expect(
+      live.resolve(retireDraft).rows?.map((row) => row.server + "/" + row.id + ">" + row.to),
+    ).toEqual(["home/lead-a>claude-team", "home/chat-a>claude-team", "lab/lead-b>"]);
+    expect(await live.run(runRetire, { input: {} })).toEqual({ kind: "none" });
   } finally {
     await close();
   }

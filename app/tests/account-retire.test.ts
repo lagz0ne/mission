@@ -72,6 +72,7 @@ async function fixture() {
     silent: false,
     down: false,
     wrote: false,
+    hide: [""],
   };
 
   const answers: Record<string, (at: string, args: readonly unknown[]) => unknown> = {
@@ -83,12 +84,14 @@ async function fixture() {
     getProvidersSnapshot: (at) => {
       if (state.down) throw new Error("offline");
       return {
-        entries: Object.keys(providers[at] ?? {}).map((provider) => ({
-          provider,
-          status: "ready",
-          enabled: true,
-          models: [],
-        })),
+        entries: Object.keys(providers[at] ?? {})
+          .filter((provider) => !state.hide.includes(provider))
+          .map((provider) => ({
+            provider,
+            status: "ready",
+            enabled: true,
+            models: [],
+          })),
       };
     },
     fetchAgents: (at) => {
@@ -218,6 +221,18 @@ test("what is refused: the harness's own login, a wipe without a remove, a wipe 
     why: "Another account change is in progress on this server.",
   });
   held.delete("home");
+  await scope.close();
+});
+
+test("a profile Paseo does not list but its config still has is not called removed", async () => {
+  const { scope, state, providers, retire } = await fixture();
+
+  state.hide = ["pro"];
+  expect(await retire({ server: "home", id: "pro", mode: "remove", wipe: true })).toEqual({
+    kind: "failed",
+    error: "Paseo does not list this account, but its config still has it. Refresh and check it.",
+  });
+  expect(providers.home?.pro).toBeDefined();
   await scope.close();
 });
 

@@ -85,9 +85,24 @@ export const wipeFolder = operation({
   ) => {
     const { folder, others } = input;
     const home = await profilesHome.run();
-    const inside = [home + "/", home + "\\"].some((start) => folder.startsWith(start));
-    if (!inside || folder.includes("..")) return "it is not a folder Mission made, so it stays.";
-    if (others.includes(folder)) return "another account uses it, so it stays.";
+    // only a profile's own folder: one name right under the profiles folder (not the profiles folder itself)
+    const name = folder.slice(home.length + 1);
+    const own =
+      folder.startsWith(home) &&
+      /^[\\/]$/.test(folder.charAt(home.length)) &&
+      /^[^\\/]+$/.test(name) &&
+      name !== "." &&
+      name !== "..";
+    if (!own) return "it is not a folder Mission made, so it stays.";
+
+    // another profile's folder is this one, inside it, or holds it
+    const inside = (other: string) =>
+      other.startsWith(folder) && /^[\\/]/.test(other.slice(folder.length));
+    const holds = (other: string) =>
+      folder.startsWith(other) && /^[\\/]/.test(folder.slice(other.length));
+    if (others.some((other) => other && (other === folder || inside(other) || holds(other)))) {
+      return "another account uses it, so it stays.";
+    }
 
     return fs.rm(folder, { recursive: true, force: true }).then(
       () => "",
@@ -165,12 +180,26 @@ export const retireSaid = operation({
   },
 });
 
-/** The answer when the profile is not on the server: removed already (a remove asked again), else refused. */
+/**
+ * The answer when Paseo does not list the profile: removed already (a remove asked again, and the config has it no
+ * more); failed when the config still has it; refused for a pause.
+ */
 export const goneSaid = operation({
   label: "accounts.retire.gone",
-  run: (_, { input: ask }: { input: RetireAsk }): Extract<AccountRetired, { kind: "done" | "refused" }> => {
+  run: (
+    _,
+    { input: { ask, configured } }: { input: { ask: RetireAsk; configured: boolean } },
+  ): Extract<AccountRetired, { kind: "done" | "refused" | "failed" }> => {
     if (ask.mode !== "remove") {
       return { kind: "refused", why: "This account is not on this server." };
+    }
+    // Paseo does not list it, but its config still has it: not removed
+    if (configured) {
+      return {
+        kind: "failed",
+        error:
+          "Paseo does not list this account, but its config still has it. Refresh and check it.",
+      };
     }
 
     const folder = ask.wipe ? " Its login folder stays: Mission no longer knows where it is." : "";
@@ -197,7 +226,8 @@ export const accountRetire = operation({
       if (book.server !== server) return { kind: "failed", error: "This server did not answer." };
       const entry = book.entries.find((one) => one.id === id);
       // asked again after an answer that did not come: a profile gone is a remove that took
-      if (!entry) return goneSaid.run({ input: ask });
+      const configured = config.providers?.[id] !== undefined;
+      if (!entry) return goneSaid.run({ input: { ask, configured } });
 
       const why = await retireWhy.run({ input: { ask, entry, agents } });
       if (why) return { kind: "refused", why };
