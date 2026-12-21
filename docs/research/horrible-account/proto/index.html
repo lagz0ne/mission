@@ -1,0 +1,64 @@
+<!doctype html><html class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Accounts redesign · mockups</title><style>@font-face{font-family:Geist;src:url(fonts/geist.woff2) format("woff2");font-weight:100 900}
+:root{--bg:#f2f2f2;--fg:#1c1c1c;--card:#fff;--mut:#646464;--bd:#dedede}.dark{--bg:#0a0a0a;--fg:#dcdcdc;--card:#1a1a1a;--mut:#919191;--bd:#2a2a2a}
+body{margin:0;background:var(--bg);color:var(--fg);font:450 14px/20px Geist,system-ui,sans-serif}
+header{padding:20px 28px 8px}h1{font-size:20px;margin:0 0 4px;font-weight:560}header p{margin:0;color:var(--mut);max-width:900px}
+#nav{display:flex;flex-wrap:wrap;gap:10px 22px;padding:12px 28px 16px;border-bottom:1px solid var(--bd);position:sticky;top:0;background:var(--bg);z-index:5}
+.g{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.g span{font-size:12px;color:var(--mut);margin-right:2px}
+.sc{font:inherit;font-size:12px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--bd);background:var(--card);color:var(--fg);cursor:pointer}
+.sc.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 410px;gap:28px;padding:20px 28px 40px;align-items:start}
+.lab{font-size:12px;color:var(--mut);margin-bottom:8px}
+#dw{width:100%;overflow:hidden;position:relative;border-radius:10px;border:1px solid var(--bd)}
+#d{width:1440px;height:900px;border:0;transform-origin:0 0;display:block;position:absolute;top:0;left:0}
+#p{width:390px;height:844px;border:0;display:block;border-radius:30px}
+.phone{border:10px solid #000;border-radius:40px;width:410px;box-shadow:0 0 0 1px var(--bd)}
+@media (max-width:1100px){main{grid-template-columns:1fr}}</style></head><body><header><h1>Engines · Accounts and Harnesses: a redesign</h1><p>Mockups with made-up data (servers home, build, lab). Both frames are live: click in them. Pick a scene to jump to a flow or a state. The design notes: ux.md.</p></header><nav id="nav"></nav><main><div><div class="lab">Desktop · 1440 × 900</div><div id="dw"><iframe id="d" title="desktop"></iframe></div></div><div><div class="lab">Phone · 390 × 844</div><div class="phone"><iframe id="p" title="phone"></iframe></div></div></main><script>(function indexMain() {
+  const SC = [
+    ['Accounts', [
+      ['Overview', 'tab=accounts&sel=build/claude-longterm', 'tab=accounts'],
+      ['Token account', 'tab=accounts&sel=build/claude-longterm', 'tab=accounts&sel=build/claude-longterm&view=detail'],
+      ['Low', 'tab=accounts&sel=build/claude-tripglobal', 'tab=accounts&sel=build/claude-tripglobal&view=detail'],
+      ['Signed out', 'tab=accounts&sel=build/claude-outlook', 'tab=accounts&sel=build/claude-outlook&view=detail'],
+      ['Out until reset', 'tab=accounts&sel=build/claude', 'tab=accounts&sel=build/claude&view=detail'],
+      ['Never probed', 'tab=accounts&sel=home/claude-hello', 'tab=accounts&sel=home/claude-hello&view=detail'],
+      ['Server offline', 'tab=accounts&sel=lab/claude&srv=lab', 'tab=accounts&sel=lab/claude&view=detail'],
+      ['New leads line', 'tab=accounts&lead=1', 'tab=accounts&lead=1'],
+    ]],
+    ['Add an account', [
+      ['1 Harness', 'dlg=add:0'], ['2 Kind', 'dlg=add:1'], ['3 Where', 'dlg=add:2'], ['4 Sign in', 'dlg=add:3:sub'], ['4 Token', 'dlg=add:3:token'], ['5 Check', 'dlg=add:4'], ['6 Use it', 'dlg=add:5'],
+    ]],
+    ['Retire (hand-over)', [
+      ['1 Work', 'sel=build/claude-tripglobal&dlg=ret:pause:0'], ['2 Where', 'sel=build/claude-longterm&dlg=ret:pause:1'], ['3 Confirm remove', 'sel=build/claude-tripglobal&dlg=ret:remove:2'], ['4 Hand over', 'sel=build/claude-longterm&dlg=ret:pause:3'],
+    ]],
+    ['Harnesses', [
+      ['Claude Code', 'tab=harnesses&h=claude', 'tab=harnesses'], ['Claude Code detail', 'tab=harnesses&h=claude', 'tab=harnesses&h=claude&view=detail'], ['Codex', 'tab=harnesses&h=codex', 'tab=harnesses&h=codex&view=detail'],
+    ]],
+  ];
+  let theme = 'dark';
+  let cur = SC[0][1][0];
+  const d = document.getElementById('d'), p = document.getElementById('p');
+  function go(s) {
+    cur = s;
+    const t = '&theme=' + theme;
+    d.src = 'proto.html#' + s[1] + t;
+    p.src = 'proto.html#' + (s[2] || s[1]) + t;
+    document.querySelectorAll('.sc').forEach((b) => b.classList.toggle('on', b.dataset.n === s[0] + s[1]));
+  }
+  const nav = document.getElementById('nav');
+  nav.innerHTML = SC.map(([g, list]) => '<div class="g"><span>' + g + '</span>' + list.map((s, i) => '<button class="sc" data-g="' + SC.findIndex((x) => x[0] === g) + '" data-i="' + i + '" data-n="' + s[0] + s[1] + '">' + s[0] + '</button>').join('') + '</div>').join('') + '<div class="g"><span>Theme</span><button class="sc" id="th">Light / dark</button></div>';
+  nav.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.id === 'th') { theme = theme === 'dark' ? 'light' : 'dark'; document.documentElement.className = theme; return go(cur); }
+    go(SC[b.dataset.g][1][b.dataset.i]);
+  });
+  function fit() {
+    const w = document.getElementById('dw').clientWidth;
+    const s = Math.min(1, w / 1440);
+    d.style.transform = 'scale(' + s + ')';
+    document.getElementById('dw').style.height = 900 * s + 'px';
+  }
+  window.addEventListener('resize', fit); window.addEventListener('load', fit);
+  fit();
+  go(cur);
+})();</script></body></html>
