@@ -68,6 +68,11 @@ export const retireMission = operation({
       return said;
     };
 
+    // one retire of a mission at a time: a second would share its hold
+    if (held.get()[key]?.done === false) {
+      return { kind: "failed", why: `A retire of ${key} runs already` } as const;
+    }
+
     keep(false);
     // a call that throws (the link drops) puts the hold away too, and throws on
     return retire().catch((error: unknown) => {

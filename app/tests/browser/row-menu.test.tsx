@@ -390,3 +390,36 @@ test("a retire whose call throws (the link drops) puts its hold away", async () 
   expect(screen.tab.controller(retiring).get()).toEqual({});
   await screen.close();
 });
+
+test("a second retire of a mission while one runs is refused: it would share the first one's hold", async () => {
+  let open: () => void = () => undefined;
+  const held = new Promise<void>((done) => {
+    open = done;
+  });
+  const screen = await openMission("/m/mission/calm", {
+    missions: [mission("calm", [leg("build", "now")]), mission("away", [leg("build", "now")])],
+    leads: { calm: "idle" },
+    farLeads: { away: "idle" },
+    runHold: { held },
+  });
+  await expect
+    .poll(
+      () => document.querySelector("[data-mission='mission/away'] [data-lead-host]")?.textContent,
+      {
+        timeout: 10_000,
+      },
+    )
+    .toBe("lead on far");
+
+  const input = { project: "mission", slug: "away" };
+  const first = screen.tab.run(retireMission, { input });
+  await expect.poll(() => screen.asked).toContain("retire mission/away");
+  expect(await screen.tab.run(retireMission, { input })).toEqual({
+    kind: "failed",
+    why: "A retire of mission/away runs already",
+  });
+
+  open();
+  expect(await first).toEqual({ kind: "ran", code: 0, out: "retire done\n", err: "" });
+  await screen.close();
+});
