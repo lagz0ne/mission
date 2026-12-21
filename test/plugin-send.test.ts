@@ -35,6 +35,12 @@ test("mission_send: a lead's send carries its mark; fyi and now are its flags; t
   expect(both).toEqual({ text: "mission: give --fyi or --now, not both\n", isError: true });
   expect((await sendAs(LEAD2, { mission: "alpha/levuh-r", text: "--now" })).text).toBe("the text cannot be only --fyi or --now: set the field fyi or now");
   expect(sends().length).toBe(3);
+  // a patch as mail (12-21: 977 KB in 11 sends made one 1 MB delivery): refused over 16 KB, nothing sent; 16 KB goes
+  const big = await sendAs(LEAD2, { mission: "alpha/levuh-r", text: "x".repeat(16 * 1024 + 1) });
+  expect(big).toEqual({ text: "mission: the text is 17 KB; a send takes 16 KB at most. Put the rest in a commit (pushed) or a file the receiver can read, and send its sha or path\n", isError: true });
+  expect(sends().length).toBe(3);
+  expect(await sendAs(LEAD2, { mission: "alpha/levuh-r", text: "x".repeat(16 * 1024) })).toMatchObject({ isError: false });
+  expect(sends().length).toBe(4);
 });
 
 test("mission_send with mediator shadow writes the msg and delivered lines; a Paseo failure is the app's Error line", async () => {

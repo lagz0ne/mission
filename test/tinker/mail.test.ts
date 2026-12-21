@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { mailBlock, type MailState, mailOf, mailWindows, type Note, planMail } from "../../src/mission/mail.ts";
+import { mailBlock, type MailState, mailOf, mailWindows, NOTE_MAX, type Note, planMail } from "../../src/mission/mail.ts";
 import type { Line } from "../../src/mission/types.ts";
 
 const T = Date.parse("2026-12-17T09:00:00Z"), at = (min: number): number => T + min * 60_000, iso = (min: number): string => new Date(at(min)).toISOString().slice(0, 19) + "Z";
@@ -103,6 +103,16 @@ test("the block: the count by class, then each note first in first out, with its
       '  answer: mission send q/far "..."',
     ].join("\n"));
     expect(await s.run(probe.mailBlock, { input: { to: "p/m", now: at(1), members: [n("a", 0, "q/other", "fold", "x")] } })).toBe('Mailbox: 1 note (1 fold)\nq/other, 1 min ago: x\n  answer: mission send q/other "..."');
+    // a long note (a patch sent as mail, 12-21): its head, then how much is cut and whom to ask; a note at the limit stays whole
+    const long = "d".repeat(NOTE_MAX + 500), edge = "e".repeat(NOTE_MAX);
+    expect(await s.run(probe.mailBlock, { input: { to: "p/m", now: at(1), members: [n("a", 0, "q/other", "fold", long), n("b", 0, "q/other", "fold", edge)] } })).toBe([
+      "Mailbox: 2 notes (2 fold)",
+      `q/other, 1 min ago: ${"d".repeat(NOTE_MAX)}`,
+      "  [cut: 500 more characters of this note; ask q/other for a commit or a file]",
+      '  answer: mission send q/other "..."',
+      `q/other, 1 min ago: ${edge}`,
+      '  answer: mission send q/other "..."',
+    ].join("\n"));
     // to a reporter: its plain send is the human's word, so the answer it is shown is its own (--ask); a lead of another
     // project hears from it through that project's reporter, as mission send allows
     expect(await s.run(probe.mailBlock, { input: { to: "p/reporter", now: at(1), members: [n("a", 0, "q/other", "fold", "x"), n("b", 0, "tick", "fold", "y"), n("c", 0, "p/x", "fold", "z"), n("d", 0, "q/reporter", "fold", "w")] } }))
