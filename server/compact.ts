@@ -1,5 +1,5 @@
 // The compaction keeper (docs/research/compact.md): beside the rotation keeper in the lead MCP, it looks at the agents of
-// Mission's daemon and of each online host linked to it every minute, and sends "/compact" to an idle Claude agent with a
+// Mission's daemon and of each online host linked to it every minute, and sends "/compact" to an idle Claude or Codex agent with a
 // big context a little before its prompt cache expires (src/mission/compact.ts planCompacts). The clock is the last
 // model call in the agent's timeline, read only for a candidate whose snapshot changed since the last read; a daemon
 // with no timeline goes by updatedAt. The text goes raw, with no sender (with one, Paseo wraps it as a chat message),
@@ -98,7 +98,8 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
     const known = read1.get(key) ?? new Map<string, { updatedAt: string; call: LastCall | null }>();
     read1.set(key, known);
     for (const id of known.keys()) if (!agents.some((a) => a.id === id)) known.delete(id);
-    const toMs = (c.compact?.toMin ?? 0) * 60_000;
+    // the latest window's end, of the harnesses that are on
+    const toMs = Math.max(0, c.compact?.claude?.toMin ?? 0, c.compact?.codex?.toMin ?? 0) * 60_000;
     const p = compaction({ cfg: c });
     const live = await createScope({ capsules: [p] }).ready;
     let due: CompactDue[];
@@ -131,7 +132,7 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
     } finally { await live.close(); }
     const sent: Sent[] = [];
     for (const one of due) {
-      const line = `agent ${one.id.slice(0, 7)} on ${name} (context ${Math.round(one.tokens / 1000)}k tokens, idle ${Math.round(one.idleMin)} min)`;
+      const line = `agent ${one.id.slice(0, 7)} on ${name} (${one.family}, context ${Math.round(one.tokens / 1000)}k tokens, idle ${Math.round(one.idleMin)} min)`;
       try {
         // no sender: the raw "/compact", not a chat message; queue: after a turn that started meanwhile, never inside it
         await port.send(one.id, "/compact", { steer: false, from: "" });

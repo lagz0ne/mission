@@ -57,11 +57,11 @@ cmd.term exits{value} faults{} reads{?,mission.caller.get} writes{} calls{ctx.ca
 cmd.terms exits{value} faults{} reads{?,mission.caller.get} writes{} calls{claims.liveLeads,ctx.agentIndex,ctx.callerMission,terms.end,terms.mayUse,terms.ownerGone,terms.read,terms.unhand} uses{?,mission.text} tree{?? && ?:(?:(?:(?:(?:)))) if if terms.read .catch .filter(.findIndex) && ?:(ctx.callerMission) ?: fn(terms.mayUse) fn(|| && ?: ||(||) ||) || if(?? .find if if(?:) if if(if .catch for) if ?? ?: .catch) if(.filter(||) if(?:(||)) for) if ctx.agentIndex .some if claims.liveLeads .map for(&&(terms.ownerGone) if(terms.unhand) ||(terms.ownerGone) if(if) if(terms.end ||) if if catch(?:) terms.end ||) .filter(??) for ?: ?: ?:} own{90} depth{5} reach{13} weight{204}
 cmd.who exits{value} faults{} reads{?,mission.caller.get} writes{?} calls{claims.canon,claims.changedIn,claims.conflictsOf,claims.cpath,claims.liveLeads,claims.of,claims.worktreeRoot,ctx.agentFiles,ctx.agentRecords,ctx.callerMission,ctx.split,ctx.worktreeOf,ledger.read} uses{?,claims.changes,claims.merges,mission.text} tree{ctx.callerMission && ?: ?? || if(if(claims.liveLeads .find if else) ctx.agentRecords if ?: ??(ctx.agentFiles) && if(??) else(&& ?:(&& ?:)) else) fn(claims.worktreeRoot if(for(claims.canon ?? if)) if(for(?? if))) claims.canon ?: if(.map(??)) claims.liveLeads fn(if claims.changedIn) fn(|| if if(if) ?? ledger.read catch) fn(if claims.canon for(?: ?:(ctx.worktreeOf) &&(claims.canon claims.canon) if) ?:(.then(claims.conflictsOf))) if(claims.of for(?:) .map for(.filter .map for(&& if) if(.map)) for(for) for for) fn(claims.canon ctx.split claims.canon catch) for(?:(claims.canon) ?: claims.cpath claims.of for(||(||) if if else(?:) else(||)) for(?:) if(for(if(for))) && if(.map) else) if(for)} own{154} depth{7} reach{20} weight{518}
 cmd.worktree exits{value} faults{} reads{?} writes{?} calls{agents.keyOf,ctx.actor,ctx.lfile,ctx.split,ctx.worktreeMade,lead.lock,ledger.append} uses{?,lead.git,mission.text} tree{ctx.split ??(&& ?:) || if if &&(ctx.lfile) if if lead.lock ?? .map(?? ??) .filter ctx.worktreeMade ??(.find(&&) ?:(.find(&&))) ?:(.find) ?:(agents.keyOf) && if ?? if(?? catch(if ?:) ?:) ||(??) if(ledger.append ctx.lfile ctx.actor) if(?:(??))} own{31} depth{3} reach{9} weight{95}
-compact.candidates exits{value} faults{} reads{?} writes{?} calls{compact.claude} uses{} tree{if fn(.some(?:)) .filter(|| &&(?? compact.claude))} own{6} depth{3} reach{1} weight{10}
-compact.claude exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& while} own{2} depth{1} reach{0} weight{2}
+compact.candidates exits{value} faults{} reads{?} writes{?} calls{compact.family} uses{} tree{if fn(.some(?:)) .filter(||(|| &&) if ?:(compact.family) ?: &&(??))} own{14} depth{3} reach{1} weight{24}
+compact.family exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& while || ?:} own{4} depth{1} reach{0} weight{4}
 compact.last-call exits{value} faults{} reads{} writes{} calls{} uses{} tree{.findLastIndex .some ?:(??) ?:} own{2} depth{1} reach{0} weight{2}
 compact.mission-over exits{value} faults{} reads{} writes{} calls{ledger.legs} uses{} tree{.findLastIndex(&&) &&(.every) if ledger.legs &&(.every(&&)) if} own{6} depth{3} reach{1} weight{38}
-compact.plan exits{value} faults{} reads{?} writes{?} calls{compact.candidates} uses{} tree{if compact.candidates .flatMap(if ?? if if(?:(&& &&(?? ??) ||(??)) if) || if ??)} own{19} depth{3} reach{2} weight{29}
+compact.plan exits{value} faults{} reads{?} writes{?} calls{compact.candidates,compact.family} uses{} tree{if compact.candidates .flatMap(if ?? if if(?:(&& &&(?? ??) ||(??)) if) compact.family ?? ?: || if ??)} own{21} depth{3} reach{2} weight{42}
 ctx.actor exits{value} faults{} reads{mission.caller.get} writes{} calls{} uses{} tree{?:(?:(||))} own{4} depth{2} reach{0} weight{4}
 ctx.agentFiles exits{value} faults{} reads{?} writes{?} calls{} uses{?,mission.text} tree{|| ?: .map for(?? .filter for(?? for(&& if)))} own{13} depth{4} reach{0} weight{13}
 ctx.agentIndex exits{value} faults{} reads{?} writes{?} calls{ctx.agentFiles} uses{?,mission.text} tree{?? ?? if(for(if)) catch ?: fn(&& ?:) ctx.agentFiles for(if && if ?? ?: ?: ?? ?: catch) || if} own{27} depth{4} reach{1} weight{40}
@@ -168,6 +168,6 @@ outside app files{469} lines{77308}
 outside bin files{5} lines{329}
 outside client files{2} lines{109}
 outside scripts files{45} lines{4625}
-outside server files{67} lines{7813}
+outside server files{67} lines{7823}
 outside shared files{3} lines{77}
-outside test files{118} lines{14129}
+outside test files{118} lines{14162}

@@ -31,7 +31,7 @@ export interface Config {
   /** "rotation": the accounts a lead may run on, and the used % at which one is out (mission/account-auto-rotation) */
   rotation?: { accounts: string[]; switchAt: number; fallback?: string[] };
   /** "compact": idle compaction (server/compact.ts); none: no compaction */
-  compact?: { fromMin: number; toMin: number; minTokens: number; skipLabels: string[]; everyone?: boolean };
+  compact?: CompactWord;
   /** the mediator of lead messages (docs/missions/mission-mediator.md): "off" (left out) or "shadow"; mission_send reads it */
   mediator?: "off" | "shadow" | "on";
   /** on: the minutes of a receiver's window (mediatorWindow; 15) */
@@ -56,21 +56,35 @@ export function rotationOf(v: unknown): { rotation?: { accounts: string[]; switc
   return { rotation: { accounts, switchAt: Number.isFinite(at) && at > 0 && at <= 100 ? at : 95, ...(fallback.length ? { fallback } : {}) } };
 }
 
-/** "compact": { "fromMin": <idle minutes, 45>, "toMin": <idle minutes, 56>, "minTokens": <context tokens, 100000>,
- *  "skipLabels": [<"key=value" or "key">, ...; ["role=hub-queue-worker"]], "everyone": <true: every idle Claude agent;
- *  else Mission's leads only> }. An object turns idle compaction on; anything else (or none): off. A window that is not
- *  from < to falls back to 45..56. */
-export function compactOf(v: unknown): { compact?: { fromMin: number; toMin: number; minTokens: number; skipLabels: string[]; everyone?: boolean } } {
+type Window = { fromMin: number; toMin: number; minTokens: number };
+/** "compact", as read: a window for each harness that is on, the labels left out, and whether every agent counts */
+export type CompactWord = { claude?: Window; codex?: Window; skipLabels: string[]; everyone?: boolean };
+/** the windows when the word does not say: Claude's 1-hour cache, Codex's about 30 minutes (box codex-idle-compact) */
+const WINDOWS = { claude: { fromMin: 45, toMin: 56, minTokens: 100000 }, codex: { fromMin: 26, toMin: 37, minTokens: 100000 } };
+
+/** "compact": { "claude": <window>, "codex": <window>, "skipLabels": [<"key=value" or "key">, ...;
+ *  ["role=hub-queue-worker"]], "everyone": <true: every idle agent of those harnesses; else Mission's leads only> }.
+ *  A window: { "fromMin": <idle minutes>, "toMin": <idle minutes>, "minTokens": <context tokens> }; a harness left out
+ *  gets its defaults (claude 45..56, codex 26..37, both 100000), false turns it off. The flat form { "fromMin", "toMin",
+ *  "minTokens" } (no "claude") is Claude's window. An object turns idle compaction on; anything else (or none): off. A
+ *  window that is not from < to takes the defaults. */
+export function compactOf(v: unknown): { compact?: CompactWord } {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
-  const word = (k: string, dflt: number): number => {
-    const n = Number(k in v ? Reflect.get(v, k) : dflt);
-    return Number.isFinite(n) && n >= 0 ? n : dflt;
+  const windowOf = (w: unknown, dflt: Window): Window | undefined => {
+    if (w === false) return undefined;
+    const o: object = typeof w === "object" && w !== null && !Array.isArray(w) ? w : {};
+    const word = (k: keyof Window): number => {
+      const n = Number(k in o ? Reflect.get(o, k) : dflt[k]);
+      return Number.isFinite(n) && n >= 0 ? n : dflt[k];
+    };
+    const fromMin = word("fromMin"), toMin = word("toMin");
+    return { ...(fromMin < toMin ? { fromMin, toMin } : { fromMin: dflt.fromMin, toMin: dflt.toMin }), minTokens: word("minTokens") };
   };
-  const fromMin = word("fromMin", 45), toMin = word("toMin", 56);
-  const skip: unknown = "skipLabels" in v ? Reflect.get(v, "skipLabels") : undefined;
+  const flat = !("claude" in v) && ["fromMin", "toMin", "minTokens"].some((k) => k in v);
+  const claude = windowOf(flat ? v : Reflect.get(v, "claude"), WINDOWS.claude), codex = windowOf(Reflect.get(v, "codex"), WINDOWS.codex);
+  const skip: unknown = Reflect.get(v, "skipLabels");
   const skipLabels = Array.isArray(skip) ? skip.filter((s): s is string => typeof s === "string" && s !== "") : ["role=hub-queue-worker"];
-  return { compact: { ...(fromMin < toMin ? { fromMin, toMin } : { fromMin: 45, toMin: 56 }), minTokens: word("minTokens", 100000), skipLabels,
-    ...("everyone" in v && Reflect.get(v, "everyone") === true ? { everyone: true } : {}) } };
+  return { compact: { ...(claude ? { claude } : {}), ...(codex ? { codex } : {}), skipLabels, ...(Reflect.get(v, "everyone") === true ? { everyone: true } : {}) } };
 }
 
 /** "worktrees": a list of project names, or { <project>: { "setup": "<command>" } }. */

@@ -27,8 +27,8 @@ export interface Config {
   /** the accounts a lead may run on, and the used % at which an account counts as out (mission/account-auto-rotation);
    *  none: every lead runs on `lead`, as before */
   rotation?: Rotation;
-  /** idle compaction (server/compact.ts): an idle Claude agent with a big context gets "/compact" before its prompt
-   *  cache expires; none: no compaction */
+  /** idle compaction (server/compact.ts): an idle Claude or Codex agent with a big context gets "/compact" before its
+   *  prompt cache expires; none: no compaction */
   compact?: Compact;
   /** the config file this program read, for the MCP server of a lead to read the same */
   configFile?: string;
@@ -183,10 +183,15 @@ export interface TerminalRequest { cwd: string; workspaceId: string; name: strin
 /** "rotation" in the config: accounts are Paseo provider ids (claude, or a profile built on it with its own sign-in) */
 /** fallback: the accounts a lead goes to, in order, when every account of the rotation is out (Engines; the human,
  *  12-19: "fallbacks"); a lead there runs on that account's own default model */
-/** "compact" in the config: the idle minutes after the last model call in which "/compact" is sent (from, to), and the
- *  least context in tokens worth a compaction; skipLabels: the agents left out, by a label ("key=value", or "key" for any
- *  value; ["role=hub-queue-worker"] when not given); everyone: every idle Claude agent, not only Mission's leads */
-export interface Compact { fromMin: number; toMin: number; minTokens: number; skipLabels: string[]; everyone?: boolean }
+/** One harness's idle compaction: the idle minutes after the last model call in which "/compact" is sent (from, to),
+ *  and the least context in tokens worth a compaction. */
+export interface CompactWindow { fromMin: number; toMin: number; minTokens: number }
+/** The harnesses idle compaction knows: Claude Code (1-hour prompt cache) and Codex (about 30 minutes). */
+export type CompactFamily = "claude" | "codex";
+/** "compact" in the config: a window for each harness (none: that harness is not compacted); skipLabels: the agents
+ *  left out, by a label ("key=value", or "key" for any value; ["role=hub-queue-worker"] when not given); everyone:
+ *  every idle agent of those harnesses, not only Mission's leads */
+export interface Compact { claude?: CompactWindow; codex?: CompactWindow; skipLabels: string[]; everyone?: boolean }
 /** One item of an agent's timeline: its kind (assistant_message, tool_call, compaction, ...) and when it came. */
 export interface PortTimelineItem { type: string; at: string }
 export interface Rotation { accounts: string[]; switchAt: number; fallback?: string[] }
