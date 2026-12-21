@@ -58,3 +58,10 @@ fresh Fable agent on 12-15; its changes are folded in below.
   runRemoteCheck; the human path refuses writes; --verify in a check is refused.
 - Real host: start --host; open a stream whose check is `mission road <p/s> | grep -q now`; close it; stop lead-mcp
   and verify: "not run"; retire, then the shim says retired and the file is gone.
+
+## Far hooks (mediator-2 far-hold, 12-21)
+
+`~/.local/share/mission/bin/mission-hook` sits beside the command: `mission-hook stop` asks home for the hold
+(`mission/hold`, the facts of the turn only), `mission-hook session-start` gives the road, ledger and rules after a
+compaction. A start writes the file; only `mission-setup --host <name>` puts it in the settings of Claude Code there.
+Design and what changes on a host: docs/research/mediator-2/far-hold.md.

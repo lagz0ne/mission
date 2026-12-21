@@ -20,6 +20,23 @@ const ID = /^[A-Za-z0-9-]{1,80}$/;
 /** The end of the launcher in the install script (a heredoc). */
 const EOF = "MISSION_SHIM_EOF";
 
+/** The end of the hook launcher in the scripts (a heredoc). */
+const HOOK_EOF = "MISSION_HOOK_EOF";
+/** The lines that put the command's code (stdin, after the token line if any), its launcher and the hook launcher in $b. */
+const BIN_LINES = (): string[] => [
+  'cat > "$b/.mission.cjs.$$.tmp" && mv -f "$b/.mission.cjs.$$.tmp" "$b/mission.cjs" || exit 1',
+  `cat > "$b/.mission.$$.tmp" <<'${EOF}'`,
+  LAUNCHER,
+  EOF,
+  'chmod 755 "$b/.mission.$$.tmp" && mv -f "$b/.mission.$$.tmp" "$b/mission" || exit 1',
+  // the hooks of Claude Code there (docs/research/mediator-2/far-hold.md): a file only; nothing runs it until the
+  // settings name it (mission-setup --host)
+  `cat > "$b/.mission-hook.$$.tmp" <<'${HOOK_EOF}'`,
+  HOOK_LAUNCHER,
+  HOOK_EOF,
+  'chmod 755 "$b/.mission-hook.$$.tmp" && mv -f "$b/.mission-hook.$$.tmp" "$b/mission-hook" || exit 1',
+];
+
 /** The script that puts the command and a lead's token file on the host: the first line of stdin is the token file, the
  *  rest the command's code. Temp names per process, so two starts at once do not write one file. */
 export function installScript(agentId: string, into: "leads" | "senders" = "leads"): string {
@@ -30,13 +47,15 @@ export function installScript(agentId: string, into: "leads" | "senders" = "lead
     'mkdir -p "$d" "$b" && chmod 700 "$d" || exit 1',
     "IFS= read -r t || exit 1",
     `printf '%s\\n' "$t" > "$d/.${agentId}.$$.tmp" && mv -f "$d/.${agentId}.$$.tmp" "$d/${agentId}.json" || exit 1`,
-    'cat > "$b/.mission.cjs.$$.tmp" && mv -f "$b/.mission.cjs.$$.tmp" "$b/mission.cjs" || exit 1',
-    `cat > "$b/.mission.$$.tmp" <<'${EOF}'`,
-    LAUNCHER,
-    EOF,
-    'chmod 755 "$b/.mission.$$.tmp" && mv -f "$b/.mission.$$.tmp" "$b/mission" || exit 1',
+    ...BIN_LINES(),
     "echo mission-shim-ok",
   ].join("\n");
+}
+
+/** The script that puts the command, its launcher and the hook launcher on the host again, with no token: stdin is the
+ *  command's code alone. Home keeps only the hashes of the tokens (server/lead-tokens.ts), so a refresh never writes one. */
+export function refreshScript(): string {
+  return ["umask 077", `b="${SHIM_BIN}"`, 'mkdir -p "$b" || exit 1', ...BIN_LINES(), "echo mission-shim-ok"].join("\n");
 }
 
 /** Puts the command and this lead's token file on the host, through a terminal there (server/term-run.ts). Throws an
@@ -94,6 +113,160 @@ if command -v node >/dev/null 2>&1 && node -e 'process.exit(typeof fetch === "fu
 if command -v bun >/dev/null 2>&1; then exec bun --no-env-file "$d/mission.cjs" "$@"; fi
 echo "mission: this host needs node 18 or later, or bun, on PATH for the mission command" >&2
 exit 127`;
+
+/** The hook launcher, `mission-hook` on the host: the hooks of Claude Code there (docs/research/mediator-2/far-hold.md). As
+ *  the launcher, but with no node or bun it says nothing and ends with 0: a hook never fails a turn. */
+export const HOOK_LAUNCHER = String.raw`#!/bin/sh
+# The mission hooks of Claude Code on this host (mission/hosts): bun without its .env loading, else node, runs
+# mission.cjs beside this file as a hook (mission-hook stop | session-start). A hook never fails a turn: exit 0.
+p="$0"
+n=0
+while [ -h "$p" ]; do
+  n=$((n + 1)); if [ "$n" -gt 40 ]; then exit 0; fi
+  l=$(readlink "$p") || exit 0; case "$l" in /*) p="$l" ;; *) p="${"${"}p%/*}/$l" ;; esac
+done
+# no dirname: a hook must need nothing but sh
+case "$p" in */*) d="${"${"}p%/*}" ;; *) d=. ;; esac
+MISSION_SHIM_AS=hook
+export MISSION_SHIM_AS
+# bun first: it always has fetch; a node older than 18 has none, and the hook would say nothing (codex review)
+if command -v bun >/dev/null 2>&1; then exec bun --no-env-file "$d/mission.cjs" "$@"; fi
+if command -v node >/dev/null 2>&1; then exec node "$d/mission.cjs" "$@"; fi
+exit 0`;
+
+/** The hook commands the settings of Claude Code on a host name (docs/research/mediator-2/far-hold.md section 4). */
+export const FAR_HOOKS = [
+  { event: "Stop", command: '"$HOME/.local/share/mission/bin/mission-hook" stop', timeout: 15 },
+  { event: "SessionStart", matcher: "compact", command: '"$HOME/.local/share/mission/bin/mission-hook" session-start', timeout: 60 },
+] as const;
+
+/** The program that puts the hooks into each settings.json of Claude Code on the host, or takes them out ($1: add,
+ *  remove, dry-add or dry-remove): ~/.claude and each CLAUDE_CONFIG_DIR the Paseo config there names. A copy of a file
+ *  before it changes; a file that is no JSON object, or that has the mission-hook of a checkout, is left alone and
+ *  counted. The text of a settings file stays on the host: only its path and what was done come back. */
+export const SETTINGS_MERGE = String.raw`"use strict";
+const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
+const SPECS = JSON.parse(process.argv[3] || "[]"), mode = process.argv[2] || "", dry = mode.startsWith("dry-"), remove = mode.endsWith("remove");
+const home = os.homedir();
+const tilde = (p) => (p === "~" || p === "$HOME" ? home : p.startsWith("~/") ? path.join(home, p.slice(2)) : p.startsWith("$HOME/") ? path.join(home, p.slice(6)) : p);
+const show = (f) => (f.startsWith(home + "/") ? "~" + f.slice(home.length) : f);
+const dirs = [path.join(home, ".claude")];
+const walk = (v) => {
+  if (Array.isArray(v)) { v.forEach(walk); return; }
+  if (!v || typeof v !== "object") return;
+  for (const k of Object.keys(v)) {
+    const x = v[k];
+    if (k === "CLAUDE_CONFIG_DIR" && typeof x === "string" && x.trim() !== "") { const d = path.resolve(tilde(x.trim())); if (!dirs.includes(d)) dirs.push(d); }
+    else walk(x);
+  }
+};
+const paseo = process.env.PASEO_HOME ? tilde(process.env.PASEO_HOME) : path.join(home, ".paseo");
+try { walk(JSON.parse(fs.readFileSync(path.join(paseo, "config.json"), "utf8"))); } catch (e) { /* no config there: ~/.claude alone */ }
+// ours: the hook launcher of this folder, by $HOME, ~ or a full path, with stop or session-start and nothing else
+const ours = (c) => typeof c === "string" && /^\s*(["']?)(\$HOME|~|\/[^\s"']*)\/\.local\/share\/mission\/bin\/mission-hook\1\s+(stop|session-start)\s*$/.test(c);
+const anyMissionHook = (c) => typeof c === "string" && /(^|[\s\/'"])mission-hook['"]?\s+(stop|session-start|guard)\b/.test(c);
+let bad = 0;
+const say = (l) => console.log(l);
+for (const dir of dirs) {
+  const file = path.join(dir, "settings.json");
+  // a settings.json that is a link (dotfiles) stays a link: the copy and the write go to the file it names
+  let real = file;
+  try { real = fs.realpathSync(file); } catch (e) { /* none yet */ }
+  if (!fs.existsSync(dir)) { say(show(file) + ": no such folder, left alone"); continue; }
+  let text = null;
+  try { text = fs.readFileSync(real, "utf8"); } catch (e) { if (!e || e.code !== "ENOENT") { say(show(file) + ": not read (" + (e && e.code) + "), left alone"); bad++; continue; } }
+  let s = {};
+  if (text !== null) { try { s = JSON.parse(text); } catch (e) { say(show(file) + ": not JSON, left alone"); bad++; continue; } }
+  if (!s || typeof s !== "object" || Array.isArray(s)) { say(show(file) + ": not a JSON object, left alone"); bad++; continue; }
+  if (s.hooks !== undefined && (!s.hooks || typeof s.hooks !== "object" || Array.isArray(s.hooks))) { say(show(file) + ": hooks is not an object, left alone"); bad++; continue; }
+  const hooks = s.hooks || {};
+  let why = "";
+  for (const ev of ["Stop", "SessionStart"]) {
+    const g = hooks[ev];
+    if (g === undefined) continue;
+    if (!Array.isArray(g) || g.some((x) => !x || typeof x !== "object" || !Array.isArray(x.hooks))) { why = "hooks." + ev + " is not a list of hook groups"; break; }
+    for (const x of g) for (const h of x.hooks) if (h && anyMissionHook(h.command) && !ours(h.command)) why = "it has the mission-hook of a checkout (" + h.command + "); that one stays";
+  }
+  if (why !== "") { say(show(file) + ": " + why + ", left alone"); bad++; continue; }
+  const next = JSON.parse(JSON.stringify(s)), nh = next.hooks || {};
+  for (const ev of ["Stop", "SessionStart"]) {
+    const spec = remove ? undefined : SPECS.find((x) => x.event === ev), groups = nh[ev] || [];
+    const own = [];
+    for (const g of groups) for (const h of g.hooks) if (h && ours(h.command)) own.push({ g, h });
+    const right = spec !== undefined && own.length === 1 && own[0].g.matcher === spec.matcher && own[0].h.type === "command" && own[0].h.command === spec.command && own[0].h.timeout === spec.timeout;
+    if (right) continue;
+    const kept = groups.map((g) => Object.assign({}, g, { hooks: g.hooks.filter((h) => !(h && ours(h.command))) })).filter((g) => g.hooks.length > 0);
+    if (spec !== undefined) kept.push(Object.assign(spec.matcher ? { matcher: spec.matcher } : {}, { hooks: [{ type: "command", command: spec.command, timeout: spec.timeout }] }));
+    if (kept.length > 0) nh[ev] = kept; else delete nh[ev];
+  }
+  if (Object.keys(nh).length > 0) next.hooks = nh; else delete next.hooks;
+  if (JSON.stringify(next) === JSON.stringify(s)) { say(show(file) + ": as is"); continue; }
+  const did = remove ? "took out the mission hooks" : "put in the mission hooks";
+  if (dry) { say(show(file) + ": would have " + did.replace(/^(took|put)/, (w) => (w === "took" ? "taken" : "put")) + (text === null ? " (a new file)" : " (a copy first)")); continue; }
+  try {
+    let copy = "";
+    if (text !== null) {
+      copy = file + ".bak-" + new Date().toISOString().replace(/[:.]/g, "-");
+      for (let i = 1; fs.existsSync(copy); i++) copy = file + ".bak-" + new Date().toISOString().replace(/[:.]/g, "-") + "-" + i;
+      fs.copyFileSync(real, copy, fs.constants.COPYFILE_EXCL);
+    }
+    let modeBits = 0o600;
+    try { modeBits = fs.statSync(real).mode & 0o777; } catch (e) { /* a new file */ }
+    const tmp = real + ".mission." + process.pid + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: modeBits });
+    fs.renameSync(tmp, real);
+    say(show(file) + ": " + did + (copy !== "" ? "; copy: " + show(copy) : " (a new file)"));
+  } catch (e) { say(show(file) + ": not written (" + ((e && e.code) || String(e)) + ")"); bad++; }
+}
+say("mission-settings-ok " + bad);`;
+
+/** The script that runs SETTINGS_MERGE on the host: $1 the mode; node, else bun. */
+export function settingsScript(): string {
+  return [
+    'f=$(mktemp "${TMPDIR:-/tmp}/mission-settings.XXXXXX") || exit 1',
+    "trap 'rm -f \"$f\"' EXIT",
+    "cat > \"$f\" <<'MISSION_SETTINGS_EOF'",
+    SETTINGS_MERGE,
+    "MISSION_SETTINGS_EOF",
+    `s='${JSON.stringify(FAR_HOOKS)}'`,
+    'if command -v node >/dev/null 2>&1; then node "$f" "$1" "$s"; elif command -v bun >/dev/null 2>&1; then bun --no-env-file "$f" "$1" "$s"; else echo "this host needs node or bun to change the settings"; exit 127; fi',
+  ].join("\n");
+}
+
+/** mission-setup --host: the command and both launchers again (no token), then the hooks in each settings file there; or
+ *  with remove, the hooks out and the hook launcher gone. dryRun: says what it would do and changes nothing (it reads the
+ *  settings there). Lines to show; code 1 when a settings file was left alone or not written. Throws when the host
+ *  did not answer as asked. */
+export async function hostSetup(term: TermRun, o: { dryRun?: boolean; remove?: boolean; hooks?: boolean } = {}): Promise<{ code: number; lines: string[] }> {
+  const lines: string[] = [], hooks = o.hooks !== false;
+  let code = 0;
+  if (o.remove && !hooks) throw new Error("--remove takes the hooks out: it does not go with --no-hooks");
+  if (!o.remove) {
+    if (o.dryRun) lines.push(`would write ${SHIM_PATH}, mission.cjs and mission-hook beside it (no token file)`);
+    else {
+      const r = await term(refreshScript(), [], SHIM);
+      if (r.code !== 0 || !r.out.includes("mission-shim-ok")) throw new Error(`a terminal there: ${r.out || `exit ${r.code}`}`);
+      lines.push(`wrote ${SHIM_PATH}, mission.cjs and mission-hook beside it (no token file)`);
+    }
+  }
+  if (hooks) {
+    const r = await term(settingsScript(), [`${o.dryRun ? "dry-" : ""}${o.remove ? "remove" : "add"}`], "");
+    const m = /mission-settings-ok (\d+)/.exec(r.out);
+    if (!m) throw new Error(`the settings there: ${r.out || `exit ${r.code}`}`);
+    for (const l of r.out.split("\n")) if (l.trim() !== "" && !l.startsWith("mission-settings-ok")) lines.push(l);
+    if (Number(m[1]) > 0) code = 1;
+  }
+  if (o.remove && code !== 0) lines.push(`kept ${SHIM_BIN.replace("$HOME", "~")}/mission-hook: a settings file left alone may still name it`);
+  else if (o.remove) {
+    if (o.dryRun) lines.push(`would remove ${SHIM_BIN.replace("$HOME", "~")}/mission-hook`);
+    else {
+      const r = await term(`rm -f "${SHIM_BIN}/mission-hook" && echo mission-shim-ok`, [], "");
+      if (r.code !== 0 || !r.out.includes("mission-shim-ok")) throw new Error(`a terminal there: ${r.out || `exit ${r.code}`}`);
+      lines.push(`removed ${SHIM_BIN.replace("$HOME", "~")}/mission-hook`);
+    }
+  }
+  return { code, lines };
+}
 
 /** Shared by the broker launcher and the socket launcher. */
 export const SHIM_PARSE = String.raw`const READS = ["road", "ledger", "who", "rules"];
@@ -296,7 +469,97 @@ async function main(argv) {
   return r.isError ? 1 : 0;
 }
 
-main(process.argv.slice(2)).then(
+/** The hooks of Claude Code on this host (mission-hook, docs/research/mediator-2/far-hold.md). stop: the hold and the
+ *  road nudge of a lead's turn, asked of home with the facts of the turn only, never its text; session-start (after a
+ *  compaction): the road, the ledger and the rules again, as home's hook gives them. A hook never fails a turn: each
+ *  fault ends with exit 0 and no output, and home gets one try within MISSION_SHIM_HOOK_MS. */
+const HOOK_MS = Number(process.env.MISSION_SHIM_HOOK_MS) || 3000;
+const HOOK_READ_MS = Number(process.env.MISSION_SHIM_HOOK_READ_MS) || 10000;
+/** The lead this session is, by its id and the token file its start put here; null for any other session. */
+function hookLead() {
+  const id = process.env.PASEO_AGENT_ID || "";
+  if (!/^[A-Za-z0-9-]{1,80}$/.test(id)) return null;
+  try {
+    const v = JSON.parse(readFileSync(join(homedir(), ".local", "state", "mission", "leads", id + ".json"), "utf8"));
+    return v && typeof v.url === "string" && typeof v.token === "string" && typeof v.mission === "string" && /^[^/]+\/[^/]+$/.test(v.mission) ? v : null;
+  } catch { return null; }
+}
+/** One JSON-RPC call to home, one try within ms: its result, or null for any fault (no answer, not 200, an error). */
+async function homeCall(lead, method, params, ms) {
+  if (typeof fetch !== "function") return null;
+  try {
+    const res = await fetch(lead.url, { method: "POST", signal: AbortSignal.timeout(ms), body: JSON.stringify({ jsonrpc: "2.0", id: "hook-" + process.pid + "-" + Date.now() + "-" + method, method, params }),
+      headers: { "content-type": "application/json", accept: "application/json", authorization: "Bearer " + lead.token, "mcp-protocol-version": "2025-06-18", "x-mission-shim": VERSION } });
+    if (res.status !== 200) return null;
+    const j = JSON.parse(await res.text());
+    return j && !j.error && j.result ? j.result : null;
+  } catch { return null; }
+}
+/** Does a doer or a worker of this mission run in this host's Paseo: the records it keeps of its agents, read as home's
+ *  hold reads them (labels role=doer or role=worker and this project and mission, not archived, running). */
+function workerHere(mission) {
+  const at = mission.indexOf("/"), p = mission.slice(0, at), s = mission.slice(at + 1);
+  const root = join(process.env.PASEO_HOME || join(homedir(), ".paseo"), "agents");
+  let dirs = [];
+  try { dirs = readdirSync(root); } catch { return false; }
+  for (const d of dirs) {
+    if (d.startsWith(".")) continue;
+    let names = [];
+    try { names = readdirSync(join(root, d)); } catch { continue; }
+    for (const n of names) {
+      if (n.startsWith(".") || !n.endsWith(".json")) continue;
+      try {
+        const text = readFileSync(join(root, d, n), "utf8");
+        if (!text.includes('"worker"') && !text.includes('"doer"')) continue;
+        const r = JSON.parse(text), l = (r && r.labels) || {};
+        if ((l.role === "doer" || l.role === "worker") && l.project === p && l.mission === s && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing")) return true;
+      } catch { /* a record that does not read is no worker */ }
+    }
+  }
+  return false;
+}
+async function hookStop() {
+  const lead = hookLead();
+  if (!lead) return "";
+  const h = JSON.parse(typeof Bun !== "undefined" ? await Bun.stdin.text() : readFileSync(0, "utf8"));
+  // sent back once already, or a helper inside the session: as home's hook
+  if (!h || h.stop_hook_active || h.agent_id) return "";
+  const msg = String(h.last_assistant_message || "");
+  const last = msg.trim().split("\n").filter((x) => x.trim()).pop() || "";
+  const w = /^\W*WAITING:\s*(human|jobs|workers)/i.exec(last);
+  const facts = { end: w ? w[1] : null, road: msg.includes("· road ·"), board: msg.includes("· board ·"), worker: false };
+  // jobs or workers: the hold is off whatever runs; else a doer or worker that runs here ends it
+  if (facts.end === null || facts.end.toLowerCase() === "human") facts.worker = workerHere(lead.mission);
+  // no end line: no road nudge, and a worker here ends the hold: nothing to ask home
+  if (facts.end === null && facts.worker) return "";
+  const r = await homeCall(lead, "mission/hold", facts, HOOK_MS);
+  return r && typeof r.reason === "string" && r.reason !== "" ? JSON.stringify({ decision: "block", reason: r.reason }) : "";
+}
+async function hookStart() {
+  const lead = hookLead();
+  if (!lead) return "";
+  const k = lead.mission;
+  if (k.endsWith("/reporter")) return "";
+  const read = async (name) => {
+    const r = await homeCall(lead, "tools/call", { name, arguments: { mission: k } }, HOOK_READ_MS), x = r && r._meta && r._meta.mission;
+    return x && typeof x.out === "string" ? { code: typeof x.exit === "number" ? x.exit : 1, out: x.out } : { code: 1, out: "" };
+  };
+  const [ledger, road, rules] = await Promise.all([read("ledger"), read("road"), read("rules")]);
+  if (ledger.code !== 0) return "";
+  const cut = (t) => t.replace(/\n+$/, "");
+  // word for word as home's hook (server/core/hooks.ts sessionStartHook)
+  return "Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n" + (road.code === 0 ? cut(road.out) : "") + "\n\n" + cut(ledger.out)
+    + "\nBefore you act on a stream, run: mission ledger " + k + " --verify\nYour next report to the human starts with: mission road " + k + "\n"
+    + "\nYour mission rules (the summary can drop them):\n" + cut(rules.out) + "\n";
+}
+async function hookMain(argv) {
+  let out = "";
+  try { out = argv[0] === "stop" ? await hookStop() : argv[0] === "session-start" ? await hookStart() : ""; } catch { out = ""; }
+  if (out !== "") await new Promise((ok) => { process.stdout.write(out, () => ok()); });
+}
+
+if (process.env.MISSION_SHIM_AS === "hook") hookMain(process.argv.slice(2)).then(() => process.exit(0), () => process.exit(0));
+else main(process.argv.slice(2)).then(
   (code) => { process.exitCode = code; },
   (e) => { process.stderr.write("mission: " + (e instanceof Stop ? e.message : String(e)) + "\n"); process.exitCode = e instanceof Stop ? e.code : 1; },
 );

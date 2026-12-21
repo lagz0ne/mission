@@ -26,6 +26,7 @@ import { grantedTo, grantOf, type McpList, type McpServer, mcpServersOf } from "
 import { bridgePort, bridgeSpec, type BridgeStart, hostBridgeStart, keepBridge, startHomeBridge } from "./mcp-bridge.ts";
 import { callLog, controllerDial, type McpBridgeOf, mcpRoute } from "./mcp-route.ts";
 import { openTunnel } from "./tunnel-client.ts";
+import { factsOf, holdReason, type TurnFacts } from "./core/hooks.ts";
 
 export { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
 import { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
@@ -43,6 +44,9 @@ export interface LeadMcpOptions {
    *  (the request comes with no authorization or cookie: the lead's token is home's only; still() asks again whether the
    *  token and the grant hold, for a call or a stream that goes on) */
   route?: (server: McpServer, lead: Lead, req: IncomingMessage, res: ServerResponse, still: () => boolean) => void | Promise<void>;
+  /** the Stop hook of a lead on another host (docs/research/mediator-2/far-hold.md): what to tell the lead from the facts
+   *  of its turn, or null; none: "mission/hold" is a method this server does not have, and the hook there says nothing */
+  hold?: (lead: Lead, facts: TurnFacts) => Promise<string | null>;
 }
 export interface LeadMcp {
   port: number;
@@ -75,7 +79,7 @@ export type BridgeAt = { serverId: string; cwd: string } | null;
 /** How often the controller asks Paseo for its hosts again (a host linked or dropped, a config change). */
 const HOSTS_MS = 60_000;
 
-export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
+export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart; hold?: LeadMcpOptions["hold"] }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
   const file = leadStateFile(o.ledgerDir);
   // one at a time across processes: two starts at once would both find no other (a folder is the lock, as the tokens),
   // held until the state file is written; one older than a minute was left by a start that died (Fable 12-15)
@@ -123,7 +127,7 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
   try {
     const other = readLeadState(o.ledgerDir);
     if (other && other.pid !== process.pid) throw new Error(`a lead MCP already runs for this ledger dir (pid ${other.pid})`);
-    s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, bridge: bridgeOf, record: callLog(o.ledgerDir), ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}) });
+    s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, bridge: bridgeOf, record: callLog(o.ledgerDir), ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}), ...(o.hold ? { hold: o.hold } : {}) });
   } catch (e) { free(); throw e; }
   let hosts: TunnelState = {};
   let linked: string[] = [];
@@ -312,6 +316,20 @@ export function readLeadState(ledgerDir: string): LeadState | null {
   return { pid, port, hosts: out, ...(linked ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges ? { bridges } : {}) };
 }
 
+/** The hold of a far lead's turn at home: its mission's road in the ledger here, the doers and workers in this
+ *  machine's live Paseo homes (as bin/mission-hook gives them), and the road nudge unless its host loads the mission
+ *  plugin (a token with a plugin: that plugin sends the nudge). The config is read at each call. */
+export function holdAtHome(env: Record<string, string | undefined>, configFile?: string): (lead: Lead, facts: TurnFacts) => Promise<string | null> {
+  return async (lead, facts) => {
+    const at = lead.mission.indexOf("/");
+    if (at <= 0) return null;
+    const [{ loadConfig }, d] = await Promise.all([import("./core/config.ts"), import("./daemon-port.ts")]);
+    const cfg = loadConfig(env, configFile), { live, own } = d.daemonHomes(env), other = d.otherHomeOf(cfg.paseoHome, live, own);
+    return holdReason(cfg, { project: lead.mission.slice(0, at), mission: lead.mission.slice(at + 1) }, facts, lead.agentId,
+      { homes: other === "" ? [cfg.paseoHome] : [cfg.paseoHome, other], live: d.running, holdOnly: Boolean(lead.plugin) });
+  };
+}
+
 /** mission lead-mcp: serve on loopback, with a broker on each linked host, until a signal; says the port it took. The exit code. */
 export async function runLeadMcp(ledgerDir: string, configFile: string, port: number, say: (line: string) => void, paseoHome?: string, mail?: MailWhere): Promise<number> {
   // Mission's daemon, for the hosts (a fresh client for each round of a host)
@@ -322,7 +340,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     return { c, close: async () => { await Promise.resolve().then(() => c.close()).catch(() => {}); } };
   };
   let s: Awaited<ReturnType<typeof startLeadMcp>>;
-  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, say: (l) => say("lead-mcp: " + l + "\n") }); }
+  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile) }); }
   catch (e) {
     // another one runs: its own code (3), so systemd does not start this one again and again (server/controller.ts)
     if (e instanceof Error && /already runs/.test(e.message)) { say(`lead-mcp: ${e.message}\n`); return 3; }
@@ -507,6 +525,16 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
         if (typeof rid === "string" || typeof rid === "number") running.get(`${who} ${JSON.stringify(rid)}`)?.abort();
       }
       return null;
+    }
+    // the Stop hook of a far lead: the facts of its turn in, what to tell it out. The mission is the token's; a sender has
+    // no road. A read: it waits for no write of that lead.
+    if (x.method === "mission/hold") {
+      if (!o.hold) return { jsonrpc: "2.0", id: x.id, error: { code: -32601, message: "no method mission/hold here" } };
+      // a reporter has no road of its own and shows a board: no hold, and no nudge to write a road (as home's hook)
+      if (lead.kind === "sender" || lead.mission.endsWith("/reporter")) return { jsonrpc: "2.0", id: x.id, result: { reason: null } };
+      const hold = o.hold, facts = factsOf(x.params);
+      try { return { jsonrpc: "2.0", id: x.id, result: { reason: await reading(who, () => hold(lead, facts)) } }; }
+      catch (e) { return { jsonrpc: "2.0", id: x.id, error: { code: -32603, message: e instanceof Error ? e.message : String(e) } }; }
     }
     const no = await scope.run(mcpTool.refusal, { input: { lead, m: x } });
     if (no.kind !== "ok") return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: no.text }], isError: true } };

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // mission-setup: puts the mission tools of this plugin to work on this machine.
 //   mission-setup [--bin-dir <folder>] [--settings <file>] [--checkout <folder>] [--no-launchers] [--no-hooks] [--no-skill] [--replace-bash] [--remove] [--dry-run] [--stop-hook | --no-stop-hook]
+//   mission-setup --host <name> [--dry-run] [--remove] [--no-hooks]
 // It writes two launchers, "mission" and "mission-hook", into a folder on your PATH (default ~/.local/bin), and it puts
 // the lead hooks that Paseo has no hook for (the guard, the ledger after a compaction, the Stop hook) into the settings of Claude Code
 // (default ~/.claude/settings.json), after it made a copy of that file. It writes the mission pointer skill into the
@@ -13,19 +14,45 @@
 // The launchers name the folder as bin/mission-setup was called (MISSION_SETUP_DIR), so a release link stays a link.
 // bun follows links in the path of a script it runs, so "bun <link>/bin/mission-setup.ts" cannot see the link: give it
 // with --checkout <link> (it must be the same folder as this one).
+// --host <name>: on that host of the config, through a Paseo terminal there (docs/research/mediator-2/far-hold.md): the
+// mission command and its two launchers again (no token), and the far hooks (mission-hook stop, session-start) in each
+// settings.json of Claude Code there, a copy first. --remove takes the hooks out; --dry-run says it and changes nothing.
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configPath, loadConfig } from "../server/core/config.ts";
 import { checkoutFor, missionPluginIn, setup } from "./setup-lib.ts";
 
-const args = process.argv.slice(2), known = ["--bin-dir", "--settings", "--checkout", "--no-launchers", "--no-hooks", "--no-skill", "--replace-bash", "--remove", "--dry-run", "--stop-hook", "--no-stop-hook"];
+const args = process.argv.slice(2), known = ["--bin-dir", "--settings", "--checkout", "--no-launchers", "--no-hooks", "--no-skill", "--replace-bash", "--remove", "--dry-run", "--stop-hook", "--no-stop-hook", "--host"];
+const USE = "use: mission-setup [--bin-dir <folder>] [--settings <file>] [--checkout <folder>] [--no-launchers] [--no-hooks] [--no-skill] [--replace-bash] [--remove] [--dry-run] [--stop-hook | --no-stop-hook]\n     mission-setup --host <name> [--dry-run] [--remove] [--no-hooks]";
 const value = (n: string): string | undefined => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
-const odd = args.find((a, i) => !known.includes(a) && !["--bin-dir", "--settings", "--checkout"].includes(args[i - 1] ?? ""));
+const odd = args.find((a, i) => !known.includes(a) && !["--bin-dir", "--settings", "--checkout", "--host"].includes(args[i - 1] ?? ""));
 const noValue = (n: string): boolean => args.includes(n) && (value(n) === undefined || value(n)!.startsWith("--"));
-if (odd !== undefined || noValue("--bin-dir") || noValue("--settings") || noValue("--checkout")) {
-  console.error(`mission-setup: ${odd !== undefined ? `unknown: ${odd}` : "a folder or a file is missing"}\nuse: mission-setup [--bin-dir <folder>] [--settings <file>] [--checkout <folder>] [--no-launchers] [--no-hooks] [--no-skill] [--replace-bash] [--remove] [--dry-run] [--stop-hook | --no-stop-hook]`);
+if (odd !== undefined || noValue("--bin-dir") || noValue("--settings") || noValue("--checkout") || noValue("--host")) {
+  console.error(`mission-setup: ${odd !== undefined ? `unknown: ${odd}` : "a folder, a file or a host is missing"}\n${USE}`);
   process.exit(2);
+}
+const host = value("--host");
+if (host !== undefined) {
+  const not = args.find((a) => !["--host", host, "--dry-run", "--remove", "--no-hooks"].includes(a));
+  if (not !== undefined || (args.includes("--remove") && args.includes("--no-hooks"))) {
+    console.error(`mission-setup: ${not !== undefined ? `--host does not go with ${not}` : "--remove takes the hooks out: it does not go with --no-hooks"}\n${USE}`);
+    process.exit(2);
+  }
+  let code = 1;
+  try {
+    const cfg = loadConfig(process.env);
+    const [{ senderTerm }, { knownHosts }, { findHost }, { readLeadState }, { hostSetup }] = await Promise.all([
+      import("../server/host-sender.ts"), import("../server/host-start.ts"), import("../server/host-list.ts"), import("../server/lead-mcp.ts"), import("../server/lead-shim.ts")]);
+    const h = findHost(knownHosts(cfg.ledgerDir, configPath(process.env)), host, readLeadState(cfg.ledgerDir)?.paseo !== undefined);
+    const t = await senderTerm(cfg as never, process.env)(h.serverId);
+    try {
+      const r = await hostSetup(t.run, { dryRun: args.includes("--dry-run"), remove: args.includes("--remove"), hooks: !args.includes("--no-hooks") });
+      for (const l of r.lines) console.log(`host ${h.name}: ${l}`);
+      code = r.code;
+    } finally { await t.close(); }
+  } catch (e) { console.error(`mission-setup: --host ${host}: ${(e as Error).message}`); }
+  process.exit(code);
 }
 let code = 1;
 try {
