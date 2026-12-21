@@ -1,7 +1,7 @@
 // mission new with "rotation" in the config (mission/account-auto-rotation): the lead starts on the account with the
 // most room, as the daemon reports usage; every account out: it starts on the one back first, and the human is told.
 import { beforeAll, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { exits } from "@tinkered/cli/test";
@@ -22,8 +22,11 @@ beforeAll(() => { buildWorld(); }, 600_000);
 const at = (h: number): string => new Date(NOW + h * 3_600_000).toISOString();
 const used = (id: string, usedPct: number, resetsAt: string): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "five_hour", usedPct, resetsAt }] });
 
-async function start(rotation: object | null, usage: PortUsage[], slug: string) {
+async function start(rotation: object | null, usage: PortUsage[], slug: string, probes?: object) {
   buildWorld();
+  const probeFile = join(worldConfig({}).ledgerDir, ".account-probes.json");
+  if (probes) writeFileSync(probeFile, JSON.stringify(probes));
+  else rmSync(probeFile, { force: true });
   const cfg = JSON.parse(readFileSync(join(ROOT, "config.json"), "utf8"));
   writeFileSync(join(ROOT, "config-rot.json"), JSON.stringify({ ...cfg, ...(rotation ? { rotation } : {}) }));
   const env = { MISSION_CONFIG: join(ROOT, "config-rot.json"), MISSION_LEAD: "claude/claude-opus-5-5" };
@@ -53,6 +56,21 @@ test("every account out: the lead starts on the one back first, and the human is
   expect(r.code).toBe(0);
   expect(r.provider).toBe("claude/claude-opus-5-5");
   expect(r.err).toContain(`mission: every account is out; claude is back first, at ${at(1)}: the lead waits until then`);
+});
+
+test("an account a heartbeat found out in the last 10 min is out at the start; an older failure is no news", async () => {
+  const beat = (at: number) => ({ home: { shown: [{ id: "claude-b", host: "home", by: "heartbeat", ok: false, why: "Token expired", at }] } });
+  const usage = [used("claude", 80, at(1)), used("claude-b", 10, at(2))];
+  const fresh = await start(rotation, usage, "rot5", beat(NOW - 60_000));
+  expect(fresh.code).toBe(0);
+  expect(fresh.provider).toBe("claude/claude-opus-5-5");
+
+  const old = await start(rotation, usage, "rot6", beat(NOW - 11 * 60_000));
+  expect(old.provider).toBe("claude-b/claude-opus-5-5");
+
+  // a host's failure is not home's
+  const there = await start(rotation, usage, "rot7", { srv_x: beat(NOW).home });
+  expect(there.provider).toBe("claude-b/claude-opus-5-5");
 });
 
 test("no rotation in the config: the lead starts on the config's lead, whatever the usage", async () => {

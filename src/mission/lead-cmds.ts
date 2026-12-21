@@ -4,7 +4,7 @@ import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, wsFind } from "./agents.ts";
 import { activeClaims } from "./claims.ts";
-import { pickAccount, turnLimits } from "./accounts.ts";
+import { heartbeatOuts, pickAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
 import { actor, agentIndex, agentRecords, checkoutOf, hostNote, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, ids, paseo } from "./deps.ts";
@@ -209,7 +209,7 @@ export const leadSession = operation({
 /** Starts a lead as the human and prints its id. */
 export const spawnLead = operation({
   label: "lead.spawn",
-  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount, turnLimits },
+  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount, turnLimits, heartbeatOuts },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     const w = await d.ws.run({ input: m });
@@ -234,7 +234,11 @@ export const spawnLead = operation({
       // an empty list is a daemon with no account on: none is picked; a read that fails or none to read: not known
       T.providers ? T.providers().catch(() => null) : null,
     ]) : [null, [], null];
-    const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits: d.turnLimits.run({ input: { agents, now } }), have } });
+    // and the accounts the controller's heartbeats found out on that daemon: "home", a host by its serverId; another
+    // daemon of this machine is not checked ("" gives none), nor one whose owner cannot be read
+    const probed = c.rotation && P.workspaceHost ? await P.workspaceHost(w).catch(() => "") : "home";
+    const limits = c.rotation ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } })] : [];
+    const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits, have } });
     // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback ? account.provider : c.lead).split("/")[0] ?? "");
     const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
@@ -439,7 +443,7 @@ ${rules.run({ input: m })}`;
  *  daemon there made one. */
 export const hostStart = operation({
   label: "lead.hostStart",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, pickAccount, turnLimits },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, pickAccount, turnLimits, heartbeatOuts },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; name: string; fresh?: { goal: string; long: boolean; main: boolean } }>): Promise<number> => {
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`;
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
@@ -540,7 +544,9 @@ export const hostStart = operation({
         if (T && !have?.length) miss.push("its accounts");
         if (miss.length > 0) h.err(`mission: could not read ${miss.join(", ")} on host ${name}${!T || miss.includes("its accounts") ? `: the lead starts on ${c.lead}` : ": the account is picked without it"}\n`);
         if (T && have?.length) {
-          const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits: d.turnLimits.run({ input: { agents, now } }), have } });
+          // and the accounts the controller's heartbeats found out there (by its serverId)
+          const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } })];
+          const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits, have } });
           if (account.why !== "") h.err(`mission: ${account.why}\n`);
           if (account.fallback) h.err(`mission: every account is out on host ${name}; the lead starts on the fallback ${account.provider}\n`);
           provider = account.provider;

@@ -172,5 +172,7 @@ test("workspacePort: the daemon that holds a workspace, also through a member th
     expect(await owner("wks_b")).toEqual(["wks_b"]);
     expect(await owner("wks_c")).toEqual(["wks_c"]);
     expect(await owner("wks_h")).toEqual(["wks_h"]);
+    // and by the name the controller's account checks use: the home, a host's serverId, "" for the daemon beside the home
+    expect(await Promise.all(["wks_h", "wks_b", "wks_c"].map((id) => port.workspaceHost?.(id)))).toEqual(["home", "", "srv_c"]);
   } finally { t.done(); }
 });

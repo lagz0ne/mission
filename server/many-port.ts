@@ -97,6 +97,13 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     // the daemon a run in a workspace goes to: a start picks its account there (src/mission/lead-cmds.ts spawnLead)
     // a member that is itself several daemons (the home and the one beside it) names its own
     workspacePort: async (id) => { const p = await spaceAt(id); return p.workspacePort ? p.workspacePort(id) : p; },
+    // which daemon that is, by the name the controller's account checks use: the home (or the home's own word, when it is
+    // several daemons itself), a host's serverId, or "" for another daemon of this machine
+    workspaceHost: async (id) => {
+      const p = await spaceAt(id);
+      if (p === home) return home.workspaceHost ? home.workspaceHost(id) : "home";
+      return memberOf.get(p)?.serverId ?? "";
+    },
     // a move goes to the daemon that holds the agent
     switchProvider: async (id, to, text) => {
       const p = await agentAt(id);

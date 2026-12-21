@@ -8,7 +8,7 @@
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most.
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { accountRooms, LIMIT, type Limit, type Move, planMoves, planResumes, type Resume, turnLimits } from "mission-core/accounts.ts";
+import { accountRooms, LIMIT, type Limit, type Move, planMoves, planResumes, PROBE_OUT_MS, type Resume, turnLimits } from "mission-core/accounts.ts";
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
@@ -38,8 +38,8 @@ const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves,
 
 export const ROTATION_MS = 60_000;
 const ASKED_MS = 6 * 3600_000;
-/** how long a failed heartbeat keeps its account out (a few beats); a beat that goes through ends it sooner */
-export const PROBE_OUT_MS = 10 * 60_000;
+/** how long a failed heartbeat keeps its account out (src/mission/accounts.ts) */
+export { PROBE_OUT_MS };
 const TOLD_MS = 10 * 60_000;
 
 export interface KeepAccounts {

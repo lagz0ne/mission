@@ -9,7 +9,7 @@
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
 import { type Operation, operation } from "@tinkered/core";
 
-import { cfg } from "./deps.ts";
+import { cfg, host } from "./deps.ts";
 import type { PortAgent, PortUsage } from "./types.ts";
 
 /** An account a turn found out: it stopped on the usage limit, which resets at until (ms). why: another reason (a failed heartbeat). */
@@ -91,6 +91,39 @@ export const turnLimits = operation({
   run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; now: number }>): Limit[] =>
     input.agents.flatMap((a) => (!a.provider || !LIMIT.test(a.lastError ?? "") ? []
       : [{ id: a.provider, until: d.limitReset.run({ input: { text: a.lastError ?? "", at: Date.parse(a.updatedAt ?? "") || input.now } }) }])),
+});
+
+/** How long a heartbeat that failed puts its account out, from that beat (server/heartbeat.ts: its next beats may say otherwise). */
+export const PROBE_OUT_MS = 10 * 60_000;
+/** The controller's file of account checks, in the ledger folder (server/probe.ts, server/lead-mcp.ts). */
+export const PROBE_FILE = ".account-probes.json";
+
+/** One check the file shows, when it reads as one. */
+const failedBeat = (v: unknown): { id: string; why: string; at: number } | null => {
+  if (typeof v !== "object" || v === null) return null;
+  const o: Record<string, unknown> = { ...v };
+  return o.by === "heartbeat" && o.ok === false && typeof o.id === "string" && typeof o.at === "number"
+    ? { id: o.id, why: typeof o.why === "string" ? o.why : "", at: o.at } : null;
+};
+
+/**
+ * The accounts the controller's heartbeats found out on one host ("home": Mission's daemon; else the host's serverId),
+ * each out for PROBE_OUT_MS from that beat, as the rotation keeper judges them. No file, or one that does not read: none.
+ */
+export const heartbeatOuts = operation({
+  label: "account.heartbeatOuts",
+  depends: { cfg, host: host.required },
+  run: (d, { input }: Operation.Ctx<{ host: string; now: number }>): Limit[] => {
+    if (input.host === "") return [];
+    let said: unknown = null;
+    try { said = JSON.parse(d.host.get().read(`${d.cfg.ledgerDir}/${PROBE_FILE}`) ?? "null"); } catch { return []; }
+    const one: unknown = typeof said === "object" && said !== null ? Object.entries(said).find(([k]) => k === input.host)?.[1] : null;
+    const shown: unknown = typeof one === "object" && one !== null ? Object.entries(one).find(([k]) => k === "shown")?.[1] : null;
+    return (Array.isArray(shown) ? shown : []).flatMap((p) => {
+      const f = failedBeat(p);
+      return f && f.at + PROBE_OUT_MS > input.now ? [{ id: f.id, until: f.at + PROBE_OUT_MS, why: `heartbeat failed: ${f.why}` }] : [];
+    });
+  },
 });
 
 /** How one account stands: its room (100 - its fullest live window; null when the daemon said nothing), and when it is

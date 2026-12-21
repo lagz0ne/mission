@@ -250,6 +250,9 @@ export interface PaseoPort {
   host?(serverId: string): Promise<PaseoPort>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
   workspacePort?(workspace: string): Promise<PaseoPort>;
+  /** which daemon holds a workspace, as the controller's account checks name it: "home" (Mission's daemon), a host's
+   *  serverId, or "" (another daemon of this machine: not checked). One daemon: none (it is the home) */
+  workspaceHost?(workspace: string): Promise<string>;
   /** moves an agent to another provider (account) after its running turn, with text as its first prompt there (Paseo's
    *  switchAgentProvider: a new session with a handoff of the timeline's tail) */
   switchProvider?(agentId: string, to: { provider: string; model: string | null; mode: string | null; thinking: string | null }, text: string): Promise<void>;

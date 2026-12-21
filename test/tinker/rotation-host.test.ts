@@ -38,7 +38,7 @@ test("start --host picks the account with room on that host: its accounts, its u
     spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
     spawnSync("git", ["clone", "-q", origin, proj]);
     mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
-    for (const s of ["pick", "allout", "noread", "nolist"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
+    for (const s of ["pick", "beat", "allout", "noread", "nolist"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
     git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
     spawnSync("git", ["clone", "-q", origin, bRepo]);
     const cfgFile = join(dir, "config.json");
@@ -77,6 +77,15 @@ test("start --host picks the account with room on that host: its accounts, its u
     expect(s1.code, s1.out).toBe(0);
     expect(providerOf("m: gamma/pick").split("/")[0]).toBe("claude-b");
     expect(s1.out).not.toContain("every account is out");
+
+    // a heartbeat on B found claude-b out a minute ago (the controller's file, by B's serverId): every account there is
+    // out, and claude-b is back first, 10 min after that beat
+    const probes = join(led, ".account-probes.json");
+    writeFileSync(probes, JSON.stringify({ "srv-b": { shown: [{ id: "claude-b", host: "srv-b", by: "heartbeat", ok: false, why: "Token expired", at: NOW - 60_000 }] } }));
+    const sb = await run("start", "gamma/beat", "--host", "hostb");
+    expect(sb.code, sb.out).toBe(0);
+    expect(sb.out).toContain(`every account is out; claude-b is back first, at ${new Date(NOW + 9 * 60_000).toISOString()}`);
+    rmSync(probes);
 
     // claude-b full on B too: every account there is out; claude is back first (at +2 h, before claude-c's 13:00)
     bUsage = [used("claude", 99, at(2)), used("claude-b", 100, at(4))];
