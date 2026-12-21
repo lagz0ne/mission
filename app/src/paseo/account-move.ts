@@ -31,6 +31,8 @@ export type MoveView = {
   to: string;
   state: "queued" | "moving" | "waits" | "moved" | "failed";
   why: string;
+  /** waits: the reads again that saw it idle and not moved yet (two in a row: it did not move) */
+  idle?: number;
 };
 
 /**
@@ -46,6 +48,8 @@ export type MoveDraft = {
   rows: MoveRow[] | null;
   notes: { server: string; name: string; why: string }[];
   first: boolean;
+  /** why putting it first in rolling did not take ("" when it did, or was not asked) */
+  rolled: string;
   lines: MoveView[];
   busy: boolean;
 };
@@ -58,6 +62,7 @@ const closed: MoveDraft = {
   rows: null,
   notes: [],
   first: false,
+  rolled: "",
   lines: [],
   busy: false,
 };
@@ -76,7 +81,12 @@ const workRows = operation({
       input: { reads, book },
     }: {
       input: {
-        reads: readonly { place: Login["places"][number]; read: WorkRead }[];
+        /** each server's read, with the destination profile there and every profile of this login there (own) */
+        reads: readonly {
+          place: Login["places"][number];
+          own: readonly string[];
+          read: WorkRead;
+        }[];
         book: LoginBook;
       };
     },
@@ -88,7 +98,7 @@ const workRows = operation({
     const rows: MoveRow[] = [];
     const notes: MoveDraft["notes"] = [];
 
-    for (const { place, read } of reads) {
+    for (const { place, own, read } of reads) {
       const name = place.serverName;
       if (read.kind !== "read") {
         notes.push({
@@ -98,7 +108,7 @@ const workRows = operation({
         });
         continue;
       }
-      for (const work of read.work.filter((one) => one.on !== place.provider)) {
+      for (const work of read.work.filter((one) => !own.includes(one.on))) {
         const word = wordOf(place.server, work.on);
         const ticked = word !== null && WEAK.includes(word);
         rows.push({
@@ -123,9 +133,17 @@ const readWork = operation({
     { work, workRows },
     { input: { login, book } }: { input: { login: Login; book: LoginBook } },
   ) => {
+    // one destination for each server: its first profile there that is on (a login can have two on one server)
+    const servers = [...new Set(login.places.map((one) => one.server))];
+    const dests = servers.flatMap((server) => {
+      const there = login.places.filter((one) => one.server === server);
+      const place = there.find((one) => one.enabled) ?? there[0];
+      return place ? [{ place, own: there.map((one) => one.provider) }] : [];
+    });
     const reads = await Promise.all(
-      login.places.map(async (place) => ({
+      dests.map(async ({ place, own }) => ({
         place,
+        own,
         read: await work
           .run({ input: { server: place.server, to: place.provider } })
           .catch((): WorkRead => ({
@@ -239,19 +257,28 @@ const serverMove = operation({
   label: "accounts.move.server",
   depends: { move: bridge.api["accounts.move"], linesOf },
   run: async ({ move, linesOf }, { input: lines }: { input: MoveView[] }) => {
-    const [first] = lines;
-    if (!first) return [];
+    const said: MoveView[] = [];
+    // accounts.move takes 200 agents at most: a bigger pick goes in parts, each with its own word
+    for (let at = 0; at < lines.length; at += 200) {
+      const part = lines.slice(at, at + 200);
+      const [first] = part;
+      if (!first) break;
 
-    const ask = { server: first.server, to: first.to, agents: lines.map((line) => line.id) };
-    const answer = await move.run({ input: ask }).catch((): AccountMoved => ({
-      kind: "failed",
-      error: "Connection lost. Refresh and check each lead.",
-    }));
-    return linesOf.run({ input: { lines, answer } });
+      const ask = { server: first.server, to: first.to, agents: part.map((line) => line.id) };
+      const lost = "Connection lost. Refresh and check each lead.";
+      const answer = await move
+        .run({ input: ask })
+        .catch((): AccountMoved => ({ kind: "failed", error: lost }));
+      said.push(...linesOf.run({ input: { lines: part, answer } }));
+    }
+    return said;
   },
 });
 
-/** Puts the login first in rolling, by its profile on this server (the first server read); refused: not on it. */
+/**
+ * Puts the login first in rolling, by its profile on this server (the first server read). "" when saved, else why not:
+ * it is not on this server, or the defaults were not saved.
+ */
 const firstInRolling = operation({
   label: "accounts.move.first",
   depends: { book: loginBook.controller, useInRolling },
@@ -260,11 +287,12 @@ const firstInRolling = operation({
     const home = got.kind === "read" ? got.servers.at(0)?.server : undefined;
     const login = got.kind === "read" ? got.logins.find((one) => one.key === key) : undefined;
     const place = login?.places.find((one) => one.server === home);
-    if (!place) {
-      return { kind: "refused", why: "It is not on this server, so not in rolling." } as const;
-    }
+    if (!place) return "It is not on this server, so not in rolling.";
 
-    return useInRolling.run({ input: { providers: [place.provider], on: true, first: true } });
+    const said = await useInRolling.run({
+      input: { providers: [place.provider], on: true, first: true },
+    });
+    return said.kind === "refused" ? said.why : "";
   },
 });
 
@@ -298,40 +326,73 @@ export const runMove = operation({
       show(lines.map((line) => said.find((one) => mine(line) && one.id === line.id) ?? line));
     }
 
-    const rolled = was.first ? await firstInRolling.run({ input: was.key }) : null;
-    draft.set({ ...draft.get(), busy: false });
+    const rolled = was.first ? await firstInRolling.run({ input: was.key }) : "";
+    draft.set({ ...draft.get(), busy: false, rolled });
     await readLogins.run({ input: {} });
-    return { kind: "moved", lines, rolled: rolled?.kind ?? "" } as const;
+    return { kind: "moved", lines, rolled } as const;
+  },
+});
+
+/** A waiting line whose agent the read found: moved (verified), still in its turn, or (two idle reads in a row) failed. */
+const rowWord = operation({
+  label: "accounts.move.follow.row",
+  run: (_, { input: { line, row } }: { input: { line: MoveView; row: Work } }): MoveView => {
+    if (row.on === line.to) return { ...line, state: "moved", why: "" };
+    if (row.running) return { ...line, idle: 0 };
+
+    const idle = (line.idle ?? 0) + 1;
+    return idle < 2
+      ? { ...line, idle }
+      : { ...line, state: "failed", why: "Its turn ended, but it did not move. Move it again." };
   },
 });
 
 /**
- * Reads again each line that waits for its turn: moved (verified) once the agent is on this account. none: nothing
- * waits.
+ * What a read again says of a line that waits: the server refused, the agent is gone, or what its row says (rowWord). A
+ * read that did not come back keeps it waiting.
+ */
+const followWord = operation({
+  label: "accounts.move.follow.one",
+  depends: { rowWord },
+  run: (
+    { rowWord },
+    { input: { line, read } }: { input: { line: MoveView; read: WorkRead | null } },
+  ): MoveView => {
+    if (!read || read.kind === "failed") return line;
+    if (read.kind === "refused") return { ...line, state: "failed", why: read.why };
+
+    const row = read.work.find((one) => one.id === line.id);
+    return row
+      ? rowWord.run({ input: { line, row } })
+      : { ...line, state: "failed", why: "It is no longer on this server's work list." };
+  },
+});
+
+/**
+ * Reads again each line that waits for its turn, one read for each server: followWord says its word. none: nothing
+ * waits; stale: another dialog opened meanwhile.
  */
 export const followMove = operation({
   label: "accounts.move.follow",
   input: z.object({}),
-  depends: { draft: moveDraft.controller, work: bridge.api["accounts.work"] },
-  run: async ({ draft, work }) => {
+  depends: { draft: moveDraft.controller, work: bridge.api["accounts.work"], followWord },
+  run: async ({ draft, work, followWord }) => {
     const was = draft.get();
     const waits = was.lines.filter((line) => line.state === "waits");
     if (!waits.length) return { kind: "none" } as const;
 
-    const moved = new Set<string>();
+    const reads = new Map<string, WorkRead | null>();
     for (const server of [...new Set(waits.map((line) => line.server))]) {
       const to = waits.find((line) => line.server === server)?.to ?? "";
-      const read = await work.run({ input: { server, to } }).catch(() => null);
-      const on = read?.kind === "read" ? read.work.filter((one) => one.on === to) : [];
-      on.forEach((one) => moved.add(server + "/" + one.id));
+      reads.set(server, await work.run({ input: { server, to } }).catch(() => null));
     }
 
     if (draft.get().gen !== was.gen) return { kind: "stale" } as const;
     const lines = draft
       .get()
       .lines.map((line) =>
-        line.state === "waits" && moved.has(line.server + "/" + line.id)
-          ? { ...line, state: "moved" as const, why: "" }
+        line.state === "waits"
+          ? followWord.run({ input: { line, read: reads.get(line.server) ?? null } })
           : line,
       );
     draft.set({ ...draft.get(), lines });

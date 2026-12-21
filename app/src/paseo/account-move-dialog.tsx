@@ -235,6 +235,15 @@ function PickRow({ row }: { row: MoveRow }) {
 function ConfirmStep() {
   const draft = useData(moveDraft);
   const set = useRun(setMove);
+  const home = useData(loginBook, (book) =>
+    book.kind === "read"
+      ? book.logins.some(
+          (one) =>
+            one.key === draft.key &&
+            one.places.some((at) => at.server === book.servers.at(0)?.server),
+        )
+      : false,
+  );
   const name = useData(loginBook, (book) =>
     book.kind === "read" ? (book.logins.find((one) => one.key === draft.key)?.name ?? "it") : "it",
   );
@@ -247,16 +256,20 @@ function ConfirmStep() {
         Each moves after its turn ends. Its first turn on the new account reads the whole context
         again.
       </p>
-      <label className="flex min-h-11 items-center gap-3">
+      <label className="flex min-h-11 items-center gap-3 has-disabled:text-muted-foreground">
         <input
           type="checkbox"
           data-move-first
           className="size-4"
-          checked={draft.first}
+          disabled={!home}
+          checked={draft.first && home}
           onChange={(event) => set.run({ input: { first: event.currentTarget.checked } })}
         />
         Also put {name} first in rolling
       </label>
+      {home ? null : (
+        <p className={why}>Rolling holds the accounts of this server; {name} is not on it.</p>
+      )}
     </div>
   );
 }
@@ -301,8 +314,19 @@ function MovesStep() {
           A lead in a turn moves when its turn ends. You can close this: the move goes on.
         </span>
       ) : null}
+      <RolledWhy />
     </div>
   );
+}
+
+/** Why "first in rolling" did not take, after the moves. */
+function RolledWhy() {
+  const rolled = useData(moveDraft, (draft) => draft.rolled);
+  return rolled ? (
+    <p role="alert" data-rolled-why className="text-xs text-signal-text">
+      Not put first in rolling: {rolled}
+    </p>
+  ) : null;
 }
 
 /** "2 leads and 1 chat move to Max (64 % room)." */

@@ -313,7 +313,7 @@ test("phone: the dialog fills the screen; Also put it first in rolling", async (
     await shot("account-move-confirm-390");
     expect(await live.run(runMove, { input: {} })).toMatchObject({
       kind: "moved",
-      rolled: "saved",
+      rolled: "",
     });
     // first in rolling: the rest keep their order after it
     expect(enginesChanges.at(-1)?.rotation?.accounts?.[0]).toBe("claude-max");
@@ -398,8 +398,109 @@ test("the dialog's own steps: missing, closed, busy, stale; a server that refuse
     await live.run(setMove, { input: { first: true } });
     expect(await live.run(runMove, { input: {} })).toMatchObject({
       kind: "moved",
-      rolled: "refused",
+      rolled: "It is not on this server, so not in rolling.",
     });
+    await expect.poll(() => words("[data-rolled-why]")).toContain("Not put first in rolling");
+  } finally {
+    await close();
+  }
+});
+
+test("a login with two profiles on a server is one target there, and work already on either is not offered", async () => {
+  await page.viewport(1440, 900);
+  const { live, close, agents, providers } = await mount();
+  const home = providers.home ?? {};
+
+  try {
+    // Max has a second profile on this server: one destination there, and no row for work already on it
+    home["claude-max2"] = { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/max" } };
+
+    agents.home?.push({
+      id: "chat-m",
+      provider: "claude-max2",
+      status: "idle",
+      title: "Mine",
+      labels: {},
+    });
+
+    loginsNow.book = {
+      ...loginsNow.book,
+      logins: loginsNow.book.logins.map((one) =>
+        one.key === "sub-max"
+          ? { ...one, places: [...one.places, place("home", "claude-max2")] }
+          : one,
+      ),
+    };
+
+    await live.run(readLogins, { input: {} });
+
+    expect(await live.run(openMove, { input: { key: "sub-max" } })).toEqual({
+      kind: "open",
+      rows: 3,
+    });
+    expect(
+      live.resolve(moveDraft).rows?.map((row) => row.server + "/" + row.id + ">" + row.to),
+    ).toEqual(["home/lead-a>claude-max", "home/chat-a>claude-max", "lab/lead-b>claude-max"]);
+  } finally {
+    await close();
+  }
+});
+
+test("a read again ends a wait: a turn that ended twice without the move, an agent gone, or the server's refusal", async () => {
+  await page.viewport(1440, 900);
+  const { live, close, agents, providers } = await mount();
+  const home = providers.home ?? {};
+  const list = agents.home ?? [];
+
+  try {
+    await live.run(openMove, { input: { key: "sub-max" } });
+
+    // the chat in a turn waits; its turn ends twice in a row without the move: failed
+    await live.run(tickMove, { input: { pick: "none" } });
+    await live.run(tickMove, { input: { pick: "one", row: "home/chat-a", on: true } });
+    await live.run(runMove, { input: {} });
+    expect(await live.run(followMove, { input: {} })).toEqual({ kind: "followed", waiting: 1 });
+    const chat = list.find((one) => one.id === "chat-a") ?? list[0];
+    expect(chat?.id).toBe("chat-a");
+    Object.assign(chat ?? {}, { status: "idle" });
+    expect(await live.run(followMove, { input: {} })).toEqual({ kind: "followed", waiting: 1 });
+    expect(await live.run(followMove, { input: {} })).toEqual({ kind: "followed", waiting: 0 });
+    await expect
+      .poll(() => words("[data-move-line='home/chat-a']"))
+      .toContain("Its turn ended, but it did not move");
+
+    // gone from the server meanwhile: failed
+    Object.assign(chat ?? {}, { status: "running" });
+    await live.run(openMove, { input: { key: "sub-max" } });
+    await live.run(tickMove, { input: { pick: "none" } });
+    await live.run(tickMove, { input: { pick: "one", row: "home/chat-a", on: true } });
+    await live.run(runMove, { input: {} });
+    list.splice(
+      list.findIndex((one) => one.id === "chat-a"),
+      1,
+    );
+    expect(await live.run(followMove, { input: {} })).toEqual({ kind: "followed", waiting: 0 });
+    expect(live.resolve(moveDraft).lines).toMatchObject([
+      { state: "failed", why: "It is no longer on this server's work list." },
+    ]);
+
+    // the account left the server meanwhile: the server's refusal ends the wait
+    list.push({
+      id: "chat-a",
+      provider: "claude-pro",
+      status: "running",
+      title: "Notes",
+      labels: {},
+    });
+    await live.run(openMove, { input: { key: "sub-max" } });
+    await live.run(tickMove, { input: { pick: "none" } });
+    await live.run(tickMove, { input: { pick: "one", row: "home/chat-a", on: true } });
+    await live.run(runMove, { input: {} });
+    delete home["claude-max"];
+    expect(await live.run(followMove, { input: {} })).toEqual({ kind: "followed", waiting: 0 });
+    expect(live.resolve(moveDraft).lines).toMatchObject([
+      { state: "failed", why: "This account is not on this server." },
+    ]);
   } finally {
     await close();
   }
