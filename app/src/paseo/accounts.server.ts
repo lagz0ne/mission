@@ -121,26 +121,30 @@ export const accountRows = operation({
 
 export const accountInventory = operation({
   label: "accounts.inventory",
-  depends: { link, leadInventory, accountRows, modelRows },
+  depends: { link, liveAgents, accountRows, modelRows },
   run: async (
-    { link, leadInventory, accountRows, modelRows },
+    { link, liveAgents, accountRows, modelRows },
     { input }: { input: { server?: string; snapshot?: Snapshot; config?: Settings } },
   ) => {
     const info = identity.safeParse(await link.call("getLastServerInfoMessage", [], input.server));
-    if (!info.success) return { book: { server: "", entries: [] }, config: {}, leads: [] };
+    if (!info.success) {
+      return { book: { server: "", entries: [] }, config: {}, leads: [], agents: [] };
+    }
     const { serverId: server } = info.data;
     if (input.server !== undefined && input.server !== server) throw new Error("Wrong host");
 
-    const [snapshot, config, leads] = await Promise.all([
+    // one read of the agents: its leads, and the rest for whoever needs the chats too
+    const [snapshot, config, agents] = await Promise.all([
       input.snapshot ??
         link.call("getProvidersSnapshot", [{}], server).then((data) => snapshotSaid.parse(data)),
       input.config ??
         link.call("getDaemonConfig", [], server).then((data) => settingsSaid.parse(data).config),
-      leadInventory.run({ input: server }),
+      liveAgents.run({ input: server }),
     ]);
+    const leads = agents.filter((one) => one.labels?.role === "lead");
     const entries = accountRows.run({ input: { snapshot, config, leads } });
     const book: AccountBook = { server, entries, models: modelRows.run({ input: entries }) };
-    return { book, config, leads };
+    return { book, config, leads, agents };
   },
 });
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { disk } from "@repo/server/disk.ts";
@@ -14,6 +14,7 @@ import { loginBook, readLogins } from "@/paseo/account-book";
 import { accountBook } from "@/paseo/account-book.server";
 import type { Login } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";
+import { daemonEnv } from "@/paseo/own.server";
 
 import { fakeLink, joined, serverSide, tabSide } from "./browser/paseo-side";
 
@@ -81,7 +82,9 @@ async function side(build: (root: string) => Record<string, Server>, hosts: unkn
     JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-2" } }),
   );
 
+  const calls: string[] = [];
   const call = async (method: string, args: readonly unknown[] = [], server?: string) => {
+    calls.push(`${server ?? "home"} ${method}`);
     if (method === "listHosts") return { self: { serverId: "home", label: "Home" }, hosts };
     const id = server ?? "home";
     const one = world[id];
@@ -129,6 +132,8 @@ async function side(build: (root: string) => Record<string, Server>, hosts: unkn
     scope,
     clock,
     root,
+    /** each call the daemon got: "<server> <method>" */
+    calls,
     /** how many calls hang now */
     hung: () => hung.size,
     close: async () => {
@@ -412,5 +417,146 @@ test("a tab reads the logins through the server, and says so when the connection
   } finally {
     await live.close();
     await lost.close();
+  }
+});
+
+test("a profile with no live agent keeps the key a live agent gave it, so it still merges; a new live key wins", async () => {
+  const one = (agent: string, account: string): Server => ({
+    entries: [{ provider: "claude", label: "Claude" }],
+    providers: {},
+    agents: agent ? [{ id: agent, provider: "claude" }] : [],
+    reports: agent ? { [agent]: [report(account, 10)] } : {},
+  });
+  let servers: Record<string, Server> = {};
+  const made = await side(() => {
+    servers = { home: one("l1", "acct-1.org-1"), srv_a: one("c1", "acct-1.org-1") };
+    return servers;
+  }, [online("srv_a", "Box A")]);
+  const file = `${made.root}/state/account-logins.json`;
+  const read = () =>
+    made.scope.run(accountBook, {
+      input: {},
+      tags: [daemonEnv({ APP_STATE_DIR: `${made.root}/state` })],
+    });
+  const keys = async () =>
+    (await read()).logins.map((login) => [login.key, login.places.map((place) => place.server)]);
+  const first = `sub:${hex("claude:acct-1.org-1")}`;
+
+  try {
+    expect(await keys()).toEqual([[first, ["home", "srv_a"]]]);
+
+    // box A's agent is gone: its profile is still the same login
+    servers.srv_a = one("", "");
+    expect(await keys()).toEqual([[first, ["home", "srv_a"]]]);
+
+    // a live agent on box A now signs in as another account: its key replaces the one kept
+    servers.srv_a = one("c9", "acct-9.org-1");
+    const next = `sub:${hex("claude:acct-9.org-1")}`;
+    expect(await keys()).toEqual([
+      [first, ["home"]],
+      [next, ["srv_a"]],
+    ]);
+
+    const text = readFileSync(file, "utf8");
+    expect(JSON.parse(text).seen).toEqual([
+      { server: "home", provider: "claude", key: first, at: "2026-12-21T12:00:00.000Z" },
+      { server: "srv_a", provider: "claude", key: next, at: "2026-12-21T12:00:00.000Z" },
+    ]);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    for (const secret of ["acct-", "org-", "Label-test-1", "tok-test"]) {
+      expect(text).not.toContain(secret);
+    }
+  } finally {
+    await made.close();
+  }
+});
+
+test("a Codex key kept in CODEX_HOME is its login; a report that proves nothing leaves sign-in unknown; remaining % counts; agents are read once", async () => {
+  const entry = (status: string, extra: object = {}) => ({
+    id: "claude:acct-7.org-1",
+    fetchedAt: "2026-12-21T11:00:00Z",
+    sourceId: "claude",
+    report: { status, ...extra },
+  });
+  const made = await side((root) => {
+    // two Codex profiles that signed in with the same key through Mission (codex login --with-api-key)
+    for (const folder of ["cx1", "cx2"]) {
+      mkdirSync(`${root}/${folder}`);
+      writeFileSync(
+        `${root}/${folder}/auth.json`,
+        JSON.stringify({ OPENAI_API_KEY: "key-test-2" }),
+      );
+    }
+    return {
+      home: {
+        entries: [
+          { provider: "cx1", label: "Codex one" },
+          { provider: "cx2", label: "Codex two" },
+          { provider: "err", label: "Failed fetch" },
+          { provider: "wait", label: "Not fetched" },
+          { provider: "full", label: "Full" },
+        ],
+        providers: {
+          cx1: { extends: "codex", env: { CODEX_HOME: `${root}/cx1` } },
+          cx2: { extends: "codex", env: { CODEX_HOME: `${root}/cx2` } },
+          err: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/e" } },
+          wait: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/n" } },
+          full: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/f" } },
+        },
+        agents: [
+          { id: "e1", provider: "err" },
+          { id: "n1", provider: "wait" },
+          { id: "f1", provider: "full", labels: { role: "lead" } },
+        ],
+        reports: {
+          e1: [entry("error", { error: "network down" })],
+          n1: [{ ...entry("not_fetched"), id: "claude:acct-8.org-1" }],
+          f1: [
+            {
+              ...entry("available"),
+              id: "claude:acct-6.org-1",
+              report: {
+                status: "available",
+                windows: [
+                  {
+                    id: "weekly",
+                    label: "Weekly",
+                    remainingPct: 0,
+                    resetsAt: "2026-12-25T00:00:00Z",
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    };
+  }, []);
+  try {
+    const read = await made.scope.run(accountBook, { input: {} });
+    expect(read.kind).toBe("read");
+
+    expect(named(read.logins, "Codex one")).toMatchObject({
+      key: `key:${hex("key-test-2")}`,
+      kind: "apikey",
+      places: [{ provider: "cx1" }, { provider: "cx2" }],
+    });
+    expect(named(read.logins, "Codex two")).toBeUndefined();
+    expect(JSON.stringify(read)).not.toContain("key-test-2");
+
+    expect(named(read.logins, "Failed fetch")?.places.map((one) => one.signedIn)).toEqual([null]);
+    expect(named(read.logins, "Not fetched")?.places.map((one) => one.signedIn)).toEqual([null]);
+
+    // a window that says only "0 % remaining" leaves 0 room: out
+    expect(named(read.logins, "Full")).toMatchObject({
+      status: "out",
+      room: { left: 0, resetsAt: "2026-12-25T00:00:00Z", source: "usage" },
+      places: [{ signedIn: true, leads: 1, chats: 0 }],
+    });
+
+    // one read of the agents gives the leads, the chats and the agents to ask Paseo about
+    expect(made.calls.filter((one) => one === "home fetchAgents")).toHaveLength(1);
+  } finally {
+    await made.close();
   }
 });

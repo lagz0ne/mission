@@ -14,16 +14,30 @@ import type {
   LoginRoom,
   LoginStatus,
 } from "./account-contract";
-import { accountInventory, liveAgents, type Provider } from "./accounts.server";
+import { accountInventory, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
-import { jsonOf, textOf } from "./own.server";
+import { daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
 
 // Accounts as logins (the human, 12-21: "Accounts lists each login once"): every server Mission sees, each profile on
 // it named by who it signs in as, so one subscription on three servers is one row. A token or a key is named by a hash
 // of it: the secret stays on the server, and no account label or email from Paseo's usage reports leaves it.
 
-const windowSaid = z.object({ usedPct: z.nullish(z.number()), resetsAt: z.nullish(z.string()) });
+const windowSaid = z.object({
+  usedPct: z.nullish(z.number()),
+  remainingPct: z.nullish(z.number()),
+  resetsAt: z.nullish(z.string()),
+});
+
+/** How full a window is: its used %, else 100 - its remaining %; null when it says neither. */
+export const usedOf = operation({
+  label: "paseo.accounts.book.used",
+  run: (_, { input }: { input: z.infer<typeof windowSaid> }) => {
+    const { usedPct, remainingPct } = input;
+    if (typeof usedPct === "number") return usedPct;
+    return typeof remainingPct === "number" ? 100 - remainingPct : null;
+  },
+});
 
 /**
  * One of Paseo's usage reports (usage.list_reports), as far as a login needs it: its id ("<source>:<account key>"), its
@@ -70,7 +84,11 @@ const HOST_MS = 5_000;
 /** The room a report gives: 100 - its most used window whose reset has not passed; none when there is no report. */
 export const roomOf = operation({
   label: "paseo.accounts.book.room",
-  run: (_, { input }: { input: { report: Report | undefined; now: number } }): LoginRoom => {
+  depends: { usedOf },
+  run: (
+    { usedOf },
+    { input }: { input: { report: Report | undefined; now: number } },
+  ): LoginRoom => {
     const { report, now } = input;
     const none = {
       left: null,
@@ -90,7 +108,7 @@ export const roomOf = operation({
 
     // a window whose reset has passed is empty, as the rolling keeper counts it
     const used = read.windows.flatMap((one) => {
-      const pct = one.usedPct ?? null;
+      const pct = usedOf.run({ input: one });
       if (pct === null) return [];
       const live = !one.resetsAt || Date.parse(one.resetsAt) > now;
       return [{ pct: live ? pct : 0, resetsAt: live ? (one.resetsAt ?? "") : "" }];
@@ -173,17 +191,51 @@ export const printOf = operation({
     `${input.prefix}:${createHash("sha256").update(input.secret).digest("hex").slice(0, 12)}`,
 });
 
-/** The env a Claude profile on this server keeps in its own folder's settings.json; none on a host or for Codex. */
-export const keptEnv = operation({
-  label: "paseo.accounts.book.kept",
+/** What codex login --with-api-key keeps in a profile's CODEX_HOME (auth.json): the key, among other things. */
+const codexAuthSaid = z.object({ OPENAI_API_KEY: z.nullish(z.string()) });
+
+/** The env a Claude profile keeps in its own folder's settings.json. */
+export const keptClaude = operation({
+  label: "paseo.accounts.book.kept.claude",
+  depends: { textOf, jsonOf },
+  run: async ({ textOf, jsonOf }, { input: folder }: { input: string }) => {
+    const text = await textOf.run({ input: `${folder}/settings.json` });
+    return keptSaid.safeParse(jsonOf.run({ input: text })).data?.env ?? {};
+  },
+});
+
+/** The API key a Codex profile keeps in its own CODEX_HOME's auth.json, as Mission's key sign-in leaves it. */
+export const keptCodex = operation({
+  label: "paseo.accounts.book.kept.codex",
   depends: { textOf, jsonOf },
   run: async (
     { textOf, jsonOf },
-    { input }: { input: { home: boolean; base: string; folder: string } },
+    { input: folder }: { input: string },
   ): Promise<Record<string, string>> => {
-    if (!input.home || input.base !== "claude" || !input.folder) return {};
-    const text = await textOf.run({ input: `${input.folder}/settings.json` });
-    return keptSaid.safeParse(jsonOf.run({ input: text })).data?.env ?? {};
+    const text = await textOf.run({ input: `${folder}/auth.json` });
+    const key = codexAuthSaid.safeParse(jsonOf.run({ input: text })).data?.OPENAI_API_KEY;
+    return key ? { OPENAI_API_KEY: key } : {};
+  },
+});
+
+/**
+ * The secrets a profile on this server keeps in its own folder (Claude's settings.json, Codex's auth.json), as Mission's
+ * token and key sign-in leave them; none on a host, where Mission cannot read its files.
+ */
+export const keptEnv = operation({
+  label: "paseo.accounts.book.kept",
+  depends: { keptClaude, keptCodex },
+  run: async (
+    { keptClaude, keptCodex },
+    { input }: { input: { home: boolean; base: string; env: Record<string, string> } },
+  ): Promise<Record<string, string>> => {
+    const { home, base, env } = input;
+    if (!home) return {};
+    if (base === "claude" && env.CLAUDE_CONFIG_DIR) {
+      return keptClaude.run({ input: env.CLAUDE_CONFIG_DIR });
+    }
+    if (base === "codex" && env.CODEX_HOME) return keptCodex.run({ input: env.CODEX_HOME });
+    return {};
   },
 });
 
@@ -219,32 +271,57 @@ export const reportOf = operation({
 });
 
 /**
+ * Whether a report proves its login is signed in: yes when it read usage, no when Paseo says the login expired or was
+ * refused; null for anything else (a failed fetch, one not fetched yet, no quota).
+ */
+export const signedOf = operation({
+  label: "paseo.accounts.book.signed",
+  run: (_, { input: report }: { input: Report }): boolean | null => {
+    if (report.report.status === "available") return true;
+    const kind = report.report.problem?.kind ?? "";
+    return ["expired", "rejected"].includes(kind) ? false : null;
+  },
+});
+
+/**
  * A subscription's login: Paseo's usage report for one of its agents names its account. A profile with no agent, or one
  * Paseo names only by a hash of where its login is kept (the same path on two servers is no one login), is a login of
  * its own on this server.
  */
 export const subscriptionOf = operation({
   label: "paseo.accounts.book.subscription",
-  depends: { reportOf, printOf },
+  depends: { reportOf, printOf, signedOf },
   run: async (
-    { reportOf, printOf },
-    { input }: { input: { server: string; entry: AccountEntry; agent: string | undefined } },
+    { reportOf, printOf, signedOf },
+    {
+      input,
+    }: {
+      input: { server: string; entry: AccountEntry; agent: string | undefined; saved: string };
+    },
   ) => {
-    const { server, entry, agent } = input;
+    const { server, entry, agent, saved } = input;
     const own = `${server}/${entry.id}`;
     const report = await reportOf.run({ input: { server, base: entry.base, agent } });
+    // no report now: the key a live agent's report gave it before, else a login of its own here
     if (!report) {
-      return { key: own, kind: "subscription", named: false, report, signedIn: null } as const;
+      return {
+        key: saved || own,
+        kind: "subscription",
+        named: saved !== "",
+        live: false,
+        report,
+        signedIn: null,
+      } as const;
     }
 
     const named = !/^[0-9a-f]{64}$/.test(report.id.slice(report.sourceId.length + 1));
-    const problem = report.report.problem?.kind ?? "";
     return {
       key: named ? printOf.run({ input: { prefix: "sub", secret: report.id } }) : own,
       kind: "subscription",
       named,
+      live: named,
       report,
-      signedIn: !["expired", "rejected"].includes(problem),
+      signedIn: signedOf.run({ input: report }),
     } as const;
   },
 });
@@ -267,21 +344,25 @@ export const loginOf = operation({
         entry: AccountEntry;
         set: Provider | undefined;
         agent: string | undefined;
+        /** the sub: key a live agent's report gave this profile before; "" when none */
+        saved: string;
       };
     },
   ) => {
-    const { server, home, entry, set, agent } = input;
+    const { server, home, entry, set, agent, saved } = input;
     const env = set?.env ?? {};
-    const folder = env.CLAUDE_CONFIG_DIR ?? "";
-    const kept = await keptEnv.run({ input: { home, base: entry.base, folder } });
+    const kept = await keptEnv.run({ input: { home, base: entry.base, env } });
     const secret = secretOf.run({ input: { ...kept, ...env } });
-    if (secret.kind === "none") return subscriptionOf.run({ input: { server, entry, agent } });
+    if (secret.kind === "none") {
+      return subscriptionOf.run({ input: { server, entry, agent, saved } });
+    }
 
     const prefix = secret.kind === "token" ? "tok" : "key";
     return {
       key: printOf.run({ input: { prefix, secret: secret.secret } }),
       kind: secret.kind,
       named: true,
+      live: false,
       report: undefined,
       signedIn: null,
     } as const;
@@ -291,20 +372,22 @@ export const loginOf = operation({
 /** Each profile of one server (this daemon's when no server is given), as a place of the login it signs in as. */
 export const serverLogins = operation({
   label: "paseo.accounts.book.server",
-  depends: { accountInventory, liveAgents, loginOf, roomOf },
+  depends: { accountInventory, loginOf, roomOf },
   run: async (
-    { accountInventory, liveAgents, loginOf, roomOf },
+    { accountInventory, loginOf, roomOf },
     {
       input,
       clock,
-    }: { input: { server?: string; name: string }; clock: { currentTimeMillis: () => number } },
+    }: {
+      input: { server?: string; name: string; saved: Record<string, string> };
+      clock: { currentTimeMillis: () => number };
+    },
   ) => {
-    const { book, config } = await accountInventory.run({
+    const { book, config, agents } = await accountInventory.run({
       input: input.server === undefined ? {} : { server: input.server },
     });
     if (!book.server) throw new Error("Paseo did not say which server it is.");
 
-    const agents = await liveAgents.run({ input: book.server });
     const now = clock.currentTimeMillis();
     return Promise.all(
       book.entries.map(async (entry) => {
@@ -317,6 +400,7 @@ export const serverLogins = operation({
             entry,
             set: config.providers?.[entry.id],
             agent: agent?.id,
+            saved: input.saved[`${book.server}/${entry.id}`] ?? "",
           },
         });
         const place: LoginPlace = {
@@ -332,6 +416,7 @@ export const serverLogins = operation({
           key: who.key,
           kind: who.kind,
           named: who.named,
+          live: who.live,
           harness: entry.base,
           name: entry.label,
           room: roomOf.run({ input: { report: who.report, now } }),
@@ -376,7 +461,10 @@ export const timedLogins = operation({
     {
       input: target,
       clock,
-    }: { input: Target; clock: { sleep: (ms: number, signal?: AbortSignal) => Promise<void> } },
+    }: {
+      input: Target & { saved: Record<string, string> };
+      clock: { sleep: (ms: number, signal?: AbortSignal) => Promise<void> };
+    },
   ) => {
     const stop = new AbortController();
     const late = clock.sleep(HOST_MS, stop.signal).then(
@@ -384,10 +472,10 @@ export const timedLogins = operation({
       () => "",
     );
 
-    const { server, name } = target;
+    const { server, name, saved } = target;
     const got = await Promise.race([
       serverLogins
-        .run({ input: server === undefined ? { name } : { server, name } })
+        .run({ input: server === undefined ? { name, saved } : { server, name, saved } })
         .catch((failed: unknown) => (failed instanceof Error ? failed.message : String(failed))),
       late,
     ]);
@@ -432,20 +520,105 @@ export const mergeLogins = operation({
   },
 });
 
+/** One profile's login as a live agent's usage report last named it: the hashed key only, never an id or a label. */
+const seenSaid = z.object({
+  server: z.string(),
+  provider: z.string(),
+  key: z.string().check(z.regex(/^sub:[0-9a-f]{12}$/)),
+  at: z.string(),
+});
+
+type Seen = z.infer<typeof seenSaid>;
+
+const seenFileSaid = z.object({ seen: z.array(seenSaid) });
+
+/**
+ * The file of the logins seen: APP_STATE_DIR's account-logins.json, else the user's data folder's
+ * mission/account-logins.json; "" with no home to put it in (then nothing is kept).
+ */
+export const seenFile = operation({
+  label: "paseo.accounts.book.seenFile",
+  depends: { env: daemonEnv },
+  run: ({ env }) => {
+    if (env.APP_STATE_DIR) return `${env.APP_STATE_DIR}/account-logins.json`;
+    const data = env.XDG_DATA_HOME || (env.HOME ? `${env.HOME}/.local/share` : "");
+    return data ? `${data}/mission/account-logins.json` : "";
+  },
+});
+
+/** The logins seen before; none when the file is not there or does not read. */
+export const seenRead = operation({
+  label: "paseo.accounts.book.seenRead",
+  depends: { textOf, jsonOf },
+  run: async ({ textOf, jsonOf }, { input: path }: { input: string }): Promise<Seen[]> => {
+    if (!path) return [];
+    const read = seenFileSaid.safeParse(jsonOf.run({ input: await textOf.run({ input: path }) }));
+    return read.success ? read.data.seen : [];
+  },
+});
+
+/**
+ * The logins seen now over the ones seen before: a live agent's key always wins for its profile; the rest stay. The
+ * file (0600, in a 0700 folder) is written only when it changes.
+ */
+export const seenWrite = operation({
+  label: "paseo.accounts.book.seenWrite",
+  depends: { fs: fsModule },
+  run: async ({ fs }, { input }: { input: { path: string; before: Seen[]; now: Seen[] } }) => {
+    const { path, before, now } = input;
+    const fresh = new Set(now.map((one) => `${one.server}/${one.provider}`));
+    const kept = before.filter((one) => !fresh.has(`${one.server}/${one.provider}`));
+    const changed = now.some(
+      (one) =>
+        !before.some(
+          (was) =>
+            was.server === one.server && was.provider === one.provider && was.key === one.key,
+        ),
+    );
+    if (!path || !changed) return before;
+
+    const seen = [...kept, ...now];
+    await fs.mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true, mode: 0o700 });
+    await fs.writeFile(path, `${JSON.stringify({ seen }, null, 2)}\n`, { mode: 0o600 });
+    await fs.chmod(path, 0o600);
+    return seen;
+  },
+});
+
 /**
  * Accounts as logins: this daemon's profiles and each online linked host's, one row for each login with its servers.
- * A server that fails or does not answer in time shows none, and says why; the others still show.
+ * A server that fails or does not answer in time shows none, and says why; the others still show. A profile with no
+ * live agent now takes the key a live agent's report gave it before, so it still merges across servers.
  */
 export const accountBook = operation({
   label: "paseo.accounts.book",
   input: paseoApi["accounts.book"].input,
-  depends: { link, targetsOf, timedLogins, mergeLogins, switchAtOf },
-  run: async ({ link, targetsOf, timedLogins, mergeLogins, switchAtOf }): Promise<LoginBook> => {
+  depends: { link, targetsOf, timedLogins, mergeLogins, switchAtOf, seenFile, seenRead, seenWrite },
+  run: async (
+    { link, targetsOf, timedLogins, mergeLogins, switchAtOf, seenFile, seenRead, seenWrite },
+    { clock },
+  ): Promise<LoginBook> => {
+    const path = seenFile.run();
+    const before = await seenRead.run({ input: path });
+    const saved = Object.fromEntries(
+      before.map((one) => [`${one.server}/${one.provider}`, one.key]),
+    );
+
     const targets = targetsOf.run({ input: await link.call("listHosts", []).catch(() => null) });
-    const read = await Promise.all(targets.map((target) => timedLogins.run({ input: target })));
-    const logins = mergeLogins.run({
-      input: { placed: read.flatMap((one) => one.placed), switchAt: switchAtOf.run() },
-    });
+    const read = await Promise.all(
+      targets.map((target) => timedLogins.run({ input: { ...target, saved } })),
+    );
+    const placed = read.flatMap((one) => one.placed);
+
+    const at = new Date(clock.currentTimeMillis()).toISOString();
+    const now = placed.flatMap((one) =>
+      one.live
+        ? [{ server: one.place.server, provider: one.place.provider, key: one.key, at }]
+        : [],
+    );
+    await seenWrite.run({ input: { path, before, now } });
+
+    const logins = mergeLogins.run({ input: { placed, switchAt: switchAtOf.run() } });
     return {
       kind: "read",
       logins,
