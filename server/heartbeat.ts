@@ -119,13 +119,16 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
   };
 
   // the accounts of one host that need a beat: the rotation's and its fallback's that it has and reads no usage of
-  const beatAt = async (c: Config, name: string, key: string, port: PaseoPort): Promise<void> => {
+  const beatAt = async (c: Config, name: string, key: string, port: PaseoPort, live: () => boolean): Promise<void> => {
     if (!port.heartbeat || !port.usage) return;
 
     const [usage, have, bases, chats] = await Promise.all([port.usage(), port.providers?.() ?? null, port.providerBases?.() ?? Promise.resolve<Record<string, string>>({}), port.agents("all")]);
     const w = probeWord(c);
     const ids = [...new Set([...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])])]
       .filter((id) => !usage.some((u) => u.id === id) && (!have || have.includes(id)));
+    // reads that came after the beat's bound are old: a later beat may have acted on newer ones
+    if (!live()) return;
+
     // each account on its own, its word told as soon as it has one: a stalled one holds no other
     await Promise.all(ids.map(async (id) => {
       const base = bases[id] ?? id;
@@ -154,11 +157,13 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
       await Promise.all(ports.map(async (p) => {
         if ("error" in p) return;
         // no two beats on one account (beatAt holds that); a host's reads that stall are bounded here
-        const work = beatAt(c, p.name, p.id ?? p.name, p.port);
+        let past = false;
+        const work = beatAt(c, p.name, p.id ?? p.name, p.port, () => !past);
         let late: ReturnType<typeof setTimeout> | undefined;
         const bound = new Promise<"slow">((done) => { late = setTimeout(() => done("slow"), HOST_MS); });
         try {
           const r = await Promise.race([work, bound]);
+          if (r === "slow") past = true;
           if (r === "slow") o.say?.(`accounts: heartbeat on ${p.name}: no answer in ${HOST_MS / 1000} s; the others go on`);
         } catch (e) { o.say?.(`accounts: heartbeat on ${p.name}: ${why(e)}`); }
         finally { clearTimeout(late); }

@@ -102,10 +102,10 @@ test("a heartbeat that does not start, or a beat that is not sent, is said", asy
     "accounts: claude on smith: its heartbeat did not start: no such model", "accounts: claude-t on smith: no heartbeat sent: agent busy"]);
 });
 
-test('"probe" in the config: the pace is kept between 1 and 5 min; a cheap model needs a name', () => {
+test('"probe" in the config: the pace is kept between 1 and 4.5 min; a cheap model needs a name', () => {
   expect(probeOf(undefined)).toEqual({});
   expect(probeOf({ beatMs: 900_000, cheap: { claude: { model: "claude-haiku-5-5", thinking: "low" }, codex: { thinking: "low" } } }))
-    .toEqual({ probe: { beatMs: 300_000, dir: "/tmp", cheap: { claude: { model: "claude-haiku-5-5", thinking: "low" } } } });
+    .toEqual({ probe: { beatMs: 270_000, dir: "/tmp", cheap: { claude: { model: "claude-haiku-5-5", thinking: "low" } } } });
   expect(probeOf({ beatMs: 1000, dir: "/w" })).toEqual({ probe: { beatMs: 60_000, dir: "/w", cheap: {} } });
 });
 
