@@ -75,6 +75,8 @@ the lead talks with the human and the other leads, reads, and takes every interr
 6. After a week: bun scripts/delegation.ts --since 2026-12-21T10:33:00Z and compare with the 1% baseline.
 
 ## Follow-ups (not blockers)
+- The road has no state for a leg that waits on another lead's mail (app-lead-of, 12-21): the Stop hook holds such a
+  turn once. A `--waits mail:<key>` or a leg state for it would let the turn end.
 - Long-run "next round" message is binary-only; the plugin core prints no leg review (split older than this mission).
 - A handoff page with no State: line: retire prints "has no State line".
 - The goal-loop hold does not reach Codex leads (no Stop hook). Not in.
