@@ -798,11 +798,16 @@ export const switchChat = operation({
   input: z.object({ page: z.custom<Data.Reader<true | Promise<boolean>>>() }),
   run: (_, { input: { page }, signal }) => {
     const leave = page.watch(() => undefined);
-    const handed = setTimeout(leave, handOver);
-    signal.addEventListener("abort", () => {
+
+    // one end for both ways out: the hold's 5 s and the scope's close; each takes the other away
+    const stop = () => {
       clearTimeout(handed);
+      signal.removeEventListener("abort", stop);
       leave();
-    });
+    };
+
+    const handed = setTimeout(stop, handOver);
+    signal.addEventListener("abort", stop, { once: true });
     return page.get();
   },
 });

@@ -1398,6 +1398,45 @@ test("a switch waits for a chat's first page, 600 ms at most; the follow it star
   }
 });
 
+test("a switch's hold leaves nothing on the scope once it ends: many switches add no abort listeners", async () => {
+  const fake = fakeDaemon();
+  const { live, tab } = await start(fake);
+  const add = vi.spyOn(AbortSignal.prototype, "addEventListener");
+  const remove = vi.spyOn(AbortSignal.prototype, "removeEventListener");
+  // a switch's hold listener (it ends the hold, and so names the timer it clears): added less removed
+  const holds = () => {
+    const on = (spy: typeof add) =>
+      spy.mock.calls.filter(([kind, fn]) => kind === "abort" && String(fn).includes("handed")).length;
+    return on(add) - on(remove);
+  };
+
+  // five switches between two chats, then the 5 s that ends every hold
+  const round = async () => {
+    for (const agent of ["a1", "a2", "a1", "a2", "a1"]) {
+      const seen = switchTo(live, agent);
+      tab.step();
+      await vi.advanceTimersByTimeAsync(10);
+      await seen;
+    }
+    await vi.advanceTimersByTimeAsync(5_000);
+  };
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await round();
+    await round();
+
+    // ten holds were set on the scope's signal, and each took its listener off when it ended
+    expect(add.mock.calls.filter(([kind, fn]) => kind === "abort" && String(fn).includes("handed"))).toHaveLength(10);
+    expect(holds()).toBe(0);
+  } finally {
+    add.mockRestore();
+    remove.mockRestore();
+    vi.useRealTimers();
+    await live.close();
+  }
+});
+
 test("a switch's page goes once its hold ends: it keeps no chat, and the chat's history goes after the gc time", async () => {
   const fake = fakeDaemon();
   const clock = makeTestClock({ now: 0 });
