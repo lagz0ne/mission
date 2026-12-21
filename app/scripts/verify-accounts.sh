@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run every account slice's tests, one file at a time.
 # Print one line per file: "pass <file>" or "fail <file>".
-# Exit 0 only when every file passes. Logs: $TMPDIR/verify-accounts/<file>.log
+# Exit 0 only when every file passes. Each run keeps its logs in its own new folder.
 set -u
 
 cd "$(dirname "$0")/.."
@@ -9,8 +9,7 @@ cd "$(dirname "$0")/.."
 server="tests/account-book.test.ts tests/account-probe.test.ts tests/account-add.test.ts tests/harness.test.ts tests/accounts.test.ts"
 browser="tests/browser/accounts-screen.test.tsx tests/browser/harnesses.test.tsx tests/browser/account-add.test.tsx tests/browser/new-agent.test.tsx"
 
-logs="${TMPDIR:-/tmp}/verify-accounts"
-mkdir -p "$logs"
+logs="$(mktemp -d "${TMPDIR:-/tmp}/verify-accounts.XXXXXX")"
 failed=0
 
 run() {
