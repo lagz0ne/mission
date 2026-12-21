@@ -12,23 +12,29 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 410px;gap:28px;padding:20p
 #d{width:1440px;height:900px;border:0;transform-origin:0 0;display:block;position:absolute;top:0;left:0}
 #p{width:390px;height:844px;border:0;display:block;border-radius:30px}
 .phone{border:10px solid #000;border-radius:40px;width:410px;box-shadow:0 0 0 1px var(--bd)}
-@media (max-width:1100px){main{grid-template-columns:1fr}}</style></head><body><header><h1>Engines · Accounts and Harnesses: a redesign</h1><p>Mockups with made-up data (servers home, build, lab). Both frames are live: click in them. Pick a scene to jump to a flow or a state. The design notes: ux.md.</p></header><nav id="nav"></nav><main><div><div class="lab">Desktop · 1440 × 900</div><div id="dw"><iframe id="d" title="desktop"></iframe></div></div><div><div class="lab">Phone · 390 × 844</div><div class="phone"><iframe id="p" title="phone"></iframe></div></div></main><script>(function indexMain() {
+@media (max-width:1100px){main{grid-template-columns:1fr}}</style></head><body><header><h1>Engines · Accounts and Harnesses: a redesign (v2)</h1><p>v2: the account is the entry; its servers sit inside it. Made-up data (servers build, This server, lab). Both frames are live: click in them. Pick a scene to jump to a flow or a state. The design notes: ux.md.</p></header><nav id="nav"></nav><main><div><div class="lab">Desktop · 1440 × 900</div><div id="dw"><iframe id="d" title="desktop"></iframe></div></div><div><div class="lab">Phone · 390 × 844</div><div class="phone"><iframe id="p" title="phone"></iframe></div></div></main><script>(function indexMain() {
   const SC = [
     ['Accounts', [
-      ['Overview', 'tab=accounts&sel=build/claude-longterm', 'tab=accounts'],
-      ['Token account', 'tab=accounts&sel=build/claude-longterm', 'tab=accounts&sel=build/claude-longterm&view=detail'],
-      ['Low', 'tab=accounts&sel=build/claude-tripglobal', 'tab=accounts&sel=build/claude-tripglobal&view=detail'],
-      ['Signed out', 'tab=accounts&sel=build/claude-outlook', 'tab=accounts&sel=build/claude-outlook&view=detail'],
-      ['Out until reset', 'tab=accounts&sel=build/claude', 'tab=accounts&sel=build/claude&view=detail'],
-      ['Never probed', 'tab=accounts&sel=home/claude-hello', 'tab=accounts&sel=home/claude-hello&view=detail'],
-      ['Server offline', 'tab=accounts&sel=lab/claude&srv=lab', 'tab=accounts&sel=lab/claude&view=detail'],
-      ['New leads line', 'tab=accounts&lead=1', 'tab=accounts&lead=1'],
+      ['Overview', 'sel=longterm', ''],
+      ['Token account', 'sel=longterm', 'sel=longterm&view=detail'],
+      ['One login, 3 servers', 'sel=max', 'sel=max&view=detail'],
+      ['Low', 'sel=tripglobal', 'sel=tripglobal&view=detail'],
+      ['Signed out', 'sel=outlook', 'sel=outlook&view=detail'],
+      ['Never probed', 'sel=hello', 'sel=hello&view=detail'],
+      ['Only on lab', 'sel=max&srv=lab', 'srv=lab'],
+      ['New leads + rolling', 'lead=1&sel=longterm', 'lead=1'],
     ]],
     ['Add an account', [
-      ['1 Harness', 'dlg=add:0'], ['2 Kind', 'dlg=add:1'], ['3 Where', 'dlg=add:2'], ['4 Sign in', 'dlg=add:3:sub'], ['4 Token', 'dlg=add:3:token'], ['5 Check', 'dlg=add:4'], ['6 Use it', 'dlg=add:5'],
+      ['1 Harness', 'dlg=add:0'], ['2 Kind', 'dlg=add:1'], ['3 Servers (login)', 'dlg=add:2:sub'], ['3 Server (token)', 'dlg=add:2:token'], ['4 Sign in', 'dlg=add:3:sub'], ['4 Token', 'dlg=add:3:token'], ['4 Token used elsewhere', 'dlg=add:3:token:dup'], ['5 Check', 'dlg=add:4'], ['6 Put work on it', 'dlg=add:5'],
+    ]],
+    ['Put work on an account', [
+      ['1 Pick the work', 'sel=longterm&dlg=adopt:0'], ['2 Confirm', 'sel=longterm&dlg=adopt:1'], ['3 Move', 'sel=longterm&dlg=adopt:2'],
+    ]],
+    ['Servers of an account', [
+      ['Add a server', 'sel=max&dlg=place:0'], ['Sign in there', 'sel=max&dlg=place:1'], ['Same login check', 'sel=max&dlg=place:2'], ['Take off build', 'sel=max&dlg=ret:unplace:1:build'], ['Move a token', 'sel=longterm&dlg=ret:move:2'],
     ]],
     ['Retire (hand-over)', [
-      ['1 Work', 'sel=build/claude-tripglobal&dlg=ret:pause:0'], ['2 Where', 'sel=build/claude-longterm&dlg=ret:pause:1'], ['3 Confirm remove', 'sel=build/claude-tripglobal&dlg=ret:remove:2'], ['4 Hand over', 'sel=build/claude-longterm&dlg=ret:pause:3'],
+      ['1 Work', 'sel=tripglobal&dlg=ret:pause:0'], ['2 Where (little room)', 'sel=longterm&dlg=ret:pause:1'], ['3 Confirm remove', 'sel=tripglobal&dlg=ret:remove:2'], ['4 Hand over', 'sel=longterm&dlg=ret:pause:3'],
     ]],
     ['Harnesses', [
       ['Claude Code', 'tab=harnesses&h=claude', 'tab=harnesses'], ['Claude Code detail', 'tab=harnesses&h=claude', 'tab=harnesses&h=claude&view=detail'], ['Codex', 'tab=harnesses&h=codex', 'tab=harnesses&h=codex&view=detail'],
@@ -58,7 +64,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 410px;gap:28px;padding:20p
     d.style.transform = 'scale(' + s + ')';
     document.getElementById('dw').style.height = 900 * s + 'px';
   }
-  window.addEventListener('resize', fit); window.addEventListener('load', fit);
+  window.addEventListener('resize', fit);
   fit();
   go(cur);
 })();</script></body></html>

@@ -1,117 +1,136 @@
-# Accounts, redesigned: the UX
+# Accounts, redesigned: the UX (v2)
 
 Mission: `docs/missions/horrible-account.md`. Mockups: `proto/index.html` (desktop and phone side by side).
-Names in the mockups are made up: servers `home`, `build`, `lab`; no real login.
+Names in the mockups are made up: servers `build`, `This server`, `lab`; no real login.
 
-## 1. Words
+v2 (2026-12-21, after the human's review "not all the ux served"): v1 made the server the frame and each server's
+login its own account. The human asked the reverse: the account is the entry, the server is the flow.
+
+## 1. Requirements and where each is served
+
+| # | The human's requirement (12-21) | v1 | v2: where it is served |
+|---|---|---|---|
+| R1 | Accounts: full lifecycle | partly | Add, put work on it, defaults, servers, pause, remove (sections 5.1 to 5.6) |
+| R1a | Creation | yes | Add flow: harness, kind, servers, sign in, check, put work on it |
+| R1b | Adoption: get missions and sessions to use it | stub ("Pick…") | Flow "Move work here": tick leads and chats on its servers, then move (5.2); rolling place; default for chats per server |
+| R1c | Configure defaults | yes | Account Defaults: model (from pins), thinking; the same on all its servers |
+| R1d | Removal triggers the hand-over | yes | Every remove, pause, take-off and move passes through the hand-over (5.5) |
+| R1e | Each provider has its own nature | no | Nature table per harness and kind (section 4); the Add flow and the account show it |
+| R1f | A long-term token shows no usage: probe | yes | Probe on the account; age of the result; a probe every 30 min in rolling (pick) |
+| R1g | One token must not be used on two servers | no | Token fingerprint: the Add flow stops a token that is on another server; Move is the way |
+| R1h | The account is the entry; per server is the flow | inverted | The list holds accounts (one per login); its Servers section adds, signs in again, takes off, moves |
+| R2 | Auto compact per provider, not per account | yes | Harness > Auto compact, saved on the base provider of each server |
+| R3 | Models: only the ones I care about | yes | Harness > My models: pins and one default; pickers show pins first |
+| R4 | Harnesses: only the ones I use, tied to an account | partly | A harness shows once it has an account; the rest are off on every server, so they leave the pickers |
+| R5 | Refined on desktop, also on a phone | yes | List and detail side by side at 1024 px and up; list, then detail, on a phone |
+
+## 2. Words
 
 | Word | What it is |
 |---|---|
-| Account | One login on one harness, on one server. "Claude · longterm on build". |
-| Kind | How an account signs in: **Subscription** (browser login, usage known), **Token** (long-term token, usage unknown until a probe), **API key** (pay per use, no limit windows). |
-| Harness | The agent program an account runs: Claude Code, Codex, OpenCode, Antigravity. Paseo calls it a base provider. |
+| Account | One login: a subscription (one person and plan), a long-term token, or an API key. The entry of the page. |
+| Kind | How an account signs in: **Subscription**, **Token** or **API key**. |
+| Harness | The agent program an account runs: Claude Code, Codex, Muse Code, ... Paseo calls it a base provider. |
 | Server | One Paseo daemon: this server or a linked host. |
-| Room | What an account can still do now: 100 % minus its fullest window. |
-| Status | One word for each account: **Ready**, **Low**, **Out** (until a time), **Signed out**, **Paused**, **Not checked**. |
-| Rolling | The ordered accounts that new leads on one server take. A lead whose account is out moves to the next one. |
-| Hand-over | Leads and chats of one account move to other accounts on the same server, each after its turn. |
+| Servers of an account | The servers where its login is signed in. A subscription can sit on many and shares one room. A token sits on one. |
+| Room | What an account can still do now: 100 % minus its fullest window. It belongs to the account, not to a server. |
+| Status | One word: **Ready**, **Low**, **Out** (until a time), **Signed out**, **Paused**, **Not checked**. |
+| Rolling | One ordered list of accounts. A new lead takes the first one with room that is signed in on its server. |
+| Hand-over | Leads and chats move to other accounts on the same server, each after its turn. |
 | Probe | A tiny request that asks the provider how full a token account is. |
+| Fingerprint | A short hash of a token. Mission keeps it, never the token, to find the same token on two servers. |
 | Pin | A model you use. Pinned models come first in every model picker. |
-
-## 2. The jobs
-
-The page today shows data. It does not lead to a job. Each job below is a path with an end.
-
-| # | Job | How often | Today | New |
-|---|---|---|---|---|
-| J1 | Can my work run now? Which account is out, until when? | Daily | Meters on some rows; tokens show nothing | Status word and room on every row; probe for tokens |
-| J2 | Add an account | Monthly | A name field, then a long form | One flow: harness, kind, server, sign in, check, use |
-| J3 | Put work on an account (adopt) | Monthly | Edit the mission config by hand, or Defaults tab | "Use for" on the account: rolling place, default for chats |
-| J4 | Fix an account that is signed out | Weekly | Find the row, open it, pick one of three sign-in forms | One button on the row: Sign in again |
-| J5 | Retire an account (pause, remove, move) | Monthly | Disable only, with a raw select | Hand-over flow, then pause or remove |
-| J6 | Tune a harness: auto compact | Rare | Per account, 5 forms, a save bug | Once per harness, all servers |
-| J7 | Choose the models I use | Rare | 29 rows, all equal | Pin a few on the harness; pickers show pins |
-| J8 | Set what a new lead runs on | Rare | Defaults tab, far from accounts | One line above the accounts, opens in place |
 
 ## 3. Rules of the design
 
-1. **The account is the entry.** One row is one login. `claude` on three servers is three accounts: "Claude · home",
-   "Claude · build", "Claude · lab". Today these fold into one row and hide which login is out.
-2. **The server is the frame.** Accounts sit under their server. Sign-in, rolling and hand-over happen on one server,
-   because a login and a lead live there. Each server head says where its new leads go.
-3. **Health first.** Each row answers one question: can it work now? One status word, one meter (or probe result),
-   and the reset time. Lead and chat counts sit on the right.
-4. **The fix sits on the row.** Signed out: "Sign in again". Token not checked: "Probe". Out: "Resets 15:00".
-5. **No work is dropped.** Pause and remove always pass through the hand-over when the account has work.
-6. **A setting lives with its owner.** Compact and pins: the harness. Default model and thinking: the account.
-   Rolling: the server. New-lead model, mode, thinking: one line on top.
-7. **Desktop is not a wide phone.** Desktop: list and detail side by side, flows in a dialog. Phone: list, then a
-   detail page, flows in a full sheet. Text 14px, rows 52px or more, numbers in tabular digits.
+1. **The account is the entry.** One row is one login. The same subscription on three servers is one row with three
+   servers and one room. Paseo knows who a login is (Claude: account and organization; Codex: account id).
+2. **The server is the flow.** Sign in, sign in again, take off, move and hand over happen on one server of the
+   account, because a login file and a lead live there. A lead never changes server.
+3. **A token runs on one server.** The fingerprint stops the second one. Move is the only way to another server.
+4. **Health first.** Each row: status word, room bar, reset time, its servers, its work.
+5. **The fix sits on the row.** Signed out: "Paste a new token". Not checked: "Probe now". Out: "resets 15:00".
+6. **No work is dropped.** Pause, remove, take off and move always hand over first.
+7. **A setting lives with its owner.** Compact and pins: the harness. Model and thinking: the account. Rolling and
+   the new-lead model: one line on top. Default for new chats: each server of an account.
+8. **Desktop is not a wide phone.** Desktop: list and detail side by side, flows in a dialog with steps on the left.
+   Phone: list, then a detail page, flows in a full sheet. Text 14 px, rows 56 px or more.
 
-## 4. Screens
+## 4. The nature of each harness and kind
 
-Engines keeps its place on the rail. It gets two tabs: **Accounts** and **Harnesses**. Defaults and Models go away:
-their parts move to their owners (rule 6).
+| Harness · kind | Signs in | Usage | Servers | Ends |
+|---|---|---|---|---|
+| Claude Code · Subscription | Browser login on each server | Read by Claude: 5 h and week | Many: one plan, one room | Renews by itself |
+| Claude Code · Token | `claude setup-token`, pasted once | Not shown: a probe reads it | One only | About 1 year |
+| Claude Code · API key | Console key, pasted | Spend, no limit windows | Many | When revoked |
+| Codex · Subscription | ChatGPT login with a device code | Read by Codex: 5 h and week | Many: one plan, one room | Renews by itself |
+| Codex · API key | OpenAI key, pasted | Spend | Many | When revoked |
+| Muse Code | `muse login`, or `META_API_KEY` | Read by Muse | Many | Renews / when revoked |
+| Antigravity, others | Unknown: check when the first account is added | Unknown | Unknown | Unknown |
 
-### Accounts
-- Top line: "New leads: Opus 5.5 · auto · thinking medium · 400k". Click opens it in place.
-- Filter: All servers or one server; a search box on desktop.
-- Server groups. A head: server name, online state, rolling line ("New leads → longterm → tripglobal · moves at 95 %").
-- Account rows: harness mark, name, kind tag, status word, room meter, reset time, leads and chats.
-- Desktop: the detail pane on the right shows the chosen account. Phone: a tap opens the detail page.
-- Account detail, top to bottom: head (name, harness, kind, server, status, main action); Room (windows, or probe
-  with its age); Work on it (each lead and chat, a link); Use for (rolling place on this server, default for new
-  chats); Defaults (model from the harness pins, thinking); Sign-in (sign in again, replace token, check login);
-  Pause, Move to another server, Remove.
+The Add flow shows the row of the chosen kind. The account shows it under "How it works". The harness shows all its
+rows.
 
-### Harnesses
-- In use: one card for each harness with an account. Desktop: list and detail; phone: list then page.
-- Harness detail: accounts on it (by server); My models (pins, order, one default); Auto compact (window, at %, or
-  off), with each server's state ("set on home, build; lab offline").
-- Not used: a fold with the rest (Copilot, OpenCode, Antigravity, ...). "Add an account" there starts J2 with that
-  harness chosen.
+## 5. Screens and flows
 
-## 5. Flows
+Engines has two tabs: **Accounts** and **Harnesses**. Defaults and Models go away; their parts move to their owners.
 
-### J2 Add an account (dialog on desktop, full sheet on phone)
-1. **Harness.** Harnesses in use first, the rest below.
-2. **Kind.** Subscription, Token or API key, each with one line on what you get (usage shown, probe only, pay per use).
-3. **Where and name.** One server. Note: "A login lives on one server. To use it on another, move it." Name, with
-   the id it makes (`claude-tripglobal`).
-4. **Sign in.** Subscription: the guided login (link and code in the dialog; a terminal only as the fallback).
-   Token: "Make one" opens `claude setup-token` on that server, then paste. API key: paste.
-5. **Check.** Login check and a first probe. Pass shows the room. Fail says why and keeps the step.
-6. **Use it.** Add to rolling on that server (pick a place), make it the default for new chats there, or "Not yet".
+### 5.0 Accounts (the list)
+- Top line: "New leads run Opus 5.5 · auto · thinking medium · 400k" and "Rolling: longterm → tripglobal · move on at
+  95 %". It opens in place: model, mode, thinking, window, the rolling order and the %.
+- Filter: harness chips (only harnesses in use) and "On any server / On build / ...".
+- Groups by harness, with a link to its harness settings. A row: kind mark, name, kind tag, rolling place, status
+  line, its servers as chips (dashed: signed out or offline), room bar, leads and chats.
+- Detail (side pane on desktop, page on phone): Room; **Servers**; Work on it; Use for; Defaults; How it works;
+  Retire.
 
-### J5 Retire: pause, remove or move (dialog on desktop, full sheet on phone)
-1. **What runs on it.** Its leads and chats, each with working or idle.
-2. **Where they go.** "Rolling picks" is the default and says the pick for each one. Or pick one account for all, or
-   one for each. Only accounts on the same server that are Ready or Low are offered.
-3. **Confirm.** "Each moves after its turn ends. The new account starts cold: its first turn reads the whole
-   context again." Remove adds one tick: "Also delete the login on build" (cannot be undone).
-4. **Progress.** Each line: Queued, Moving, Moved (verified). The account pauses or goes only when all are verified.
-   A failed move keeps the account as it was and says which lead.
-- **Move to another server** = hand-over and remove here, then J2 on the new server with name and kind filled in.
-  The token is never copied: it is pasted or made again there.
+### 5.1 Add an account (6 steps)
+1. Harness. Harnesses not used say "Off now: turns on with this account".
+2. Kind, with its nature row.
+3. Servers and name. Token: one server (radio). Subscription: one or more (checkboxes). Offline servers wait.
+4. Sign in. Subscription: link and code in the dialog, one server after the other. Token: "Make one" runs
+   `claude setup-token` on that server, then paste. A token whose fingerprint is on another server stops here.
+5. Check: login, room (usage or probe), "not on another server", models. A login Paseo already knows (same person)
+   joins that account instead of making a new one.
+6. Put work on it: rolling place, default for new chats, and the same picker as 5.2.
 
-### J1 Probe a token account
-- A probe runs when you press Probe, when a lead starts on the account, and every 30 minutes while the account is in
-  rolling. It shows "Room 62 % · probed 4 min ago". A turn that hits the limit marks it Out until the reset it names.
-- To check in build: read `anthropic-ratelimit-unified-*` headers from a 1-token request with the token. No code
-  reads them today.
+### 5.2 Move work here (adoption, 3 steps)
+1. Pick the work: leads and chats on other accounts of the same harness, on the servers of this account. Ticked at
+   first: work on accounts that are Out, Low or Signed out.
+2. Confirm: count, cold-cache note, "also put it first in rolling".
+3. Move: each line Queued, Moving, Moved (verified).
 
-### J6 Auto compact (on the harness)
-- One form: window (k tokens), at %, or Off. Save writes it on the base provider of each server
-  (`agents.providers.claude.env`), so every account of that harness inherits it. Each server shows its state.
+### 5.3 Put on another server (subscription, 3 steps)
+Server (free and online ones) → sign in there → check it is the same login. A different login: offer a new account.
 
-### J7 Pins (on the harness)
-- All models of the harness, with a pin on each. Pinned ones go to the top; drag to order; one star for the default.
-  Save writes `shownModels` on each account of the harness. Pickers show pins, then "All models".
+### 5.4 Take off a server / Move a token
+- Take off: hand-over on that server only (5.5), then sign out there. The account stays on its other servers.
+- Move a token: hand-over on its server, remove it there, then paste it on the new server; the same fingerprint lets
+  it in.
+
+### 5.5 Hand-over (pause, remove, take off, move: 4 steps)
+1. What runs on it (on the chosen servers).
+2. Where it goes: "Rolling picks" (default), "One account for all", "Each its own". Only Ready or Low accounts on the
+   same server are offered; the rest are named with why. Little room left: a red note before the table.
+3. Confirm: "moves after its turn; the new account starts cold". Remove and take off add one tick to delete the
+   login there (cannot be undone).
+4. Progress per line. The account changes only when every move is verified.
+
+### 5.6 Probe a token account
+On "Probe now", when a lead starts on it, and every 30 minutes while it is in rolling (pick). "71 % room · probed 4
+min ago". A turn that hits the limit marks it Out until the reset it names. Build: read
+`anthropic-ratelimit-unified-*` headers from a 1-token request; nothing reads them today.
+
+### 5.7 Harnesses
+- In use: one card per harness with an account. Not used: a fold, "off on every server", with "Add an account".
+- Harness detail: My models (pins, order, star), Auto compact (once, all servers, each server's state), How its
+  accounts work (the nature rows), Accounts on it.
 
 ## 6. States to draw
-Loading; a server offline (its accounts keep their last state, grey, with the time); usage not readable; probe
-failed; all accounts on a server out ("New leads wait until 15:00"); no accounts at all (empty state with Add).
+Loading; a server offline (its logins keep their last state, dashed chip, a note under the list); usage not
+readable; probe failed; all accounts out ("New leads wait until 15:00"); no accounts at all (empty state with Add);
+nothing to move (5.2 empty state).
 
 ## 7. Open points for the human
-- Probe every 30 minutes costs a tiny part of the plan. Pick: on (only for accounts in rolling).
-- Hand-over default: "Rolling picks" or "one account for all". Pick: Rolling picks (it already knows room).
+- Probe every 30 minutes for token accounts in rolling. Pick: on.
+- Hand-over default. Pick: "Rolling picks".

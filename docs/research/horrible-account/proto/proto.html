@@ -1,4 +1,4 @@
-<!doctype html><html class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Engines · Accounts (mockup)</title><style>
+<!doctype html><html class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Engines · Accounts (mockup v2)</title><style>
 :root{color-scheme:light;--radius:4px;--background:#f2f2f2;--foreground:#1c1c1c;--card:#fff;--popover:#fff;--primary:#0a0a0a;--primary-foreground:#fff;--secondary:#e8e8e8;--muted:#e8e8e8;--muted-foreground:#646464;--accent:#e8e8e8;--border:#dedede;--input:#d2d2d2;--ring:#0a0a0a;--signal:#e4261c;--signal-text:#c81e15;--working:#9a6700;--shadow:0 8px 32px rgb(0 0 0/.12),0 1px 2px rgb(0 0 0/.06);--fill:#1c1c1c;--track:#e3e3e3}
 .dark{color-scheme:dark;--background:#0f0f0f;--foreground:#dcdcdc;--card:#1a1a1a;--popover:#212121;--primary:#e4e4e4;--primary-foreground:#111;--secondary:#262626;--muted:#242424;--muted-foreground:#919191;--accent:#282828;--border:#2a2a2a;--input:#353535;--ring:#e4e4e4;--signal:#e5484d;--signal-text:#ff6b6e;--working:#d29922;--shadow:0 8px 32px rgb(0 0 0/.55),0 0 0 1px rgb(255 255 255/.07);--fill:#cfcfcf;--track:#2e2e2e}
 @font-face{font-family:Geist;src:url(fonts/geist.woff2) format("woff2");font-weight:100 900}
@@ -167,6 +167,18 @@ details>summary::-webkit-details-marker{display:none}
 .phstep{display:none;font-size:12px;color:var(--muted-foreground);width:100%;margin-top:4px}
 
 @media (max-width:760px){ .rtag{display:none} .row{grid-template-columns:28px 1fr auto;gap:10px} .row .rt{gap:4px} .rollline{align-items:flex-start} .rollline svg{margin-top:2px} }
+
+.kd{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;background:var(--muted);color:var(--muted-foreground)}
+.schip{font-size:11px;line-height:16px;padding:0 6px;border-radius:3px;border:1px solid var(--border);color:var(--muted-foreground)}
+.schip.bad{border-style:dashed}
+.fsel{width:auto;height:28px;border-radius:999px;margin-left:auto;font-size:13px;background:var(--card);border-color:var(--border)}
+.ghead .hg{width:22px;height:22px;font-size:9px;border-radius:5px}
+@media (max-width:760px){.fsel{margin-left:0}}
+
+@media (max-width:760px){
+ .opt{flex-wrap:wrap}.opt .tx{flex:1 1 200px}
+ .dhead>div:nth-child(2){flex:1 1 220px}
+}
 </style></head><body><div id="root"></div><script>(function protoMain() {
   const P = {
     'chev-r': '<path d="m9 18 6-6-6-6"/>', 'chev-l': '<path d="m15 18-6-6 6-6"/>', 'chev-d': '<path d="m6 9 6 6 6-6"/>',
@@ -192,38 +204,56 @@ details>summary::-webkit-details-marker{display:none}
     ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
     alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>', up: '<path d="m18 15-6-6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
     arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+    user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>', power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
   };
   const I = (n, c) => '<svg class="i' + (c ? ' ' + c : '') + '" viewBox="0 0 24 24">' + (P[n] || '') + '</svg>';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
   // ---------- made-up data ----------
+  // What each harness is like (the human: "different provider might have different nature of it")
   const H = {
     claude: { name: 'Claude Code', glyph: 'CC', kinds: ['sub', 'token', 'api'] },
     codex: { name: 'Codex', glyph: 'CX', kinds: ['sub', 'api'] },
+    muse: { name: 'Muse Code', glyph: 'MU', kinds: ['sub', 'api'] },
+    antigravity: { name: 'Antigravity', glyph: 'AG', kinds: ['sub'] },
     opencode: { name: 'OpenCode', glyph: 'OC', kinds: ['api'] },
     copilot: { name: 'Copilot', glyph: 'GH', kinds: ['sub'] },
-    antigravity: { name: 'Antigravity', glyph: 'AG', kinds: ['sub'] },
-    muse: { name: 'Muse Code', glyph: 'MU', kinds: ['sub'] },
-    goose: { name: 'Goose', glyph: 'GO', kinds: ['api'] },
   };
   const KIND = { sub: 'Subscription', token: 'Token', api: 'API key' };
+  // [sign-in, usage, servers, ends]
+  const NATURE = {
+    'claude/sub': ['Browser login on each server', 'Read by Claude: 5 h and week', 'Many: one plan, one room', 'Renews by itself'],
+    'claude/token': ['claude setup-token, pasted once', 'Not shown: a probe reads it', 'One server only', 'About 1 year'],
+    'claude/api': ['Console key, pasted', 'Spend, no limit windows', 'Many', 'When you revoke it'],
+    'codex/sub': ['ChatGPT login with a device code', 'Read by Codex: 5 h and week', 'Many: one plan, one room', 'Renews by itself'],
+    'codex/api': ['OpenAI key, pasted', 'Spend, no limit windows', 'Many', 'When you revoke it'],
+    'muse/sub': ['muse login on each server', 'Read by Muse', 'Many', 'Renews by itself'],
+    'muse/api': ['META_API_KEY, pasted', 'Spend', 'Many', 'When you revoke it'],
+    'antigravity/sub': ['Its own login (to check)', 'Unknown', 'To check', 'To check'],
+    'opencode/api': ['A provider key', 'Spend', 'Many', 'When you revoke it'],
+    'copilot/sub': ['GitHub login', 'Read by Copilot', 'Many', 'Renews by itself'],
+  };
   const S = [
     { id: 'build', name: 'build', note: 'leads run here', online: true },
-    { id: 'home', name: 'This server', note: '', online: true },
-    { id: 'lab', name: 'lab', note: '', online: false, seen: '14:02' },
+    { id: 'home', name: 'This server', online: true },
+    { id: 'lab', name: 'lab', online: false, seen: '14:02' },
   ];
   const L = (n, w) => ({ n, w });
+  const pl = (srv, o) => Object.assign({ srv, login: 'ok', leads: [], chats: 0, chatDef: false }, o || {});
   const A = [
-    { k: 'build/claude-longterm', srv: 'build', id: 'claude-longterm', name: 'longterm', h: 'claude', kind: 'token', st: 'ready', room: 71, probe: '4 min ago', next: '26 min', leads: [L('web/checkout', 1), L('api/rate-limit', 1), L('docs/site', 0), L('mobile/push', 0), L('infra/backup', 1), L('web/search', 0), L('api/billing', 0), L('data/etl', 1), L('ops/alerts', 0), L('web/auth', 0), L('api/export', 0)], chats: 2, roll: 1, chatDef: false, model: 'Opus 5.5', think: 'medium', since: '2026-11-02', expires: 'in 10 months' },
-    { k: 'build/claude-tripglobal', srv: 'build', id: 'claude-tripglobal', name: 'tripglobal', h: 'claude', kind: 'token', st: 'low', room: 12, probe: '9 min ago', next: '21 min', reset: '15:00', leads: [L('easel/canvas', 1), L('create/forms', 0), L('web/pricing', 0)], chats: 0, roll: 2, chatDef: false, model: 'Opus 5.5', think: 'high', since: '2026-10-11', expires: 'in 9 months' },
-    { k: 'build/claude-outlook', srv: 'build', id: 'claude-outlook', name: 'outlook', h: 'claude', kind: 'token', st: 'signedout', why: 'Token expired on 12-19', leads: [], chats: 0, roll: null, chatDef: false, since: '2025-12-19', expires: 'expired' },
-    { k: 'build/claude', srv: 'build', id: 'claude', name: 'Claude · build', h: 'claude', kind: 'sub', plan: 'Max', st: 'out', reset: '15:00', win: [['5 hours', 100, '15:00'], ['Week', 64, 'Mon 09:00'], ['Week · Opus', 81, 'Mon 09:00']], leads: [], chats: 4, roll: null, chatDef: true, model: 'Sonnet 5.5', think: 'medium', who: 'd•••@example.com' },
-    { k: 'build/codex-mission', srv: 'build', id: 'codex-mission', name: 'mission', h: 'codex', kind: 'sub', plan: 'Pro', st: 'ready', win: [['5 hours', 8, '17:40'], ['Week', 3, 'Thu 02:00']], leads: [], chats: 1, roll: null, chatDef: false, model: 'gpt-5.5', think: 'high', who: 'd•••@example.com' },
-    { k: 'home/claude', srv: 'home', id: 'claude', name: 'Claude · home', h: 'claude', kind: 'sub', plan: 'Max', st: 'ready', win: [['5 hours', 34, '16:10'], ['Week', 22, 'Mon 09:00']], leads: [], chats: 2, roll: null, chatDef: true, model: 'Opus 5.5', think: 'medium', who: 'd•••@example.com' },
-    { k: 'home/claude-hello', srv: 'home', id: 'claude-hello', name: 'hello', h: 'claude', kind: 'token', st: 'unchecked', leads: [], chats: 0, roll: null, chatDef: false, since: '2026-12-20', expires: 'in 12 months' },
-    { k: 'home/codex', srv: 'home', id: 'codex', name: 'Codex · home', h: 'codex', kind: 'sub', plan: 'Pro', st: 'ready', win: [['5 hours', 10, '18:00'], ['Week', 3, 'Thu 02:00']], leads: [], chats: 8, roll: null, chatDef: false, model: 'gpt-5.5', think: 'medium', who: 'd•••@example.com' },
-    { k: 'lab/claude', srv: 'lab', id: 'claude', name: 'Claude · lab', h: 'claude', kind: 'sub', plan: 'Pro', st: 'offline', win: [['5 hours', 20, '—'], ['Week', 41, '—']], leads: [], chats: 1, roll: null, chatDef: true, who: 'd•••@example.com' },
-    { k: 'lab/claude-easel', srv: 'lab', id: 'claude-easel', name: 'easel', h: 'claude', kind: 'token', st: 'paused', leads: [], chats: 0, roll: null, chatDef: false },
+    { k: 'max', name: 'Max', h: 'claude', kind: 'sub', plan: 'Max', who: 'd•••@example.com', st: 'out', reset: '15:00',
+      win: [['5 hours', 100, '15:00'], ['Week', 64, 'Mon 09:00'], ['Week · Opus', 81, 'Mon 09:00']],
+      at: [pl('build', { chats: 4, chatDef: true }), pl('home', { chats: 2, chatDef: true }), pl('lab', { login: 'offline', chats: 1, chatDef: true })], roll: null, model: 'Sonnet 5.5', think: 'medium' },
+    { k: 'longterm', name: 'longterm', h: 'claude', kind: 'token', st: 'ready', room: 71, probe: '4 min ago', next: '26 min', fp: 'a3f9…', since: '2026-11-02', ends: '2027-11-02',
+      at: [pl('build', { leads: [L('web/checkout', 1), L('api/rate-limit', 1), L('docs/site', 0), L('mobile/push', 0), L('infra/backup', 1), L('web/search', 0), L('api/billing', 0), L('data/etl', 1), L('ops/alerts', 0), L('web/auth', 0), L('api/export', 0)], chats: 2 })], roll: 1, model: 'Opus 5.5', think: 'medium' },
+    { k: 'tripglobal', name: 'tripglobal', h: 'claude', kind: 'token', st: 'low', room: 12, probe: '9 min ago', next: '21 min', reset: '15:00', fp: '7c02…', since: '2026-10-11', ends: '2027-10-11',
+      at: [pl('build', { leads: [L('easel/canvas', 1), L('create/forms', 0), L('web/pricing', 0)] })], roll: 2, model: 'Opus 5.5', think: 'high' },
+    { k: 'outlook', name: 'outlook', h: 'claude', kind: 'token', st: 'signedout', why: 'Token expired on 12-19', fp: 'e811…', since: '2025-12-19', ends: '2026-12-19',
+      at: [pl('build', { login: 'expired' })], roll: null },
+    { k: 'hello', name: 'hello', h: 'claude', kind: 'token', st: 'unchecked', fp: '19bd…', since: '2026-12-20', ends: '2027-12-20', at: [pl('home')], roll: null },
+    { k: 'easel', name: 'easel', h: 'claude', kind: 'token', st: 'paused', fp: '55e0…', since: '2026-09-01', ends: '2027-09-01', at: [pl('lab', { login: 'offline' })], roll: null },
+    { k: 'pro', name: 'Pro', h: 'codex', kind: 'sub', plan: 'Pro', who: 'd•••@example.com', st: 'ready',
+      win: [['5 hours', 10, '18:00'], ['Week', 3, 'Thu 02:00']], at: [pl('home', { chats: 8 }), pl('build', { chats: 1 })], roll: null, model: 'gpt-5.5', think: 'medium' },
   ];
   const MODELS = {
     claude: ['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5', 'Fable 5.2', 'Fable 5.2 1M', 'Opus 5.5 1M', 'Opus 4.8', 'Opus 4.8 1M', 'Opus 4.7', 'Opus 4.6', 'Sonnet 4.6', 'Haiku 4.5', 'Fable 5.1', 'Fable 5'],
@@ -233,17 +263,18 @@ details>summary::-webkit-details-marker{display:none}
   const DEF = { claude: 'Opus 5.5', codex: 'gpt-5.5' };
   const COMPACT = { claude: { off: false, win: 400, pct: 80 }, codex: { off: false, win: 272, pct: 90 } };
 
-  // ---------- state ----------
-  const st = { tab: 'accounts', srv: 'all', sel: 'build/claude-longterm', view: 'list', dlg: null, leadOpen: false, hsel: 'claude', theme: 'dark', toast: '' };
+  const st = { tab: 'accounts', h: 'all', srv: 'all', sel: 'longterm', view: 'list', dlg: null, leadOpen: false, hsel: 'claude', theme: 'dark' };
   const acc = (k) => A.find((a) => a.k === k);
   const srvOf = (id) => S.find((s) => s.id === id);
-  const label = (a) => (a.name.includes('·') ? a.name : H[a.h].name.split(' ')[0] + ' · ' + a.name);
-
+  const label = (a) => H[a.h].name.split(' ')[0] + ' · ' + a.name;
+  const leadsOf = (a) => a.at.flatMap((p) => p.leads);
+  const chatsOf = (a) => a.at.reduce((n, p) => n + p.chats, 0);
   const STATUS = {
     ready: { w: 'Ready', c: '' }, low: { w: 'Low', c: 'low' }, out: { w: 'Out', c: 'out' }, signedout: { w: 'Signed out', c: 'sig' },
-    paused: { w: 'Paused', c: 'pz' }, unchecked: { w: 'Not checked', c: 'un' }, offline: { w: 'Unknown', c: 'pz' },
+    paused: { w: 'Paused', c: 'pz' }, unchecked: { w: 'Not checked', c: 'un' },
   };
   const used = (a) => (a.win ? Math.max(...a.win.map((w) => w[1])) : a.room != null ? 100 - a.room : null);
+  const roomOf = (a) => (used(a) == null ? null : 100 - used(a));
   function line2(a) {
     const s = STATUS[a.st];
     const parts = ['<span class="dot ' + s.c + '"></span><span class="word ' + s.c + '">' + s.w + '</span>'];
@@ -251,9 +282,8 @@ details>summary::-webkit-details-marker{display:none}
     else if (a.st === 'signedout') parts.push('<span class="red">' + esc(a.why) + '</span>');
     else if (a.st === 'unchecked') parts.push('<span>token saved, never probed</span>');
     else if (a.st === 'paused') parts.push('<span>off since 12-18</span>');
-    else if (a.st === 'offline') parts.push('<span>lab offline since ' + srvOf('lab').seen + '</span>');
     else if (a.kind === 'token') parts.push('<span class="num">' + a.room + ' % room · probed ' + a.probe + '</span>' + (a.reset ? '<span>· resets ' + a.reset + '</span>' : ''));
-    else parts.push('<span class="num">' + (100 - used(a)) + ' % room · ' + a.win[0][0].replace('hours', 'h') + ' ' + a.win[0][1] + ' %</span>');
+    else parts.push('<span class="num">' + roomOf(a) + ' % room</span>');
     return parts.join('');
   }
   function meter(a, big) {
@@ -262,85 +292,97 @@ details>summary::-webkit-details-marker{display:none}
     const c = a.st === 'out' ? 'out' : a.st === 'low' ? 'low' : '';
     return '<div class="meter ' + c + (big ? ' big' : '') + '" title="room left"><i style="width:' + (100 - u) + '%"></i></div>';
   }
-  const work = (a) => [a.leads.length ? a.leads.length + ' lead' + (a.leads.length > 1 ? 's' : '') : '', a.chats ? a.chats + ' chat' + (a.chats > 1 ? 's' : '') : ''].filter(Boolean).join(' · ') || '<span style="opacity:.6">no work</span>';
+  const workTxt = (a) => { const l = leadsOf(a).length, c = chatsOf(a); return [l ? l + ' lead' + (l > 1 ? 's' : '') : '', c ? c + ' chat' + (c > 1 ? 's' : '') : ''].filter(Boolean).join(' · ') || '<span style="opacity:.6">no work</span>'; };
+  const srvChips = (a) => a.at.map((p) => '<span class="schip' + (p.login === 'ok' ? '' : ' bad') + '" title="' + p.login + '">' + srvOf(p.srv).name + '</span>').join('');
 
   // ---------- accounts tab ----------
-  function leadLine() {
+  function topLines() {
+    const r = A.filter((a) => a.roll).sort((a, b) => a.roll - b.roll);
     const ed = st.leadOpen ? '<div class="editor">' +
       '<label class="lbl">Harness and model<select class="sel"><option>Claude Code · Opus 5.5</option><option>Claude Code · Sonnet 5.5</option><option>Codex · gpt-5.5</option><option>All models…</option></select></label>' +
       '<label class="lbl">Mode<select class="sel"><option>auto</option><option>plan</option></select></label>' +
       '<label class="lbl">Thinking<select class="sel"><option>medium</option><option>high</option><option>low</option></select></label>' +
       '<label class="lbl">Context window<select class="sel"><option>400k tokens</option><option>200k tokens</option><option>1M tokens</option></select></label>' +
-      '<div class="xs muted" style="grid-column:1/-1">Only pinned models show first. A lead keeps what it started with; this is for new leads.</div>' +
+      '<div class="lbl" style="grid-column:1/-1">Rolling: new leads take the first account with room on their server<div class="card" style="margin-top:4px">' + r.map((a) => '<div class="opt"><span class="muted xs num">' + a.roll + '</span><div class="tx"><div>' + esc(label(a)) + '</div><div>on ' + a.at.map((p) => srvOf(p.srv).name).join(', ') + ' · ' + line2(a).replace(/<[^>]+>/g, ' ') + '</div></div><button class="ic">' + I('up', 's') + '</button><button class="ic">' + I('down', 's') + '</button></div>').join('') + '<div class="opt"><div class="tx"><div>Move on at</div><div>An account at this % used is out for new leads.</div></div><input class="inp num" style="width:80px" value="95 %"></div></div></div>' +
       '<div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end"><button class="btn sm g" data-a="lead">Cancel</button><button class="btn sm p" data-a="lead">Save</button></div></div>' : '';
-    return '<button class="leadline" data-a="lead">' + I('rocket') + '<span><span class="muted">New leads run</span> <b>Opus 5.5</b> <span class="muted">·</span> auto <span class="muted">·</span> thinking medium <span class="muted">·</span> 400k</span><span style="margin-left:auto" class="muted">' + I(st.leadOpen ? 'chev-d' : 'chev-r', 's') + '</span></button>' + ed;
-  }
-  function rollLine(sid) {
-    const r = A.filter((a) => a.srv === sid && a.roll).sort((a, b) => a.roll - b.roll);
-    if (!r.length) return '<div class="rollline">' + I('arrow', 's') + '<span>No rolling here. New leads on this server use <b class="md" style="color:var(--foreground)">Claude · ' + (sid === 'home' ? 'home' : sid) + '</b>.</span></div>';
-    return '<div class="rollline">' + I('arrow', 's') + '<span style="flex:1">New leads take ' + r.map((a) => '<b class="md" style="color:var(--foreground)">' + esc(a.name) + '</b>').join(' → ') + ' · move on at 95 %</span><button class="btn sm g" data-a="sel" data-k="' + r[0].k + '">Edit</button></div>'; return '<span>New leads take</span><span class="steps">' + r.map((a, i) => (i ? I('chev-r', 's') : '') + '<span class="md">' + esc(a.name) + '</span>').join('') + '</span><span>· move on at 95 %</span><button class="btn sm g" style="margin-left:auto" data-a="sel" data-k="' + r[0].k + '">Edit</button></div>';
+    return '<button class="leadline" data-a="lead">' + I('rocket') + '<span style="flex:1;min-width:0"><span class="muted">New leads run</span> <b>Opus 5.5</b> · auto · thinking medium · 400k<br><span class="muted xs">Rolling: ' + r.map((a) => esc(a.name)).join(' → ') + ' · move on at 95 %</span></span><span class="muted">' + I(st.leadOpen ? 'chev-d' : 'chev-r', 's') + '</span></button>' + ed;
   }
   function row(a) {
-    return '<button class="row' + (st.sel === a.k ? ' on' : '') + (a.st === 'paused' || a.st === 'offline' ? ' off' : '') + '" data-a="sel" data-k="' + a.k + '">' +
-      '<span class="hg">' + H[a.h].glyph + '</span>' +
-      '<span style="min-width:0"><span class="nm"><span class="t">' + esc(label(a)) + '</span><span class="tag">' + KIND[a.kind] + (a.plan ? ' · ' + a.plan : '') + '</span>' + (a.roll ? '<span class="tag rtag">rolling ' + a.roll + '</span>' : '') + '</span><span class="st">' + line2(a) + '</span></span>' +
-      '<span class="rt">' + meter(a) + '<span class="num">' + work(a) + '</span></span></button>';
+    return '<button class="row' + (st.sel === a.k ? ' on' : '') + (a.st === 'paused' ? ' off' : '') + '" data-a="sel" data-k="' + a.k + '">' +
+      '<span class="kd">' + I(a.kind === 'sub' ? 'user' : 'key', 's') + '</span>' +
+      '<span style="min-width:0"><span class="nm"><span class="t">' + esc(a.name) + '</span><span class="tag">' + KIND[a.kind] + (a.plan ? ' · ' + a.plan : '') + '</span>' + (a.roll ? '<span class="tag rtag">rolling ' + a.roll + '</span>' : '') + '</span><span class="st">' + line2(a) + '</span><span class="st">' + I('server', 's') + srvChips(a) + '</span></span>' +
+      '<span class="rt">' + meter(a) + '<span class="num">' + workTxt(a) + '</span></span></button>';
   }
   function accountsList() {
-    const chips = [['all', 'All servers']].concat(S.map((s) => [s.id, s.name])).map(([id, n]) => '<button class="fchip' + (st.srv === id ? ' on' : '') + '" data-a="srv" data-k="' + id + '">' + n + '</button>').join('');
-    const groups = S.filter((s) => st.srv === 'all' || st.srv === s.id).map((s) => {
-      const rows = A.filter((a) => a.srv === s.id);
-      const head = '<div class="ghead">' + I('server', 's') + '<span class="n">' + s.name + '</span>' + (s.note ? '<span class="xs muted">' + s.note + '</span>' : '') +
-        '<span class="r">' + (s.online ? '<span class="dot" style="width:6px;height:6px"></span>online' : '<span class="dot out" style="width:6px;height:6px"></span>offline since ' + s.seen) + '</span></div>';
-      return '<div class="grp">' + head + '<div class="card">' + rollLine(s.id) + rows.map(row).join('') + '</div></div>';
+    const used = Object.keys(H).filter((h) => A.some((a) => a.h === h));
+    const hchips = [['all', 'All']].concat(used.map((h) => [h, H[h].name])).map(([id, n]) => '<button class="fchip' + (st.h === id ? ' on' : '') + '" data-a="hf" data-k="' + id + '">' + n + '</button>').join('');
+    const sel = '<select class="sel fsel" data-a="srvsel"><option value="all">On any server</option>' + S.map((s) => '<option value="' + s.id + '"' + (st.srv === s.id ? ' selected' : '') + '>On ' + s.name + (s.online ? '' : ' (offline)') + '</option>').join('') + '</select>';
+    const groups = used.filter((h) => st.h === 'all' || st.h === h).map((h) => {
+      const rows = A.filter((a) => a.h === h && (st.srv === 'all' || a.at.some((p) => p.srv === st.srv)));
+      if (!rows.length) return '';
+      return '<div class="grp"><div class="ghead"><span class="hg">' + H[h].glyph + '</span><span class="n">' + H[h].name + '</span><span class="xs muted">' + rows.length + ' account' + (rows.length > 1 ? 's' : '') + '</span><button class="btn sm g" style="margin-left:auto" data-a="tab" data-k="harnesses" data-h="' + h + '">Harness settings</button></div><div class="card">' + rows.map(row).join('') + '</div></div>';
     }).join('');
-    return leadLine() + '<div class="frow">' + chips + '<span class="search">' + I('search', 's') + '<span class="xs">Find an account</span></span></div>' + groups +
+    const off = S.filter((s) => !s.online).map((s) => '<div class="note" style="margin-top:14px">' + I('alert', 's') + '<span>' + s.name + ' is offline since ' + s.seen + '. Its logins show their last state.</span></div>').join('');
+    return topLines() + '<div class="frow">' + hchips + sel + '</div>' + groups + off +
       '<button class="addrow" data-a="add">' + I('plus') + 'Add an account</button>';
   }
   function windows(a) {
     if (a.kind === 'token') {
       if (a.st === 'signedout') return '<div class="note sig">' + I('alert') + '<span>The token expired. Nothing can run on it. Make a new token and paste it, or remove the account.</span></div>';
-      if (a.st === 'unchecked') return '<div style="display:flex;gap:16px;align-items:center"><div><div class="big muted">—</div><div class="xs muted">room not known</div></div><div class="xs muted" style="flex:1">A token account shows no usage. A probe sends one tiny request and reads how full the plan is.</div><button class="btn p" data-a="probe">' + I('probe', 's') + 'Probe now</button></div>';
+      if (a.st === 'unchecked') return '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div><div class="big muted">—</div><div class="xs muted">room not known</div></div><div class="xs muted" style="flex:1;min-width:200px">A token account shows no usage. A probe sends one tiny request and reads how full the plan is.</div><button class="btn p" data-a="probe">' + I('probe', 's') + 'Probe now</button></div>';
       if (a.st === 'paused') return '<div class="xs muted">Paused. No probe runs.</div>';
       return '<div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap"><div><div class="big num' + (a.st === 'low' ? ' amber' : '') + '">' + a.room + ' %</div><div class="xs muted">room left</div></div><div style="flex:1;min-width:180px">' + meter(a, true) + '<div class="xs muted" style="margin-top:6px">Probed ' + a.probe + ' · next probe in ' + a.next + (a.reset ? ' · resets ' + a.reset : '') + '</div></div><button class="btn" data-a="probe">' + I('probe', 's') + 'Probe now</button></div>';
     }
-    if (a.st === 'offline') return '<div class="note">' + I('alert') + '<span>lab is offline since 14:02. These are the last numbers it gave.</span></div>' + a.win.map((w) => '<div class="win muted"><span>' + w[0] + '</span>' + '<div class="meter big out"><i style="width:' + (100 - w[1]) + '%"></i></div><span class="num xs">' + w[1] + ' % used</span></div>').join('');
-    return a.win.map((w) => '<div class="win"><span>' + w[0] + '</span><div class="meter big' + (w[1] >= 100 ? ' out' : w[1] >= 80 ? ' low' : '') + '"><i style="width:' + (100 - w[1]) + '%"></i></div><span class="num xs' + (w[1] >= 100 ? '' : ' muted') + '">' + w[1] + ' % · resets ' + w[2] + '</span></div>').join('');
+    const shared = a.at.length > 1 ? '<p class="xs muted" style="margin:0 0 8px">One plan: its ' + a.at.length + ' servers share this room.</p>' : '';
+    return shared + a.win.map((w) => '<div class="win"><span>' + w[0] + '</span><div class="meter big' + (w[1] >= 100 ? ' out' : w[1] >= 80 ? ' low' : '') + '"><i style="width:' + (100 - w[1]) + '%"></i></div><span class="num xs' + (w[1] >= 100 ? '' : ' muted') + '">' + w[1] + ' % used · resets ' + w[2] + '</span></div>').join('');
+  }
+  function servers(a) {
+    const one = a.kind === 'token';
+    const rows = a.at.map((p) => {
+      const s = srvOf(p.srv);
+      const lg = p.login === 'ok' ? '<span class="state">' + I('check', 's') + 'signed in</span>' : p.login === 'expired' ? '<span class="state red">token expired</span>' : '<span class="state">' + I('clock', 's') + 'offline since ' + s.seen + '</span>';
+      const w = [p.leads.length ? p.leads.length + ' lead' + (p.leads.length > 1 ? 's' : '') : '', p.chats ? p.chats + ' chat' + (p.chats > 1 ? 's' : '') : ''].filter(Boolean).join(' · ') || 'no work';
+      return '<div class="opt">' + I('server') + '<div class="tx"><div>' + s.name + (s.note ? ' <span class="xs muted">' + s.note + '</span>' : '') + '</div><div style="display:flex;gap:10px;flex-wrap:wrap">' + lg + '<span>' + w + '</span>' + (p.chatDef ? '<span>default for new chats</span>' : '') + '</div></div>' +
+        (p.login === 'expired' ? '<button class="btn sm p" data-a="token">Paste new token</button>' : a.kind === 'sub' && p.login === 'ok' ? '<button class="btn sm">Sign in again</button>' : '') +
+        '<button class="btn sm" data-a="retire" data-k="' + (a.at.length > 1 ? 'unplace' : 'remove') + '" data-s="' + p.srv + '">' + (a.at.length > 1 ? 'Take off…' : 'Remove…') + '</button></div>';
+    }).join('');
+    const foot = one ? '<div class="opt">' + I('key') + '<div class="tx"><div>A token runs on one server</div><div>Mission stops the same token on a second server (fingerprint ' + a.fp + '). To use it elsewhere, move it.</div></div><button class="btn sm" data-a="retire" data-k="move">Move…</button></div>'
+      : '<div class="opt">' + I('plus') + '<div class="tx"><div>Put on another server</div><div>Sign the same login in there. Mission checks it is the same ' + (a.who || '') + '.</div></div><button class="btn sm" data-a="place">Add server…</button></div>';
+    return '<div class="card">' + rows + foot + '</div>';
   }
   function detail(a) {
     if (!a) return '<div class="empty">Pick an account.</div>';
-    const s = srvOf(a.srv);
     const main = a.st === 'signedout' ? '<button class="btn p" data-a="token">' + I('key', 's') + 'Paste a new token</button>' :
       a.st === 'unchecked' ? '<button class="btn p" data-a="probe">' + I('probe', 's') + 'Probe now</button>' :
-      a.st === 'paused' ? '<button class="btn p">Turn on</button>' : '';
-    const leads = a.leads.slice(0, 5).map((l) => '<a href="#">' + I('rocket', 's') + '<span style="flex:1">' + l.n + '</span><span class="state' + (l.w ? ' w' : '') + '">' + (l.w ? '<span class="dot low" style="width:6px;height:6px"></span>working' : 'idle') + '</span>' + I('chev-r', 's') + '</a>').join('');
-    const moreL = a.leads.length > 5 ? '<a href="#">' + I('plus', 's') + '<span style="flex:1" class="muted">' + (a.leads.length - 5) + ' more leads</span>' + I('chev-d', 's') + '</a>' : '';
-    const chats = a.chats ? '<a href="#">' + I('msg', 's') + '<span style="flex:1">' + a.chats + ' chat' + (a.chats > 1 ? 's' : '') + '</span><span class="xs muted">show</span>' + I('chev-r', 's') + '</a>' : '';
-    const workBox = a.leads.length || a.chats ? '<div class="card wl">' + leads + moreL + chats + '</div>' : '<div class="xs muted">Nothing runs on it.</div>';
-    const rollers = A.filter((x) => x.srv === a.srv && x.roll).length;
+      a.st === 'paused' ? '<button class="btn p">Turn on</button>' : a.st === 'ready' || a.st === 'low' ? '<button class="btn" data-a="adopt">' + I('arrow', 's') + 'Move work here</button>' : '';
+    const leads = [];
+    a.at.forEach((p) => p.leads.forEach((l) => leads.push([p.srv, l])));
+    const lrows = leads.slice(0, 5).map(([sv, l]) => '<a href="#">' + I('rocket', 's') + '<span style="flex:1">' + l.n + ' <span class="xs muted">on ' + srvOf(sv).name + '</span></span><span class="state' + (l.w ? ' w' : '') + '">' + (l.w ? '<span class="dot low" style="width:6px;height:6px"></span>working' : 'idle') + '</span>' + I('chev-r', 's') + '</a>').join('');
+    const moreL = leads.length > 5 ? '<a href="#">' + I('plus', 's') + '<span style="flex:1" class="muted">' + (leads.length - 5) + ' more leads</span>' + I('chev-d', 's') + '</a>' : '';
+    const chats = a.at.filter((p) => p.chats).map((p) => '<a href="#">' + I('msg', 's') + '<span style="flex:1">' + p.chats + ' chat' + (p.chats > 1 ? 's' : '') + ' <span class="xs muted">on ' + srvOf(p.srv).name + '</span></span><span class="xs muted">show</span>' + I('chev-r', 's') + '</a>').join('');
+    const workBox = (leads.length || chatsOf(a) ? '<div class="card wl">' + lrows + moreL + chats + '</div>' : '<div class="xs muted">Nothing runs on it yet.</div>') +
+      (a.st === 'ready' || a.st === 'low' ? '<div style="margin-top:10px"><button class="btn sm" data-a="adopt">' + I('arrow', 's') + 'Move work here…</button></div>' : '');
+    const rollers = A.filter((x) => x.roll).length;
     const use = '<div class="card">' +
-      '<div class="opt"><div class="tx"><div>Rolling on ' + s.name + '</div><div>' + (a.roll ? 'Place ' + a.roll + ' of ' + rollers + '. New leads take it while it has room.' : 'New leads on ' + s.name + ' do not take it.') + '</div></div>' + (a.roll ? '<button class="ic" title="Up">' + I('up', 's') + '</button><button class="ic" title="Down">' + I('down', 's') + '</button>' : '') + '<button class="sw' + (a.roll ? ' on' : '') + '" data-a="roll"></button></div>' +
-      '<div class="opt"><div class="tx"><div>Default for new chats on ' + s.name + '</div><div>A chat you start there runs on it.</div></div><button class="sw' + (a.chatDef ? ' on' : '') + '" data-a="chatdef"></button></div>' +
-      '<div class="opt"><div class="tx"><div>Move work here now</div><div>Pick leads or chats from other accounts on ' + s.name + '.</div></div><button class="btn sm">Pick…</button></div></div>';
+      '<div class="opt"><div class="tx"><div>In rolling</div><div>' + (a.roll ? 'Place ' + a.roll + ' of ' + rollers + '. A new lead takes it while it has room, on ' + a.at.map((p) => srvOf(p.srv).name).join(', ') + '.' : 'New leads do not take it.') + '</div></div>' + (a.roll ? '<button class="ic" title="Up">' + I('up', 's') + '</button><button class="ic" title="Down">' + I('down', 's') + '</button>' : '') + '<button class="sw' + (a.roll ? ' on' : '') + '" data-a="roll"></button></div>' +
+      a.at.map((p, i) => '<div class="opt"><div class="tx"><div>Default for new chats on ' + srvOf(p.srv).name + '</div><div>A chat you start there runs on it.</div></div><button class="sw' + (p.chatDef ? ' on' : '') + '" data-a="chatdef" data-k="' + i + '"></button></div>').join('') + '</div>';
     const defs = '<div class="kv"><span class="k">Model</span><select class="sel"><option>' + (a.model || DEF[a.h]) + '</option>' + PINS[a.h].filter((m) => m !== a.model).map((m) => '<option>' + m + '</option>').join('') + '<option>All models…</option></select><span></span>' +
       '<span class="k">Thinking</span><select class="sel"><option>' + (a.think || 'medium') + '</option><option>high</option><option>low</option></select><span></span></div>' +
-      '<div class="xs muted" style="margin-top:8px">The list shows the models pinned on ' + H[a.h].name + '. Empty: the harness default (' + DEF[a.h] + ').</div>';
-    const sign = a.kind === 'token' ?
-      '<div class="kv"><span class="k">Token</span><span>' + (a.st === 'signedout' ? '<span class="red">Expired</span>' : 'Saved ' + (a.since || '') + ' · expires ' + (a.expires || '')) + '</span><button class="btn sm" data-a="token">Replace</button>' +
-      '<span class="k">Login</span><span class="muted">' + (a.st === 'signedout' ? 'Rejected by Claude on 12-19' : 'Accepted on last probe') + '</span><button class="btn sm">Check</button></div>' :
-      '<div class="kv"><span class="k">Signed in as</span><span>' + (a.who || '') + ' · ' + (a.plan || '') + '</span><button class="btn sm">' + I('login', 's') + 'Sign in again</button>' +
-      '<span class="k">Login</span><span class="muted">Checked 2 h ago</span><button class="btn sm">Check</button></div>';
+      '<div class="xs muted" style="margin-top:8px">The same on each of its servers. The list shows the models pinned on ' + H[a.h].name + '.</div>';
+    const n = NATURE[a.h + '/' + a.kind];
+    const nature = '<div class="kv"><span class="k">Signs in</span><span>' + n[0] + '</span><span></span><span class="k">Usage</span><span>' + n[1] + '</span><span></span><span class="k">Servers</span><span>' + n[2] + '</span><span></span><span class="k">Ends</span><span>' + (a.kind === 'token' ? (a.st === 'signedout' ? '<span class="red">Expired ' + a.ends + '</span>' : a.ends + ' (made ' + a.since + ')') : n[3]) + '</span>' + (a.kind === 'token' ? '<button class="btn sm" data-a="token">Replace token</button>' : '<span></span>') +
+      (a.who ? '<span class="k">Login</span><span>' + a.who + ' · ' + a.plan + '</span><span></span>' : '') + '</div>';
     const retire = '<div class="card">' +
-      '<div class="opt">' + I('pause') + '<div class="tx"><div>Pause</div><div>Its work moves to other accounts first. The login stays, so you can turn it on again.</div></div><button class="btn sm" data-a="retire" data-k="pause">Pause…</button></div>' +
-      '<div class="opt">' + I('move') + '<div class="tx"><div>Move to another server</div><div>Hand over its work here, then sign it in on the new server.</div></div><button class="btn sm" data-a="retire" data-k="move">Move…</button></div>' +
-      '<div class="opt">' + I('trash') + '<div class="tx"><div>Remove</div><div>Hand over its work, then remove the account from ' + s.name + '.</div></div><button class="btn sm d" data-a="retire" data-k="remove">Remove…</button></div></div>';
+      '<div class="opt">' + I('pause') + '<div class="tx"><div>Pause everywhere</div><div>Its work moves first. The login stays, so you can turn it on again.</div></div><button class="btn sm" data-a="retire" data-k="pause">Pause…</button></div>' +
+      '<div class="opt">' + I('trash') + '<div class="tx"><div>Remove the account</div><div>Hand over its work on each server, then remove it from ' + a.at.length + ' server' + (a.at.length > 1 ? 's' : '') + '.</div></div><button class="btn sm d" data-a="retire" data-k="remove">Remove…</button></div></div>';
     return '<button class="back" data-a="back">' + I('chev-l') + 'Accounts</button><div class="pane-in">' +
-      '<div class="dhead"><span class="hg lg">' + H[a.h].glyph + '</span><div style="min-width:0"><h2>' + esc(label(a)) + '</h2><div class="sub">' + H[a.h].name + ' · ' + KIND[a.kind] + (a.plan ? ' ' + a.plan : '') + ' · on ' + s.name + ' · <span class="mono">' + a.id + '</span></div><div class="st" style="display:flex;gap:6px;align-items:center;margin-top:8px;font-size:13px">' + line2(a) + '</div></div><div class="acts">' + main + '</div></div>' +
+      '<div class="dhead"><span class="hg lg">' + H[a.h].glyph + '</span><div style="min-width:0"><h2>' + esc(label(a)) + '</h2><div class="sub">' + H[a.h].name + ' · ' + KIND[a.kind] + (a.plan ? ' ' + a.plan : '') + (a.who ? ' · ' + a.who : '') + '</div><div class="st" style="display:flex;gap:6px;align-items:center;margin-top:8px;font-size:13px">' + line2(a) + '</div></div><div class="acts">' + main + '</div></div>' +
       '<div class="sec"><h3>Room</h3><p class="why">' + (a.kind === 'token' ? 'From a probe: a token account shows no usage by itself.' : 'From ' + H[a.h].name.split(' ')[0] + ' itself, read every few minutes.') + '</p>' + windows(a) + '</div>' +
-      '<div class="sec"><h3>Work on it</h3><p class="why">' + work(a) + '</p>' + workBox + '</div>' +
-      '<div class="sec"><h3>Use for</h3><p class="why">What new work on ' + s.name + ' runs on.</p>' + use + '</div>' +
+      '<div class="sec"><h3>Servers</h3><p class="why">Where this login is signed in. Each server runs its own work.</p>' + servers(a) + '</div>' +
+      '<div class="sec"><h3>Work on it</h3><p class="why">' + workTxt(a) + '</p>' + workBox + '</div>' +
+      '<div class="sec"><h3>Use for</h3><p class="why">What new work takes this account.</p>' + use + '</div>' +
       '<div class="sec"><h3>Defaults</h3><p class="why">For new work on this account. A model you pick for one chat still wins.</p>' + defs + '</div>' +
-      '<div class="sec"><h3>Sign-in</h3><p class="why">' + (a.kind === 'token' ? 'A long-term token from claude setup-token. It lives on ' + s.name + ' only.' : 'A browser login. It lives on ' + s.name + ' only.') + '</p>' + sign + '</div>' +
+      '<div class="sec"><h3>How it works</h3><p class="why">' + H[a.h].name + ' · ' + KIND[a.kind] + '</p>' + nature + '</div>' +
       '<div class="sec"><h3>Retire</h3><p class="why">No work is dropped: each choice hands over its work first.</p>' + retire + '</div></div>';
   }
 
@@ -350,12 +392,11 @@ details>summary::-webkit-details-marker{display:none}
     const unused = Object.keys(H).filter((h) => !used.includes(h));
     const card = (h) => {
       const n = A.filter((a) => a.h === h);
-      const srvs = [...new Set(n.map((a) => srvOf(a.srv).name))];
       const c = COMPACT[h];
-      return '<button class="hcard' + (st.hsel === h ? ' on' : '') + '" data-a="hsel" data-k="' + h + '"><span class="hg lg">' + H[h].glyph + '</span><span><div class="md">' + H[h].name + '</div><div class="xs muted">' + n.length + ' accounts on ' + srvs.join(', ') + '</div><div class="xs muted">' + PINS[h].length + ' pinned · compacts ' + (c.off ? 'off' : 'at ' + c.pct + ' % of ' + c.win + 'k') + '</div></span>' + I('chev-r', 's') + '</button>';
+      return '<button class="hcard' + (st.hsel === h ? ' on' : '') + '" data-a="hsel" data-k="' + h + '"><span class="hg lg">' + H[h].glyph + '</span><span><div class="md">' + H[h].name + '</div><div class="xs muted">' + n.length + ' account' + (n.length > 1 ? 's' : '') + ' · ' + PINS[h].length + ' models pinned</div><div class="xs muted">Compacts ' + (c.off ? 'off' : 'at ' + c.pct + ' % of ' + c.win + 'k') + '</div></span>' + I('chev-r', 's') + '</button>';
     };
-    return '<div class="ghead" style="padding-top:4px"><span class="n">In use</span><span class="xs muted">harnesses with an account</span></div><div class="card">' + used.map(card).join('') + '</div>' +
-      '<details class="card" style="margin-top:18px"><summary>' + I('chev-r', 's') + 'Not used (' + unused.length + ')</summary>' + unused.map((h) => '<div class="opt"><span class="hg">' + H[h].glyph + '</span><div class="tx"><div>' + H[h].name + '</div><div>' + H[h].kinds.map((k) => KIND[k]).join(', ') + '</div></div><button class="btn sm" data-a="add" data-k="' + h + '">Add an account</button></div>').join('') + '</details>';
+    return '<div class="ghead" style="padding-top:4px"><span class="n">In use</span><span class="xs muted">a harness shows here once it has an account</span></div><div class="card">' + used.map(card).join('') + '</div>' +
+      '<details class="card" style="margin-top:18px"><summary>' + I('chev-r', 's') + 'Not used (' + unused.length + ') · off on every server</summary><div class="xs muted" style="padding:0 12px 10px">They do not show in model pickers or new chats. Adding an account turns one on.</div>' + unused.map((h) => '<div class="opt"><span class="hg">' + H[h].glyph + '</span><div class="tx"><div>' + H[h].name + '</div><div>' + H[h].kinds.map((k) => KIND[k]).join(', ') + '</div></div><button class="btn sm" data-a="add" data-k="' + h + '">Add an account</button></div>').join('') + '</details>';
   }
   function hDetail(h) {
     const c = COMPACT[h];
@@ -365,9 +406,10 @@ details>summary::-webkit-details-marker{display:none}
       (on ? '<button class="ic' + (DEF[h] === m ? ' on' : '') + '" data-a="def" data-k="' + m + '" title="Make default">' + I('star', 's') + '</button>' : '<span></span>') +
       '<button class="ic' + (on ? ' on' : '') + '" data-a="pin" data-k="' + m + '" title="' + (on ? 'Unpin' : 'Pin') + '">' + I('pin', 's') + '</button></div>';
     const accs = A.filter((a) => a.h === h);
-    const srvs = [...new Set(accs.map((a) => a.srv))];
+    const srvs = [...new Set(accs.flatMap((a) => a.at.map((p) => p.srv)))];
+    const kinds = H[h].kinds.map((k) => { const n = NATURE[h + '/' + k]; return '<tr><td class="md">' + KIND[k] + '</td><td>' + n[0] + '</td><td>' + n[1] + '</td><td>' + n[2] + '</td><td>' + n[3] + '</td></tr>'; }).join('');
     return '<button class="back" data-a="back">' + I('chev-l') + 'Harnesses</button><div class="pane-in">' +
-      '<div class="dhead"><span class="hg lg">' + H[h].glyph + '</span><div><h2>' + H[h].name + '</h2><div class="sub">' + accs.length + ' accounts on ' + srvs.length + ' servers</div></div></div>' +
+      '<div class="dhead"><span class="hg lg">' + H[h].glyph + '</span><div><h2>' + H[h].name + '</h2><div class="sub">' + accs.length + ' accounts on ' + srvs.length + ' servers</div></div><div class="acts"><button class="btn" data-a="add" data-k="' + h + '">' + I('plus', 's') + 'Add an account</button></div></div>' +
       '<div class="sec"><h3>My models</h3><p class="why">Pinned models come first in every model picker. Drag to order. The star is the default.</p><div class="card">' + pinned.map((m) => pinRow(m, true)).join('') + '</div>' +
       '<details class="card" style="margin-top:10px"><summary>' + I('chev-r', 's') + 'All models (' + rest.length + ' more)</summary>' + rest.map((m) => pinRow(m, false)).join('') + '</details></div>' +
       '<div class="sec"><h3>Auto compact</h3><p class="why">When a session compacts. One setting for every ' + H[h].name + ' account, on every server.</p>' +
@@ -375,124 +417,155 @@ details>summary::-webkit-details-marker{display:none}
       (c.off ? '' : '<span class="k">Window</span><input class="inp num" value="' + c.win + 'k tokens"><span class="xs muted">the window a session counts</span><span class="k">At</span><input class="inp num" value="' + c.pct + ' %"><span class="xs muted">compacts at ' + Math.round(c.win * c.pct / 100) + 'k tokens</span>') + '</div>' +
       '<div class="chips" style="margin-top:12px">' + srvs.map((sid) => { const s = srvOf(sid); return '<span class="chip">' + (s.online ? I('check', 's') : I('clock', 's')) + s.name + (s.online ? ' set' : ' waits: offline') + '</span>'; }).join('') + '</div>' +
       '<div style="margin-top:14px"><button class="btn p">Save for all servers</button></div></div>' +
-      '<div class="sec"><h3>Accounts on it</h3><p class="why">Open one to manage it.</p><div class="card">' + accs.map((a) => '<button class="row" data-a="goacc" data-k="' + a.k + '" style="grid-template-columns:1fr auto"><span><span class="nm"><span class="t">' + esc(label(a)) + '</span><span class="tag">' + srvOf(a.srv).name + '</span></span><span class="st">' + line2(a) + '</span></span><span class="rt">' + meter(a) + '</span></button>').join('') + '</div></div></div>';
+      '<div class="sec"><h3>How its accounts work</h3><p class="why">Each kind signs in and reports room in its own way.</p><div style="overflow:auto"><table class="tbl"><tr><th>Kind</th><th>Signs in</th><th>Usage</th><th>Servers</th><th>Ends</th></tr>' + kinds + '</table></div></div>' +
+      '<div class="sec"><h3>Accounts on it</h3><p class="why">Open one to manage it.</p><div class="card">' + accs.map((a) => '<button class="row" data-a="goacc" data-k="' + a.k + '" style="grid-template-columns:1fr auto"><span><span class="nm"><span class="t">' + esc(a.name) + '</span><span class="tag">' + KIND[a.kind] + '</span></span><span class="st">' + line2(a) + '</span></span><span class="rt">' + meter(a) + '</span></button>').join('') + '</div></div></div>';
   }
 
   // ---------- dialogs ----------
-  const ADD = ['Harness', 'Kind', 'Where and name', 'Sign in', 'Check', 'Use it'];
-  const RET = ['What runs on it', 'Where it goes', 'Confirm', 'Hand over'];
+  const FLOWS = {
+    add: ['Harness', 'Kind', 'Server and name', 'Sign in', 'Check', 'Put work on it'],
+    ret: ['What runs on it', 'Where it goes', 'Confirm', 'Hand over'],
+    adopt: ['Pick the work', 'Confirm', 'Move'],
+    place: ['Server', 'Sign in there', 'Check'],
+  };
   function stepper(steps, at) {
     return steps.map((s, i) => '<div class="stp' + (i === at ? ' on' : i < at ? ' done' : '') + '"><i>' + (i < at ? '✓' : i + 1) + '</i>' + s + '</div>').join('');
   }
+  function adoptPick(target, scope) {
+    // work on other accounts, on servers where target is signed in
+    const here = target.at.map((p) => p.srv);
+    const rows = [];
+    A.filter((x) => x.k !== target.k && x.h === target.h).forEach((x) => x.at.filter((p) => here.includes(p.srv)).forEach((p) => {
+      p.leads.forEach((l) => rows.push({ n: l.n, kind: 'lead', from: x, srv: p.srv, w: l.w }));
+      if (p.chats) rows.push({ n: p.chats + ' chats', kind: 'chat', from: x, srv: p.srv });
+    }));
+    if (!rows.length) return '<div class="empty" style="height:auto;padding:40px 0">No other ' + H[target.h].name + ' account has work on ' + here.map((s) => srvOf(s).name).join(' or ') + '. Nothing to move.</div>';
+    const pre = (r) => r.from.st === 'out' || r.from.st === 'low' || r.from.st === 'signedout';
+    return '<p class="muted" style="margin-top:0">Work on other ' + H[target.h].name + ' accounts, on servers where <b class="md" style="color:var(--foreground)">' + esc(target.name) + '</b> is signed in. A lead cannot change server.</p>' +
+      '<div class="chips" style="margin-bottom:10px"><button class="fchip on">Ticked: on accounts that are out or low</button><button class="fchip">All</button><button class="fchip">None</button></div>' +
+      '<table class="tbl"><tr><th></th><th>Lead or chat</th><th>Now on</th><th>Server</th></tr>' + rows.slice(0, 9).map((r) => '<tr><td><input type="checkbox"' + (pre(r) ? ' checked' : '') + '></td><td>' + (r.kind === 'lead' ? I('rocket', 's') : I('msg', 's')) + ' ' + r.n + (r.w ? ' <span class="xs amber">working</span>' : '') + '</td><td>' + esc(label(r.from)) + ' <span class="xs ' + (STATUS[r.from.st].c === 'sig' ? 'red' : 'muted') + '">' + STATUS[r.from.st].w.toLowerCase() + '</span></td><td>' + srvOf(r.srv).name + '</td></tr>').join('') + (rows.length > 9 ? '<tr><td></td><td class="muted" colspan="3">and ' + (rows.length - 9) + ' more</td></tr>' : '') + '</table>';
+  }
   function addBody(d) {
     const h = d.h || 'claude';
-    if (d.step === 0) return '<p class="muted" style="margin-top:0">Which program runs on this account?</p><div class="pick">' + Object.keys(H).map((k) => '<button class="pc' + (h === k ? ' on' : '') + '" data-a="dset" data-f="h" data-k="' + k + '"><span class="h"><span class="hg">' + H[k].glyph + '</span>' + H[k].name + '</span><span class="d">' + (A.some((a) => a.h === k) ? 'In use · ' + A.filter((a) => a.h === k).length + ' accounts' : 'Not used yet') + '</span></button>').join('') + '</div>';
-    if (d.step === 1) {
-      const info = { sub: ['Browser login to your plan.', 'Usage shows by itself: 5 h and week.'], token: ['A long-term token (claude setup-token).', 'Lasts a year. Usage needs a probe.'], api: ['A key from the console.', 'Pay per use. No limit windows.'] };
-      return '<p class="muted" style="margin-top:0">How does it sign in?</p><div class="pick">' + H[h].kinds.map((k) => '<button class="pc' + ((d.kind || H[h].kinds[0]) === k ? ' on' : '') + '" data-a="dset" data-f="kind" data-k="' + k + '"><span class="h">' + I(k === 'sub' ? 'login' : 'key', 's') + KIND[k] + '</span><span class="d">' + info[k][0] + '</span><span class="d">' + info[k][1] + '</span></button>').join('') + '</div>';
+    const kind = d.kind || H[h].kinds[0];
+    if (d.step === 0) return '<p class="muted" style="margin-top:0">Which program runs on this account?</p><div class="pick">' + Object.keys(H).map((k) => '<button class="pc' + (h === k ? ' on' : '') + '" data-a="dset" data-f="h" data-k="' + k + '"><span class="h"><span class="hg">' + H[k].glyph + '</span>' + H[k].name + '</span><span class="d">' + (A.some((a) => a.h === k) ? 'In use · ' + A.filter((a) => a.h === k).length + ' accounts' : 'Off now: turns on with this account') + '</span></button>').join('') + '</div>';
+    if (d.step === 1) return '<p class="muted" style="margin-top:0">How does it sign in? Each kind works its own way.</p><div class="pick">' + H[h].kinds.map((k) => { const n = NATURE[h + '/' + k]; return '<button class="pc' + (kind === k ? ' on' : '') + '" data-a="dset" data-f="kind" data-k="' + k + '"><span class="h">' + I(k === 'sub' ? 'user' : 'key', 's') + KIND[k] + '</span><span class="d">' + n[0] + '</span><span class="d">Usage: ' + n[1] + '</span><span class="d">Servers: ' + n[2] + '</span><span class="d">Ends: ' + n[3] + '</span></button>'; }).join('') + '</div>';
+    if (d.step === 2) {
+      const one = kind === 'token';
+      return '<div style="display:grid;gap:14px;max-width:480px"><div class="lbl">' + (one ? 'Server (a token runs on one)' : 'Servers (the same login can sit on many)') +
+        '<div class="card">' + S.map((s, i) => '<label class="opt" style="cursor:pointer"><input type="' + (one ? 'radio' : 'checkbox') + '" name="sv"' + (i === 0 ? ' checked' : '') + (s.online ? '' : ' disabled') + '><div class="tx"><div>' + s.name + '</div><div>' + (s.online ? (s.note || 'online') : 'offline: add it later') + '</div></div></label>').join('') + '</div></div>' +
+        '<label class="lbl">Name<input class="inp" value="research"></label><div class="xs muted">Its id: <span class="mono">' + h + '-research</span>.</div></div>';
     }
-    if (d.step === 2) return '<div style="display:grid;gap:14px;max-width:440px"><label class="lbl">Server<select class="sel"><option>build · leads run here</option><option>This server</option><option disabled>lab · offline</option></select></label>' +
-      '<div class="note">' + I('server', 's') + '<span>A login lives on one server. To use it on another server later, move it: it signs in again there.</span></div>' +
-      '<label class="lbl">Name<input class="inp" value="research"></label><div class="xs muted">Its id: <span class="mono">claude-research</span> on build.</div></div>';
     if (d.step === 3) {
-      if ((d.kind || 'sub') === 'token') return '<div style="display:grid;gap:14px;max-width:480px"><div class="opt card" style="border:1px solid var(--border)"><span class="hg">1</span><div class="tx"><div>Make a token on build</div><div>Opens claude setup-token in a terminal there. Approve in the browser it shows.</div></div><button class="btn sm">' + I('term', 's') + 'Make one</button></div>' +
-        '<label class="lbl">2 · Paste the token<input class="inp mono" placeholder="sk-ant-oat01-…"></label><div class="xs muted">It is saved on build only. Mission never shows it again.</div></div>';
+      if (kind === 'token') return '<div style="display:grid;gap:14px;max-width:500px"><div class="opt card" style="border:1px solid var(--border)"><span class="hg">1</span><div class="tx"><div>Make a token on build</div><div>Opens claude setup-token in a terminal there. Approve in the browser it shows.</div></div><button class="btn sm">' + I('term', 's') + 'Make one</button></div>' +
+        '<label class="lbl">2 · Paste the token<input class="inp mono" ' + (d.dup ? 'value="sk-ant-oat01-•••••••••••••"' : 'placeholder="sk-ant-oat01-…"') + '></label>' +
+        (d.dup ? '<div class="note sig">' + I('alert', 's') + '<span>This token is already on build as <b>Claude · longterm</b> (fingerprint a3f9…). A token runs on one server. <a href="#" style="color:inherit">Open longterm</a> or move it.</span></div>' : '<div class="xs muted">It is saved on build only. Mission keeps a fingerprint to stop it on a second server, never the token.</div>') + '</div>';
       return '<div style="display:grid;gap:16px;max-width:480px"><div class="opt card" style="border:1px solid var(--border)"><span class="hg">1</span><div class="tx"><div>Open the sign-in page</div><div>claude.ai, in a new tab</div></div><button class="btn sm">' + I('ext', 's') + 'Open</button></div>' +
         '<div class="opt card" style="border:1px solid var(--border)"><span class="hg">2</span><div class="tx"><div>Enter this code there</div><div><span class="code">KQ7M-4XPD</span></div></div></div>' +
-        '<div style="display:flex;gap:10px;align-items:center" class="muted"><span class="spin"></span>Waiting for your approval…</div><div class="xs muted">No browser on this device? <a href="#" style="color:inherit">Use the terminal on build</a>.</div></div>';
+        '<div style="display:flex;gap:10px;align-items:center" class="muted"><span class="spin"></span>Waiting for your approval on build…</div><div class="xs muted">More servers ticked: each one gets its own code, one after the other. No browser here? <a href="#" style="color:inherit">Use the terminal on build</a>.</div></div>';
     }
-    if (d.step === 4) return '<div class="chk" style="max-width:480px"><div>' + I('check', 's') + '<span style="flex:1">Login accepted</span><span class="xs muted">by Claude</span></div><div>' + I('check', 's') + '<span style="flex:1">Probe: 100 % room</span><span class="xs muted">5 h and week empty</span></div><div>' + I('check', 's') + '<span style="flex:1">14 models found</span><span class="xs muted">4 pinned on Claude Code</span></div></div><p class="xs muted">A failed check keeps you on this step and says why.</p>';
-    return '<div class="card" style="max-width:520px"><div class="opt"><div class="tx"><div>Add to rolling on build</div><div>New leads take it in this place.</div></div><select class="sel" style="width:130px"><option>Place 3 (last)</option><option>Place 1</option><option>Place 2</option></select><button class="sw on"></button></div>' +
-      '<div class="opt"><div class="tx"><div>Default for new chats on build</div><div>Now: Claude · build</div></div><button class="sw"></button></div>' +
-      '<div class="opt"><div class="tx"><div>Move work here now</div><div>Pick leads from other accounts on build</div></div><button class="btn sm">Pick…</button></div></div><p class="xs muted">Not sure yet? Done keeps it ready, with no work on it.</p>';
+    if (d.step === 4) return '<div class="chk" style="max-width:500px"><div>' + I('check', 's') + '<span style="flex:1">Login accepted</span><span class="xs muted">' + (kind === 'token' ? 'by Claude' : 'd•••@example.com · Max') + '</span></div><div>' + I('check', 's') + '<span style="flex:1">' + (kind === 'token' ? 'Probe: 100 % room' : 'Usage read: 5 h and week') + '</span><span class="xs muted">empty</span></div><div>' + I('check', 's') + '<span style="flex:1">Not on another server yet</span><span class="xs muted">' + (kind === 'token' ? 'fingerprint new' : 'new login') + '</span></div><div>' + I('check', 's') + '<span style="flex:1">14 models found</span><span class="xs muted">4 pinned on Claude Code</span></div></div><p class="xs muted">A login already known (the same email on another server) joins that account instead of making a new one.</p>';
+    return '<div class="card" style="margin-bottom:14px"><div class="opt"><div class="tx"><div>Add to rolling</div><div>New leads take it in this place.</div></div><select class="sel" style="width:130px"><option>Place 3 (last)</option><option>Place 1</option><option>Place 2</option></select><button class="sw on"></button></div>' +
+      '<div class="opt"><div class="tx"><div>Default for new chats on build</div><div>Now: Claude · Max</div></div><button class="sw"></button></div></div>' + adoptPick({ k: 'new', name: 'research', h: 'claude', at: [{ srv: 'build' }] });
   }
   function retBody(d, a) {
-    const s = srvOf(a.srv);
-    const others = A.filter((x) => x.srv === a.srv && x.k !== a.k && (x.st === 'ready' || x.st === 'low') && x.h === a.h);
-    if (d.step === 0) return '<p class="muted" style="margin-top:0">' + a.leads.length + ' leads and ' + a.chats + ' chats run on ' + esc(label(a)) + '. They move first.</p><div class="card wl">' + a.leads.map((l) => '<div class="it">' + I('rocket', 's') + '<span style="flex:1">' + l.n + '</span><span class="state' + (l.w ? ' w' : '') + '">' + (l.w ? 'working · moves after this turn' : 'idle') + '</span></div>').join('') + (a.chats ? '<div class="it">' + I('msg', 's') + '<span style="flex:1">' + a.chats + ' chats</span><span class="state">idle</span></div>' : '') + '</div>';
+    const sv = d.srv ? [d.srv] : a.at.map((p) => p.srv);
+    const work = a.at.filter((p) => sv.includes(p.srv));
+    const leads = work.flatMap((p) => p.leads.map((l) => Object.assign({ srv: p.srv }, l)));
+    const chats = work.reduce((n, p) => n + p.chats, 0);
+    const others = A.filter((x) => x.k !== a.k && x.h === a.h && (x.st === 'ready' || x.st === 'low') && x.at.some((p) => sv.includes(p.srv)));
+    if (d.step === 0) return '<p class="muted" style="margin-top:0">' + leads.length + ' leads and ' + chats + ' chats run on ' + esc(label(a)) + (d.srv ? ' on ' + srvOf(d.srv).name : '') + '. They move first.</p><div class="card wl">' + leads.map((l) => '<div class="it">' + I('rocket', 's') + '<span style="flex:1">' + l.n + ' <span class="xs muted">on ' + srvOf(l.srv).name + '</span></span><span class="state' + (l.w ? ' w' : '') + '">' + (l.w ? 'working · moves after this turn' : 'idle') + '</span></div>').join('') + (chats ? '<div class="it">' + I('msg', 's') + '<span style="flex:1">' + chats + ' chats</span><span class="state">idle</span></div>' : '') + (leads.length || chats ? '' : '<div class="it muted">Nothing runs on it. The next step only confirms.</div>') + '</div>';
     if (d.step === 1) {
       const how = d.how || 'roll';
       const r = (k, t, x) => '<button class="pc' + (how === k ? ' on' : '') + '" data-a="dset" data-f="how" data-k="' + k + '"><span class="h">' + t + '</span><span class="d">' + x + '</span></button>';
-      const pick = (i) => others.length ? (i % 3 === 2 && others[1] ? others[1] : others[0]) : null;
-      return '<div class="pick">' + r('roll', 'Rolling picks', 'Each goes to the account on ' + s.name + ' with the most room.') + r('one', 'One account for all', 'You pick one account.') + r('each', 'Each its own', 'You pick for each one.') + '</div>' +
-        (function () {
-        const room = others.reduce((n, o) => n + (o.room != null ? o.room : 100 - used(o)), 0);
-        return room < 40 ? '<div class="note sig" style="margin-top:14px">' + I('alert', 's') + '<span>Little room on ' + s.name + ': ' + others.map((o) => esc(label(o)) + ' has ' + (o.room != null ? o.room : 100 - used(o)) + ' %').join(', ') + '. ' + a.leads.length + ' leads may run it out before 15:00. Add an account first, or go on: rolling moves them again when it is out.</span></div>' : '';
-      })() + '<table class="tbl" style="margin-top:14px"><tr><th>Lead or chat</th><th>Goes to</th></tr>' + a.leads.slice(0, 6).map((l, i) => '<tr><td>' + l.n + '</td><td>' + (how === 'each' ? '<select class="sel" style="height:30px"><option>' + label(pick(i)) + '</option></select>' : label(how === 'one' ? others[0] : pick(i)) + ' <span class="xs muted">' + (pick(i).room ? pick(i).room + ' % room' : '') + '</span>') + '</td></tr>').join('') + (a.leads.length > 6 ? '<tr><td class="muted" colspan="2">and ' + (a.leads.length - 6) + ' more, the same way</td></tr>' : '') + '</table>' +
-        '<p class="xs muted">Only accounts on ' + s.name + ' that are Ready or Low are offered: a lead cannot move to another server.</p>' + (function () {
-        const blocked = A.filter((x) => x.srv === a.srv && x.k !== a.k && x.h === a.h && !(x.st === 'ready' || x.st === 'low'));
-        const room = others.reduce((n, o) => n + (o.room != null ? o.room : 100 - used(o)), 0);
-        const warn = room < 40 ? '<div class="note sig" style="margin-top:10px">' + I('alert', 's') + '<span>Little room on ' + s.name + ': ' + others.map((o) => esc(label(o)) + ' has ' + (o.room != null ? o.room : 100 - used(o)) + ' %').join(', ') + '. ' + a.leads.length + ' leads may run it out before 15:00. Add an account first, or go on: rolling moves them again when it is out.</span></div>' : '';
-        return (blocked.length ? '<div class="xs muted" style="margin-top:10px">Not offered: ' + blocked.map((x) => esc(label(x)) + ' (' + STATUS[x.st].w.toLowerCase() + (x.reset ? ' until ' + x.reset : '') + ')').join(', ') + '.</div>' : '');
-      })();
+      const room = others.reduce((n, o) => n + (roomOf(o) || 0), 0);
+      const blocked = A.filter((x) => x.k !== a.k && x.h === a.h && x.at.some((p) => sv.includes(p.srv)) && !others.includes(x));
+      const tgt = others[0];
+      return '<div class="pick">' + r('roll', 'Rolling picks', 'Each goes to the account on its server with the most room.') + r('one', 'One account for all', 'You pick one account.') + r('each', 'Each its own', 'You pick for each one.') + '</div>' +
+        (room < 40 ? '<div class="note sig" style="margin-top:14px">' + I('alert', 's') + '<span>Little room: ' + (others.map((o) => esc(label(o)) + ' has ' + roomOf(o) + ' %').join(', ') || 'no other account has room') + '. ' + leads.length + ' leads may run it out. Add an account first, or go on: rolling moves them again when it is out.</span></div>' : '') +
+        '<table class="tbl" style="margin-top:14px"><tr><th>Lead or chat</th><th>Goes to</th></tr>' + leads.slice(0, 6).map((l) => '<tr><td>' + l.n + '</td><td>' + (tgt ? esc(label(tgt)) + ' <span class="xs muted">' + roomOf(tgt) + ' % room</span>' : '<span class="red">no account</span>') + '</td></tr>').join('') + (leads.length > 6 ? '<tr><td class="muted" colspan="2">and ' + (leads.length - 6) + ' more, the same way</td></tr>' : '') + (chats ? '<tr><td>' + chats + ' chat' + (chats > 1 ? 's' : '') + '</td><td>' + (tgt ? esc(label(tgt)) + ' <span class="xs muted">' + roomOf(tgt) + ' % room</span>' : '<span class="red">no account</span>') + '</td></tr>' : '') + '</table>' +
+        (blocked.length ? '<div class="xs muted" style="margin-top:10px">Not offered: ' + blocked.map((x) => esc(label(x)) + ' (' + STATUS[x.st].w.toLowerCase() + (x.reset ? ' until ' + x.reset : '') + ')').join(', ') + '. A lead cannot move to another server.</div>' : '');
     }
-    if (d.step === 2) return '<div style="display:grid;gap:12px;max-width:560px"><div class="note">' + I('clock', 's') + '<span>Each lead moves after its turn ends. The new account starts cold: its first turn reads the whole context again.</span></div>' +
-      '<div class="note">' + I(d.mode === 'remove' ? 'trash' : d.mode === 'move' ? 'move' : 'pause', 's') + '<span>' + (d.mode === 'remove' ? 'When all moves are verified, ' + esc(label(a)) + ' is removed from ' + s.name + '.' : d.mode === 'move' ? 'When all moves are verified, it is removed here. Then you sign it in on the new server.' : 'When all moves are verified, ' + esc(label(a)) + ' pauses. Its login stays.') + '</span></div>' +
-      (d.mode === 'remove' ? '<label style="display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--border);border-radius:6px"><input type="checkbox"> Also delete its token on ' + s.name + '. This cannot be undone.</label>' : '') +
-      (d.mode === 'move' ? '<label class="lbl">New server<select class="sel"><option>This server</option><option disabled>lab · offline</option></select></label>' : '') + '</div>';
+    if (d.step === 2) {
+      const what = { pause: esc(label(a)) + ' pauses everywhere. Its login stays.', remove: esc(label(a)) + ' is removed from ' + sv.map((s) => srvOf(s).name).join(', ') + '.', unplace: esc(label(a)) + ' is signed out of ' + srvOf(d.srv || sv[0]).name + '. It stays on its other servers.', move: 'It is removed from build. Then you paste it on the new server: the same fingerprint lets it in there.' }[d.mode];
+      return '<div style="display:grid;gap:12px;max-width:560px"><div class="note">' + I('clock', 's') + '<span>Each lead moves after its turn ends. The new account starts cold: its first turn reads the whole context again.</span></div>' +
+        '<div class="note">' + I(d.mode === 'move' ? 'move' : d.mode === 'pause' ? 'pause' : 'trash', 's') + '<span>When all moves are verified, ' + what + '</span></div>' +
+        (d.mode === 'remove' || d.mode === 'unplace' ? '<label style="display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--border);border-radius:6px"><input type="checkbox"> Also delete its ' + (a.kind === 'token' ? 'token' : 'login folder') + ' there. This cannot be undone.</label>' : '') +
+        (d.mode === 'move' ? '<label class="lbl">New server<select class="sel"><option>This server</option><option disabled>lab · offline</option></select></label>' : '') + '</div>';
+    }
     const ph = d.ph || 0;
-    const rowsP = a.leads.slice(0, 8).map((l, i) => { const s2 = ph > i + 1 ? 2 : ph > i ? 1 : 0; return '<div class="it">' + (s2 === 2 ? I('check', 's') : s2 === 1 ? '<span class="spin"></span>' : I('clock', 's')) + '<span style="flex:1">' + l.n + '</span><span class="xs muted">' + ['Queued' + (l.w ? ': waits for its turn' : ''), 'Moving', 'Moved · verified'][s2] + '</span></div>'; }).join('');
-    return '<div class="card wl">' + rowsP + (a.leads.length > 8 ? '<div class="it muted">and ' + (a.leads.length - 8) + ' more</div>' : '') + '</div><p class="xs muted">You can close this. The moves go on, and the account row shows them.</p>';
+    const rowsP = leads.slice(0, 8).map((l, i) => { const s2 = ph > i + 1 ? 2 : ph > i ? 1 : 0; return '<div class="it">' + (s2 === 2 ? I('check', 's') : s2 === 1 ? '<span class="spin"></span>' : I('clock', 's')) + '<span style="flex:1">' + l.n + '</span><span class="xs muted">' + ['Queued' + (l.w ? ': waits for its turn' : ''), 'Moving', 'Moved · verified'][s2] + '</span></div>'; }).join('');
+    return '<div class="card wl">' + (rowsP || '<div class="it">' + I('check', 's') + 'Nothing to move</div>') + (leads.length > 8 ? '<div class="it muted">and ' + (leads.length - 8) + ' more</div>' : '') + '</div><p class="xs muted">You can close this. The moves go on, and the account shows them.</p>';
+  }
+  function adoptBody(d, a) {
+    if (d.step === 0) return adoptPick(a);
+    if (d.step === 1) return '<div style="display:grid;gap:12px;max-width:560px"><div class="note">' + I('arrow', 's') + '<span>3 leads and 4 chats move to ' + esc(label(a)) + ' (' + roomOf(a) + ' % room).</span></div><div class="note">' + I('clock', 's') + '<span>Each moves after its turn ends. Its first turn on the new account reads the whole context again.</span></div><label style="display:flex;gap:10px;align-items:center"><input type="checkbox" checked> Also put ' + esc(a.name) + ' first in rolling</label></div>';
+    const ph = d.ph || 0;
+    const names = ['easel/canvas', 'create/forms', 'web/pricing', '4 chats'];
+    return '<div class="card wl">' + names.map((n, i) => { const s2 = ph > i + 1 ? 2 : ph > i ? 1 : 0; return '<div class="it">' + (s2 === 2 ? I('check', 's') : s2 === 1 ? '<span class="spin"></span>' : I('clock', 's')) + '<span style="flex:1">' + n + '</span><span class="xs muted">' + ['Queued', 'Moving', 'Moved · verified'][s2] + '</span></div>'; }).join('') + '</div>';
+  }
+  function placeBody(d, a) {
+    if (d.step === 0) return '<div class="card" style="max-width:480px">' + S.map((s) => { const on = a.at.some((p) => p.srv === s.id); return '<label class="opt"><input type="radio" name="ps"' + (on || !s.online ? ' disabled' : '') + (s.id === 'lab' ? '' : '') + '><div class="tx"><div>' + s.name + '</div><div>' + (on ? 'already signed in' : s.online ? 'online' : 'offline') + '</div></div></label>'; }).join('') + '</div><p class="xs muted">All its servers are in use or offline here; in a real case you pick a free one.</p>';
+    if (d.step === 1) return '<div style="display:grid;gap:16px;max-width:480px"><div class="opt card" style="border:1px solid var(--border)"><span class="hg">1</span><div class="tx"><div>Open the sign-in page</div><div>Sign in as ' + a.who + '</div></div><button class="btn sm">' + I('ext', 's') + 'Open</button></div><div class="opt card" style="border:1px solid var(--border)"><span class="hg">2</span><div class="tx"><div>Enter this code there</div><div><span class="code">R2D8-WQ6N</span></div></div></div><div style="display:flex;gap:10px;align-items:center" class="muted"><span class="spin"></span>Waiting…</div></div>';
+    return '<div class="chk" style="max-width:480px"><div>' + I('check', 's') + '<span style="flex:1">Same login as ' + esc(label(a)) + '</span><span class="xs muted">' + a.who + '</span></div><div>' + I('check', 's') + '<span style="flex:1">Joins its room</span><span class="xs muted">one plan</span></div></div><div class="note" style="margin-top:12px">' + I('alert', 's') + '<span>A different login there? Mission says so and offers to add it as a new account.</span></div>';
   }
   function dialog() {
     const d = st.dlg;
     if (!d) return '';
-    if (d.t === 'add') {
-      const last = d.step === ADD.length - 1;
-      return '<div class="scrim"><div class="dlg"><div class="side"><h4>Add an account</h4>' + stepper(ADD, d.step) + '</div><div class="cnt"><div class="ch"><h3>' + ADD[d.step] + '</h3><button class="ic x" data-a="close">' + I('x') + '</button><div class="phstep">Add an account · step ' + (d.step + 1) + ' of ' + ADD.length + '</div></div><div class="cb">' + addBody(d) + '</div><div class="cf">' + (d.step ? '<button class="btn g l" data-a="prev">Back</button>' : '<span class="l"></span>') + '<button class="btn p" data-a="' + (last ? 'close' : 'next') + '">' + (last ? 'Done' : d.step === 3 ? 'I approved it' : 'Next') + '</button></div></div></div></div>';
-    }
-    const a = acc(d.k);
-    const title = { pause: 'Pause', remove: 'Remove', move: 'Move' }[d.mode] + ' ' + label(a);
-    const last = d.step === RET.length - 1;
-    return '<div class="scrim"><div class="dlg"><div class="side"><h4>' + esc(title) + '</h4>' + stepper(RET, d.step) + '</div><div class="cnt"><div class="ch"><h3>' + RET[d.step] + '</h3><button class="ic x" data-a="close">' + I('x') + '</button><div class="phstep">' + esc(title) + ' · step ' + (d.step + 1) + ' of ' + RET.length + '</div></div><div class="cb">' + retBody(d, a) + '</div><div class="cf">' + (d.step && !last ? '<button class="btn g l" data-a="prev">Back</button>' : '<span class="l"></span>') + '<button class="btn ' + (d.step === 2 && d.mode === 'remove' ? 'p' : 'p') + '" data-a="' + (last ? 'close' : 'next') + '">' + (last ? 'Close' : d.step === 2 ? 'Hand over and ' + d.mode : 'Next') + '</button></div></div></div></div>';
+    const a = d.k ? acc(d.k) : null;
+    const steps = FLOWS[d.t];
+    const titles = { add: 'Add an account', ret: a && ({ pause: 'Pause ', remove: 'Remove ', unplace: 'Take off a server: ', move: 'Move ' }[d.mode] + label(a)), adopt: a && 'Move work to ' + label(a), place: a && 'Put ' + label(a) + ' on a server' };
+    const body = d.t === 'add' ? addBody(d) : d.t === 'ret' ? retBody(d, a) : d.t === 'adopt' ? adoptBody(d, a) : placeBody(d, a);
+    const last = d.step === steps.length - 1;
+    const nextLabel = last ? (d.t === 'add' ? 'Done' : 'Close') : d.t === 'ret' && d.step === 2 ? 'Hand over' : d.t === 'adopt' && d.step === 1 ? 'Move them' : d.t === 'add' && d.step === 3 && (d.kind || 'sub') === 'sub' ? 'I approved it' : 'Next';
+    return '<div class="scrim"><div class="dlg"><div class="side"><h4>' + esc(titles[d.t]) + '</h4>' + stepper(steps, d.step) + '</div><div class="cnt"><div class="ch"><h3>' + steps[d.step] + '</h3><button class="ic x" data-a="close">' + I('x') + '</button><div class="phstep">' + esc(titles[d.t]) + ' · step ' + (d.step + 1) + ' of ' + steps.length + '</div></div><div class="cb">' + body + '</div><div class="cf">' + (d.step && !last ? '<button class="btn g l" data-a="prev">Back</button>' : '<span class="l"></span>') + '<button class="btn p" data-a="' + (last ? 'close' : 'next') + '"' + (d.dup ? ' disabled' : '') + '>' + nextLabel + '</button></div></div></div></div>';
   }
 
-  // ---------- frame ----------
   function render() {
     document.documentElement.className = st.theme;
     const accounts = st.tab === 'accounts';
-    const listHtml = accounts ? accountsList() : hList();
-    const paneHtml = accounts ? detail(acc(st.sel)) : hDetail(st.hsel);
     document.getElementById('root').innerHTML =
       '<div class="app' + (st.view === 'detail' ? ' ph-detail' : '') + '"><nav class="rail"><span class="logo">M<span style="color:var(--signal)">.</span></span><span class="rb">' + I('panel') + '</span><span class="rb">' + I('msg') + '</span><span class="rb">' + I('list') + '</span><span class="rb">' + I('term') + '</span><span class="rb on">' + I('cpu') + '</span><span class="sp"></span><span class="rb">' + I('sliders') + '</span></nav>' +
       '<div class="main"><header class="top"><h1>Engines</h1><div class="tabs"><button class="tab' + (accounts ? ' on' : '') + '" data-a="tab" data-k="accounts">Accounts</button><button class="tab' + (!accounts ? ' on' : '') + '" data-a="tab" data-k="harnesses">Harnesses</button></div><div class="right">' + (accounts ? '<span class="xs muted">read 1 min ago</span><button class="btn g sm">' + I('rot', 's') + '</button><button class="btn p sm" data-a="add">' + I('plus', 's') + 'Add an account</button>' : '') + '</div></header>' +
-      '<div class="body"><section class="list">' + listHtml + '</section><section class="pane">' + paneHtml + '</section></div></div>' +
+      '<div class="body"><section class="list">' + (accounts ? accountsList() : hList()) + '</section><section class="pane">' + (accounts ? detail(acc(st.sel)) : hDetail(st.hsel)) + '</section></div></div>' +
       '<nav class="bottom"><span>' + I('rocket') + '</span><span>' + I('msg') + '</span><span>' + I('list') + '</span><span>' + I('term') + '</span><span class="on">' + I('cpu') + '</span><span>' + I('gear') + '</span></nav></div>' + dialog();
   }
-
   let timer = null;
   function runProgress() {
     clearInterval(timer);
-    timer = setInterval(() => { if (!st.dlg || st.dlg.t !== 'ret' || st.dlg.step !== 3) return clearInterval(timer); st.dlg.ph = (st.dlg.ph || 0) + 1; if (st.dlg.ph > 9) clearInterval(timer); render(); }, 700);
+    timer = setInterval(() => { const d = st.dlg; if (!d || d.step !== FLOWS[d.t].length - 1) return clearInterval(timer); d.ph = (d.ph || 0) + 1; if (d.ph > 9) clearInterval(timer); render(); }, 700);
   }
+  document.addEventListener('change', (e) => { if (e.target.dataset.a === 'srvsel') { st.srv = e.target.value; render(); } });
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-a]');
-    if (!b) return;
+    if (!b || b.tagName === 'SELECT') return;
     const a = b.dataset.a, k = b.dataset.k;
-    if (b.tagName === 'A' || a) e.preventDefault();
-    if (a === 'tab') { st.tab = k; st.view = 'list'; }
+    e.preventDefault();
+    if (a === 'tab') { st.tab = k; st.view = 'list'; if (b.dataset.h) { st.hsel = b.dataset.h; st.view = 'detail'; } }
     else if (a === 'sel') { st.sel = k; st.view = 'detail'; }
     else if (a === 'goacc') { st.tab = 'accounts'; st.sel = k; st.view = 'detail'; }
     else if (a === 'hsel') { st.hsel = k; st.view = 'detail'; }
     else if (a === 'back') st.view = 'list';
-    else if (a === 'srv') st.srv = k;
+    else if (a === 'hf') st.h = k;
     else if (a === 'lead') st.leadOpen = !st.leadOpen;
     else if (a === 'add') st.dlg = { t: 'add', step: k ? 1 : 0, h: k || 'claude' };
-    else if (a === 'retire') st.dlg = { t: 'ret', mode: k, k: st.sel, step: 0 };
+    else if (a === 'adopt') st.dlg = { t: 'adopt', k: st.sel, step: 0 };
+    else if (a === 'place') st.dlg = { t: 'place', k: st.sel, step: 0 };
+    else if (a === 'retire') st.dlg = { t: 'ret', mode: k, k: st.sel, srv: b.dataset.s, step: 0 };
     else if (a === 'close') st.dlg = null;
-    else if (a === 'next') { st.dlg.step++; if (st.dlg.t === 'ret' && st.dlg.step === 3) { st.dlg.ph = 0; runProgress(); } }
+    else if (a === 'next') { st.dlg.step++; if (st.dlg.step === FLOWS[st.dlg.t].length - 1 && st.dlg.t !== 'add') { st.dlg.ph = 0; runProgress(); } }
     else if (a === 'prev') st.dlg.step--;
     else if (a === 'dset') st.dlg[b.dataset.f] = k;
-    else if (a === 'roll') { const x = acc(st.sel); x.roll = x.roll ? null : A.filter((y) => y.srv === x.srv && y.roll).length + 1; }
-    else if (a === 'chatdef') { const x = acc(st.sel); x.chatDef = !x.chatDef; }
+    else if (a === 'roll') { const x = acc(st.sel); x.roll = x.roll ? null : A.filter((y) => y.roll).length + 1; }
+    else if (a === 'chatdef') { const p = acc(st.sel).at[Number(k)]; p.chatDef = !p.chatDef; }
     else if (a === 'probe') { const x = acc(st.sel); if (x.st === 'unchecked') { x.st = 'ready'; x.room = 96; x.probe = 'just now'; x.next = '30 min'; } else x.probe = 'just now'; }
     else if (a === 'pin') { const p = PINS[st.hsel]; const i = p.indexOf(k); if (i >= 0) p.splice(i, 1); else p.push(k); }
     else if (a === 'def') DEF[st.hsel] = k;
     else if (a === 'coff') COMPACT[st.hsel].off = !COMPACT[st.hsel].off;
-    else if (a === 'token') st.dlg = null;
+    else if (a === 'token') st.dlg = { t: 'add', step: 3, h: 'claude', kind: 'token' };
     render();
   });
-  // scenes, from the hash: #tab=accounts&sel=...&view=detail&dlg=add:3:token or ret:pause:2&theme=light
+  // #tab=..&sel=..&view=detail&dlg=add:3:token[:dup] | ret:<mode>:<step>[:srv] | adopt:<step> | place:<step>&ph=n&theme=light
   function scene() {
     const q = new URLSearchParams(location.hash.slice(1));
     if (q.get('theme')) st.theme = q.get('theme');
@@ -501,13 +574,16 @@ details>summary::-webkit-details-marker{display:none}
     if (q.get('h')) st.hsel = q.get('h');
     st.view = q.get('view') || 'list';
     st.srv = q.get('srv') || 'all';
+    st.h = q.get('hf') || 'all';
     st.leadOpen = q.get('lead') === '1';
-    const d = q.get('dlg');
     st.dlg = null;
+    const d = q.get('dlg');
     if (d) {
-      const [t, x, y] = d.split(':');
-      if (t === 'add') st.dlg = { t: 'add', step: Number(x || 0), h: 'claude', kind: y || 'sub' };
-      else { st.dlg = { t: 'ret', mode: x, k: st.sel, step: Number(y || 0), ph: 0 }; if (st.dlg.step === 3) { st.dlg.ph = Number(q.get('ph') || 0); if (!q.get('ph')) runProgress(); } }
+      const p = d.split(':');
+      if (p[0] === 'add') st.dlg = { t: 'add', step: Number(p[1] || 0), h: 'claude', kind: p[2] || 'sub', dup: p[3] === 'dup' };
+      else if (p[0] === 'ret') st.dlg = { t: 'ret', mode: p[1], k: st.sel, step: Number(p[2] || 0), srv: p[3] };
+      else st.dlg = { t: p[0], k: st.sel, step: Number(p[1] || 0) };
+      if (st.dlg.t !== 'add' && st.dlg.step === FLOWS[st.dlg.t].length - 1) { st.dlg.ph = Number(q.get('ph') || 0); if (!q.get('ph')) runProgress(); }
     }
     render();
   }

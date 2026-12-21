@@ -11,7 +11,8 @@ retire with hand-over. Compact and model pins once per harness. Good on desktop 
 - Mission page draft: `docs/missions/horrible-account.md`.
 - UX doc: `docs/research/horrible-account/ux.md` (words, 8 jobs, rules, screens, flows, states, open picks).
 - Live mockups: `docs/research/horrible-account/proto/index.html` (desktop + phone, scene buttons) and `proto.html`.
-- Concept drawing: https://tldraw.tini.works/r/22668c1c337f4ff28f03e95dfcd40163
+- v2 after the human's review ("not all the ux served"): account-first; ux.md section 1 maps each requirement.
+- Concept drawing v2: https://tldraw.tini.works/r/572266d938f742189627dbc37a21a61f (the v1 drawing is out of date).
 
 ## In flight
 In the ledger: `mission ledger mission/horrible-account --verify`. Take `ask-design` first: nothing is built before

@@ -28,16 +28,18 @@ now, and retire it with its work handed over. Harness settings and models are se
 a desktop and on a phone.
 
 ## Success
-1. Accounts lists each login once, under its server, with one status word and its room (usage or probe) and when it
-   resets.
-2. Add an account in one flow: harness, kind, server, name, sign in, check, use. No typing in a terminal except the
-   provider's own login.
-3. A token account shows its room from a probe, with the probe's age, and can be probed again by hand.
-4. Pause or remove an account that has work: its leads move first to accounts on the same server; each move shows
-   verified before the account goes.
-5. Auto compact is set once per harness. The models pinned on a harness show first in every model picker.
-6. Harnesses shows only the harnesses with an account; the rest wait in a fold.
-7. At 1024px and up, list and detail sit side by side; on a phone, list then detail. The human accepts both from
+1. Accounts lists each login once (the same subscription on three servers is one row), with one status word, its room
+   (usage or probe), when it resets, and its servers.
+2. Add an account in one flow: harness, kind, servers, name, sign in, check, put work on it. No typing in a terminal
+   except the provider's own login.
+3. Move work onto an account from the app: tick leads and chats on its servers; each move shows verified.
+4. A token runs on one server: the Add flow stops a token whose fingerprint is on another server; Move takes it across.
+5. A token account shows its room from a probe, with the probe's age, and can be probed again by hand.
+6. Pause, remove or take an account off a server: its leads move first to accounts on the same server; each move shows
+   verified before the account changes.
+7. Auto compact is set once per harness. The models pinned on a harness show first in every model picker.
+8. Harnesses shows only the harnesses with an account; the rest are off on every server and leave the pickers.
+9. At 1024px and up, list and detail sit side by side; on a phone, list then detail. The human accepts both from
    screenshots.
 
 ## Not in
