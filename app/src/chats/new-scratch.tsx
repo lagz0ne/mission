@@ -6,7 +6,7 @@ import { useRef } from "react";
 import { CreateDialog } from "@/components/create-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
-import { readHarnesses } from "@/paseo/harness";
+import { defaultProvider, readHarnesses } from "@/paseo/harness";
 import { ProviderField } from "@/paseo/new-agent";
 import {
   loadProviders,
@@ -26,6 +26,7 @@ export function NewScratch() {
   const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
   const listed = useData(providers) ?? none;
   const refresh = useRun(readHarnesses);
+  const first = useRun(defaultProvider);
   const pick = useRun(pickProvider);
   const why = useData(unprovided);
   const load = useRun(loadProviders);
@@ -44,7 +45,8 @@ export function NewScratch() {
         if (begin.status !== "pending") begin.reset();
 
         pick.run({ input: { form: sheet, provider: "" } });
-        load.run();
+        // once the providers are read, the form's provider is set: the first in use
+        void load.runAsync().then(() => first.run({ input: { form: sheet } }));
         refresh.run({ input: {} });
       }}
     >

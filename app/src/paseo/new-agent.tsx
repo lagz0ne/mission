@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 
 import { agents } from "./chat";
-import { harnessRows, readHarnesses } from "./harness";
+import { defaultProvider, harnessRows, readHarnesses } from "./harness";
 import { ModelPicker } from "./model-picker";
 import {
   loadProviders,
@@ -104,8 +104,9 @@ function Picked({ form }: { form: string }) {
 /**
  * The provider field of every new-agent form (new agent, new chat, scratch): the one place for the rule. It shows the
  * providers the daemon lists, less those on a harness not in use here (none left out while the harnesses are not
- * read). A provider the human chose (by hand, or by picking a model for it) stays shown, not available now, when its
- * harness leaves use: the select never switches by itself, and the field is invalid, so the form does not start.
+ * read). Its value is the choice in state (`pickedProvider`: the default once the form opens, then the human's), never
+ * the browser's: a choice whose harness leaves use stays chosen, shown not available now, and the field is invalid, so
+ * the form does not start.
  */
 export function ProviderField({ form }: { form: string }) {
   const all = useData(providers) ?? none;
@@ -127,13 +128,12 @@ export function ProviderField({ form }: { form: string }) {
 
   const usable = all.filter((one) => !unused.includes(one));
   const shown = all.filter((one) => usable.includes(one) || one === picked || one === drafted);
-  // the field's own check, set as it shows: a provider not in use now, or none at all, stops the start
+  // the field's own check, set as it shows: a provider not in use now, or none chosen, stops the start
   const check = (select: HTMLSelectElement | null) => {
-    const value = select?.value ?? "";
-    const why = !value
-      ? "No provider is in use: add an account in Engines."
-      : value + " is not available now: choose another provider.";
-    select?.setCustomValidity(usable.includes(value) ? "" : why);
+    const why = !picked
+      ? "Choose a provider."
+      : picked + " is not available now: choose another provider.";
+    select?.setCustomValidity(usable.includes(picked) ? "" : why);
   };
 
   return (
@@ -143,12 +143,18 @@ export function ProviderField({ form }: { form: string }) {
         name="provider"
         aria-label="Provider"
         ref={check}
+        value={picked}
         // a model is the provider's: another provider starts on its own default
         onChange={(event) => {
           pick.run({ input: { form, provider: event.currentTarget.value } });
           undraft.run({ input: form });
         }}
       >
+        {picked ? null : (
+          <option value="" disabled>
+            Choose a provider
+          </option>
+        )}
         {shown.map((one) => (
           <option key={one} value={one} disabled={!usable.includes(one)}>
             {usable.includes(one) ? one : one + " (not available now)"}
@@ -168,6 +174,7 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
   const sheet = `new-${place}`;
   const listed = useData(providers) ?? none;
   const refresh = useRun(readHarnesses);
+  const first = useRun(defaultProvider);
   const pick = useRun(pickProvider);
   const why = useData(unprovided);
   const load = useRun(loadProviders);
@@ -186,8 +193,9 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
 
         undraft.run({ input: sheet });
         pick.run({ input: { form: sheet, provider: "" } });
-        // the providers and the harnesses: two reads, each its own; the list is made from both as it shows
-        load.run();
+        // the providers and the harnesses: two reads, each its own; the list is made from both as it shows. Once the
+        // providers are read, the form's provider is set: the first in use
+        void load.runAsync().then(() => first.run({ input: { form: sheet } }));
         refresh.run({ input: {} });
       }}
     >

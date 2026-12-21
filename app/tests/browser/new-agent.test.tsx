@@ -12,7 +12,7 @@ import { NewScratch } from "@/chats/new-scratch";
 import { paseo } from "@/paseo";
 import type { HarnessRead } from "@/paseo/account-contract";
 import type { Daemon } from "@/paseo/daemon";
-import { harnessError, harnessRows, readHarnesses } from "@/paseo/harness";
+import { defaultProvider, harnessError, harnessRows, readHarnesses } from "@/paseo/harness";
 import { harnessRead } from "@/paseo/harness.server";
 import { NewAgent } from "@/paseo/new-agent";
 import { loadProviders, providers } from "@/paseo/start-agent";
@@ -845,6 +845,98 @@ test("a scratch chat keeps the provider chosen when its harness leaves use, and 
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    await live.close();
+  }
+});
+
+test("the provider is the form's own choice: a refresh while the model picker is open never switches it", async () => {
+  const calls: string[] = [];
+  const { live, reads } = await heldReads(async (method) => {
+    calls.push(method);
+    return method === "listAvailableProviders" ? listed : { id: "a9" };
+  });
+  const { host, close } = await form(live);
+
+  try {
+    await userEvent.click(the(host, 'button[aria-label="New agent"]', HTMLElement));
+    const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
+    // set once the providers come: the first in use
+    await expect.poll(() => provider.value).toBe("claude");
+
+    // the model picker opens for claude; then a refresh takes claude out of use; then a model is chosen
+    await act(async () => {
+      await live.run(openPicker, {
+        input: { for: "new-agents", provider: "claude", cwd: "/repo" },
+      });
+    });
+    await expect.poll(() => reads.length).toBe(1);
+    await act(async () => reads[0]?.(readOf(["claude"])));
+    await act(async () => {
+      live.run(draftModel, { input: { for: "new-agents", model: "m1" } });
+    });
+
+    expect(provider.value).toBe("claude");
+    expect([...provider.options].map((one) => [one.textContent, one.disabled])).toEqual([
+      ["claude (not available now)", true],
+      ["codex", false],
+    ]);
+    the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
+    the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Fix the build";
+    the(host, 'button[type="submit"]', HTMLButtonElement).click();
+    expect(provider.validationMessage).toContain("not available now");
+    expect(calls).not.toContain("createAgent");
+
+    // a form's default is set once: one there is kept; none in use, none set
+    expect(live.run(defaultProvider, { input: { form: "new-agents" } })).toEqual({ kind: "kept" });
+    expect(live.run(defaultProvider, { input: { form: "elsewhere" } })).toEqual({ kind: "set" });
+  } finally {
+    await close();
+    await live.close();
+  }
+});
+
+test("a form opens on no provider in use: none is set, and the field asks for one", async () => {
+  const { live, reads } = await heldReads(async (method) =>
+    method === "listAvailableProviders" ? listed : null,
+  );
+
+  try {
+    const first = live.run(readHarnesses, { input: {} });
+    await expect.poll(() => reads.length).toBe(1);
+    reads[0]?.(readOf(["claude", "codex"]));
+    await first;
+
+    await live.run(loadProviders, { input: undefined });
+    expect(live.run(defaultProvider, { input: { form: "new-agents" } })).toEqual({ kind: "none" });
+  } finally {
+    await live.close();
+  }
+});
+
+test("a server that does not answer a read keeps its rows from the last one, marked stale: what it left out stays out", async () => {
+  const { live, reads } = await heldReads(async () => null);
+
+  try {
+    const good = live.run(readHarnesses, { input: {} });
+    await expect.poll(() => reads.length).toBe(1);
+    reads[0]?.(readOf(["codex"]));
+    await good;
+
+    // this server times out: the read answers, with it offline and none of its rows
+    const again = live.run(readHarnesses, { input: {} });
+    await expect.poll(() => reads.length).toBe(2);
+    reads[1]?.({ kind: "read", offline: [{ server: "home", name: "This server" }], harnesses: [] });
+    await again;
+
+    const rows = live.run(rowsNow, { input: undefined });
+    if (rows.kind !== "read") throw new Error("no rows");
+    expect(
+      rows.harnesses.map((one) => [one.id, one.inUse, one.servers.map((at) => at.stale)]),
+    ).toEqual([
+      ["claude", true, [true]],
+      ["codex", false, [true]],
+    ]);
+  } finally {
     await live.close();
   }
 });

@@ -84,6 +84,8 @@ export type HarnessServer = {
   name: string;
   /** this server: the one the tab talks to */
   home: boolean;
+  /** kept from an earlier read: this server did not answer the last one (set by the tab, never by the server) */
+  stale?: boolean;
   /** each provider id on this harness there: the base and each profile (a profile id may be another harness elsewhere) */
   providers: string[];
   /** the base provider is on there */
