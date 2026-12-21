@@ -22,11 +22,11 @@ board.askStop exits{value} faults{} reads{} writes{board.stopAsked.set} calls{} 
 board.failAdmin exits{value} faults{} reads{} writes{board.adminFailed.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.failWords exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?:} own{2} depth{1} reach{0} weight{2}
 board.forgetFoot exits{value} faults{} reads{board.footAsked.get} writes{board.footAsked.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
-board.handOver exits{failed,handed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get,paseo.live.farLeads.where} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{.find ?:(.filter(&&) .map) .find(&&) || if paseo.bridge.api/daemon.call if if paseo.bridge.api/daemon.call ?: if paseo.bridge.api/daemon.call} own{9} depth{2} reach{1} weight{9}
+board.handOver exits{failed,handed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get,paseo.live.farLeads.where} writes{} calls{paseo.bridge.api/daemon.call} uses{paseo.leadOf} tree{.find ?: .filter(&&) || if paseo.bridge.api/daemon.call if if paseo.bridge.api/daemon.call ?: if paseo.bridge.api/daemon.call} own{8} depth{1} reach{1} weight{8}
 board.letGo exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{} uses{} tree{&& if} own{2} depth{1} reach{0} weight{2}
 board.makeStep exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{} uses{} tree{|| if ?: ?: ??} own{4} depth{1} reach{0} weight{4}
 board.makeWait exits{let go,seen} faults{} reads{?,board.making.get,board.missions.where,paseo.agents.get,paseo.live.farLeads.where} writes{?,board.making.set} calls{} uses{} tree{Promise(fn(?:(.filter(&&) .map)) fn(&& ?:(.some(&&) .some(&&)) ?:(?:) || if .forEach) for(if) .then(&& if) .then)} own{30} depth{4} reach{0} weight{30}
-board.newMission exits{failed,ran} faults{} reads{board.making.get,paseo.agents.get,paseo.live.farLeads.where} writes{board.making.set,board.newFrom.set} calls{board.failWords,board.handOver,board.makeStep,board.runNew,board.waitReady} uses{} tree{.map .map board.runNew || if(board.makeStep) board.waitReady if(board.handOver) catch(?: ?? board.failWords board.makeStep)} own{6} depth{5} reach{8} weight{77}
+board.newMission exits{failed,ran} faults{} reads{board.making.get,paseo.agents.get,paseo.live.farLeads.where} writes{board.making.set,board.newFrom.set} calls{board.failWords,board.handOver,board.makeStep,board.runNew,board.waitReady} uses{} tree{.map .map board.runNew || if(board.makeStep) board.waitReady if(board.handOver) catch(?: ?? board.failWords board.makeStep)} own{6} depth{5} reach{8} weight{76}
 board.openAnyway exits{value} faults{} reads{} writes{board.making.set,board.newFor.set,board.newOpen.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.order.kept exits{value} faults{} reads{board.order.get} writes{board.order.set} calls{} uses{board.order.file} tree{?:(.then .catch) if} own{2} depth{2} reach{0} weight{2}
 board.order.moveMission exits{value} faults{?} reads{?,board.order.get} writes{} calls{?} uses{board.order.view} tree{.map ?? .filter .map ?} own{0} depth{1} reach{0} weight{0}
@@ -153,7 +153,7 @@ paseo.chat.find exits{failed,found,none} faults{} reads{} writes{paseo.chat.find
 paseo.chat.find.step exits{found,none} faults{} reads{paseo.chat.finds.get} writes{paseo.chat.finds.set} calls{} uses{} tree{.find if ??} own{1} depth{1} reach{0} weight{1}
 paseo.chat.find.toggle exits{closed,opened} faults{} reads{paseo.chat.finds.get} writes{paseo.chat.finds.delete,paseo.chat.finds.set} calls{} uses{} tree{.some if} own{1} depth{1} reach{0} weight{1}
 paseo.chat.fitPicture exits{value} faults{} reads{} writes{} calls{} uses{} tree{&&} own{1} depth{0} reach{0} weight{1}
-paseo.chat.leadOf exits{value} faults{} reads{paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where} writes{} calls{} uses{} tree{fn(&&) .find ??(&& ?:)} own{3} depth{1} reach{0} weight{3}
+paseo.chat.leadOf exits{value} faults{} reads{paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where} writes{} calls{} uses{paseo.leadOf} tree{?: && || ?:} own{4} depth{1} reach{0} weight{4}
 paseo.chat.model.choose exits{chosen,failed} faults{} reads{paseo.chat.picker.get} writes{paseo.chat.picker.set} calls{paseo.chat.tune} uses{} tree{paseo.chat.tune if if(paseo.chat.tune if) if} own{5} depth{2} reach{3} weight{6}
 paseo.chat.models.load exits{failed,kept,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.chat.models.get,paseo.chat.unlisted.get} writes{paseo.chat.models.set,paseo.chat.unlisted.set} calls{paseo.bridge.api/daemon.call} uses{} tree{?: if paseo.bridge.api/daemon.call switch(case case(??))} own{3} depth{1} reach{1} weight{3}
 paseo.chat.parseSlash exits{value} faults{} reads{} writes{} calls{} uses{} tree{??} own{0} depth{0} reach{0} weight{0}
@@ -172,7 +172,7 @@ paseo.chat.switchAndSend exits{failed,sent} faults{} reads{paseo.chat.nextProfil
 paseo.chat.tune exits{done,failed} faults{} reads{} writes{} calls{paseo.chat.agentCall} uses{} tree{paseo.chat.agentCall} own{0} depth{1} reach{2} weight{1}
 paseo.chat.turnOf exits{value} faults{} reads{paseo.agents.get,paseo.chat.homes.get} writes{} calls{} uses{} tree{?: if .some(&&)} own{3} depth{1} reach{0} weight{3}
 paseo.chat.unattach exits{value} faults{} reads{paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{} uses{} tree{?? .filter} own{0} depth{1} reach{0} weight{0}
-paseo.chat.warm exits{none,warmed} faults{} reads{paseo.agents.get,paseo.composer.seen.get} writes{} calls{paseo.chat.models.load,paseo.chat.slashes.load,paseo.composer.files.read} uses{paseo.chat.forget} tree{.find(|| &&) if .map .map(paseo.chat.models.load) paseo.chat.slashes.load ?:(paseo.composer.files.read)} own{4} depth{3} reach{5} weight{24}
+paseo.chat.warm exits{none,warmed} faults{} reads{paseo.agents.get,paseo.composer.seen.get,paseo.live.farLeads.where} writes{} calls{paseo.chat.models.load,paseo.chat.slashes.load,paseo.composer.files.read} uses{paseo.chat.forget,paseo.leadOf} tree{??(.find) if .map .map(paseo.chat.models.load) paseo.chat.slashes.load ?:(paseo.composer.files.read)} own{2} depth{3} reach{5} weight{22}
 paseo.commits.file exits{closed,failed,read,refused} faults{} reads{paseo.commits.open.get} writes{paseo.commits.open.set} calls{paseo.commits.file.read} uses{} tree{if(.filter) paseo.commits.file.read} own{1} depth{2} reach{2} weight{4}
 paseo.commits.file.read exits{failed,read,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.commits.diffs.delete,paseo.commits.diffs.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if &&(?? .flatMap)} own{3} depth{1} reach{1} weight{3}
 paseo.commits.fold exits{failed,folded,read,refused} faults{} reads{paseo.commits.shown.get} writes{paseo.commits.shown.set} calls{paseo.commits.read} uses{} tree{.filter ?: if paseo.commits.read} own{2} depth{1} reach{2} weight{4}
@@ -398,28 +398,28 @@ terms.write exits{value} faults{} reads{} writes{} calls{ledger.append,terms.fil
 view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get,paseo.live.farLeads.of} runs{}
 view src/board/asks-screen.tsx#AnswerTo reads{board.kept.of} runs{board.answer.keep}
 view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
-view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,paseo.agents.get,paseo.live.farLeads.where} runs{}
+view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{}
 view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get,paseo.live.farLeads.where} runs{}
 view src/board/life.tsx#AdminFailed reads{board.adminFailed.get} runs{board.failAdmin}
 view src/board/life.tsx#FootAsks reads{board.footAsked.get} runs{board.askFoot}
 view src/board/life.tsx#GoalField reads{board.newFrom.get,paseo.agents.get} runs{}
-view src/board/life.tsx#LeadAdmin reads{paseo.agents.get} runs{board.api/mission.run,board.askFoot,board.retire,paseo.chat.stop}
-view src/board/life.tsx#LeadControls reads{paseo.agents.get,paseo.live.farLeads.where} runs{board.askRetire,board.askStop,board.startFromMenu}
+view src/board/life.tsx#LeadAdmin reads{paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{board.api/mission.run,board.askFoot,board.retire,paseo.chat.stop}
+view src/board/life.tsx#LeadControls reads{paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{board.askRetire,board.askStop,board.startFromMenu}
 view src/board/life.tsx#MakingFailed reads{} runs{board.letGo}
 view src/board/life.tsx#MakingSteps reads{board.making.get} runs{}
 view src/board/life.tsx#NewMission reads{board.making.get,board.newOpen.get} runs{board.newMission,board.projects.read,board.setNewOpen,paseo.hosts.load}
 view src/board/life.tsx#ProjectField reads{?,board.newFor.get,board.projects.get} runs{}
-view src/board/life.tsx#RetireAsk reads{board.retireAsked.get,paseo.agents.get} runs{board.askRetire,board.failAdmin,board.retire}
+view src/board/life.tsx#RetireAsk reads{board.retireAsked.get,paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{board.askRetire,board.failAdmin,board.retire}
 view src/board/life.tsx#SlowWait reads{} runs{board.openAnyway}
-view src/board/life.tsx#StopAsk reads{board.stopAsked.get,paseo.agents.get} runs{board.askStop,board.stopFromMenu}
+view src/board/life.tsx#StopAsk reads{board.stopAsked.get,paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{board.askStop,board.stopFromMenu}
 view src/board/life.tsx#Worktree reads{} runs{board.api/mission.run}
 view src/board/mission-row.tsx#Key reads{paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{}
 view src/board/mission-row.tsx#Marks reads{board.missions.of} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/new-project.tsx#NewProject reads{board.projects.get} runs{board.project.make}
 view src/board/row-menu.tsx#MoveItems reads{?} runs{board.order.moveMission}
-view src/board/row-menu.tsx#RowMenu reads{paseo.agents.get,paseo.chat.finds.of} runs{paseo.chat.find.toggle,shell.setChat}
-view src/chats/admin.tsx#Admin reads{paseo.agents.get,paseo.live.farLeads.where} runs{}
+view src/board/row-menu.tsx#RowMenu reads{paseo.agents.get,paseo.chat.finds.of,paseo.live.farLeads.where,paseo.live.reach.get} runs{paseo.chat.find.toggle,shell.setChat}
+view src/chats/admin.tsx#Admin reads{paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{}
 view src/chats/brief-more.tsx#BriefMore reads{board.missions.of,board.page.tries.get,connection.linkRounds.get} runs{}
 view src/chats/brief-more.tsx#Held reads{?} runs{}
 view src/chats/brief-more.tsx#HeldPage reads{board.missions.of,board.page.tries.get,connection.linkRounds.get} runs{}
@@ -443,7 +443,7 @@ view src/chats/mission-chat.tsx#BriefStrip reads{board.missions.of,shell.briefOp
 view src/chats/mission-chat.tsx#ChatPane reads{shell.chat.get} runs{paseo.chat.find.toggle,shell.setChat}
 view src/chats/mission-chat.tsx#Head reads{board.missions.of} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{}
-view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,shell.chat.get} runs{shell.setChat}
+view src/chats/mission-chat.tsx#MissionChat reads{paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
@@ -676,5 +676,5 @@ hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
-outside scripts files{14} lines{3148}
-outside tests files{196} lines{37988}
+outside scripts files{14} lines{3149}
+outside tests files{197} lines{38140}
