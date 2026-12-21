@@ -60,7 +60,7 @@ export function rotationOf(v: unknown): { rotation?: { accounts: string[]; switc
 }
 
 type Window = { fromMin: number; toMin: number; minTokens: number };
-/** "probe": { "beatMs": <ms, 60000 to 270000 (30 s left for routes and reads in the 5-min cache); 270000 when not given>, "dir": <a folder every host has; "/tmp">,
+/** "probe": { "beatMs": <ms, 60000 to 240000 (a route's 20 s and a host's 20 s still fit the 5-min cache); 240000 when not given>, "dir": <a folder every host has; "/tmp">,
  *  "cheap": { <harness>: { "model": <id>, "thinking": <option id> } } } (the human 12-20: the heartbeat at the cheapest
  *  model and lowest effort, no longer apart than 5 min). A harness the word does not name keeps its default. Gives none
  *  when the word is not an object: the heartbeat runs with the defaults (server/heartbeat.ts). */
@@ -75,7 +75,7 @@ export function probeOf(v: unknown): { probe?: { beatMs: number; dir: string; ch
     const thinking = one && typeof one === "object" ? Reflect.get(one, "thinking") : undefined;
     if (typeof model === "string" && model) cheap[h] = { model, thinking: typeof thinking === "string" ? thinking : "" };
   }
-  return { probe: { beatMs: Number.isFinite(ms) ? Math.min(270_000, Math.max(60_000, ms)) : 270_000, dir: typeof dir === "string" && dir ? dir : "/tmp", cheap } };
+  return { probe: { beatMs: Number.isFinite(ms) ? Math.min(240_000, Math.max(60_000, ms)) : 240_000, dir: typeof dir === "string" && dir ? dir : "/tmp", cheap } };
 }
 
 /** "compact", as read: a window for each harness that is on, the labels left out, and whether every agent counts */

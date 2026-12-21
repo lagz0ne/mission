@@ -63,7 +63,16 @@ export function withBeats(h: HostProbes, list: readonly Probe[]): HostProbes {
 
 /** A host as a file kept it; one that does not read starts empty. */
 export function hostRead(v: unknown): HostProbes {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return { read: null, beats: [] };
+  // a host as P1 kept it (one list): that list was its usage read
+  if (Array.isArray(v)) return { read: probesRead(v), beats: [] };
+  if (!v || typeof v !== "object") return { read: null, beats: [] };
   const read = Reflect.get(v, "read");
   return { read: Array.isArray(read) ? probesRead(read) : null, beats: probesRead(Reflect.get(v, "beats")) };
+}
+
+/** A host after a usage read: the read is its word now, and only the heartbeats of the accounts it says wait stay (one
+ *  that left, or reads its usage now, takes no old heartbeat with it if it comes back). */
+export function withRead(h: HostProbes, read: Probe[]): HostProbes {
+  const waits = new Set(read.filter((p) => p.ok === null && p.by === "heartbeat").map((p) => p.id));
+  return { read, beats: h.beats.filter((b) => waits.has(b.id)) };
 }

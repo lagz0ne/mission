@@ -1,7 +1,8 @@
 // The heartbeat (mission/app eng-probe P2; the human 12-20: "with long term token, use a heartbeat check session, use the
 // cheapest model at lowest effort and retain cache, keep heartbeat at low frequency but no longer than 5 mins"). An
 // account whose daemon reads no usage of it (a sign-in by long-term token) gets one background chat on its harness's
-// cheapest model at the lowest thinking. Each beat (270 s: the prompt cache lives 5 min, so the chat's cache stays warm)
+// cheapest model at the lowest thinking. Each beat (240 s: the prompt cache lives 5 min, so the chat's cache stays warm,
+// with room for a slow route and slow reads)
 // reads how the chat's last turn ended, then sends one short prompt into the same chat. A turn that ended in an error:
 // the account is not ok, with that error. A turn that ran: ok. A turn still running: no news yet. A chat that is gone:
 // a new one. A chat a day old is archived and a new one starts, so its history stays short.
@@ -15,7 +16,7 @@ import type { Probe } from "./probe.ts";
 
 export const BEAT_PROMPT = "Mission heartbeat: reply with the one word ok.";
 /** how long one host's beat may take before the beat goes on without it */
-export const HOST_MS = 60_000;
+export const HOST_MS = 20_000;
 /** how long one chat beats before a new one takes over */
 export const CHAT_MS = 24 * 3600_000;
 /** each harness's cheapest model and lowest thinking, when the config's "probe" names none */
@@ -23,7 +24,7 @@ export const CHEAP: Record<string, { model: string; thinking: string }> = { clau
 
 /** The probe word of a config, with the defaults filled in. */
 export const probeWord = (c: Config): { beatMs: number; dir: string; cheap: Record<string, { model: string; thinking: string }> } =>
-  ({ beatMs: c.probe?.beatMs ?? 270_000, dir: c.probe?.dir ?? "/tmp", cheap: { ...CHEAP, ...c.probe?.cheap } });
+  ({ beatMs: c.probe?.beatMs ?? 240_000, dir: c.probe?.dir ?? "/tmp", cheap: { ...CHEAP, ...c.probe?.cheap } });
 
 /** Whether a chat has work in hand: a turn runs, waits in its queue or on a permission, or it starts. */
 export const pending = (chat: PortAgent): boolean => chat.busy === true || chat.status === "running" || chat.status === "initializing";
@@ -178,7 +179,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
 
   // the beat's pace is read once at the start: a new pace waits for a restart
   const first = read();
-  const every = o.everyMs ?? (first ? probeWord(first).beatMs : 270_000);
+  const every = o.everyMs ?? (first ? probeWord(first).beatMs : 240_000);
   let timer: ReturnType<typeof setInterval> | undefined;
   if (every > 0) {
     const t: any = setInterval(() => { void beat(); }, every);

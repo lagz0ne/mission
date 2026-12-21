@@ -2,7 +2,7 @@
 // heartbeat; the rotation keeper hands each host's probes on, and a read that failed hands none.
 import { expect, test } from "bun:test";
 
-import { hostRead, NO_READ, probesOf, probesRead, shownProbes, withBeats } from "../server/probe.ts";
+import { hostRead, NO_READ, probesOf, probesRead, shownProbes, withBeats, withRead } from "../server/probe.ts";
 import { keepAccounts } from "../server/rotation.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
 
@@ -93,7 +93,8 @@ test("a host the file kept reads back; one that does not read starts empty", () 
   const ok = { id: "a", host: "h", by: "usage" as const, ok: true, why: "", at: 1 };
   expect(hostRead({ read: [ok], beats: [ok, { bad: 1 }], shown: [] })).toEqual({ read: [ok], beats: [ok] });
   expect(hostRead({ beats: "x" })).toEqual({ read: null, beats: [] });
-  expect(hostRead([ok])).toEqual({ read: null, beats: [] });
+  // a host as P1 kept it: its one list was its read
+  expect(hostRead([ok])).toEqual({ read: [ok], beats: [] });
 });
 
 test("a kept probe that does not read is left out", () => {
@@ -102,3 +103,11 @@ test("a kept probe that does not read is left out", () => {
   expect(probesRead({})).toEqual([]);
 });
 
+
+test("a usage read keeps only the heartbeats of accounts it says wait", () => {
+  const wait = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: null, why: NO_READ, at: AT };
+  const read = { id: "claude-u", host: "h", by: "usage" as const, ok: true, why: "", at: AT };
+  const bt = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: true, why: "", at: AT - 5 };
+  const bu = { ...bt, id: "claude-u" };
+  expect(withRead({ read: null, beats: [bt, bu] }, [read, wait])).toEqual({ read: [read, wait], beats: [bt] });
+});

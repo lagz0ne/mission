@@ -331,7 +331,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
-  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, shownProbes, withBeats }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts")]);
+  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, shownProbes, withBeats, withRead }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts")]);
   const ports = async () => {
     const d = await daemon();
     const rows = await paseoHosts(d.c).catch(() => [] as PaseoHost[]);
@@ -371,7 +371,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // a usage read names every account of the host (whole); a heartbeat only its own
   const keepProbes = (host: string, list: Probe[], whole: boolean): void => {
     const was = probed[host] ?? { read: null, beats: [] };
-    probed[host] = whole ? { read: list, beats: was.beats } : withBeats(was, list);
+    probed[host] = whole ? withRead(was, list) : withBeats(was, list);
     const file = Object.fromEntries(Object.entries(probed).map(([h, p]) => [h, { ...p, shown: shownProbes(p) }]));
     const tmp = probeFile + "." + process.pid;
     writeFileSync(tmp, JSON.stringify(file), { mode: 0o600 });
