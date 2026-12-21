@@ -61,7 +61,7 @@ rec(home, "wa", { id: "w2222222-cccc", createdAt: T(16, 1), labels: { "paseo.par
 // a reviewer: a worker of a, no leg
 rec(other, "wb", { id: "w3333333-dddd", createdAt: T(16, 5), archivedAt: T(16, 6), labels: { project: "p", mission: "a", role: "worker" } });
 // started before the window: not counted as started, but its leg still had a worker
-rec(other, "wb", { id: "w4444444-eeee", createdAt: T(2, 1), labels: { project: "p", mission: "a", role: "worker", leg: "old" } });
+rec(other, "wb", { id: "w4444444-eeee", createdAt: T(1, 1), labels: { project: "p", mission: "a", role: "worker", leg: "old" } });
 rec(home, "wb", { id: "lead2222-ffff", createdAt: T(14, 0), labels: { project: "p", mission: "b", role: "lead" } });
 // a child of an agent that is no lead: none of ours
 rec(home, "wb", { id: "w5555555-gggg", createdAt: T(15, 1), labels: { "paseo.parent-agent-id": "nobody" } });
@@ -127,6 +127,23 @@ describe("historical delegation", () => {
     expect(assigned("worker 64d5b05a-51e7-4a76-954b-7ac6b06e4d86 started next: review diff")).toEqual(["a"]);
     for (const text of ["worker unavailable, built solo", "worker unavailable", "worker unavailable started next: review diff", "worker 5c2bb236! started"])
       expect(assigned(text)).toEqual([]);
+  });
+
+  test("rereview: a worker launched after the leg is done cannot credit the finished run", () => {
+    expect(report(solo, [worker(5, { leg: "a" })]).legs.withWorker).toEqual([]);
+    expect(report([...solo, open(5, "job", "a")], [worker(5, { leg: "a" })]).legs.withWorker).toEqual([]);
+  });
+
+  test("rereview: a worker launched after the leg is done counts for its next lifetime", () => {
+    const again = [...solo, open(6, "job2", "a"), close(7, "job2"), state(8, "a")];
+    expect(report(again, [worker(5, { leg: "a" })]).legs.withWorker).toEqual(["a"]);
+    expect(report([...again.slice(0, 3), state(5, "a", "cut"), ...again.slice(3)], [worker(4, { leg: "a" })]).legs.withWorker).toEqual([]);
+  });
+
+  test("rereview: reopening a stream without --leg keeps its last explicit leg", () => {
+    const paused = { t: T(15, 2), kind: "close", stream: "job", text: "paused" };
+    const row = report([open(1, "job", "a"), paused, open(3, "job"), close(5, "job"), state(6, "a")], [worker(4, { stream: "job" })]);
+    expect(row.legs).toEqual({ done: ["a"], build: ["a"], withWorker: ["a"] });
   });
 });
 

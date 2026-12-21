@@ -337,7 +337,11 @@ export const cmdLeg = operation({
     const was = all.find((l) => l.leg === id)?.state ?? "";
     if (((state === "done" && was !== "" && was !== "done" && open.length === 0) || (state === "now" && id === "end")) && m.s !== "reporter") {
       const pg = d.missionPage.run({ input: m }), key = `${m.p}/${m.s}`, h = d.host.get();
-      if (pg.items.length === 0) {
+      // a long run (its ledger says "run: long") whose page holds "## Each round": a round is done, not the mission
+      const long = lines.some((l) => l.kind === "step" && l.stream === "-" && l.text === "run: long");
+      if (long && state === "done" && /^## Each round\b/m.test(pg.text)) {
+        h.out(`the round is done: report it, then start the next round as ## Each round in ${pg.path} says\n`);
+      } else if (pg.items.length === 0) {
         const why = pg.path === "" ? `docs/handoff/${m.s}.md names no mission page (a line: Mission page: \`docs/missions/${m.s}.md\`)`
           : pg.text === "" ? `${pg.path} cannot be read` : `${pg.path} has no items under ## Done when`;
         h.out(`the road is at its end, but there is no Done when to review: ${why}. Write it, then: mission leg ${key} end now\n`);

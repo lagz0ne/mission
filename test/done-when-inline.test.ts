@@ -50,3 +50,29 @@ describe("Done-when review of a page inline in the handoff", () => {
     }
   });
 });
+
+const ROUNDS = "# m: solo\n\nState: open.\n\n## Each round\n1. Take the next issue\n2. Fix it and report\n\n## Out\n- Not this\n";
+/** gamma/solo as a long run: the ledger says "run: long" and the handoff holds "## Each round" */
+const longRun = () => {
+  writeFileSync(join(GAMMA, "docs", "handoff", "solo.md"), ROUNDS);
+  mkdirSync(join(ROOT, "ledgers", "gamma"), { recursive: true });
+  writeFileSync(join(ROOT, "ledgers", "gamma", "solo.jsonl"), JSON.stringify({ t: "2026-12-01T00:00:00Z", by: "human", stream: "-", kind: "step", text: "run: long" }) + "\n", { flag: "a" });
+};
+
+describe("a long run at the end of a round", () => {
+  test("rereview: the last round leg done asks for no finite Done when review, in both cores", async () => {
+    buildWorld(); longRun();
+    const app = (await toEnd()).stdout;
+    expect(app).not.toContain("Done when");
+    expect(app).not.toContain("the road is at its end");
+    expect(app).toContain("round");
+    buildWorld(); longRun();
+    await core(["leg", "gamma/solo", "a", "now", "the first"]);
+    const plugin = (await core(["leg", "gamma/solo", "a", "done", "the first, shipped"])).stdout;
+    expect(plugin).not.toContain("Done when");
+  });
+  test("rereview: a long run whose page has no Each round still gets the Done when review", async () => {
+    buildWorld(); longRun(); writeFileSync(join(GAMMA, "docs", "handoff", "solo.md"), PAGE);
+    expect((await toEnd()).stdout).toContain("the road is at its end: review Done when in docs/handoff/solo.md");
+  });
+});

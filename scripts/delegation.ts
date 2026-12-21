@@ -94,7 +94,10 @@ function replay(lines: Line[], workers: Agent[], since: number, until: number): 
     if ("worker" in event) {
       const { leg, stream } = event.worker.labels;
       const name = leg || (stream && legOf(stream));
-      if (name) life(name).assigned = true;
+      if (!name) continue;
+      // a worker launched after the leg is done is for its next run: the finished run stays as it was
+      if (current.get(name)?.done) current.delete(name);
+      life(name).assigned = true;
       continue;
     }
     const l = event.line, stream = str(l.stream), name = str(l.leg);
@@ -112,7 +115,8 @@ function replay(lines: Line[], workers: Agent[], since: number, until: number): 
       continue;
     }
     if (!stream || stream === "-") continue;
-    if (l.kind === "open") bindings.set(stream, name);
+    // the stream's last explicit leg, as ledger.lstate reads it: an open without --leg keeps it
+    if (l.kind !== "result" && l.leg != null && l.leg !== false) bindings.set(stream, name);
     const owner = legOf(stream);
     if (!owner) continue;
     if (current.get(owner)?.done) {
