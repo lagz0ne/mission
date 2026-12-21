@@ -468,8 +468,8 @@ test("a profile with no live agent keeps the key a live agent gave it, so it sti
 
     const text = readFileSync(file, "utf8");
     expect(JSON.parse(text).seen).toEqual([
-      { server: "home", provider: "claude", key: first, at: "2026-12-21T12:00:00.000Z" },
-      { server: "srv_a", provider: "claude", key: next, at: "2026-12-21T12:00:00.000Z" },
+      { server: "home", provider: "claude", key: first, at: "2026-12-21T12:00:00.000Z", seq: 5 },
+      { server: "srv_a", provider: "claude", key: next, at: "2026-12-21T12:00:00.000Z", seq: 6 },
     ]);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     for (const secret of ["acct-", "org-", "Label-test-1", "tok-test"]) {
@@ -602,7 +602,13 @@ test("keeping the logins seen is best-effort, one write at a time, and forgets a
     expect((await Promise.all([read(), read()])).map((book) => book.note)).toEqual(["", ""]);
     expect(kept()).toEqual(["home", "srv_a"]);
     const at = "2026-12-21T12:00:00.000Z";
-    const key = (server: string) => ({ server, provider: "p", key: "sub:aaaaaaaaaaaa", at });
+    const key = (server: string) => ({
+      server,
+      provider: "p",
+      key: "sub:aaaaaaaaaaaa",
+      at,
+      seq: 0,
+    });
     const writes = ["x1", "x2", "x3"].map((server) =>
       made.scope.run(seenWrite, { input: { path: file, now: [key(server)] } }),
     );
@@ -647,7 +653,13 @@ test("a file that is there but does not read is never replaced; a failed write l
       })),
     ],
   }).ready;
-  const seen = (key: string, at: string) => ({ server: "s1", provider: "p", key, at });
+  const seen = (key: string, at: string, seq = 0) => ({
+    server: "s1",
+    provider: "p",
+    key,
+    at,
+    seq,
+  });
   const keep = (...now: ReturnType<typeof seen>[]) =>
     scope.run(seenWrite, { input: { path: file, now } });
   const kept = () => JSON.parse(readFileSync(file, "utf8")).seen;
@@ -677,6 +689,12 @@ test("a file that is there but does not read is never replaced; a failed write l
     expect(await keep(seen("", "2026-12-21T12:00:00.000Z"))).toBe("");
     expect(await keep(seen(a, "2026-12-21T11:30:00.000Z"))).toBe("");
     expect(kept()).toEqual([seen("", "2026-12-21T12:00:00.000Z")]);
+
+    // two reads in the same millisecond end in reverse order: the later read (higher seq) still wins
+    const same = "2026-12-21T13:00:00.000Z";
+    expect(await keep(seen(a, same, 8))).toBe("");
+    expect(await keep(seen("", same, 7))).toBe("");
+    expect(kept()).toEqual([seen(a, same, 8)]);
   } finally {
     await scope.close();
     rmSync(root, { recursive: true, force: true });

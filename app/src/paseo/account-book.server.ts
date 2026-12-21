@@ -369,12 +369,21 @@ export const loginOf = operation({
   },
 });
 
+/** A count of the server reads in this process: the tie-breaker of two reads in the same millisecond. */
+export const seenTick = resource({
+  label: "paseo.accounts.book.seenTick",
+  factory: () => {
+    let count = 0;
+    return { next: () => ++count };
+  },
+});
+
 /** Each profile of one server (this daemon's when no server is given), as a place of the login it signs in as. */
 export const serverLogins = operation({
   label: "paseo.accounts.book.server",
-  depends: { accountInventory, loginOf, roomOf },
+  depends: { accountInventory, loginOf, roomOf, seenTick },
   run: async (
-    { accountInventory, loginOf, roomOf },
+    { accountInventory, loginOf, roomOf, seenTick },
     {
       input,
       clock,
@@ -383,12 +392,15 @@ export const serverLogins = operation({
       clock: { currentTimeMillis: () => number };
     },
   ) => {
+    // when this server was read: taken before the read starts, with its place in this server's order of reads
+    const now = clock.currentTimeMillis();
+    const seq = seenTick.next();
+
     const { book, config, agents } = await accountInventory.run({
       input: input.server === undefined ? {} : { server: input.server },
     });
     if (!book.server) throw new Error("Paseo did not say which server it is.");
 
-    const now = clock.currentTimeMillis();
     return Promise.all(
       book.entries.map(async (entry) => {
         const on = agents.filter((one) => one.provider === entry.id);
@@ -418,6 +430,7 @@ export const serverLogins = operation({
           named: who.named,
           live: who.live,
           seenAt: new Date(now).toISOString(),
+          seenSeq: seq,
           harness: entry.base,
           name: entry.label,
           room: roomOf.run({ input: { report: who.report, now } }),
@@ -531,6 +544,8 @@ const seenSaid = z.object({
   provider: z.string(),
   key: z.string().check(z.regex(/^(sub:[0-9a-f]{12})?$/)),
   at: z.string(),
+  /** the read's place in this server's order, for two reads in the same millisecond; 0 in a file from before */
+  seq: z.catch(z.number(), 0),
 });
 
 type Seen = z.infer<typeof seenSaid>;
@@ -596,7 +611,8 @@ export const seenNext = operation({
     const next = new Map(before.map((one) => [`${one.server}/${one.provider}`, one]));
     for (const one of now) {
       const was = next.get(`${one.server}/${one.provider}`);
-      if (!was || was.at <= one.at) next.set(`${one.server}/${one.provider}`, one);
+      const newer = !was || was.at < one.at || (was.at === one.at && was.seq <= one.seq);
+      if (newer) next.set(`${one.server}/${one.provider}`, one);
     }
 
     const seen = [...next.values()];
@@ -701,8 +717,9 @@ export const accountBook = operation({
     // each with the time its server was read; a profile that signs in with a token or a key now drops the key it had
     const now = placed.flatMap((one) => {
       const { server, provider } = one.place;
-      if (one.live) return [{ server, provider, key: one.key, at: one.seenAt }];
-      return one.kind === "subscription" ? [] : [{ server, provider, key: "", at: one.seenAt }];
+      const when = { at: one.seenAt, seq: one.seenSeq };
+      if (one.live) return [{ server, provider, key: one.key, ...when }];
+      return one.kind === "subscription" ? [] : [{ server, provider, key: "", ...when }];
     });
     const note = await seenWrite.run({ input: { path, now } });
 
