@@ -76,6 +76,8 @@ test("a usage read names the host's accounts: one it leaves out goes; its wait k
   expect(mergeProbes([wait], [read, wait], true)).toEqual([read, wait]);
   const back = { ...hb, ok: true, why: "", at: AT };
   expect(mergeProbes([read, hb], [back], false)).toEqual([read, back]);
+  // an account the last usage read left out is not brought back by a late heartbeat
+  expect(mergeProbes([read], [back], false)).toEqual([read]);
 });
 
 test("a kept probe that does not read is left out", () => {

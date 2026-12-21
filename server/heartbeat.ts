@@ -90,20 +90,22 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
 
   // one account on one host: start its chat, or read its last turn and beat again; a chat with work in hand waits; a
   // closed one (Paseo closes an idle runtime) wakes on the prompt, so it stays the account's chat
-  const one = async (port: PaseoPort, name: string, account: string, chats: PortAgent[], w: ReturnType<typeof probeWord>, cheap: { model: string; thinking: string }, tell: (p: Probe) => void): Promise<void> => {
+  const one = async (port: PaseoPort, name: string, account: string, chats: PortAgent[], w: ReturnType<typeof probeWord>, cheap: { model: string; thinking: string }, tell: (p: Probe) => void, live: () => boolean): Promise<void> => {
     const chat = chats.find((a) => a.labels.role === "heartbeat" && a.labels.account === account && a.labels.owner === o.owner);
     if (!chat) { await start(port, name, account, w, cheap); return; }
 
     // work in hand, or messages that wait in its queue (or a queue held): no news, and no second prompt
     // a queue that does not read (a host with no queue), or a port with no reader, is taken as held: no prompt into it
     const held = !port.queued || await port.queued(chat.id).catch((e: unknown) => { sayOnce(`accounts: ${account} on ${name}: the heartbeat's queue does not read: ${why(e)}`); return true; });
-    if (pending(chat) || held) return;
+    if (pending(chat) || held || !live()) return;
 
     // a chat moved to another account tells nothing of this one
     const moved = chat.provider ? chat.provider !== account : false;
     // a word is told at once: a next prompt that stalls does not hold it back
     const probe = moved ? null : await fresh(port, chat, name);
     if (probe) tell(probe);
+    // a beat past its host's bound acts on nothing more (a later beat may have read newer)
+    if (!live()) return;
     // a day-old chat makes way, and so does one on another model, thinking or folder than "probe" says now; once it is
     // archived. A day-old one that is not archived stays the account's chat; one that no longer matches gets no prompt
     // (it would beat on the wrong account or model)
@@ -139,7 +141,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
       const at = key + " " + id;
       if (inFlight.has(at)) { o.say?.(`accounts: ${id} on ${name}: its last heartbeat still runs; this one passes`); return; }
       inFlight.add(at);
-      try { await one(port, name, id, chats, w, cheap, (p) => o.probes?.(key, [p])); } finally { inFlight.delete(at); }
+      try { await one(port, name, id, chats, w, cheap, (p) => o.probes?.(key, [p]), live); } finally { inFlight.delete(at); }
     }));
   };
 

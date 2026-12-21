@@ -49,6 +49,8 @@ export function mergeProbes(kept: readonly Probe[], list: readonly Probe[], whol
   const next = new Map(whole ? [] : was);
   for (const p of list) {
     const old = was.get(p.id);
+    // a heartbeat names no account the last usage read left out (it may have been taken off the rotation meanwhile)
+    if (!whole && !old) continue;
     if (!whole && old && old.ok !== null && p.at <= old.at) continue;
     next.set(p.id, p.ok === null && old?.by === "heartbeat" && old.ok !== null ? old : p);
   }
