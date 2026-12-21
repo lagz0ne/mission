@@ -3,8 +3,6 @@ import { z } from "zod/mini";
 
 import {
   type AccountEntry,
-  compactChange,
-  type CompactRead,
   enginesChange,
   type EnginesRead,
   type ModelRow,
@@ -51,12 +49,6 @@ export const enginesDefaults = data<EnginesRead | { kind: "loading" }>({
   initial: { kind: "loading" },
 });
 
-/** Engines > Auto compacting as last read; `loading` until the first read answers. */
-export const compactRows = data<CompactRead | { kind: "loading" }>({
-  label: "engines.compact",
-  initial: { kind: "loading" },
-});
-
 const lost = { kind: "failed", error: "Connection lost. Refresh to try again." } as const;
 
 /**
@@ -68,11 +60,9 @@ const enginesReader = resource({
   label: "engines.reader",
   depends: {
     engines: bridge.api["engines.read"],
-    compact: bridge.api["compact.read"],
     defaults: enginesDefaults.controller,
-    rows: compactRows.controller,
   },
-  factory: ({ engines, compact, defaults, rows }, { clock }) => {
+  factory: ({ engines, defaults }, { clock }) => {
     const reuse = <T extends { kind: string }>(
       read: () => Promise<T>,
       set: (answer: T) => void,
@@ -107,10 +97,6 @@ const enginesReader = resource({
         () => engines.run({ input: {} }).catch(() => lost),
         (answer) => defaults.set(answer),
       ),
-      compact: reuse(
-        () => compact.run({ input: {} }).catch(() => lost),
-        (answer) => rows.set(answer),
-      ),
     };
   },
 });
@@ -133,28 +119,6 @@ export const saveEngines = operation({
       .run({ input })
       .catch(() => ({ kind: "refused", why: "Connection lost. Refresh to try again." }) as const);
     if (answer.kind === "saved") await readEngines.run({ input: {} });
-    return answer;
-  },
-});
-
-/** Reads when each Claude account's sessions compact, through the server. */
-export const readCompact = operation({
-  label: "engines.compact.read",
-  input: z.object({ automatic: z.optional(z.boolean()) }),
-  depends: { reader: enginesReader },
-  run: ({ reader }, { input }) => reader.compact(input.automatic),
-});
-
-/** Sets one account's compaction, then reads them all again. */
-export const saveCompact = operation({
-  label: "engines.compact.save",
-  input: compactChange,
-  depends: { save: bridge.api["compact.set"], readCompact },
-  run: async ({ save, readCompact }, { input }) => {
-    const answer = await save
-      .run({ input })
-      .catch(() => ({ kind: "refused", why: "Connection lost. Refresh to try again." }) as const);
-    if (answer.kind === "saved") await readCompact.run({ input: {} });
     return answer;
   },
 });

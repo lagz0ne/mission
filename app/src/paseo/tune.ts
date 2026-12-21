@@ -26,8 +26,50 @@ export const unlisted = data<Readonly<Record<string, string>>>({
   initial: {},
 });
 
+/** The models pinned on each provider, in order (its harness's pins): they come first in the picker. */
+export const pinned = data<Readonly<Record<string, readonly string[]>>>({
+  label: "paseo.chat.pinned",
+  initial: {},
+});
+
 /** The daemon's answer, as its client types it. */
 const listed = z.custom<Listed>();
+
+/** The pins in the daemon's config: a provider's own, else its harness's (what it extends). */
+const pinsSaid = z.object({
+  config: z.object({
+    providers: z.catch(
+      z.record(
+        z.string(),
+        z.object({
+          extends: z.optional(z.string()),
+          shownModels: z.optional(z.array(z.string())),
+        }),
+      ),
+      {},
+    ),
+  }),
+});
+
+/** A provider's models with its pinned ones first, in pin order; then the rest as the daemon lists them. */
+export const pinFirst = operation({
+  label: "paseo.chat.models.pins",
+  run: (_, { input }: { input: { models: readonly Model[]; pins: readonly string[] } }) => {
+    const first = input.pins.flatMap((id) => input.models.filter((one) => one.id === id));
+    return [...first, ...input.models.filter((one) => !input.pins.includes(one.id))];
+  },
+});
+
+/** A provider's pins in a config answer: its own, else its harness's; none when the config does not read. */
+export const pinsOf = operation({
+  label: "paseo.chat.models.pinsOf",
+  run: (_, { input: { config, provider } }: { input: { config: unknown; provider: string } }) => {
+    const sets = pinsSaid.safeParse(config).data?.config.providers ?? {};
+    const own = sets[provider] ?? {};
+    const base = sets[own.extends ?? ""] ?? {};
+    return own.shownModels ?? base.shownModels ?? [];
+  },
+});
 
 /** Reads the provider's models (for the agent's folder) into `models`; a provider read once is not read again. */
 export const loadModels = operation({
@@ -37,21 +79,37 @@ export const loadModels = operation({
     call: bridge.api["daemon.call"],
     models: models.controller,
     unlisted: unlisted.controller,
+    pinned: pinned.controller,
+    pinFirst,
+    pinsOf,
   },
-  run: async ({ call, models, unlisted }, { input: { provider, cwd, server } }) => {
+  run: async (
+    { call, models, unlisted, pinned, pinFirst, pinsOf },
+    { input: { provider, cwd, server } },
+  ) => {
     const key = server ? JSON.stringify([server, provider]) : provider;
     if (models.get()[key] !== undefined) return { kind: "kept" } as const;
 
-    const answer = await call.run({
-      input: { method: "listProviderModels", args: [provider, { cwd }], server },
-    });
+    // the pins come with the config of the same server; a config that does not read pins nothing
+    const [config, answer] = await Promise.all([
+      call.run({ input: { method: "getDaemonConfig", args: [], server } }),
+      call.run({ input: { method: "listProviderModels", args: [provider, { cwd }], server } }),
+    ]);
     switch (answer.kind) {
       case "failed":
         unlisted.set({ ...unlisted.get(), [key]: answer.error });
         return answer;
       case "done": {
         const read = listed.parse(answer.value);
-        models.set({ ...models.get(), [key]: read.models ?? [] });
+        const said = config.kind === "done" ? config.value : null;
+        const pins = pinsOf.run({ input: { config: said, provider } });
+
+        pinned.set({ ...pinned.get(), [key]: pins });
+        models.set({
+          ...models.get(),
+          [key]: pinFirst.run({ input: { models: read.models ?? [], pins } }),
+        });
+
         // a read that worked ends an earlier failure's line
         const { [key]: _gone, ...rest } = unlisted.get();
         unlisted.set(rest);

@@ -1,0 +1,374 @@
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { preset } from "@tinkered/core/testing";
+import { expect, test } from "vite-plus/test";
+
+import type { HarnessRead, HarnessSaved } from "@/paseo/account-contract";
+import { link, paseoServer } from "@/paseo/bridge.server";
+import { harnessRead, harnessSet } from "@/paseo/harness.server";
+
+import { fakeLink } from "./browser/paseo-side";
+
+// Engines > Harnesses on the server: each harness of every server, and a change written on each one. A fake daemon
+// keeps its config as Paseo does: in memory a patch merges key by key, on disk a provider's keys are replaced whole.
+
+type Provider = {
+  extends?: string;
+  label?: string;
+  enabled?: boolean;
+  env?: Record<string, string>;
+  shownModels?: string[];
+};
+
+type Daemon = {
+  memory: Record<string, Provider>;
+  disk: Record<string, Provider>;
+  fails?: string;
+  keeps?: boolean;
+};
+
+const snapshotOf = (daemon: Daemon) => ({
+  entries: [
+    {
+      provider: "claude",
+      label: "Claude Code",
+      status: "ready",
+      enabled: daemon.memory.claude?.enabled ?? true,
+      models: [
+        { id: "opus", label: "Opus", contextWindowMaxTokens: 1_000_000 },
+        { id: "sonnet", label: "Sonnet" },
+        { id: "haiku", label: "Haiku" },
+      ],
+    },
+    { provider: "work", label: "Work", status: "ready", enabled: true, models: [{ id: "opus" }] },
+    { provider: "codex", label: "Codex", status: "ready", enabled: true, models: [{ id: "gpt" }] },
+    {
+      provider: "gemini",
+      label: "Gemini",
+      status: "unavailable",
+      enabled: daemon.memory.gemini?.enabled ?? true,
+      models: [],
+    },
+  ],
+});
+
+/** A daemon with a Claude profile on its own folder; `fails`: its patches throw. */
+const daemon = (more: Partial<Daemon> = {}): Daemon => {
+  const providers = (): Record<string, Provider> => ({
+    claude: { env: { OTHER: "x" }, shownModels: ["opus"] },
+    work: {
+      extends: "claude",
+      label: "Work",
+      env: { CLAUDE_CONFIG_DIR: "/c", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "50" },
+    },
+  });
+  return { memory: providers(), disk: providers(), keeps: true, ...more };
+};
+
+/** Paseo's two merges: deep in memory, one level on disk. */
+const patchInto = (one: Daemon, patch: Record<string, Provider>) => {
+  for (const [id, change] of Object.entries(patch)) {
+    const was = one.memory[id] ?? {};
+    one.memory[id] = {
+      ...was,
+      ...change,
+      ...(change.env ? { env: { ...was.env, ...change.env } } : {}),
+    };
+    one.disk[id] = { ...one.disk[id], ...change };
+  }
+};
+
+/** This server and box online, lab offline; each call goes to its own daemon. */
+async function servers(home = daemon(), box = daemon()) {
+  const calls: { method: string; server?: string; args: readonly unknown[] }[] = [];
+  const hosts = {
+    hosts: [
+      { serverId: "srv_box", label: "box", status: "online", enabled: true },
+      { serverId: "srv_lab", label: "lab", status: "offline", enabled: true },
+    ],
+  };
+  const reads: Record<string, (one: Daemon) => unknown> = {
+    getLastServerInfoMessage: () => ({ serverId: "home" }),
+    listHosts: () => hosts,
+    getProvidersSnapshot: snapshotOf,
+    getDaemonConfig: (one) => ({ config: { providers: structuredClone(one.memory) } }),
+  };
+  const call = async (method: string, args: readonly unknown[], server?: string) => {
+    calls.push({ method, server, args });
+    const one = server === "srv_box" ? box : home;
+    const read = reads[method];
+    if (read) return read(one);
+    if (method !== "patchDaemonConfig") return null;
+
+    if (one.fails) throw new Error(one.fails);
+    if (one.keeps) patchInto(one, Object(args[0]).providers);
+    return {};
+  };
+
+  const fake = fakeLink([], false, { call });
+  const scope = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
+    presets: [preset(link, async () => fake.link)],
+  }).ready;
+  const patches = (server?: string) =>
+    calls
+      .filter((one) => one.method === "patchDaemonConfig" && one.server === server)
+      .map((one) => one.args[0]);
+  return { scope, home, box, patches };
+}
+
+/** A harness of a read, or the test stops. */
+function harnessIn(read: HarnessRead, id: string) {
+  const one =
+    read.kind === "read" ? read.harnesses.find((harness) => harness.id === id) : undefined;
+  if (!one) throw new Error(`no harness ${id}`);
+  return one;
+}
+
+/** What a change did on each server, in order; a refusal stops the test. */
+function states(said: HarnessSaved) {
+  if (said.kind === "refused") throw new Error(said.why);
+  return said.servers.map((one) => one.state);
+}
+
+/** A provider as the daemon keeps it on disk. */
+const onDisk = (one: Daemon, id: string): Provider => one.disk[id] ?? {};
+
+test("each harness of every server: its accounts, pins and compact; one not used; a host offline", async () => {
+  const home = daemon();
+  home.memory.claude = {
+    ...home.memory.claude,
+    env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "80" },
+  };
+  const { scope } = await servers(home);
+
+  try {
+    const read = await scope.run(harnessRead, { input: {} });
+    if (read.kind !== "read") throw new Error(read.error);
+
+    expect(read.offline).toEqual([{ server: "srv_lab", name: "lab" }]);
+    expect(read.harnesses.map((one) => [one.id, one.label, one.inUse])).toEqual([
+      ["claude", "Claude Code", true],
+      ["codex", "Codex", true],
+      ["gemini", "Gemini", false],
+    ]);
+
+    const claude = harnessIn(read, "claude");
+    expect(claude.pins).toEqual(["opus"]);
+    expect(claude.compact).toEqual({ window: 400_000, pct: 80, off: false });
+    expect(claude.compacts).toBe(true);
+    expect(claude.models).toEqual([
+      { id: "opus", label: "Opus", max: 1_000_000 },
+      { id: "sonnet", label: "Sonnet", max: null },
+      { id: "haiku", label: "Haiku", max: null },
+    ]);
+    expect(
+      claude.servers.map((at) => [at.server, at.name, at.accounts.map((one) => one.id)]),
+    ).toEqual([
+      ["home", "This server", ["claude", "work"]],
+      ["srv_box", "box", ["claude", "work"]],
+    ]);
+    // box's own compact is Claude Code's default: it differs from this server's
+    expect(claude.servers.map((at) => at.compact.window)).toEqual([400_000, null]);
+    expect(harnessIn(read, "gemini").servers.map((at) => at.on)).toEqual([true, true]);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("compact is set once on the base of each server; a write keeps CLAUDE_CONFIG_DIR and every other env key", async () => {
+  const { scope, home, box, patches } = await servers();
+
+  try {
+    const input = {
+      kind: "compact",
+      harness: "claude",
+      off: false,
+      window: 300_000,
+      pct: 70,
+    } as const;
+    expect(await scope.run(harnessSet, { input })).toEqual({
+      kind: "saved",
+      servers: [
+        { server: "home", name: "This server", state: "set", why: "" },
+        { server: "srv_box", name: "box", state: "set", why: "" },
+        { server: "srv_lab", name: "lab", state: "offline", why: "" },
+      ],
+    });
+    // the whole env goes in the patch: on disk Paseo replaces it
+    expect(patches()).toEqual([
+      {
+        providers: {
+          claude: {
+            env: {
+              OTHER: "x",
+              CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000",
+              CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "70",
+            },
+          },
+          // the profile's own % would win over the base: it takes the same values
+          work: {
+            env: {
+              CLAUDE_CONFIG_DIR: "/c",
+              CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "70",
+              CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000",
+            },
+          },
+        },
+      },
+    ]);
+    for (const one of [home, box]) {
+      expect(onDisk(one, "work").env).toEqual({
+        CLAUDE_CONFIG_DIR: "/c",
+        CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "70",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000",
+      });
+      expect(onDisk(one, "claude").env).toEqual({
+        OTHER: "x",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000",
+        CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "70",
+      });
+    }
+
+    // off sets DISABLE_AUTO_COMPACT; on again turns it to 0, as Paseo cannot take a key out of the env
+    await scope.run(harnessSet, { input: { ...input, off: true } });
+    expect(onDisk(home, "claude").env).toMatchObject({ DISABLE_AUTO_COMPACT: "1" });
+    expect(onDisk(home, "work").env).toMatchObject({ DISABLE_AUTO_COMPACT: "1" });
+
+    await scope.run(harnessSet, { input });
+    expect(onDisk(home, "claude").env).toMatchObject({ DISABLE_AUTO_COMPACT: "0" });
+    expect(onDisk(home, "work").env).toMatchObject({ CLAUDE_CONFIG_DIR: "/c" });
+
+    expect(await scope.run(harnessSet, { input: { ...input, harness: "codex" } })).toEqual({
+      kind: "refused",
+      why: "Codex compacts by its own settings: Mission sets Claude Code's only",
+    });
+    expect(await scope.run(harnessSet, { input: { ...input, harness: "nope" } })).toEqual({
+      kind: "refused",
+      why: "nope is no harness on any server",
+    });
+  } finally {
+    await scope.close();
+  }
+});
+
+test("pins go in order on the base and each profile on it, where the harness has an account", async () => {
+  const { scope, home, box, patches } = await servers();
+
+  try {
+    const input = { kind: "pins" as const, harness: "claude", pins: ["sonnet", "opus"] };
+    expect(states(await scope.run(harnessSet, { input }))).toEqual(["set", "set", "offline"]);
+    expect(patches("srv_box")).toEqual([
+      {
+        providers: {
+          claude: { shownModels: ["sonnet", "opus"] },
+          work: { shownModels: ["sonnet", "opus"] },
+        },
+      },
+    ]);
+    for (const one of [home, box]) {
+      expect(onDisk(one, "claude").shownModels).toEqual(["sonnet", "opus"]);
+      // a pin write leaves the env alone
+      expect(onDisk(one, "work")).toMatchObject({
+        shownModels: ["sonnet", "opus"],
+        env: { CLAUDE_CONFIG_DIR: "/c" },
+      });
+    }
+
+    const read = await scope.run(harnessRead, { input: {} });
+    expect(harnessIn(read, "claude").pins).toEqual(["sonnet", "opus"]);
+
+    expect(await scope.run(harnessSet, { input: { ...input, pins: ["opus", "nano"] } })).toEqual({
+      kind: "refused",
+      why: "Claude Code has no model nano",
+    });
+    expect(await scope.run(harnessSet, { input: { ...input, pins: ["opus", "opus"] } })).toEqual({
+      kind: "refused",
+      why: "A model is pinned twice",
+    });
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a harness not used is turned off on each server, and on again; one with an account is refused", async () => {
+  const { scope, home, box, patches } = await servers();
+
+  try {
+    const off = await scope.run(harnessSet, {
+      input: { kind: "on", harness: "gemini", on: false },
+    });
+    expect(states(off)).toEqual(["set", "set", "offline"]);
+    expect(patches()).toEqual([{ providers: { gemini: { enabled: false } } }]);
+    expect([onDisk(home, "gemini").enabled, onDisk(box, "gemini").enabled]).toEqual([false, false]);
+
+    const read = await scope.run(harnessRead, { input: {} });
+    expect(harnessIn(read, "gemini").servers.map((at) => at.on)).toEqual([false, false]);
+
+    await scope.run(harnessSet, { input: { kind: "on", harness: "gemini", on: true } });
+    expect([onDisk(home, "gemini").enabled, onDisk(box, "gemini").enabled]).toEqual([true, true]);
+
+    expect(
+      await scope.run(harnessSet, { input: { kind: "on", harness: "claude", on: false } }),
+    ).toEqual({
+      kind: "refused",
+      why: "Claude Code has an account: retire its accounts first",
+    });
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a server that fails says failed and why; the others are still set; one that does not keep it says so", async () => {
+  const { scope, home } = await servers(daemon({ keeps: false }), daemon({ fails: "box is gone" }));
+
+  try {
+    const said = await scope.run(harnessSet, {
+      input: { kind: "pins", harness: "claude", pins: ["haiku"] },
+    });
+    expect(said).toEqual({
+      kind: "saved",
+      servers: [
+        {
+          server: "home",
+          name: "This server",
+          state: "failed",
+          why: "Paseo did not keep the change",
+        },
+        { server: "srv_box", name: "box", state: "failed", why: "box is gone" },
+        { server: "srv_lab", name: "lab", state: "offline", why: "" },
+      ],
+    });
+    home.keeps = true;
+    const again = await scope.run(harnessSet, {
+      input: { kind: "pins", harness: "claude", pins: ["haiku"] },
+    });
+    expect(states(again)).toEqual(["set", "failed", "offline"]);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a daemon that does not answer: the read fails and says why, and a change is refused with it", async () => {
+  const fake = fakeLink([], false, {
+    call: async () => {
+      throw new Error("daemon gone");
+    },
+  });
+  const scope = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
+    presets: [preset(link, async () => fake.link)],
+  }).ready;
+
+  try {
+    expect(await scope.run(harnessRead, { input: {} })).toEqual({
+      kind: "failed",
+      error: "daemon gone",
+    });
+    expect(
+      await scope.run(harnessSet, { input: { kind: "on", harness: "claude", on: true } }),
+    ).toEqual({ kind: "refused", why: "daemon gone" });
+  } finally {
+    await scope.close();
+  }
+});

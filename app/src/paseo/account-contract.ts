@@ -61,30 +61,85 @@ export const enginesChange = z.object({
 
 export type EnginesChange = z.infer<typeof enginesChange>;
 
-/** Engines > Auto compacting: when a Claude account's sessions compact (Claude Code's env, in Paseo's provider settings). */
-export type CompactRow = {
-  id: string;
-  label: string;
+/** When a harness's sessions compact (Claude Code's env, on its base provider). */
+export type HarnessCompact = {
   /** CLAUDE_CODE_AUTO_COMPACT_WINDOW: the tokens a session counts as its window; null: Claude Code's own */
   window: number | null;
   /** CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: the % of that window at which it compacts; null: Claude Code's own */
   pct: number | null;
   /** DISABLE_AUTO_COMPACT is set: it never compacts by itself */
   off: boolean;
-  /** each model's whole window, as the daemon says it (null: not said) */
-  models: { id: string; label: string; max: number | null }[];
 };
 
-export type CompactRead = { kind: "read"; rows: CompactRow[] } | { kind: "failed"; error: string };
+/** One harness on one server: what its base provider says there. */
+export type HarnessServer = {
+  server: string;
+  name: string;
+  /** the base provider is on there */
+  on: boolean;
+  /** the accounts of this harness there: on, and able to run */
+  accounts: { id: string; label: string }[];
+  pins: string[];
+  compact: HarnessCompact;
+};
 
-/** Engines > Auto compacting, changed for one account. Paseo merges env by key: a value can change, not go. */
-export const compactChange = z.object({
-  id: account,
-  window: z.int().check(z.gte(10_000), z.lte(10_000_000)),
-  pct: z.int().check(z.gte(1), z.lte(100)),
-});
+/**
+ * Engines > Harnesses: one harness (Paseo's base provider: claude, codex, ...) as all servers have it. Pins and
+ * compact are this server's, else the first server's that has the harness.
+ */
+export type Harness = {
+  id: string;
+  label: string;
+  /** it has an account on some server */
+  inUse: boolean;
+  /** the models pinned, in order; the first one is the default */
+  pins: string[];
+  compact: HarnessCompact;
+  /** Mission can set its auto compact: only Claude Code reads it from its env */
+  compacts: boolean;
+  /** each model once, with its whole window (null: not said) */
+  models: { id: string; label: string; max: number | null }[];
+  servers: HarnessServer[];
+};
 
-export type CompactChange = z.infer<typeof compactChange>;
+export type HarnessRead =
+  | { kind: "read"; harnesses: Harness[]; offline: { server: string; name: string }[] }
+  | { kind: "failed"; error: string };
+
+const harnessId = z.string().check(z.regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/));
+
+/** A change to one harness, written on each server that has it. */
+export const harnessChange = z.discriminatedUnion("kind", [
+  /** the models pinned, in order: the first is the default */
+  z.object({
+    kind: z.literal("pins"),
+    harness: harnessId,
+    pins: z.array(z.string().check(z.minLength(1))).check(z.maxLength(50)),
+  }),
+  z.object({
+    kind: z.literal("compact"),
+    harness: harnessId,
+    off: z.boolean(),
+    window: z.int().check(z.gte(10_000), z.lte(10_000_000)),
+    pct: z.int().check(z.gte(1), z.lte(100)),
+  }),
+  z.object({ kind: z.literal("on"), harness: harnessId, on: z.boolean() }),
+]);
+
+export type HarnessChange = z.infer<typeof harnessChange>;
+
+/** What a change did on one server. */
+export type HarnessSaid = {
+  server: string;
+  name: string;
+  state: "set" | "failed" | "offline";
+  why: string;
+};
+
+export type HarnessSaved =
+  | { kind: "saved"; servers: HarnessSaid[] }
+  | { kind: "refused"; why: string };
+
 export type EnginesSaved = { kind: "saved" } | { kind: "refused"; why: string };
 
 export type AccountBook = { server: string; entries: AccountEntry[]; models?: ModelRow[] };

@@ -1,0 +1,678 @@
+import { useData, useRun } from "@tinkered/react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  GripVertical,
+  Pin,
+  PinOff,
+  Star,
+  X,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+
+import type { Harness, HarnessRead, HarnessSaved } from "./account-contract";
+import { harnessRows, openHarness, pickHarness, setHarness } from "./harness";
+
+// Engines > Harnesses (docs/research/horrible-account/ux.md 5.7): the harnesses with an account, each with its pins,
+// its auto compact and how its accounts work; the rest fold away, off on every server. At 1024 px and up the list
+// and the open harness sit side by side; on a phone the list shows, then the harness on a page of its own.
+
+const field = "h-9 w-full min-w-0 rounded-md border bg-transparent px-2 text-sm";
+const section = "flex flex-col gap-2";
+const why = "text-xs text-muted-foreground";
+
+/** The tab: loading, a read that failed, or the harnesses. */
+export function HarnessesSection() {
+  const got = useData(harnessRows);
+  switch (got.kind) {
+    case "loading":
+      return (
+        <p role="status" className="mx-auto max-w-2xl px-1 text-xs text-muted-foreground">
+          Loading harnesses…
+        </p>
+      );
+    case "failed":
+      return (
+        <p role="alert" className="mx-auto max-w-2xl px-1 text-xs text-destructive">
+          Could not read the harnesses: {got.error}
+        </p>
+      );
+    case "read":
+      return <Harnesses got={got} />;
+  }
+}
+
+/** The list, and the harness open (on a desktop, the first in use when none is picked). */
+function Harnesses({ got }: { got: Extract<HarnessRead, { kind: "read" }> }) {
+  const open = useData(openHarness);
+  const used = got.harnesses.filter((one) => one.inUse);
+  const shown = got.harnesses.find((one) => one.id === open) ?? used[0];
+  return (
+    <div
+      data-harnesses
+      className="mx-auto grid w-full max-w-6xl items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]"
+    >
+      <div className={"flex min-w-0 flex-col gap-4" + (open ? " max-lg:hidden" : "")}>
+        <HarnessList
+          used={used}
+          unused={got.harnesses.filter((one) => !one.inUse)}
+          open={shown?.id}
+        />
+        {got.offline.map((one) => (
+          <p
+            key={one.server}
+            data-harness-offline={one.server}
+            className="px-1 text-xs text-destructive"
+          >
+            {one.name}: offline. Its settings wait until it is back.
+          </p>
+        ))}
+      </div>
+      {shown ? (
+        <div className={"min-w-0" + (open ? "" : " max-lg:hidden")}>
+          <HarnessDetail key={shown.id} harness={shown} offline={got.offline} />
+        </div>
+      ) : (
+        <p className="px-1 text-sm text-muted-foreground max-lg:hidden">
+          No harness has an account yet. Add one in Accounts.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The first letter of a harness, in a square: its mark in the list and the detail. */
+function Glyph({ harness, large }: { harness: Harness; large?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={
+        "flex shrink-0 items-center justify-center rounded-md border bg-muted font-medium " +
+        (large ? "size-10 text-base" : "size-8 text-sm")
+      }
+    >
+      {harness.label.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+/** When a harness compacts, in a few words. */
+function CompactWords({ harness }: { harness: Harness }) {
+  const { window, pct, off } = harness.compact;
+  const words = !harness.compacts
+    ? "Compacts by its own settings"
+    : off
+      ? "Compacts: off"
+      : window === null && pct === null
+        ? "Compacts at Claude Code's own default"
+        : `Compacts at ${pct ?? "its own"} % of ${window === null ? "its window" : Math.round(window / 1000) + "k"}`;
+  return <span className="text-xs text-muted-foreground">{words}</span>;
+}
+
+/** The harnesses in use, one card each; the rest in a closed fold, off on every server. */
+function HarnessList({
+  used,
+  unused,
+  open,
+}: {
+  used: readonly Harness[];
+  unused: readonly Harness[];
+  open: string | undefined;
+}) {
+  const pick = useRun(pickHarness);
+  return (
+    <>
+      <section className={section}>
+        <div className="flex items-baseline justify-between gap-2 px-1">
+          <h2 className="text-sm font-medium">In use</h2>
+          <span className={why}>a harness shows here once it has an account</span>
+        </div>
+        <div className="divide-y rounded-md border bg-card">
+          {used.map((harness) => {
+            const accounts = new Set(
+              harness.servers.flatMap((at) => at.accounts.map((one) => one.id)),
+            );
+            return (
+              <button
+                key={harness.id}
+                type="button"
+                data-harness={harness.id}
+                aria-current={harness.id === open}
+                onClick={() => pick.run({ input: { id: harness.id } })}
+                className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent/60 aria-current:bg-primary/5"
+              >
+                <Glyph harness={harness} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-sm font-medium">{harness.label}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {accounts.size} account{accounts.size === 1 ? "" : "s"} · {harness.pins.length}{" "}
+                    model
+                    {harness.pins.length === 1 ? "" : "s"} pinned
+                  </span>
+                  <CompactWords harness={harness} />
+                </span>
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+              </button>
+            );
+          })}
+          {used.length ? null : (
+            <p className="px-3 py-3 text-sm text-muted-foreground">
+              No harness has an account yet.
+            </p>
+          )}
+        </div>
+      </section>
+      {unused.length ? <Unused unused={unused} /> : null}
+    </>
+  );
+}
+
+/** The harnesses with no account: each off on every server, or a button to turn it off where it is still on. */
+function Unused({ unused }: { unused: readonly Harness[] }) {
+  const save = useRun(setHarness);
+  return (
+    <details data-unused className="group/unused rounded-md border bg-card">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden="true" className="size-4 group-open/unused:rotate-90" />
+        Not used ({unused.length}) · off on every server
+      </summary>
+      <p className={"px-3 pb-2 " + why}>
+        They do not show in model pickers or new chats. Adding an account turns one on.
+      </p>
+      <div className="divide-y border-t">
+        {unused.map((harness) => {
+          const on = harness.servers.filter((at) => at.on);
+          return (
+            <div
+              key={harness.id}
+              data-unused-harness={harness.id}
+              className="flex min-h-12 items-center gap-3 px-3 py-2"
+            >
+              <Glyph harness={harness} />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-sm">{harness.label}</span>
+                <span className="text-xs text-muted-foreground">
+                  {on.length
+                    ? "Still on: " + on.map((at) => at.name).join(", ")
+                    : "Off on every server"}
+                </span>
+              </span>
+              <Button
+                size="sm"
+                variant="plain"
+                disabled={save.status === "pending"}
+                onClick={() =>
+                  save.run({ input: { kind: "on", harness: harness.id, on: on.length === 0 } })
+                }
+              >
+                {on.length ? "Turn off" : "Turn on"}
+              </Button>
+            </div>
+          );
+        })}
+      </div>
+      <div className="px-3 pb-2 empty:hidden">
+        <Said said={save.data} what="Turned" />
+      </div>
+    </details>
+  );
+}
+
+/** One harness: its pins, its auto compact, how its accounts work, and the accounts on it. */
+function HarnessDetail({
+  harness,
+  offline,
+}: {
+  harness: Harness;
+  offline: readonly { server: string; name: string }[];
+}) {
+  const pick = useRun(pickHarness);
+  const accounts = harness.servers.flatMap((at) =>
+    at.accounts.map((one) => ({ ...one, server: at.server, where: at.name })),
+  );
+  const servers = harness.servers.filter((at) => at.accounts.length).length;
+  return (
+    <div data-harness-detail={harness.id} className="flex flex-col gap-6">
+      <button
+        type="button"
+        onClick={() => pick.run({ input: { id: null } })}
+        className="sticky top-0 z-10 -mx-4 flex min-h-11 items-center gap-1 border-b bg-background px-2 text-sm lg:hidden"
+      >
+        <ChevronLeft aria-hidden="true" className="size-4" />
+        Harnesses
+      </button>
+      <div className="flex items-center gap-3">
+        <Glyph harness={harness} large />
+        <div className="flex min-w-0 flex-col">
+          <h2 className="text-base font-medium">{harness.label}</h2>
+          <span className="text-xs text-muted-foreground">
+            {accounts.length} account{accounts.length === 1 ? "" : "s"} on {servers} server
+            {servers === 1 ? "" : "s"}
+          </span>
+        </div>
+      </div>
+      <MyModels harness={harness} />
+      <AutoCompact harness={harness} offline={offline} />
+      <Nature harness={harness} />
+      <section className={section}>
+        <h3 className="text-sm font-medium">Accounts on it</h3>
+        <div className="divide-y rounded-md border bg-card">
+          {accounts.map((one) => (
+            <div
+              key={one.server + "/" + one.id}
+              className="flex min-h-11 items-center justify-between gap-2 px-3 text-sm"
+            >
+              <span>{one.label}</span>
+              <span className="text-xs text-muted-foreground">{one.where}</span>
+            </div>
+          ))}
+          {accounts.length ? null : (
+            <p className="px-3 py-3 text-sm text-muted-foreground">No account.</p>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** My models: the pins in order, the first the default; drag or the arrows order them. The rest fold below. */
+function MyModels({ harness }: { harness: Harness }) {
+  const save = useRun(setHarness);
+  const pins = harness.pins;
+  const name = (id: string) => harness.models.find((one) => one.id === id)?.label ?? id;
+  const rest = harness.models.filter((one) => !pins.includes(one.id));
+  const busy = save.status === "pending";
+  // the pins in a new order: `id` moved to `at`
+  const moved = (id: string, at: number) => {
+    const rest = pins.filter((one) => one !== id);
+    return [...rest.slice(0, at), id, ...rest.slice(at)];
+  };
+  const write = (next: string[]) =>
+    save.run({ input: { kind: "pins", harness: harness.id, pins: next } });
+
+  return (
+    <section data-my-models className={section}>
+      <div className="flex items-center gap-2">
+        <h3 className="text-sm font-medium">My models</h3>
+        {busy ? <Spinner /> : null}
+      </div>
+      <p className={why}>
+        Pinned models come first in every model picker. Drag to order. The star is the default.
+      </p>
+      <div
+        className="divide-y rounded-md border bg-card"
+        onDragOver={(event) => event.preventDefault()}
+      >
+        {pins.map((id, index) => (
+          <div
+            key={id}
+            data-pin={id}
+            draggable
+            onDragStart={(event) => event.dataTransfer.setData("text/plain", id)}
+            onDrop={(event) => {
+              event.preventDefault();
+              const from = event.dataTransfer.getData("text/plain");
+              if (pins.includes(from) && from !== id) write(moved(from, index));
+            }}
+            className="flex min-h-11 items-center gap-2 px-2"
+          >
+            <GripVertical
+              aria-hidden="true"
+              className="size-4 shrink-0 cursor-grab text-muted-foreground"
+            />
+            <span className="min-w-0 flex-1 truncate text-sm">
+              {name(id)}
+              {index === 0 ? (
+                <span className="ml-2 rounded border px-1.5 py-0.5 text-xs text-muted-foreground">
+                  default
+                </span>
+              ) : null}
+            </span>
+            <Button
+              size="icon-compact"
+              variant="ghost"
+              aria-label={"Make " + name(id) + " the default"}
+              aria-pressed={index === 0}
+              disabled={busy || index === 0}
+              onClick={() => write(moved(id, 0))}
+            >
+              <Star className={index === 0 ? "fill-current" : undefined} />
+            </Button>
+            <Button
+              size="icon-compact"
+              variant="ghost"
+              aria-label={"Move " + name(id) + " up"}
+              disabled={busy || index === 0}
+              onClick={() => write(moved(id, index - 1))}
+            >
+              <ArrowUp />
+            </Button>
+            <Button
+              size="icon-compact"
+              variant="ghost"
+              aria-label={"Move " + name(id) + " down"}
+              disabled={busy || index === pins.length - 1}
+              onClick={() => write(moved(id, index + 1))}
+            >
+              <ArrowDown />
+            </Button>
+            <Button
+              size="icon-compact"
+              variant="ghost"
+              aria-label={"Unpin " + name(id)}
+              disabled={busy}
+              onClick={() => write(pins.filter((one) => one !== id))}
+            >
+              <PinOff />
+            </Button>
+          </div>
+        ))}
+        {pins.length ? null : (
+          <p className="px-3 py-3 text-sm text-muted-foreground">
+            No model pinned: pickers list every model.
+          </p>
+        )}
+      </div>
+      <details data-all-models className="group/all rounded-md border bg-card">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
+          <ChevronRight aria-hidden="true" className="size-4 group-open/all:rotate-90" />
+          All models ({rest.length} more)
+        </summary>
+        <div className="divide-y border-t">
+          {rest.map((one) => (
+            <div
+              key={one.id}
+              data-unpinned={one.id}
+              className="flex min-h-11 items-center gap-2 px-3"
+            >
+              <span className="min-w-0 flex-1 truncate text-sm">{one.label}</span>
+              <Button
+                size="icon-compact"
+                variant="ghost"
+                aria-label={"Pin " + one.label}
+                disabled={busy}
+                onClick={() => write([...pins, one.id])}
+              >
+                <Pin />
+              </Button>
+            </div>
+          ))}
+        </div>
+      </details>
+      <Said said={save.data} what="Pinned" />
+    </section>
+  );
+}
+
+/** Auto compact: on or off, the window and the %, once for every account on every server; each server's state. */
+function AutoCompact({
+  harness,
+  offline,
+}: {
+  harness: Harness;
+  offline: readonly { server: string; name: string }[];
+}) {
+  const save = useRun(setHarness);
+  if (!harness.compacts) {
+    return (
+      <section className={section}>
+        <h3 className="text-sm font-medium">Auto compact</h3>
+        <p className={why}>
+          {harness.label} compacts by its own settings. Mission sets Claude Code's only.
+        </p>
+      </section>
+    );
+  }
+
+  const { compact } = harness;
+  const biggest = Math.max(0, ...harness.models.map((one) => one.max ?? 0));
+  const window = compact.window ?? biggest;
+  const same = (at: Harness["servers"][number]) =>
+    at.compact.window === compact.window &&
+    at.compact.pct === compact.pct &&
+    at.compact.off === compact.off;
+  return (
+    <section data-auto-compact className={section}>
+      <h3 className="text-sm font-medium">Auto compact</h3>
+      <p className={why}>
+        When a session compacts. One setting for every {harness.label} account, on every server.
+      </p>
+      <form
+        aria-label={"Auto compact of " + harness.id}
+        className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 rounded-md border bg-card px-3 py-3 sm:grid-cols-[8rem_10rem_1fr]"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          save.run({
+            input: {
+              kind: "compact",
+              harness: harness.id,
+              off: fields.get("on") !== "on",
+              window: Number(fields.get("window")) * 1000,
+              pct: Number(fields.get("pct")),
+            },
+          });
+        }}
+      >
+        <span className="text-sm text-muted-foreground">Compact</span>
+        <label className="flex items-center gap-2 text-sm sm:col-span-2">
+          <input name="on" type="checkbox" defaultChecked={!compact.off} className="size-4" />
+          On: it compacts by itself
+        </label>
+        <label htmlFor={"window-" + harness.id} className="text-sm text-muted-foreground">
+          Window
+        </label>
+        <span className="flex items-center gap-2">
+          <input
+            id={"window-" + harness.id}
+            name="window"
+            type="number"
+            min={10}
+            max={10000}
+            required
+            defaultValue={window ? Math.round(window / 1000) : ""}
+            className={field}
+          />
+          <span className="text-xs text-muted-foreground">k</span>
+        </span>
+        <span className="text-xs text-muted-foreground max-sm:col-span-2">
+          the window a session counts
+        </span>
+        <label htmlFor={"pct-" + harness.id} className="text-sm text-muted-foreground">
+          At
+        </label>
+        <span className="flex items-center gap-2">
+          <input
+            id={"pct-" + harness.id}
+            name="pct"
+            type="number"
+            min={1}
+            max={100}
+            required
+            defaultValue={compact.pct ?? ""}
+            className={field}
+          />
+          <span className="text-xs text-muted-foreground">%</span>
+        </span>
+        <span className="text-xs text-muted-foreground max-sm:col-span-2">
+          {compact.pct && window
+            ? `now: compacts at ${Math.round((window * compact.pct) / 100_000)}k tokens`
+            : ""}
+        </span>
+        <div className="col-span-full flex flex-wrap gap-1.5">
+          {harness.servers.map((at) => (
+            <span
+              key={at.server}
+              data-compact-server={at.server}
+              className="flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs"
+            >
+              {same(at) ? (
+                <Check aria-hidden="true" className="size-3" />
+              ) : (
+                <X aria-hidden="true" className="size-3" />
+              )}
+              {at.name} {same(at) ? "set" : "differs"}
+            </span>
+          ))}
+          {offline.map((one) => (
+            <span
+              key={one.server}
+              className="flex items-center gap-1 rounded border border-dashed px-1.5 py-0.5 text-xs text-muted-foreground"
+            >
+              <Clock aria-hidden="true" className="size-3" />
+              {one.name} waits: offline
+            </span>
+          ))}
+        </div>
+        <div className="col-span-full">
+          <Button type="submit" variant="primary" disabled={save.status === "pending"}>
+            {save.status === "pending" ? <Spinner /> : null}
+            Save for all servers
+          </Button>
+        </div>
+        <div className="col-span-full empty:hidden">
+          <Said said={save.data} what="Set" />
+        </div>
+      </form>
+    </section>
+  );
+}
+
+/** How each kind of account signs in and reports room (ux.md section 4), by harness. */
+const natures: Record<string, readonly (readonly [string, string, string, string, string])[]> = {
+  claude: [
+    [
+      "Subscription",
+      "Browser login on each server",
+      "Read by Claude: 5 h and week",
+      "Many: one plan, one room",
+      "Renews by itself",
+    ],
+    [
+      "Token",
+      "claude setup-token, pasted once",
+      "Not shown: a probe reads it",
+      "One only",
+      "About 1 year",
+    ],
+    ["API key", "Console key, pasted", "Spend, no limit windows", "Many", "When revoked"],
+  ],
+  codex: [
+    [
+      "Subscription",
+      "ChatGPT login with a device code",
+      "Read by Codex: 5 h and week",
+      "Many: one plan, one room",
+      "Renews by itself",
+    ],
+    ["API key", "OpenAI key, pasted", "Spend", "Many", "When revoked"],
+  ],
+  muse: [["Any", "muse login, or META_API_KEY", "Read by Muse", "Many", "Renews / when revoked"]],
+};
+
+/** How its accounts work: read only. */
+function Nature({ harness }: { harness: Harness }) {
+  const rows = natures[harness.id] ?? [
+    ["Any", "Unknown: check when the first account is added", "Unknown", "Unknown", "Unknown"],
+  ];
+  return (
+    <section data-nature className={section}>
+      <h3 className="text-sm font-medium">How its accounts work</h3>
+      <p className={why}>Each kind signs in and reports room in its own way.</p>
+      {/* a phone stacks each kind: five columns do not fit 390 px */}
+      <div className="divide-y rounded-md border bg-card sm:hidden">
+        {rows.map((row) => (
+          <dl key={row[0]} className="grid grid-cols-[5rem_1fr] gap-x-3 gap-y-1 px-3 py-2 text-sm">
+            <dt className="col-span-2 font-medium">{row[0]}</dt>
+            {["Signs in", "Usage", "Servers", "Ends"].map((head, index) => (
+              <div key={head} className="contents">
+                <dt className="text-xs text-muted-foreground">{head}</dt>
+                <dd>{row[index + 1]}</dd>
+              </div>
+            ))}
+          </dl>
+        ))}
+      </div>
+      <div className="overflow-x-auto rounded-md border bg-card max-sm:hidden">
+        <table className="w-full text-left text-sm">
+          <thead className="text-xs text-muted-foreground">
+            <tr>
+              {["Kind", "Signs in", "Usage", "Servers", "Ends"].map((head) => (
+                <th key={head} className="px-3 py-2 font-normal">
+                  {head}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.map((row) => (
+              <tr key={row[0]} className="border-t">
+                {row.map((cell, index) => (
+                  <td
+                    key={index}
+                    className={"px-3 py-2 align-top" + (index === 0 ? " font-medium" : "")}
+                  >
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** What a change did: each server set, failed (with why) or offline; or why it was refused. */
+function Said({ said, what }: { said: HarnessSaved | undefined; what: string }) {
+  switch (said?.kind) {
+    case undefined:
+      return null;
+    case "refused":
+      return (
+        <p role="alert" className="text-xs text-destructive">
+          {said.why}
+        </p>
+      );
+    case "saved":
+      return (
+        <ul
+          role="status"
+          aria-label={what + " on each server"}
+          className="flex flex-wrap gap-1.5 text-xs"
+        >
+          {said.servers.map((one) => (
+            <li
+              key={one.server}
+              data-said={one.state}
+              className={
+                "rounded border px-1.5 py-0.5 " +
+                (one.state === "failed"
+                  ? "text-destructive"
+                  : one.state === "offline"
+                    ? "border-dashed text-muted-foreground"
+                    : "")
+              }
+            >
+              {one.name}:{" "}
+              {one.state === "set"
+                ? "set"
+                : one.state === "offline"
+                  ? "waits: offline"
+                  : "failed, " + one.why}
+            </li>
+          ))}
+        </ul>
+      );
+  }
+}

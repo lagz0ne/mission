@@ -1,9 +1,9 @@
 import { useData, useRun } from "@tinkered/react";
-import { Check, Search } from "lucide-react";
+import { Check, Pin, Search } from "lucide-react";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
-import { closePicker, models, picker, searchPicker, unlisted, type Model } from "./tune";
+import { closePicker, models, picker, pinned, searchPicker, unlisted, type Model } from "./tune";
 
 // The model picker, as Paseo's: a dialog over the page (a sheet from the bottom on a phone) that lists the provider's
 // models, a search box over them, the model now marked, and each model's thinking options beside it. A tap on a model
@@ -11,6 +11,7 @@ import { closePicker, models, picker, searchPicker, unlisted, type Model } from 
 // option picks the model and that option.
 
 const noModels: readonly Model[] = [];
+const noPins: readonly string[] = [];
 
 /**
  * The picker for `id` (an agent, or a new agent's form): open while `picker` is for it. `model` and `thinking` are
@@ -37,6 +38,8 @@ export function ModelPicker({
   const query = useData(picker, (one) => one?.query ?? "");
   const all = useData(models, (each) => each[key] ?? noModels);
   const why = useData(unlisted, (each) => each[key]);
+  // the harness's pins come first (the models list is in that order already); a line closes them
+  const pins = useData(pinned, (each) => each[key] ?? noPins);
   const close = useRun(closePicker);
   const search = useRun(searchPicker);
   const words = query.trim().toLowerCase();
@@ -70,11 +73,13 @@ export function ModelPicker({
           />
         </label>
         <div className="flex min-h-0 flex-col overflow-y-auto overscroll-contain px-2 pb-2">
-          {shown.map((one) => (
+          {shown.map((one, index) => (
             <Row
               key={one.id}
               one={one}
               now={one.id === model}
+              pin={pins.includes(one.id)}
+              last={pins.includes(one.id) && !pins.includes(shown[index + 1]?.id ?? "")}
               thinking={thinking}
               onChoose={onChoose}
             />
@@ -96,11 +101,16 @@ export function ModelPicker({
 function Row({
   one,
   now,
+  pin,
+  last,
   thinking,
   onChoose,
 }: {
   one: Model;
   now: boolean;
+  /** pinned on its harness; the last pin draws a line under it */
+  pin: boolean;
+  last: boolean;
   thinking?: string | null;
   onChoose: (model: string, thinking: string | undefined) => void;
 }) {
@@ -115,7 +125,14 @@ function Row({
   ].find((id) => typeof id === "string" && ids.includes(id));
 
   return (
-    <div data-model className="flex flex-col rounded-md hover:bg-muted/60">
+    <div
+      data-model
+      data-pinned={pin || undefined}
+      className={
+        "flex flex-col rounded-md hover:bg-muted/60" +
+        (last ? " mb-1 rounded-b-none border-b pb-1" : "")
+      }
+    >
       <button
         type="button"
         aria-label={one.label}
@@ -123,6 +140,9 @@ function Row({
         className="flex min-h-8 w-full items-center gap-3 rounded-md px-3 text-left text-sm"
         onClick={() => onChoose(one.id, alone ?? undefined)}
       >
+        {pin ? (
+          <Pin aria-label="Pinned" className="size-3.5 shrink-0 text-muted-foreground" />
+        ) : null}
         <span className="flex-1 truncate">{one.label}</span>
         {now ? <Check className="size-4 shrink-0" /> : null}
       </button>

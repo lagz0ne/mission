@@ -368,8 +368,8 @@ test("Settings lists the profiles as it shows, says how each signs in, and reads
     .poll(() => host.querySelector("[role=alert]")?.textContent)
     .toBe("Could not read the profiles: Paseo is down");
   expect(row("claude")).toBe("Claudesigned in · oauth token");
-  // two reads of the profiles, and the tap's read of Engines > Auto compacting, which reads the models' windows
-  await expect.poll(() => asked.filter((one) => one === "getProvidersSnapshot")).toHaveLength(3);
+  // two reads of the profiles; the tap's read of Engines > Harnesses stops at the server's id, which does not come
+  await expect.poll(() => asked.filter((one) => one === "getProvidersSnapshot")).toHaveLength(2);
 
   await act(async () => root.unmount());
   host.remove();

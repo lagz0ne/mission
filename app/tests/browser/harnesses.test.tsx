@@ -1,0 +1,249 @@
+import { exits } from "@tinkered/cli/test";
+import { preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test } from "vite-plus/test";
+import { page } from "vite-plus/test/browser/context";
+
+import { readHarnesses, setHarness } from "@/paseo/harness";
+import { HarnessesSection } from "@/paseo/harnesses";
+import { ModelPicker } from "@/paseo/model-picker";
+import { cli } from "@/paseo/profile-cli.server";
+import { openPicker } from "@/paseo/tune";
+
+import "@/style.css";
+
+import { fakeLink, joined } from "./paseo-side";
+
+// Engines > Harnesses in a page: only harnesses with an account are listed; pins set here lead the model picker; the
+// compact form writes once on the base provider and keeps the rest of its env.
+
+type Provider = {
+  extends?: string;
+  env?: Record<string, string>;
+  shownModels?: string[];
+  enabled?: boolean;
+};
+
+const models = [
+  { id: "opus", label: "Opus", contextWindowMaxTokens: 1_000_000 },
+  { id: "sonnet", label: "Sonnet" },
+  { id: "haiku", label: "Haiku" },
+];
+
+/** One daemon with a Claude profile, Codex off and Gemini not installed; patches merge as Paseo's do in memory. */
+async function mount() {
+  const providers: Record<string, Provider> = {
+    claude: { env: { OTHER: "x" }, shownModels: ["opus"] },
+    work: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/c" } },
+    codex: { enabled: false },
+  };
+  const snapshot = () => ({
+    entries: [
+      { provider: "claude", label: "Claude Code", status: "ready", enabled: true, models },
+      { provider: "work", label: "Work", status: "ready", enabled: true, models },
+      {
+        provider: "codex",
+        label: "Codex",
+        status: "ready",
+        enabled: providers.codex?.enabled ?? true,
+        models: [],
+      },
+      { provider: "gemini", label: "Gemini", status: "unavailable", enabled: true, models: [] },
+    ],
+  });
+  const reads: Record<string, (args: readonly unknown[]) => unknown> = {
+    getLastServerInfoMessage: () => ({ serverId: "home" }),
+    listHosts: () => ({ hosts: [] }),
+    getProvidersSnapshot: snapshot,
+    getDaemonConfig: () => ({ config: { providers: structuredClone(providers) } }),
+    listProviderModels: (args) => ({ provider: args[0], models, error: null, fetchedAt: "" }),
+    patchDaemonConfig: (args) => {
+      for (const [id, change] of Object.entries<Provider>(Object(args[0]).providers)) {
+        const was = providers[id] ?? {};
+        const env = change.env ? { env: { ...was.env, ...change.env } } : {};
+        providers[id] = { ...was, ...change, ...env };
+      }
+      return {};
+    },
+  };
+  const fake = fakeLink([], false, {
+    call: async (method, args) => (reads[method] ?? (() => null))(args),
+  });
+  const run = async () => ({ code: 0, out: "{}" });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+    ],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <HarnessesSection />
+        <ModelPicker id="new" onChoose={() => undefined} />
+      </ScopeProvider>,
+    ),
+  );
+  await live.run(readHarnesses, { input: {} });
+  const close = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  };
+  return { live, host, providers, close };
+}
+
+/** Whether a harness's detail shows: on a phone it waits until the harness is picked. */
+const shows = (host: HTMLElement, id: string) => {
+  const pane = host.querySelector(`[data-harness-detail=${id}]`)?.parentElement;
+  return pane ? getComputedStyle(pane).display !== "none" : false;
+};
+
+/** The compact form of a harness and its two fields, or the test stops. */
+const compactForm = (host: HTMLElement, id: string) => {
+  const form = host.querySelector<HTMLFormElement>(`form[aria-label='Auto compact of ${id}']`);
+  const window = form?.querySelector<HTMLInputElement>("input[name=window]");
+  const pct = form?.querySelector<HTMLInputElement>("input[name=pct]");
+  if (!form || !window || !pct) throw new Error("Missing the form");
+  return { form, window, pct };
+};
+
+const click = async (button: Element | null | undefined) => {
+  if (!(button instanceof HTMLButtonElement)) throw new Error("Missing the button");
+  await act(async () => button.click());
+};
+
+test("the list holds only harnesses with an account; the rest fold away, and one still on is turned off", async () => {
+  await page.viewport(1440, 900);
+  const { live, host, providers, close } = await mount();
+
+  try {
+    await expect
+      .poll(() => host.querySelector("[data-harness=claude]")?.textContent)
+      .toContain("2 accounts · 1 model pinned");
+    expect(host.querySelector("[data-harness=claude]")?.textContent).toContain(
+      "Compacts at Claude Code's own default",
+    );
+    expect(host.querySelector("[data-harness=codex]")).toBeNull();
+    expect(host.querySelector("[data-harness=gemini]")).toBeNull();
+    expect(host.querySelector("[data-unused] summary")?.textContent).toBe(
+      "Not used (2) · off on every server",
+    );
+    expect(host.querySelector("[data-unused-harness=codex]")?.textContent).toContain(
+      "Off on every server",
+    );
+    expect(host.querySelector("[data-unused-harness=gemini]")?.textContent).toContain(
+      "Still on: This server",
+    );
+    // on a desktop the first harness in use is open beside the list
+    expect(host.querySelector("[data-harness-detail=claude]")).not.toBeNull();
+
+    // a harness no server has is refused, and nothing is written
+    expect(
+      await live.run(setHarness, { input: { kind: "on", harness: "nope", on: true } }),
+    ).toEqual({ kind: "refused", why: "nope is no harness on any server" });
+
+    await click(host.querySelector("[data-unused-harness=gemini] button"));
+    await expect.poll(() => providers.gemini?.enabled).toBe(false);
+    await expect
+      .poll(() => host.querySelector("[data-unused-harness=gemini]")?.textContent)
+      .toContain("Off on every server");
+  } finally {
+    await close();
+  }
+});
+
+test("a pin and a new default show first in the model picker, in pin order", async () => {
+  await page.viewport(1440, 900);
+  const { live, host, providers, close } = await mount();
+
+  try {
+    await expect.poll(() => host.querySelector("[data-unpinned=haiku] button")).not.toBeNull();
+    await click(host.querySelector("[data-unpinned=haiku] button"));
+    await expect.poll(() => providers.work?.shownModels).toEqual(["opus", "haiku"]);
+    await expect.poll(() => host.querySelector("[data-pin=haiku]")).not.toBeNull();
+
+    await click(host.querySelector("[data-pin=haiku] button[aria-label='Make Haiku the default']"));
+    await expect.poll(() => providers.claude?.shownModels).toEqual(["haiku", "opus"]);
+    expect(providers.work?.shownModels).toEqual(["haiku", "opus"]);
+    await expect
+      .poll(() =>
+        [...host.querySelectorAll("[data-pin]")].map((one) => one.getAttribute("data-pin")),
+      )
+      .toEqual(["haiku", "opus"]);
+    expect(host.querySelector("[data-pin=haiku]")?.textContent).toContain("default");
+    expect(host.querySelector("[role=status]")?.textContent).toBe("This server: set");
+    if (import.meta.env.VITE_SHOT) {
+      await page.screenshot({ path: "../../.shots/harnesses-desktop.png" });
+    }
+
+    await act(async () => {
+      await live.run(openPicker, { input: { for: "new", provider: "work", cwd: "/" } });
+    });
+    const rows = () =>
+      [...document.querySelectorAll("[data-model] > button")].map((one) =>
+        one.getAttribute("aria-label"),
+      );
+    await expect.poll(rows).toEqual(["Haiku", "Opus", "Sonnet"]);
+    expect([...document.querySelectorAll("[data-model][data-pinned]")]).toHaveLength(2);
+  } finally {
+    await close();
+  }
+});
+
+test("the compact form saves once for the harness; the profile keeps its folder; on a phone the detail has a back bar", async () => {
+  await page.viewport(390, 844);
+  const { host, providers, close } = await mount();
+
+  try {
+    // a phone shows the list first: the detail waits until a harness is picked
+    await expect.poll(() => host.querySelector("[data-harness=claude]")).not.toBeNull();
+    expect(shows(host, "claude")).toBe(false);
+    await click(host.querySelector("[data-harness=claude]"));
+    await expect.poll(() => shows(host, "claude")).toBe(true);
+    expect(host.querySelector("[data-harness-detail=claude] button")?.textContent).toBe(
+      "Harnesses",
+    );
+
+    const { form, window, pct } = compactForm(host, "claude");
+    expect(window.value).toBe("1000");
+    window.value = "400";
+    pct.value = "80";
+    await act(async () => form.requestSubmit());
+
+    await expect
+      .poll(() => form.querySelector("[role=status]")?.textContent)
+      .toBe("This server: set");
+    expect(providers).toMatchObject({
+      claude: {
+        env: {
+          OTHER: "x",
+          CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000",
+          CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "80",
+        },
+      },
+    });
+    // the profile has no compact keys of its own: it takes the base's, and keeps its folder
+    expect(providers.work).toEqual({ extends: "claude", env: { CLAUDE_CONFIG_DIR: "/c" } });
+    await expect
+      .poll(() => host.querySelector("[data-harness=claude]")?.textContent)
+      .toContain("Compacts at 80 % of 400k");
+    expect(host.querySelector("[data-compact-server=home]")?.textContent).toBe("This server set");
+    if (import.meta.env.VITE_SHOT) {
+      await page.screenshot({ path: "../../.shots/harnesses-phone.png" });
+    }
+
+    // the back bar goes back to the list
+    await click(host.querySelector("[data-harness-detail=claude] button"));
+    await expect.poll(() => shows(host, "claude")).toBe(false);
+    expect(host.querySelector("[data-harness=claude]")?.closest(".max-lg\\:hidden")).toBeNull();
+  } finally {
+    await close();
+  }
+});

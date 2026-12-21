@@ -203,7 +203,9 @@ test("a chat reads ahead what its box shows: the models, the agent's commands an
   await expect
     .poll(() => live.run(warmChat, { input: { agent: "a1", project: "", slug: "" } }))
     .toEqual({ kind: "warmed", agent: "a1" });
+  // the config comes with the models: its pins put them in order
   expect(calls.toSorted()).toEqual([
+    "getDaemonConfig",
     "getDirectorySuggestions",
     "listCommands",
     "listProviderModels",
@@ -211,7 +213,7 @@ test("a chat reads ahead what its box shows: the models, the agent's commands an
 
   // again: all kept, nothing read
   await live.run(warmChat, { input: { agent: "a1", project: "", slug: "" } });
-  expect(calls).toHaveLength(3);
+  expect(calls).toHaveLength(4);
 
   await live.close();
 });

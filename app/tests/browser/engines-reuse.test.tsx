@@ -2,8 +2,7 @@ import { exits } from "@tinkered/cli/test";
 import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
-import { compactRead } from "@/paseo/compact.server";
-import { compactRows, enginesDefaults, readCompact, readEngines } from "@/paseo/engines";
+import { enginesDefaults, readEngines } from "@/paseo/engines";
 
 import { enginesSaid, fakeLink, joined } from "./paseo-side";
 
@@ -22,7 +21,6 @@ const engines = (model: string) => ({
 async function setup() {
   const slow = Promise.withResolvers<void>();
   let reads = 0;
-  let compacts = 0;
   let failing = false;
 
   const live = await joined(fakeLink([], false, { call: async () => null }).link, {
@@ -32,29 +30,18 @@ async function setup() {
       preset(enginesSaid, async () => {
         const version = ++reads;
         if (version === 1) await slow.promise;
-        return engines("v" + version);
-      }),
-      preset(compactRead, async () => {
-        ++compacts;
-        return failing
-          ? { kind: "failed" as const, error: "daemon away" }
-          : { kind: "read" as const, rows: [] };
+        return failing ? { kind: "failed" as const, error: "daemon away" } : engines("v" + version);
       }),
     ],
   });
   return {
-    warm: () =>
-      Promise.all([
-        live.run(readEngines, { input: { automatic: true } }),
-        live.run(readCompact, { input: { automatic: true } }),
-      ]),
+    warm: () => live.run(readEngines, { input: { automatic: true } }),
     force: () => live.run(readEngines, { input: {} }),
     shown: () => {
       const now = live.resolve(enginesDefaults);
       return now.kind === "read" ? now.lead.model : now.kind;
     },
-    rows: () => live.resolve(compactRows).kind,
-    counts: () => [reads, compacts],
+    counts: () => reads,
     fail: () => {
       failing = true;
     },
@@ -73,14 +60,14 @@ test("a warmup joins the read in flight and takes a fresh answer; a read asked f
     const second = view.warm();
     view.finish();
     await Promise.all([first, second]);
-    expect(view.counts()).toEqual([1, 1]);
+    expect(view.counts()).toBe(1);
     expect(view.shown()).toBe("v1");
 
     await view.warm();
-    expect(view.counts()).toEqual([1, 1]);
+    expect(view.counts()).toBe(1);
 
     await view.force();
-    expect(view.counts()).toEqual([2, 1]);
+    expect(view.counts()).toBe(2);
     expect(view.shown()).toBe("v2");
   } finally {
     await view.close();
@@ -91,7 +78,7 @@ test("a read asked for while a slow warmup runs wins: the warmup's late answer i
   const view = await setup();
   try {
     const warm = view.warm();
-    await expect.poll(() => view.counts()[0]).toBe(1);
+    await expect.poll(() => view.counts()).toBe(1);
     await view.force();
     expect(view.shown()).toBe("v2");
 
@@ -109,10 +96,10 @@ test("a failed answer is not kept: the next warmup reads again", async () => {
     view.finish();
     view.fail();
     await view.warm();
-    expect(view.rows()).toBe("failed");
+    expect(view.shown()).toBe("failed");
 
     await view.warm();
-    expect(view.counts()[1]).toBe(2);
+    expect(view.counts()).toBe(2);
   } finally {
     await view.close();
   }

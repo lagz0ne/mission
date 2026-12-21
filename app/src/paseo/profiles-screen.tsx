@@ -24,10 +24,10 @@ import type {
   ProfileAdded,
   ProfileTokenSaved,
 } from "./contract";
-import { readCompact, readEngines } from "./engines";
-import { CompactSection } from "./engines-compact";
+import { readEngines } from "./engines";
 import { DefaultsSection } from "./engines-defaults";
-import { ModelsSection } from "./engines-models";
+import { readHarnesses } from "./harness";
+import { HarnessesSection } from "./harnesses";
 import { hostViews, watchHost } from "./hosts";
 import { GuidedLogin } from "./pairing";
 import {
@@ -56,8 +56,8 @@ export function EnginesScreen() {
         <div className="border-b px-4 py-2 sm:px-6">
           <TabsList className="mx-auto w-full max-w-2xl group-data-horizontal/tabs:h-10">
             <TabsTrigger value="accounts">Accounts</TabsTrigger>
+            <TabsTrigger value="harnesses">Harnesses</TabsTrigger>
             <TabsTrigger value="defaults">Defaults</TabsTrigger>
-            <TabsTrigger value="models">Models</TabsTrigger>
           </TabsList>
         </div>
         {/* each tab scrolls on its own: a tap on Models after a long Accounts opens at its top */}
@@ -66,15 +66,13 @@ export function EnginesScreen() {
             <ProfilesSection />
           </div>
         </TabsContent>
+        {/* the harnesses lay list and detail side by side at 1024 px and up, so they take the width */}
+        <TabsContent value="harnesses" keepMounted className={panel}>
+          <HarnessesSection />
+        </TabsContent>
         <TabsContent value="defaults" keepMounted className={panel}>
           <div className={column}>
             <DefaultsSection />
-            <CompactSection />
-          </div>
-        </TabsContent>
-        <TabsContent value="models" keepMounted className={panel}>
-          <div className={column}>
-            <ModelsSection />
           </div>
         </TabsContent>
       </Tabs>
@@ -89,7 +87,7 @@ export function ProfilesSection() {
   const read = useRun(readProfiles);
   // the rolling is judged from the same usage: it is read again with the accounts
   const engines = useRun(readEngines);
-  const compact = useRun(readCompact);
+  const harnesses = useRun(readHarnesses);
 
   return (
     <SettingsSection
@@ -104,7 +102,7 @@ export function ProfilesSection() {
             onClick={() => {
               read.run({ input: {} });
               engines.run({ input: {} });
-              compact.run({ input: {} });
+              harnesses.run({ input: {} });
             }}
           >
             {list.state === "loading" ? (

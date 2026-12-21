@@ -151,7 +151,8 @@ test("mode, model and thinking are set from the chat's settings; the models are 
     .poll(() => the(chat, '[data-controls] [role="dialog"]', HTMLDivElement).getAnimations().length)
     .toBeGreaterThan(0);
   await expect.poll(chip).toBe("Model One High");
-  expect(calls).toEqual(['listProviderModels ["claude",{"cwd":"/repo"}]']);
+  // the config comes with the models: its pins put them in order
+  expect(calls).toEqual(["getDaemonConfig []", 'listProviderModels ["claude",{"cwd":"/repo"}]']);
   const sheet = the(chat, '[data-controls] [role="dialog"]', HTMLDivElement);
   expect(the(sheet, 'button[aria-label="Model"]', HTMLButtonElement).offsetHeight).toBe(36);
   expect(sheet.scrollWidth).toBeLessThanOrEqual(sheet.clientWidth);
@@ -193,7 +194,7 @@ test("mode, model and thinking are set from the chat's settings; the models are 
   await expect.poll(() => document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
   the(sheet, '[role="radio"][aria-label="Low"]', HTMLButtonElement).click();
   await expect
-    .poll(() => calls.slice(1))
+    .poll(() => calls.slice(2))
     .toEqual([
       'setAgentMode ["a1","plan",{"expectedProvider":"claude"}]',
       'setAgentModel ["a1","m2",{"expectedProvider":"claude"}]',
@@ -213,7 +214,7 @@ test("mode, model and thinking are set from the chat's settings; the models are 
   await expect.poll(names).toEqual(["Model One", "Model Two"]);
   the(picker(), '[role="radio"][aria-label="Model One Low"]', HTMLButtonElement).click();
   await expect
-    .poll(() => calls.slice(4))
+    .poll(() => calls.slice(5))
     .toEqual([
       'setAgentModel ["a1","m1",{"expectedProvider":"claude"}]',
       'setAgentThinkingOption ["a1","low",{"expectedProvider":"claude"}]',
@@ -224,7 +225,7 @@ test("mode, model and thinking are set from the chat's settings; the models are 
   await expect.poll(names).toEqual(["Model One", "Model Two"]);
   button(picker(), "Model One").click();
   await expect
-    .poll(() => calls.slice(6))
+    .poll(() => calls.slice(7))
     .toEqual([
       'setAgentModel ["a1","m1",{"expectedProvider":"claude"}]',
       'setAgentThinkingOption ["a1","high",{"expectedProvider":"claude"}]',

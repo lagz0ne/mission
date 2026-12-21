@@ -8,7 +8,6 @@ import { expect, test } from "vite-plus/test";
 import { readEngines, saveEngines } from "@/paseo/engines";
 import { ChangeEngines } from "@/paseo/engines-change";
 import { DefaultsSection } from "@/paseo/engines-defaults";
-import { ModelsSection } from "@/paseo/engines-models";
 import { cli } from "@/paseo/profile-cli.server";
 import { ProfilesSection } from "@/paseo/profiles-screen";
 
@@ -16,7 +15,7 @@ import "@/style.css";
 
 import { enginesChanges, enginesDown, fakeLink, joined } from "./paseo-side";
 
-// Engines > Models: two Claude accounts serve the same model, so it shows once with both.
+// Engines > Accounts, Defaults and Rolling in a page.
 
 const answers: Record<string, unknown> = {
   getProvidersSnapshot: {
@@ -56,46 +55,7 @@ const answers: Record<string, unknown> = {
   listProviderUsage: { providers: [] },
 };
 
-test("a model served by two accounts is one row that names both", async () => {
-  const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
-  const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
-
-  const live = await joined(fake.link, {
-    first: () => exits({ store: localStorage }),
-    capsules: [],
-    server: [
-      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
-    ],
-  });
-  const host = document.createElement("div");
-
-  document.body.append(host);
-  const root = createRoot(host);
-
-  try {
-    await act(async () =>
-      root.render(
-        <ScopeProvider scope={live}>
-          <ModelsSection />
-          <ProfilesSection />
-        </ScopeProvider>,
-      ),
-    );
-
-    const accounts = (model: string) =>
-      [...host.querySelectorAll(`[data-model='${model}'] [data-model-account]`)].map(
-        (one) => one.textContent,
-      );
-    await expect.poll(() => accounts("opus")).toEqual(["Claude", "★ Claude (work)"]);
-    expect(accounts("haiku")).toEqual(["Claude"]);
-    expect(host.querySelectorAll("[data-model]")).toHaveLength(2);
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-  }
-});
-
-test("on a phone, a linked host's models fold, and a provider it cannot run folds away", async () => {
+test("a linked host's accounts sit in the one list, and a provider it cannot run folds away", async () => {
   const snapshot = {
     entries: [
       {
@@ -165,18 +125,10 @@ test("on a phone, a linked host's models fold, and a provider it cannot run fold
     await act(async () =>
       root.render(
         <ScopeProvider scope={live}>
-          <ModelsSection />
           <ProfilesSection />
         </ScopeProvider>,
       ),
     );
-
-    await expect.poll(() => host.querySelector("details[data-models='srv_box']")).not.toBeNull();
-    const fold = (id: string) =>
-      host.querySelector<HTMLDetailsElement>(`details[data-models='${id}']`)?.open;
-    expect(fold("home")).toBe(true);
-    expect(fold("srv_box")).toBe(false);
-    expect(host.querySelector("[data-models='srv_box'] summary")?.textContent).toBe("box2 models");
 
     // grouped by account: box's rows sit inside each account, in the one list
     const far = "[data-profiles]";
@@ -202,51 +154,6 @@ test("on a phone, a linked host's models fold, and a provider it cannot run fold
       host.querySelector(`${far} [data-host-account='claude'] [data-usage]`)?.textContent,
     ).toBe("no usage");
     expect(host.querySelector(`${far} [data-host-account='claude'] [data-usage-edge]`)).toBeNull();
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-  }
-});
-
-test.each([
-  ["a read that fails", "Could not read the models: Paseo is down"],
-  [
-    "a model list that does not come back",
-    "The model list did not come back. Refresh to try again.",
-  ],
-])("the Models tab with nothing to list says why: %s", async (kind, said) => {
-  const fake = fakeLink([], false, {
-    call: async (method) => {
-      if (kind === "a read that fails") throw new Error("Paseo is down");
-      // no server id: the server drops the model list (the book) and keeps the profiles
-      return method === "getLastServerInfoMessage" ? null : (answers[method] ?? null);
-    },
-  });
-  const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
-
-  const live = await joined(fake.link, {
-    first: () => exits({ store: localStorage }),
-    capsules: [],
-    server: [
-      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
-    ],
-  });
-  const host = document.createElement("div");
-
-  document.body.append(host);
-  const root = createRoot(host);
-
-  try {
-    await act(async () =>
-      root.render(
-        <ScopeProvider scope={live}>
-          <ModelsSection />
-          <ProfilesSection />
-        </ScopeProvider>,
-      ),
-    );
-
-    await expect.poll(() => host.querySelector("[data-models-none]")?.textContent).toBe(said);
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -11,11 +11,12 @@ import {
   type EnginesRead,
   enginesChange,
   type EnginesSaved,
-  compactChange,
-  type CompactRead,
   type LoginsRead,
   probeAsk,
   type ProbeAnswer,
+  harnessChange,
+  type HarnessRead,
+  type HarnessSaved,
 } from "./account-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farLeads, farReach } from "./far";
@@ -412,10 +413,10 @@ export const paseoApi = rpc({
   },
   "engines.read": { input: z.object({}), output: z.custom<EnginesRead>() },
   "engines.set": { input: enginesChange, output: z.custom<EnginesSaved>() },
-  "compact.read": { input: z.object({}), output: z.custom<CompactRead>() },
   "accounts.book": { input: z.object({}), output: z.custom<LoginsRead>() },
   "accounts.probe": { input: probeAsk, output: z.custom<ProbeAnswer>() },
-  "compact.set": { input: compactChange, output: z.custom<EnginesSaved>() },
+  "harness.read": { input: z.object({}), output: z.custom<HarnessRead>() },
+  "harness.set": { input: harnessChange, output: z.custom<HarnessSaved>() },
   "profiles.add": {
     input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),
     output: z.custom<ProfileAdded>(),

@@ -87,7 +87,7 @@ export const usageRead = operation({
 });
 
 /** The hosts the daemon links to, as Paseo lists them. */
-const hostsSaid = z.object({
+export const hostsSaid = z.object({
   hosts: z.array(
     z.object({
       serverId: z.nullable(z.string()),

@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import { accountRequest, type AccountBook } from "./account-contract";
 import { bridge } from "./bridge";
 import type { HostUsage, Profile } from "./contract";
-import { readCompact } from "./engines";
+import { readHarnesses } from "./harness";
 import { providers } from "./start-agent";
 
 /** The profiles as last read; `state` says if a read runs or failed. */
@@ -112,16 +112,16 @@ export const addProfile = operation({
   depends: {
     add: bridge.api["profiles.add"],
     readProfiles,
-    readCompact,
+    readHarnesses,
     providers: providers.controller,
   },
-  run: async ({ add, readProfiles, readCompact, providers }, { input }) => {
+  run: async ({ add, readProfiles, readHarnesses, providers }, { input }) => {
     const answer = await add.run({ input });
     if (answer.kind !== "added") return answer;
     providers.set(null);
 
-    // a new Claude account shows in Engines > Auto compacting too
-    await Promise.all([readProfiles.run({ input: {} }), readCompact.run({ input: {} })]);
+    // a new account shows on its harness in Engines > Harnesses too
+    await Promise.all([readProfiles.run({ input: {} }), readHarnesses.run({ input: {} })]);
     return answer;
   },
 });
@@ -177,15 +177,15 @@ export const changeAccount = operation({
   depends: {
     change: bridge.api["profiles.change"],
     readProfiles,
-    readCompact,
+    readHarnesses,
     providers: providers.controller,
   },
-  run: async ({ change, readProfiles, readCompact, providers }, { input }) => {
+  run: async ({ change, readProfiles, readHarnesses, providers }, { input }) => {
     const result = await change.run({ input });
     if (input.action !== "check") providers.set(null);
 
-    // an account turned on or off comes or goes in Engines > Auto compacting too
-    await Promise.all([readProfiles.run({ input: {} }), readCompact.run({ input: {} })]);
+    // an account turned on or off comes or goes on its harness in Engines > Harnesses too
+    await Promise.all([readProfiles.run({ input: {} }), readHarnesses.run({ input: {} })]);
     return result;
   },
 });

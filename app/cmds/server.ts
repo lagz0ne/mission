@@ -27,8 +27,8 @@ import { accountChange } from "@/paseo/accounts.server";
 import { attachment } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
-import { compactRead, compactSet } from "@/paseo/compact.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
+import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import {
   profileAdd,
@@ -242,10 +242,10 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "profiles.read": profilesRead,
           "engines.read": enginesRead,
           "engines.set": enginesSet,
-          "compact.read": compactRead,
-          "compact.set": compactSet,
           "accounts.book": accountBook,
           "accounts.probe": accountProbe,
+          "harness.read": harnessRead,
+          "harness.set": harnessSet,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,

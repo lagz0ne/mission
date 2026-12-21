@@ -13,8 +13,8 @@ import type {
 import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
-import { compactRead, compactSet } from "@/paseo/compact.server";
 import { paseoApi } from "@/paseo/contract";
+import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import {
   profileAdd,
@@ -288,10 +288,10 @@ export function serverSide(fake: Link) {
           "profiles.read": profilesRead,
           "engines.read": enginesSaid,
           "engines.set": enginesWrote,
-          "compact.read": compactRead,
-          "compact.set": compactSet,
           "accounts.book": loginsSaid,
           "accounts.probe": probeSaid,
+          "harness.read": harnessRead,
+          "harness.set": harnessSet,
           "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,
