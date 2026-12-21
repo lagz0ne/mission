@@ -691,7 +691,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const lead = leads.agentOf(pick);
   const far = leads.farOf(pick);
   const key = `${project}/${slug}`;
-  const held = useData(retiring, (now) => (now.mission === key ? now.lead : ""));
+  const held = useData(retiring, (now) => now[key]?.lead ?? "");
   const ask = useRun(askFoot);
   const life = useRun(board.api["mission.run"]);
   const retire = useRun(retireMission);

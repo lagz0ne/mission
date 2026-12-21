@@ -13,14 +13,15 @@ import { board } from "./index";
 export const retireAsked = data<string>({ label: "board.retireAsked", initial: "" });
 
 /**
- * The mission a retire runs for, and its lead then: `mission retire` archives the lead before it ends, and the page drew
+ * Each mission a retire runs for (by `<project>/<slug>`), and its lead then; a hold of its own each, so two retires
+ * never touch the other's: `mission retire` archives the lead before it ends, and the page drew
  * no lead (brief alone, Start a lead) until the retire went to "/" (the human, 12-17 05:0x: "the screen flashes").
  * The page shows this lead while it has no open lead of its own (leadOf.heldOver). A failed retire puts it away; one
  * that went is done, and is put away as its page goes, or at once when no page shows it (retiringHold).
  */
-export const retiring = data<{ mission: string; lead: string; done: boolean }>({
+export const retiring = data<Readonly<Record<string, { lead: string; done: boolean }>>>({
   label: "board.retiring",
-  initial: { mission: "", lead: "", done: false },
+  initial: {},
 });
 
 /**
@@ -45,7 +46,9 @@ export const retiringHold = resource({
           return () => {
             pages.set(key, (pages.get(key) ?? 1) - 1);
             const now = held.get();
-            if (now.mission === key && now.done) held.set({ mission: "", lead: "", done: false });
+            if (!now[key]?.done) return;
+
+            held.set(Object.fromEntries(Object.entries(now).filter(([one]) => one !== key)));
           };
         };
         refs.set(key, hold);

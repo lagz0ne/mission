@@ -46,26 +46,33 @@ export const retireMission = operation({
     const lead = now()?.id ?? "";
     const working = () =>
       lead !== "" && now()?.id === lead && now()?.status === "running" && reached();
-    held.set({ mission: key, lead, done: false });
-    // a retire that went is done: its page goes to "/" and puts it away as it goes; no page shows it, away now
-    const end = (went: boolean) =>
-      held.set(
-        went && holds.shown(key)
-          ? { ...held.get(), done: true }
-          : { mission: "", lead: "", done: false },
-      );
+    // this retire's own hold: another mission's retire keeps its own
+    const keep = (done: boolean) => held.set({ ...held.get(), [key]: { lead, done } });
+    const drop = () =>
+      held.set(Object.fromEntries(Object.entries(held.get()).filter(([one]) => one !== key)));
 
-    // as the chat's stop (src/paseo/feed.ts): Paseo cancels the lead's turn, through its host for a far lead
-    if (working()) await halt.run({ input: { agent: lead } });
+    const retire = async () => {
+      // as the chat's stop (src/paseo/feed.ts): Paseo cancels the lead's turn, through its host for a far lead
+      if (working()) await halt.run({ input: { agent: lead } });
 
-    for (let waited = 0; waited < settle.ms && working(); waited += settle.every) {
-      await new Promise((done) => setTimeout(done, settle.every));
-    }
+      for (let waited = 0; waited < settle.ms && working(); waited += settle.every) {
+        await new Promise((done) => setTimeout(done, settle.every));
+      }
 
-    const said = await run.run({ input: { ...input, goal: "", command: "retire" } });
-    const went = said.kind === "ran" && said.code === 0;
-    end(went);
-    if (went) go("/");
-    return said;
+      const said = await run.run({ input: { ...input, goal: "", command: "retire" } });
+      const went = said.kind === "ran" && said.code === 0;
+      // one that went is done: its page goes to "/" and puts it away as it goes; no page shows it, away now
+      if (went && holds.shown(key)) keep(true);
+      else drop();
+      if (went) go("/");
+      return said;
+    };
+
+    keep(false);
+    // a call that throws (the link drops) puts the hold away too, and throws on
+    return retire().catch((error: unknown) => {
+      drop();
+      throw error;
+    });
   },
 });

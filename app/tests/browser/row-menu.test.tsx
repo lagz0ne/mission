@@ -2,6 +2,7 @@ import { act } from "react";
 import { expect, test } from "vite-plus/test";
 
 import { askRetire, retireAsked, retiring } from "@/board/admin";
+import { retireMission } from "@/board/retire";
 
 import { click, leg, mission, named, openMission } from "./mission-screen";
 
@@ -363,14 +364,29 @@ test("a far lead retired from its held menu on another mission's page: no hold o
     farLeads: { away: "idle" },
   });
 
+  // another mission's retire runs: its hold is its own, and this one leaves it be
+  const other = { "mission/calm": { lead: "lead-calm", done: false } };
+  screen.tab.controller(retiring).set(other);
+
   const away = await hold(screen.element, "away");
   await expect.poll(() => items(away()).at(-1)).toBe("Retire");
   await click(named(away(), "Retire"));
   await expect.poll(() => named(sure(), "Retire")).toBeDefined();
   await click(named(sure(), "Retire"));
   await expect.poll(() => screen.asked).toContain("retire mission/away");
-  await expect
-    .poll(() => screen.tab.controller(retiring).get())
-    .toEqual({ mission: "", lead: "", done: false });
+  await expect.poll(() => screen.tab.controller(retiring).get()).toEqual(other);
+  await screen.close();
+});
+
+test("a retire whose call throws (the link drops) puts its hold away", async () => {
+  const screen = await openMission("/m/mission/calm", {
+    missions: [mission("calm", [leg("build", "now")]), mission("broken", [leg("build", "now")])],
+    leads: { calm: "idle" },
+  });
+
+  await expect(
+    screen.tab.run(retireMission, { input: { project: "mission", slug: "broken" } }),
+  ).rejects.toThrow("mission.run");
+  expect(screen.tab.controller(retiring).get()).toEqual({});
   await screen.close();
 });

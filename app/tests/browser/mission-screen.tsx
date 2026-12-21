@@ -270,6 +270,7 @@ export async function openMission(
         run: async (_, { input }) => {
           asked.push(`${input.command} ${input.project}/${input.slug}`);
           if (input.command === "retire") await given.runHold?.held;
+          if (input.slug === "broken") throw new Error("the link dropped");
           if (input.slug === "stuck") {
             return { kind: "failed", why: "mission/stuck is locked" } as const;
           }

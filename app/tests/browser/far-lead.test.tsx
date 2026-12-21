@@ -315,13 +315,9 @@ test("a far lead retires from its foot: its turn stopped through its host, and t
 
   // the page goes: the hold is put away, so a lead of the mission started again is never the old one
   expect(screen.tab.controller(retiring).get()).toEqual({
-    mission: "mission/zero-issues",
-    lead: "far-zero-issues",
-    done: true,
+    "mission/zero-issues": { lead: "far-zero-issues", done: true },
   });
   await act(() => screen.router.navigate({ to: "/" }));
-  await expect
-    .poll(() => screen.tab.controller(retiring).get())
-    .toEqual({ mission: "", lead: "", done: false });
+  await expect.poll(() => screen.tab.controller(retiring).get()).toEqual({});
   await screen.close();
 });
