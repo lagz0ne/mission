@@ -149,6 +149,7 @@ paseo.chat.find exits{failed,found,none} faults{} reads{} writes{paseo.chat.find
 paseo.chat.find.step exits{found,none} faults{} reads{paseo.chat.finds.get} writes{paseo.chat.finds.set} calls{} uses{} tree{.find if ??} own{1} depth{1} reach{0} weight{1}
 paseo.chat.find.toggle exits{closed,opened} faults{} reads{paseo.chat.finds.get} writes{paseo.chat.finds.delete,paseo.chat.finds.set} calls{} uses{} tree{.some if} own{1} depth{1} reach{0} weight{1}
 paseo.chat.fitPicture exits{value} faults{} reads{} writes{} calls{} uses{} tree{&&} own{1} depth{0} reach{0} weight{1}
+paseo.chat.leadOf exits{value} faults{} reads{paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where} writes{} calls{} uses{} tree{fn(&&) .find ??(&& ?:)} own{3} depth{1} reach{0} weight{3}
 paseo.chat.model.choose exits{chosen,failed} faults{} reads{paseo.chat.picker.get} writes{paseo.chat.picker.set} calls{paseo.chat.tune} uses{} tree{paseo.chat.tune if if(paseo.chat.tune if) if} own{5} depth{2} reach{3} weight{6}
 paseo.chat.models.load exits{failed,kept,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.chat.models.get,paseo.chat.unlisted.get} writes{paseo.chat.models.set,paseo.chat.unlisted.set} calls{paseo.bridge.api/daemon.call} uses{} tree{?: if paseo.bridge.api/daemon.call switch(case case(??))} own{3} depth{1} reach{1} weight{3}
 paseo.chat.parseSlash exits{value} faults{} reads{} writes{} calls{} uses{} tree{??} own{0} depth{0} reach{0} weight{0}
@@ -670,4 +671,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{14} lines{3141}
-outside tests files{193} lines{37397}
+outside tests files{193} lines{37560}
