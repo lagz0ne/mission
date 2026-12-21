@@ -214,18 +214,22 @@ export const cmdLedger = operation({
 
 /** A stream that proves item n of Done when: dw.<n>, n from 1. */
 const DW = /^dw\.[1-9]\d*$/;
+/** A handoff that holds the mission page itself (mediator-2: the first message puts the page at its top). */
+const INLINE = /^## (?:Done when|Each round)\b/m;
 
-/** The mission page that the handoff file names ("Mission page: `docs/missions/x.md`"), its text ("" when it cannot be
- *  read) and the first line of each item of its Done when, cut to 110 signs. */
+/** The mission page: the handoff file itself when it holds the page (a "## Done when" or "## Each round" heading), else
+ *  the page it names ("Mission page: `docs/missions/x.md`"); its text ("" when it cannot be read) and the first line of
+ *  each item of its Done when, cut to 110 signs. */
 export const missionPage = operation({
   label: "ledger.missionPage",
   depends: { host: host.required, text },
   run: (d, { input: m }: Operation.Ctx<Mission>): { path: string; text: string; items: string[] } => {
     const h = d.host.get(), t = d.text;
-    const hit = /Mission page: `([^`\n]*)`/.exec(h.read(`${m.hd}/docs/handoff/${m.s}.md`) ?? "");
+    const hf = `docs/handoff/${m.s}.md`, ho = h.read(`${m.hd}/${hf}`) ?? "";
+    const own = m.hd !== "" && INLINE.test(ho), hit = own ? null : /Mission page: `([^`\n]*)`/.exec(ho);
     // a page in the checkout only: a path from the root of it, none that leaves it (the handoff file is a lead's text)
     const raw = hit?.[1] ?? "", norm = posix.normalize(raw), inside = raw !== "" && !raw.startsWith("/") && norm !== ".." && !norm.startsWith("../");
-    const path = inside ? raw : "", text = path !== "" && m.hd !== "" ? (h.read(`${m.hd}/${path}`) ?? "") : "";
+    const path = own ? hf : inside ? raw : "", text = own ? ho : path !== "" && m.hd !== "" ? (h.read(`${m.hd}/${path}`) ?? "") : "";
     const sec = (text.split(/^## Done when[^\n]*$/m)[1] ?? "").split(/^## /m)[0] ?? "";
     // the list items at the start of a line (- * 1. 1)), none in a fenced block
     const body = sec.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, "");
@@ -478,8 +482,8 @@ export const roadLines = operation({
     const ps = `${m.p}/${m.s}`;
     // how long an ask has waited, from when the leg became ask (leg six, 12-08)
     const asked = (g: Leg): string => { const a = t.askedAgo(g.since, clock.currentTimeMillis()); return a === "" ? "" : ` · asked ${a} ago`; };
-    const hit = /Mission page: `([^`\n]*)`/.exec(d.host.get().read(`${m.hd}/docs/handoff/${m.s}.md`) ?? "");
-    const mp = hit?.[1] ? hit[1] : "the mission page";
+    const ho = d.host.get().read(`${m.hd}/docs/handoff/${m.s}.md`) ?? "", hit = /Mission page: `([^`\n]*)`/.exec(ho);
+    const mp = INLINE.test(ho) ? `docs/handoff/${m.s}.md` : hit?.[1] ? hit[1] : "the mission page";
     const out: string[] = [
       `${ps} · road · ${t.mdhm(clock.currentTimeMillis())} UTC`,
       `${t.rep("█", bd)}${t.rep("░", bar.length - bd)}  ${round ? `${round.leg}: ` : ""}${bd} of ${bar.length} legs done · ${[...pv].filter(inBar).length} proven by a run`

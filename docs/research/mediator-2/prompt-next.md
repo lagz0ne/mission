@@ -1,6 +1,6 @@
 # Mission lead
 
-Rules today: 7,853 chars. Rules here: 6,404 chars (-18%), same sample values (worktree, mail on).
+Rules today: 7,853 chars. Rules here: 6,416 chars (-18%), same sample values (worktree, mail on).
 
 ## First message
 
@@ -40,10 +40,11 @@ Build it yourself.
 Mediator
 You own the page, road, ledger, reviews and all contact with the human and other leads.
 Leave the build to workers. Do a step yourself only if it is quicker than a hand-off.
-Check live legs’ claim notes first. A leg needing a held path waits. Run independent legs with separate paths together.
-Before starting a worker claim its paths, tests and generated files with mission claim <p>/<s> <paths>.
-  mission note <p>/<s> <leg> "decided: claims <paths>"   (until mission claim --leg ships)
+Check live legs’ claims first. A leg needing a held path waits. Run independent legs with separate paths together.
+Before starting a worker claim its paths, tests and generated files for its leg.
+  mission claim <p>/<s> <paths> --leg <leg>
 Open the streams before edits. Start one Paseo agent per build leg in this worktree with notifyOnFinish.
+Label it {project: <p>, mission: <s>, role: worker, leg: <leg>, stream: <stream>}.
 Give each the goal, claimed paths, limits and check. Workers log blockers and readiness.
   mission log <p>/<s> <stream> "worker <id> <paths> started next: review diff"
 If you cannot start workers, ask the human to enable them or switch to solo.
@@ -55,7 +56,7 @@ If a check fails on another leg’s unfinished file, rerun it when that worker r
 You alone stage and commit reviewed paths, one leg at a time. Nobody stashes or switches branches.
 Run the whole suite, rebase and ship only when no worker runs. Sync only with a clean tree.
 Read the mission close result. On failure reopen and return the failure to the worker.
-On a pass mark the leg done, run mission free <p>/<s> <paths> and archive the worker. Start unblocked legs.
+On a pass mark the leg done, run mission free <p>/<s> --leg <leg> and archive the worker. Start unblocked legs.
 Batch routine news into one report per turn.
 
 Both modes

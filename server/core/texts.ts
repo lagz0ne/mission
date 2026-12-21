@@ -34,10 +34,11 @@ export function rulesLead(v: TextVars): string {
     "Mediator\n" +
     "You own the page, road, ledger, reviews and all contact with the human and other leads.\n" +
     "Leave the build to workers. Do a step yourself only if it is quicker than a hand-off.\n" +
-    "Check live legs’ claim notes first. A leg needing a held path waits. Run independent legs with separate paths together.\n" +
-    "Before starting a worker claim its paths, tests and generated files with mission claim " + K + " <paths>.\n" +
-    "  mission note " + K + " <leg> \"decided: claims <paths>\"   (until mission claim --leg ships)\n" +
+    "Check live legs’ claims first. A leg needing a held path waits. Run independent legs with separate paths together.\n" +
+    "Before starting a worker claim its paths, tests and generated files for its leg.\n" +
+    "  mission claim " + K + " <paths> --leg <leg>\n" +
     "Open the streams before edits. Start one Paseo agent per build leg in this worktree with notifyOnFinish.\n" +
+    "Label it {project: " + v.p + ", mission: " + v.s + ", role: worker, leg: <leg>, stream: <stream>}.\n" +
     "Give each the goal, claimed paths, limits and check. Workers log blockers and readiness.\n" +
     "  mission log " + K + " <stream> \"worker <id> <paths> started next: review diff\"\n" +
     "If you cannot start workers, ask the human to enable them or switch to solo.\n" +
@@ -49,7 +50,7 @@ export function rulesLead(v: TextVars): string {
     "You alone stage and commit reviewed paths, one leg at a time. Nobody stashes or switches branches.\n" +
     "Run the whole suite, rebase and ship only when no worker runs. Sync only with a clean tree.\n" +
     "Read the mission close result. On failure reopen and return the failure to the worker.\n" +
-    "On a pass mark the leg done, run mission free " + K + " <paths> and archive the worker. Start unblocked legs.\n" +
+    "On a pass mark the leg done, run mission free " + K + " --leg <leg> and archive the worker. Start unblocked legs.\n" +
     "Batch routine news into one report per turn.\n" +
     "\n" +
     "Both modes\n" +

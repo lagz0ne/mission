@@ -180,10 +180,12 @@ export function askedAgo(since: string, now: number): string {
   return m < 1 ? "" : m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
 
-/** The mission page named in the handoff file. */
+/** The mission page: the handoff file itself when it holds the page (a "## Done when" or "## Each round" heading, as
+ *  mediator-2's first message puts it at the top), else the page the handoff names. */
 function missionPage(m: Mission): string {
   try {
-    const hit = /Mission page: `([^`\n]*)`/.exec(readFileSync(`${m.hd}/docs/handoff/${m.s}.md`, "utf8"));
+    const ho = readFileSync(`${m.hd}/docs/handoff/${m.s}.md`, "utf8"), hit = /Mission page: `([^`\n]*)`/.exec(ho);
+    if (/^## (?:Done when|Each round)\b/m.test(ho)) return `docs/handoff/${m.s}.md`;
     return hit && hit[1] !== "" ? hit[1] : "the mission page";
   } catch { return "the mission page"; }
 }

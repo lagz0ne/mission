@@ -37,8 +37,8 @@ const core = (argv: string[], env: Record<string, string> = {}) => runCli(argv, 
 const agreed = (key: string, wt: string, br: string, mail?: number): string => {
   const doc = readFileSync(join(import.meta.dir, "..", "docs", "research", "mediator-2", "prompt-next.md"), "utf8");
   const block = /## Lead rules\n[\s\S]*?~~~text\n([\s\S]*?)\n~~~/.exec(doc)?.[1] ?? "";
-  const [p = ""] = key.split("/");
-  const lines = block.replaceAll("<p>/<s>", key).replaceAll("<p>/reporter", `${p}/reporter`).replace("<worktree>", wt).replace("<branch>", br)
+  const [p = "", s = ""] = key.split("/");
+  const lines = block.replaceAll("<p>/<s>", key).replaceAll("<p>/reporter", `${p}/reporter`).replace("{project: <p>, mission: <s>,", `{project: ${p}, mission: ${s},`).replace("<worktree>", wt).replace("<branch>", br)
     .replace("<minutes>", String(mail ?? "")).split("\n");
   const from = lines.findIndex((l) => l.startsWith("Mail ")), to = lines.findIndex((l) => l.startsWith("Handle "));
   return (mail ? lines : [...lines.slice(0, from), ...lines.slice(to + 1)]).join("\n");
@@ -80,7 +80,7 @@ describe("a lead's session on Mission's daemon", () => {
     const c = lastRun(), system = c?.session?.systemPrompt ?? "";
     expect(c?.prompt).toBe(FIRST("busy", "keep watch", true) + POINTER);
     expect(system).toStartWith("Plan the work. Check the result. Report to the human.\n");
-    for (const line of ["\nGoal\n", "\nMode\n", "Start solo by default. Start as mediator for --long.\n", "\nSolo\nBuild it yourself.\n", "\nMediator\n", "with mission claim gamma/busy <paths>.\n", "\nReport\n"]) expect(system).toContain(line);
+    for (const line of ["\nGoal\n", "\nMode\n", "Start solo by default. Start as mediator for --long.\n", "\nSolo\nBuild it yourself.\n", "\nMediator\n", "\n  mission claim gamma/busy <paths> --leg <leg>\n", "\nReport\n"]) expect(system).toContain(line);
     expect(system).not.toContain("orchestration mode");
     expect(system).toEndWith("End a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.");
   });
@@ -106,6 +106,16 @@ describe("a lead's session on Mission's daemon", () => {
       expect(plugin.stdout).toBe(app.stdout);
     }
     expect((await run(["rules", "gamma/reporter"])).stdout).toStartWith("You are the reporter of project gamma");
+  });
+  test("review 1 and 3: the lead rules claim and free by leg and label each worker, the same in both cores", async () => {
+    const v = { p: "gamma", s: "busy", dir: ROOT, hd: ROOT, id: "", wt: "/w/busy", br: "m-busy" };
+    for (const r of [rulesLead(v), await appRules(v)]) {
+      expect(r).toContain("\n  mission claim gamma/busy <paths> --leg <leg>\n");
+      expect(r).toContain(" run mission free gamma/busy --leg <leg> and archive the worker.");
+      expect(r).toContain("\nLabel it {project: gamma, mission: busy, role: worker, leg: <leg>, stream: <stream>}.\n");
+      expect(r).not.toContain("decided: claims");
+      expect(r).not.toMatch(/mission (claim|free) gamma\/busy (?!<paths> --leg <leg>\n|--leg <leg> )/);
+    }
   });
   test("usage names --leg on claim and free", () => {
     expect(USAGE).toContain(" | mission claim|free <project>/<slug> <file or folder>... [--leg <leg>] | ");
