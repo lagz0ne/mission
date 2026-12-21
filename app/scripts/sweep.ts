@@ -31,6 +31,8 @@ import {
 } from "playwright";
 import { z } from "zod";
 
+import { widgetRead } from "./sweep-guard";
+
 const flag = (name: string, fallback: string) => {
   const at = process.argv.indexOf("--" + name);
   return at > 0 ? (process.argv[at + 1] ?? fallback) : fallback;
@@ -197,17 +199,6 @@ const genuiSettings = z.strictObject({
   args: z.tuple([z.literal("genui"), z.literal("settings.preferences.read"), z.strictObject({})]),
 });
 
-// Generative UI loads data and project diffs automatically when a chat opens. Keep both local to the
-// sweep: load_data may create a storage directory, and project_changes runs git in the user's checkout.
-const genuiWidget = z.strictObject({
-  method: z.literal("invokePluginRpc"),
-  args: z.tuple([
-    z.literal("genui"),
-    z.enum(["genui.load_data", "genui.project_changes"]),
-    z.looseObject({ agentId: z.string().min(1) }),
-  ]),
-});
-
 /** The daemon's methods each daemon call may use. */
 const daemonAllowed = { "daemon.call": daemonReads, "daemon.observe": daemonWatches } as const;
 
@@ -270,11 +261,11 @@ const sizeOnly = (one: z.infer<typeof Message>) =>
   one.a === "terminal.input" &&
   TermSent.safeParse(parsed(one.t ?? "null")).data?.message.type === "resize";
 
-/** A GenUI widget's data read: held and counted by its name, as it may not be read only. */
+/** A GenUI widget's read (scripts/sweep-guard.ts): held and counted by its name, as it may not be read only. */
 const heldWidget = (one: { t?: string }) => {
-  const widget = genuiWidget.safeParse(parsed(one.t ?? "null"));
-  if (widget.success) count("held: " + widget.data.args[1] + " (widget data unverified)");
-  return widget.success;
+  const read = widgetRead(one.t ?? "null");
+  if (read) count("held: " + read + " (widget data unverified)");
+  return read !== "";
 };
 
 /** A frame from the page, as it may go on: its messages that read only, or null for none. */
