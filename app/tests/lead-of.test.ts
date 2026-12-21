@@ -115,21 +115,18 @@ test("a mission whose ledger names a host: its lead is not known while that host
     host: "b",
   };
 
-  // each host by its server id, with its name as mission start --host takes it (joinHosts, findHost)
-  const b = (reach: "unread" | "on" | "out") => ({ "srv-b": { name: "b", reach } });
+  // each host by its name as mission start --host takes it (joinHosts), with its server id
+  const b = (reach: "unread" | "on" | "out") => ({ b: { server: "srv_b", listed: true, reach } });
   expect(pick.of(base)).toEqual({ kind: "unknown" });
   expect(pick.of({ ...base, hosts: {} })).toEqual({ kind: "unknown" });
   expect(pick.of({ ...base, hosts: b("unread") })).toEqual({ kind: "unknown" });
-  expect(pick.of({ ...base, hosts: { ...b("out"), "srv-c": { name: "c", reach: "on" } } })).toEqual(
-    {
-      kind: "unknown",
-    },
-  );
+  const c = { server: "srv-c", listed: true, reach: "on" as const };
+  expect(pick.of({ ...base, hosts: { ...b("out"), c } })).toEqual({ kind: "unknown" });
   expect(pick.of({ ...base, hosts: b("on") })).toEqual({ kind: "none" });
   // named by its server id: the same host
-  expect(pick.of({ ...base, host: "srv-b", hosts: b("on") })).toEqual({ kind: "none" });
+  expect(pick.of({ ...base, host: "srv_b", hosts: b("on") })).toEqual({ kind: "none" });
   // a name first, as findHost: a host whose server id is another's name never stands in for it
-  expect(pick.of({ ...base, hosts: { ...b("out"), b: { name: "srv-x", reach: "on" } } })).toEqual({
+  expect(pick.of({ ...base, host: "srv-x", hosts: { ...b("out"), "srv-x": { server: "srv-y", listed: true, reach: "out" }, x: { server: "srv-x", listed: true, reach: "on" } } })).toEqual({
     kind: "unknown",
   });
   // the lead its host showed last is still the lead
@@ -139,6 +136,16 @@ test("a mission whose ledger names a host: its lead is not known while that host
   // its host renamed: a new pick for a screen, so the foot says the new name
   const renamed = pick.of({ ...base, far: [{ ...far(agent("r", "running")), host: "b2" }] });
   expect(pick.same(pick.of({ ...base, far: [far(agent("r", "running"))] }), renamed)).toBe(false);
+  // an old closed lead here, from before the move, is not its lead while its host is not read
+  const old = { ...base, agents: [agent("old", "closed")], far: [] };
+  expect(pick.of({ ...old, hosts: b("out") })).toEqual({ kind: "unknown" });
+  expect(pick.of({ ...old, host: null, hosts: b("on") })).toEqual({ kind: "unknown" });
+  // its host read: the old one sleeps, still its lead; a closed one its host showed last stands either way
+  expect(pick.of({ ...old, hosts: b("on") }).kind).toBe("one");
+  const sleeps = pick.of({ ...old, hosts: b("out"), far: [far(agent("there", "closed"), true)] });
+  expect(sleeps.kind === "one" && sleeps.lead.agent.id).toBe("there");
+  // an open lead stands, read or not
+  expect(pick.of({ ...old, agents: [agent("open", "idle")], hosts: b("out") }).kind).toBe("one");
   // its ledger not read yet: not known, though every host is read
   expect(pick.of({ ...base, host: null, hosts: b("on") })).toEqual({ kind: "unknown" });
   // no host named: none, as before

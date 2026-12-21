@@ -1184,10 +1184,12 @@ export const farMirror = resource({
         // its whole list is in: its leads are known now
         self.reached(server, "on");
       },
-      /** A host's reach, by its server id, as `farReach` keeps it; a host the last read did not list has none. */
+      /** A listed host's reach, by its server id, as `farReach` keeps it under each of its names. */
       reached: (server: string, now: FarReach) => {
-        const was = reach.get()[server];
-        if (was && was.reach !== now) reach.set({ ...reach.get(), [server]: { ...was, reach: now } });
+        const all = Object.entries(reach.get());
+        const changed = all.some(([, one]) => one.listed && one.server === server && one.reach !== now);
+        const next = all.map(([name, one]) => [name, one.listed && one.server === server ? { ...one, reach: now } : one]);
+        if (changed) reach.set(Object.fromEntries(next));
       },
       /** One agent that changed: kept while it is a mission's lead, as `mission start --host` labels it there. */
       one: (server: string, host: string, agent: Agent) => {
@@ -1205,6 +1207,10 @@ export const farMirror = resource({
       out: (server: string) => {
         self.drop(server);
         self.reached(server, "out");
+        self.stale(server);
+      },
+      /** A host's leads, the last it told: stale until it tells them again (its whole list comes). */
+      stale: (server: string) => {
         for (const one of leads.get()) {
           if (one.server === server && !one.stale) leads.set({ ...one, stale: true });
         }
@@ -1229,9 +1235,8 @@ export const farMirror = resource({
         return true;
       },
       /**
-       * The listed hosts as `farReach` keeps them: each by its server id, with its name as `mission start --host`
-       * takes it (joinHosts: a config entry's key first, a label two hosts have goes by the server id), and its reach
-       * as it was (unread when it is new).
+       * The hosts as `farReach` keeps them: by each name `mission start --host` takes (joinHosts, in its order); a
+       * listed one's reach as it was (unread when it is new); one the config names that Paseo does not list: out.
        */
       named: (hosts: readonly LinkedHost[], entries: HostWords[]) => {
         const rows = hosts.map((one) => ({
@@ -1239,13 +1244,16 @@ export const farMirror = resource({
           serverId: one.serverId ?? "",
           online: one.status === "online",
         }));
-        const listed = new Set(rows.map((one) => one.serverId));
-        // a host the config names and Paseo does not list now: out (its name is taken, so no other host stands in)
+        const was = Object.values(reach.get()).filter((one) => one.listed);
+        // a name two hosts have: the first keeps it, as findHost takes the first (reversed, so fromEntries keeps it)
         return Object.fromEntries(
-          [...hostNames.run({ input: { words: entries, rows } })].map(([serverId, name]) => [
-            serverId,
-            { name, reach: listed.has(serverId) ? (reach.get()[serverId]?.reach ?? "unread") : "out" },
-          ]),
+          hostNames
+            .run({ input: { words: entries, rows } })
+            .map(({ name, serverId, listed }) => {
+              const before = was.find((one) => one.server === serverId)?.reach ?? "unread";
+              return [name, { server: serverId, listed, reach: listed ? before : "out" }] as const;
+            })
+            .reverse(),
         );
       },
       /** One listed host: watched when it is on and online, else out of reach. */
@@ -1262,6 +1270,9 @@ export const farMirror = resource({
       watch: (server: string, host: string) => {
         self.drop(server);
         self.reached(server, "unread");
+        // a host watched again (renamed): its leads are not known until the new watch tells them
+        self.stale(server);
+
         const turn = turns.get(server) ?? 0;
         const stop = link.watchHost(server, self.told(server, host, turn));
         // out of reach as it opened: let go at once

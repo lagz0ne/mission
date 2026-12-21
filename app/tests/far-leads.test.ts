@@ -7,7 +7,7 @@ import { expect, test } from "vite-plus/test";
 
 import { bridge } from "@/paseo/bridge";
 import { farMirror, type Told } from "@/paseo/bridge.server";
-import { farReach } from "@/paseo/far";
+import { farLeads, farReach } from "@/paseo/far";
 import { daemonEnv } from "@/paseo/own.server";
 
 import { fakeLink, joined, serverSide } from "./browser/paseo-side";
@@ -135,13 +135,15 @@ test("each linked host's reach, by its server id, with every name mission start 
   await expect
     .poll(() => reach.get(), { timeout: 5_000 })
     .toEqual({
-      "srv-far": { name: "srv-far", reach: "unread" },
-      "srv-off": { name: "far", reach: "out" },
+      "srv-far": { server: "srv-far", listed: true, reach: "unread" },
+      "far": { server: "srv-off", listed: true, reach: "out" },
       // a host the config names and Paseo does not list: out, its name kept
-      "srv-gone": { name: "gone", reach: "out" },
+      "gone": { server: "srv-gone", listed: false, reach: "out" },
     });
-  tell.get("srv-far")?.({ kind: "all", entries: [] });
+  tell.get("srv-far")?.({ kind: "all", entries: [entry("fa1", lead)] });
   expect(reach.get()["srv-far"]?.reach).toBe("on");
+  const stale = () => [...server.resolve(farLeads.where({})).get()].map((one) => [one.agent.id, one.stale]);
+  expect(stale()).toEqual([["fa1", false]]);
   tell.get("srv-far")?.({ kind: "reach", reach: "out" });
   expect(reach.get()["srv-far"]?.reach).toBe("out");
 
@@ -155,28 +157,59 @@ test("each linked host's reach, by its server id, with every name mission start 
   await mirror.read();
   // the watch let go says it lost its route late: the new watch stays
   before?.({ kind: "reach", reach: "out" });
-  expect(reach.get()["srv-far"]?.reach).toBe("unread");
-  tell.get("srv-far")?.({ kind: "all", entries: [] });
+  expect(reach.get()["far-b"]?.reach).toBe("unread");
+  tell.get("srv-far")?.({ kind: "all", entries: [entry("fa1", lead)] });
   await mirror.read();
   expect(watching).toEqual(["srv-far", "srv-far"]);
+  expect(stale()).toEqual([["fa1", false]]);
   // the offline host is not listed now: the config keeps its name, out
   expect(reach.get()).toEqual({
-    "srv-far": { name: "far-b", reach: "on" },
-    "srv-off": { name: "far", reach: "out" },
-    "srv-gone": { name: "gone", reach: "out" },
+    "far-b": { server: "srv-far", listed: true, reach: "on" },
+    "far": { server: "srv-off", listed: false, reach: "out" },
+    "gone": { server: "srv-gone", listed: false, reach: "out" },
   });
   listed.now = renamed("srv-far", "far-c");
   await mirror.read();
   expect([watching.length, stopped]).toEqual([3, ["srv-far", "srv-far"]]);
+  // renamed while on: its lead is not known until the new watch tells it
+  expect(stale()).toEqual([["fa1", true]]);
 
   // listed with no server id now: its watch stops and its reach goes, so a mission that names it is not known
   listed.now = renamed(null, "far-c");
   await mirror.read();
   expect(stopped).toEqual(["srv-far", "srv-far", "srv-far"]);
   expect(reach.get()).toEqual({
-    "srv-off": { name: "far", reach: "out" },
-    "srv-gone": { name: "gone", reach: "out" },
+    "far": { server: "srv-off", listed: false, reach: "out" },
+    "gone": { server: "srv-gone", listed: false, reach: "out" },
   });
   await server.close();
   await rm(dir, { recursive: true, force: true });
+});
+
+test("a name two hosts have goes to the first, as findHost takes it: an offline host's name never reads as read", async () => {
+  // the first host is labelled s2 and offline; the second has the server id s2 and no label: joinHosts names both s2
+  const fake = fakeLink([], false, {
+    hosts: async () => ({
+      self: { label: "home" },
+      hosts: [
+        { serverId: "srv-a", label: "s2", targetDescription: "ssh://a", status: "offline", enabled: true },
+        { serverId: "s2", label: null, targetDescription: "ssh://b", status: "online", enabled: true },
+      ],
+    }),
+    watchHost: (_server, listener) => {
+      listener({ kind: "all", entries: [] });
+      return () => undefined;
+    },
+  });
+  const side = serverSide(fake.link);
+  const server = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), ...side.capsules],
+    presets: side.presets,
+  }).ready;
+  await server.resolve(farMirror);
+
+  await expect
+    .poll(() => server.resolve(farReach), { timeout: 5_000 })
+    .toEqual({ s2: { server: "srv-a", listed: true, reach: "out" } });
+  await server.close();
 });

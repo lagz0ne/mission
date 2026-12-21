@@ -22,7 +22,11 @@ export const hostEntries = operation({
     const file =
       env.MISSION_CONFIG || `${env.XDG_CONFIG_HOME || `${env.HOME ?? ""}/.config`}/mission/config.json`;
     const read = hostsWords.safeParse(jsonOf.run({ input: await textOf.run({ input: file }) }));
-    return Object.entries(read.success ? read.data.hosts : {}).map(([key, words]) => ({
+    // an entry that is no object is skipped, as hostWordsOf skips it
+    const entries = Object.entries(read.success ? read.data.hosts : {}).filter(
+      ([, words]) => typeof words === "object" && words !== null,
+    );
+    return entries.map(([key, words]) => ({
       key,
       serverId: entryWords.safeParse(words).data?.serverId ?? "",
       // the board needs only the names: the port and the projects are the CLI's
@@ -35,8 +39,11 @@ export const hostEntries = operation({
 /** A host as Paseo lists it, as joinHosts takes it: its label ("" for none), its server id, whether it is online. */
 export type HostRow = { label: string; serverId: string; online: boolean };
 
+/** A host as `mission start --host` names it: its name, its server id, whether Paseo lists it now. */
+export type HostName = { name: string; serverId: string; listed: boolean };
+
 /**
- * Each listed host's name, by its server id, as `mission start --host` takes it: the rule of joinHosts in
+ * Each host's name as `mission start --host` takes it, in joinHosts' order (findHost takes the first that fits): the rule of joinHosts in
  * server/host-list.ts, which a page cannot load (it reads the disk); tests/host-names.test.ts holds the two the same.
  * A config entry's key first: one that names a server id is that host's only, one that names none is the host whose
  * label or server id is its key. Else the label, or the server id when another host has that name. An entry whose
@@ -67,20 +74,18 @@ export const hostNames = operation({
 
     // the config's names first; a label another host has goes by its server id
     const names = new Set(by.values());
-    const named = new Map(
-      rows.map((row): [string, string] => {
-        const key = by.get(row.serverId);
-        if (key !== undefined) return [row.serverId, key];
+    const listed = rows.map((row): HostName => {
+      const key = by.get(row.serverId);
+      if (key !== undefined) return { name: key, serverId: row.serverId, listed: true };
 
-        const name = names.has(row.label || row.serverId) ? row.serverId : row.label || row.serverId;
-        names.add(name);
-        return [row.serverId, name];
-      }),
-    );
-    // an entry that names a server id Paseo does not list now keeps its name (findHost finds it before a server id)
-    for (const word of words.filter((one) => !used.has(one.key) && one.serverId !== "" && !names.has(one.key))) {
-      named.set(word.serverId, word.key);
-    }
-    return named;
+      const name = names.has(row.label || row.serverId) ? row.serverId : row.label || row.serverId;
+      names.add(name);
+      return { name, serverId: row.serverId, listed: true };
+    });
+    // an entry no listed host took that names a server id: a host not listed now, its name kept (findHost finds it)
+    const kept = words
+      .filter((one) => !used.has(one.key) && one.serverId !== "" && !names.has(one.key))
+      .map((one): HostName => ({ name: one.key, serverId: one.serverId, listed: false }));
+    return [...listed, ...kept];
   },
 });

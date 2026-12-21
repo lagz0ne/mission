@@ -19,13 +19,13 @@ export const farLeads = data({
 /** A linked host's reach: unread (listed and on, its leads not told yet), on (its leads told), out (off or lost). */
 export type FarReach = "unread" | "on" | "out";
 
-/** A linked host as the board needs it: its name as `mission start --host` takes it (joinHosts), and its reach. */
-export type FarHost = { name: string; reach: FarReach };
+/** A linked host as the board needs it: its server id, whether Paseo lists it now, and its reach (out when not). */
+export type FarHost = { server: string; listed: boolean; reach: FarReach };
 
 /**
- * Each linked host the daemon lists with a server id, by that id: its name, and whether its leads are known now. A
- * ledger's "host: <name>" step keeps the name or server id given to mission start --host (findHost reads both). A mission whose host is not here, or not on, has a lead
- * that is not known, never none (bugee xr2 item 8: after a restart, or with its host off, a far mission read "No
- * lead" and offered Start).
+ * Each linked host by its name as `mission start --host` takes it (joinHosts, in its order): whether its leads are
+ * known now. A ledger's "host: <name>" step keeps the name or server id given (findHost reads a name, then an id). A
+ * mission whose host is not here, or not on, has a lead that is not known, never none (bugee xr2 item 8: after a
+ * restart, or with its host off, a far mission read "No lead" and offered Start).
  */
 export const farReach = data<Readonly<Record<string, FarHost>>>({ label: "paseo.live.farReach", initial: {} });

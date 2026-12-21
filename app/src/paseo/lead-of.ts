@@ -34,7 +34,8 @@ export type LeadOfInput = {
 };
 
 /**
- * Whether the host a mission's ledger names has its leads read now; none named: yes. The host as findHost finds it
+ * Where a mission's lead runs, as its ledger names it: whether that host's leads are read now, and its server id. None
+ * named: here, read. Its ledger not read yet (null): not read, no server. The host as findHost finds it
  * (server/host-list.ts): by its name, else by its server id.
  */
 export const hostRead = operation({
@@ -42,13 +43,12 @@ export const hostRead = operation({
   run: (
     _,
     { input: { host, hosts } }: Operation.Ctx<Pick<LeadOfInput, "host" | "hosts">>,
-  ): boolean => {
-    // none named: here. Its ledger not read yet (null) finds no host: where its lead runs is not known
-    if (host === undefined) return true;
+  ): { read: boolean; server?: string } => {
+    if (host === undefined) return { read: true, server: "" };
+    if (host === null) return { read: false };
 
-    const listed = Object.entries(hosts ?? {});
-    const [, named] = listed.find(([, one]) => one.name === host) ?? listed.find(([id]) => id === host) ?? [];
-    return named?.reach === "on";
+    const named = hosts?.[host] ?? Object.values(hosts ?? {}).find((one) => one.server === host);
+    return { read: named?.reach === "on", server: named?.server };
   },
 });
 
@@ -70,13 +70,15 @@ export const leadOf = resource({
       const open = all.filter((one) => one.agent.status !== "closed");
       if (open.length > 1) return { kind: "many", leads: open };
 
-      // one not closed; else the newest closed (an old one of a gone generation never wins over it)
-      const [lead = all.sort((a, b) => b.agent.updatedAt.localeCompare(a.agent.updatedAt))[0]] =
+      // one not closed; else the newest closed (an old one of a gone generation never wins over it). Its host not read:
+      // only a lead that host showed last; an old one elsewhere (here, before a move) is not its lead now
+      const where = hostRead.run({ input: { host, hosts } });
+      const closed = all.filter((one) => where.read || one.server === where.server);
+      const [lead = closed.sort((a, b) => b.agent.updatedAt.localeCompare(a.agent.updatedAt))[0]] =
         open;
       if (lead) return { kind: "one", lead };
 
-      const known = reach === "on" && hostRead.run({ input: { host, hosts } });
-      return known ? { kind: "none" } : { kind: "unknown" };
+      return reach === "on" && where.read ? { kind: "none" } : { kind: "unknown" };
     },
     /** the one lead's agent; many, none or unknown: undefined */
     agentOf: (pick: LeadPick) => (pick.kind === "one" ? pick.lead.agent : undefined),

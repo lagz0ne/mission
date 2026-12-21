@@ -261,7 +261,7 @@ const api = board.api({
   },
 });
 
-/** The stand-in server with three missions, and a tab that shows `view` at "/". */
+/** The stand-in server with four missions, and a tab that shows `view` at "/". */
 async function mount(view: () => ReactNode) {
   const paseoSide = serverSide(leads.link);
   const server = await createScope({
@@ -274,7 +274,8 @@ async function mount(view: () => ReactNode) {
     presets: paseoSide.presets,
   }).ready;
   const write = server.controller(missions);
-  for (const slug of ["app", "busy", "alone"]) write.set(mission(slug));
+  // each with its row: a foot whose mission's ledger is not read does not know where its lead runs (xr-s8)
+  for (const slug of ["app", "busy", "alone", "sleepy"]) write.set(mission(slug));
 
   const backend = paseo({ store: localStorage, go: (href) => void went.push(href) });
   const tab = await createScope({
