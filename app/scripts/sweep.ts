@@ -270,6 +270,13 @@ const sizeOnly = (one: z.infer<typeof Message>) =>
   one.a === "terminal.input" &&
   TermSent.safeParse(parsed(one.t ?? "null")).data?.message.type === "resize";
 
+/** A GenUI widget's data read: held and counted by its name, as it may not be read only. */
+const heldWidget = (one: { t?: string }) => {
+  const widget = genuiWidget.safeParse(parsed(one.t ?? "null"));
+  if (widget.success) count("held: " + widget.data.args[1] + " (widget data unverified)");
+  return widget.success;
+};
+
 /** A frame from the page, as it may go on: its messages that read only, or null for none. */
 const allowed = (frame: string) => {
   const calls = z.array(Message).safeParse(parsed(frame));
@@ -288,13 +295,7 @@ const allowed = (frame: string) => {
 
       const why = refused(one);
       if (!why && (one.a === "engines.read" || one.a === "compact.read")) count("read " + one.a);
-      if (why === "daemon.call invokePluginRpc") {
-        const widget = genuiWidget.safeParse(parsed(one.t ?? "null"));
-        if (widget.success) {
-          count("held: " + widget.data.args[1] + " (widget data unverified)");
-          return false;
-        }
-      }
+      if (why === "daemon.call invokePluginRpc" && heldWidget(one)) return false;
       if (why) dropped.push(why);
       return !why;
     })
