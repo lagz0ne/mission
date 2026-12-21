@@ -94,8 +94,8 @@ export interface PaseoPort {
   /** each account's usage, as the daemon reports it (Paseo's listProviderUsage); only a port on a daemon has it */
   usage?(): Promise<PortUsage[]>;
   /** starts the heartbeat chat of an account (server/heartbeat.ts): a background agent in a background workspace on dir,
-   *  on the account's cheapest model and lowest thinking, labelled role=heartbeat and account; gives its id */
-  heartbeat?(h: { account: string; model: string; thinking: string; dir: string; prompt: string }): Promise<string>;
+   *  on the account's cheapest model and lowest thinking, labelled role=heartbeat, account and owner (the controller that keeps it); gives its id */
+  heartbeat?(h: { account: string; model: string; thinking: string; dir: string; prompt: string; owner: string }): Promise<string>;
   /** the providers the daemon has turned on (Paseo's providers snapshot): the accounts a lead there can move to */
   providers?(): Promise<string[]>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */

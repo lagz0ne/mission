@@ -14,7 +14,7 @@ const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-
   rotation: { accounts: ["claude", "claude-t"], switchAt: 95, fallback: ["claude-t", "codex-t", "odd"] } };
 const chat = (account: string, status: string, lastError = "", createdAt = "2026-12-21T05:00:00Z", more: Partial<PortAgent> = {}): PortAgent => ({ id: "hb-" + account, title: null, status,
   metadata: {}, workspaceId: "w", cwd: more.cwd ?? "/tmp", createdAt, background: true, provider: account, mode: null, thinking: null,
-  labels: { role: "heartbeat", account }, ...(lastError ? { lastError } : {}), ...more });
+  labels: { role: "heartbeat", account, owner: "me" }, ...(lastError ? { lastError } : {}), ...more });
 
 function world(chats: PortAgent[], usage: PortUsage[] = [{ id: "claude", status: "available", error: "", windows: [] }]) {
   const did: string[] = [];
@@ -33,7 +33,7 @@ function world(chats: PortAgent[], usage: PortUsage[] = [{ id: "claude", status:
 async function beat(cfg: Config, port: PaseoPort) {
   const got: [string, Probe[]][] = [];
   const said: string[] = [];
-  const k = keepHeartbeats({ cfg, now: () => AT, everyMs: 0, say: (l) => said.push(l), probes: (h, l) => got.push([h, l]),
+  const k = keepHeartbeats({ cfg, owner: "me", now: () => AT, everyMs: 0, say: (l) => said.push(l), probes: (h, l) => got.push([h, l]),
     ports: async () => ({ ports: [{ name: "smith", id: "srv-s", port }, { name: "far", error: "no route" }], close: async () => {} }) });
   await k.beat();
   await k.beat();
@@ -158,4 +158,24 @@ test("a chat that no longer matches and is not archived gets no prompt", async (
   const { port, did } = world([{ ...chat("claude-t", "idle", "", undefined, { model: "claude-opus-5-5" }), id: "hb-stuck" }]);
   await beat(base, port);
   expect(did).toEqual(["archive hb-stuck", "archive hb-stuck"]);
+});
+
+test("another controller's chat is not touched: this one keeps its own", async () => {
+  const theirs = { ...chat("claude-t", "idle"), id: "hb-theirs", labels: { role: "heartbeat", account: "claude-t", owner: "them" } };
+  const { port, did } = world([theirs]);
+  await beat(base, port);
+  expect(did).toEqual(["start claude-t claude-haiku-5-5 - /tmp true", "start claude-t claude-haiku-5-5 - /tmp true"]);
+});
+
+test("a title edit is no new turn: only a new prompt makes a fresh probe", async () => {
+  const chats = [chat("claude-t", "idle", "", undefined, { lastUserMessageAt: "2026-12-21T05:55:00Z", updatedAt: "2026-12-21T05:56:00Z" })];
+  const { port } = world(chats);
+  const got: number[] = [];
+  const k = keepHeartbeats({ cfg: base, owner: "me", now: () => AT, everyMs: 0, probes: (_h, l) => got.push(l.length),
+    ports: async () => ({ ports: [{ name: "smith", id: "srv-s", port }], close: async () => {} }) });
+  await k.beat();
+  chats[0] = { ...chats[0]!, updatedAt: "2026-12-21T05:58:00Z", title: "renamed" };
+  await k.beat();
+  k.close();
+  expect(got).toEqual([1]);
 });

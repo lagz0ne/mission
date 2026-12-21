@@ -41,6 +41,8 @@ export interface KeepBeats {
   probes?: (host: string, list: Probe[]) => void;
   say?: (line: string) => void;
   now?: () => number;
+  /** what this controller is, on the chats it keeps: another controller's chats on the same daemon are not touched */
+  owner: string;
   /** 0: no timer (the tests beat by hand); none: the config's beatMs */
   everyMs?: number;
 }
@@ -49,19 +51,19 @@ export interface KeepBeats {
 export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close: () => void } {
   const now = o.now ?? Date.now;
   const said = new Set<string>();
-  // each chat's last change that a probe told: the same change again is no new turn, so no new probe
+  // each chat's last prompt that a probe told: a new turn needs a new prompt (a title or label edit is none)
   const told = new Map<string, string>();
   const sayOnce = (line: string): void => { if (!said.has(line)) { said.add(line); o.say?.(line); } };
   const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
   const start = async (port: PaseoPort, name: string, account: string, w: ReturnType<typeof probeWord>, cheap: { model: string; thinking: string }): Promise<void> => {
-    try { await port.heartbeat?.({ account, model: cheap.model, thinking: cheap.thinking, dir: w.dir, prompt: BEAT_PROMPT }); }
+    try { await port.heartbeat?.({ account, model: cheap.model, thinking: cheap.thinking, dir: w.dir, prompt: BEAT_PROMPT, owner: o.owner }); }
     catch (e) { o.say?.(`accounts: ${account} on ${name}: its heartbeat did not start: ${why(e)}`); }
   };
 
   // a chat's last turn, once for each change of the chat (a beat whose prompt did not go tells nothing new)
   const fresh = (chat: PortAgent, name: string): Probe | null => {
-    const mark = chat.updatedAt ?? chat.lastUserMessageAt ?? "";
+    const mark = chat.lastUserMessageAt ?? chat.updatedAt ?? "";
     if (told.get(chat.id) === mark) return null;
 
     // the probe's time is the turn's (its last change), so a restart that reads an old turn does not make it look new
@@ -73,7 +75,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
 
   // one account on one host: start its chat, or read its last turn and beat again; a chat with work in hand waits
   const one = async (port: PaseoPort, name: string, account: string, chats: PortAgent[], w: ReturnType<typeof probeWord>, cheap: { model: string; thinking: string }): Promise<Probe | null> => {
-    const chat = chats.find((a) => a.labels.role === "heartbeat" && a.labels.account === account && a.status !== "closed");
+    const chat = chats.find((a) => a.labels.role === "heartbeat" && a.labels.account === account && a.labels.owner === o.owner && a.status !== "closed");
     if (!chat) { await start(port, name, account, w, cheap); return null; }
 
     // work in hand, or messages that wait in its queue (or a queue held): no news, and no second prompt

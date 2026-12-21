@@ -381,6 +381,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // the heartbeat (server/heartbeat.ts): a background chat for each rotation account that reads no usage (a long-term
   // token), one short prompt each beat; a write of its probes that fails is said, and it beats on
   const beats = keepHeartbeats({
+    // this controller, by its ledger folder (a short mark, not the path)
+    owner: [...ledgerDir].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(36),
     cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
     ports,
     probes: (host, list) => { try { keepProbes(host, list, false); } catch (e) { say("lead-mcp: accounts: heartbeat probes were not kept: " + (e instanceof Error ? e.message : String(e)) + "\n"); } },
