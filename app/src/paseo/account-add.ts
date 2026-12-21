@@ -1,7 +1,7 @@
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { loginFilter, openLogin, probeLogin } from "./account-book";
+import { loginFilter, openLogin, placeOpen, probeLogin } from "./account-book";
 import type {
   AccountAdd,
   AccountAdded,
@@ -37,9 +37,14 @@ export type AddCheck = {
   why: string;
 };
 
-/** The dialog as the human fills it: open, its step, each choice, what the add said and what the check found. */
+/**
+ * The dialog as the human fills it: open, its step, each choice, what the add said and what the check found. gen counts
+ * the drafts (an add that ends after its draft closed is dropped); busy: an add runs (the dialog stays open).
+ */
 export type AddDraft = {
   open: boolean;
+  gen: number;
+  busy: boolean;
   step: number;
   harness: AccountAdd["harness"];
   kind: AccountAdd["kind"];
@@ -51,6 +56,8 @@ export type AddDraft = {
 
 const closed: AddDraft = {
   open: false,
+  gen: 0,
+  busy: false,
   step: 0,
   harness: "claude",
   kind: "subscription",
@@ -62,20 +69,29 @@ const closed: AddDraft = {
 
 export const addDraft = data<AddDraft>({ label: "accounts.add.draft", initial: closed });
 
-/** Opens the dialog at its first step, with nothing picked but this server; or closes it. */
+/** Whether an add made the account on at least one server. */
+const addedSome = operation({
+  label: "accounts.add.some",
+  run: (_, { input: added }: { input: AccountAdded | null }) =>
+    added?.kind === "added" && added.servers.some((one) => one.state === "added"),
+});
+
+/** Opens the dialog at its first step (a new draft), with nothing picked but this server; or closes it, not while an add runs. */
 export const openAdd = operation({
   label: "accounts.add.open",
   input: z.object({ open: z.boolean() }),
   depends: { draft: addDraft.controller, book: loginBook.controller },
   run: ({ draft, book }, { input }) => {
+    const was = draft.get();
+    if (!input.open && was.busy) return { kind: "busy" } as const;
     if (!input.open) {
-      draft.set({ ...draft.get(), open: false });
+      draft.set({ ...was, open: false });
       return { kind: "closed" } as const;
     }
 
     const got = book.get();
     const home = got.kind === "read" ? got.servers.at(0)?.server : undefined;
-    draft.set({ ...closed, open: true, servers: home ? [home] : [] });
+    draft.set({ ...closed, open: true, gen: was.gen + 1, servers: home ? [home] : [] });
     return { kind: "open" } as const;
   },
 });
@@ -137,12 +153,14 @@ export const setAdd = operation({
   },
 });
 
-/** Goes to a step of the dialog (0 to 5). */
+/** Goes to a step of the dialog (0 to 5); not while an add runs. */
 export const stepAdd = operation({
   label: "accounts.add.step",
   input: z.object({ step: z.number() }),
   depends: { draft: addDraft.controller },
   run: ({ draft }, { input }) => {
+    if (draft.get().busy) return { kind: "busy" } as const;
+
     const step = Math.max(0, Math.min(ADD_STEPS.length - 1, Math.round(input.step)));
     draft.set({ ...draft.get(), step });
     return { kind: "step", step } as const;
@@ -150,8 +168,51 @@ export const stepAdd = operation({
 });
 
 /**
- * Adds the account the dialog holds, with the token or key pasted (move: off its other server first); then reads the
- * profiles (and with them the logins) and the harnesses again, so it shows. The answer is kept in the dialog.
+ * What the add says after a try again: each server that failed before takes its new word; the rest stay. The first add
+ * is the answer as it is.
+ */
+const mergedOf = operation({
+  label: "accounts.add.merged",
+  run: (_, { input }: { input: { before: AccountAdded | null; answer: AccountAdded } }) => {
+    const { before, answer } = input;
+    if (before?.kind !== "added" || answer.kind !== "added") return answer;
+
+    const servers = before.servers.map((one) =>
+      one.state === "failed" ? (answer.servers.find((at) => at.server === one.server) ?? one) : one,
+    );
+    return { kind: "added", servers } as const;
+  },
+});
+
+/** What the add asks: the draft's choices, on each server it picked; after an add, on those that failed (try again). */
+const askOf = operation({
+  label: "accounts.add.ask",
+  run: (
+    _,
+    { input }: { input: { was: AddDraft; secret: string | undefined; move: boolean | undefined } },
+  ) => {
+    const { was, secret, move } = input;
+    const before = was.added?.kind === "added" ? was.added : null;
+    const servers = before
+      ? before.servers.flatMap((one) => (one.state === "failed" ? [one.server] : []))
+      : was.servers;
+    const ask: AccountAdd = {
+      harness: was.harness,
+      kind: was.kind,
+      servers,
+      name: was.name,
+      ...(secret === undefined ? {} : { secret }),
+      ...(move ? { move: true } : {}),
+    };
+    return { before, ask };
+  },
+});
+
+/**
+ * Adds the account the dialog holds, with the token or key pasted (move: off its other server first); after an add that
+ * failed on some servers, only on those (try again). Then reads the profiles (and with them the logins) and the
+ * harnesses again, so it shows. The answer is kept in the dialog, unless the dialog moved to another draft meanwhile
+ * (stale). failed: no server has it.
  */
 export const addAccount = operation({
   label: "accounts.add.tab",
@@ -159,31 +220,69 @@ export const addAccount = operation({
   depends: {
     add: bridge.api["accounts.add"],
     draft: addDraft.controller,
+    askOf,
+    mergedOf,
+    addedSome,
     readProfiles,
     readHarnesses,
     providers: providers.controller,
   },
-  run: async ({ add, draft, readProfiles, readHarnesses, providers }, { input }) => {
+  run: async (
+    { add, draft, askOf, mergedOf, addedSome, readProfiles, readHarnesses, providers },
+    { input },
+  ) => {
     const was = draft.get();
+    const { before, ask } = askOf.run({ input: { was, secret: input.secret, move: input.move } });
+    draft.set({ ...was, busy: true });
+
     const answer = await add
-      .run({
-        input: {
-          harness: was.harness,
-          kind: was.kind,
-          servers: was.servers,
-          name: was.name,
-          ...(input.secret === undefined ? {} : { secret: input.secret }),
-          ...(input.move ? { move: true } : {}),
-        },
-      })
+      .run({ input: ask })
       .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
-    draft.set({ ...draft.get(), added: answer });
-    if (answer.kind !== "added") return answer;
+    if (draft.get().gen !== was.gen) return { kind: "stale" } as const;
+
+    const added = mergedOf.run({ input: { before, answer } });
+    draft.set({ ...draft.get(), added, busy: false });
+    if (added.kind !== "added") return added;
 
     // a new account shows on its harness in Engines > Harnesses too, and in the new-agent pickers
     providers.set(null);
     await Promise.all([readProfiles.run({ input: {} }), readHarnesses.run({ input: {} })]);
-    return answer;
+    return addedSome.run({ input: added })
+      ? added
+      : ({ kind: "failed", error: "Not added on any server: try again." } as const);
+  },
+});
+
+/**
+ * "Move leads first" (a token's move refused while leads run on it): the dialog closes, and the server row of the login
+ * there opens on its Turn off, which moves them.
+ */
+export const leadsFirst = operation({
+  label: "accounts.add.leads",
+  input: z.object({ server: z.string(), provider: z.string(), sheet: z.boolean() }),
+  depends: {
+    draft: addDraft.controller,
+    book: loginBook.controller,
+    open: openLogin.controller,
+    filter: loginFilter.controller,
+    place: placeOpen.controller,
+  },
+  run: ({ draft, book, open, filter, place }, { input }) => {
+    draft.set({ ...draft.get(), open: false });
+
+    const got = book.get();
+    const login =
+      got.kind === "read"
+        ? got.logins.find((one) =>
+            one.places.some((at) => at.server === input.server && at.provider === input.provider),
+          )
+        : undefined;
+    if (!login) return { kind: "missing" } as const;
+
+    filter.set("all");
+    open.set(login.key);
+    place.set({ key: input.server + "/" + input.provider, sheet: input.sheet, action: "power" });
+    return { kind: "opened", key: login.key } as const;
   },
 });
 
@@ -327,15 +426,16 @@ export const finishAdd = operation({
 export const nextAdd = operation({
   label: "accounts.add.next",
   input: z.object({}),
-  depends: { draft: addDraft.controller, addAccount, checkAdd, finishAdd, stepAdd },
-  run: async ({ draft, addAccount, checkAdd, finishAdd, stepAdd }) => {
+  depends: { draft: addDraft.controller, addAccount, checkAdd, finishAdd, stepAdd, addedSome },
+  run: async ({ draft, addAccount, checkAdd, finishAdd, stepAdd, addedSome }) => {
     const was = draft.get();
     if (was.step === ADD_STEPS.length - 1) {
       finishAdd.run({ input: {} });
       return { kind: "done" } as const;
     }
 
-    const makes = was.step === 2 && was.kind === "subscription" && was.added?.kind !== "added";
+    const makes =
+      was.step === 2 && was.kind === "subscription" && !addedSome.run({ input: was.added });
     if (makes && (await addAccount.run({ input: {} })).kind !== "added") {
       return { kind: "stopped" } as const;
     }

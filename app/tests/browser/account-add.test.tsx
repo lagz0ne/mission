@@ -19,12 +19,13 @@ import {
   checkAdd,
   finishAdd,
   forgetAdd,
+  leadsFirst,
   nextAdd,
   openAdd,
   setAdd,
   stepAdd,
 } from "@/paseo/account-add";
-import { openLogin } from "@/paseo/account-book";
+import { openLogin, placeOpen } from "@/paseo/account-book";
 import type { Login } from "@/paseo/account-contract";
 import { readLogins } from "@/paseo/account-logins";
 import { AccountsSection } from "@/paseo/accounts-tab";
@@ -345,7 +346,7 @@ test("desktop: harness, kind, server and name, a token stopped by the guard, mov
   }
 });
 
-test("phone: full screen with a step bar; a subscription on two servers signs in on each, then each server's word", async () => {
+test("phone: full screen with a step bar; a subscription on this server signs in, then its word", async () => {
   await page.viewport(390, 844);
   const { host, close, providers } = await mount();
 
@@ -363,11 +364,14 @@ test("phone: full screen with a step bar; a subscription on two servers signs in
     await expect.poll(step).toBe("1");
     await click(inDialog("[data-next]"));
 
-    // subscription: one or more servers (checkboxes)
+    // subscription: checkboxes, on this server only for now (Paseo does not say where lab keeps its folders)
     await expect.poll(step).toBe("2");
     expect(words("[data-step-bar]")).toBe("Add an account · step 3 of 6");
     expect(attr("[data-add-dialog] [data-server-pick='lab'] input", "type")).toBe("checkbox");
-    await click(inDialog("[data-server-pick='lab'] input"));
+    expect(inDialog("[data-server-pick='lab'] input")?.hasAttribute("disabled")).toBe(true);
+    expect(words("[data-server-pick='lab']")).toContain(
+      "a subscription is added on this server for now",
+    );
     await type("input[name='name']", "Team");
     // Back and Next sit at the bottom, full width between them
     expect(boxOf("[data-back]").width + boxOf("[data-next]").width).toBeGreaterThan(340);
@@ -375,16 +379,15 @@ test("phone: full screen with a step bar; a subscription on two servers signs in
     await shot("add-phone-step3");
     await click(inDialog("[data-next]"));
 
-    // a profile on each server, then the sign-in of each: this server's here, lab's in a terminal there
+    // its profile, then its sign-in here
     await expect.poll(step).toBe("3");
     expect(providers).toMatchObject({
       home: { "claude-team": { extends: "claude", label: "Team" } },
-      lab: { "claude-team": { extends: "claude", label: "Team" } },
     });
-    await expect.poll(() => words("[data-sign-on='lab']")).toContain("Sign in on host");
+    expect(providers.lab?.["claude-team"]).toBeUndefined();
     await expect.poll(() => words("[data-sign-on='home']")).toContain("Sign in");
 
-    // the check: this server signed in; lab not seen yet
+    // the check: this server signed in
     loginsNow.book = {
       ...loginsNow.book,
       logins: [login("sub-team", "Team", "subscription", [place("home", "claude-team")])],
@@ -392,7 +395,7 @@ test("phone: full screen with a step bar; a subscription on two servers signs in
     await click(inDialog("[data-next]"));
     await expect.poll(step).toBe("4");
     await expect.poll(() => words("[data-check='home']")).toContain("Signed in");
-    expect(words("[data-check='lab']")).toContain("Not seen yet");
+    expect(inDialog("[data-check='lab']")).toBeNull();
   } finally {
     await close();
   }
@@ -453,6 +456,147 @@ test("the dialog's refusals: Codex has no token, an add that says no stays on it
     expect(await live.run(forgetAdd, { input: {} })).toEqual({ kind: "forgot" });
     expect(await live.run(finishAdd, { input: {} })).toEqual({ kind: "closed" });
     expect(await live.run(openAdd, { input: { open: false } })).toEqual({ kind: "closed" });
+  } finally {
+    await close();
+  }
+});
+
+test("an add that fails on a server: Try again asks only there; failed everywhere stays on its step", async () => {
+  await page.viewport(1440, 900);
+  const { live, close } = await mount();
+
+  try {
+    expect(await live.run(openAdd, { input: { open: true } })).toEqual({ kind: "open" });
+    await live.run(setAdd, { input: { kind: "apikey", servers: ["home", "lab"], name: "Keys" } });
+    const on = (server: string, state: "added" | "failed") => ({
+      server,
+      name: server === "home" ? "This server" : "lab",
+      id: "claude-keys",
+      state,
+      why: state === "failed" ? "lab is down" : "",
+    });
+    addNow.answer = (ask) => ({
+      kind: "added",
+      servers: ask.servers.map((at) => on(at, at === "lab" ? "failed" : "added")),
+    });
+    expect(await live.run(addAccount, { input: { secret: "key-test-1-abcdefgh" } })).toEqual({
+      kind: "added",
+      servers: [on("home", "added"), on("lab", "failed")],
+    });
+
+    // again: lab only, and its new word takes the place of its old one
+    addNow.answer = (ask) => ({ kind: "added", servers: ask.servers.map((at) => on(at, "added")) });
+    expect(await live.run(addAccount, { input: { secret: "key-test-1-abcdefgh" } })).toEqual({
+      kind: "added",
+      servers: [on("home", "added"), on("lab", "added")],
+    });
+    expect(addNow.asked.at(-1)?.servers).toEqual(["lab"]);
+
+    // the check: lab's profile is not in the logins yet
+    loginsNow.book = {
+      ...loginsNow.book,
+      logins: [login("key-keys", "Keys", "apikey", [place("home", "claude-keys")])],
+    };
+    const checked = await live.run(checkAdd, { input: {} });
+    expect(checked.kind === "checked" ? checked.checks.map((one) => one.state) : []).toEqual([
+      "signedin",
+      "missing",
+    ]);
+
+    // a subscription added nowhere: not a success; Next stays, and Try again is offered
+    expect(await live.run(openAdd, { input: { open: true } })).toEqual({ kind: "open" });
+    await live.run(setAdd, { input: { name: "Team" } });
+    await live.run(stepAdd, { input: { step: 2 } });
+    addNow.answer = (ask) => ({
+      kind: "added",
+      servers: ask.servers.map((at) => ({
+        ...on(at, "failed"),
+        why: "Paseo did not keep the profile",
+      })),
+    });
+    expect(await live.run(nextAdd, { input: {} })).toEqual({ kind: "stopped" });
+    expect(live.resolve(addDraft).step).toBe(2);
+    await expect
+      .poll(() => words("[data-add-said]"))
+      .toContain("Not added on This server: Paseo did not keep the profile");
+    expect(inDialog("[data-retry]")?.textContent).toBe("Try again");
+    expect(await live.run(addAccount, { input: {} })).toEqual({
+      kind: "failed",
+      error: "Not added on any server: try again.",
+    });
+  } finally {
+    await close();
+  }
+});
+
+test("while an add runs the dialog stays; an add whose draft closed is dropped; Move leads first opens their row", async () => {
+  await page.viewport(1440, 900);
+  const { live, host, close } = await mount();
+
+  try {
+    expect(await live.run(openAdd, { input: { open: true } })).toEqual({ kind: "open" });
+    await live.run(setAdd, { input: { name: "Slow" } });
+    let release: () => void = () => {};
+    addNow.answer = (ask) =>
+      new Promise((done) => {
+        release = () =>
+          done({
+            kind: "added",
+            servers: ask.servers.map((at) => ({
+              server: at,
+              name: at,
+              id: "claude-slow",
+              state: "added",
+              why: "",
+            })),
+          });
+      });
+    const slow = live.run(addAccount, { input: {} });
+    await expect.poll(() => live.resolve(addDraft).busy).toBe(true);
+    expect(await live.run(openAdd, { input: { open: false } })).toEqual({ kind: "busy" });
+    expect(await live.run(stepAdd, { input: { step: 1 } })).toEqual({ kind: "busy" });
+    expect(live.resolve(addDraft).open).toBe(true);
+
+    // a new draft meanwhile: the old add's answer is not its own
+    expect(await live.run(openAdd, { input: { open: true } })).toEqual({ kind: "open" });
+    release();
+    expect(await slow).toEqual({ kind: "stale" });
+    expect(live.resolve(addDraft).added).toBeNull();
+
+    // a move refused while a lead runs on it on lab: Move leads first closes the dialog and opens that row's Turn off
+    loginsNow.book = {
+      ...loginsNow.book,
+      logins: [
+        ...(loginsNow.book.kind === "read" ? loginsNow.book.logins : []),
+        login("tok-old", "old", "token", [place("lab", "claude-old")]),
+      ],
+    };
+    await live.run(readLogins, { input: {} });
+    await live.run(setAdd, { input: { kind: "token", name: "Moved" } });
+    await live.run(stepAdd, { input: { step: 3 } });
+    addNow.answer = () => ({
+      kind: "refused",
+      why: "1 lead runs on it on lab.",
+      leads: { server: "lab", provider: "claude-old" },
+    });
+    expect(await live.run(addAccount, { input: { secret: TOKEN, move: true } })).toMatchObject({
+      kind: "refused",
+    });
+    await expect.poll(() => inDialog("[data-leads-first]")).not.toBeNull();
+    await click(inDialog("[data-leads-first]"));
+    await expect.poll(dialog).toBeNull();
+    expect(live.resolve(openLogin)).toBe("tok-old");
+    expect(live.resolve(placeOpen)).toEqual({
+      key: "lab/claude-old",
+      sheet: false,
+      action: "power",
+    });
+    await expect.poll(() => host.querySelector("[data-login-detail='tok-old']")).not.toBeNull();
+
+    // a row that is gone meanwhile: nothing to open
+    expect(
+      await live.run(leadsFirst, { input: { server: "lab", provider: "gone", sheet: false } }),
+    ).toEqual({ kind: "missing" });
   } finally {
     await close();
   }

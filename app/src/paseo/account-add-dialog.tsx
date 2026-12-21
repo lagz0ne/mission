@@ -14,12 +14,13 @@ import {
   checkAdd,
   finishAdd,
   forgetAdd,
+  leadsFirst,
   nextAdd,
   openAdd,
   setAdd,
   stepAdd,
 } from "./account-add";
-import type { AccountAdd } from "./account-contract";
+import type { AccountAdd, AccountAdded } from "./account-contract";
 import { RemoteLogin } from "./account-controls";
 import { loginBook } from "./account-logins";
 import { natures } from "./harnesses";
@@ -248,6 +249,17 @@ function ServersStep() {
 
   const servers = book.kind === "read" ? book.servers : [];
   const one = draft.kind === "token";
+  // a subscription and a Codex key are added on this server only (the first the book reads)
+  const here =
+    draft.kind === "subscription" || (draft.harness === "codex" && draft.kind === "apikey");
+  const noteOf = (server: { server: string; note: string }, index: number) =>
+    server.note
+      ? "offline: add it later"
+      : here && index > 0
+        ? draft.kind === "subscription"
+          ? "a subscription is added on this server for now"
+          : "Codex keeps its key on this server only"
+        : "online";
   // the profile id the name makes, as the server makes it
   const slug = draft.name
     .trim()
@@ -261,7 +273,7 @@ function ServersStep() {
           {one ? "Server (a token runs on one)" : "Servers (the same login can sit on many)"}
         </legend>
         <div className="divide-y rounded-md border bg-card">
-          {servers.map((server) => (
+          {servers.map((server, index) => (
             <label
               key={server.server}
               data-server-pick={server.server}
@@ -271,7 +283,7 @@ function ServersStep() {
                 type={one ? "radio" : "checkbox"}
                 name="servers"
                 className="size-4"
-                disabled={Boolean(server.note)}
+                disabled={noteOf(server, index) !== "online"}
                 checked={draft.servers.includes(server.server)}
                 onChange={(event) =>
                   set.run({
@@ -287,7 +299,7 @@ function ServersStep() {
               />
               <span className="flex flex-col">
                 <span className="text-sm">{server.name}</span>
-                <span className={why}>{server.note ? "offline: add it later" : "online"}</span>
+                <span className={why}>{noteOf(server, index)}</span>
               </span>
             </label>
           ))}
@@ -322,7 +334,9 @@ function SubscriptionSignIn() {
   const draft = useData(addDraft);
   const list = useData(profileList);
   const added = draft.added;
-  if (added?.kind !== "added") return <AddSaid />;
+  if (added?.kind !== "added" || !added.servers.some((one) => one.state === "added")) {
+    return <AddSaid />;
+  }
 
   return (
     <div className="flex max-w-lg flex-col gap-3">
@@ -342,8 +356,11 @@ function SubscriptionSignIn() {
           >
             <span className="text-sm font-medium">{one.name}</span>
             {one.state === "failed" ? (
-              <span role="alert" className="text-destructive">
-                Not added here: {one.why}
+              <span className="flex flex-wrap items-center gap-2">
+                <span role="alert" className="text-destructive">
+                  Not added here: {one.why}
+                </span>
+                <RetryButton />
               </span>
             ) : profile ? (
               <>
@@ -473,8 +490,8 @@ function TokenGuard({ server, pending }: { server: string; pending: boolean }) {
         This token already runs on {server}. A token runs on one server.
       </span>
       <span className={why}>
-        Move it here: it comes off {server} first (its leads there must move to another account
-        first), then it is saved here.
+        Move it here: it is saved here and checked first, then taken off {server} (its leads there
+        must move to another account first).
       </span>
       <span className="flex flex-wrap gap-2">
         <Button
@@ -503,14 +520,91 @@ function TokenGuard({ server, pending }: { server: string; pending: boolean }) {
   );
 }
 
-/** What the add said, when it did not add: why. */
-function AddSaid() {
+/**
+ * What the add said, when it did not add: why; on each server that failed, why there, with Try again; a move refused
+ * for its leads, with "Move leads first".
+ */
+function AddSaid({ small = false }: { small?: boolean }) {
   const said = useData(addDraft, (draft) => draft.added);
-  if (!said || said.kind === "added" || said.kind === "elsewhere") return null;
+  if (!said || said.kind === "elsewhere") return null;
+  if (said.kind === "added" && said.servers.some((one) => one.state === "added")) return null;
+
+  const text = small ? "text-xs" : "text-sm";
+  return said.kind === "added" ? (
+    <div
+      role="alert"
+      data-add-said
+      className={text + " flex flex-col items-end gap-1 text-destructive"}
+    >
+      {said.servers.map((one) => (
+        <span key={one.server}>
+          Not added on {one.name}: {one.why}
+        </span>
+      ))}
+      <RetryButton />
+    </div>
+  ) : (
+    <SaidWhy said={said} text={text} />
+  );
+}
+
+/** Why the add was refused or failed; a move refused for its leads, with "Move leads first". */
+function SaidWhy({
+  said,
+  text,
+}: {
+  said: Extract<AccountAdded, { kind: "refused" | "failed" }>;
+  text: string;
+}) {
   return (
-    <p role="alert" data-add-said className="text-sm text-destructive">
-      {said.kind === "refused" ? said.why : "Could not add it: " + said.error}
-    </p>
+    <span className="flex flex-wrap items-center justify-end gap-2">
+      <span role="alert" data-add-said className={text + " text-destructive"}>
+        {said.kind === "refused" ? said.why : "Could not add it: " + said.error}
+      </span>
+      {said.kind === "refused" && said.leads ? <LeadsFirst {...said.leads} /> : null}
+    </span>
+  );
+}
+
+/** Try again on the servers that failed: a subscription adds again; a token or a key is pasted again (step 4). */
+function RetryButton() {
+  const kind = useData(addDraft, (draft) => draft.kind);
+  const busy = useData(addDraft, (draft) => draft.busy);
+  const add = useRun(addAccount);
+  const step = useRun(stepAdd);
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="plain"
+      data-retry
+      disabled={busy}
+      onClick={() =>
+        kind === "subscription" ? add.run({ input: {} }) : step.run({ input: { step: 3 } })
+      }
+    >
+      {kind === "subscription" ? "Try again" : "Paste it again"}
+    </Button>
+  );
+}
+
+/** A move refused while leads run on the token there: their server row, on Turn off (it moves them). */
+function LeadsFirst({ server, provider }: { server: string; provider: string }) {
+  const first = useRun(leadsFirst);
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="plain"
+      data-leads-first
+      onClick={() =>
+        first.run({
+          input: { server, provider, sheet: matchMedia("(max-width: 1023px)").matches },
+        })
+      }
+    >
+      Move leads first
+    </Button>
   );
 }
 
@@ -552,6 +646,11 @@ function CheckStep() {
                 )}
               </span>
               {one.why ? <span className={why}>{one.why}</span> : null}
+              {one.state === "failed" ? (
+                <span>
+                  <RetryButton />
+                </span>
+              ) : null}
             </div>
           ))
         ) : (
@@ -600,12 +699,14 @@ function WorkStep() {
 /** Back and Next (full width at the bottom on a phone); Next does the step's work first (nextAdd). */
 function Footer({ step, last }: { step: number; last: boolean }) {
   const go = useRun(stepAdd);
+  const busy = useData(addDraft, (draft) => draft.busy);
   return (
     <div className="flex items-center gap-2 border-t px-6 py-3 max-lg:px-4 max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       {step > 0 && !last ? (
         <Button
           variant="ghost"
           data-back
+          disabled={busy}
           className="max-lg:h-11 max-lg:flex-1"
           onClick={() => go.run({ input: { step: step - 1 } })}
         >
@@ -627,13 +728,17 @@ function NextButton({ last }: { last: boolean }) {
     addDraft,
     (draft) =>
       (draft.step === 2 && (!draft.servers.length || !/[a-z0-9]/i.test(draft.name))) ||
-      (draft.step === 3 && draft.added?.kind !== "added"),
+      (draft.step === 3 &&
+        !(
+          draft.added?.kind === "added" && draft.added.servers.some((one) => one.state === "added")
+        )),
   );
   const word = useData(addDraft, (draft) =>
     draft.step === 3 && draft.kind === "subscription" ? "I approved it" : "Next",
   );
 
-  const busy = next.status === "pending" || add.status === "pending";
+  const adding = useData(addDraft, (draft) => draft.busy);
+  const busy = next.status === "pending" || add.status === "pending" || adding;
   return (
     <Button
       variant="primary"
@@ -648,13 +753,7 @@ function NextButton({ last }: { last: boolean }) {
   );
 }
 
-/** On step 3, why the add was refused, beside Next. */
+/** On step 3, why the add was refused (or failed on every server), beside Next. */
 function AddSaidInline() {
-  const said = useData(addDraft, (draft) => draft.added);
-  if (!said || said.kind === "added" || said.kind === "elsewhere") return null;
-  return (
-    <span role="alert" data-add-said className="text-xs text-destructive">
-      {said.kind === "refused" ? said.why : "Could not add it: " + said.error}
-    </span>
-  );
+  return <AddSaid small />;
 }

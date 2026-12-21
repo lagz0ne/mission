@@ -286,7 +286,7 @@ const probeSaid = operation({
  * the server's disk and hashes with node:crypto). Each ask is kept, its secret replaced by "secret".
  */
 export const addNow: {
-  answer: (ask: AccountAdd) => AccountAdded;
+  answer: (ask: AccountAdd) => AccountAdded | Promise<AccountAdded>;
   asked: AccountAdd[];
 } = {
   answer: () => ({ kind: "refused", why: "no add in this test" }),
@@ -296,7 +296,7 @@ export const addNow: {
 const addSaid = operation({
   label: "test.side.add",
   input: paseoApi["accounts.add"].input,
-  run: (_, { input }): AccountAdded => {
+  run: async (_, { input }): Promise<AccountAdded> => {
     addNow.asked.push(input.secret === undefined ? input : { ...input, secret: "secret" });
     return addNow.answer(input);
   },
