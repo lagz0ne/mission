@@ -55,7 +55,7 @@ export function SettingsRow({ label, hint, error, children, inline }: SettingsRo
 }
 
 /** Creation fields stay mounted so opening a different row keeps the draft. */
-export function AddSetting({ kind, children }: { kind: "host" | "profile"; children: ReactNode }) {
+export function AddSetting({ kind, children }: { kind: "host"; children: ReactNode }) {
   return (
     <details data-add={kind} className="group/add">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3 min-h-10 text-sm text-primary hover:bg-accent focus-visible:outline-ring [&::-webkit-details-marker]:hidden">

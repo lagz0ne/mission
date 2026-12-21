@@ -20,7 +20,6 @@ import { fsModule } from "@/paseo/own.server";
 import { loginProcess } from "@/paseo/pairing.server";
 import { cli } from "@/paseo/profile-cli.server";
 import { readProfiles } from "@/paseo/profiles";
-import { osModule } from "@/paseo/profiles.server";
 
 import "@/style.css";
 
@@ -45,7 +44,7 @@ function routed() {
   });
 }
 
-// Engines > Accounts: the forms of a profile on this server it reuses: add one, sign one in, keep a token, set its
+// Engines > Accounts: the forms of a profile on this server it reuses: sign one in, keep a token, set its
 // defaults. Every name and token here is made up.
 
 /** One login signed out on this server: the Accounts tab offers its sign-in in its detail. */
@@ -87,117 +86,23 @@ function required(host: HTMLElement, selector: string) {
   return element;
 }
 
-test("a profile added in Accounts says where it keeps its sign-in; a name with no letter says why", async () => {
-  const patched: unknown[] = [];
-  const made: string[] = [];
-  const entries = [
-    { provider: "claude", label: "Claude", status: "ready", enabled: true, source: "builtin" },
-  ];
-  const providers: Record<string, object> = {};
-  const down = { now: false };
+test("a profiles read from a daemon that does not answer fails and says why", async () => {
   const fake = fakeLink([], false, {
-    call: async (method, args) => {
-      if (down.now) throw new Error("Paseo is down");
-      if (method === "patchDaemonConfig") {
-        patched.push(args[0]);
-        providers["codex-gpt"] = {
-          extends: "codex",
-          env: { CODEX_HOME: "/.local/share/mission/profiles/codex-gpt" },
-        };
-        entries.push({
-          provider: "codex-gpt",
-          label: "GPT",
-          status: "ready",
-          enabled: true,
-          source: "custom",
-        });
-        return {};
-      }
-      return method === "getProvidersSnapshot" ? { entries } : { config: { providers } };
+    call: async () => {
+      throw new Error("Paseo is down");
     },
   });
-  const run = async () => ({ code: 1, out: "Not logged in" });
-  const disk = {
-    readFile: async () => {
-      throw new Error("no config");
-    },
-    mkdir: async (folder: unknown) => {
-      made.push(typeof folder === "string" ? folder : "");
-      return undefined;
-    },
-    chmod: async () => undefined,
-    writeFile: async () => undefined,
-    rename: async () => undefined,
-    rm: async () => undefined,
-  };
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
     capsules: [],
-    server: [
-      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
-      preset(fsModule, async () => disk),
-      preset(osModule, async () => ({ platform: () => "linux" as const })),
-    ],
+    server: [],
   });
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  await act(async () =>
-    root.render(
-      <ScopeProvider scope={live}>
-        <RouterProvider router={routed()} />
-      </ScopeProvider>,
-    ),
-  );
 
-  await loaded(live, []);
-  await expect.poll(() => host.querySelector("[data-add=profile]")).not.toBeNull();
-  required(host, "[data-add=profile] summary").click();
-  const form = host.querySelector("form[aria-label='Add a profile']");
-  const name = host.querySelector("[aria-label='Profile name']");
-  const base = host.querySelector("[aria-label='Built on']");
-  if (!(form instanceof HTMLFormElement) || !(name instanceof HTMLInputElement)) {
-    throw new Error("no form");
-  }
-  if (!(base instanceof HTMLSelectElement)) throw new Error("no base");
+  expect(await live.run(readProfiles, { input: {} })).toMatchObject({
+    kind: "failed",
+    error: expect.stringContaining("Paseo is down"),
+  });
 
-  // a name with no letter or digit: not added, and why
-  name.value = "!!";
-  await act(async () => form.requestSubmit());
-  await expect
-    .poll(() => host.querySelector("[role=alert]")?.textContent)
-    .toBe("A profile's name needs a letter or a digit.");
-  expect(patched).toEqual([]);
-
-  name.value = "GPT";
-  base.value = "codex";
-  await act(async () => form.requestSubmit());
-  await expect
-    .poll(() => host.querySelector("[role=status]")?.textContent)
-    .toContain("Added codex-gpt");
-  const folder = "/.local/share/mission/profiles/codex-gpt";
-  expect(made).toEqual([folder]);
-  expect(patched).toEqual([
-    { providers: { "codex-gpt": { extends: "codex", label: "GPT", env: { CODEX_HOME: folder } } } },
-  ]);
-  expect(host.querySelector("[role=status]")?.textContent).toBe(
-    `Added codex-gpt. It keeps its sign-in in ${folder}.`,
-  );
-  expect(name.value).toBe("");
-
-  // a daemon that does not answer: not added, and why; the name stays to try again
-  down.now = true;
-  name.value = "Home";
-  await act(async () => form.requestSubmit());
-  await expect
-    .poll(() => host.querySelector("[role=alert]")?.textContent)
-    .toBe("Could not add it: Paseo is down");
-  expect(name.value).toBe("Home");
-  // a read of the profiles then fails too, and says why
-  expect(await live.run(readProfiles, { input: {} })).toMatchObject({ kind: "failed" });
-
-  await act(async () => root.unmount());
-  host.remove();
   await live.close();
 });
 

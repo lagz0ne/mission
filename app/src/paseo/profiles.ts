@@ -90,7 +90,10 @@ const profileReader = resource({
       run: (automatic?: boolean): Promise<Loaded> => {
         if (automatic && pending) return pending;
         if (automatic && clock.currentTimeMillis() < freshUntil) {
-          return Promise.resolve({ kind: "read", count: list.get().profiles.length });
+          // the profiles are fresh; the logins are read alone, once
+          return readLogins
+            .run({ input: {} })
+            .then(() => ({ kind: "read", count: list.get().profiles.length }));
         }
 
         pending = self.load(++generation);
@@ -106,27 +109,6 @@ export const readProfiles = operation({
   input: z.object({ automatic: z.optional(z.boolean()) }),
   depends: { reader: profileReader },
   run: ({ reader }, { input }) => reader.run(input.automatic),
-});
-
-/** Adds a profile on Claude or Codex, then reads the profiles again: the new one shows, signed out. */
-export const addProfile = operation({
-  label: "paseo.profiles.add.tab",
-  input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),
-  depends: {
-    add: bridge.api["profiles.add"],
-    readProfiles,
-    readHarnesses,
-    providers: providers.controller,
-  },
-  run: async ({ add, readProfiles, readHarnesses, providers }, { input }) => {
-    const answer = await add.run({ input });
-    if (answer.kind !== "added") return answer;
-    providers.set(null);
-
-    // a new account shows on its harness in Engines > Harnesses too
-    await Promise.all([readProfiles.run({ input: {} }), readHarnesses.run({ input: {} })]);
-    return answer;
-  },
 });
 
 /** Signs a profile in: a terminal runs its CLI's login; the answer names it, for the app to open. */

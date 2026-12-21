@@ -1,7 +1,7 @@
 import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { EnginesRead } from "./account-contract";
+import type { EnginesRead, Login } from "./account-contract";
 import { keepLogins, loginBook, readLogins } from "./account-logins";
 import { bridge } from "./bridge";
 import { enginesDefaults, saveEngines } from "./engines";
@@ -9,15 +9,17 @@ import { readProfiles } from "./profiles";
 
 // The Accounts tab's own cells and actions; the logins themselves are in account-logins.ts.
 
-/** The tab, once it shows: it reads the logins (a sign-in may have changed them), and the profiles unless fresh. */
+/**
+ * The tab, once it shows: it reads the logins (a sign-in may have changed them), and the profiles unless fresh. The
+ * profile read reads the logins too, so each refresh reads them once.
+ */
 export const accountsKit = resource({
   label: "accounts.kit",
-  depends: { readLogins, readProfiles },
-  factory: ({ readLogins, readProfiles }) => {
+  depends: { readProfiles },
+  factory: ({ readProfiles }) => {
     const self = {
       shows: (box: HTMLElement | null) => {
         if (!box) return undefined;
-        void readLogins.run({ input: {} });
         void readProfiles.run({ input: { automatic: true } });
         return undefined;
       },
@@ -51,6 +53,44 @@ export const filterLogins = operation({
   run: ({ filter }, { input }) => {
     filter.set(input.filter);
     return input.filter === "all" ? ({ kind: "all" } as const) : ({ kind: "some" } as const);
+  },
+});
+
+/** Whether the list's filter shows this login. */
+export const filterShows = operation({
+  label: "accounts.filter.shows",
+  run: (_, { input }: { input: { filter: string; login: Login } }) => {
+    const { filter, login } = input;
+    return (
+      filter === "all" ||
+      filter === "h:" + login.harness ||
+      login.places.some((place) => filter === "s:" + place.server)
+    );
+  },
+});
+
+/**
+ * Opens a login from "Needs you": a filter that hides it is cleared first, so its detail shows (on a phone too).
+ */
+export const showLogin = operation({
+  label: "accounts.show",
+  input: z.object({ key: z.string() }),
+  depends: {
+    open: openLogin.controller,
+    filter: loginFilter.controller,
+    book: loginBook.controller,
+    filterShows,
+  },
+  run: ({ open, filter, book, filterShows }, { input }) => {
+    const got = book.get();
+    const login = got.kind === "read" ? got.logins.find((one) => one.key === input.key) : undefined;
+    open.set(input.key);
+    if (!login || filterShows.run({ input: { filter: filter.get(), login } })) {
+      return { kind: "shown" } as const;
+    }
+
+    filter.set("all");
+    return { kind: "cleared" } as const;
   },
 });
 

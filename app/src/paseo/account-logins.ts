@@ -1,4 +1,4 @@
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Login, LoginPlace, LoginsRead } from "./account-contract";
@@ -93,16 +93,26 @@ export const keepLogins = operation({
   },
 });
 
-/** Reads every server's logins through the server. */
+/** A count of the login reads this tab started: only the newest one's answer is kept. */
+const loginTurns = resource({
+  label: "accounts.logins.turns",
+  factory: () => {
+    let turn = 0;
+    return { next: () => ++turn, newest: (one: number) => one === turn };
+  },
+});
+
+/** Reads every server's logins through the server; an older read that ends late never undoes a newer one. */
 export const readLogins = operation({
   label: "accounts.logins.read",
   input: z.object({}),
-  depends: { read: bridge.api["accounts.book"], keepLogins },
-  run: async ({ read, keepLogins }) => {
+  depends: { read: bridge.api["accounts.book"], keepLogins, turns: loginTurns },
+  run: async ({ read, keepLogins, turns }) => {
+    const mine = turns.next();
     const answer = await read
       .run({ input: {} })
       .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
-    keepLogins.run({ input: answer });
+    if (turns.newest(mine)) keepLogins.run({ input: answer });
     return answer;
   },
 });

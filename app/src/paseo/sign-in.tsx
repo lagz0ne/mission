@@ -7,80 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
-import type { Profile, ProfileAdded, ProfileTokenSaved } from "./contract";
-import { addProfile, saveToken, signInProfile } from "./profiles";
+import type { Profile, ProfileTokenSaved } from "./contract";
+import { saveToken, signInProfile } from "./profiles";
 
-// The forms of this server's profiles that Engines > Accounts reuses: add one, sign one in, keep a token for one.
-
-/** A profile on Claude or Codex by its name: its own folder, so it signs in apart from the others. */
-export function AddProfile() {
-  const add = useRun(addProfile);
-  const said = add.data;
-  return (
-    <form
-      aria-label="Add a profile"
-      className="flex flex-col gap-2 px-3 py-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const form = event.currentTarget;
-        const fields = new FormData(form);
-        const label = fields.get("label");
-        void add
-          .runAsync({
-            input: {
-              label: typeof label === "string" ? label : "",
-              base: fields.get("base") === "codex" ? "codex" : "claude",
-            },
-          })
-          .then((done) => done.kind === "added" && form.reset());
-      }}
-    >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
-        <Input
-          name="label"
-          required
-          aria-label="Profile name"
-          placeholder="Name, such as Work"
-          autoComplete="off"
-          className="max-sm:col-span-2"
-        />
-        <select
-          name="base"
-          aria-label="Built on"
-          defaultValue="claude"
-          className="min-w-0 border bg-transparent"
-        >
-          <option value="claude">Claude</option>
-          <option value="codex">Codex</option>
-        </select>
-        <Button type="submit" variant="primary" disabled={add.status === "pending"}>
-          {add.status === "pending" ? <Spinner /> : null}
-          Create
-        </Button>
-      </div>
-      <AddSaid said={said} />
-    </form>
-  );
-}
-
-/** What adding said: where the new profile keeps its sign-in, or why it was not added. */
-function AddSaid({ said }: { said: ProfileAdded | undefined }) {
-  if (said === undefined) return null;
-
-  if (said.kind === "added") {
-    return (
-      <p role="status" className="text-xs text-muted-foreground">
-        Added {said.id}. It keeps its sign-in in {said.folder}.
-      </p>
-    );
-  }
-
-  return (
-    <p role="alert" className="text-xs text-destructive">
-      {said.kind === "refused" ? said.why : `Could not add it: ${said.error}`}
-    </p>
-  );
-}
+// The forms of this server's profiles that Engines > Accounts reuses: sign one in, keep a token for one. A new account
+// is added by Accounts > Add an account (account-add.tsx).
 
 /** Signs a Claude or Codex profile in: its CLI's login runs in a terminal of the app, which opens. */
 export function SignIn({ profile }: { profile: Profile }) {

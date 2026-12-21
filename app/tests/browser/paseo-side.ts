@@ -4,6 +4,8 @@ import { z } from "zod/mini";
 
 import { menuOrder, menus, order } from "@/board/order";
 import type {
+  AccountAdd,
+  AccountAdded,
   EnginesChange,
   EnginesRead,
   EnginesSaved,
@@ -248,14 +250,27 @@ export const enginesSaid = operation({
  * Accounts as logins, as a test server answers them: none, unless a test sets its own (account-book.server.ts reads
  * the config with node:fs).
  */
-export const loginsNow: { book: LoginBook } = {
+export const loginsNow: {
+  book: LoginBook;
+  /** each read asked of the test server */
+  reads: number;
+  /** a read waits on this before it answers, with the book as it was when asked */
+  wait: () => Promise<void>;
+} = {
   book: { kind: "read", logins: [], servers: [], note: "" },
+  reads: 0,
+  wait: async () => undefined,
 };
 
 const loginsSaid = operation({
   label: "test.side.logins",
   input: paseoApi["accounts.book"].input,
-  run: (): LoginBook => loginsNow.book,
+  run: async (): Promise<LoginBook> => {
+    loginsNow.reads++;
+    const book = loginsNow.book;
+    await loginsNow.wait();
+    return book;
+  },
 });
 
 /**
@@ -270,6 +285,27 @@ const probeSaid = operation({
   label: "test.side.probe",
   input: paseoApi["accounts.probe"].input,
   run: (_, { input }): ProbeAnswer => probeNow.answer(input),
+});
+
+/**
+ * Add an account, as a test server answers it: refused, unless a test sets its own answer (account-add.server.ts reads
+ * the server's disk and hashes with node:crypto). Each ask is kept, its secret replaced by "secret".
+ */
+export const addNow: {
+  answer: (ask: AccountAdd) => AccountAdded;
+  asked: AccountAdd[];
+} = {
+  answer: () => ({ kind: "refused", why: "no add in this test" }),
+  asked: [],
+};
+
+const addSaid = operation({
+  label: "test.side.add",
+  input: paseoApi["accounts.add"].input,
+  run: (_, { input }): AccountAdded => {
+    addNow.asked.push(input.secret === undefined ? input : { ...input, secret: "secret" });
+    return addNow.answer(input);
+  },
 });
 
 export function serverSide(fake: Link) {
@@ -304,6 +340,7 @@ export function serverSide(fake: Link) {
           "engines.set": enginesWrote,
           "accounts.book": loginsSaid,
           "accounts.probe": probeSaid,
+          "accounts.add": addSaid,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.add": profileAdd,

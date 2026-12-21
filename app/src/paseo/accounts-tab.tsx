@@ -10,11 +10,11 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { AddSetting } from "@/components/settings";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 
+import { AddAccountButton, AddAccountDialog } from "./account-add-dialog";
 import {
   accountsKit,
   filterLogins,
@@ -25,6 +25,7 @@ import {
   type PlaceAction,
   openRolling,
   pickLogin,
+  showLogin,
   probeLogin,
   rollingOpen,
   useInRolling,
@@ -38,7 +39,7 @@ import type {
   LoginStatus,
 } from "./account-contract";
 import { Availability, DefaultsForm, RemoteLogin } from "./account-controls";
-import { loginBook, loginFixes, type LoginFix, readLogins } from "./account-logins";
+import { loginBook, loginFixes, type LoginFix } from "./account-logins";
 import type { Profile } from "./contract";
 import { enginesDefaults, readEngines } from "./engines";
 import { DefaultsSection } from "./engines-defaults";
@@ -46,7 +47,7 @@ import { harnessRows, readHarnesses } from "./harness";
 import { natures } from "./harnesses";
 import { GuidedLogin } from "./pairing";
 import { profileList, readProfiles } from "./profiles";
-import { AddProfile, SignIn, TokenFields } from "./sign-in";
+import { SignIn, TokenFields } from "./sign-in";
 
 // Engines > Accounts (docs/research/horrible-account/ux.md 5.0 and 5.8): each login once, however many servers it is
 // on, with one status word, its room, when it resets and its servers. "Needs you" sits on top with each fix in its
@@ -123,12 +124,12 @@ function AccountsRead() {
 
 /** Reads the logins, the profiles, the defaults and the harnesses again. */
 function ReadAgain() {
-  const logins = useRun(readLogins);
   const profiles = useRun(readProfiles);
   const engines = useRun(readEngines);
   const harnesses = useRun(readHarnesses);
 
-  const busy = logins.status === "pending";
+  // a profile read reads the logins too: one read of them per refresh
+  const busy = profiles.status === "pending";
   return (
     <Button
       size="icon-compact"
@@ -136,7 +137,6 @@ function ReadAgain() {
       aria-label="Read the accounts again"
       disabled={busy}
       onClick={() => {
-        logins.run({ input: {} });
         profiles.run({ input: {} });
         engines.run({ input: {} });
         harnesses.run({ input: {} });
@@ -172,7 +172,10 @@ function Accounts({ book }: { book: LoginBook }) {
           <h2 className="text-sm font-medium">
             {book.logins.length} account{book.logins.length === 1 ? "" : "s"}
           </h2>
-          <ReadAgain />
+          <span className="flex items-center gap-1">
+            <ReadAgain />
+            <AddAccountButton />
+          </span>
         </div>
         <NeedsYou logins={book.logins} />
         <RollingLine logins={book.logins} />
@@ -194,11 +197,6 @@ function Accounts({ book }: { book: LoginBook }) {
             The logins seen could not be kept: {book.note}
           </p>
         ) : null}
-        <div className="rounded-md border bg-card">
-          <AddSetting kind="profile">
-            <AddProfile />
-          </AddSetting>
-        </div>
       </div>
       {current ? (
         <div className={"min-w-0" + (picked ? "" : " max-lg:hidden")}>
@@ -208,13 +206,15 @@ function Accounts({ book }: { book: LoginBook }) {
         <p className="px-1 text-sm text-muted-foreground max-lg:hidden">No account shows here.</p>
       )}
       <RollingSheet />
+      <AddAccountDialog />
     </div>
   );
 }
 
 /** The logins that need the human: signed out, not checked, or a failed probe; each with its fix. */
 function NeedsYou({ logins }: { logins: readonly Login[] }) {
-  const pick = useRun(pickLogin);
+  // a login the filter hides: the filter is cleared, so it opens
+  const pick = useRun(showLogin);
   const fixes = useData(loginFixes);
   const needs = fixes.flatMap(({ key, fix }) => {
     const login = logins.find((one) => one.key === key);
@@ -714,6 +714,21 @@ function RoomRead({ login }: { login: Login }) {
 /** Each server the login is on: signed in or not, its work, its actions; one that needs it offers its sign-in. */
 function Servers({ login }: { login: Login }) {
   const fix = useData(loginFixes, (all) => all.find((one) => one.key === login.key)?.fix);
+  const home = useData(profileList, (list) => list.book);
+  const hosts = useData(profileList, (list) => list.hosts);
+
+  // a server the login is on more than once: each row and its actions name the profile too
+  const books = [home, ...hosts.map((host) => host.book)];
+  const names: Record<string, string> = Object.fromEntries(
+    login.places.map((place) => {
+      const label = books
+        .find((one) => one?.server === place.server)
+        ?.entries.find((one) => one.id === place.provider)?.label;
+      const twice = login.places.filter((one) => one.server === place.server).length > 1;
+      const name = place.serverName + (twice ? " · " + (label ?? place.provider) : "");
+      return [place.server + "/" + place.provider, name];
+    }),
+  );
   return (
     <section data-servers className={section}>
       <h3 className="text-sm font-medium">Servers</h3>
@@ -724,6 +739,7 @@ function Servers({ login }: { login: Login }) {
             key={place.server + "/" + place.provider}
             login={login}
             place={place}
+            name={names[place.server + "/" + place.provider] ?? place.serverName}
             needs={
               place.signedIn === false ||
               (fix?.kind === "signin" &&
@@ -734,13 +750,24 @@ function Servers({ login }: { login: Login }) {
         ))}
       </div>
       {login.kind === "token" ? <p className={why}>A token runs on one server.</p> : null}
-      <PlaceSheet login={login} />
+      <PlaceSheet login={login} names={names} />
     </section>
   );
 }
 
 /** One server of a login: its state and work, "⋯" for its actions, and its sign-in when it needs one. */
-function PlaceRow({ login, place, needs }: { login: Login; place: LoginPlace; needs: boolean }) {
+function PlaceRow({
+  login,
+  place,
+  needs,
+  name,
+}: {
+  login: Login;
+  place: LoginPlace;
+  needs: boolean;
+  /** the server's name, and the profile's when the login is on that server more than once */
+  name: string;
+}) {
   const key = place.server + "/" + place.provider;
   const open = useData(placeOpen, (now) => (now?.key === key ? now : null));
   const menu = useRun(openPlace);
@@ -748,7 +775,9 @@ function PlaceRow({ login, place, needs }: { login: Login; place: LoginPlace; ne
     <div data-place={place.server} className="flex flex-col gap-2 px-3 py-2.5">
       <div className="flex min-h-8 items-center justify-between gap-3">
         <span className="flex min-w-0 flex-col">
-          <span className="text-sm font-medium">{place.serverName}</span>
+          <span data-place-name className="text-sm font-medium">
+            {name}
+          </span>
           <span className={why}>
             {place.signedIn === null
               ? "sign-in not known"
@@ -762,7 +791,7 @@ function PlaceRow({ login, place, needs }: { login: Login; place: LoginPlace; ne
           size="icon-compact"
           variant="ghost"
           data-place-menu
-          aria-label={"Actions on " + place.serverName}
+          aria-label={"Actions on " + name}
           aria-expanded={Boolean(open)}
           onClick={() =>
             menu.run({
@@ -781,7 +810,13 @@ function PlaceRow({ login, place, needs }: { login: Login; place: LoginPlace; ne
       {needs ? <PlaceSignIn login={login} place={place} /> : null}
       {open && !open.sheet ? (
         <div data-place-actions={place.server} className="rounded-md border bg-muted/30 p-3">
-          <PlaceActions login={login} place={place} sheet={false} action={open.action} />
+          <PlaceActions
+            login={login}
+            place={place}
+            name={name}
+            sheet={false}
+            action={open.action}
+          />
         </div>
       ) : null}
     </div>
@@ -789,7 +824,7 @@ function PlaceRow({ login, place, needs }: { login: Login; place: LoginPlace; ne
 }
 
 /** On a phone, the actions of the server row that is open, in a sheet from the bottom. */
-function PlaceSheet({ login }: { login: Login }) {
+function PlaceSheet({ login, names }: { login: Login; names: Record<string, string> }) {
   const open = useData(placeOpen);
   const menu = useRun(openPlace);
   const place = open?.sheet
@@ -808,10 +843,16 @@ function PlaceSheet({ login }: { login: Login }) {
         className="max-h-[92vh] overflow-y-auto rounded-t-xl px-4 pb-6"
       >
         <SheetHeader className="px-0">
-          <SheetTitle>{place?.serverName}</SheetTitle>
+          <SheetTitle>{open ? names[open.key] : ""}</SheetTitle>
         </SheetHeader>
         {place && open ? (
-          <PlaceActions login={login} place={place} sheet action={open.action} />
+          <PlaceActions
+            login={login}
+            place={place}
+            name={names[open.key] ?? place.serverName}
+            sheet
+            action={open.action}
+          />
         ) : null}
       </SheetContent>
     </Sheet>
@@ -822,11 +863,14 @@ function PlaceSheet({ login }: { login: Login }) {
 function PlaceActions({
   login,
   place,
+  name,
   sheet,
   action,
 }: {
   login: Login;
   place: LoginPlace;
+  /** the row's name: the server's, and the profile's when the login is on that server twice */
+  name: string;
   sheet: boolean;
   action: PlaceAction;
 }) {
@@ -850,6 +894,7 @@ function PlaceActions({
     <div className="flex flex-col gap-3">
       <PlaceChoices
         {...target}
+        name={name}
         signs={!local || Boolean(profile)}
         tokens={Boolean(base)}
         power={entry ? (entry.enabled ? "Turn off" : "Turn on") : ""}
@@ -902,12 +947,14 @@ function PlaceChoices({
   place,
   sheet,
   action,
+  name,
   signs,
   tokens,
   power,
 }: {
   login: Login;
   place: LoginPlace;
+  name: string;
   sheet: boolean;
   action: PlaceAction;
   signs: boolean;
@@ -922,11 +969,7 @@ function PlaceChoices({
     { action: "power" as const, text: power, shown: Boolean(power) },
   ].filter((one) => one.shown);
   return (
-    <div
-      role="group"
-      aria-label={"Actions on " + place.serverName}
-      className="flex flex-wrap gap-2"
-    >
+    <div role="group" aria-label={"Actions on " + name} className="flex flex-wrap gap-2">
       {choices.map((one) => (
         <Button
           key={one.action}

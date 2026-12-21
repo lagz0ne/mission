@@ -19,13 +19,14 @@ import { makeTestClock, memory, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
-import { loginBook, readLogins } from "@/paseo/account-logins";
 import { accountBook, seenWrite } from "@/paseo/account-book.server";
-import type { Login } from "@/paseo/account-contract";
+import type { Login, LoginBook } from "@/paseo/account-contract";
+import { loginBook, readLogins } from "@/paseo/account-logins";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { daemonEnv, fsModule } from "@/paseo/own.server";
+import { readProfiles } from "@/paseo/profiles";
 
-import { fakeLink, joined, serverSide, tabSide } from "./browser/paseo-side";
+import { fakeLink, joined, loginsNow, serverSide, tabSide } from "./browser/paseo-side";
 
 // Accounts as logins: each server's profiles, named by who they sign in as, one row for each login with its servers.
 // Every secret, key and label here is fake.
@@ -705,5 +706,72 @@ test("a file that is there but does not read is never replaced; a failed write l
   } finally {
     await scope.close();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a login read that ends after a newer one is not kept: the newest read wins", async () => {
+  const first = () => exits({ file: process.env.TINKER_EXITS });
+  const live = await joined(fakeLink([]).link, { first, capsules: [] });
+  const old: LoginBook = { kind: "read", logins: [], servers: [], note: "old" };
+  const fresh: LoginBook = { kind: "read", logins: [], servers: [], note: "" };
+
+  let release: () => void = () => undefined;
+  try {
+    loginsNow.reads = 0;
+    loginsNow.book = old;
+    loginsNow.wait = () => new Promise<void>((done) => (release = () => done()));
+    const late = live.run(readLogins, { input: {} });
+    while (loginsNow.reads === 0) await new Promise((tick) => setTimeout(tick, 5));
+
+    loginsNow.book = fresh;
+    loginsNow.wait = async () => undefined;
+    expect(await live.run(readLogins, { input: {} })).toEqual(fresh);
+    release();
+    // the late one still answers its caller, but the book keeps the newer read
+    expect(await late).toEqual(old);
+    expect(live.resolve(loginBook)).toEqual(fresh);
+  } finally {
+    loginsNow.wait = async () => undefined;
+    loginsNow.reads = 0;
+    await live.close();
+  }
+});
+
+test("one refresh reads the logins once: a profile read reads them, a fresh one reads them alone", async () => {
+  const first = () => exits({ file: process.env.TINKER_EXITS });
+  const answers: Record<string, unknown> = {
+    getProvidersSnapshot: { entries: [] },
+    getDaemonConfig: { config: {} },
+    listProviderUsage: { providers: [] },
+    listHosts: { hosts: [] },
+    getLastServerInfoMessage: { serverId: "home" },
+    fetchAgents: { entries: [], pageInfo: { nextCursor: null } },
+  };
+  const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
+  const live = await joined(fake.link, { first, capsules: [] });
+  loginsNow.book = { kind: "read", logins: [], servers: [], note: "" };
+  loginsNow.reads = 0;
+
+  try {
+    // two reads at once (the tab shows while a page warms it): the second joins the first
+    const both = await Promise.all([
+      live.run(readProfiles, { input: { automatic: true } }),
+      live.run(readProfiles, { input: { automatic: true } }),
+    ]);
+    expect(both).toEqual([
+      { kind: "read", count: 0 },
+      { kind: "read", count: 0 },
+    ]);
+    expect(loginsNow.reads).toBe(1);
+
+    // the profiles are fresh: the tab shows again and reads the logins alone, once
+    expect(await live.run(readProfiles, { input: { automatic: true } })).toEqual({
+      kind: "read",
+      count: 0,
+    });
+    expect(loginsNow.reads).toBe(2);
+  } finally {
+    loginsNow.reads = 0;
+    await live.close();
   }
 });

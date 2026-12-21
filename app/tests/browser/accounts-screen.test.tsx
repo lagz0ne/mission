@@ -18,6 +18,7 @@ import {
   openRolling,
   pickLogin,
   probeLogin,
+  showLogin,
   useInRolling,
 } from "@/paseo/account-book";
 import type { Login, LoginBook, LoginRoom } from "@/paseo/account-contract";
@@ -613,6 +614,81 @@ test("each server row has its actions: sign in, a token, turn off; a profile rea
     };
     await live.run(readProfiles, { input: {} });
     await expect.poll(() => host.querySelector("[data-login='sub-new']")).not.toBeNull();
+  } finally {
+    await close();
+  }
+});
+
+test("a Needs you fix for a login the filter hides clears the filter and opens it", async () => {
+  await page.viewport(1440, 900);
+  const { live, host, close } = await mount();
+
+  try {
+    await expect.poll(() => host.querySelector("[data-needs='tok-out'] [data-fix]")).not.toBeNull();
+    await click(host.querySelector("[data-filter='h:codex']"));
+    await expect.poll(() => host.querySelector("[data-login='tok-out']")).toBeNull();
+
+    await click(host.querySelector("[data-needs='tok-out'] [data-fix]"));
+    await expect.poll(() => host.querySelector("[data-login-detail='tok-out']")).not.toBeNull();
+    expect(host.querySelector("[data-filter='all']")?.getAttribute("aria-pressed")).toBe("true");
+
+    // the operation's own word: the filter showed it, or it was cleared
+    expect(await live.run(showLogin, { input: { key: "tok-long" } })).toEqual({ kind: "shown" });
+    await live.run(filterLogins, { input: { filter: "h:codex" } });
+    expect(await live.run(showLogin, { input: { key: "tok-long" } })).toEqual({
+      kind: "cleared",
+    });
+  } finally {
+    await close();
+  }
+});
+
+test("a login on one server twice: each server row and its actions name the profile", async () => {
+  await page.viewport(1440, 900);
+  const { live, host, close } = await mount();
+
+  try {
+    loginsNow.book = {
+      ...book(),
+      logins: [
+        {
+          key: "sub-twin",
+          harness: "claude",
+          kind: "subscription",
+          name: "twin",
+          status: "ready",
+          room: room(50),
+          places: [place("home", "trip"), place("home", "work"), place("lab", "max")],
+        },
+      ],
+    };
+    await live.run(readLogins, { input: {} });
+    await expect.poll(() => host.querySelector("[data-login='sub-twin']")).not.toBeNull();
+    await click(host.querySelector("[data-login='sub-twin']"));
+    const detail = "[data-login-detail='sub-twin']";
+    await expect
+      .poll(() =>
+        [...host.querySelectorAll(detail + " [data-place-name]")].map((one) => one.textContent),
+      )
+      .toEqual(["This server · tripglobal", "This server · longterm", "lab"]);
+    expect(
+      [...host.querySelectorAll(detail + " [data-place-menu]")].map((one) =>
+        one.getAttribute("aria-label"),
+      ),
+    ).toEqual([
+      "Actions on This server · tripglobal",
+      "Actions on This server · longterm",
+      "Actions on lab",
+    ]);
+
+    await click(host.querySelectorAll(detail + " [data-place-menu]")[1]);
+    await expect
+      .poll(() =>
+        host
+          .querySelector(detail + " [data-place-actions] [role=group]")
+          ?.getAttribute("aria-label"),
+      )
+      .toBe("Actions on This server · longterm");
   } finally {
     await close();
   }
