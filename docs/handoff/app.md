@@ -522,6 +522,9 @@ In the ledger: `mission ledger mission/app --verify`.
   server side goes live with the next mission bin install (`~/.local/bin`, Duke's yes). `mission start` (home and
   --host) skips an account a heartbeat found out too (aedf415b: heartbeatOuts in src/mission/accounts.ts; a port of
   several daemons names a workspace's owner with workspaceHost; the daemon beside the home is not checked).
+- xr-s3 (34719911, live src-6c63067 12-21 14:15; way back src-c1d53df): push scans farLeads too: a far lead's ended
+  turn, error and new permission send a note (tag by mission; no terminal note for a far lead).
+- mission-row-shift.test.tsx fails in each full tinker check (12-21) and passes alone: leg row-shift-flake.
 - eng-compact-args (d48acf9d, live src-c1d53df 12-21 13:57; way back src-9898018): Auto compacting reads the env in an
   account's --settings (Paseo's options.extraArgs.settings) over its env, also inherited from the provider it extends;
   Set writes the keys that text holds there (a profile gets its own copy) and both keys in the env.
