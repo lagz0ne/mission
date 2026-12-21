@@ -9,7 +9,6 @@ import {
   type HostUsage,
   paseoApi,
   type Profile,
-  type ProfileAdded,
   type ProfileSigning,
   type ProfilesRead,
   type ProfileTokenSaved,
@@ -336,39 +335,6 @@ export const profilesHome = operation({
     };
     const xdg = () => `${env.XDG_DATA_HOME || `${home}/.local/share`}/mission/profiles`;
     return (places[os.platform()] ?? xdg)();
-  },
-});
-
-/** Settings adds a profile: a folder of its own (0700) and a provider in Paseo's config built on Claude or Codex. */
-export const profileAdd = operation({
-  label: "paseo.profiles.add",
-  input: paseoApi["profiles.add"].input,
-  depends: { link, fs: fsModule, profilesHome, os: osModule },
-  run: async ({ link, fs, profilesHome, os }, { input }): Promise<ProfileAdded> => {
-    const label = input.label.trim();
-    const slug = label
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "");
-    if (!slug) return { kind: "refused", why: "A profile's name needs a letter or a digit." };
-
-    const id = `${input.base}-${slug}`;
-    try {
-      const sets =
-        settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers ?? {};
-      if (sets[id]) return { kind: "refused", why: `There is a profile ${id} already.` };
-
-      const folder = `${await profilesHome.run()}${os.platform() === "win32" ? "\\" : "/"}${id}`;
-      await fs.mkdir(folder, { recursive: true, mode: 0o700 });
-      await fs.chmod(folder, 0o700);
-      const own = input.base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
-      await link.call("patchDaemonConfig", [
-        { providers: { [id]: { extends: input.base, label, env: { [own]: folder } } } },
-      ]);
-      return { kind: "added", id, folder };
-    } catch (failed) {
-      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
-    }
   },
 });
 

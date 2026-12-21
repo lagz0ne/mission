@@ -18,13 +18,7 @@ import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo
 import { paseoApi } from "@/paseo/contract";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { pairAccount } from "@/paseo/pairing.server";
-import {
-  profileAdd,
-  profileSignIn,
-  profilesRead,
-  profileToken,
-  usageRead,
-} from "@/paseo/profiles.server";
+import { profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
 import { queueAction, queueDetail, queueFollow, queueRead } from "@/paseo/queue.server";
 import { termOwners, terms, termsApi } from "@/terms/contract";
 
@@ -343,7 +337,6 @@ export function serverSide(fake: Link) {
           "accounts.add": addSaid,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
-          "profiles.add": profileAdd,
           "profiles.signin": profileSignIn,
           "profiles.token": profileToken,
           "scratch.make": madeScratch,

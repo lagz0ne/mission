@@ -260,12 +260,6 @@ export type ProfileTokenSaved =
   | { kind: "refused"; why: string }
   | { kind: "failed"; error: string };
 
-/** A profile added: its id and its folder; or why not. */
-export type ProfileAdded =
-  | { kind: "added"; id: string; folder: string }
-  | { kind: "refused"; why: string }
-  | { kind: "failed"; error: string };
-
 export type HostRead =
   | { kind: "read"; workspaces: readonly Workspace[]; agents: readonly Agent[] }
   | { kind: "failed"; error: string };
@@ -420,10 +414,6 @@ export const paseoApi = rpc({
   "accounts.add": { input: accountAdd, output: z.custom<AccountAdded>() },
   "harness.read": { input: z.object({}), output: z.custom<HarnessRead>() },
   "harness.set": { input: harnessChange, output: z.custom<HarnessSaved>() },
-  "profiles.add": {
-    input: z.object({ label: z.string(), base: z.enum(["claude", "codex"]) }),
-    output: z.custom<ProfileAdded>(),
-  },
   "profiles.signin": {
     input: z.object({
       id: z.string(),
