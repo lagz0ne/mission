@@ -21,6 +21,7 @@ import { firstData, screenPaths, screens } from "@/first.server";
 import { gate, gateRoutes, guard } from "@/gate.server";
 import { inspect } from "@/inspect";
 import { inspectServer } from "@/inspect/inspect.server";
+import { accountAdd } from "@/paseo/account-add.server";
 import { accountBook } from "@/paseo/account-book.server";
 import { accountProbe, accountProbes } from "@/paseo/account-probe.server";
 import { accountChange } from "@/paseo/accounts.server";
@@ -244,6 +245,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "engines.set": enginesSet,
           "accounts.book": accountBook,
           "accounts.probe": accountProbe,
+          "accounts.add": accountAdd,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.add": profileAdd,

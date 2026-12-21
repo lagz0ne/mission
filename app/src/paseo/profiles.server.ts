@@ -506,7 +506,16 @@ export const claudeToken = operation({
   depends: { fs: fsModule, jsonOf, textOf },
   run: async (
     { fs, jsonOf, textOf },
-    { input: { folder, token } }: { input: { folder: string; token: string } },
+    {
+      input: { folder, token, name = "CLAUDE_CODE_OAUTH_TOKEN" },
+    }: {
+      input: {
+        folder: string;
+        token: string;
+        /** the env key: a long-term token, or an API key (Accounts > Add an account) */
+        name?: "CLAUDE_CODE_OAUTH_TOKEN" | "ANTHROPIC_API_KEY";
+      };
+    },
   ) => {
     const file = `${folder}/settings.json`;
     const text = await textOf.run({ input: file });
@@ -518,7 +527,7 @@ export const claudeToken = operation({
       } as const;
     }
 
-    const env = { ...read.data.env, CLAUDE_CODE_OAUTH_TOKEN: token };
+    const env = { ...read.data.env, [name]: token };
     await fs.writeFile(file, `${JSON.stringify({ ...read.data, env }, null, 2)}\n`, {
       mode: 0o600,
     });

@@ -12,6 +12,8 @@ import {
   enginesChange,
   type EnginesSaved,
   type LoginsRead,
+  accountAdd,
+  type AccountAdded,
   probeAsk,
   type ProbeAnswer,
   harnessChange,
@@ -415,6 +417,7 @@ export const paseoApi = rpc({
   "engines.set": { input: enginesChange, output: z.custom<EnginesSaved>() },
   "accounts.book": { input: z.object({}), output: z.custom<LoginsRead>() },
   "accounts.probe": { input: probeAsk, output: z.custom<ProbeAnswer>() },
+  "accounts.add": { input: accountAdd, output: z.custom<AccountAdded>() },
   "harness.read": { input: z.object({}), output: z.custom<HarnessRead>() },
   "harness.set": { input: harnessChange, output: z.custom<HarnessSaved>() },
   "profiles.add": {

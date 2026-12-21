@@ -270,3 +270,38 @@ export type LoginBook = {
 
 /** The logins as a tab reads them: the book, or why not (the connection was lost). */
 export type LoginsRead = LoginBook | { kind: "failed"; error: string };
+
+/**
+ * Add an account (Accounts > Add an account): its harness, kind, servers (ids, as the book names them) and name; a token
+ * or a key is pasted (never echoed back, never kept but on its server). move: the token runs on another server; take it
+ * off there first, then save it here.
+ */
+export const accountAdd = z.object({
+  harness: z.enum(["claude", "codex"]),
+  kind: z.enum(["subscription", "token", "apikey"]),
+  servers: z.array(z.string().check(z.minLength(1))).check(z.minLength(1), z.maxLength(20)),
+  name: z.string().check(z.maxLength(80)),
+  secret: z.optional(z.string().check(z.maxLength(4096))),
+  move: z.optional(z.boolean()),
+});
+
+export type AccountAdd = z.infer<typeof accountAdd>;
+
+/** What adding did on one server: the profile made there (its id), or why not. */
+export type AccountAddedOn = {
+  server: string;
+  name: string;
+  id: string;
+  state: "added" | "failed";
+  why: string;
+};
+
+/**
+ * An account added (each server's word), or why not: the token runs on another server (its name, and the profile there:
+ * a token runs on one server), a refusal, or a failure. No answer holds the token or the key.
+ */
+export type AccountAdded =
+  | { kind: "added"; servers: AccountAddedOn[] }
+  | { kind: "elsewhere"; server: string; provider: string }
+  | { kind: "refused"; why: string }
+  | { kind: "failed"; error: string };
