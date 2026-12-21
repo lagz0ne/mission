@@ -695,6 +695,13 @@ test("a file that is there but does not read is never replaced; a failed write l
     expect(await keep(seen(a, same, 8))).toBe("");
     expect(await keep(seen("", same, 7))).toBe("");
     expect(kept()).toEqual([seen(a, same, 8)]);
+
+    // the same login read again keeps its newer seq: a read between the two that ends last does not win
+    const tie = "2026-12-21T14:00:00.000Z";
+    expect(await keep(seen(a, tie, 1))).toBe("");
+    expect(await keep(seen(a, tie, 3))).toBe("");
+    expect(await keep(seen("", tie, 2))).toBe("");
+    expect(kept()).toEqual([seen(a, tie, 3)]);
   } finally {
     await scope.close();
     rmSync(root, { recursive: true, force: true });

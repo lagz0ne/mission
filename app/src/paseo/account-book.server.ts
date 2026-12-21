@@ -393,7 +393,7 @@ export const serverLogins = operation({
     },
   ) => {
     // when this server was read: taken before the read starts, with its place in this server's order of reads
-    const now = clock.currentTimeMillis();
+    const seenAt = new Date(clock.currentTimeMillis()).toISOString();
     const seq = seenTick.next();
 
     const { book, config, agents } = await accountInventory.run({
@@ -401,6 +401,8 @@ export const serverLogins = operation({
     });
     if (!book.server) throw new Error("Paseo did not say which server it is.");
 
+    // the room's age is from when the read came back
+    const now = clock.currentTimeMillis();
     return Promise.all(
       book.entries.map(async (entry) => {
         const on = agents.filter((one) => one.provider === entry.id);
@@ -429,7 +431,7 @@ export const serverLogins = operation({
           kind: who.kind,
           named: who.named,
           live: who.live,
-          seenAt: new Date(now).toISOString(),
+          seenAt,
           seenSeq: seq,
           harness: entry.base,
           name: entry.label,
@@ -616,10 +618,12 @@ export const seenNext = operation({
     }
 
     const seen = [...next.values()];
-    const was = new Set(before.map((one) => `${one.server}/${one.provider}/${one.key}/${one.at}`));
+    const was = new Set(
+      before.map((one) => `${one.server}/${one.provider}/${one.key}/${one.at}/${one.seq}`),
+    );
     const changed =
       seen.length !== before.length ||
-      seen.some((one) => !was.has(`${one.server}/${one.provider}/${one.key}/${one.at}`));
+      seen.some((one) => !was.has(`${one.server}/${one.provider}/${one.key}/${one.at}/${one.seq}`));
     return changed ? seen : null;
   },
 });
