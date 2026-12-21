@@ -19,7 +19,7 @@ const client = () => {
     stopped,
     drop: () => watches.forEach((one) => one({ status: "disconnected" })),
     subscribeAgentTimeline: (agent: string) =>
-      Object.assign(() => void stopped.push(agent), {
+      Object.assign((followed.push(agent), () => void stopped.push(agent)), {
         ready: Promise.resolve(),
         subscriptionId: null,
         release: async () => undefined,
@@ -69,8 +69,7 @@ test("a host's route that drops, or cannot open, ends the follow; home's never; 
 
   // the host's route drops: the follow ends, once told
   const there = follow("a-far", "srv-far");
-  await expect.poll(() => far.followed.length + far.stopped.length).toBe(0);
-  await new Promise((done) => setTimeout(done, 0));
+  await expect.poll(() => far.followed).toEqual(["a-far"]);
   far.drop();
   expect(there.ended).toEqual(["a-far"]);
   there.stop();
@@ -78,7 +77,7 @@ test("a host's route that drops, or cannot open, ends the follow; home's never; 
 
   // home's link drops: it comes back by itself, so its follow goes on
   const here = follow("a-home");
-  await new Promise((done) => setTimeout(done, 0));
+  await expect.poll(() => home.followed).toEqual(["a-home"]);
   home.drop();
   expect(here.ended).toEqual([]);
   here.stop();
@@ -95,6 +94,7 @@ test("a host's route that drops, or cannot open, ends the follow; home's never; 
   await new Promise((done) => setTimeout(done, 0));
   lateClient.drop();
   expect(before.ended).toEqual([]);
+  expect(lateClient.followed).toEqual([]);
   expect(lateClient.stopped).toEqual([]);
   await scope.close();
 });

@@ -538,6 +538,12 @@ In the ledger: `mission ledger mission/app --verify`.
   many or an open lead); the foot says "The mission retires" and draws no menu. A retire that went is done: its page
   puts the hold away as it goes (retiringHold), or at once when no page shows it; a failed or thrown one drops it; a
   second retire of the same mission is refused while one runs.
+- xr-s6 (bugee xr2 items 6, 21): a far chat's follow that loses its host's route ends (timelineVia in
+  bridge.server.ts: a "disconnected" status, or a route that cannot open); followOf ends the tab's stream, and the
+  feed's follow opens it again. Home's link comes back by itself, so its follow never ends. The Host page's watchHost
+  (hosts.ts) watches again after an end: 1 s, then doubling, at most 30 s; a seen that is not "out" resets it.
+  Format trap: `vp check --fix` wraps at 100 and the repo has lines to 120; it turned one-line ifs into two lines that
+  tinker's curly rule refuses. Do not run --fix on a whole old file; lint with `vp lint`.
 - mission-row-shift.test.tsx fails in each full tinker check (12-21) and passes alone: leg row-shift-flake.
   genui-files.test.tsx failed once in a full run (15:38) and passes alone.
 - scripts/sweep.ts:283 (bugee's f4cab89b) fails the complexity rule on main: tinker check stops at rules. Told bugee;

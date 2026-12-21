@@ -245,10 +245,12 @@ export const watchHost = resource({
           }
         })
         .catch(() => undefined);
+    // a pause the page's leave cuts short; its watch for the leave goes when the pause ends
     const pause = (ms: number) =>
       new Promise<void>((done) => {
-        const timer = setTimeout(done, ms);
-        left.signal.addEventListener("abort", () => (clearTimeout(timer), done()), { once: true });
+        const cut = () => (clearTimeout(timer), done());
+        const timer = setTimeout(() => (left.signal.removeEventListener("abort", cut), done()), ms);
+        left.signal.addEventListener("abort", cut, { once: true });
       });
     const again = async (): Promise<void> => {
       await once();
