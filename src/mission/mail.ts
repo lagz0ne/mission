@@ -65,7 +65,8 @@ export const planMail = operation({
     // an idle lead waits for no window (the human, 12-21): every held note goes once the fold notes are quiet for
     // MAIL_QUIET_MS, so a run of sends (a reply in parts) still goes as one delivery
     const folds = held.filter((n) => n.cls === "fold"), last = folds.at(-1);
-    if (input.idle && last && now - last.at >= MAIL_QUIET_MS) return { resend: state.open, members: held };
+    // an idle lead never falls back to the window: while a part may still come, nothing goes (codex)
+    if (input.idle && last) return { resend: state.open, members: now - last.at >= MAIL_QUIET_MS ? held : [] };
     const w = d.mailWindows.run({ input: { notes: held, windowMs } })[0];
     return { resend: state.open, members: w && now >= w.close ? held.filter((n) => n.at <= w.close) : [] };
   },

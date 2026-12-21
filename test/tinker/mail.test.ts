@@ -52,6 +52,12 @@ test("an idle lead: every held note once the fold notes are quiet 20 s, no windo
   // a busy lead at that time: the window still holds them
   expect(await look(lines, 0.2 + 20 / 60, "on", false)).toEqual({ resend: [], members: [] });
   expect(await look([msg("f", 0, "fyi")], 60, "on", true)).toEqual({ resend: [], members: [] });
+  // the window closed long ago, and a new part came 5 s back: an idle lead gets nothing yet (the window would split the
+  // reply), then all of it once the parts are quiet 20 s
+  const late = [msg("a", 0), msg("b", 30 - 5 / 60)];
+  expect(await look(late, 30, "on", false)).toEqual({ resend: [], members: ["a"] });
+  expect(await look(late, 30, "on", true)).toEqual({ resend: [], members: [] });
+  expect(await look(late, 30 - 5 / 60 + 21 / 60, "on", true)).toEqual({ resend: [], members: ["a", "b"] });
   // an open delivery goes first, idle or not
   const open = [...lines, { t: iso(1), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a"], text: "x" }];
   expect((await look(open, 5, "on", true)).resend).toEqual(["B1"]);
