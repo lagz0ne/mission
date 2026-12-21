@@ -1,7 +1,13 @@
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { AccountBook, AccountEntry, AccountRequest, AccountResult } from "./account-contract";
+import {
+  COMPACT_KEYS,
+  type AccountBook,
+  type AccountEntry,
+  type AccountRequest,
+  type AccountResult,
+} from "./account-contract";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { modelRows } from "./engines";
@@ -88,6 +94,13 @@ export const accountRows = operation({
       };
     };
 
+    // the pins of a provider (its own, else its base's) lead its models, as in every model picker
+    const ordered = (id: string, models: Snapshot["entries"][number]["models"]) => {
+      const own = providers[id]?.shownModels;
+      const pins = own?.length ? own : (providers[providers[id]?.extends ?? id]?.shownModels ?? []);
+      const rank = (model: string) => (pins.includes(model) ? pins.indexOf(model) : pins.length);
+      return [...models].sort((a, b) => rank(a.id) - rank(b.id));
+    };
     const enabled = (id: string, fallback = true) => providers[id]?.enabled ?? fallback;
     const folder = (id: string) =>
       providers[id]?.env?.CODEX_HOME || providers[id]?.env?.CLAUDE_CONFIG_DIR;
@@ -104,7 +117,7 @@ export const accountRows = operation({
         enabled: enabled(id, entry.enabled),
         status: entry.status,
         ...saved(id),
-        models: entry.models,
+        models: ordered(id, entry.models),
         modes: entry.modes,
         shared,
         leads: leads
@@ -205,17 +218,26 @@ const remoteStatus = operation({
   },
 });
 
-/** No server fallback. Custom providers with no distinct home or explicit credential are unverifiable. */
+/** The env keys a remote login check may see on a provider: its login folder, and the compact keys (no login). */
+const COMPACT: readonly string[] = Object.values(COMPACT_KEYS);
+
+/**
+ * No server fallback. Custom providers with no distinct home or explicit credential are unverifiable. The remote check
+ * passes only the login folder to the CLI; the compact keys Mission writes are allowed next to it.
+ */
 export const accountLogin = operation({
   label: "accounts.login",
   depends: { link, remoteStatus, signedIn },
   run: async (
     { link, remoteStatus, signedIn },
-    { input }: { input: { server: string; entry: AccountEntry; set?: Provider } },
+    {
+      input,
+    }: { input: { server: string; entry: Pick<AccountEntry, "id" | "base">; set?: Provider } },
   ) => {
     const { server, entry, set } = input;
     const canCheck = (folder: string, key: string, env: Record<string, string>) =>
-      (entry.id === entry.base || folder) && Object.keys(env).every((name) => name === key);
+      (entry.id === entry.base || folder) &&
+      Object.keys(env).every((name) => name === key || COMPACT.includes(name));
 
     const { base } = entry;
     if (!["codex", "claude"].includes(base)) return "";

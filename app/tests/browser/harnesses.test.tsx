@@ -1,4 +1,5 @@
 import { exits } from "@tinkered/cli/test";
+import { operation } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
@@ -10,6 +11,8 @@ import { readHarnesses, setHarness } from "@/paseo/harness";
 import { HarnessesSection } from "@/paseo/harnesses";
 import { ModelPicker } from "@/paseo/model-picker";
 import { cli } from "@/paseo/profile-cli.server";
+import { profileList, saveHarness } from "@/paseo/profiles";
+import { loadProviders, providers as pickable } from "@/paseo/start-agent";
 import { openPicker } from "@/paseo/tune";
 
 import "@/style.css";
@@ -59,6 +62,13 @@ async function mount() {
     getProvidersSnapshot: snapshot,
     getDaemonConfig: () => ({ config: { providers: structuredClone(providers) } }),
     listProviderModels: (args) => ({ provider: args[0], models, error: null, fetchedAt: "" }),
+    listAvailableProviders: () => ({
+      providers: ["claude", "work", "codex", "gemini"].map((provider) => ({
+        provider,
+        available: provider !== "gemini",
+      })),
+    }),
+    fetchAgents: () => ({ entries: [], pageInfo: { nextCursor: null } }),
     patchDaemonConfig: (args) => {
       for (const [id, change] of Object.entries<Provider>(Object(args[0]).providers)) {
         const was = providers[id] ?? {};
@@ -101,6 +111,13 @@ async function mount() {
   };
   return { live, host, providers, close };
 }
+
+/** What a tab holds: the accounts as last read, and the providers a new agent can start on. */
+const peek = operation({
+  label: "test.harnesses.peek",
+  depends: { list: profileList.controller, pickable: pickable.controller },
+  run: ({ list, pickable }) => ({ list: list.get(), pickable: pickable.get() }),
+});
 
 /** Whether a harness's detail shows: on a phone it waits until the harness is picked. */
 const shows = (host: HTMLElement, id: string) => {
@@ -151,6 +168,9 @@ test("the list holds only harnesses with an account; the rest fold away, and one
     expect(
       await live.run(setHarness, { input: { kind: "on", harness: "nope", on: true } }),
     ).toEqual({ kind: "refused", why: "nope is no harness on any server" });
+    expect(
+      await live.run(saveHarness, { input: { kind: "pins", harness: "nope", pins: [] } }),
+    ).toEqual({ kind: "refused", why: "nope is no harness on any server" });
 
     await click(host.querySelector("[data-unused-harness=gemini] button"));
     await expect.poll(() => providers.gemini?.enabled).toBe(false);
@@ -198,6 +218,26 @@ test("a pin and a new default show first in the model picker, in pin order", asy
       );
     await expect.poll(rows).toEqual(["Haiku", "Opus", "Sonnet"]);
     expect([...document.querySelectorAll("[data-model][data-pinned]")]).toHaveLength(2);
+
+    // the save read the accounts again: each account's defaults picker lists the pins first too
+    const work = () =>
+      live
+        .run(peek, { input: undefined })
+        .list.book?.entries.find((one) => one.id === "work")
+        ?.models.map((one) => one.id);
+    await expect.poll(work).toEqual(["haiku", "opus", "sonnet"]);
+  } finally {
+    await close();
+  }
+});
+
+test("a new chat lists only providers on a harness in use: Codex (no account) and Gemini (not installed) leave", async () => {
+  const { live, close } = await mount();
+
+  try {
+    expect(await live.run(loadProviders, { input: undefined })).toEqual({ kind: "read" });
+    // Codex runs here but is off: no account, so not in use; Gemini is not installed
+    expect(live.run(peek, { input: undefined }).pickable).toEqual(["claude", "work"]);
   } finally {
     await close();
   }

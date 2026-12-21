@@ -111,7 +111,11 @@ test("a new agent starts with a provider, a folder and a prompt, and its chat op
   the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Fix the build";
   the(host, 'button[type="submit"]', HTMLButtonElement).click();
   await expect.poll(() => went).toEqual(["/agents/a9"]);
-  expect(calls).toEqual([
+  // the harnesses are read too (a provider on a harness not in use leaves the list); here that read fails, and
+  // every provider stays
+  const harness = ["getLastServerInfoMessage []", "listHosts []"];
+  expect(calls.filter((one) => harness.includes(one)).sort()).toEqual(harness);
+  expect(calls.filter((one) => !harness.includes(one))).toEqual([
     "listAvailableProviders []",
     "getDaemonConfig []",
     'createAgent [{"provider":"codex","cwd":"/repo","initialPrompt":"Fix the build"}]',
@@ -182,6 +186,57 @@ test("a new chat from the chats: what it is for goes on it as its label, and its
   await expect.poll(() => went).toEqual(["/chats/a9"]);
   expect(calls.at(-1)).toBe(
     'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Why is it slow","labels":{"purpose":"research"},"model":"chosen","thinkingOptionId":"high"}]',
+  );
+
+  await act(async () => root.unmount());
+  host.remove();
+  await live.close();
+});
+
+test("with no model picked and no account default, a new chat runs on the harness's first pin", async () => {
+  const calls: string[] = [];
+  const went: string[] = [];
+  const fake = fakeLink([entry], false, {
+    call: async (method, args) => {
+      calls.push(`${method} ${JSON.stringify(args)}`);
+      if (method === "getDaemonConfig") {
+        return {
+          config: {
+            // the profile's pins: the first is the harness's default model
+            providers: { claude: { shownModels: ["pinned-one", "pinned-two"] } },
+          },
+        };
+      }
+      return method === "listAvailableProviders" ? listed : { id: "a9" };
+    },
+  });
+  const backend = paseo({ store: localStorage, go: (href) => went.push(href) });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <NewAgent place="chats" />
+      </ScopeProvider>,
+    ),
+  );
+
+  await userEvent.click(the(host, 'button[aria-label="New chat"]', HTMLElement));
+  const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
+  await expect.poll(() => provider.options.length).toBe(2);
+  the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
+  the(host, 'input[name="purpose"]', HTMLInputElement).value = "research";
+  the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Why is it slow";
+  the(host, 'button[type="submit"]', HTMLButtonElement).click();
+  await expect.poll(() => went).toEqual(["/chats/a9"]);
+  expect(calls.at(-1)).toBe(
+    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Why is it slow","labels":{"purpose":"research"},"model":"pinned-one"}]',
   );
 
   await act(async () => root.unmount());

@@ -28,6 +28,10 @@ type Daemon = {
   keeps?: boolean;
   /** the providers whose usage Paseo reads: each holds a login */
   used?: string[];
+  /** the providers its leads run on */
+  leads?: string[];
+  /** what a login check in a terminal on it says: LOGIN_YES, LOGIN_NO, or UNKNOWN */
+  login?: string;
 };
 
 /** This server's CLIs: signed in, or not (an installed CLI with no login). */
@@ -112,6 +116,14 @@ async function servers(home = daemon(), box = daemon({ used: ["claude"] }), sign
     listProviderUsage: (one) => ({
       providers: (one.used ?? []).map((providerId) => ({ providerId, status: "available" })),
     }),
+    fetchAgents: (one) => ({
+      entries: (one.leads ?? []).map((provider, at) => ({
+        agent: { id: "lead" + at, provider, labels: { role: "lead" } },
+      })),
+      pageInfo: { nextCursor: null },
+    }),
+    createTerminal: () => ({ terminal: { id: "check" } }),
+    captureTerminal: (one) => ({ lines: [one.login ?? "UNKNOWN"] }),
   };
   const call = async (method: string, args: readonly unknown[], server?: string) => {
     calls.push({ method, server, args });
@@ -134,7 +146,7 @@ async function servers(home = daemon(), box = daemon({ used: ["claude"] }), sign
     calls
       .filter((one) => one.method === "patchDaemonConfig" && one.server === server)
       .map((one) => one.args[0]);
-  return { scope, home, box, patches };
+  return { scope, home, box, patches, calls };
 }
 
 /** A harness of a read, or the test stops. */
@@ -407,11 +419,9 @@ test("a harness is in use only with an account: a login, a login env or usage; a
       ["work"],
       ["work"],
     ]);
-    // Codex runs here, but nobody signed in: not used, and it can be turned off
-    expect(harnessIn(read, "codex").inUse).toBe(false);
-    expect(
-      states(await scope.run(harnessSet, { input: { kind: "on", harness: "codex", on: false } })),
-    ).toEqual(["set", "set", "offline"]);
+    // box reads no usage: its CLI's login is not known, and it counts in use
+    expect(claude.servers.map((at) => at.unknown.map((one) => one.id))).toEqual([[], ["claude"]]);
+    expect(harnessIn(read, "codex").inUse).toBe(true);
   } finally {
     await scope.close();
   }
@@ -433,6 +443,91 @@ test("a server whose pins differ shows its own; the next pin write makes them th
     await scope.run(harnessSet, { input: { kind: "pins", harness: "claude", pins: ["opus"] } });
     const after = harnessIn(await scope.run(harnessRead, { input: {} }), "claude");
     expect(after.servers.map((at) => at.pins)).toEqual([["opus"], ["opus"]]);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a login a read cannot check stops a turn off until a check says signed out", async () => {
+  // nobody signed in here; box reads no usage, and its terminal check cannot say
+  const { scope, box, patches } = await servers(daemon(), daemon(), false);
+  const off = { kind: "on", harness: "codex", on: false } as const;
+
+  try {
+    expect(await scope.run(harnessSet, { input: off })).toEqual({
+      kind: "refused",
+      why: "Codex: cannot check its login on box",
+    });
+    box.login = "LOGIN_YES";
+    expect(await scope.run(harnessSet, { input: off })).toEqual({
+      kind: "refused",
+      why: "Codex has an account on box: retire its accounts first",
+    });
+    expect(patches()).toEqual([]);
+
+    box.login = "LOGIN_NO";
+    expect(states(await scope.run(harnessSet, { input: off }))).toEqual(["set", "set", "offline"]);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("compact keys on a linked server's base leave its login check working", async () => {
+  // no profile on Claude: its base is the only account it can have
+  const home = daemon();
+  const box = daemon({ login: "LOGIN_YES" });
+  delete home.memory.work;
+  delete box.memory.work;
+  box.memory.claude = {
+    env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000", DISABLE_AUTO_COMPACT: "0" },
+  };
+  const { scope, calls } = await servers(home, box, false);
+
+  try {
+    expect(
+      await scope.run(harnessSet, { input: { kind: "on", harness: "claude", on: false } }),
+    ).toEqual({
+      kind: "refused",
+      why: "Claude Code has an account on box: retire its accounts first",
+    });
+    // the check runs with the login folder alone: the compact values stay out of the terminal
+    const made = calls.filter((one) => one.method === "createTerminal");
+    expect(made.map((one) => one.server)).toEqual(["srv_box"]);
+    expect(JSON.stringify(made)).not.toContain("300000");
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a harness with a lead on any server is not turned off", async () => {
+  const { scope, patches } = await servers(daemon({ leads: ["gemini"] }));
+
+  try {
+    expect(
+      await scope.run(harnessSet, { input: { kind: "on", harness: "gemini", on: false } }),
+    ).toEqual({ kind: "refused", why: "Gemini has leads on This server: move them first" });
+    expect(patches()).toEqual([]);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("the pins come from a server with an account, where pins are written, not from this server", async () => {
+  const home = daemon();
+  const box = daemon({ used: ["claude"] });
+  delete home.memory.work;
+  delete box.memory.work;
+  box.memory.claude = { ...box.memory.claude, shownModels: ["sonnet"] };
+  // this server has no Claude account, and stale pins
+  const { scope } = await servers(home, box, false);
+
+  try {
+    const claude = harnessIn(await scope.run(harnessRead, { input: {} }), "claude");
+    expect(claude.servers.map((at) => [at.name, at.pins, at.accounts.length])).toEqual([
+      ["This server", ["opus"], 0],
+      ["box", ["sonnet"], 1],
+    ]);
+    expect(claude.pins).toEqual(["sonnet"]);
   } finally {
     await scope.close();
   }

@@ -71,6 +71,13 @@ export type HarnessCompact = {
   off: boolean;
 };
 
+/** The env keys Claude Code reads for auto compact: Mission writes them on a provider, and they hold no login. */
+export const COMPACT_KEYS = {
+  window: "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+  pct: "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+  off: "DISABLE_AUTO_COMPACT",
+} as const;
+
 /** One harness on one server: what its base provider says there. */
 export type HarnessServer = {
   server: string;
@@ -79,6 +86,11 @@ export type HarnessServer = {
   on: boolean;
   /** the accounts of this harness there: on, and able to run */
   accounts: { id: string; label: string }[];
+  /**
+   * on and able to run, but its login cannot be checked by a read (a linked server's CLI with no login env and no
+   * usage): counted in use, and checked again before a turn off
+   */
+  unknown: { id: string; label: string }[];
   pins: string[];
   compact: HarnessCompact;
 };
@@ -90,8 +102,10 @@ export type HarnessServer = {
 export type Harness = {
   id: string;
   label: string;
-  /** it has an account on some server */
+  /** it has an account on some server, or a provider whose login cannot be checked */
   inUse: boolean;
+  /** each provider id on it, on any server: the base and each profile */
+  providers: string[];
   /** the models pinned, in order; the first one is the default */
   pins: string[];
   compact: HarnessCompact;

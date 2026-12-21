@@ -267,3 +267,42 @@ test("a successful login process alone cannot verify a profile, and prompts neve
     await scope.close();
   }
 });
+
+test("each account lists its harness's pins first, in pin order: its own pins, else its base's", async () => {
+  const model = (id: string) => ({ id, thinkingOptions: [] });
+  const fake = fakeLink([], false, {
+    call: async (method) => {
+      const reads: Record<string, unknown> = {
+        getLastServerInfoMessage: { serverId: "home" },
+        getProvidersSnapshot: {
+          entries: ["claude", "work"].map((provider) => ({
+            provider,
+            status: "ready",
+            models: ["m1", "m2", "m3"].map(model),
+          })),
+        },
+        getDaemonConfig: {
+          config: {
+            providers: { claude: { shownModels: ["m3", "m1"] }, work: { extends: "claude" } },
+          },
+        },
+        fetchAgents: { entries: [], pageInfo: { nextCursor: null } },
+      };
+      return reads[method];
+    },
+  });
+  const scope = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
+    presets: [preset(link, async () => fake.link)],
+  }).ready;
+
+  try {
+    const { book } = await scope.run(accountInventory, { input: {} });
+    expect(book.entries.map((one) => [one.id, one.models.map((model) => model.id)])).toEqual([
+      ["claude", ["m3", "m1", "m2"]],
+      ["work", ["m3", "m1", "m2"]],
+    ]);
+  } finally {
+    await scope.close();
+  }
+});

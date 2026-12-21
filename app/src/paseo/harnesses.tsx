@@ -17,7 +17,8 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Harness, HarnessRead, HarnessSaved } from "./account-contract";
-import { harnessRows, openHarness, pickHarness, setHarness } from "./harness";
+import { harnessRows, openHarness, pickHarness } from "./harness";
+import { saveHarness } from "./profiles";
 
 // Engines > Harnesses (docs/research/horrible-account/ux.md 5.7): the harnesses with an account, each with its pins,
 // its auto compact and how its accounts work; the rest fold away, off on every server. At 1024 px and up the list
@@ -138,6 +139,7 @@ function HarnessList({
             const accounts = new Set(
               harness.servers.flatMap((at) => at.accounts.map((one) => one.id)),
             );
+            const unknown = harness.servers.flatMap((at) => at.unknown).length;
             return (
               <button
                 key={harness.id}
@@ -151,8 +153,11 @@ function HarnessList({
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="text-sm font-medium">{harness.label}</span>
                   <span className="text-xs text-muted-foreground">
-                    {accounts.size} account{accounts.size === 1 ? "" : "s"} · {harness.pins.length}{" "}
-                    model
+                    {accounts.size} account{accounts.size === 1 ? "" : "s"}
+                    {unknown
+                      ? ` · ${unknown} login${unknown === 1 ? "" : "s"} not checked`
+                      : ""} ·{" "}
+                    {harness.pins.length} model
                     {harness.pins.length === 1 ? "" : "s"} pinned
                   </span>
                   <CompactWords harness={harness} />
@@ -178,7 +183,7 @@ function HarnessList({
 
 /** The harnesses with no account: each off on every server, or a button to turn it off where it is still on. */
 function Unused({ unused }: { unused: readonly Harness[] }) {
-  const save = useRun(setHarness);
+  const save = useRun(saveHarness);
   return (
     <details data-unused className="group/unused rounded-md border bg-card">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
@@ -239,6 +244,14 @@ function HarnessDetail({
   const accounts = harness.servers.flatMap((at) =>
     at.accounts.map((one) => ({ ...one, server: at.server, where: at.name })),
   );
+  // a login a read cannot check (a linked server's CLI): it shows, and stops a turn off until checked
+  const unknown = harness.servers.flatMap((at) =>
+    at.unknown.map((one) => ({
+      ...one,
+      server: at.server,
+      where: at.name + " · login not checked",
+    })),
+  );
   const servers = harness.servers.filter((at) => at.accounts.length).length;
   return (
     <div data-harness-detail={harness.id} className="flex flex-col gap-6">
@@ -266,7 +279,7 @@ function HarnessDetail({
       <section className={section}>
         <h3 className="text-sm font-medium">Accounts on it</h3>
         <div className="divide-y rounded-md border bg-card">
-          {accounts.map((one) => (
+          {[...accounts, ...unknown].map((one) => (
             <div
               key={one.server + "/" + one.id}
               className="flex min-h-11 items-center justify-between gap-2 px-3 text-sm"
@@ -275,7 +288,7 @@ function HarnessDetail({
               <span className="text-xs text-muted-foreground">{one.where}</span>
             </div>
           ))}
-          {accounts.length ? null : (
+          {accounts.length + unknown.length ? null : (
             <p className="px-3 py-3 text-sm text-muted-foreground">No account.</p>
           )}
         </div>
@@ -292,7 +305,7 @@ function MyModels({
   harness: Harness;
   offline: readonly { server: string; name: string }[];
 }) {
-  const save = useRun(setHarness);
+  const save = useRun(saveHarness);
   const pins = harness.pins;
   const name = (id: string) => harness.models.find((one) => one.id === id)?.label ?? id;
   const rest = harness.models.filter((one) => !pins.includes(one.id));
@@ -420,7 +433,7 @@ function MyModels({
       ) : (
         <ServerChips
           servers={harness.servers
-            .filter((at) => at.accounts.length)
+            .filter((at) => at.accounts.length + at.unknown.length)
             .map((at) => ({
               server: at.server,
               name: at.name,
@@ -443,7 +456,7 @@ function AutoCompact({
   harness: Harness;
   offline: readonly { server: string; name: string }[];
 }) {
-  const save = useRun(setHarness);
+  const save = useRun(saveHarness);
   if (!harness.compacts) {
     return (
       <section className={section}>

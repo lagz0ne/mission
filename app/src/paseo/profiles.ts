@@ -1,10 +1,10 @@
 import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { accountRequest, type AccountBook } from "./account-contract";
+import { accountRequest, harnessChange, type AccountBook } from "./account-contract";
 import { bridge } from "./bridge";
 import type { HostUsage, Profile } from "./contract";
-import { readHarnesses } from "./harness";
+import { readHarnesses, setHarness } from "./harness";
 import { providers } from "./start-agent";
 
 /** The profiles as last read; `state` says if a read runs or failed. */
@@ -187,6 +187,23 @@ export const changeAccount = operation({
     // an account turned on or off comes or goes on its harness in Engines > Harnesses too
     await Promise.all([readProfiles.run({ input: {} }), readHarnesses.run({ input: {} })]);
     return result;
+  },
+});
+
+/**
+ * Sets a harness's pins or compact, or turns it on or off (Engines > Harnesses), then reads the accounts again: a pin
+ * moves a model up in each account's defaults picker, and a harness on or off changes its accounts.
+ */
+export const saveHarness = operation({
+  label: "paseo.profiles.harness",
+  input: harnessChange,
+  depends: { setHarness, readProfiles },
+  run: async ({ setHarness, readProfiles }, { input }) => {
+    const answer = await setHarness.run({ input });
+    if (answer.kind === "refused") return answer;
+
+    await readProfiles.run({ input: {} });
+    return answer;
   },
 });
 

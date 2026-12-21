@@ -1,15 +1,17 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type {
-  Harness,
-  HarnessChange,
-  HarnessCompact,
-  HarnessRead,
-  HarnessSaid,
-  HarnessSaved,
-  HarnessServer,
+import {
+  COMPACT_KEYS,
+  type Harness,
+  type HarnessChange,
+  type HarnessCompact,
+  type HarnessRead,
+  type HarnessSaid,
+  type HarnessSaved,
+  type HarnessServer,
 } from "./account-contract";
+import { accountLogin, leadInventory } from "./accounts.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { settingsSaid, signedIn, snapshotSaid } from "./profile-cli.server";
@@ -58,13 +60,15 @@ type Seen = {
     windows: z.infer<typeof windowsSaid>["entries"];
     /** the providers that hold a login: a CLI that says so, or usage Paseo could read */
     signed: string[];
+    /** the providers whose login a read cannot check: a linked server's CLI with no login env and no usage */
+    unknown: string[];
   } | null;
 };
 
 /** The env keys Claude Code reads for auto compact. */
-const WINDOW = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
-const PCT = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE";
-const OFF = "DISABLE_AUTO_COMPACT";
+const WINDOW = COMPACT_KEYS.window;
+const PCT = COMPACT_KEYS.pct;
+const OFF = COMPACT_KEYS.off;
 
 /** An env value as a whole number above 0; null when it is not one (Claude Code then uses its own). */
 const countOf = operation({
@@ -137,7 +141,8 @@ const holdsLogin = operation({
 
 /**
  * The providers on a server that hold a login: their own login env, usage Paseo read, or (on this server, where the
- * CLI runs) the CLI's own word. An installed CLI with no login holds none.
+ * CLI runs) the CLI's own word. An installed CLI with no login holds none. A login no read can check (a linked
+ * server's CLI, or a CLI that cannot say) is unknown: it counts in use, so nothing turns it off unchecked.
  */
 const signedOf = operation({
   label: "harness.signed",
@@ -153,14 +158,19 @@ const signedOf = operation({
       const id = entry.provider;
       const set = sets[id] ?? {};
       const env = set.env ?? {};
-      if (holdsLogin.run({ input: { id, env, used } })) return id;
-      if (!home || entry.status === "unavailable") return "";
+      if (holdsLogin.run({ input: { id, env, used } })) return { id, state: "yes" };
+      if (entry.status === "unavailable") return { id, state: "no" };
+      if (!home) return { id, state: "" };
 
       const base = set.extends ?? id;
       const said = await signedIn.run({ input: { base, env, custom: id !== base } });
-      return said.signedIn === "yes" ? id : "";
+      return { id, state: said.signedIn };
     });
-    return (await Promise.all(checks)).filter(Boolean);
+    const states = await Promise.all(checks);
+    return {
+      signed: states.filter((one) => one.state === "yes").map((one) => one.id),
+      unknown: states.filter((one) => one.state === "").map((one) => one.id),
+    };
   },
 });
 
@@ -183,12 +193,15 @@ const readServer = operation({
       const used = usedOf.run({ input: usage });
       const home = input.server === undefined;
 
-      const signed = await signedOf.run({ input: { snapshot, config, used, home } });
+      const { signed, unknown } = await signedOf.run({
+        input: { snapshot, config, used, home },
+      });
       return {
         snapshot,
         config,
         windows: windowsSaid.safeParse(listed).data?.entries ?? [],
         signed,
+        unknown,
       };
     });
     try {
@@ -241,14 +254,18 @@ const seeServers = operation({
 type Read = NonNullable<Seen["read"]>;
 type Entry = Snapshot["entries"][number];
 
-/** A provider that is an account: on, able to run (a CLI not installed is "unavailable"), and it holds a login. */
+/**
+ * Whether a provider is an account: on, able to run (a CLI not installed is "unavailable"), and it holds a login
+ * ("yes"); on and able to run, with a login no read can check ("unknown"); else "".
+ */
 const isAccount = operation({
   label: "harness.account",
   run: (_, { input: { entry, read } }: { input: { entry: Entry; read: Read } }) => {
     const on = read.config.providers?.[entry.provider]?.enabled ?? entry.enabled;
-    if (on === false || entry.status === "unavailable") return false;
+    if (on === false || entry.status === "unavailable") return "";
+    if (read.signed.includes(entry.provider)) return "yes";
 
-    return read.signed.includes(entry.provider);
+    return read.unknown.includes(entry.provider) ? "unknown" : "";
   },
 });
 
@@ -278,13 +295,16 @@ const serverOf = operation({
     if (!mine.length) return null;
 
     const base = config.providers?.[id] ?? {};
+    const some = (state: string) =>
+      mine
+        .filter((entry) => isAccount.run({ input: { entry, read } }) === state)
+        .map((entry) => ({ id: entry.provider, label: entry.label ?? entry.provider }));
     return {
       server: seen.server,
       name: seen.name,
       on: baseOn.run({ input: { id, read } }),
-      accounts: mine
-        .filter((entry) => isAccount.run({ input: { entry, read } }))
-        .map((entry) => ({ id: entry.provider, label: entry.label ?? entry.provider })),
+      accounts: some("yes"),
+      unknown: some("unknown"),
       pins: base.shownModels ?? [],
       compact: compactOf.run({ input: base.env ?? {} }),
     };
@@ -343,12 +363,32 @@ const modelsOf = operation({
   },
 });
 
-/** Each harness seen on any server: its accounts, pins, compact and models; this server's word first. */
+/** Each provider id on a harness, on any server, once: the base and each profile. */
+const providersOf = operation({
+  label: "harness.providers",
+  depends: { baseOf },
+  run: ({ baseOf }, { input: { id, seen } }: { input: { id: string; seen: readonly Seen[] } }) => {
+    const ids = seen.flatMap((one) =>
+      (one.read?.snapshot.entries ?? [])
+        .map((entry) => entry.provider)
+        .filter(
+          (provider) =>
+            baseOf.run({ input: { id: provider, config: one.read?.config ?? {} } }) === id,
+        ),
+    );
+    return [...new Set(ids)];
+  },
+});
+
+/**
+ * Each harness seen on any server: its accounts, pins, compact and models; this server's word first. The pins are
+ * those of the first server with an account on it: pins are written only there.
+ */
 const harnessesOf = operation({
   label: "harness.list",
-  depends: { basesOf, serverOf, labelOf, modelsOf },
+  depends: { basesOf, serverOf, labelOf, modelsOf, providersOf },
   run: (
-    { basesOf, serverOf, labelOf, modelsOf },
+    { basesOf, serverOf, labelOf, modelsOf, providersOf },
     { input: seen }: { input: readonly Seen[] },
   ): Harness[] => {
     const harnesses = basesOf.run({ input: seen }).map((id) => {
@@ -357,12 +397,14 @@ const harnessesOf = operation({
         return at ? [at] : [];
       });
 
+      const held = servers.filter((at) => at.accounts.length + at.unknown.length > 0);
       return {
         id,
         label: labelOf.run({ input: { id, seen } }),
-        inUse: servers.some((at) => at.accounts.length > 0),
-        // the first server that pins any model gives the harness its pins: this server is first
-        pins: servers.find((at) => at.pins.length)?.pins ?? [],
+        inUse: held.length > 0,
+        providers: providersOf.run({ input: { id, seen } }),
+        // the first server with an account that pins any model gives the harness its pins: this server is first
+        pins: held.find((at) => at.pins.length)?.pins ?? [],
         compact: servers[0]?.compact ?? { window: null, pct: null, off: false },
         compacts: id === "claude",
         models: modelsOf.run({ input: { id, seen } }),
@@ -574,10 +616,77 @@ const changeWhy = operation({
           ? ""
           : `${harness.label} compacts by its own settings: Mission sets Claude Code's only`;
       case "on":
-        return !change.on && harness.inUse
+        return !change.on && harness.servers.some((at) => at.accounts.length)
           ? `${harness.label} has an account: retire its accounts first`
           : "";
     }
+  },
+});
+
+/** Why a harness cannot be turned off on one server: a lead on it there ("" when none). */
+const leadsWhy = operation({
+  label: "harness.why.leads",
+  depends: { leadInventory },
+  run: async (
+    { leadInventory },
+    { input: { harness, seen } }: { input: { harness: Harness; seen: Seen } },
+  ) => {
+    try {
+      const leads = await leadInventory.run({ input: seen.server });
+      return leads.some((lead) => harness.providers.includes(lead.provider))
+        ? `${harness.label} has leads on ${seen.name}: move them first`
+        : "";
+    } catch {
+      return `${harness.label}: cannot read the leads on ${seen.name}`;
+    }
+  },
+});
+
+/** Why a provider whose login a read could not check stops a turn off: it holds a login, or no check can say. */
+const loginWhy = operation({
+  label: "harness.why.login",
+  depends: { accountLogin },
+  run: async (
+    { accountLogin },
+    {
+      input: { harness, at, id, seen },
+    }: { input: { harness: Harness; at: HarnessServer; id: string; seen: readonly Seen[] } },
+  ) => {
+    const set = seen.find((one) => one.server === at.server)?.read?.config.providers?.[id];
+    const login = await accountLogin
+      .run({ input: { server: at.server, entry: { id, base: harness.id }, set } })
+      .catch(() => "");
+    if (login === "no") return "";
+
+    return login === "yes"
+      ? `${harness.label} has an account on ${at.name}: retire its accounts first`
+      : `${harness.label}: cannot check its login on ${at.name}`;
+  },
+});
+
+/**
+ * Why a harness cannot be turned off ("" when it can): a lead on it on any server, or a provider whose login is
+ * unknown and, checked now, holds one or cannot be checked.
+ */
+const offWhy = operation({
+  label: "harness.why.off",
+  depends: { leadsWhy, loginWhy },
+  run: async (
+    { leadsWhy, loginWhy },
+    { input: { harness, seen } }: { input: { harness: Harness; seen: readonly Seen[] } },
+  ) => {
+    const leads = await Promise.all(
+      seen.filter((one) => one.read).map((one) => leadsWhy.run({ input: { harness, seen: one } })),
+    );
+    const led = leads.find(Boolean);
+    if (led) return led;
+
+    const logins = await Promise.all(
+      harness.servers.flatMap((at) =>
+        at.unknown.map((one) => loginWhy.run({ input: { harness, at, id: one.id, seen } })),
+      ),
+    );
+    return logins.find(Boolean) ?? "";
   },
 });
 
@@ -594,7 +703,8 @@ const targetsOf = operation({
       const here = harness.servers.find((at) => at.server === one.server);
       // a server that did not answer may have it: it is named offline
       if (!one.read) return true;
-      return change.kind === "pins" ? Boolean(here?.accounts.length) : Boolean(here);
+      const held = here ? here.accounts.length + here.unknown.length > 0 : false;
+      return change.kind === "pins" ? held : Boolean(here);
     }),
 });
 
@@ -605,9 +715,9 @@ const targetsOf = operation({
 export const harnessSet = operation({
   label: "harness.set",
   input: paseoApi["harness.set"].input,
-  depends: { seeServers, harnessesOf, changeWhy, targetsOf, writeServer },
+  depends: { seeServers, harnessesOf, changeWhy, offWhy, targetsOf, writeServer },
   run: async (
-    { seeServers, harnessesOf, changeWhy, targetsOf, writeServer },
+    { seeServers, harnessesOf, changeWhy, offWhy, targetsOf, writeServer },
     { input },
   ): Promise<HarnessSaved> => {
     let seen: Seen[];
@@ -621,6 +731,11 @@ export const harnessSet = operation({
     if (!harness) return { kind: "refused", why: `${input.harness} is no harness on any server` };
     const why = changeWhy.run({ input: { change: input, harness } });
     if (why) return { kind: "refused", why };
+
+    // a turn off never takes a lead, or a login it could not check, with it
+    const off =
+      input.kind === "on" && !input.on ? await offWhy.run({ input: { harness, seen } }) : "";
+    if (off) return { kind: "refused", why: off };
 
     const targets = targetsOf.run({ input: { change: input, harness, seen } });
     const servers = await Promise.all(

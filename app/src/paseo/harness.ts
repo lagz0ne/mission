@@ -44,7 +44,8 @@ export const pickHarness = operation({
 });
 
 /**
- * Sets a harness's pins or compact, or turns it on or off, on every server; then reads them again. The pickers and
+ * Sets a harness's pins or compact, or turns it on or off, on every server; then reads them again (the page saves
+ * through saveHarness, src/paseo/profiles.ts, which reads the accounts again too). The pickers and
  * the new-agent list read again too: a pin moves a model up, a harness off leaves them.
  */
 export const setHarness = operation({
