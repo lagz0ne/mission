@@ -83,7 +83,9 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     if (!chat) { await start(port, name, account, w, cheap); return null; }
 
     // work in hand, or messages that wait in its queue (or a queue held): no news, and no second prompt
-    if (pending(chat) || await port.queued?.(chat.id).catch(() => true)) return null;
+    // a queue that does not read (a host with no queue) is said once and taken as held: no prompt into it
+    const held = await port.queued?.(chat.id).catch((e: unknown) => { sayOnce(`accounts: ${account} on ${name}: the heartbeat's queue does not read: ${why(e)}`); return true; });
+    if (pending(chat) || held) return null;
 
     // a chat moved to another account tells nothing of this one
     const moved = chat.provider ? chat.provider !== account : false;

@@ -88,4 +88,7 @@ test("a heartbeat never writes over a usage read's word", () => {
   const read = { id: "claude-t", host: "h", by: "usage" as const, ok: false, why: "signed out", at: AT };
   const late = { id: "claude-t", host: "h", by: "heartbeat" as const, ok: true, why: "", at: AT - 5 };
   expect(mergeProbes([read], [late], false)).toEqual([read]);
+  // a heartbeat newer than the usage read it meets does count
+  const newer = { ...late, at: AT + 5 };
+  expect(mergeProbes([read], [newer], false)).toEqual([newer]);
 });

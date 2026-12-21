@@ -213,3 +213,12 @@ test("with a timer, the first beat runs at the start", async () => {
   k.close();
   expect(did).toEqual(["start claude-t claude-haiku-5-5 - /tmp true"]);
 });
+
+test("a queue that does not read is said once, and the chat gets no prompt", async () => {
+  const chats = [chat("claude-t", "idle")];
+  const port = { usage: async () => [], providers: async () => null, providerBases: async () => ({ "claude-t": "claude" }), agents: async () => chats,
+    queued: async () => { throw new Error("no queue on this host"); }, heartbeat: async () => "x", send: async () => { throw new Error("should not send"); } } as unknown as PaseoPort;
+  const { said, got } = await beat({ ...base, rotation: { accounts: ["claude-t"], switchAt: 95 } }, port);
+  expect(said).toEqual(["accounts: claude-t on smith: the heartbeat's queue does not read: no queue on this host"]);
+  expect(got).toEqual([]);
+});
