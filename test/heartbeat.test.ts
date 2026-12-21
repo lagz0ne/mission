@@ -53,7 +53,7 @@ test("no chat yet: one starts on the cheapest model, in a background folder; no 
 });
 
 test("a turn that ran is ok, one that failed is not ok with its error; both beat again in the same chat", async () => {
-  const { port, did } = world([chat("claude-t", "idle", "", undefined, { cwd: "/srv/beat" }), chat("codex-t", "error", "Invalid API key", undefined, { cwd: "/srv/beat" })]);
+  const { port, did } = world([chat("claude-t", "idle", "", undefined, { cwd: "/srv/beat" }), chat("codex-t", "error", "Invalid API key", undefined, { cwd: "/srv/beat", thinking: "low" })]);
   const { got } = await beat(withCodex, port);
   expect(got[0]).toEqual(["srv-s", [
     { id: "claude-t", host: "smith", by: "heartbeat", ok: true, why: "", at: AT },
@@ -145,4 +145,11 @@ test("a chat on another model or folder than the config says makes way for a new
   const { got } = await beat(base, port);
   expect(did.slice(0, 2)).toEqual(["archive hb-claude-t", "start claude-t claude-haiku-5-5 - /tmp true"]);
   expect(got[0]?.[1][0]?.ok).toBe(false);
+});
+
+test("a chat moved to another account tells nothing of this one and makes way; a thinking the config names must match", async () => {
+  const { port, did } = world([chat("claude-t", "idle", "", undefined, { provider: "claude" }), chat("codex-t", "idle", "", undefined, { cwd: "/srv/beat", thinking: null })]);
+  const { got } = await beat(withCodex, port);
+  expect(got[0]).toEqual(["srv-s", [{ id: "codex-t", host: "smith", by: "heartbeat", ok: true, why: "", at: AT }]]);
+  expect(did.slice(0, 4)).toEqual(["archive hb-claude-t", "start claude-t claude-haiku-5-5 - /srv/beat true", "archive hb-codex-t", "start codex-t gpt-mini low /srv/beat true"]);
 });
