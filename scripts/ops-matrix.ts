@@ -665,7 +665,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     const expected = LINK_TOOLS.map(t => "mission_" + t.name);
     if (!expected.every(name => result?.tools.includes(name))) throw new Error("missing lead tools");
     const calls = result.calls;
-    if (!result.leadSkill || !calls.mission_rules?.text?.includes("These are your lead rules") ||
+    if (!result.leadSkill || !calls.mission_rules?.text?.includes("Plan the work. Check the result. Report to the human.") ||
         !calls.mission_rules.text.includes(MISSION)) throw new Error("ACP missing the linked skill or home rules");
     print("linked ACP: found the lead skill on mission_rules and read the mission's rules from home");
     const log = ledgerText(ledgers.home);
@@ -680,7 +680,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     }
     const shell = await turn("shim", { mission: MISSION, nonce, linked: true });
     note("linked shell", shell);
-    if (shell?.rules?.code !== 0 || !shell.rules.stdout.includes(`own worktree: ${ws} on branch ${BRANCH}.`) ||
+    if (shell?.rules?.code !== 0 || !shell.rules.stdout.includes(`Work and test only in ${ws} on ${BRANCH}. Before each ship`) ||
         shell.rules.stdout.trimEnd() !== calls.mission_rules.text.trimEnd()) throw new Error("linked shell and tool rules did not agree on B's checkout");
     print("linked rules: the shell and mission_rules agree on B's directory and branch");
     const proof = new Bun.CryptoHasher("sha256").update(readFileSync(checkFile)).digest("hex").slice(0, 16);

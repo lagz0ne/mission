@@ -390,7 +390,7 @@ describe("spawnLead over two daemons (src/mission/lead-cmds.ts)", () => {
       expect(q && "session" in q ? q.session : undefined).toMatchObject({ dropped: true });
       const c = loadState(w.state).calls.filter((x) => x.op === "run").at(-1);
       expect(c && "session" in c).toBe(false);
-      expect(c?.prompt).toContain("These are your lead rules");
+      expect(c?.prompt).toContain("Plan the work. Check the result. Report to the human.");
       expect(c?.prompt).not.toContain(LEAD_POINTER);
       expect(r.err).not.toContain("the daemon gave the lead id");
       expect(loadState(w.ostate).calls).toEqual([]);

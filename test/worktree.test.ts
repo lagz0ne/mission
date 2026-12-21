@@ -436,15 +436,13 @@ describe("worktrees: the lead rules name the worktree (MT8)", () => {
     test(`${name}: a mission with a worktree is told to work and test only there`, async () => {
       const env = world();
       const before = await run(env, ["rules", K]);
-      expect(before.stdout).toContain("Files: all leads of gamma share one checkout.");
+      expect(before.stdout).toContain(`\nWork and test only in ${G}.\n`);
       expect((await run(env, ["start", K])).code).toBe(0);
       const first = JSON.parse(readFileSync(STATE, "utf8")).calls.filter((x: any) => x.op === "run").at(-1);
-      expect(first.prompt).toContain(`Files: this mission works in its own worktree: ${WT} on branch m-wtm. Work`);
+      expect(first.prompt).toContain(`\nWork and test only in ${WT} on m-wtm. Before each ship run git fetch then git rebase origin/main.\n`);
       const r = await run(env, ["rules", K]);
-      expect(r.stdout).toContain(`Files: this mission works in its own worktree: ${WT} on branch m-wtm. Work and test only there; sync with origin/main (git fetch, then git rebase origin/main) before each ship. A claim tells the other leads what you change; across worktrees it does not lock. A path is from the worktree's root. A claim is optional here: it only says what you plan to change. mission who shows where git would really conflict:\n  mission claim gamma/wtm <file or folder>...   (another live mission claims it or changes it in its worktree: claimed, and it names that mission)\n`);
-      expect(r.stdout).toContain("  A file that another live mission claims or changes: go on, do not ask it first. A real clash shows when you rebase onto origin/main: settle it there, and send that lead a message only if the clash needs its answer.\n");
-      expect(r.stdout).not.toContain("Do other work until it answers");
-      expect(r.stdout).not.toContain("share one checkout");
+      expect(r.stdout).toContain(`\nWork and test only in ${WT} on m-wtm. Before each ship run git fetch then git rebase origin/main.\n`);
+      expect(r.stdout).not.toContain(`Work and test only in ${G}.\n`);
     });
   }
 });
@@ -513,7 +511,7 @@ describe("worktrees: the move of a live lead (MT7)", () => {
       expect(tagged()).toEqual([G]);
       const made = JSON.parse(readFileSync(STATE, "utf8")).workspaces.find((w: any) => w.dir === WT);
       expect(made.archivedAt ?? null).toBeNull();
-      expect((await run(env, ["rules", K])).stdout).toContain("Files: all leads of gamma share one checkout.");
+      expect((await run(env, ["rules", K])).stdout).toContain(`\nWork and test only in ${G}.\n`);
       const again = await run(env, ["worktree", K]);
       expect(again.code).toBe(0);
       expect(again.stderr).toContain(`Made worktree ${WT} on m-wtm (there already)`);
@@ -616,7 +614,7 @@ describe("new: a worktree by default, or the main checkout (new-new)", () => {
       expect(r.stderr).not.toContain("Setup (");
       expect(readFileSync(LEDGER, "utf8")).toContain(`"worktree: ${WT} on m-wtm"`);
       const first = JSON.parse(readFileSync(STATE, "utf8")).calls.find((x: any) => x.op === "run");
-      expect(first.prompt).toContain(`own worktree: ${WT} on branch m-wtm.`);
+      expect(first.prompt).toContain(`\nWork and test only in ${WT} on m-wtm. Before each ship`);
       expect(lead().cwd).toBe(WT);
     });
 

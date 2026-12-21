@@ -123,7 +123,7 @@ test("isolated local shell uses only its own ledger without a login PATH", async
   expect(road.code).toBe(0);
   expect(road.out).toContain("alpha/probe");
   expect((await run("road", "alpha/other")).code).toBe(1);
-  expect((await run("rules", "alpha/probe")).out).toContain("These are your lead rules");
+  expect((await run("rules", "alpha/probe")).out).toContain("Plan the work. Check the result. Report to the human.");
   expect((await run("log", "alpha/other", "-", "wrong mission")).code).toBe(1);
   expect((await run("log", "alpha/probe", "-", "shell note")).code).toBe(0);
   expect((await run("leg", "alpha/probe", "x", "now", "no")).err).toContain("outside this isolated shell");

@@ -231,7 +231,7 @@ try {
   const rec = recs.map((f) => readFileSync(join(homes.b, "agents", f), "utf8")).join("\n");
   check(rulesFirst !== "" && rec.includes(JSON.stringify(rulesFirst).slice(1, -1)), `B keeps the lead rules as its system prompt (${recs.length} record): "${rulesFirst.slice(0, 60)}"`);
   const flat = (x: string): string => x.replace(/[`*_"]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-  const t4 = Date.now(), r4 = mission(["send", key, "Reply in two lines and nothing else. Line 1: the code word of this mission. Line 2: the whole line of your system prompt that starts with \"These are your lead rules\", word for word."]);
+  const t4 = Date.now(), r4 = mission(["send", key, "Reply in two lines and nothing else. Line 1: the code word of this mission. Line 2: the whole line of your system prompt that starts with \"Plan the work\", word for word."]);
   check(r4.status === 0 && r4.stdout.includes(id2), `mission send ${key} (home A, no daemon word) finds the lead on B -> ${r4.status}: ${r4.status === 0 ? (r4.stdout.includes(id2) ? id2.slice(0, 8) : first(r4.stdout)) : first(r4.stderr + r4.stdout)}`);
   if (r4.status === 0) {
     const s4 = await settle(b, id2, t4);

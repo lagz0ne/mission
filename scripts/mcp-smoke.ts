@@ -42,7 +42,7 @@ ok(!(await callT("close", { mission: "demo/one", stream: "s1", text: "done" })).
 ok(!(await callT("free", { mission: "demo/one", paths: ["a.ts"] })).isError && text(await callT("who", { paths: ["a.ts"] })).includes("free"), "free");
 const rulesT = await callT("rules", { mission: "demo/one" });
 const cliRules = spawnSync(BIN, ["rules", "demo/one"], { env, cwd: proj, encoding: "utf8" }).stdout.replace(/\n+$/, "");
-ok(text(rulesT) === cliRules && cliRules.startsWith("These are your lead rules"), "rules through the tool are the rules of the command");
+ok(text(rulesT) === cliRules && cliRules.startsWith("Plan the work. Check the result. Report to the human."), "rules through the tool are the rules of the command");
 // send needs the lead of the other mission, through Paseo: this world has neither, so the command's own error comes back
 const sendT = await callT("send", { mission: "demo/two", text: "hi" });
 const cliSend = spawnSync(BIN, ["send", "demo/two", "hi"], { env, cwd: proj, encoding: "utf8" });

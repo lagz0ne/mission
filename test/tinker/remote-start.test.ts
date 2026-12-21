@@ -203,7 +203,7 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     const remote = loadState(bState).calls.filter(c => c.op === "run").at(-1);
     expect(remote?.prompt).toContain("fresh: Build a clock");
     expect(remote?.prompt).toContain("Write the mission page");
-    expect(remote?.session?.systemPrompt).toContain(`own worktree: ${termCalls.at(-1)?.cwd} on branch m-fresh.`);
+    expect(remote?.session?.systemPrompt).toContain(`\nWork and test only in ${termCalls.at(-1)?.cwd} on m-fresh. Before each ship`);
     const registration = (key: string, agentId?: string) => remoteCaller(led,
       { MISSION_FAR_MISSION: key, MISSION_FAR_HOST: "srv-b", PASEO_AGENT_ID: agentId });
     expect(registration("gamma/fresh", remote?.session?.agentId)?.checkout)
@@ -212,7 +212,7 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     expect((await run("new", "gamma/home-away", "Use the clone", "--host", "hostb", "--main")).code).toBe(0);
     expect(loadState(bState).calls.filter(c => c.op === "run").at(-1)?.prompt).toContain("home-away: Use the clone");
     const main = loadState(bState).calls.filter(c => c.op === "run").at(-1);
-    expect(main?.session?.systemPrompt).toContain("all leads of gamma share one checkout");
+    expect(main?.session?.systemPrompt).toContain(`\nWork and test only in ${termCalls.at(-1)?.cwd}.\n`);
     expect(main?.prompt).toContain(`main checkout on this host (${termCalls.at(-1)?.cwd})`);
     expect(registration("gamma/home-away", main?.session?.agentId)?.checkout)
       .toEqual({ dir: termCalls.at(-1)!.cwd, branch: "" });
