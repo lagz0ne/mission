@@ -13,6 +13,7 @@ import { text } from "../../src/mission/text.ts";
 const count = operation({ label: "test.tokens", depends: { text }, run: ({ text: t }, { input }: { input: string }): number => t.tokens(input) });
 const probe = capsule({ label: "probe.tokens", exports: { count } });
 
+import { paired } from "../golden-delta.ts";
 import { checkCase } from "../golden-run.ts";
 import { loopCases } from "../loop-cases.ts";
 import { fixtures } from "../world.ts";
@@ -20,7 +21,7 @@ import { runApp } from "./run-app.ts";
 
 const DIR = join(import.meta.dir, "..", "golden-loop");
 describe("the commands of road-loop", () => {
-  for (const c of loopCases(fixtures())) test(c.name, () => checkCase(c, runApp, { dir: DIR }), 60_000);
+  for (const c of loopCases(fixtures())) test(c.name, () => checkCase(c, runApp, { dir: DIR, delta: paired }), 60_000);
   test("a leg card is at most 2k tokens (rough count), unless --all", async () => {
     const p = probe({}), live = await createScope({ capsules: [p] }).ready;
     expect(await live.run(p.count, { input: "abcd中文" })).toBe(3);

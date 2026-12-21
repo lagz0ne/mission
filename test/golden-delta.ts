@@ -164,19 +164,24 @@ const padBytes = (x: string, n: number): string => x + " ".repeat(Math.max(0, n 
 const padChars = (x: string, n: number): string => x + " ".repeat(Math.max(0, n - [...x].length));
 const STATUS_W = [7, 24, 8, 8, 20, 4, 10, 6];
 const statusRow = (v: string[]): string => v.map((x, i) => (i < STATUS_W.length ? padBytes(x, STATUS_W[i] ?? 0) : x)).join(" ");
-export const paired = (s: string, argv: readonly string[]): string => {
-  if (argv[0] === "status") return s.split("\n").map((l) => {
-    if (/^PROJECT +MISSION +LEAD +STATUS +GEN +CTX +AGE-H +ROAD$/.test(l)) return statusRow(["PROJECT", "MISSION", "LEAD", "STATUS", "DOER", "GEN", "CTX", "AGE-H", "ROAD"]);
-    // a status or a gen can be empty (a record with no labels): the first that is there is the status
-    const r = /^(\S+) +(\S+) +(\S+) +(\S*) +(\S*) +(\d+k) +(\d*) +(.*)$/.exec(l);
-    return r ? statusRow([r[1] ?? "", r[2] ?? "", r[3] ?? "", r[4] ?? "", "-", r[5] ?? "", `${r[6] ?? ""}/-`, r[7] ?? "", r[8] ?? ""]) : l;
+export const paired = (s: string, _argv: readonly string[] = []): string => {
+  // a table starts at its header (in status and board, and in what a hook or a step prints with one) and ends at a blank line
+  let table: "" | "status" | "board" = "";
+  return s.split("\n").map((l) => {
+    if (l === "") { table = ""; return l; }
+    if (/^PROJECT +MISSION +LEAD +STATUS +GEN +CTX +AGE-H +ROAD$/.test(l)) { table = "status"; return statusRow(["PROJECT", "MISSION", "LEAD", "STATUS", "DOER", "GEN", "CTX", "AGE-H", "ROAD"]); }
+    if (/^  MISSION +LEAD +GEN CTX +ROAD/.test(l)) { table = "board"; return `  ${padChars("MISSION", 24)} ${padChars("LEAD", 7)} ${padChars("DOER", 15)} GEN ${padChars("CTX", 12)} ${padChars("ROAD", 30)} ${padChars("PROVEN", 6)} LAST LINE`; }
+    if (table === "status") {
+      // a status or a gen can be empty (a record with no labels): the first that is there is the status
+      const r = /^(\S+) +(\S+) +(\S+) +(\S*) +(\S*) +(\d+k) +(\d*) +(.*)$/.exec(l);
+      return r ? statusRow([r[1] ?? "", r[2] ?? "", r[3] ?? "", r[4] ?? "", "-", r[5] ?? "", `${r[6] ?? ""}/-`, r[7] ?? "", r[8] ?? ""]) : l;
+    }
+    if (table === "board") {
+      // a gen can be longer than its 3 (a record with odd labels) or empty
+      const r = /^  (.{24}) (\S{7}) (\S*) +(\d+k!?) +(.*)$/u.exec(l);
+      return r ? `  ${r[1]} ${r[2]} ${padChars("-", 15)} ${padChars(r[3] ?? "", 3)} ${padChars(`${r[4] ?? ""}/-`, 12)} ${r[5]}` : l;
+    }
+    return l;
   }).join("\n");
-  if (argv[0] === "board") return s.split("\n").map((l) => {
-    if (/^  MISSION +LEAD +GEN CTX +ROAD/.test(l)) return `  ${padChars("MISSION", 24)} ${padChars("LEAD", 7)} ${padChars("DOER", 15)} GEN ${padChars("CTX", 12)} ${padChars("ROAD", 30)} ${padChars("PROVEN", 6)} LAST LINE`;
-    // a gen can be longer than its 3 (a record with odd labels) or empty
-    const r = /^  (.{24}) (\S{7}) (\S*) +(\d+k!?) +(.*)$/u.exec(l);
-    return r ? `  ${r[1]} ${r[2]} ${padChars("-", 15)} ${padChars(r[3] ?? "", 3)} ${padChars(`${r[4] ?? ""}/-`, 12)} ${r[5]}` : l;
-  }).join("\n");
-  return s;
 };
 export const delta = (s: string, argv: readonly string[] = []): string => asWritten(questioned(smokeWord(hinted(fenced(visual(s.split(BASH_USAGE).join(USAGE))), argv), argv), argv));
