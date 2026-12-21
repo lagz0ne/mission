@@ -369,7 +369,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   const compacts = keepCompacts({
     cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
     ports,
-    ours: (a) => statSync(ledgerOf(a), { throwIfNoEntry: false })?.isFile() === true,
+    // a label that is no path (a NUL in it) throws: that lead is not ours, the others go on
+    ours: (a) => { try { return statSync(ledgerOf(a), { throwIfNoEntry: false })?.isFile() === true; } catch { return false; } },
     ledger: (a) => {
       let text = "";
       try { text = readFileSync(ledgerOf(a), "utf8"); } catch { return null; }

@@ -18,6 +18,13 @@ import type { Line, PortAgent, PortTimelineItem } from "./types.ts";
 /** An agent to compact: the stamp of the last model call it is due for, its context and idle minutes. */
 export interface CompactDue { id: string; stamp: string; tokens: number; idleMin: number }
 
+/** An agent the keeper sent "/compact" to (or left, its mission over): the stamp of the call it was due for, when (ms),
+ *  and the least context seen since (the keeper lowers it at each look: a compaction drops it, a new turn raises it). */
+export interface Handled { stamp: string; sentAt: number; low: number }
+
+/** A user message this long after the send is a new one, not the "/compact" itself. */
+const USER_SLACK_MS = 60_000;
+
 /** When the model last answered an agent, from its timeline: at (null: no model item in the tail), and whether a
  *  compaction came after it. */
 export interface LastCall { at: string | null; compacted: boolean }
@@ -74,21 +81,29 @@ export const compactCandidates = operation({
 
 /**
  * The agents to send "/compact" to now: the candidates whose last model call was fromMin..toMin minutes ago, with no
- * compaction since, and that call not handled yet (handled: agent id -> the stamp it was sent for), so one idle gap
- * gets one "/compact". calls: the last call of an agent, from its timeline; an agent with none there (no timeline, or no
- * model item in its tail) goes by its updatedAt, which a title, label or mode change moves too (later, never earlier).
+ * compaction since, and no "/compact" sent since its last real call (handled), so one idle gap gets one "/compact".
+ * calls: the last call of an agent, from its timeline; an agent with none there (no timeline, or no model item in its
+ * tail) goes by its updatedAt, which a title, label or mode change moves too (later, never earlier). A handled agent is
+ * due again only after a new call: one in its timeline after the send; with no timeline, a change after the send with
+ * its context grown from the least seen since, or a user message after the send (the compaction itself moves updatedAt,
+ * and may leave the context above minTokens).
  */
 export const planCompacts = operation({
   label: "compact.plan",
   depends: { cfg, compactCandidates },
-  run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; bases: Record<string, string>; now: number; handled: Record<string, string>; calls: Record<string, LastCall> }>): CompactDue[] => {
+  run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; bases: Record<string, string>; now: number; handled: Record<string, Handled>; calls: Record<string, LastCall> }>): CompactDue[] => {
     const c = d.cfg.compact;
     if (!c) return [];
     return d.compactCandidates.run({ input: { agents: input.agents, bases: input.bases } }).flatMap((a) => {
       const call = input.calls[a.id];
       if (call?.compacted) return [];
-      const stamp = call?.at ?? a.updatedAt ?? "", at = Date.parse(stamp);
-      if (!Number.isFinite(at) || input.handled[a.id] === stamp) return [];
+      const stamp = call?.at ?? a.updatedAt ?? "", at = Date.parse(stamp), h = input.handled[a.id];
+      if (!Number.isFinite(at)) return [];
+      if (h) {
+        const fresh = call?.at != null ? call.at !== h.stamp && at > h.sentAt
+          : Date.parse(a.updatedAt ?? "") > h.sentAt && ((a.contextTokens ?? 0) > h.low || Date.parse(a.lastUserMessageAt ?? "") > h.sentAt + USER_SLACK_MS);
+        if (!fresh) return [];
+      }
       const idleMin = (input.now - at) / 60_000;
       if (idleMin < c.fromMin || idleMin >= c.toMin) return [];
       return [{ id: a.id, stamp, tokens: a.contextTokens ?? 0, idleMin }];
@@ -97,15 +112,17 @@ export const planCompacts = operation({
 });
 
 /**
- * Whether a lead's mission is over, from its ledger: done (it has legs, and none is now, next or ask) or parked (its last
- * line is the step a retire writes). why: what to say ("" when not over).
+ * Whether a lead's mission is over, from its ledger: done (it has legs, and none is now, next or ask) or parked (its
+ * last "retired:" step has no later line but those of the same retire: the worktree and branch steps it writes at the
+ * same time; a start again writes later lines). why: what to say ("" when not over).
  */
 export const missionOver = operation({
   label: "compact.mission-over",
   depends: { legs },
   run: (d, { input }: Operation.Ctx<{ lines: Line[] }>): { over: boolean; why: string } => {
-    const last = input.lines.at(-1);
-    if (last?.kind === "step" && typeof last.text === "string" && last.text.startsWith("retired:")) return { over: true, why: "its mission is parked" };
+    const r = input.lines.findLastIndex((l) => l.kind === "step" && typeof l.text === "string" && l.text.startsWith("retired:"));
+    const at = input.lines[r]?.t;
+    if (r !== -1 && input.lines.slice(r + 1).every((l) => l.t === at)) return { over: true, why: "its mission is parked" };
     const road = d.legs.run({ input: input.lines });
     if (road.length > 0 && road.every((l) => l.state !== "now" && l.state !== "next" && l.state !== "ask")) return { over: true, why: "its mission is done" };
     return { over: false, why: "" };

@@ -9,11 +9,11 @@ import { capsule, createScope, operation } from "@tinkered/core";
 import { compactOf } from "../../server/core/config.ts";
 import { type CompactPort, keepCompacts } from "../../server/compact.ts";
 import { portOn } from "../../server/daemon-port.ts";
-import { compactCandidates, isClaude, type LastCall, lastModelCall, missionOver, planCompacts } from "../../src/mission/compact.ts";
+import { compactCandidates, type Handled, isClaude, type LastCall, lastModelCall, missionOver, planCompacts } from "../../src/mission/compact.ts";
 import { cfg } from "../../src/mission/deps.ts";
 import type { Config, Line, PortAgent, PortTimelineItem } from "../../src/mission/types.ts";
 
-type PlanIn = { agents: PortAgent[]; bases: Record<string, string>; now: number; handled: Record<string, string>; calls: Record<string, LastCall> };
+type PlanIn = { agents: PortAgent[]; bases: Record<string, string>; now: number; handled: Record<string, Handled>; calls: Record<string, LastCall> };
 const plan = operation({ label: "test.compact.plan", depends: { planCompacts }, run: ({ planCompacts }, { input }: { input: PlanIn }) => planCompacts.run({ input }) });
 const pick = operation({ label: "test.compact.candidates", depends: { compactCandidates }, run: ({ compactCandidates }, { input }: { input: { agents: PortAgent[]; bases: Record<string, string> } }) => compactCandidates.run({ input }) });
 const claude = operation({ label: "test.compact.claude", depends: { isClaude }, run: ({ isClaude }, { input }: { input: { provider: string; bases: Record<string, string> } }) => isClaude.run({ input }) });
@@ -113,18 +113,41 @@ test("skipLabels leaves agents out: key=value, or key for any value", async () =
   expect(await planned(narrow, agents.slice(0, 2))).toEqual(["lead"]);
 });
 
-test("a mission is over: done (legs, none now, next or ask) or parked (its last line is the retire step)", async () => {
+test("a mission is over: done (legs, none now, next or ask) or parked (its last retire step, and only that retire's lines after it)", async () => {
   const run = (lines: Line[]) => inScope(on, (live, p) => live.run(p.ended, { input: { lines } }));
   const leg = (id: string, state: string): Line => ({ t: "2026-12-21T08:00:00Z", by: "x", kind: "leg", leg: id, state, text: id });
   expect(await run([leg("a", "done"), leg("b", "cut")])).toEqual({ over: true, why: "its mission is done" });
   expect(await run([leg("a", "done"), leg("b", "next")])).toEqual({ over: false, why: "" });
   expect(await run([leg("a", "now"), { t: "x", by: "x", stream: "-", kind: "step", text: "retired: 0 open streams parked; claims freed: none" }])).toEqual({ over: true, why: "its mission is parked" });
   expect(await run([])).toEqual({ over: false, why: "" });
+  // retire writes its worktree step after the retired line, at the same time: still parked
+  const retired: Line = { t: "2026-12-21T08:30:00Z", by: "x", stream: "-", kind: "step", text: "retired: 0 open streams parked; claims freed: none" };
+  const gone: Line = { t: "2026-12-21T08:30:00Z", by: "x", stream: "-", kind: "step", text: "worktree gone: /w" };
+  expect(await run([leg("a", "now"), retired, gone])).toEqual({ over: true, why: "its mission is parked" });
+  // started again: a later line
+  expect(await run([leg("a", "now"), retired, gone, { t: "2026-12-21T09:00:00Z", by: "y", stream: "-", kind: "step", text: "worktree: /w on m" }])).toEqual({ over: false, why: "" });
 });
 
-test("once in each idle gap: the call handled is not due again; a new call is", async () => {
-  expect(await planned(on, [agent("a1")], { handled: { a1: ago(50) } })).toEqual([]);
-  expect(await planned(on, [agent("a1", { updatedAt: ago(46) })], { handled: { a1: ago(50) } })).toEqual(["a1"]);
+test("once in each idle gap: no second /compact until a new call (timeline: a call after the send)", async () => {
+  const sent: Handled = { stamp: ago(100), sentAt: NOW - 50 * 60_000, low: 200_000 };
+  // the timeline says the call handled: not due
+  expect(await planned(on, [agent("a1", { updatedAt: ago(48) })], { handled: { a1: sent }, calls: { a1: { at: ago(100), compacted: false } } })).toEqual([]);
+  // a call after the send: due
+  expect(await planned(on, [agent("a1", { updatedAt: ago(46) })], { handled: { a1: sent }, calls: { a1: { at: ago(46), compacted: false } } })).toEqual(["a1"]);
+});
+
+test("with no timeline, the compaction that moves updatedAt is no new call: a rise from the least context, or a user message after the send, is", async () => {
+  // sent 100 min ago; the compaction moved updatedAt to 50 min ago and left 150k (still over minTokens)
+  const sent: Handled = { stamp: ago(150), sentAt: NOW - 100 * 60_000, low: 150_000 };
+  const after = { updatedAt: ago(50), contextTokens: 150_000 };
+  expect(await planned(on, [agent("a1", after)], { handled: { a1: sent } })).toEqual([]);
+  // the "/compact" itself is a user message just after the send: still no new call
+  expect(await planned(on, [agent("a1", { ...after, lastUserMessageAt: new Date(sent.sentAt + 5_000).toISOString() })], { handled: { a1: sent } })).toEqual([]);
+  // a new turn: the context grew, or a user message came later
+  expect(await planned(on, [agent("a1", { ...after, contextTokens: 160_000 })], { handled: { a1: sent } })).toEqual(["a1"]);
+  expect(await planned(on, [agent("a1", { ...after, lastUserMessageAt: ago(60) })], { handled: { a1: sent } })).toEqual(["a1"]);
+  // no change since the send: nothing
+  expect(await planned(on, [agent("a1", { ...after, updatedAt: ago(100.5), contextTokens: 300_000 })], { handled: { a1: sent } })).toEqual([]);
 });
 
 test("the config word: an object turns it on with defaults; a bad window falls back; anything else is off", () => {
@@ -145,7 +168,7 @@ test("the daemon port gives the context tokens, busy, the providers' bases and t
   const asked: unknown[] = [];
   const client = {
     fetchAgents: async () => ({ entries: [
-      snap("a", { lastUsage: { contextWindowUsedTokens: 123_000 }, activeTurn: null, nextTurnPending: false, pendingPermissions: [] }),
+      snap("a", { lastUsage: { contextWindowUsedTokens: 123_000 }, activeTurn: null, nextTurnPending: false, pendingPermissions: [], lastUserMessageAt: "u1" }),
       snap("b", { nextTurnPending: true }), snap("c", { pendingPermissions: [{ id: "p" }] }), snap("d", { activeTurn: { turnId: "t", startedAt: null } }),
     ], pageInfo: {} }),
     getDaemonConfig: async () => ({ config: { providers: { "claude-longterm": { extends: "claude" }, codex: { enabled: true }, x: null } } }),
@@ -157,6 +180,7 @@ test("the daemon port gives the context tokens, busy, the providers' bases and t
   const port = portOn(client);
   const got = await port.agents("all");
   expect(got.map((a) => [a.id, a.contextTokens ?? null, a.busy])).toEqual([["a", 123_000, false], ["b", null, true], ["c", null, true], ["d", null, true]]);
+  expect(got.map((a) => a.lastUserMessageAt ?? null)).toEqual(["u1", null, null, null]);
   expect(await port.providerBases?.()).toEqual({ "claude-longterm": "claude" });
   expect(await port.timeline?.("a", 30)).toEqual([{ type: "assistant_message", at: "t1" }, { type: "compaction", at: "t2" }]);
   expect(asked).toEqual([["a", { direction: "tail", limit: 30, projection: "projected" }]]);
@@ -204,10 +228,15 @@ test("the keeper sends a raw, queued /compact once per gap, on each host, and sa
   clock += 60_000;
   expect(await k.look()).toEqual([]);
   expect(homePort.sent.length).toBe(1);
-  // the agent worked again and went idle: a new gap, a new /compact
-  home = [agent("aaaaaaa-1", { updatedAt: ago(46, clock) })];
+  // the compaction ends: updatedAt moves, the context stays over minTokens; 46 min later, no second /compact
+  home = [agent("aaaaaaa-1", { updatedAt: ago(-2), contextTokens: 120_000 })];
+  clock = NOW + 48 * 60_000;
+  expect(await k.look()).toEqual([]);
+  // the agent worked again (its context grew) and went idle: a new gap, a new /compact
+  clock = NOW + 100 * 60_000;
+  home = [agent("aaaaaaa-1", { updatedAt: ago(46, clock), contextTokens: 230_000 })];
   expect((await k.look()).map((s) => s.id)).toEqual(["aaaaaaa-1"]);
-  expect(closes).toBe(3);
+  expect(closes).toBe(4);
   await k.close();
 });
 
@@ -256,6 +285,34 @@ test("a timeline that fails: updatedAt stands, and the keeper says so", async ()
   const k = keepCompacts({ cfg: on, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW, everyMs: 0 });
   expect((await k.look()).map((s) => s.id)).toEqual(["aaaaaaa-1"]);
   expect(said[0]).toBe("compact: agent aaaaaaa on home: Failed to fetch the agent timeline: gone; its updatedAt stands for its last call");
+});
+
+test("a timeline that fails is read again only when the agent changes, and said once", async () => {
+  const said: string[] = [];
+  let reads = 0, stamp = ago(30);
+  const port: CompactPort = { ...fakePort(() => [agent("aaaaaaa-1", { updatedAt: stamp })]), timeline: async () => { reads++; throw new Error("gone"); } };
+  const k = keepCompacts({ cfg: on, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW, everyMs: 0 });
+  await k.look(); await k.look(); await k.look();
+  expect(reads).toBe(1);
+  expect(said.length).toBe(1);
+  stamp = ago(20);
+  await k.look();
+  expect(reads).toBe(2);
+});
+
+test("a lead whose ours check throws is left; the others on that host go on", async () => {
+  const port = fakePort(() => [agent("aaaaaaa-1", { labels: { role: "lead", project: "p", mission: "bad" } }), agent("bbbbbbb-2")]);
+  const k = keepCompacts({ cfg: on, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), now: () => NOW, everyMs: 0,
+    ours: (a) => { if (a.labels.mission === "bad") throw new Error("path has a NUL"); return true; } });
+  expect((await k.look()).map((s) => s.id)).toEqual(["bbbbbbb-2"]);
+});
+
+test("close waits at most waitMs for a look stuck on a dead host", async () => {
+  const k = keepCompacts({ cfg: on, ports: () => new Promise(() => {}), now: () => NOW, everyMs: 0 });
+  void k.look();
+  const t0 = Date.now();
+  await k.close(20);
+  expect(Date.now() - t0).toBeLessThan(1000);
 });
 
 test("the keeper with no compact does nothing; a send that fails is said and tried at the next look", async () => {

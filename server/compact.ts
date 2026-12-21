@@ -7,14 +7,14 @@
 // "/compact". Nothing runs without "compact" in the config.
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { type CompactDue, compactCandidates, type LastCall, lastModelCall, missionOver, planCompacts } from "mission-core/compact.ts";
+import { type CompactDue, compactCandidates, type Handled, type LastCall, lastModelCall, missionOver, planCompacts } from "mission-core/compact.ts";
 import { cfg } from "mission-core/deps.ts";
 import type { Config, Line, PaseoPort, PortAgent, PortTimelineItem } from "mission-core/types.ts";
 
 const plan = operation({
   label: "compaction.plan",
   depends: { planCompacts },
-  run: ({ planCompacts }, { input }: { input: { agents: PortAgent[]; bases: Record<string, string>; now: number; handled: Record<string, string>; calls: Record<string, LastCall> } }) => planCompacts.run({ input }),
+  run: ({ planCompacts }, { input }: { input: { agents: PortAgent[]; bases: Record<string, string>; now: number; handled: Record<string, Handled>; calls: Record<string, LastCall> } }) => planCompacts.run({ input }),
 });
 const candidates = operation({
   label: "compaction.candidates",
@@ -58,11 +58,15 @@ export interface KeepCompacts {
 /** A "/compact" the keeper sent: on which host, to which agent. */
 export interface Sent extends CompactDue { host: string }
 
+/** how long close waits for a look in flight (one stuck on a dead host must not hold a shutdown) */
+export const CLOSE_MS = 10_000;
+
 /** Starts the keeper; no "compact" in the config: a look does nothing. look: one look now (the tests call it). close:
- *  no more looks, once the look in flight (if any) has ended. */
-export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; close: () => Promise<void> } {
+ *  no more looks, once the look in flight (if any) has ended, or waitMs passed. */
+export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; close: (waitMs?: number) => Promise<void> } {
   const now = o.now ?? Date.now;
-  const ours = o.ours ?? (() => true);
+  // a lead whose check throws (a label that is no path) is not ours; the others go on
+  const ours = (a: PortAgent): boolean => { try { return (o.ours ?? (() => true))(a); } catch { return false; } };
   const err = (e: unknown): string => (e instanceof Error ? e.message : String(e));
   let cfg: Config | null = typeof o.cfg === "function" ? null : o.cfg;
   const read = (): Config | null => {
@@ -70,10 +74,11 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
     try { cfg = o.cfg(); } catch (e) { o.say?.(`compact: ${err(e)}; the last config stays`); }
     return cfg;
   };
-  // per host (its id): agent id -> the stamp of the last model call it was sent "/compact" for
-  const handled = new Map<string, Record<string, string>>();
-  // per host: agent id -> its last call as its timeline said, and the updatedAt it was read at (read again on a change)
-  const read1 = new Map<string, Map<string, { updatedAt: string; call: LastCall }>>();
+  // per host (its id): agent id -> the "/compact" sent to it (src/mission/compact.ts Handled)
+  const handled = new Map<string, Record<string, Handled>>();
+  // per host: agent id -> its last call as its timeline said (null: the read failed, said once), and the updatedAt it was
+  // read at: read again only on a change
+  const read1 = new Map<string, Map<string, { updatedAt: string; call: LastCall | null }>>();
   let closed = false;
   const lookAt = async (c: Config, name: string, key: string, port: CompactPort): Promise<Sent[]> => {
     const [all, bases] = await Promise.all([
@@ -83,9 +88,14 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
     const agents = all.filter((a) => a.labels.role !== "lead" || ours(a));
     const had = handled.get(key) ?? {};
     // an agent gone from the daemon is forgotten
-    const mine: Record<string, string> = Object.fromEntries(Object.entries(had).filter(([id]) => agents.some((a) => a.id === id)));
+    const mine: Record<string, Handled> = {};
+    for (const a of agents) {
+      const h = had[a.id];
+      // the least context seen since the send: a compaction lowers it, so a later turn shows as a rise
+      if (h) mine[a.id] = { ...h, low: Math.min(h.low, a.contextTokens ?? h.low) };
+    }
     handled.set(key, mine);
-    const known = read1.get(key) ?? new Map<string, { updatedAt: string; call: LastCall }>();
+    const known = read1.get(key) ?? new Map<string, { updatedAt: string; call: LastCall | null }>();
     read1.set(key, known);
     for (const id of known.keys()) if (!agents.some((a) => a.id === id)) known.delete(id);
     const toMs = (c.compact?.toMin ?? 0) * 60_000;
@@ -96,14 +106,17 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
       const calls: Record<string, LastCall> = {};
       for (const a of live.run(p.candidates, { input: { agents, bases } })) {
         const stamp = a.updatedAt ?? "", seen = known.get(a.id);
-        if (seen && seen.updatedAt === stamp) { calls[a.id] = seen.call; continue; }
+        if (seen && seen.updatedAt === stamp) { if (seen.call) calls[a.id] = seen.call; continue; }
         // the last call is never after updatedAt: one toMin ago or more is not due, and needs no read
         if (!port.timeline || now() - Date.parse(stamp) >= toMs) continue;
         try {
           const call = live.run(p.lastCall, { input: { items: await port.timeline(a.id, TAIL) } });
           known.set(a.id, { updatedAt: stamp, call });
           calls[a.id] = call;
-        } catch (e) { o.say?.(`compact: agent ${a.id.slice(0, 7)} on ${name}: ${err(e)}; its updatedAt stands for its last call`); }
+        } catch (e) {
+          known.set(a.id, { updatedAt: stamp, call: null });
+          o.say?.(`compact: agent ${a.id.slice(0, 7)} on ${name}: ${err(e)}; its updatedAt stands for its last call`);
+        }
       }
       due = live.run(p.plan, { input: { agents, bases, now: now(), handled: mine, calls } }).filter((one) => {
         // a lead whose mission is done or parked: said once for this call, and left
@@ -111,7 +124,7 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
         const lines = a?.labels.role === "lead" ? o.ledger?.(a) ?? null : null;
         const end = lines ? live.run(p.over, { input: { lines } }) : null;
         if (!a || !end?.over) return true;
-        mine[one.id] = one.stamp;
+        mine[one.id] = { stamp: one.stamp, sentAt: now(), low: one.tokens };
         o.say?.(`compact: agent ${one.id.slice(0, 7)} on ${name} (${a.labels.project}/${a.labels.mission}) left: ${end.why}`);
         return false;
       });
@@ -122,7 +135,7 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
       try {
         // no sender: the raw "/compact", not a chat message; queue: after a turn that started meanwhile, never inside it
         await port.send(one.id, "/compact", { steer: false, from: "" });
-        mine[one.id] = one.stamp;
+        mine[one.id] = { stamp: one.stamp, sentAt: now(), low: one.tokens };
         sent.push({ ...one, host: name });
         o.say?.(`compact: sent to ${line}`);
       } catch (e) { o.say?.(`compact: not sent to ${line}: ${err(e)}`); }
@@ -158,10 +171,13 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
   }
   return {
     look,
-    close: async () => {
+    close: async (waitMs = CLOSE_MS) => {
       closed = true;
       clearInterval(timer);
-      await busy?.catch(() => {});
+      if (!busy) return;
+      let stop: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([busy.catch(() => {}), new Promise<void>((r) => { stop = setTimeout(r, waitMs); })]);
+      clearTimeout(stop);
     },
   };
 }

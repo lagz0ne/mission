@@ -159,6 +159,8 @@ export interface PortAgent {
   contextTokens?: number;
   /** a turn runs, a turn is queued, or a permission is open (Paseo's activeTurn, nextTurnPending, pendingPermissions) */
   busy?: boolean;
+  /** when the last user message came (Paseo's lastUserMessageAt) */
+  lastUserMessageAt?: string;
 }
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
