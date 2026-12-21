@@ -201,5 +201,15 @@ test("the controller's id is made once and kept; a kept one that does not read i
   const one = controllerId(join(dir, ".controller-id"));
   expect(controllerId(join(dir, ".controller-id"))).toBe(one);
   writeFileSync(join(dir, ".bad"), "x\n");
-  expect(controllerId(join(dir, ".bad"))).not.toBe("x");
+  const fixed = controllerId(join(dir, ".bad"));
+  expect(fixed).not.toBe("x");
+  expect(controllerId(join(dir, ".bad"))).toBe(fixed);
+});
+
+test("with a timer, the first beat runs at the start", async () => {
+  const { port, did } = world([]);
+  const k = keepHeartbeats({ cfg: base, owner: "me", now: () => AT, everyMs: 60_000, ports: async () => ({ ports: [{ name: "smith", id: "srv-s", port }], close: async () => {} }) });
+  for (let i = 0; i < 50 && did.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+  k.close();
+  expect(did).toEqual(["start claude-t claude-haiku-5-5 - /tmp true"]);
 });

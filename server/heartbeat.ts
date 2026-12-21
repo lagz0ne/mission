@@ -5,7 +5,7 @@
 // reads how the chat's last turn ended, then sends one short prompt into the same chat. A turn that ended in an error:
 // the account is not ok, with that error. A turn that ran: ok. A turn still running: no news yet. A chat that is gone:
 // a new one. A chat a day old is archived and a new one starts, so its history stays short.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import { LIMIT } from "mission-core/accounts.ts";
 import type { Config, PaseoPort, PortAgent } from "mission-core/types.ts";
@@ -147,6 +147,8 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     const t: any = setInterval(() => { void beat(); }, every);
     t.unref?.();
     timer = t;
+    // a beat at the start too: a new account is not kept waiting a whole beat, nor a chat's cache across a restart
+    void beat();
   }
   return { beat, close: () => clearInterval(timer) };
 }
@@ -160,7 +162,11 @@ export function controllerId(file: string): string {
     if (/^[\w-]{8,64}$/.test(kept)) return kept;
   } catch { /* none yet */ }
   const made = crypto.randomUUID();
-  try { writeFileSync(file, made + "\n", { mode: 0o600, flag: "wx" }); } catch { return readKept(file) ?? made; }
+  try { writeFileSync(file, made + "\n", { mode: 0o600, flag: "wx" }); return made; } catch { /* there: another made it, or it does not read */ }
+  const kept = readKept(file);
+  if (kept) return kept;
+  // one that does not read is made again, whole (a rename), so the next start reads the same
+  try { writeFileSync(file + ".new", made + "\n", { mode: 0o600 }); renameSync(file + ".new", file); } catch { /* this run only */ }
   return made;
 }
 const readKept = (file: string): string | null => { try { const k = readFileSync(file, "utf8").trim(); return /^[\w-]{8,64}$/.test(k) ? k : null; } catch { return null; } };
