@@ -70,8 +70,8 @@ describe("a lead's session on Mission's daemon", () => {
     expect((await run(["new", "gamma/other", "another goal"])).code).toBe(0);
     const b = lastRun();
     expect(a?.session?.agentId).not.toBe(b?.session?.agentId);
-    expect(a?.session?.systemPrompt).toContain("mission claim gamma/fresh");
-    expect(b?.session?.systemPrompt).toContain("mission claim gamma/other");
+    expect(a?.session?.systemPrompt).toContain("mission leg gamma/fresh <leg>");
+    expect(b?.session?.systemPrompt).toContain("mission leg gamma/other <leg>");
     expect(a?.prompt).toBe(FIRST("fresh", "a new goal", false) + POINTER);
   });
   test("a long run starts as mediator: its first message says so, its rules have Mode, Solo and Mediator", async () => {
@@ -80,7 +80,7 @@ describe("a lead's session on Mission's daemon", () => {
     const c = lastRun(), system = c?.session?.systemPrompt ?? "";
     expect(c?.prompt).toBe(FIRST("busy", "keep watch", true) + POINTER);
     expect(system).toStartWith("Plan the work. Check the result. Report to the human.\n");
-    for (const line of ["\nGoal\n", "\nMode\n", "Start solo by default. Start as mediator for --long.\n", "\nSolo\nBuild it yourself.\n", "\nMediator\n", "\n  mission claim gamma/busy <paths> --leg <leg>\n", "\nReport\n"]) expect(system).toContain(line);
+    for (const line of ["\nGoal\n", "\nMode\n", "Start solo by default. Start as mediator for --long.\n", "\nSolo\nBuild it yourself.\n", "\nMediator\nTwo roles: the doer reaches the goal; you talk and watch.\n", "\nReport\n"]) expect(system).toContain(line);
     expect(system).not.toContain("orchestration mode");
     expect(system).toEndWith("End a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.");
   });
@@ -107,14 +107,12 @@ describe("a lead's session on Mission's daemon", () => {
     }
     expect((await run(["rules", "gamma/reporter"])).stdout).toStartWith("You are the reporter of project gamma");
   });
-  test("review 1 and 3: the lead rules claim and free by leg and label each worker, the same in both cores", async () => {
+  test("review 1 and 3, then the doer (the human 12-21 13:04): no claim or free per leg; the doer is labeled, the same in both cores", async () => {
     const v = { p: "gamma", s: "busy", dir: ROOT, hd: ROOT, id: "", wt: "/w/busy", br: "m-busy" };
     for (const r of [rulesLead(v), await appRules(v)]) {
-      expect(r).toContain("\n  mission claim gamma/busy <paths> --leg <leg>\n");
-      expect(r).toContain(" run mission free gamma/busy --leg <leg> and archive the worker.");
-      expect(r).toContain("\nLabel it {project: gamma, mission: busy, role: worker, leg: <leg>, stream: <stream>}.\n");
+      expect(r).toContain("\nLabel it {project: gamma, mission: busy, role: doer}. Write its id on the page: Doer: <id> (<date>).\n");
       expect(r).not.toContain("decided: claims");
-      expect(r).not.toMatch(/mission (claim|free) gamma\/busy (?!<paths> --leg <leg>\n|--leg <leg> )/);
+      expect(r).not.toMatch(/mission (claim|free) gamma\/busy/);
     }
   });
   test("usage names --leg on claim and free", () => {

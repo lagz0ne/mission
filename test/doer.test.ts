@@ -1,0 +1,80 @@
+// The doer (mission/mediator-2, the human 12-21 13:01 and 13:04): in mediator mode one doer reaches the goal for the
+// whole mission, and the lead talks and watches. The rules of both cores say so; the hold lets a turn end while it runs.
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { createScope } from "@tinkered/core";
+import { type Config, loadConfig } from "../server/core/config.ts";
+import { stopHook } from "../server/core/hooks.ts";
+import { rulesLead } from "../server/core/texts.ts";
+import { rulesLead as appRulesLead } from "../src/mission/texts.ts";
+import { holdSays } from "./hook-cases.ts";
+
+const roots: string[] = [];
+const tmp = (name: string): string => { const d = mkdtempSync(join(tmpdir(), name)); roots.push(d); return d; };
+afterAll(() => { for (const d of roots) rmSync(d, { recursive: true, force: true }); });
+const put = (f: string, text: string): void => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
+
+describe("the rules of a mission name one doer", () => {
+  const appRules = async (v: Parameters<typeof rulesLead>[0]): Promise<string> => {
+    const live = createScope({});
+    await live.ready;
+    try { return await live.run(appRulesLead, { input: v }); } finally { await live.close(); }
+  };
+  test("both cores say role: doer, the same text; no worker, no claim or hand-off per leg", async () => {
+    const v = { p: "gamma", s: "busy", dir: "/p/gamma", hd: "/p/gamma", id: "", wt: "/w/busy", br: "m-busy" };
+    for (const mail of [undefined, 15]) {
+      const core = rulesLead({ ...v, mail }), app = await appRules({ ...v, mail });
+      expect(app).toBe(core);
+      expect(core).toContain("\nLabel it {project: gamma, mission: busy, role: doer}. Write its id on the page: Doer: <id> (<date>).\n");
+      expect(core).toContain("\nTwo roles: the doer reaches the goal; you talk and watch.\n");
+      expect(core).toContain("\nIt opens, logs and closes its streams. You keep the page, the road and all contact with the human and other leads.\n");
+      expect(core).toContain("\nOn resume read that line, the Doer: line and mission ledger gamma/busy. Match the doer id to a live agent before you brief it.\n");
+      expect(core).toContain("\nShip verified work. On retirement stop the doer and log each open stream.\n");
+      expect(core).not.toContain("role: worker");
+      expect(core).not.toContain("Leave the build to workers");
+      expect(core).not.toContain("mission claim gamma/busy");
+      expect(core).not.toContain("mission free gamma/busy");
+    }
+  });
+});
+
+describe("the hold lets a turn end while a doer of the mission runs", () => {
+  const ROOT = tmp("doer-hold-"), HOME = join(ROOT, "home"), LIVE = join(HOME, ".paseo"), NOW_MS = Date.parse("2026-12-21T09:00:00Z");
+  put(join(ROOT, "config.json"), JSON.stringify({ projects: { alpha: join(ROOT, "proj", "alpha") }, ledgerDir: join(ROOT, "ledgers") }));
+  put(join(LIVE, "paseo.pid"), JSON.stringify({ pid: process.pid }));
+  const cfg: Config = loadConfig({ HOME, MISSION_CONFIG: join(ROOT, "config.json") });
+  let n = 0;
+  const agent = (labels: Record<string, string>, lastStatus: string, more: Record<string, unknown> = {}): string => {
+    const id = `${String(++n).padStart(8, "0")}-0000-4000-8000-000000000000`;
+    put(join(LIVE, "agents", "d1", id + ".json"), JSON.stringify({ id, labels, lastStatus, ...more }));
+    return id;
+  };
+  const mission = (slug: string): string => {
+    put(join(ROOT, "ledgers", "alpha", slug + ".jsonl"), [["a", "now"], ["b", "next"]].map(([leg, state]) =>
+      JSON.stringify({ t: "2026-12-21T08:00:00Z", by: "human", kind: "leg", leg, state, text: "what " + leg })).join("\n") + "\n");
+    return agent({ project: "alpha", mission: slug, role: "lead" }, "running");
+  };
+  const stop = (lead: string, last: string): string => stopHook(cfg, lead, JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: last }), () => NOW_MS);
+  const why = (out: string): string => (out === "" ? "" : JSON.parse(out).reason);
+
+  test("no doer runs: held, and the text names the doer; a running doer of this mission: the turn ends", () => {
+    const lead = mission("solo");
+    expect(why(stop(lead, "I fixed the test."))).toBe(holdSays("alpha/solo", "a, b"));
+    expect(holdSays("alpha/solo", "a, b")).toContain("No doer of alpha/solo runs.");
+    // a doer that is idle, archived, or of another mission does not count
+    agent({ project: "alpha", mission: "solo", role: "doer", leg: "a" }, "idle");
+    agent({ project: "alpha", mission: "solo", role: "doer", leg: "a" }, "running", { archivedAt: "2026-12-21T08:30:00Z" });
+    agent({ project: "alpha", mission: "other", role: "doer", leg: "a" }, "running");
+    expect(why(stop(lead, "I fixed the test."))).toBe(holdSays("alpha/solo", "a, b"));
+    agent({ project: "alpha", mission: "solo", role: "doer", leg: "a" }, "running");
+    expect(stop(lead, "I fixed the test.")).toBe("");
+  });
+  test("a running worker still lets the turn end, as before", () => {
+    const lead = mission("old");
+    agent({ project: "alpha", mission: "old", role: "worker", leg: "a", stream: "a.1" }, "initializing");
+    expect(stop(lead, "I started the worker.")).toBe("");
+  });
+});

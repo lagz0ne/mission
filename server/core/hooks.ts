@@ -43,16 +43,16 @@ function roadOf(cfg: Config, L: Lead): Record<string, LegNow> {
   return road;
 }
 
-/** Does a worker of this mission run now: an agent with the labels role=worker and this project and mission (as
- *  docs/research/mediator-2/worker.md starts it), running, by the record Paseo keeps of it on disk in one of the homes.
+/** Does a doer or a worker of this mission run now: an agent with the label role=doer (docs/research/mediator-2/doer.md)
+ *  or role=worker (worker.md), and this project and mission, running, by the record Paseo keeps of it on disk in one of the homes.
  *  Only a home whose daemon runs counts (live): a daemon that stopped leaves records that say "running" for good. */
 function workerRuns(cfg: Config, L: Lead, homes: readonly string[], live: (home: string) => boolean): boolean {
   for (const home of homes) if (live(home)) for (const f of agentFiles({ ...cfg, paseoHome: home }, (n) => n.endsWith(".json"))) {
     try {
       const text = readFileSync(f, "utf8");
-      if (!text.includes('"worker"')) continue;
+      if (!text.includes('"worker"') && !text.includes('"doer"')) continue;
       const r = JSON.parse(text), l = r.labels ?? {};
-      if (l.role === "worker" && l.project === L.project && l.mission === L.mission && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing")) return true;
+      if ((l.role === "doer" || l.role === "worker") && l.project === L.project && l.mission === L.mission && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing")) return true;
     } catch { /* a record that does not read is no worker */ }
   }
   return false;
@@ -84,7 +84,7 @@ export function loopHold(cfg: Config, L: Lead, lastMessage: string, agentId: str
     mkdirSync(dir, { recursive: true });
     appendFileSync(join(dir, "loop-hold.log"), `${new Date(now()).toISOString()} ${String(agentId).slice(0, 7)} ${ps} ${kind} ready:${ready.join(",")}\n`);
   } catch { /* the log is not worth a failure */ }
-  return `Go on. Ready on your road: ${ready.length > 4 ? `${ready.slice(0, 4).join(", ")} and ${ready.length - 4} more` : ready.join(", ")}. No worker of ${ps} runs. Do the next step now. `
+  return `Go on. Ready on your road: ${ready.length > 4 ? `${ready.slice(0, 4).join(", ")} and ${ready.length - 4} more` : ready.join(", ")}. No doer of ${ps} runs. Do the next step now. `
     + "A turn ends only when nothing can move: a leg is ask (WAITING: human - <question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). "
     + `A leg that waits on another leg: mission leg ${ps} <leg> next "<what>" --waits <leg>.`;
 }

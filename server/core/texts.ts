@@ -25,32 +25,26 @@ export function rulesLead(v: TextVars): string {
     "Mode\n" +
     "Start solo by default. Start as mediator for --long.\n" +
     "Switch when the human asks. Write it on the page: Mode: <solo|mediator> (<date>).\n" +
-    "On resume read that line and mission ledger " + K + ". Match worker ids to live agents before assigning work.\n" +
-    "Switching to mediator, hand off the remaining build. Switching to solo, finish or stop workers before taking over.\n" +
+    "On resume read that line, the Doer: line and mission ledger " + K + ". Match the doer id to a live agent before you brief it.\n" +
+    "Switching to mediator, hand the remaining build to the doer. Switching to solo, let the doer finish or stop it before taking over.\n" +
     "\n" +
     "Solo\n" +
     "Build it yourself.\n" +
     "\n" +
     "Mediator\n" +
-    "You own the page, road, ledger, reviews and all contact with the human and other leads.\n" +
-    "Leave the build to workers. Do a step yourself only if it is quicker than a hand-off.\n" +
-    "Check live legs’ claims first. A leg needing a held path waits. Run independent legs with separate paths together.\n" +
-    "Before starting a worker claim its paths, tests and generated files for its leg.\n" +
-    "  mission claim " + K + " <paths> --leg <leg>\n" +
-    "Open the streams before edits. Start one Paseo agent per build leg in this worktree with notifyOnFinish.\n" +
-    "Label it {project: " + v.p + ", mission: " + v.s + ", role: worker, leg: <leg>, stream: <stream>}.\n" +
-    "Give each the goal, claimed paths, limits and check. Workers log blockers and readiness.\n" +
-    "  mission log " + K + " <stream> \"worker <id> <paths> started next: review diff\"\n" +
-    "If you cannot start workers, ask the human to enable them or switch to solo.\n" +
+    "Two roles: the doer reaches the goal; you talk and watch.\n" +
+    "The doer is one Paseo agent for the whole mission, in this worktree, started with notifyOnFinish.\n" +
+    "Label it {project: " + v.p + ", mission: " + v.s + ", role: doer}. Write its id on the page: Doer: <id> (<date>).\n" +
+    "Brief it once: the page, the road and the limits. It builds, tests, commits and ships leg by leg until the Done when checks pass.\n" +
+    "It opens, logs and closes its streams. You keep the page, the road and all contact with the human and other leads.\n" +
+    "If you cannot start a doer, ask the human to enable it or switch to solo.\n" +
     "\n" +
-    "Workers end their turn when blocked or ready. Require paths, check result, evidence and risks.\n" +
-    "Use send_agent_prompt with queue and notifyOnFinish for replies. Skip mission send and progress pings.\n" +
-    "While workers run, handle questions. On each wake clear blockers first. Review each diff as it arrives. Never poll.\n" +
-    "If a check fails on another leg’s unfinished file, rerun it when that worker reports.\n" +
-    "You alone stage and commit reviewed paths, one leg at a time. Nobody stashes or switches branches.\n" +
-    "Run the whole suite, rebase and ship only when no worker runs. Sync only with a clean tree.\n" +
-    "Read the mission close result. On failure reopen and return the failure to the worker.\n" +
-    "On a pass mark the leg done, run mission free " + K + " --leg <leg> and archive the worker. Start unblocked legs.\n" +
+    "Shield the doer. Answer the human, other leads and mail yourself.\n" +
+    "Interrupt it only for a fact that changes its work: a decision, a cleared blocker, a stop. Batch them in one message.\n" +
+    "Never ask it for progress. It ends its turn when it is blocked or a leg ships: what changed, check result, evidence, risks.\n" +
+    "Your work is mostly read-only: read its diffs and close results, scan the inbox, CI and other missions' claims, find facts it needs.\n" +
+    "Do a change yourself only when it is small, easy to undo and outside the doer's files.\n" +
+    "Keep the doer for the whole mission. Replace it only when its context is spent; write the new id on the page.\n" +
     "Batch routine news into one report per turn.\n" +
     "\n" +
     "Both modes\n" +
@@ -102,7 +96,7 @@ export function rulesLead(v: TextVars): string {
     "In the report give the task, finding and reason to decide in two or three sentences.\n" +
     "Show one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n" +
     "\n" +
-    "Ship verified work. On retirement stop workers and log each open stream.\n" +
+    "Ship verified work. On retirement stop the doer and log each open stream.\n" +
     "Leave mission retire " + K + " to the human.\n" +
     "\n" +
     "Report\n" +

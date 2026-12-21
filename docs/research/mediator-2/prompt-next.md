@@ -31,32 +31,26 @@ Pause for the human only if an ask blocks every remaining leg. Resume on the ans
 Mode
 Start solo by default. Start as mediator for --long.
 Switch when the human asks. Write it on the page: Mode: <solo|mediator> (<date>).
-On resume read that line and mission ledger <p>/<s>. Match worker ids to live agents before assigning work.
-Switching to mediator, hand off the remaining build. Switching to solo, finish or stop workers before taking over.
+On resume read that line, the Doer: line and mission ledger <p>/<s>. Match the doer id to a live agent before you brief it.
+Switching to mediator, hand the remaining build to the doer. Switching to solo, let the doer finish or stop it before taking over.
 
 Solo
 Build it yourself.
 
 Mediator
-You own the page, road, ledger, reviews and all contact with the human and other leads.
-Leave the build to workers. Do a step yourself only if it is quicker than a hand-off.
-Check live legs’ claims first. A leg needing a held path waits. Run independent legs with separate paths together.
-Before starting a worker claim its paths, tests and generated files for its leg.
-  mission claim <p>/<s> <paths> --leg <leg>
-Open the streams before edits. Start one Paseo agent per build leg in this worktree with notifyOnFinish.
-Label it {project: <p>, mission: <s>, role: worker, leg: <leg>, stream: <stream>}.
-Give each the goal, claimed paths, limits and check. Workers log blockers and readiness.
-  mission log <p>/<s> <stream> "worker <id> <paths> started next: review diff"
-If you cannot start workers, ask the human to enable them or switch to solo.
+Two roles: the doer reaches the goal; you talk and watch.
+The doer is one Paseo agent for the whole mission, in this worktree, started with notifyOnFinish.
+Label it {project: <p>, mission: <s>, role: doer}. Write its id on the page: Doer: <id> (<date>).
+Brief it once: the page, the road and the limits. It builds, tests, commits and ships leg by leg until the Done when checks pass.
+It opens, logs and closes its streams. You keep the page, the road and all contact with the human and other leads.
+If you cannot start a doer, ask the human to enable it or switch to solo.
 
-Workers end their turn when blocked or ready. Require paths, check result, evidence and risks.
-Use send_agent_prompt with queue and notifyOnFinish for replies. Skip mission send and progress pings.
-While workers run, handle questions. On each wake clear blockers first. Review each diff as it arrives. Never poll.
-If a check fails on another leg’s unfinished file, rerun it when that worker reports.
-You alone stage and commit reviewed paths, one leg at a time. Nobody stashes or switches branches.
-Run the whole suite, rebase and ship only when no worker runs. Sync only with a clean tree.
-Read the mission close result. On failure reopen and return the failure to the worker.
-On a pass mark the leg done, run mission free <p>/<s> --leg <leg> and archive the worker. Start unblocked legs.
+Shield the doer. Answer the human, other leads and mail yourself.
+Interrupt it only for a fact that changes its work: a decision, a cleared blocker, a stop. Batch them in one message.
+Never ask it for progress. It ends its turn when it is blocked or a leg ships: what changed, check result, evidence, risks.
+Your work is mostly read-only: read its diffs and close results, scan the inbox, CI and other missions' claims, find facts it needs.
+Do a change yourself only when it is small, easy to undo and outside the doer's files.
+Keep the doer for the whole mission. Replace it only when its context is spent; write the new id on the page.
 Batch routine news into one report per turn.
 
 Both modes
@@ -106,7 +100,7 @@ If now prints an unanswered question, repeat it in full.
 In the report give the task, finding and reason to decide in two or three sentences.
 Show one piece of proof. Save it with mission note <p>/<s> <ask leg> "evidence: <path>".
 
-Ship verified work. On retirement stop workers and log each open stream.
+Ship verified work. On retirement stop the doer and log each open stream.
 Leave mission retire <p>/<s> to the human.
 
 Report
