@@ -522,8 +522,8 @@ In the ledger: `mission ledger mission/app --verify`.
   server side goes live with the next mission bin install (`~/.local/bin`, Duke's yes). `mission start` (home and
   --host) skips an account a heartbeat found out too (aedf415b: heartbeatOuts in src/mission/accounts.ts; a port of
   several daemons names a workspace's owner with workspaceHost; the daemon beside the home is not checked).
-- work-hover: app/tests/browser/work-hover.test.tsx fails on origin/main (12-21, also alone): the hovered row moves
-  120 px. Not from eng-probe.
+- work-hover (8ed8a295): the test measured a row before the mission's facts came (the board, after the chat's first
+  rows), so the row moved 120 px. It waits for [data-facts] now; in the app the board is read before a chat opens.
 
 Heartbeats and crons: none; this lead relies on none.
 
