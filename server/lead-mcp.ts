@@ -57,10 +57,15 @@ export interface LeadMcp {
 const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 /** The version of the mission command on other hosts this server speaks (server/lead-shim.ts sends it). */
 const SHIM_VERSION = "1";
+/** A doer's call (server/lead-shim.ts DOER_VERSION): version 1 with the doer word; the doer word needs it. */
+const DOER_SHIM_VERSION = "2";
 const MAX_BODY = 1 << 20;
 const MAX_BATCH = 16;
 /** The reads of one lead that may run at once (writes run one at a time). */
 const MAX_READS = 4;
+/** The tools a doer of a far lead calls (server/lead-shim.ts DOER_WRITES and READS): its mission's ledger, read and written. */
+export const DOER_TOOLS = ["road", "ledger", "who", "rules", "leg", "open", "log", "close", "note", "claim", "free"];
+const DOER_ID = /^[A-Za-z0-9-]{1,80}$/;
 
 /** Where the running lead MCP says its port and each host's tunnel (mission start reads it for a lead on a host). */
 export const leadStateFile = (ledgerDir: string): string => `${ledgerDir}/.lead-mcp.json`;
@@ -470,7 +475,8 @@ async function mailPort(w: MailWhere, ledgerDir: string, configFile: string, als
 }
 
 /** The lead on another host that the environment names (MISSION_FAR_MISSION, MISSION_FAR_HOST, PASEO_AGENT_ID), when the
- *  tokens file has that lead; else none: the two words name no mission by themselves. */
+ *  tokens file has that lead; else none: the two words name no mission by themselves. MISSION_FAR_DOER (a doer of that
+ *  lead, x-mission-doer) changes only who the command says wrote (cmds/mission.ts), never the mission. */
 export function remoteCaller(ledgerDir: string, env: Record<string, string | undefined>) {
   const mission = env.MISSION_FAR_MISSION ?? "", host = env.MISSION_FAR_HOST ?? "", id = env.PASEO_AGENT_ID ?? "";
   if (mission === "" || host === "" || id === "") return undefined;
@@ -514,7 +520,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
   /** the calls that run, by the token's hash and the request id: a cancel of that lead ends its call */
   const running = new Map<string, AbortController>();
   /** still: the token still names this lead (a call that waited in the queue may find it taken back) */
-  const answer = async (lead: Lead, who: string, m: unknown, still: () => boolean, linked = false): Promise<object | null> => {
+  const answer = async (lead: Lead, who: string, m: unknown, still: () => boolean, linked = false, doer = ""): Promise<object | null> => {
     if (m === null || typeof m !== "object" || Array.isArray(m)) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
     const x = m as Msg;
     // an answer from the client (no method) is taken and not answered
@@ -531,16 +537,19 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
     if (x.method === "mission/hold") {
       if (!o.hold) return { jsonrpc: "2.0", id: x.id, error: { code: -32601, message: "no method mission/hold here" } };
       // a reporter has no road of its own and shows a board: no hold, and no nudge to write a road (as home's hook)
-      if (lead.kind === "sender" || lead.mission.endsWith("/reporter")) return { jsonrpc: "2.0", id: x.id, result: { reason: null } };
+      // a doer's turn is not the lead's: no hold of it
+      if (lead.kind === "sender" || doer !== "" || lead.mission.endsWith("/reporter")) return { jsonrpc: "2.0", id: x.id, result: { reason: null } };
       const hold = o.hold, facts = factsOf(x.params);
       try { return { jsonrpc: "2.0", id: x.id, result: { reason: await reading(who, () => hold(lead, facts)) } }; }
       catch (e) { return { jsonrpc: "2.0", id: x.id, error: { code: -32603, message: e instanceof Error ? e.message : String(e) } }; }
     }
     const no = await scope.run(mcpTool.refusal, { input: { lead, m: x } });
     if (no.kind !== "ok") return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: no.text }], isError: true } };
+    // a doer of this lead (its shim says so, server/lead-shim.ts childOf): the ledger of the token's mission, no more
+    if (doer !== "" && x.method === "tools/call" && !DOER_TOOLS.includes(String(x.params?.name))) return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: `mission: a doer does not ${String(x.params?.name)}: its lead does. A doer of ${lead.mission} runs ${DOER_TOOLS.join(", ")}` }], isError: true } };
     // a sender sees only send; its send runs as asSender says
     if (lead.kind === "sender" && x.method === "tools/list") return { jsonrpc: "2.0", id: x.id, result: { tools: toolList.filter((y) => y.name === "send") } };
-    const run = lead.kind === "sender" ? asSender(lead, x) : { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_FAR_MISSION: lead.mission, MISSION_FAR_HOST: lead.serverId,
+    const run = lead.kind === "sender" ? asSender(lead, x) : { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_FAR_MISSION: lead.mission, MISSION_FAR_HOST: lead.serverId, MISSION_FAR_DOER: doer,
       ...(linked && lead.plugin && (x.params?.name === "open" || x.params?.name === "close")
         ? { MISSION_CHECK_ID: String(x.id), MISSION_CHECK_PLUGIN: lead.plugin } : {}) } };
     const key = `${who} ${JSON.stringify(x.id)}`, stop = new AbortController();
@@ -603,7 +612,14 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       const who = lead.agentId + " " + lead.serverId;
       // the mission command on the lead's host says its version; one this server does not speak is told how to update
       const shim = req.headers["x-mission-shim"];
-      if (shim !== undefined && shim !== SHIM_VERSION) { send(res, 400, { error: `the mission command on host ${lead.name ?? lead.serverId} is version ${String(shim)}; home speaks ${SHIM_VERSION}: start the lead again from home to put the new one there` }); return; }
+      if (shim !== undefined && shim !== SHIM_VERSION && shim !== DOER_SHIM_VERSION) { send(res, 400, { error: `the mission command on host ${lead.name ?? lead.serverId} is version ${String(shim)}; home speaks ${SHIM_VERSION}: start the lead again from home to put the new one there` }); return; }
+      // a doer of this lead on its host (server/lead-shim.ts childOf): its id, so its writes say it wrote them. The token
+      // is the lead's, so the same user there could go as the lead anyway: the word only lessens what a call may do
+      const d = req.headers["x-mission-doer"];
+      if (d !== undefined && (typeof d !== "string" || !DOER_ID.test(d) || lead.kind === "sender" || d === lead.agentId || shim !== DOER_SHIM_VERSION)) { send(res, 400, { error: `x-mission-doer is the agent id of a doer of this token's lead (letters, digits, -), with x-mission-shim ${DOER_SHIM_VERSION}: not the lead's, and a sender has none` }); return; }
+      // version 2 is the doer's: with no doer word it would run as the lead
+      if (d === undefined && shim === DOER_SHIM_VERSION) { send(res, 400, { error: `x-mission-shim ${DOER_SHIM_VERSION} is a doer's call: it needs x-mission-doer` }); return; }
+      const doer = d ?? "";
       const text = await body(req);
       if (text === null) { send(res, 413, { error: "the request is too big" }); return; }
       let m: unknown;
@@ -613,11 +629,11 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
         if (version !== "2025-03-26" || m.length === 0 || m.length > MAX_BATCH) { send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: m.length === 0 ? "an empty batch" : m.length > MAX_BATCH ? `at most ${MAX_BATCH} in a batch` : `no batch in ${version}` } }); return; }
         // in the order they came: a read after a write in one batch sees that write
         const got: object[] = [];
-        for (const x of m) { const a = await answer(lead, who, x, still); if (a !== null) got.push(a); }
+        for (const x of m) { const a = await answer(lead, who, x, still, false, doer); if (a !== null) got.push(a); }
         if (got.length === 0) send(res, 202); else send(res, 200, got);
         return;
       }
-      const a = await answer(lead, who, m, still);
+      const a = await answer(lead, who, m, still, false, doer);
       if (a === null) send(res, 202); else send(res, 200, a);
     } catch (err) {
       if (!res.headersSent) send(res, 500, { jsonrpc: "2.0", id: null, error: { code: -32603, message: String(err) } });

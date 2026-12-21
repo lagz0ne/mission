@@ -240,7 +240,7 @@ else {
   const clock = env.MISSION_NOW ? makeTestClock({ now: Number(env.MISSION_NOW) * 1000 }) : undefined;
   const live = await createScope({ clock, capsules: t === null ? [app] : [t, app] }).ready;
   try {
-    code = await live.run(app.main, { input: { argv, agentId: env.PASEO_AGENT_ID ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}),
+    code = await live.run(app.main, { input: { argv, agentId: (remote && /^[A-Za-z0-9-]{1,80}$/.test(env.MISSION_FAR_DOER ?? "") ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues
       ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}) } });
   } catch (e) { process.stderr.write(`mission: ${e instanceof Error ? e.message : String(e)}\n`); }

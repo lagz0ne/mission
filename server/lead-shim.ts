@@ -271,6 +271,8 @@ export async function hostSetup(term: TermRun, o: { dryRun?: boolean; remove?: b
 /** Shared by the broker launcher and the socket launcher. */
 export const SHIM_PARSE = String.raw`const READS = ["road", "ledger", "who", "rules"];
 const WRITES = ["leg", "open", "log", "close", "note", "claim", "free", "send", "term", "terms"];
+/** What a doer writes (server/lead-mcp.ts DOER_TOOLS, with the reads): its mission's ledger, not a send or a terminal. */
+const DOER_WRITES = ["leg", "open", "log", "close", "note", "claim", "free"];
 class Stop extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 const stop = (msg, code) => { throw new Stop(msg, code); };
 /** No answer from home: 75, and the mark a check reads (server/remote-check.ts), so the check is "not run". */
@@ -361,10 +363,45 @@ const { homedir } = require("node:os");
 const { join } = require("node:path");
 
 const VERSION = "1";
+/** A doer's call: version 1 and the doer word (x-mission-doer). A home before it refuses the call, never runs it as the lead. */
+const DOER_VERSION = "2";
 /** How long a read waits for home, each of its two tries: well inside a check's time, so a home that hangs is "not run". */
 const READ_MS = Number(process.env.MISSION_SHIM_READ_MS) || 10000;
-${SHIM_PARSE}/** The lead this call is for: by its id (MISSION_LEAD_ID in a check, PASEO_AGENT_ID in its own shell), else the one whose
- *  worktree holds this folder (reads only: a shell with no lead's id is not that lead). */
+${SHIM_PARSE}/** This agent's record in this host's Paseo (agents/<folder>/<id>.json under PASEO_HOME, else ~/.paseo, as workerHere
+ *  reads it); null for none, or for two (the record that counts is not known). */
+function recordOf(id) {
+  const root = join(process.env.PASEO_HOME || join(homedir(), ".paseo"), "agents");
+  let dirs = [];
+  try { dirs = readdirSync(root); } catch { return null; }
+  const found = [];
+  for (const d of dirs) {
+    if (d.startsWith(".")) continue;
+    try { const r = JSON.parse(readFileSync(join(root, d, id + ".json"), "utf8")); if (r && typeof r === "object") found.push(r); } catch { /* none here */ }
+  }
+  return found.length === 1 ? found[0] : null;
+}
+
+const labelsOf = (r) => (r && r.labels && typeof r.labels === "object" && r.labels) || {};
+/** The mission a record's labels name (project/mission), "" for none. */
+const missionOf = (r) => { const l = labelsOf(r); return typeof l.project === "string" && typeof l.mission === "string" && l.project !== "" && l.mission !== "" ? l.project + "/" + l.mission : ""; };
+/** The agent this call is for, by its words: MISSION_LEAD_ID (a check), else PASEO_AGENT_ID; "" for a plain shell. */
+const agentIdOf = () => process.env.MISSION_LEAD_ID || process.env.PASEO_AGENT_ID || "";
+
+/** An agent with an id and no token file of its own: it goes as its lead only when Paseo's record of it runs, names a
+ *  mission (labels project and mission) and a parent (paseo.parent-agent-id) whose token file is of that same mission.
+ *  A doer (role=doer) then writes as itself; any other child reads. Else it goes as nobody: never by its folder. */
+function childOf(id, read, soft) {
+  const r = recordOf(id), l = labelsOf(r), mine = missionOf(r);
+  const parent = typeof l["paseo.parent-agent-id"] === "string" ? l["paseo.parent-agent-id"] : "";
+  const runs = r !== null && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing");
+  const p = mine !== "" && runs && /^[A-Za-z0-9-]{1,80}$/.test(parent) && parent !== id ? read(parent + ".json") : null;
+  if (p && p.mission === mine) return l.role === "doer" ? { lead: p, byId: false, doer: id } : { lead: p, byId: false };
+  return soft ? null : stop("agent " + id.slice(0, 8) + " has no lead token on this host: a lead goes by its own token file, a doer by its lead's (Paseo labels role=doer, project and mission of that lead, paseo.parent-agent-id, running)", 1);
+}
+
+/** The lead this call is for: by its id (MISSION_LEAD_ID in a check, PASEO_AGENT_ID in its own shell), else as its doer
+ *  or child (childOf), else, for a shell with no id, the one whose worktree holds this folder (reads only: a shell with no
+ *  lead's id is not that lead), when the leads that work there are of one mission. */
 function leadOf(soft) {
   // a fixed folder, as the install writes it (its terminal and the agent may see other XDG words)
   const dir = join(homedir(), ".local", "state", "mission", "leads");
@@ -374,8 +411,8 @@ function leadOf(soft) {
       return v && typeof v.url === "string" && typeof v.token === "string" ? { ...v, file: join(dir, name) } : null;
     } catch { return null; }
   };
-  const id = process.env.MISSION_LEAD_ID || process.env.PASEO_AGENT_ID || "";
-  if (/^[A-Za-z0-9-]{1,80}$/.test(id)) { const l = read(id + ".json"); if (l) return { lead: l, byId: true }; }
+  const id = agentIdOf();
+  if (id !== "") { const l = read(id + ".json"); return l ? { lead: l, byId: true } : childOf(id, read, soft); }
   let here = process.cwd();
   try { here = realpathSync(here); } catch { /* as it is */ }
   let names = [];
@@ -385,6 +422,9 @@ function leadOf(soft) {
   const age = (l) => { try { return statSync(l.file).mtimeMs; } catch { return 0; } };
   at.sort((a, b) => age(b) - age(a));
   if (at.length === 0) return soft ? null : stop("no lead of this host works here. The mission command on this host is for a lead started from home (mission start <project>/<slug> --host <name>), in its worktree", 1);
+  // the leads of two missions work in this folder (the main checkout): no pick between them, the newest is not this one's
+  const missions = [...new Set(at.map((l) => String(l.mission)))].sort();
+  if (missions.length > 1) return soft ? null : stop("the leads of " + missions.join(", ") + " work in this folder: run it in a lead's own worktree, or as that lead (its PASEO_AGENT_ID)", 1);
   return { lead: at[0], byId: false };
 }
 
@@ -414,9 +454,14 @@ function senderOf() {
 /** Who this call goes as: the lead by its id; else, for send, a sender token; else the lead whose worktree holds this
  *  folder (reads only). With only a sender token here, a command other than send is refused in one line. */
 function callerOf(cmd) {
+  const id = agentIdOf();
+  if (id !== "" && !/^[A-Za-z0-9-]{1,80}$/.test(id)) stop("not an agent id: " + id.slice(0, 40) + " (MISSION_LEAD_ID or PASEO_AGENT_ID: letters, digits, -)", 2);
   const found = leadOf(true);
-  if (found && found.byId) return found;
-  if (cmd === "send") { const s = senderOf(); if (s) return { lead: s, byId: false, sender: true }; }
+  if (found && (found.byId || found.doer)) return found;
+  // an agent of a mission (its Paseo labels name one) asks its lead to send: the host's sender token is not its way out.
+  const rec = id === "" ? null : recordOf(id);
+  // an agent that Paseo here does not know (no record, or two) is not taken for a plain process either
+  if (cmd === "send" && (id === "" || (rec !== null && missionOf(rec) === ""))) { const s = senderOf(); if (s) return { lead: s, byId: false, sender: true }; }
   if (found) return found;
   if (cmd !== "send" && (process.env.MISSION_SENDER || senderNames().length > 0)) stop("this host has only a sender token: it sends, nothing else (mission send <project>/<slug> \"<text>\")", 1);
   return leadOf(false);
@@ -425,16 +470,18 @@ function callerOf(cmd) {
 async function main(argv) {
   const cmd = argv[0] || "";
   const args = parse(argv);
-  const { lead, byId, sender } = callerOf(cmd);
+  const { lead, byId, sender, doer } = callerOf(cmd);
   if (WRITES.includes(cmd) && process.env.MISSION_IN_CHECK === "1") stop("a check only reads: " + cmd + " writes the ledger", 1);
-  if (WRITES.includes(cmd) && !byId && !sender) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: " + READS.join(", ") + ", or run it at home", 1);
+  // a doer works its lead's road: the ledger, yes; send, term and terms are the lead's
+  if (doer && !READS.concat(DOER_WRITES).includes(cmd)) stop("a doer does not " + cmd + ": its lead does. A doer runs " + READS.concat(DOER_WRITES).join(", "), 1);
+  if (WRITES.includes(cmd) && !byId && !sender && !doer) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: " + READS.join(", ") + ", or run it at home", 1);
   const body = JSON.stringify({ jsonrpc: "2.0", id: "shim-" + process.pid + "-" + Date.now(), method: "tools/call", params: { name: cmd, arguments: args } });
   if (typeof fetch !== "function") stop("this host's node has no fetch: the mission command needs node 18 or later, or bun", 127);
   const read = READS.includes(cmd), ms = read ? READ_MS : 900000;
   let res;
   for (let tries = 0; ; tries++) {
     try {
-      res = await fetch(lead.url, { method: "POST", body, signal: AbortSignal.timeout(ms), headers: { "content-type": "application/json", accept: "application/json", authorization: "Bearer " + lead.token, "mcp-protocol-version": "2025-06-18", "x-mission-shim": VERSION } });
+      res = await fetch(lead.url, { method: "POST", body, signal: AbortSignal.timeout(ms), headers: { "content-type": "application/json", accept: "application/json", authorization: "Bearer " + lead.token, "mcp-protocol-version": "2025-06-18", "x-mission-shim": doer ? DOER_VERSION : VERSION, ...(doer ? { "x-mission-doer": doer } : {}) } });
       break;
     } catch (e) {
       const why = (e && e.cause && e.cause.code) || (e && e.name) || String(e);

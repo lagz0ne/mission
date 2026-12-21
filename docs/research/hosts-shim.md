@@ -65,3 +65,26 @@ fresh Fable agent on 12-15; its changes are folded in below.
 (`mission/hold`, the facts of the turn only), `mission-hook session-start` gives the road, ledger and rules after a
 compaction. A start writes the file; only `mission-setup --host <name>` puts it in the settings of Claude Code there.
 Design and what changes on a host: docs/research/mediator-2/far-hold.md.
+
+## A doer of a far lead (mediator-2 far-doer, 12-21)
+
+Bug: a doer has its own `PASEO_AGENT_ID` and no token file. The shim then took the newest token file under its folder.
+In a main checkout that was the token of another mission (a closed one). Writes were refused; reads went as that mission.
+
+Now an agent with an id goes only as itself or as its own lead:
+
+- Its own token file: it is the lead.
+- Else this host's Paseo record of it (`$PASEO_HOME/agents/*/<id>.json`, else `~/.paseo`). It must run, name a
+  mission (labels `project`, `mission`) and a parent (`paseo.parent-agent-id`). The parent's token file must be of
+  that mission. Paseo gives a child no env word for its parent; the label is the only link.
+- With `role=doer`: it reads and writes the ledger (leg, open, log, close, note, claim, free). It does not send, term or
+  terms. The shim adds `x-mission-doer: <id>`; home runs the tool with `MISSION_FAR_DOER`, so the line says
+  `paseo-<doer>@<host>`. Home refuses a doer's other tools too.
+- Any other child (a worker): reads only. No record, or no match: refused. Never a token by the folder.
+
+A shell with no id still reads by its folder, but only when the leads that work there are of one mission.
+
+Trust: the same user can read the lead's token file. The doer word only narrows what a call may do and who it names.
+
+At home a doer needs none of this: the command reads the caller's own Paseo labels (`callerMission`), so a doer's
+labels name its mission, and it writes as itself.
