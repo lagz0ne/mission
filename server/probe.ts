@@ -41,14 +41,15 @@ export function probesRead(v: unknown): Probe[] {
 /**
  * A host's probes after new ones. whole: the list of a usage read, which names every account the host has now: one it
  * leaves out goes, and its "waits on a heartbeat" keeps the heartbeat's last word. Not whole: a heartbeat's, which
- * says only its own accounts, and never over a newer usage read's word (one that came while the heartbeat ran).
+ * says only its own accounts, and never over a word that is as new or newer (a usage read that came while it ran, or a
+ * kept heartbeat after a restart).
  */
 export function mergeProbes(kept: readonly Probe[], list: readonly Probe[], whole: boolean): Probe[] {
   const was = new Map(kept.map((p) => [p.id, p]));
   const next = new Map(whole ? [] : was);
   for (const p of list) {
     const old = was.get(p.id);
-    if (!whole && old?.by === "usage" && p.at <= old.at) continue;
+    if (!whole && old && old.ok !== null && p.at <= old.at) continue;
     next.set(p.id, p.ok === null && old?.by === "heartbeat" && old.ok !== null ? old : p);
   }
   return [...next.values()];

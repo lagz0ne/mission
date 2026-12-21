@@ -14,6 +14,8 @@ import type { KeepAccounts } from "./rotation.ts";
 import type { Probe } from "./probe.ts";
 
 export const BEAT_PROMPT = "Mission heartbeat: reply with the one word ok.";
+/** how long one host's beat may take before the beat goes on without it */
+export const HOST_MS = 60_000;
 /** how long one chat beats before a new one takes over */
 export const CHAT_MS = 24 * 3600_000;
 /** each harness's cheapest model and lowest thinking, when the config's "probe" names none */
@@ -83,8 +85,8 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     if (!chat) { await start(port, name, account, w, cheap); return null; }
 
     // work in hand, or messages that wait in its queue (or a queue held): no news, and no second prompt
-    // a queue that does not read (a host with no queue) is said once and taken as held: no prompt into it
-    const held = await port.queued?.(chat.id).catch((e: unknown) => { sayOnce(`accounts: ${account} on ${name}: the heartbeat's queue does not read: ${why(e)}`); return true; });
+    // a queue that does not read (a host with no queue), or a port with no reader, is taken as held: no prompt into it
+    const held = !port.queued || await port.queued(chat.id).catch((e: unknown) => { sayOnce(`accounts: ${account} on ${name}: the heartbeat's queue does not read: ${why(e)}`); return true; });
     if (pending(chat) || held) return null;
 
     // a chat moved to another account tells nothing of this one
@@ -133,10 +135,17 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     if (!c?.rotation) return;
     const { ports, close } = await o.ports();
     try {
-      for (const p of ports) {
-        if ("error" in p) continue;
-        try { await beatAt(c, p.name, p.id ?? p.name, p.port); } catch (e) { o.say?.(`accounts: heartbeat on ${p.name}: ${why(e)}`); }
-      }
+      // each host on its own, with a bound: a slow one does not hold the others' beats past the cache
+      await Promise.all(ports.map(async (p) => {
+        if ("error" in p) return;
+        let late: ReturnType<typeof setTimeout> | undefined;
+        const bound = new Promise<"slow">((done) => { late = setTimeout(() => done("slow"), HOST_MS); });
+        try {
+          const r = await Promise.race([beatAt(c, p.name, p.id ?? p.name, p.port), bound]);
+          if (r === "slow") o.say?.(`accounts: heartbeat on ${p.name}: no answer in ${HOST_MS / 1000} s; the others go on`);
+        } catch (e) { o.say?.(`accounts: heartbeat on ${p.name}: ${why(e)}`); }
+        finally { clearTimeout(late); }
+      }));
     } finally { await close().catch(() => {}); }
   };
   const beat = (): Promise<void> => (busy ??= beatOnce().catch((e: unknown) => { o.say?.(`accounts: heartbeat: ${why(e)}`); }).finally(() => { busy = null; }));

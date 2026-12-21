@@ -92,6 +92,7 @@ test("no rotation: no beat; a port with no heartbeat: no chat", async () => {
 test("a heartbeat that does not start, or a beat that is not sent, is said", async () => {
   const chats = [chat("claude-t", "idle")];
   const port = { usage: async () => [], providers: async () => null, providerBases: async () => ({ "claude-t": "claude" }), agents: async () => chats,
+    queued: async () => false,
     heartbeat: async () => { throw new Error("no such model"); },
     send: async () => { throw new Error("agent busy"); } } as unknown as PaseoPort;
   const { said } = await beat({ ...base, rotation: { accounts: ["claude", "claude-t"], switchAt: 95 } }, port);
@@ -221,4 +222,25 @@ test("a queue that does not read is said once, and the chat gets no prompt", asy
   const { said, got } = await beat({ ...base, rotation: { accounts: ["claude-t"], switchAt: 95 } }, port);
   expect(said).toEqual(["accounts: claude-t on smith: the heartbeat's queue does not read: no queue on this host"]);
   expect(got).toEqual([]);
+});
+
+test("a port with no queue reader is taken as held: no prompt", async () => {
+  const chats = [chat("claude-t", "idle")];
+  const sent: string[] = [];
+  const port = { usage: async () => [], providers: async () => null, providerBases: async () => ({ "claude-t": "claude" }), agents: async () => chats,
+    heartbeat: async () => "x", send: async (id: string) => { sent.push(id); return {}; } } as unknown as PaseoPort;
+  await beat({ ...base, rotation: { accounts: ["claude-t"], switchAt: 95 } }, port);
+  expect(sent).toEqual([]);
+});
+
+test("hosts beat each on their own: one that throws does not stop the next", async () => {
+  const { port, did } = world([]);
+  const bad = { usage: async () => { throw new Error("daemon away"); }, agents: async () => [], heartbeat: async () => "x" } as unknown as PaseoPort;
+  const said: string[] = [];
+  const k = keepHeartbeats({ cfg: base, owner: "me", now: () => AT, everyMs: 0, say: (l) => said.push(l),
+    ports: async () => ({ ports: [{ name: "far", id: "f", port: bad }, { name: "smith", id: "s", port }], close: async () => {} }) });
+  await k.beat();
+  k.close();
+  expect(said).toContain("accounts: heartbeat on far: daemon away");
+  expect(did).toEqual(["start claude-t claude-haiku-5-5 - /tmp true"]);
 });

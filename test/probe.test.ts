@@ -91,4 +91,7 @@ test("a heartbeat never writes over a usage read's word", () => {
   // a heartbeat newer than the usage read it meets does count
   const newer = { ...late, at: AT + 5 };
   expect(mergeProbes([read], [newer], false)).toEqual([newer]);
+  // an older heartbeat (a restart that reads an old turn) does not replace a newer kept one
+  const kept = { ...late, ok: false, why: "expired", at: AT };
+  expect(mergeProbes([kept], [late], false)).toEqual([kept]);
 });
