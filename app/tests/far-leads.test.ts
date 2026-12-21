@@ -93,3 +93,29 @@ test("each online host's leads come to the board's far leads; its other agents d
   held();
   await live.close();
 });
+
+test("each linked host's reach, by its name: unread until its leads are told, then on; out of reach, out; an offline one out", async () => {
+  const tell: { far: (told: Told) => void } = { far: () => undefined };
+  const fake = fakeLink([], false, {
+    hosts: async () => hosts,
+    watchHost: (_server, listener) => {
+      tell.far = listener;
+      return () => undefined;
+    },
+  });
+  const live = await joined(fake.link, {
+    first: () => exits({ file: process.env.TINKER_EXITS }),
+    capsules: [],
+  });
+  const reach = live.resolve(bridge.live.farReach);
+  const held = reach.watch(() => undefined);
+
+  // the host with no server id yet is not named: not read
+  await expect.poll(() => reach.get(), { timeout: 5_000 }).toEqual({ far: "unread", "ssh://off": "out" });
+  tell.far({ kind: "all", entries: [] });
+  await expect.poll(() => reach.get()).toEqual({ far: "on", "ssh://off": "out" });
+  tell.far({ kind: "reach", reach: "out" });
+  await expect.poll(() => reach.get()).toEqual({ far: "out", "ssh://off": "out" });
+  held();
+  await live.close();
+});

@@ -15,7 +15,7 @@ import {
   type CompactRead,
 } from "./account-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
-import { farLeads } from "./far";
+import { farLeads, farReach } from "./far";
 
 // Paseo through Mission's server: the server holds the one daemon connection; a tab reads what it
 // mirrors and calls what it needs. No daemon client in the page for these.
@@ -134,7 +134,7 @@ export const firstItems = 80;
  * Paseo, live: its agents, its workspaces and their labels, whether it is in reach, and the linked hosts' leads, served to
  * each tab that reads them.
  */
-export const paseoLive = remoteData({ agents, reach: daemonReach, workspaces, labels, farLeads });
+export const paseoLive = remoteData({ agents, reach: daemonReach, workspaces, labels, farLeads, farReach });
 
 /** A message to an agent: sent, or why not. */
 export const sent = z.union([

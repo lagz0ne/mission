@@ -100,3 +100,21 @@ test("an old closed lead here never takes the page from the running one on a hos
   expect(pick.heldOver(two, "far-1")).toBe(false);
   await scope.close();
 });
+
+test("a mission whose ledger names a host: its lead is not known while that host's leads are not, never none", async () => {
+  // bugee xr2 item 8: after a restart, or with its host off, a far mission read "No lead" and offered Start
+  const scope = await createScope({ capsules: [] }).ready;
+  const pick = scope.resolve(leadOf);
+  const base = { project: "mission", slug: "app", reach: "on" as const, agents: [], far: [], host: "b" };
+
+  expect(pick.of(base)).toEqual({ kind: "unknown" });
+  expect(pick.of({ ...base, hosts: {} })).toEqual({ kind: "unknown" });
+  expect(pick.of({ ...base, hosts: { b: "unread" } })).toEqual({ kind: "unknown" });
+  expect(pick.of({ ...base, hosts: { b: "out", c: "on" } })).toEqual({ kind: "unknown" });
+  expect(pick.of({ ...base, hosts: { b: "on" } })).toEqual({ kind: "none" });
+  // the lead its host showed last is still the lead
+  expect(pick.of({ ...base, hosts: { b: "out" }, far: [far(agent("s", "running"), true)] }).kind).toBe("one");
+  // no host named: none, as before
+  expect(pick.of({ ...base, host: undefined, hosts: {} })).toEqual({ kind: "none" });
+  await scope.close();
+});

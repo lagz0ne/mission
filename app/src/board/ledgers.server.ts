@@ -110,6 +110,19 @@ export const landedOf = operation({
 /** The words `mission retire` starts its last line with. */
 const retiredWord = "retired: ";
 
+/** A ledger's host step (mission start --host): "host: <name> (...)", or "host: here". */
+const hostWord = /^host: (\S+)/;
+
+/** The linked host the mission's lead runs on: its last host step's name; "here" for none, or a step that says so. */
+export const hostOf = operation({
+  label: "ledgers.host",
+  depends: { text },
+  run: ({ text: t }, { input }: { input: readonly Line[] }) => {
+    const step = input.findLast((l) => l.kind === "step" && l.stream === "-" && hostWord.test(t.S(l.text)));
+    return hostWord.exec(step ? t.S(step.text) : "")?.[1] ?? "here";
+  },
+});
+
 /**
  * When the mission was retired, if it still is: its last retire, with no line of a lead after it ("" when it runs, or
  * never retired). `mission start` writes no line; its new lead's first line ends the retire.
@@ -134,7 +147,7 @@ export const retiredOf = operation({
 export const missionOf = operation({
   label: "ledgers.mission",
   input: z.object({ project: z.string(), slug: z.string(), file: z.string() }),
-  depends: { dir: ledgerDir, host: host.required, accountWait, readLedger, legs, text, stateOf, leadState, focusOf, landedOf, retiredOf },
+  depends: { dir: ledgerDir, host: host.required, accountWait, readLedger, legs, text, stateOf, leadState, focusOf, landedOf, retiredOf, hostOf },
   run: (d, { input }) => {
     const lines = d.readLedger.run({ input: input.file });
     const road: Leg[] = d.legs.run({ input: lines }).map((l) => ({
@@ -163,6 +176,7 @@ export const missionOf = operation({
     // how it runs, as its ledger says (new-new): a long run; the main checkout, when that is the last word on where
     const steps = lines.filter((l) => l.kind === "step" && l.stream === "-").map((l) => d.text.S(l.text));
     const main = steps.findLast((s) => s === "checkout: main" || /^worktree( made| gone)?: /.test(s)) === "checkout: main";
+    const away = d.hostOf.run({ input: lines });
 
     return {
       project: input.project,
@@ -176,6 +190,7 @@ export const missionOf = operation({
       retired: d.retiredOf.run({ input: lines }),
       ...(steps.includes("run: long") ? { long: true } : {}),
       ...(main ? { main: true } : {}),
+      ...(away === "here" ? {} : { host: away }),
     };
   },
 });

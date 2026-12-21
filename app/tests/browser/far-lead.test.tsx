@@ -344,3 +344,31 @@ test("a far lead's chat whose host route drops follows it again: the tab opens a
   await expect.poll(followed, { timeout: 5_000 }).toBe(2);
   await screen.close();
 });
+
+test("a mission whose ledger names a host that is not read: the foot says its lead is not known, and offers no Start", async () => {
+  // bugee xr2 item 8: after a restart, or with its host off or gone, a far mission read "No lead" and offered Start
+  const screen = await openMission("/m/mission/moved", {
+    missions: [{ ...mission("moved", [leg("build", "now")]), host: "gone" }],
+    farLeads: {},
+  });
+
+  const foot = () => document.querySelector("[data-admin='mission/moved'] [data-admin-lead]");
+  await expect.poll(() => foot()?.querySelector("[data-lead-word]")?.getAttribute("data-lead-word")).toBe("unknown");
+  expect(foot()?.textContent).toContain("The lead is not known now");
+  await click(named(foot() ?? document.body, "Actions"));
+  await expect.poll(items).toEqual(["Retire"]);
+  await screen.close();
+});
+
+test("a mission whose ledger names a host that is read and has no lead for it: no lead, and Start", async () => {
+  const screen = await openMission("/m/mission/moved", {
+    missions: [{ ...mission("moved", [leg("build", "now")]), host: "far" }],
+    farLeads: {},
+  });
+
+  const foot = () => document.querySelector("[data-admin='mission/moved'] [data-admin-lead]");
+  await expect.poll(() => foot()?.querySelector("[data-lead-word]")?.getAttribute("data-lead-word")).toBe("none");
+  await click(named(foot() ?? document.body, "Actions"));
+  await expect.poll(items).toEqual(["Start a lead", "Retire"]);
+  await screen.close();
+});

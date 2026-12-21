@@ -1,7 +1,7 @@
 import { resource } from "@tinkered/core";
 
 import type { Agent } from "./contract";
-import type { FarLead } from "./far";
+import type { FarLead, FarReach } from "./far";
 
 // Which agent is a mission's lead (bugee xr2 item 4; the human, 12-17 03:21: "one lead per mission no matter what").
 // Twelve places took the first agent with the labels, home before far, closed or not: after a move to a host, an old
@@ -27,13 +27,17 @@ export type LeadOfInput = {
   agents: readonly Agent[];
   far: Iterable<FarLead>;
   reach: "unknown" | "on" | "out";
+  /** the linked host its ledger names (mission start --host), with each host's reach (farReach): a named host whose
+   *  leads are not known now (not read yet, off, out, or no longer listed) has a lead not known, never none */
+  host?: string;
+  hosts?: Readonly<Record<string, FarReach>>;
 };
 
 /** The one picker of a mission's lead: `useResource(leadOf).of({ project, slug, agents, far, reach })`. */
 export const leadOf = resource({
   label: "paseo.leadOf",
   factory: () => ({
-    of: ({ project, slug, agents, far, reach }: LeadOfInput): LeadPick => {
+    of: ({ project, slug, agents, far, reach, host, hosts }: LeadOfInput): LeadPick => {
       // each agent with the mission's lead labels, here and on the linked hosts
       const ours = (agent: Agent) =>
         agent.labels.role === "lead" &&
@@ -51,7 +55,8 @@ export const leadOf = resource({
         open;
       if (lead) return { kind: "one", lead };
 
-      return reach === "on" ? { kind: "none" } : { kind: "unknown" };
+      const known = reach === "on" && (host === undefined || hosts?.[host] === "on");
+      return known ? { kind: "none" } : { kind: "unknown" };
     },
     /** the one lead's agent; many, none or unknown: undefined */
     agentOf: (pick: LeadPick) => (pick.kind === "one" ? pick.lead.agent : undefined),

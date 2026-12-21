@@ -243,6 +243,8 @@ const leadWords: Readonly<Record<string, string>> = {
   error: "The lead has an error",
   closed: "The lead sleeps",
   retiring: "The mission retires",
+  // its host is not read, or Paseo out of reach: no Start, which could make a second lead
+  unknown: "The lead is not known now",
 };
 
 /**
@@ -271,6 +273,7 @@ function SleepHint({ lead, look }: { lead: { status: string } | undefined; look:
 const leadLooks: Readonly<Record<string, string>> = {
   "": "text-muted-foreground",
   retiring: "text-muted-foreground",
+  unknown: "text-muted-foreground",
   running: "font-medium text-foreground",
   closed: "text-muted-foreground",
   error: "text-destructive",
@@ -454,16 +457,19 @@ export function LeadControls({
   const leads = useResource(leadOf);
   const farLeads = useData(bridge.live.farLeads.where({}));
   const reach = useData(bridge.live.reach);
+  // a mission whose ledger names a host: its lead is not known while that host is not read (bugee xr2 item 8)
+  const hosts = useData(bridge.live.farReach);
+  const host = useData(board.live.missions.of({ project, slug }))?.host;
   const pick = useData(
     agents,
-    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
+    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach, host, hosts }),
     leads.same,
   );
   const lead = leads.agentOf(pick);
   // its lead on a linked host, or more than one: the held menu starts no second one here; that host out of reach:
   // it cannot be told anything now, so no stop and no retire (as the foot's menu is off then)
   const away = leads.farOf(pick);
-  const far = pick.kind === "many" || away !== undefined;
+  const far = pick.kind === "many" || pick.kind === "unknown" || away !== undefined;
   const stale = away?.stale === true;
   const key = `${project}/${slug}`;
   const ask = useRun(askRetire);
@@ -618,6 +624,8 @@ function FootLine(props: {
   far: LeadAt | undefined;
   /** a retire runs and its lead is archived already: said so, and no menu */
   retiring: boolean;
+  /** its lead is not known now (leadOf): said so, and no Start */
+  unknown: boolean;
   busy: boolean;
   starting: boolean;
   stopping: boolean;
@@ -631,11 +639,15 @@ function FootLine(props: {
       data-far-lead={props.far?.server}
       className="flex min-w-0 items-center gap-3"
     >
-      <FootWord retiring={props.retiring} far={props.far} status={props.lead?.status ?? ""} />
+      <FootWord
+        retiring={props.retiring}
+        far={props.far}
+        status={props.unknown ? "unknown" : (props.lead?.status ?? "")}
+      />
       {/* a retire that runs: nothing to do here until it ends */}
       {props.retiring ? null : (
         <FootMenu busy={props.busy || props.stopping}>
-          <Commands look={{ kind: "foot" }} {...props} far={props.far !== undefined} />
+          <Commands look={{ kind: "foot" }} {...props} far={props.far !== undefined || props.unknown} />
         </FootMenu>
       )}
     </div>
@@ -682,9 +694,12 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const leads = useResource(leadOf);
   const farLeads = useData(bridge.live.farLeads.where({}));
   const reach = useData(bridge.live.reach);
+  // a mission whose ledger names a host: its lead is not known while that host is not read (bugee xr2 item 8)
+  const hosts = useData(bridge.live.farReach);
+  const host = useData(board.live.missions.of({ project, slug }))?.host;
   const pick = useData(
     agents,
-    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
+    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach, host, hosts }),
     leads.same,
   );
   // its one lead, here or on a linked host (bugee xr2 item 5: a far lead stops and retires from here too)
@@ -707,6 +722,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
       <FootLine
         lead={lead}
         far={far}
+        unknown={pick.kind === "unknown"}
         retiring={leads.heldOver(pick, held)}
         busy={busy}
         starting={life.status === "pending"}

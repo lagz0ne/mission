@@ -508,3 +508,23 @@ test("how a mission runs, as its ledger says (new-new): a long run, the main che
   await server.close();
   rmSync(dir, { recursive: true, force: true });
 });
+
+test("the host a mission's lead runs on, as its ledger's last host step names it; none for one here or from before", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/hosts-`);
+  mkdirSync(`${dir}/p`);
+  const step = (text: string, t: string) => JSON.stringify({ t, by: "mission", stream: "-", kind: "step", text });
+  const leg = JSON.stringify({ t: "2026-12-15T05:01:00Z", by: "paseo-1", kind: "leg", leg: "r1", state: "now", text: "round 1" });
+  const there = step("host: far (ssh /w there; gen 2)", "2026-12-15T05:00:00Z");
+  writeFileSync(`${dir}/p/far.jsonl`, [there, leg].join("\n") + "\n");
+  // started here again after: the last step says here
+  writeFileSync(`${dir}/p/back.jsonl`, [there, step("host: here", "2026-12-15T05:02:00Z"), leg].join("\n") + "\n");
+  writeFileSync(`${dir}/p/old.jsonl`, leg + "\n");
+  const { server, tab } = await joined(dir);
+  const got = await tab.run(board.api["board.read"], { input: {} });
+  const by = Object.fromEntries(got.projects.flatMap((p) => p.missions).map((m) => [m.slug, m.host]));
+  expect(by).toEqual({ far: "far", back: undefined, old: undefined });
+
+  await tab.close();
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
+});

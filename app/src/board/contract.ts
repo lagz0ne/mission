@@ -67,6 +67,9 @@ export const mission = z.object({
   /** Works in the main checkout: its ledger says "checkout: main" last (mission new --main, new-new). Left out for a
    *  worktree, and for a mission from before that says neither. */
   main: z.optional(z.boolean()),
+  /** The linked host its lead runs on, by name: its ledger's last "host: <name>" step (mission start --host). Left out
+   *  for one here, and for a mission whose ledger names none. */
+  host: z.optional(z.string()),
 });
 
 export type Mission = z.infer<typeof mission>;

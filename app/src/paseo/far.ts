@@ -15,3 +15,14 @@ export const farLeads = data({
   mode: "keyed",
   key: (one: FarLead) => ({ id: one.agent.id }),
 });
+
+/** A linked host's reach: unread (listed and on, its leads not told yet), on (its leads told), out (off or lost). */
+export type FarReach = "unread" | "on" | "out";
+
+/**
+ * Each linked host the daemon lists, by its name, as a mission's ledger names it (`host: <name>`, mission start
+ * --host): whether its leads are known now. A host not in it is not read yet, or no longer listed. A mission whose
+ * host is not on has a lead that is not known, never none (bugee xr2 item 8: after a restart, or with its host off,
+ * a far mission read "No lead" and offered Start).
+ */
+export const farReach = data<Readonly<Record<string, FarReach>>>({ label: "paseo.live.farReach", initial: {} });

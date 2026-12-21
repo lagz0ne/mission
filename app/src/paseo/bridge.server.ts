@@ -22,7 +22,7 @@ import {
 } from "./contract";
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
 import { hostRefusal } from "./host-rule";
-import { farLeads } from "./far";
+import { farLeads, farReach, type FarReach } from "./far";
 import { daemonEnv, otherDaemon, ownDaemon, textOf } from "./own.server";
 import { paseoApiModule } from "./paseo-api";
 
@@ -1146,8 +1146,8 @@ type LinkedHost = z.infer<typeof linkedHosts>["hosts"][number];
  */
 export const farMirror = resource({
   label: "paseo.server.far",
-  depends: { link, agentOf, leads: farLeads.controller },
-  factory: async ({ link, agentOf, leads }, { defer, closing, clock }) => {
+  depends: { link, agentOf, leads: farLeads.controller, reach: farReach.controller },
+  factory: async ({ link, agentOf, leads, reach }, { defer, closing, clock }) => {
     const watched = new Map<string, () => void>();
     const self = {
       /** One host's word: its leads as rows; its other agents are not kept. */
@@ -1162,7 +1162,7 @@ export const farMirror = resource({
           case "remove":
             return leads.delete({ id: told.id });
           case "reach":
-            return told.reach === "out" ? self.out(server) : undefined;
+            return told.reach === "out" ? self.out(server, host) : undefined;
         }
       },
       /** A host's whole list: its leads, and one it no longer lists leaves. */
@@ -1173,6 +1173,12 @@ export const farMirror = resource({
         }
 
         for (const entry of entries) self.one(server, host, agentOf.run({ input: entry }));
+        // its whole list is in: its leads are known now
+        self.reached(host, "on");
+      },
+      /** A host's reach, by its name, as `farReach` keeps it. */
+      reached: (host: string, now: FarReach) => {
+        if (reach.get()[host] !== now) reach.set({ ...reach.get(), [host]: now });
       },
       /** One agent that changed: kept while it is a mission's lead, as `mission start --host` labels it there. */
       one: (server: string, host: string, agent: Agent) => {
@@ -1180,10 +1186,11 @@ export const farMirror = resource({
         if (role === "lead" && project && mission) leads.set({ agent, server, host, stale: false });
         else leads.delete({ id: agent.id });
       },
-      /** A host out of reach: its watch stops (the next read opens a new one); its leads stay, stale. */
-      out: (server: string) => {
+      /** A host out of reach: its watch stops (the next read opens a new one); its leads stay, stale, not known. */
+      out: (server: string, host: string) => {
         watched.get(server)?.();
         watched.delete(server);
+        self.reached(host, "out");
         for (const one of leads.get()) {
           if (one.server === server && !one.stale) leads.set({ ...one, stale: true });
         }
@@ -1195,6 +1202,9 @@ export const farMirror = resource({
 
         const known = new Set(listed.data.hosts.map((one) => one.serverId ?? ""));
         for (const one of leads.get()) if (!known.has(one.server)) leads.delete({ id: one.agent.id });
+        // a host no longer listed: its reach goes (a mission that names it has a lead not known)
+        const named = new Set(listed.data.hosts.map((one) => one.label ?? one.targetDescription));
+        reach.set(Object.fromEntries(Object.entries(reach.get()).filter(([host]) => named.has(host))));
 
         for (const one of listed.data.hosts) self.host(one);
         return true;
@@ -1202,11 +1212,14 @@ export const farMirror = resource({
       /** One listed host: watched when it is on and online, else out of reach. */
       host: (one: LinkedHost) => {
         const server = one.serverId ?? "";
+        const host = one.label ?? one.targetDescription;
         if (server === "") return;
-        if (!one.enabled || one.status !== "online") return self.out(server);
+        if (!one.enabled || one.status !== "online") return self.out(server, host);
         if (watched.has(server)) return;
 
-        watched.set(server, link.watchHost(server, self.told(server, one.label ?? one.targetDescription)));
+        // watched now: its leads are not known until its whole list comes
+        self.reached(host, "unread");
+        watched.set(server, link.watchHost(server, self.told(server, host)));
       },
     };
 
