@@ -253,6 +253,11 @@ export function portOn(c: any): PaseoPort {
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () =>
       ((await c.fetchAgentTimeline(id, { direction: "tail", limit, projection: "projected" })).entries ?? [])
         .map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? "") }))),
+    // a move to another harness keeps the lead's mode only where the target has it (src/mission/accounts.ts planMoves)
+    providerModes: (providers) => as("Failed to list provider modes", async () => Object.fromEntries(await Promise.all(providers.map(async (p) => {
+      const r: any = await c.listProviderModes(p).catch(() => null);
+      return [p, !r || r.error || !Array.isArray(r.modes) ? [] : r.modes.map((m: any) => String(m?.id ?? ""))];
+    })))),
     // after the running turn (queue), so a lead is never moved inside one
     switchProvider: (id, to, text) => as("Failed to switch provider", async () => {
       await c.switchAgentProvider(id, { provider: to.provider, model: to.model, modeId: to.mode, thinkingOptionId: to.thinking, text, activeTurnBehavior: "queue" });

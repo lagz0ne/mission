@@ -45,7 +45,8 @@ function codexCommand(executable: string, port: number, base: string) {
 
 type Host = "home" | "b";
 type Stage = "control" | "start" | "reload" | "interrupted" | "revoked" | "restored" | "switch";
-type Switch = { switchToCodex: (text: string) => Promise<unknown>; history: string[] };
+// writable: the move must keep Mission's mode auto, so Codex runs workspace-write (a move by Mission's rotation).
+type Switch = { switchToCodex: (text: string) => Promise<unknown>; history: string[]; writable?: boolean };
 type Probe = ReturnType<typeof codexFixture>;
 type Message = { role?: string; content?: { text?: string }[] };
 type Turn = {
@@ -208,7 +209,8 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
           const mode = (agent.current() as { currentModeId?: string | null } | null)?.currentModeId ?? null;
           // Mission's mode auto is workspace-write in Paseo's Codex presets; its approvals are the mode's, not checked here.
           // The control too: the human's personal config trusts its checkout, so Codex picks workspace-write itself.
-          if ((stage === "start" || stage === "control") && (mode !== "auto" || turn.sandbox !== "workspace-write")) {
+          // The lead that rotation moved to Codex keeps Mission's mode auto (src/mission/accounts.ts planMoves).
+          if ((stage === "start" || stage === "control" || (typeof step !== "string" && step.writable)) && (mode !== "auto" || turn.sandbox !== "workspace-write")) {
             throw new Error(label + " runs in mode " + mode + " with sandbox " + turn.sandbox + ", not Mission's auto");
           }
           // Codex runs a hook only once its hash is trusted in user config, so neither hook runs: this proves nothing about hooks.

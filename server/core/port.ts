@@ -114,6 +114,8 @@ export interface PaseoPort {
   queued?(agentId: string): Promise<boolean>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
+  /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */
+  providerModes?(providers: string[]): Promise<Record<string, string[]>>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   host?(serverId: string): Promise<PaseoPort>;

@@ -487,9 +487,16 @@ The older terminal path still handles checks outside a linked call, including ma
    checkout is `ws/[team] <host>/group/checkout`; fixed, the control now gets workspace-write and the run
    asserts it. The moved lead: a provider switch carries a modeId only when the request names one, and the
    scratch switch names none, as rotation does for a move to or from a fallback (src/mission/accounts.ts,
-   mode null; a move between accounts keeps the lead's mode). Its private home trusts no project, so read-only. With modeId auto in the switch it got
-   workspace-write (one run, not kept). Live: a lead that rotation moves to a Codex fallback gets Codex's own default.
-   A fix is in rotation code (Must not): it waits on the human.
+   mode null before rotation-mode; a move between accounts keeps the lead's mode). Its private home trusts no project, so read-only. With modeId auto in the switch it got
+   workspace-write (one run, not kept).
+   rotation-mode (12-21, the lead's yes; no live lead on account-auto-rotation, accounts.ts free): a move to
+   or from a fallback now keeps the lead's mode when the target lists it (a new port read, providerModes:
+   Paseo's listProviderModes for each account of the rotation; its snapshot can be empty before a fetch); else null, as before: Codex refuses a Claude mode, and OpenCode would take
+   "auto" as an agent name. Modes are read only when the rotation has a fallback, for 5 s at most; no list
+   keeps null. Linked hosts read them too (hostPort is portOn). Model and thinking still drop. `--native-switch` now moves the Claude lead with Mission's rotation (keepAccounts, planMoves, the
+   daemon port's switch and mode list). The scratch supplies the usage, the provider list, the rotation
+   config, the lead alone and running, and the turn's prompt as the handoff text. It asserts the moved Codex
+   lead runs workspace-write on home and B; with mode null it fails.
    Guard gap, live until main is installed: `paseo --host h run ... role=lead` passes there. 4bc9101 closes it
    in the repo; only a backslash line break between paseo and run still passes (the human's A, 12-21).
    Pi is not installed here: Pi is untested.
