@@ -15,7 +15,7 @@ import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types
 const moves = operation({
   label: "rotation.moves",
   depends: { planMoves },
-  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[] } }) => planMoves.run({ input }),
+  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[]; modes?: Record<string, string[]> | null } }) => planMoves.run({ input }),
 });
 const resumes = operation({
   label: "rotation.resumes",
@@ -55,6 +55,9 @@ export interface KeepAccounts {
 }
 
 /** Starts the keeper; no rotation in the config: it does nothing. look: one look now (the tests call it). */
+/** How long a look waits for the modes of the accounts; past it, a move to another harness takes the target's own mode. */
+const MODES_MS = 5000;
+
 export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; close: () => void } {
   const now = o.now ?? Date.now;
   const ours = o.ours ?? (() => true);
@@ -89,8 +92,12 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   const lookAt = async (now0: Config, name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
     if (!port.switchProvider) { o.say?.(`accounts: ${name} gives no switch: no rotation there`); return []; }
     const [usage, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
+    // the modes each target lists; none known: a move to another harness takes the target's own mode
     const leads = agents.filter((a) => a.labels.role === "lead" && ours(a));
     const c = here(now0, have);
+    // only a rotation with a fallback moves a lead to another harness; a slow list costs at most MODES_MS
+    const modes = c.rotation?.fallback?.length && port.providerModes ? await Promise.race([
+      port.providerModes(every(c)).catch(() => null), new Promise<null>((done) => { const t: any = setTimeout(() => done(null), MODES_MS); t.unref?.(); })]) : null;
     const p = rotation({ cfg: c });
     const live = await createScope({ capsules: [p] }).ready;
     let planned: Move[], goOn: Resume[];
@@ -109,7 +116,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
           }
         }
       }
-      planned = await live.run(p.moves, { input: { leads, usage, now: now(), limits: out } });
+      planned = await live.run(p.moves, { input: { leads, usage, now: now(), limits: out, modes } });
       goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out } });
     } finally { await live.close(); }
     const done: Move[] = [];

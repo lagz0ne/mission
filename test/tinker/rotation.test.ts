@@ -403,6 +403,46 @@ test("a lead whose rolling is all out moves to the fallback with no model, mode 
   expect(got.map((m) => [m.to, m.model, m.mode, m.thinking])).toEqual([["codex", null, null, null]]);
 });
 
+test("a move to or from a fallback keeps the lead's mode where the target lists it; elsewhere, or with no list, none", async () => {
+  const p = probe({ cfg: { ...base, rotation: { ...rot, fallback: ["codex"] } } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const as = (id: string, provider: string, mode: string) => ({ ...lead(id, provider, "running"), mode });
+  const modes = { codex: ["read-only", "auto", "auto-review", "full-access"], "claude-b": ["plan", "default", "acceptEdits", "auto", "bypassPermissions"] };
+  const out = [used("claude", [97, at(1)]), used("claude-b", [99, at(2)]), used("claude-c", [96, at(3)]), used("codex", [20, at(5)])];
+  const back = [used("claude", [97, at(1)]), used("claude-b", [20, at(2)]), used("claude-c", [96, at(3)]), used("codex", [99, at(5)])];
+  const run = (leads: PortAgent[], usage: PortUsage[], m?: Record<string, string[]> | null) => live.run(p.moves, { input: { leads, usage, now: NOW, ...(m === undefined ? {} : { modes: m }) } });
+  const to = await run([as("aaaaaaa-1", "claude", "auto"), as("bbbbbbb-1", "claude", "bypassPermissions")], out, modes);
+  const home = await run([as("ccccccc-1", "codex", "auto"), as("ddddddd-1", "codex", "full-access")], back, modes);
+  const none = [await run([as("eeeeeee-1", "claude", "auto")], out), await run([as("eeeeeee-1", "claude", "auto")], out, null), await run([as("eeeeeee-1", "claude", "auto")], out, { codex: [] })];
+  // a move between rolling accounts keeps the mode as before, list or none
+  const rolling = await run([as("fffffff-1", "claude", "bypassPermissions")], [used("claude", [97, at(1)]), used("claude-b", [20, at(2)])], { "claude-b": [] });
+  await live.close();
+  expect(to.map((m) => [m.id, m.to, m.model, m.mode, m.thinking])).toEqual([["aaaaaaa-1", "codex", null, "auto", null], ["bbbbbbb-1", "codex", null, null, null]]);
+  expect(home.map((m) => [m.id, m.to, m.model, m.mode, m.thinking])).toEqual([["ccccccc-1", "claude-b", null, "auto", null], ["ddddddd-1", "claude-b", null, null, null]]);
+  expect(none.map((moves) => moves.map((m) => m.mode))).toEqual([[null], [null], [null]]);
+  expect(rolling.map((m) => [m.to, m.model, m.mode, m.thinking])).toEqual([["claude-b", "claude-opus-5-5", "bypassPermissions", "high"]]);
+});
+
+test("the keeper reads the accounts' modes only with a fallback; a list that fails or is slow keeps none", async () => {
+  const out = async () => [used("claude", [97, at(1)]), used("claude-b", [99, at(2)]), used("claude-c", [96, at(3)]), used("codex", [20, at(5)])];
+  const keep = async (rotation: typeof rot & { fallback?: string[] }, modes: (ids: string[]) => Promise<Record<string, string[]>>) => {
+    const switched: (string | null)[] = [], asked: string[][] = [];
+    const port = { usage: out, agents: async () => [{ ...lead("aaaaaaa-1", "claude", "running"), mode: "auto" }],
+      providerModes: (ids: string[]) => { asked.push(ids); return modes(ids); },
+      switchProvider: async (_id: string, to: { mode: string | null }) => { switched.push(to.mode); } } as unknown as PaseoPort;
+    const k = keepAccounts({ cfg: { ...base, rotation }, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), now: () => NOW, everyMs: 0 });
+    await k.look();
+    k.close();
+    return { switched, asked };
+  };
+  const codex = async () => ({ codex: ["auto"] });
+  expect(await keep({ ...rot, fallback: ["codex"] }, codex)).toEqual({ switched: ["auto"], asked: [["claude", "claude-b", "claude-c", "codex"]] });
+  expect((await keep({ ...rot, fallback: ["codex"] }, async () => { throw new Error("no list"); })).switched).toEqual([null]);
+  expect((await keep({ ...rot, fallback: ["codex"] }, () => new Promise(() => {}))).switched).toEqual([null]);
+  // no fallback: no list is read (every rolling account out here: the lead waits)
+  expect(await keep(rot, codex)).toEqual({ switched: [], asked: [] });
+}, 15000);
+
 test("the config's fallback: strings only, and an account of the rotation is no fallback", () => {
   expect(rotationOf({ accounts: ["a", "b"], fallback: ["b", "c", 3, ""] })).toEqual({ rotation: { accounts: ["a", "b"], switchAt: 95, fallback: ["c"] } });
   expect(rotationOf({ accounts: ["a"], fallback: "c" })).toEqual({ rotation: { accounts: ["a"], switchAt: 95 } });

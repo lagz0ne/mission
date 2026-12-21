@@ -193,7 +193,7 @@ export interface Move { id: string; from: string; to: string; model: string | nu
 export const planMoves = operation({
   label: "account.moves",
   depends: { accountRooms, pickAccount, cfg },
-  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[] }>): Move[] => {
+  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; modes?: Record<string, string[]> | null }>): Move[] => {
     const fallback = d.cfg.rotation?.fallback ?? [];
     // every account a lead can be on: the rotation's, then the fallback's
     const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
@@ -211,9 +211,13 @@ export const planMoves = operation({
       const until = from.back ? ` until ${from.back}` : "";
       const text = `Mission moved you from account ${from.id} (out: ${from.why}${until}) to ${picked.provider}. `
         + "Your context is a handoff of your last turns: read your road and the ledger, then go on with your work.";
-      // a fallback is another account, maybe another harness: its own defaults, not the lead's model, mode and thinking
-      // and a lead on a fallback has its model, not the rotation's: it takes the account's own defaults back too
-      if (picked.fallback || fallback.includes(from.id)) return [{ id: lead.id, from: from.id, to: picked.provider, model: null, mode: null, thinking: null, text }];
+      // a fallback is another account, maybe another harness: its own defaults, not the lead's model and thinking
+      // and a lead on a fallback has its model, not the rotation's: it takes the account's own defaults back too.
+      // The mode stays when the target lists it (modes: the daemon's list of each account's modes): with none, Paseo gives Codex
+      // no sandbox, and Codex picks read-only in a home that trusts no project (the human's yes, 12-21). A mode the
+      // target does not list would fail the move, or name another agent (OpenCode): none then, as before.
+      const mode = lead.mode && input.modes?.[picked.provider]?.includes(lead.mode) ? lead.mode : null;
+      if (picked.fallback || fallback.includes(from.id)) return [{ id: lead.id, from: from.id, to: picked.provider, model: null, mode, thinking: null, text }];
       return [{ id: lead.id, from: from.id, to: picked.provider, model: lead.model ?? null, mode: lead.mode ?? null, thinking: lead.thinking ?? null, text }];
     });
   },

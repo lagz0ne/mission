@@ -140,6 +140,11 @@ export function portOn(c: any): PaseoPort {
         windows: (p.windows ?? []).map((w: any) => ({ id: w.id, usedPct: typeof w.usedPct === "number" ? w.usedPct : null, resetsAt: w.resetsAt ?? "" })) }))),
     providers: () => as("Failed to list providers", async () =>
       ((await c.getProvidersSnapshot({})).entries ?? []).filter((e: any) => e.enabled !== false).map((e: any) => String(e.provider))),
+    // a move to another harness keeps the lead's mode only where the target has it (src/mission/accounts.ts planMoves)
+    providerModes: (providers) => as("Failed to list provider modes", async () => Object.fromEntries(await Promise.all(providers.map(async (p) => {
+      const r: any = await c.listProviderModes(p).catch(() => null);
+      return [p, !r || r.error || !Array.isArray(r.modes) ? [] : r.modes.map((m: any) => String(m?.id ?? ""))];
+    })))),
     // after the running turn (queue), so a lead is never moved inside one
     switchProvider: (id, to, text) => as("Failed to switch provider", async () => {
       await c.switchAgentProvider(id, { provider: to.provider, model: to.model, modeId: to.mode, thinkingOptionId: to.thinking, text, activeTurnBehavior: "queue" });

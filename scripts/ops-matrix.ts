@@ -358,6 +358,33 @@ async function withGrantWithdrawal<T>(check: (withdraw: () => void) => Promise<T
 }
 
 /** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
+// Move a lead from its Claude account to the Codex fallback with Mission's own rotation: that account is out, Codex
+// has room. The move must keep Mission's mode auto, so Codex runs workspace-write.
+async function rotateToCodex(client: any, id: string, from: string, H: string, text: string): Promise<void> {
+  const { keepAccounts } = await import("../server/rotation.ts");
+  const { portOn } = await import("../server/daemon-port.ts");
+  const { loadConfig } = await import("../server/core/config.ts");
+  const real = portOn(client), later = new Date(Date.now() + 3_600_000).toISOString();
+  const window = (usedPct: number) => [{ id: "w", usedPct, resetsAt: later }];
+  const port = { ...real,
+    usage: async () => [{ id: from, status: "available", error: "", windows: window(99) }, { id: "codex", status: "available", error: "", windows: window(10) }],
+    providers: async () => [from, "codex"],
+    agents: async (view: "ls" | "all") => (await real.agents(view)).filter((a) => a.id === id).map((a) => ({ ...a, status: "running" })),
+    switchProvider: (agentId: string, to: { provider: string; model: string | null; mode: string | null; thinking: string | null }) => {
+      if (to.provider !== "codex" || to.mode !== "auto") throw new Error(H + " rotation moved the lead to " + to.provider + " in mode " + to.mode + ", not codex in auto");
+      return real.switchProvider!(agentId, to, text);
+    },
+  };
+  const said: string[] = [];
+  const keeper = keepAccounts({ cfg: { ...loadConfig(childEnv("home")), cacheDir: "", rotation: { accounts: [from], switchAt: 95, fallback: ["codex"] } },
+    ports: async () => ({ ports: [{ name: H, port }], close: async () => {} }), say: (l) => said.push(l), everyMs: 0 });
+  try {
+    const moves = await keeper.look();
+    if (moves.length !== 1 || moves[0].mode !== "auto") throw new Error(H + " rotation did not move the lead in mode auto: " + said.join("; ") + "; modes " + JSON.stringify(await real.providerModes?.([from, "codex"]).catch((e) => String(e))));
+    print(H + " rotation moved the lead from " + from + " to the Codex fallback in mode " + moves[0].mode);
+  } finally { keeper.close(); }
+}
+
 async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: string, views = false): Promise<void> {
   const route = host === "b" ? client : undefined;
   const H = host === "home" ? "home" : "B", ws = wsOf(host), nonce = crypto.randomUUID().slice(0, 8);
@@ -438,11 +465,12 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     if (cross) {
       if (!turns || !guard) throw new Error("Missing native switch fixture");
       const history = [first.prompt, first.answer, resumed.prompt, resumed.answer];
-      // No modeId, as rotation's move to or from a fallback (src/mission/accounts.ts: mode null): Paseo then sends Codex
-      // no sandbox, and Codex picks its own (read-only in a private home, which trusts no project).
+      // The move goes through Mission's rotation (server/rotation.ts, src/mission/accounts.ts planMoves, the daemon
+      // port's switch), as a lead whose account is out moves to a Codex fallback. Only the usage and the lead's
+      // running state are the scratch's; the mode is the one Paseo holds for the lead. Keep the turn's own prompt.
       const switched = await turns.check(agent, host, {
-        history,
-        switchToCodex: text => client.switchAgentProvider(agent.id, { provider: "codex", model: "gpt-5.4", text, activeTurnBehavior: "queue" }),
+        history, writable: true,
+        switchToCodex: text => rotateToCodex(client, agent.id, claude.name(host), H, text),
       });
       await expectExit(resumed.pid, H + " Claude to Codex");
       history.push(switched.prompt, switched.answer);
