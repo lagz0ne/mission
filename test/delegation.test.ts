@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { delegation, readAgents, readLedgers, table } from "../scripts/delegation.ts";
+import { actorOf, type Agent, delegation, readAgents, readFarLeads, readLedgers, table } from "../scripts/delegation.ts";
 
 const root = mkdtempSync(join(tmpdir(), "delegation-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -96,7 +96,7 @@ describe("historical delegation", () => {
   test("review: stream labels use the explicit leg at launch, even before since and before reuse", () => {
     const row = report([...solo, open(5, "job", "b"), close(6, "job"), state(7, "b")], [worker(1, { stream: "job" })]);
     expect(row.workers).toBe(0);
-    expect(row.legs).toEqual({ done: ["a", "b"], build: ["a", "b"], withWorker: ["a"] });
+    expect(row.legs).toEqual({ done: ["a", "b"], build: ["a", "b"], withWorker: ["a"], byDoer: [] });
   });
 
   test("review: a worker stream label follows open --leg instead of the stream name", () => {
@@ -143,7 +143,7 @@ describe("historical delegation", () => {
   test("rereview: reopening a stream without --leg keeps its last explicit leg", () => {
     const paused = { t: T(15, 2), kind: "close", stream: "job", text: "paused" };
     const row = report([open(1, "job", "a"), paused, open(3, "job"), close(5, "job"), state(6, "a")], [worker(4, { stream: "job" })]);
-    expect(row.legs).toEqual({ done: ["a"], build: ["a"], withWorker: ["a"] });
+    expect(row.legs).toEqual({ done: ["a"], build: ["a"], withWorker: ["a"], byDoer: [] });
   });
 });
 
@@ -155,10 +155,10 @@ describe("delegation", () => {
     expect(ls.map((l) => l.key)).toEqual(["p/a", "p/b", "q/c"]);
     const r = delegation(ls, agents, Date.parse(T(14, 0)), Date.parse(T(20, 0)));
     expect(r.missions).toEqual([
-      { mission: "p/a", legsDone: 4, buildLegs: 3, workers: 3, buildWithWorker: 2, share: 2 / 3, legs: { done: ["x", "y", "z", "page"], build: ["x", "y", "z"], withWorker: ["x", "y"] } },
-      { mission: "p/b", legsDone: 1, buildLegs: 1, workers: 0, buildWithWorker: 0, share: 0, legs: { done: ["q"], build: ["q"], withWorker: [] } },
+      { mission: "p/a", legsDone: 4, buildLegs: 3, workers: 3, buildWithWorker: 2, share: 2 / 3, buildByDoer: 0, doerShare: 0, legs: { done: ["x", "y", "z", "page"], build: ["x", "y", "z"], withWorker: ["x", "y"], byDoer: [] } },
+      { mission: "p/b", legsDone: 1, buildLegs: 1, workers: 0, buildWithWorker: 0, share: 0, buildByDoer: 0, doerShare: 0, legs: { done: ["q"], build: ["q"], withWorker: [], byDoer: [] } },
     ]);
-    expect(r.total).toEqual({ mission: "all", legsDone: 5, buildLegs: 4, workers: 3, buildWithWorker: 2, share: 0.5 });
+    expect(r.total).toEqual({ mission: "all", legsDone: 5, buildLegs: 4, workers: 3, buildWithWorker: 2, share: 0.5, buildByDoer: 0, doerShare: 0 });
     // a window with the old leg only: its worker started in it too; p/b did nothing then, so it is left out
     const old = delegation(ls, agents, Date.parse(T(1, 0)), Date.parse(T(3, 0)));
     expect(old.missions.map((m) => [m.mission, m.legsDone, m.buildLegs, m.workers, m.buildWithWorker])).toEqual([["p/a", 1, 1, 1, 1]]);
@@ -166,10 +166,68 @@ describe("delegation", () => {
   test("a table, and no build legs gives a dash", () => {
     const r = delegation(readLedgers(ledgers, ["p"]), [], Date.parse(T(14, 0)), Date.parse(T(20, 0)));
     const out = table(r);
-    expect(out.split("\n")[0]).toMatch(/^mission\s+legs done\s+build legs\s+workers\s+build w\/ worker\s+share$/);
+    expect(out.split("\n")[0]).toMatch(/^mission\s+legs done\s+build legs\s+workers\s+build w\/ worker\s+share\s+by doer\s+doer share$/);
     expect(out).toContain("p/a");
     // with no agent records, the ledger's worker step still names leg y
-    expect(out).toMatch(/all\s+5\s+4\s+0\s+1\s+25%/);
-    expect(table(delegation([], [], 0, 1))).toMatch(/all\s+0\s+0\s+0\s+0\s+-/);
+    expect(out).toMatch(/all\s+5\s+4\s+0\s+1\s+25%\s+0\s+0%$/);
+    expect(table(delegation([], [], 0, 1))).toMatch(/all\s+0\s+0\s+0\s+0\s+-\s+0\s+-$/);
+  });
+});
+
+describe("by a doer", () => {
+  const at = (h: number) => T(21, h);
+  const build = (leg: string, h: number, by: string) => [
+    { t: at(h), by, stream: leg + ".1", kind: "open", text: leg, leg },
+    { t: at(h), by, stream: leg + ".1", kind: "close", text: "shipped " + "abc1234".replace("abc", leg.slice(0, 1) === "a" ? "abc" : "def") },
+    { t: at(h), by: "paseo-lead777", kind: "leg", leg, state: "done", text: leg },
+  ];
+  const agents: Agent[] = [
+    { id: "lead777-0000", created: Date.parse(at(1)), labels: { project: "p", mission: "a", role: "lead" } },
+    { id: "doer888-0000", created: Date.parse(at(1)), labels: { project: "p", mission: "a", role: "doer", "paseo.parent-agent-id": "lead777-0000" } },
+    { id: "work999-0000", created: Date.parse(at(1)), labels: { project: "p", mission: "a", role: "worker" } },
+  ];
+  const farLeads = new Map([["p/a", new Set(["far1111-aaaa-bbbb"])]]);
+  const run = (lines: Record<string, unknown>[], o = { farLeads }) => delegation([{ key: "p/a", lines }], agents, Date.parse(at(0)), Date.parse(at(20)), o).missions[0];
+
+  test("a build closed by a local doer, a far doer, the lead, a far lead, a worker, the tool", () => {
+    const r = run([...build("loc", 2, "paseo-doer888"), ...build("far", 3, "paseo-feed123@vibea"), ...build("lead", 4, "paseo-lead777"),
+      ...build("farlead", 5, "paseo-far1111@vibea"), ...build("wrk", 6, "paseo-work999"), ...build("tool", 7, "mission")]);
+    expect(r?.legs.build).toEqual(["loc", "far", "lead", "farlead", "wrk", "tool"]);
+    expect(r?.legs.byDoer).toEqual(["loc", "far"]);
+    expect(r?.buildByDoer).toBe(2);
+    expect(r?.doerShare).toBe(2 / 6);
+  });
+  test("a far lead named in a step (lead <id7>) is no doer; with no tokens file a far lead counts as a doer", () => {
+    const named = [{ t: at(1), by: "human", stream: "-", kind: "step", text: "gen 3 lead feed123 on vibea" }, ...build("far", 3, "paseo-feed123@vibea")];
+    expect(run(named)?.legs.byDoer).toEqual([]);
+    expect(run(build("farlead", 5, "paseo-far1111@vibea"), { farLeads: new Map() })?.legs.byDoer).toEqual(["farlead"]);
+  });
+  test("a close with no sha is no build; a doer's close before since does not count", () => {
+    const nosha = [{ t: at(2), by: "paseo-doer888", stream: "n.1", kind: "open", text: "n", leg: "n" }, { t: at(2), by: "paseo-doer888", stream: "n.1", kind: "close", text: "done, no commit" }, { t: at(2), by: "paseo-lead777", kind: "leg", leg: "n", state: "done", text: "n" }];
+    expect(run(nosha)?.legs).toMatchObject({ done: ["n"], build: [], byDoer: [] });
+    const before = build("old", 2, "paseo-doer888").map((l) => ({ ...l, t: T(20, 2) }));
+    expect(run(before)?.legs).toEqual({ done: [], build: [], withWorker: [], byDoer: [] });
+  });
+  test("all: a row for each ledger, even with nothing done", () => {
+    const r = delegation([{ key: "p/a", lines: [] }, { key: "p/z", lines: [] }], [], Date.parse(at(0)), Date.parse(at(20)), { all: true });
+    expect(r.missions.map((m) => [m.mission, m.legsDone, m.buildByDoer, m.doerShare])).toEqual([["p/a", 0, 0, null], ["p/z", 0, 0, null]]);
+  });
+  test("actors, and the far leads of a tokens file", () => {
+    expect(actorOf("paseo-abc1234")).toEqual({ id7: "abc1234", host: "" });
+    expect(actorOf("paseo-abc1234@vibea")).toEqual({ id7: "abc1234", host: "vibea" });
+    expect(actorOf("mission")).toBeNull();
+    expect(actorOf("human")).toBeNull();
+    const f = join(root, "tokens.json");
+    writeFileSync(f, JSON.stringify({ version: 1, leads: [{ mission: "p/a", agentId: "far1111-x", hash: "h" }, { mission: "", agentId: "sender-t", kind: "sender", to: ["p/a"] }, { mission: "p/a", agentId: "far2222-y" }, null] }));
+    expect([...(readFarLeads(f).get("p/a") ?? [])]).toEqual(["far1111-x", "far2222-y"]);
+    // as the store writes it: by the token's hash
+    writeFileSync(f, JSON.stringify({ version: 1, leads: { h1: { mission: "p/a", agentId: "far3333-z", serverId: "s", at: 1 }, h2: { mission: "p/b", agentId: "far4444-w" } } }));
+    expect([...(readFarLeads(f).get("p/a") ?? [])]).toEqual(["far3333-z"]);
+    expect(readFarLeads(join(root, "none.json")).size).toBe(0);
+    // a parked lead (its archive waits) is a lead still; a file that does not read is an error, not "no leads"
+    writeFileSync(f, JSON.stringify({ version: 1, leads: {}, parked: [{ mission: "p/a", agentId: "far5555-p", serverId: "s" }] }));
+    expect([...(readFarLeads(f).get("p/a") ?? [])]).toEqual(["far5555-p"]);
+    writeFileSync(f, "{not json");
+    expect(() => readFarLeads(f)).toThrow(/does not read/);
   });
 });

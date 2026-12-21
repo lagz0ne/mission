@@ -4,25 +4,21 @@
 // Source 2 (this machine only): the lead's Claude session file, for exact tool and model-wait times.
 // Also: Stop-hook holds (~/.cache/lead-budget/loop-hold.log) and mailbox deliveries (user messages that start "Mailbox").
 // Usage: bun scripts/turn-times.ts [--since <iso>] [--home <paseo home>] > dist/mediator-2/speed.json
-// It opens no agent, sends nothing and writes nothing: the JSON goes to stdout.
+// It opens no agent, sends nothing and writes nothing: the JSON goes to stdout; a table of the smith and vibea turn
+// medians and turns/hour per window (scripts/turn-windows.ts) goes to stderr.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { daemonClient } from "../server/daemon-port.ts";
 import { loadConfig } from "../server/core/config.ts";
+import { MARKS, perHour, speedTable, windowsOf } from "./turn-windows.ts";
 
 const arg = (k: string, d: string): string => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const SINCE = Date.parse(arg("--since", new Date().toISOString().slice(0, 10) + "T06:00:00Z"));
 const HOME = arg("--home", join(homedir(), ".local/share/mission-daemon/home"));
-const MARKS = { golive: "10:33", bugeeBin: "11:20", bin567d: "12:38" };
 const day = new Date(SINCE).toISOString().slice(0, 10);
-const markMs = Object.fromEntries(Object.entries(MARKS).map(([k, v]) => [k, Date.parse(day + "T" + v + ":00Z")]));
-// the windows the marks cut the day in
-const WINDOWS: [string, number, number][] = [
-  ["before 10:33", SINCE, markMs.golive], ["10:33-11:20", markMs.golive, markMs.bugeeBin],
-  ["11:20-12:38", markMs.bugeeBin, markMs.bin567d], ["after 12:38", markMs.bin567d, Infinity],
-];
-const windowOf = (t: number): string => WINDOWS.find(([, a, b]) => t >= a && t < b)?.[0] ?? "before " + new Date(SINCE).toISOString().slice(11, 16);
+// the windows the marks cut the day in (the old four, and 12:38-13:05, 13:05-14:00, after 14:00)
+const WINDOWS = windowsOf(SINCE);
 
 const q = (xs: number[], p: number): number | null => {
   if (xs.length === 0) return null;
@@ -218,7 +214,8 @@ for (const h of targets) {
   finally { if (cl !== c) await cl.close().catch(() => {}); }
 }
 await c.close().catch(() => {});
-/** per host and window: sums of counts, and the median of the leads' medians */
+const NOW = Date.now();
+/** per host and window: sums of counts, the median of the leads' medians, and turns per hour (to now) */
 const mid = (xs: (number | null | undefined)[]): number | null => { const v = xs.filter((x): x is number => typeof x === "number").sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
 const pooled: Record<string, Record<string, any>> = {};
 for (const host of [...new Set(leads.map((l) => String(l.host).split(" ")[0]))]) {
@@ -229,7 +226,7 @@ for (const host of [...new Set(leads.map((l) => String(l.host).split(" ")[0]))])
     return { leads: xs.filter((x: any) => x.toolCalls > 0 || x.turns > 0).length, turns: sum("turns"), toolCalls: sum("toolCalls"), mailIn: sum("mailIn"), holds: sum("holds"), apiCalls: sum("apiCalls"),
       turnMedS: mid(xs.map((x: any) => x.turnMedS)), waitMedS: mid(xs.map((x: any) => x.waitMedS)), toolMedS: mid(xs.map((x: any) => x.toolMedS)), ttftMedS: mid(xs.map((x: any) => x.ttftMedS)), modelMedS: mid(xs.map((x: any) => x.modelMedS)), localMedS: mid(xs.map((x: any) => x.localMedS)) };
   };
-  pooled[host] = { ...Object.fromEntries(WINDOWS.map(([w]) => [w, one((l) => l.windows[w])])), hours: Object.fromEntries([...new Set(ls.flatMap((l) => Object.keys(l.hours)))].sort().map((hr) => [hr, one((l) => l.hours[hr])])) };
+  pooled[host] = { ...Object.fromEntries(WINDOWS.map(([w, from, to]) => { const x = one((l) => l.windows[w]); return [w, { ...x, turnsPerHour: perHour(x.turns, from, to, SINCE, NOW) }]; })), hours: Object.fromEntries([...new Set(ls.flatMap((l) => Object.keys(l.hours)))].sort().map((hr) => [hr, one((l) => l.hours[hr])])) };
 }
 console.log(JSON.stringify({
   made: new Date().toISOString(), since: new Date(SINCE).toISOString(), marks: MARKS,
@@ -240,6 +237,10 @@ console.log(JSON.stringify({
     exact: "this machine only, Claude session file, by the hour of the API request: ttft = api-request line to the first answer line; model = to the last answer line; local = last line of an answer with a tool call to the next api-request (tools, hooks, Paseo, box); retries = api-request with no answer.",
     mailIn: "user messages that start with Mailbox", holds: "~/.cache/lead-budget/loop-hold.log lines (this machine's hook only)",
     rough: "shared box: smith load 8-37 on 8 cores during the day; times include queueing on the box and the model service",
+    turnsPerHour: "pooled per window: the turns that start in it / its hours from since to now at most",
   },
   errors, pooled, leads,
 }, null, 1));
+// the table: smith and vibea first, then any other host
+const hostsShown = [...new Set(["smith", "vibea", ...Object.keys(pooled).sort()])].filter((h) => h in pooled);
+process.stderr.write(speedTable(pooled, WINDOWS, hostsShown) + "\n");
