@@ -64,15 +64,15 @@ const contrast = (text: string, ground: readonly string[]) => {
 
 /**
  * The grounds a menu's row lies on: the page, the wide menu (card), a hovered row (muted), a picked chat (accent), the
- * open one (faded primary, on the page or the menu).
+ * open one (the project head's faded primary, on the page or the menu).
  */
 const grounds = [
   ["bg-background"],
   ["bg-card"],
   ["bg-muted"],
   ["bg-accent"],
-  ["bg-background", "bg-primary/10"],
-  ["bg-card", "bg-primary/10"],
+  ["bg-background", "bg-primary/5"],
+  ["bg-card", "bg-primary/5"],
 ];
 
 /** The lowest contrast of a line's colour on every row ground, in the current look. */
@@ -160,6 +160,8 @@ test("a mission's key says its lead's state by colour and weight, with no dot; a
 
     expect(worst(host, "[data-lead-of='review']")).toBeGreaterThanOrEqual(4.5);
     expect(worst(host, "[data-lead='error']")).toBeGreaterThanOrEqual(4.5);
+    // a lead at rest, muted, reads as text too
+    expect(worst(host, "[data-lead-of='docs']")).toBeGreaterThanOrEqual(4.5);
   }
   document.documentElement.classList.remove("dark");
 

@@ -19,7 +19,7 @@
   --secondary: #e8e8e8;
   --secondary-foreground: #0a0a0a;
   --muted: #e8e8e8;
-  --muted-foreground: #686868;
+  --muted-foreground: #646464;
   --accent: #e8e8e8;
   --accent-foreground: #0a0a0a;
   --destructive: #a1221a;
@@ -28,8 +28,8 @@
   --ring: #0a0a0a;
   --signal: #e4261c;
   --signal-foreground: #ffffff;
-  /* the red as text on the grounds and surfaces (WCAG AA, 4.5:1 on --background, --muted, --accent and the open row) */
-  --signal-text: #b91c14;
+  /* the red as text on the grounds and surfaces (WCAG AA, 4.5:1 on --background, --muted and --accent) */
+  --signal-text: #c81e15;
   --leg-done: #3a3a3a;
   --leg-now: #1c1c1c;
   --leg-next: #bdbdbd;
