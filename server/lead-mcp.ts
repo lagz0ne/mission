@@ -363,7 +363,20 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   });
   // the compaction keeper (server/compact.ts): "/compact" to an idle Claude agent before its prompt cache expires, on the
   // same daemons; nothing without "compact" in the config
-  const compacts = keepCompacts({ cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }), ports, say: (l) => say("lead-mcp: " + l + "\n") });
+  // only the leads this controller holds (as rotation), not a mission that is done or parked (its ledger, read for a lead
+  // that is due only)
+  const ledgerOf = (a: { labels: Record<string, string> }): string => `${ledgerDir}/${a.labels.project ?? ""}/${a.labels.mission ?? ""}.jsonl`;
+  const compacts = keepCompacts({
+    cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
+    ports,
+    ours: (a) => statSync(ledgerOf(a), { throwIfNoEntry: false })?.isFile() === true,
+    ledger: (a) => {
+      let text = "";
+      try { text = readFileSync(ledgerOf(a), "utf8"); } catch { return null; }
+      return text.split("\n").flatMap((l) => { try { const v: unknown = JSON.parse(l); return v !== null && typeof v === "object" && !Array.isArray(v) ? [Object.fromEntries(Object.entries(v))] : []; } catch { return []; } });
+    },
+    say: (l) => say("lead-mcp: " + l + "\n"),
+  });
   // the mediator (server/mediator.ts): held notes go as one block per receiver a window; the config is read each look,
   // so "mediator": "off" sends what is held at the next look (the kill switch). It finds a lead as mission send does, on
   // the port the mission command gives (server/mission-port.ts); with none given, no mediator
@@ -373,7 +386,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // a second signal while closing: exit now
   for (const sig of sigs) process.once(sig, () => process.exit(1));
   accounts.close();
-  compacts.close();
+  await compacts.close();
   mailer?.close();
   await s.close();
   return 0;

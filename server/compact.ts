@@ -1,31 +1,55 @@
 // The compaction keeper (docs/research/compact.md): beside the rotation keeper in the lead MCP, it looks at the agents of
 // Mission's daemon and of each online host linked to it every minute, and sends "/compact" to an idle Claude agent with a
-// big context a little before its prompt cache expires (src/mission/compact.ts planCompacts). The text goes raw, with no
-// sender (with one, Paseo wraps it as a chat message), and queued: never into a running turn. A call it handled is kept
-// by host and agent, so one idle gap gets one "/compact". Nothing runs without "compact" in the config.
+// big context a little before its prompt cache expires (src/mission/compact.ts planCompacts). The clock is the last
+// model call in the agent's timeline, read only for a candidate whose snapshot changed since the last read; a daemon
+// with no timeline goes by updatedAt. The text goes raw, with no sender (with one, Paseo wraps it as a chat message),
+// and queued: never into a running turn. A call it handled is kept by host and agent, so one idle gap gets one
+// "/compact". Nothing runs without "compact" in the config.
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { type CompactDue, planCompacts } from "mission-core/compact.ts";
+import { type CompactDue, compactCandidates, type LastCall, lastModelCall, missionOver, planCompacts } from "mission-core/compact.ts";
 import { cfg } from "mission-core/deps.ts";
-import type { Config, PaseoPort, PortAgent } from "mission-core/types.ts";
+import type { Config, Line, PaseoPort, PortAgent, PortTimelineItem } from "mission-core/types.ts";
 
 const plan = operation({
   label: "compaction.plan",
   depends: { planCompacts },
-  run: ({ planCompacts }, { input }: { input: { agents: PortAgent[]; bases: Record<string, string>; now: number; handled: Record<string, string> } }) => planCompacts.run({ input }),
+  run: ({ planCompacts }, { input }: { input: { agents: PortAgent[]; bases: Record<string, string>; now: number; handled: Record<string, string>; calls: Record<string, LastCall> } }) => planCompacts.run({ input }),
 });
-const compaction = capsule({ label: "compaction", config: { cfg }, exports: { plan } });
+const candidates = operation({
+  label: "compaction.candidates",
+  depends: { compactCandidates },
+  run: ({ compactCandidates }, { input }: { input: { agents: PortAgent[]; bases: Record<string, string> } }) => compactCandidates.run({ input }),
+});
+const lastCall = operation({
+  label: "compaction.last-call",
+  depends: { lastModelCall },
+  run: ({ lastModelCall }, { input }: { input: { items: PortTimelineItem[] } }) => lastModelCall.run({ input }),
+});
+const over = operation({
+  label: "compaction.over",
+  depends: { missionOver },
+  run: ({ missionOver }, { input }: { input: { lines: Line[] } }) => missionOver.run({ input }),
+});
+const compaction = capsule({ label: "compaction", config: { cfg }, exports: { plan, candidates, lastCall, over } });
 
 export const COMPACT_MS = 60_000;
+/** the timeline items read for the last model call: a turn's tail, and the "/compact" and compaction after it */
+const TAIL = 30;
 
-/** What the keeper needs of a daemon: its agents, a send, and its providers' bases. */
-export type CompactPort = Pick<PaseoPort, "agents" | "send" | "providerBases">;
+/** What the keeper needs of a daemon: its agents, a send, its providers' bases and the agents' timelines. */
+export type CompactPort = Pick<PaseoPort, "agents" | "send" | "providerBases" | "timeline">;
 
 export interface KeepCompacts {
   /** the config, or how to read it: read at each look, so "compact" turned on or off needs no restart */
   cfg: Config | (() => Config);
   /** the ports for one look: Mission's daemon and each online host linked to it (server/lead-mcp.ts, as the rotation keeper) */
   ports: () => Promise<{ ports: ({ name: string; id?: string; port: CompactPort } | { name: string; error: string })[]; close: () => Promise<void> }>;
+  /** a lead this controller holds (its mission has a ledger here); none: every lead. A lead of another controller on a
+   *  linked host is not compacted from here (that controller does it). */
+  ours?: (lead: PortAgent) => boolean;
+  /** the ledger lines of a lead's mission, read only for a lead that is due; null: none here (it is not skipped) */
+  ledger?: (lead: PortAgent) => Line[] | null;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -34,9 +58,11 @@ export interface KeepCompacts {
 /** A "/compact" the keeper sent: on which host, to which agent. */
 export interface Sent extends CompactDue { host: string }
 
-/** Starts the keeper; no "compact" in the config: a look does nothing. look: one look now (the tests call it). */
-export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; close: () => void } {
+/** Starts the keeper; no "compact" in the config: a look does nothing. look: one look now (the tests call it). close:
+ *  no more looks, once the look in flight (if any) has ended. */
+export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; close: () => Promise<void> } {
   const now = o.now ?? Date.now;
+  const ours = o.ours ?? (() => true);
   const err = (e: unknown): string => (e instanceof Error ? e.message : String(e));
   let cfg: Config | null = typeof o.cfg === "function" ? null : o.cfg;
   const read = (): Config | null => {
@@ -46,19 +72,50 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
   };
   // per host (its id): agent id -> the stamp of the last model call it was sent "/compact" for
   const handled = new Map<string, Record<string, string>>();
+  // per host: agent id -> its last call as its timeline said, and the updatedAt it was read at (read again on a change)
+  const read1 = new Map<string, Map<string, { updatedAt: string; call: LastCall }>>();
+  let closed = false;
   const lookAt = async (c: Config, name: string, key: string, port: CompactPort): Promise<Sent[]> => {
-    const [agents, bases] = await Promise.all([
+    const [all, bases] = await Promise.all([
       port.agents("all"),
       port.providerBases?.().catch((e: unknown) => { o.say?.(`compact: ${name}: ${err(e)}; only "claude" counts as Claude there`); return {}; }) ?? {},
     ]);
+    const agents = all.filter((a) => a.labels.role !== "lead" || ours(a));
     const had = handled.get(key) ?? {};
     // an agent gone from the daemon is forgotten
     const mine: Record<string, string> = Object.fromEntries(Object.entries(had).filter(([id]) => agents.some((a) => a.id === id)));
     handled.set(key, mine);
+    const known = read1.get(key) ?? new Map<string, { updatedAt: string; call: LastCall }>();
+    read1.set(key, known);
+    for (const id of known.keys()) if (!agents.some((a) => a.id === id)) known.delete(id);
+    const toMs = (c.compact?.toMin ?? 0) * 60_000;
     const p = compaction({ cfg: c });
     const live = await createScope({ capsules: [p] }).ready;
     let due: CompactDue[];
-    try { due = live.run(p.plan, { input: { agents, bases, now: now(), handled: mine } }); } finally { await live.close(); }
+    try {
+      const calls: Record<string, LastCall> = {};
+      for (const a of live.run(p.candidates, { input: { agents, bases } })) {
+        const stamp = a.updatedAt ?? "", seen = known.get(a.id);
+        if (seen && seen.updatedAt === stamp) { calls[a.id] = seen.call; continue; }
+        // the last call is never after updatedAt: one toMin ago or more is not due, and needs no read
+        if (!port.timeline || now() - Date.parse(stamp) >= toMs) continue;
+        try {
+          const call = live.run(p.lastCall, { input: { items: await port.timeline(a.id, TAIL) } });
+          known.set(a.id, { updatedAt: stamp, call });
+          calls[a.id] = call;
+        } catch (e) { o.say?.(`compact: agent ${a.id.slice(0, 7)} on ${name}: ${err(e)}; its updatedAt stands for its last call`); }
+      }
+      due = live.run(p.plan, { input: { agents, bases, now: now(), handled: mine, calls } }).filter((one) => {
+        // a lead whose mission is done or parked: said once for this call, and left
+        const a = agents.find((x) => x.id === one.id);
+        const lines = a?.labels.role === "lead" ? o.ledger?.(a) ?? null : null;
+        const end = lines ? live.run(p.over, { input: { lines } }) : null;
+        if (!a || !end?.over) return true;
+        mine[one.id] = one.stamp;
+        o.say?.(`compact: agent ${one.id.slice(0, 7)} on ${name} (${a.labels.project}/${a.labels.mission}) left: ${end.why}`);
+        return false;
+      });
+    } finally { await live.close(); }
     const sent: Sent[] = [];
     for (const one of due) {
       const line = `agent ${one.id.slice(0, 7)} on ${name} (context ${Math.round(one.tokens / 1000)}k tokens, idle ${Math.round(one.idleMin)} min)`;
@@ -75,7 +132,7 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
   // each daemon in turn; one that fails says why, and the others go on
   const lookOnce = async (): Promise<Sent[]> => {
     const c = read();
-    if (!c?.compact) return [];
+    if (closed || !c?.compact) return [];
     const { ports, close } = await o.ports();
     try {
       const sent: Sent[] = [];
@@ -99,5 +156,12 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
     if (typeof unref === "function") unref.call(t);
     timer = t;
   }
-  return { look, close: () => clearInterval(timer) };
+  return {
+    look,
+    close: async () => {
+      closed = true;
+      clearInterval(timer);
+      await busy?.catch(() => {});
+    },
+  };
 }

@@ -91,6 +91,8 @@ export interface PaseoPort {
   providers?(): Promise<string[]>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
   providerBases?(): Promise<Record<string, string>>;
+  /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
+  timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   host?(serverId: string): Promise<PaseoPort>;
@@ -102,6 +104,8 @@ export interface PaseoPort {
 }
 /** One account's usage: "available", or why not (error: its words); each window, how full (null: not said), and when it
  *  resets ("": not said). */
+/** One item of an agent's timeline: its kind (assistant_message, tool_call, compaction, ...) and when it came. */
+export interface PortTimelineItem { type: string; at: string }
 export interface PortUsage { id: string; status: string; error: string; windows: { id: string; usedPct: number | null; resetsAt: string }[] }
 
 /** A call to Paseo that failed. The message is what the paseo CLI prints after "Error: ". */

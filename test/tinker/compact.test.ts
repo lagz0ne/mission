@@ -1,0 +1,307 @@
+// Idle compaction (server/compact.ts, src/mission/compact.ts): an idle Claude agent with a big context gets "/compact"
+// once in each idle gap, 45..56 minutes after its last model call (its timeline's; updatedAt when there is none), from
+// Mission's daemon and each linked host.
+import { expect, test } from "bun:test";
+
+import { exits } from "@tinkered/cli/test";
+import { capsule, createScope, operation } from "@tinkered/core";
+
+import { compactOf } from "../../server/core/config.ts";
+import { type CompactPort, keepCompacts } from "../../server/compact.ts";
+import { portOn } from "../../server/daemon-port.ts";
+import { compactCandidates, isClaude, type LastCall, lastModelCall, missionOver, planCompacts } from "../../src/mission/compact.ts";
+import { cfg } from "../../src/mission/deps.ts";
+import type { Config, Line, PortAgent, PortTimelineItem } from "../../src/mission/types.ts";
+
+type PlanIn = { agents: PortAgent[]; bases: Record<string, string>; now: number; handled: Record<string, string>; calls: Record<string, LastCall> };
+const plan = operation({ label: "test.compact.plan", depends: { planCompacts }, run: ({ planCompacts }, { input }: { input: PlanIn }) => planCompacts.run({ input }) });
+const pick = operation({ label: "test.compact.candidates", depends: { compactCandidates }, run: ({ compactCandidates }, { input }: { input: { agents: PortAgent[]; bases: Record<string, string> } }) => compactCandidates.run({ input }) });
+const claude = operation({ label: "test.compact.claude", depends: { isClaude }, run: ({ isClaude }, { input }: { input: { provider: string; bases: Record<string, string> } }) => isClaude.run({ input }) });
+const last = operation({ label: "test.compact.last", depends: { lastModelCall }, run: ({ lastModelCall }, { input }: { input: { items: PortTimelineItem[] } }) => lastModelCall.run({ input }) });
+const ended = operation({ label: "test.compact.over", depends: { missionOver }, run: ({ missionOver }, { input }: { input: { lines: Line[] } }) => missionOver.run({ input }) });
+const probe = capsule({ label: "probe", config: { cfg }, exports: { plan, pick, claude, last, ended } });
+
+const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
+  checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {} };
+const on: Config = { ...base, compact: { fromMin: 45, toMin: 56, minTokens: 100_000, skipLabels: ["role=hub-queue-worker"] } };
+const NOW = Date.parse("2026-12-21T09:00:00Z");
+const ago = (min: number, now = NOW): string => new Date(now - min * 60_000).toISOString();
+
+const LEAD = { role: "lead", project: "p", mission: "m" };
+const agent = (id: string, o: Partial<PortAgent> = {}): PortAgent => ({ id, title: null, status: "idle", labels: LEAD, metadata: {}, workspaceId: "w", cwd: "/w",
+  createdAt: ago(600), background: false, provider: "claude/claude-opus-5-5", updatedAt: ago(50), contextTokens: 200_000, busy: false, ...o });
+
+/** a scope of the probe that records its exits */
+const open = async (c: Config) => {
+  const p = probe({ cfg: c });
+  return { p, live: await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready };
+};
+type Open = Awaited<ReturnType<typeof open>>;
+/** runs one export of the probe in a scope that records its exits */
+async function inScope<T>(c: Config, f: (live: Open["live"], p: Open["p"]) => T): Promise<T> {
+  const { p, live } = await open(c);
+  try { return f(live, p); } finally { await live.close(); }
+}
+const planned = (c: Config, agents: PortAgent[], o: Partial<PlanIn> = {}): Promise<string[]> =>
+  inScope(c, (live, p) => live.run(p.plan, { input: { agents, bases: {}, now: NOW, handled: {}, calls: {}, ...o } }).map((d) => d.id));
+
+test("no compact in the config: nothing is due, no candidate", async () => {
+  expect(await planned(base, [agent("a1")])).toEqual([]);
+  expect(await inScope(base, (live, p) => live.run(p.pick, { input: { agents: [agent("a1")], bases: {} } }))).toEqual([]);
+});
+
+test("the candidates, before the clock: idle Claude leads with a big context, whatever their last call", async () => {
+  const lead = agent("a1", { updatedAt: ago(1) });
+  const got = await inScope(on, (live, p) => live.run(p.pick, { input: { agents: [lead, agent("a2", { contextTokens: 5 })], bases: {} } }));
+  expect(got).toEqual([lead]);
+});
+
+test("the due window: from fromMin (inside) to toMin (outside) after the last model call", async () => {
+  const agents = [agent("early", { updatedAt: ago(44.9) }), agent("from", { updatedAt: ago(45) }), agent("mid", { updatedAt: ago(50) }),
+    agent("last", { updatedAt: ago(55.9) }), agent("to", { updatedAt: ago(56) }), agent("late", { updatedAt: ago(120) }), agent("nodate", { updatedAt: undefined })];
+  expect(await planned(on, agents)).toEqual(["from", "mid", "last"]);
+});
+
+test("the timeline's last call wins over updatedAt (a title or label change moves updatedAt); a compaction since: not due", async () => {
+  // renamed 2 min ago, last model call 50 min ago: due by its call
+  const renamed = agent("renamed", { updatedAt: ago(2) });
+  expect(await planned(on, [renamed])).toEqual([]);
+  expect(await planned(on, [renamed], { calls: { renamed: { at: ago(50), compacted: false } } })).toEqual(["renamed"]);
+  expect(await planned(on, [renamed], { calls: { renamed: { at: ago(50), compacted: true } } })).toEqual([]);
+  // no model item in the tail: updatedAt stands
+  expect(await planned(on, [agent("old")], { calls: { old: { at: null, compacted: false } } })).toEqual(["old"]);
+});
+
+test("the last model call in a timeline tail: text, thinking or a tool call; a compaction after it is seen", async () => {
+  const run = (items: PortTimelineItem[]): Promise<LastCall> => inScope(on, (live, p) => live.run(p.last, { input: { items } }));
+  expect(await run([{ type: "user_message", at: "t1" }, { type: "tool_call", at: "t2" }, { type: "assistant_message", at: "t3" }, { type: "user_message", at: "t4" }]))
+    .toEqual({ at: "t3", compacted: false });
+  expect(await run([{ type: "reasoning", at: "t1" }, { type: "user_message", at: "t2" }, { type: "compaction", at: "t3" }])).toEqual({ at: "t1", compacted: true });
+  expect(await run([{ type: "user_message", at: "t1" }])).toEqual({ at: null, compacted: false });
+  expect(await run([])).toEqual({ at: null, compacted: false });
+});
+
+test("the context must be minTokens or more; no usage said: not due", async () => {
+  expect(await planned(on, [agent("small", { contextTokens: 99_999 }), agent("edge", { contextTokens: 100_000 }), agent("none", { contextTokens: undefined })])).toEqual(["edge"]);
+});
+
+test("only an idle agent with nothing running, queued or waiting on a permission", async () => {
+  expect(await planned(on, [agent("run", { status: "running" }), agent("err", { status: "error" }), agent("busy", { busy: true }), agent("idle")])).toEqual(["idle"]);
+});
+
+test("Claude only: claude, a model after it, a profile whose extends chain leads to claude; codex and loops are skipped", async () => {
+  const bases = { "claude-longterm": "claude", "claude-deep": "claude-longterm", "my-codex": "codex", loop1: "loop2", loop2: "loop1" };
+  const agents = [agent("plain", { provider: "claude" }), agent("profile", { provider: "claude-longterm/claude-opus-5-5" }), agent("deep", { provider: "claude-deep" }),
+    agent("codex", { provider: "codex/gpt-5.5" }), agent("other", { provider: "my-codex" }), agent("loop", { provider: "loop1" }), agent("none", { provider: undefined })];
+  expect(await planned(on, agents, { bases })).toEqual(["plain", "profile", "deep"]);
+  // with no bases from the daemon, a profile does not count
+  expect(await planned(on, agents)).toEqual(["plain"]);
+  expect(await inScope(on, (live, p) => live.run(p.claude, { input: { provider: "self", bases: { self: "self" } } }))).toBe(false);
+});
+
+test("Mission's leads only by default: a lead is compacted, a plain chat is not; everyone: true takes the chat", async () => {
+  const agents = [agent("lead"), agent("chat", { labels: {} }), agent("half", { labels: { role: "lead", project: "p" } }), agent("worker", { labels: { role: "hub-queue-worker" } })];
+  expect(await planned(on, agents)).toEqual(["lead"]);
+  const all: Config = { ...on, compact: { fromMin: 45, toMin: 56, minTokens: 100_000, skipLabels: ["role=hub-queue-worker"], everyone: true } };
+  expect(await planned(all, agents)).toEqual(["lead", "chat", "half"]);
+});
+
+test("skipLabels leaves agents out: key=value, or key for any value", async () => {
+  const agents = [agent("lead"), agent("tmp", { labels: { ...LEAD, scratch: "1" } }), agent("hub", { labels: { ...LEAD, role: "hub-queue-worker" } })];
+  expect(await planned(on, agents)).toEqual(["lead", "tmp"]);
+  const narrow: Config = { ...on, compact: { fromMin: 45, toMin: 56, minTokens: 100_000, skipLabels: ["scratch"] } };
+  expect(await planned(narrow, agents.slice(0, 2))).toEqual(["lead"]);
+});
+
+test("a mission is over: done (legs, none now, next or ask) or parked (its last line is the retire step)", async () => {
+  const run = (lines: Line[]) => inScope(on, (live, p) => live.run(p.ended, { input: { lines } }));
+  const leg = (id: string, state: string): Line => ({ t: "2026-12-21T08:00:00Z", by: "x", kind: "leg", leg: id, state, text: id });
+  expect(await run([leg("a", "done"), leg("b", "cut")])).toEqual({ over: true, why: "its mission is done" });
+  expect(await run([leg("a", "done"), leg("b", "next")])).toEqual({ over: false, why: "" });
+  expect(await run([leg("a", "now"), { t: "x", by: "x", stream: "-", kind: "step", text: "retired: 0 open streams parked; claims freed: none" }])).toEqual({ over: true, why: "its mission is parked" });
+  expect(await run([])).toEqual({ over: false, why: "" });
+});
+
+test("once in each idle gap: the call handled is not due again; a new call is", async () => {
+  expect(await planned(on, [agent("a1")], { handled: { a1: ago(50) } })).toEqual([]);
+  expect(await planned(on, [agent("a1", { updatedAt: ago(46) })], { handled: { a1: ago(50) } })).toEqual(["a1"]);
+});
+
+test("the config word: an object turns it on with defaults; a bad window falls back; anything else is off", () => {
+  const dflt = { fromMin: 45, toMin: 56, minTokens: 100_000, skipLabels: ["role=hub-queue-worker"] };
+  expect(compactOf({})).toEqual({ compact: dflt });
+  expect(compactOf({ fromMin: 40, toMin: 50, minTokens: 200_000, skipLabels: ["role=lead", 3, ""] })).toEqual({ compact: { fromMin: 40, toMin: 50, minTokens: 200_000, skipLabels: ["role=lead"] } });
+  expect(compactOf({ skipLabels: [] })).toEqual({ compact: { ...dflt, skipLabels: [] } });
+  expect(compactOf({ everyone: true })).toEqual({ compact: { ...dflt, everyone: true } });
+  expect(compactOf({ everyone: "yes" })).toEqual({ compact: dflt });
+  expect(compactOf({ fromMin: 60, toMin: 50, minTokens: "x" })).toEqual({ compact: dflt });
+  expect(compactOf(undefined)).toEqual({});
+  expect(compactOf(true)).toEqual({});
+  expect(compactOf([])).toEqual({});
+});
+
+test("the daemon port gives the context tokens, busy, the providers' bases and the timeline tail", async () => {
+  const snap = (id: string, o: Record<string, unknown>) => ({ agent: { id, title: null, status: "idle", labels: {}, cwd: "/w", createdAt: ago(9), provider: "claude", ...o } });
+  const asked: unknown[] = [];
+  const client = {
+    fetchAgents: async () => ({ entries: [
+      snap("a", { lastUsage: { contextWindowUsedTokens: 123_000 }, activeTurn: null, nextTurnPending: false, pendingPermissions: [] }),
+      snap("b", { nextTurnPending: true }), snap("c", { pendingPermissions: [{ id: "p" }] }), snap("d", { activeTurn: { turnId: "t", startedAt: null } }),
+    ], pageInfo: {} }),
+    getDaemonConfig: async () => ({ config: { providers: { "claude-longterm": { extends: "claude" }, codex: { enabled: true }, x: null } } }),
+    fetchAgentTimeline: async (id: string, opts: unknown) => {
+      asked.push([id, opts]);
+      return { entries: [{ item: { type: "assistant_message", text: "hi" }, timestamp: "t1", seqStart: 1 }, { item: { type: "compaction" }, timestamp: "t2", seqStart: 2 }] };
+    },
+  };
+  const port = portOn(client);
+  const got = await port.agents("all");
+  expect(got.map((a) => [a.id, a.contextTokens ?? null, a.busy])).toEqual([["a", 123_000, false], ["b", null, true], ["c", null, true], ["d", null, true]]);
+  expect(await port.providerBases?.()).toEqual({ "claude-longterm": "claude" });
+  expect(await port.timeline?.("a", 30)).toEqual([{ type: "assistant_message", at: "t1" }, { type: "compaction", at: "t2" }]);
+  expect(asked).toEqual([["a", { direction: "tail", limit: 30, projection: "projected" }]]);
+  // a daemon with no getDaemonConfig: no bases
+  expect(await portOn({}).providerBases?.()).toEqual({});
+});
+
+/** A fake daemon: its agents, its providers' bases, timelines by agent, and the sends it got. */
+const fakePort = (agents: () => PortAgent[], o: { bases?: Record<string, string>; fail?: string; timelines?: Record<string, PortTimelineItem[]> } = {}): CompactPort & { sent: string[]; reads: string[] } => {
+  const sent: string[] = [], reads: string[] = [];
+  return {
+    sent, reads,
+    agents: async () => agents(),
+    providerBases: async () => o.bases ?? {},
+    ...(o.timelines ? { timeline: async (id: string) => { reads.push(id); return o.timelines?.[id] ?? []; } } : {}),
+    send: async (id, text, how) => {
+      if (o.fail) throw new Error(o.fail);
+      sent.push(`${id} ${text} steer=${how.steer} from=${how.from}`);
+      return {};
+    },
+  };
+};
+
+test("the keeper sends a raw, queued /compact once per gap, on each host, and says so", async () => {
+  let clock = NOW;
+  let home = [agent("aaaaaaa-1"), agent("bbbbbbb-2", { provider: "codex" })];
+  const homePort = fakePort(() => home);
+  const far = fakePort(() => [agent("ccccccc-3", { provider: "claude-longterm", updatedAt: ago(47), contextTokens: 150_400 })], { bases: { "claude-longterm": "claude" } });
+  const said: string[] = [];
+  let closes = 0;
+  const k = keepCompacts({
+    cfg: on,
+    ports: async () => ({ ports: [{ name: "home", id: "home", port: homePort }, { name: "box", error: "its route did not open: no" }, { name: "far", id: "srv-f", port: far }], close: async () => { closes++; } }),
+    say: (l) => said.push(l), now: () => clock, everyMs: 0,
+  });
+  expect((await k.look()).map((s) => `${s.host} ${s.id}`)).toEqual(["home aaaaaaa-1", "far ccccccc-3"]);
+  expect(homePort.sent).toEqual(["aaaaaaa-1 /compact steer=false from="]);
+  expect(far.sent).toEqual(["ccccccc-3 /compact steer=false from="]);
+  expect(said).toEqual([
+    "compact: sent to agent aaaaaaa on home (context 200k tokens, idle 50 min)",
+    "compact: box: its route did not open: no",
+    "compact: sent to agent ccccccc on far (context 150k tokens, idle 47 min)",
+  ]);
+  // a minute later, the same gap: nothing again
+  clock += 60_000;
+  expect(await k.look()).toEqual([]);
+  expect(homePort.sent.length).toBe(1);
+  // the agent worked again and went idle: a new gap, a new /compact
+  home = [agent("aaaaaaa-1", { updatedAt: ago(46, clock) })];
+  expect((await k.look()).map((s) => s.id)).toEqual(["aaaaaaa-1"]);
+  expect(closes).toBe(3);
+  await k.close();
+});
+
+test("the keeper reads the timeline once per snapshot change: a renamed agent is due by its last call, a compacted one is not", async () => {
+  let clock = NOW;
+  let agents = [agent("aaaaaaa-1", { updatedAt: ago(1) }), agent("bbbbbbb-2", { updatedAt: ago(1) }), agent("ccccccc-3", { updatedAt: ago(90) })];
+  const port = fakePort(() => agents, { timelines: {
+    "aaaaaaa-1": [{ type: "assistant_message", at: ago(50) }],
+    "bbbbbbb-2": [{ type: "assistant_message", at: ago(50) }, { type: "user_message", at: ago(3) }, { type: "compaction", at: ago(2) }],
+  } });
+  const k = keepCompacts({ cfg: on, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), now: () => clock, everyMs: 0 });
+  expect((await k.look()).map((s) => s.stamp)).toEqual([ago(50)]);
+  // ccccccc-3 changed 90 min ago: its last call is older still, no read
+  expect(port.reads).toEqual(["aaaaaaa-1", "bbbbbbb-2"]);
+  clock += 60_000;
+  expect(await k.look()).toEqual([]);
+  expect(port.reads.length).toBe(2);
+  // a change: read again
+  agents = [agent("aaaaaaa-1", { updatedAt: ago(0) })];
+  await k.look();
+  expect(port.reads).toEqual(["aaaaaaa-1", "bbbbbbb-2", "aaaaaaa-1"]);
+  await k.close();
+});
+
+test("the keeper leaves a lead whose mission is done (said once), and a lead of another controller", async () => {
+  const said: string[] = [];
+  const port = fakePort(() => [agent("aaaaaaa-1"), agent("bbbbbbb-2", { labels: { role: "lead", project: "p", mission: "done" } }), agent("ccccccc-3", { labels: { role: "lead", project: "p", mission: "far" } })]);
+  const done: Line[] = [{ t: "x", by: "x", kind: "leg", leg: "a", state: "done", text: "a" }];
+  let reads = 0;
+  const k = keepCompacts({
+    cfg: on, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW, everyMs: 0,
+    ours: (a) => a.labels.mission !== "far",
+    ledger: (a) => { reads++; return a.labels.mission === "done" ? done : null; },
+  });
+  expect((await k.look()).map((s) => s.id)).toEqual(["aaaaaaa-1"]);
+  expect(said).toEqual(["compact: agent bbbbbbb on home (p/done) left: its mission is done", "compact: sent to agent aaaaaaa on home (context 200k tokens, idle 50 min)"]);
+  expect(reads).toBe(2);
+  await k.look();
+  expect(said.length).toBe(2);
+  expect(port.sent).toEqual(["aaaaaaa-1 /compact steer=false from="]);
+});
+
+test("a timeline that fails: updatedAt stands, and the keeper says so", async () => {
+  const said: string[] = [];
+  const port: CompactPort = { ...fakePort(() => [agent("aaaaaaa-1")]), timeline: async () => { throw new Error("Failed to fetch the agent timeline: gone"); } };
+  const k = keepCompacts({ cfg: on, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW, everyMs: 0 });
+  expect((await k.look()).map((s) => s.id)).toEqual(["aaaaaaa-1"]);
+  expect(said[0]).toBe("compact: agent aaaaaaa on home: Failed to fetch the agent timeline: gone; its updatedAt stands for its last call");
+});
+
+test("the keeper with no compact does nothing; a send that fails is said and tried at the next look", async () => {
+  let opened = 0;
+  const none = keepCompacts({ cfg: base, ports: async () => { opened++; throw new Error("no"); }, everyMs: 0 });
+  expect(await none.look()).toEqual([]);
+  expect(opened).toBe(0);
+  const said: string[] = [];
+  const port = fakePort(() => [agent("aaaaaaa-1")], { fail: "Failed to send message: gone" });
+  const k = keepCompacts({ cfg: on, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW, everyMs: 0 });
+  await k.look(); await k.look();
+  expect(said).toEqual([
+    "compact: not sent to agent aaaaaaa on home (context 200k tokens, idle 50 min): Failed to send message: gone",
+    "compact: not sent to agent aaaaaaa on home (context 200k tokens, idle 50 min): Failed to send message: gone",
+  ]);
+});
+
+test("a keeper that reads its config at each look starts once compact is on; a file that breaks keeps the last", async () => {
+  let c: Config = base, broken = false;
+  const said: string[] = [];
+  const port = fakePort(() => [agent("aaaaaaa-1")]);
+  const k = keepCompacts({ cfg: () => { if (broken) throw new Error("bad json"); return c; }, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW, everyMs: 0 });
+  expect(await k.look()).toEqual([]);
+  c = on; broken = true;
+  expect(await k.look()).toEqual([]);
+  broken = false;
+  expect((await k.look()).map((s) => s.id)).toEqual(["aaaaaaa-1"]);
+  expect(said[0]).toBe("compact: bad json; the last config stays");
+});
+
+test("the timer looks by itself; close waits for the look in flight and stops the next", async () => {
+  let opened = 0, release = (): void => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  const port = fakePort(() => [agent("aaaaaaa-1")]);
+  const k = keepCompacts({ cfg: on, ports: async () => { opened++; await gate; return { ports: [{ name: "home", port }], close: async () => {} }; }, now: () => NOW, everyMs: 5 });
+  while (opened === 0) await Bun.sleep(2);
+  let closed = false;
+  const closing = k.close().then(() => { closed = true; });
+  await Bun.sleep(20);
+  // the look in flight holds close
+  expect(closed).toBe(false);
+  release();
+  await closing;
+  expect(port.sent).toEqual(["aaaaaaa-1 /compact steer=false from="]);
+  await Bun.sleep(20);
+  // no look after close
+  expect(opened).toBe(1);
+  expect(await k.look()).toEqual([]);
+});

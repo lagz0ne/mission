@@ -182,8 +182,11 @@ export interface TerminalRequest { cwd: string; workspaceId: string; name: strin
 /** fallback: the accounts a lead goes to, in order, when every account of the rotation is out (Engines; the human,
  *  12-19: "fallbacks"); a lead there runs on that account's own default model */
 /** "compact" in the config: the idle minutes after the last model call in which "/compact" is sent (from, to), and the
- *  least context in tokens worth a compaction */
-export interface Compact { fromMin: number; toMin: number; minTokens: number }
+ *  least context in tokens worth a compaction; skipLabels: the agents left out, by a label ("key=value", or "key" for any
+ *  value; ["role=hub-queue-worker"] when not given); everyone: every idle Claude agent, not only Mission's leads */
+export interface Compact { fromMin: number; toMin: number; minTokens: number; skipLabels: string[]; everyone?: boolean }
+/** One item of an agent's timeline: its kind (assistant_message, tool_call, compaction, ...) and when it came. */
+export interface PortTimelineItem { type: string; at: string }
 export interface Rotation { accounts: string[]; switchAt: number; fallback?: string[] }
 /** One account's usage as the daemon reports it: "available", or why not (error: its words); each window with how full
  *  it is (null: not said) and when it resets ("" : not said). */
@@ -222,6 +225,8 @@ export interface PaseoPort {
   providers?(): Promise<string[]>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
   providerBases?(): Promise<Record<string, string>>;
+  /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
+  timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   host?(serverId: string): Promise<PaseoPort>;

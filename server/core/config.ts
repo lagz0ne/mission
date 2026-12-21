@@ -31,7 +31,7 @@ export interface Config {
   /** "rotation": the accounts a lead may run on, and the used % at which one is out (mission/account-auto-rotation) */
   rotation?: { accounts: string[]; switchAt: number; fallback?: string[] };
   /** "compact": idle compaction (server/compact.ts); none: no compaction */
-  compact?: { fromMin: number; toMin: number; minTokens: number };
+  compact?: { fromMin: number; toMin: number; minTokens: number; skipLabels: string[]; everyone?: boolean };
   /** the mediator of lead messages (docs/missions/mission-mediator.md): "off" (left out) or "shadow"; mission_send reads it */
   mediator?: "off" | "shadow" | "on";
   /** on: the minutes of a receiver's window (mediatorWindow; 15) */
@@ -56,16 +56,21 @@ export function rotationOf(v: unknown): { rotation?: { accounts: string[]; switc
   return { rotation: { accounts, switchAt: Number.isFinite(at) && at > 0 && at <= 100 ? at : 95, ...(fallback.length ? { fallback } : {}) } };
 }
 
-/** "compact": { "fromMin": <idle minutes, 45>, "toMin": <idle minutes, 56>, "minTokens": <context tokens, 100000> }.
- *  An object turns idle compaction on; anything else (or none): off. A window that is not from < to falls back to 45..56. */
-export function compactOf(v: unknown): { compact?: { fromMin: number; toMin: number; minTokens: number } } {
+/** "compact": { "fromMin": <idle minutes, 45>, "toMin": <idle minutes, 56>, "minTokens": <context tokens, 100000>,
+ *  "skipLabels": [<"key=value" or "key">, ...; ["role=hub-queue-worker"]], "everyone": <true: every idle Claude agent;
+ *  else Mission's leads only> }. An object turns idle compaction on; anything else (or none): off. A window that is not
+ *  from < to falls back to 45..56. */
+export function compactOf(v: unknown): { compact?: { fromMin: number; toMin: number; minTokens: number; skipLabels: string[]; everyone?: boolean } } {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
   const word = (k: string, dflt: number): number => {
     const n = Number(k in v ? Reflect.get(v, k) : dflt);
     return Number.isFinite(n) && n >= 0 ? n : dflt;
   };
   const fromMin = word("fromMin", 45), toMin = word("toMin", 56);
-  return { compact: { ...(fromMin < toMin ? { fromMin, toMin } : { fromMin: 45, toMin: 56 }), minTokens: word("minTokens", 100000) } };
+  const skip: unknown = "skipLabels" in v ? Reflect.get(v, "skipLabels") : undefined;
+  const skipLabels = Array.isArray(skip) ? skip.filter((s): s is string => typeof s === "string" && s !== "") : ["role=hub-queue-worker"];
+  return { compact: { ...(fromMin < toMin ? { fromMin, toMin } : { fromMin: 45, toMin: 56 }), minTokens: word("minTokens", 100000), skipLabels,
+    ...("everyone" in v && Reflect.get(v, "everyone") === true ? { everyone: true } : {}) } };
 }
 
 /** "worktrees": a list of project names, or { <project>: { "setup": "<command>" } }. */
