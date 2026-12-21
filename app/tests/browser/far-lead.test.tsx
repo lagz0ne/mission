@@ -225,6 +225,12 @@ const sure = () =>
 const footLine = () =>
   document.querySelector<HTMLElement>("[data-admin='mission/zero-issues'] [data-admin-lead]");
 
+/** What the chat pane, the foot line and its word say; the foot line, or the page when it is not drawn. */
+const paneText = () => document.querySelector("[data-chat-pane]")?.textContent ?? "";
+const footText = () => footLine()?.textContent ?? "";
+const footWord = () => footLine()?.querySelector("[data-lead-word]")?.textContent;
+const footOrBody = () => footLine() ?? document.body;
+
 /** A pick from the foot's one menu, Actions, with a yes to its question. */
 const fromFoot = async (name: string, yes: string) => {
   await click(named(footLine() ?? document.body, "Actions"));
@@ -273,8 +279,7 @@ test("a far lead retires from its foot: its turn stopped through its host, and t
       ],
     },
   });
-  const pane = () => document.querySelector("[data-chat-pane]");
-  await expect.poll(() => pane()?.textContent ?? "").toContain("Built on far.");
+  await expect.poll(() => paneText()).toContain("Built on far.");
 
   await fromFoot("Stop and retire", "Stop and retire");
   await expect.poll(() => screen.routed).toContain("cancelAgent srv-far");
@@ -285,18 +290,20 @@ test("a far lead retires from its foot: its turn stopped through its host, and t
 
   // the lead is gone from its host's list, and the retire runs still: its chat stays, the foot says it retires
   await new Promise((done) => setTimeout(done, 200));
-  expect(pane()?.textContent ?? "").toContain("Built on far.");
-  expect(footLine()?.querySelector("[data-lead-word]")?.textContent).toBe("The mission retires");
-  expect(footLine()?.textContent).not.toContain("No lead");
+  expect(paneText()).toContain("Built on far.");
+  expect(footWord()).toBe("The mission retires");
+  expect(footText()).not.toContain("No lead");
+  // and no menu while it runs: no Start a lead, no second retire
+  expect(named(footOrBody(), "Actions")).toBeUndefined();
 
   // retired: it goes to / (go, which this test page leaves out); the chat stays until then
   open();
   await expect.poll(() => screen.asked.filter((one) => one.startsWith("retire")).length).toBe(1);
   await new Promise((done) => setTimeout(done, 100));
-  expect(pane()?.textContent ?? "").toContain("Built on far.");
-  expect(screen.tab.controller(retiring).get()).toEqual({
-    mission: "mission/zero-issues",
-    lead: "far-zero-issues",
-  });
+  expect(paneText()).toContain("Built on far.");
+
+  // the page goes: the hold is put away, so a lead of the mission started again is never the old one
+  await act(() => screen.router.navigate({ to: "/" }));
+  await expect.poll(() => screen.tab.controller(retiring).get()).toEqual({ mission: "", lead: "" });
   await screen.close();
 });

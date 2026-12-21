@@ -616,7 +616,7 @@ function FootLine(props: {
   lead: { id: string; status: string } | undefined;
   /** its lead runs on a linked host: said with the host, and no second one starts here */
   far: LeadAt | undefined;
-  /** a retire runs and its lead is archived already: said so, and the menu is off */
+  /** a retire runs and its lead is archived already: said so, and no menu */
   retiring: boolean;
   busy: boolean;
   starting: boolean;
@@ -632,9 +632,12 @@ function FootLine(props: {
       className="flex min-w-0 items-center gap-3"
     >
       <FootWord retiring={props.retiring} far={props.far} status={props.lead?.status ?? ""} />
-      <FootMenu busy={props.busy || props.stopping || props.retiring}>
-        <Commands look={{ kind: "foot" }} {...props} far={props.far !== undefined} />
-      </FootMenu>
+      {/* a retire that runs: nothing to do here until it ends */}
+      {props.retiring ? null : (
+        <FootMenu busy={props.busy || props.stopping}>
+          <Commands look={{ kind: "foot" }} {...props} far={props.far !== undefined} />
+        </FootMenu>
+      )}
     </div>
   );
 }

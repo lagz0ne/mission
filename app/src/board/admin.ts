@@ -1,4 +1,4 @@
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { stop } from "@/paseo/feed";
@@ -20,6 +20,30 @@ export const retireAsked = data<string>({ label: "board.retireAsked", initial: "
 export const retiring = data<{ mission: string; lead: string }>({
   label: "board.retiring",
   initial: { mission: "", lead: "" },
+});
+
+/**
+ * A mission page's hold on a retire's lead: a ref for each mission, drawn on its page; as the page goes (a retire that
+ * went goes to "/"), the hold is put away, so a later lead of a mission started again is never this one.
+ */
+export const retiringHold = resource({
+  label: "board.retiringHold",
+  depends: { held: retiring.controller },
+  factory: ({ held }) => {
+    const refs = new Map<string, (node: HTMLElement | null) => () => void>();
+    return {
+      of: (key: string) => {
+        const known = refs.get(key);
+        if (known) return known;
+
+        const hold = () => () => {
+          if (held.get().mission === key) held.set({ mission: "", lead: "" });
+        };
+        refs.set(key, hold);
+        return hold;
+      },
+    };
+  },
 });
 
 /** Opens the retire question of a mission (`<project>/<slug>`), or shuts it (""). */

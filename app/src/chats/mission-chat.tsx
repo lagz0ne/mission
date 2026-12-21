@@ -11,7 +11,7 @@ import {
 import { useCallback, type ReactNode } from "react";
 
 import { board } from "@/board";
-import { retiring } from "@/board/admin";
+import { retiring, retiringHold } from "@/board/admin";
 import { answered } from "@/board/answer";
 import { AskText } from "@/board/ask-view";
 import { Answer } from "@/board/asks-screen";
@@ -782,6 +782,7 @@ export function MissionChat({ project, slug }: Key) {
   const one = pick.kind === "one" ? pick.lead : undefined;
   // a retire that runs keeps its lead's chat: `mission retire` archives the lead first (retiring, board/admin.ts)
   const held = useData(retiring, (now) => (now.mission === `${project}/${slug}` ? now.lead : ""));
+  const retireHold = useResource(retiringHold);
   const lead = leads.heldOver(pick, held)
     ? held
     : one && (one.server === "" || routed[one.agent.id] === one.server)
@@ -794,6 +795,8 @@ export function MissionChat({ project, slug }: Key) {
   return (
     <>
       <Paged lead={lead}>
+        {/* a retire's lead, held while the page shows: put away as the page goes */}
+        <span hidden ref={retireHold.of(`${project}/${slug}`)} />
         <TopBar
           desktopOnly
           back={false}
