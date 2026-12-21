@@ -85,8 +85,26 @@ const GRANTING: [string, string[]][] = [
   [".claude/settings.local.json", CLAUDE_SETTINGS],
   [".pi/agent/settings.json", ["packages", "extensions", "skills", "prompts"]],
 ];
-// Codex config words that add servers, instructions or a program to run, outside a comment.
-const CODEX_WORDS = /^[^#\n]*\b(mcp_servers|developer_instructions|experimental_instructions_file|model_instructions_file)\b|^\s*["']?notify["']?\s*=|^\s*\[\s*["']?hooks\b/m;
+// Codex config that adds servers, instructions or a program to run. Read line by line in one pass:
+// no multiline anchor and no overlapping repeats, so no 16 MiB file can stall the open.
+// A whole-line comment is skipped. Anything else is read whole, so a # inside a string hides nothing.
+// A hooks key is refused under any table: a fake header in a multi-line string could hide a root one.
+// A word in a path (a project folder named mcp_servers) is refused too: one plain rule, no parser.
+// A quoted key with a backslash escape can spell any of the words (mcp\u005fservers): refuse a line
+// with a backslash and then a quote before = or a dot (or ] in a table header).
+const CODEX_WORD = /\b(?:mcp_servers|developer_instructions|experimental_instructions_file|model_instructions_file)\b/;
+function codexRefused(text: string): boolean {
+  for (const raw of text.split("\n")) {
+    const line = raw.trimStart();
+    if (line.startsWith("#")) continue;
+    // notify or hooks as one part of any key: at the line start, after a dot, {, a comma or [,
+    // and before =, a dot or ]. That covers root, dotted, inline, header and profile spellings.
+    if (CODEX_WORD.test(line) || /(?:^|[{,.\[])[ \t]*["']?(?:notify|hooks)["']?[ \t]*[=.\]]/.test(line)) return true;
+    const at = line.indexOf("\\");
+    if (at >= 0 && (line.startsWith("[") ? /"[ \t]*[=.\]]/ : /"[ \t]*[=.]/).test(line.slice(at))) return true;
+  }
+  return false;
+}
 // The most of one settings file read, and of Claude's own store listed.
 const MAX_FILE = 16 << 20, MAX_STORE = 8192;
 // A real folder of private regular files, with no folder or link inside.
@@ -164,7 +182,7 @@ function checkInputs(home: string) {
   // copy must not name servers, plugins, hooks or instructions of its own.
   for (const [path, keys] of GRANTING) refuseKeys(home, path, keys);
   const codex = settingsText(home, ".codex/config.toml");
-  if (codex !== undefined && CODEX_WORDS.test(codex)) {
+  if (codex !== undefined && codexRefused(codex)) {
     throw new Error("Mission isolation refuses .codex/config.toml with MCP servers, instructions or notify of its own. Use Mission grants and rules.");
   }
 }
