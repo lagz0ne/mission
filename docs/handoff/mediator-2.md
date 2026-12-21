@@ -7,28 +7,23 @@ The human, 13:04: no hand-offs or shared files inside a mission; the lead does m
 the doer makes the mission meet its goal (builds, commits, ships). Text: docs/research/mediator-2/doer-rules.md.
 
 ## Mission
-A lead on a long run works as a mediator by default: it plans, hands the build to workers, checks their proof,
-and stays free to talk with the human and the other leads.
+A lead on a long run works as a pair with one doer: the doer builds, tests, commits and ships toward the goal;
+the lead talks with the human and the other leads, reads, and takes every interruption (the human, 12-21 13:01, 13:04).
 
 ## Done when
-- `mission rules <p>/<s>` for a lead says the mediator way as the default, with no "if long-running" hedge:
-  the lead hands each build leg to a worker, and does only small steps itself (test: `bun test test/session.test.ts`).
-- The rules say what a hand-off holds: worker id, scope, check, on the ledger stream (`mission open ... --owner`
-  or the log line). A lead after a compaction finds each live worker from the ledger alone (test in test/session.test.ts).
-- The two cores (src/mission/texts.ts, server/core/texts.ts) print the same rules (golden tests pass).
-- After go-live: over one day, leads with 3+ build legs hand at least half of the build legs to workers,
-  measured by a script over the ledgers (owner on the stream is not the lead). Today's number is measured first.
-
-- A mission can switch on demand: `mission mode <p>/<s> mediator|solo` writes a ledger line; `mission rules`
-  then prints the mediator lines (or not). The switch outlives a compaction and a new lead (test in test/session.test.ts).
-
-- Speed: a worker's report reaches the mediator lead without the mailbox window, and the lead is not woken
-  by every small event (the human, 12-21 08:10: "the biggest catch is the speed"). Measured before and after.
-- Workers share the mission's one worktree (the human, 12-21 08:45: many worktrees hurt speed). Files are claimed per leg;
-  `mission who` shows which leg and worker holds a file; a claimed file blocks another leg of the same mission.
-
-- The loop: once a mission has its goal, the lead runs leg after leg on its own, like /goal or /loop, until the
-  goal's checks pass or the human retires it (the human, 12-21 08:14). It stops early only when an ask blocks every leg left.
+(Rewritten 12-21 14:35 for the doer model. The first list, with workers per leg and claims per leg, is in git history.)
+- `mission rules <p>/<s>` prints the pair: one doer builds, the lead talks; --long starts as mediator; any mission
+  switches with a `Mode:` line on its page (test/doer.test.ts, test/session.test.ts). Shipped d2b30cf9.
+- After a compaction or a new lead, the lead finds its doer from the page (`Doer: <id>`) (rules text; test/doer.test.ts).
+- The two cores print the same rules (golden tests).
+- The loop: the Stop hook holds a lead's turn end while a leg is ready and no doer runs; WAITING: jobs passes; on smith
+  and on vibea (test/loop-hold.test.ts, test/far-hold.test.ts; live hold seen 14:24 on smith).
+- A doer writes its own mission's ledger, at home and on far hosts, and never another mission's (test/far-doer.test.ts;
+  live: the work/perf doer, 14:32, as paseo-3267081@vibea).
+- Speed: a doer's report reaches the lead on finish, not through the mailbox; turn times before and after the fix are on
+  this page (scripts/turn-times.ts).
+- Day count: over the day after 12-21 14:00, the pair missions do at least half of their build legs by a doer
+  (scripts/delegation.ts --missions ... --since 2026-12-21T14:00:00Z). Baseline before: 4 of 503 build legs (1%).
 
 ## Not in
 - A new command to start a worker. The lead uses the tool its harness gives (sub-agent or Paseo agent).
@@ -37,7 +32,7 @@ and stays free to talk with the human and the other leads.
 - The mailbox (mission-mediator, done). The reporter's rules.
 
 ## Must not
-- Change the live tools in `~/.local/bin` or `~/.claude/settings.json`. Go-live waits on the human.
+- Change the live tools in `~/.local/bin`, `~/.claude/settings.json` or a far host's files without the human's yes (each go-live so far: 10:33, 12:38, 13:05, 13:56, 14:31).
 - Break old ledgers: a stream with no owner still reads.
 
 ## Verify
