@@ -81,6 +81,36 @@ const lead = (id: string, slug: string, status: string) => ({
   project: { projectName: "mission" },
 });
 
+/** A mission's doer as the daemon lists it (the pair), by its status and its change time; its parent the mission's lead. */
+const doer = (
+  slug: string,
+  status: string,
+  updatedAt = "2026-12-11T12:00:00Z",
+  id = `doer-${slug}`,
+  createdAt = "2026-12-11T11:00:00Z",
+) => {
+  const one = lead(id, slug, status);
+  return {
+    ...one,
+    agent: {
+      ...one.agent,
+      title: `doer: mission/${slug}`,
+      createdAt,
+      updatedAt,
+      labels: {
+        role: "doer",
+        project: "mission",
+        mission: slug,
+        "paseo.parent-agent-id": `lead-${slug}`,
+      },
+    },
+  };
+};
+
+/** The doers given (`<slug>: <status>`), as the daemon lists them; none given: none. */
+const doersListed = (doers: Record<string, string> = {}) =>
+  JSON.parse(JSON.stringify(Object.entries(doers).map(([slug, status]) => doer(slug, status))));
+
 /** The daemon's hosts when a test has far leads: one linked host, online. */
 const farHosts = {
   self: { label: "home" },
@@ -117,6 +147,8 @@ export async function openMission(
   given: {
     missions: Mission[];
     leads?: Record<string, string>;
+    /** The missions' doers (the pair), by slug: their status; the doer's id `doer-<slug>`. */
+    doers?: Record<string, string>;
     hold?: Record<string, Promise<void>>;
     pageFails?: number;
     pageGate?: { held: Promise<void> };
@@ -188,7 +220,7 @@ export async function openMission(
       ),
     );
   const fake = fakeLink(
-    listed(given.leads ?? {}),
+    [...listed(given.leads ?? {}), ...doersListed(given.doers)],
     false,
     {
       call: async (method, args, server) => {
@@ -422,6 +454,25 @@ export async function openMission(
     /** Each chat follow, as "<agent> <server>"; and a host's route that drops under one, as its follow hears. */
     follows,
     dropRoute: (agent: string) => endOf.get(agent)?.(),
+    /** The daemon lists these leads and doers now (a doer's status, and its change time: a new message). */
+    pairNow: (
+      leads: Record<string, string>,
+      /** by slug: its status, its change time, and (a newer doer) its id and start */
+      doers: Record<string, { status: string; at: string; id?: string; since?: string }>,
+    ) =>
+      fake.tell({
+        kind: "all",
+        entries: [
+          ...listed(leads),
+          ...JSON.parse(
+            JSON.stringify(
+              Object.entries(doers).map(([slug, one]) =>
+                doer(slug, one.status, one.at, one.id, one.since),
+              ),
+            ),
+          ),
+        ],
+      }),
     close: async () => {
       page.unmount();
       element.remove();

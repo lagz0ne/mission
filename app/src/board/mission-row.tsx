@@ -8,6 +8,7 @@ import { LongRun } from "@/components/long-run";
 import { Tip } from "@/components/tip";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
+import { doerOf } from "@/paseo/doer-of";
 import { leadOf } from "@/paseo/lead-of";
 
 import type { Leg, Mission } from "./contract";
@@ -154,15 +155,55 @@ const busy = new Set(["running", "initializing"]);
 /** A lead with no state to mark (none at all, or not known yet): no data-lead. */
 const unmarked = new Set(["", "unknown"]);
 
+/**
+ * What a reader hears of a doer (the pair, mission/mediator-2: the human, 12-21 14:40, "make this model first class"):
+ * said at rest too, so a pair is heard as one, its lead's state beside it.
+ */
+const doerSaid = new Map([
+  ["idle", "doer at rest"],
+  ["running", "doer running"],
+  ["initializing", "doer starting"],
+  ["error", "doer error"],
+]);
+
+/**
+ * A mission's doer beside its slug, by the same rules as its lead (no dot: colour and weight): at work or starting, the
+ * foreground in semibold; failed, the red as text with its mark; else muted, in normal weight (not the lead's). None:
+ * nothing.
+ */
+function DoerName({ status }: { status: string }) {
+  if (status === "") return null;
+
+  const ink =
+    status === "error"
+      ? "font-normal text-signal-text"
+      : busy.has(status)
+        ? "font-semibold text-foreground"
+        : "font-normal text-muted-foreground";
+  return (
+    <span
+      data-doer={status}
+      className={cn("inline-flex shrink-0 items-center gap-1 font-mono text-xs not-italic", ink)}
+    >
+      <span aria-hidden="true">doer</span>
+      {status === "error" ? <CircleAlert aria-hidden className="size-3 shrink-0" /> : null}
+      <span className="sr-only">, {doerSaid.get(status) ?? `doer ${status}`}</span>
+    </span>
+  );
+}
+
 /** The mission's slug in its state's tone (its ink, and no lead at all in italics), and what a reader hears of it. */
 export function LeadName({
   slug,
   status,
   state,
+  doer = "",
 }: {
   slug: string;
   status: string;
   state: Mission["state"];
+  /** its doer's status ("" for none): a pair shows and says both */
+  doer?: string;
 }) {
   return (
     <Toned slug={slug} status={status} state={state}>
@@ -170,7 +211,8 @@ export function LeadName({
       <span className="truncate">{slug}</span>
       {/* failed has a mark that is not colour: in dark it is the same red as an ask */}
       {status === "error" ? <CircleAlert aria-hidden className="size-3 shrink-0" /> : null}
-      <LeadSaid status={status} state={state} />
+      <LeadSaid status={status} state={state} paired={doer !== ""} />
+      <DoerName status={doer} />
     </Toned>
   );
 }
@@ -218,9 +260,20 @@ function Toned({
   );
 }
 
-/** What a reader hears after the slug: an ask, then the lead's state (leadSaid), each when there is one. */
-function LeadSaid({ status, state }: { status: string; state: Mission["state"] }) {
-  const said = [state === "ask" ? "waits on you" : "", leadSaid.get(status) ?? `lead ${status}`]
+/** What a reader hears after the slug: an ask, then the lead's state (leadSaid), each when there is one; in a pair, the
+ * lead at rest is said too, as its doer is. */
+function LeadSaid({
+  status,
+  state,
+  paired = false,
+}: {
+  status: string;
+  state: Mission["state"];
+  paired?: boolean;
+}) {
+  const lead =
+    paired && status === "idle" ? "lead at rest" : (leadSaid.get(status) ?? `lead ${status}`);
+  const said = [state === "ask" ? "waits on you" : "", lead]
     .filter((one) => one !== "")
     .map((one) => `, ${one}`)
     .join("");
@@ -323,6 +376,11 @@ function Key({
     leads.same,
   );
   const { status, host, terminal: inTerminal } = leads.said(pick);
+  // its doer (the pair, doerOf): the newest agent labelled as this mission's doer; none or not known, ""
+  const doers = useResource(doerOf);
+  const doer = useData(agents, (list) =>
+    doers.said(doers.of({ project, slug, agents: list, reach })),
+  );
 
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -335,7 +393,7 @@ function Key({
         <span className={cn("shrink-0 text-muted-foreground", grouped && "sr-only")}>
           {project}/
         </span>
-        <LeadName slug={slug} status={status} state={inTerminal ? "ask" : state} />
+        <LeadName slug={slug} status={status} state={inTerminal ? "ask" : state} doer={doer} />
         {inTerminal ? (
           <span
             role="img"
