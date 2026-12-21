@@ -4,7 +4,10 @@
 // The same as server/core/pair.ts doerOf.
 import { type Operation, operation } from "@tinkered/core";
 
+import { posix } from "node:path";
+
 import { contextTokens } from "./agents.ts";
+import { host } from "./deps.ts";
 import type { PortAgent } from "./types.ts";
 
 export interface Doer {
@@ -21,6 +24,24 @@ export interface Doer {
 
 /** The page's "Doer: <id> (<date>)" line, at the start of a line: the id ("" for none). */
 export const pageDoer = (page: string): string => /^Doer:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})/m.exec(page)?.[1] ?? "";
+
+/** The text a Doer: line is read from: the handoff file, and the page it names (Mission page: `path`, in the checkout). */
+export const pageText = operation({
+  label: "pair.pageText",
+  depends: { host: host.required },
+  run: (d, { input: m }: Operation.Ctx<{ hd: string; s: string }>): string => {
+    if (m.hd === "") return "";
+    const h = d.host.get(), read = (p: string): string => h.read(`${m.hd}/${p}`) ?? "";
+    const ho = read(`docs/handoff/${m.s}.md`), raw = /Mission page: `([^`\n]*)`/.exec(ho)?.[1] ?? "", norm = posix.normalize(raw);
+    const inside = raw !== "" && !raw.startsWith("/") && norm !== ".." && !norm.startsWith("../");
+    return inside ? `${ho}\n${read(raw)}` : ho;
+  },
+});
+
+/** The DOER cell of status and board: "<id7> <status>", or "-" for none. */
+export const doerCell = (d: Doer | null): string => (d ? `${d.id.slice(0, 7)} ${d.status}` : "-");
+/** The doer's half of a CTX cell: its k, "-" for none or one only the page names that Paseo here does not list. */
+export const doerK = (d: Doer | null): number | null => (d === null || d.status === "unknown" ? null : Math.trunc(d.ctx / 1000));
 
 /** A mission's doer among the agents Paseo lists (A, not archived) and on its page; null when it has none. */
 export const doerOf = operation({

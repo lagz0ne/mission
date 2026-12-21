@@ -7,15 +7,18 @@ import { cmp, collate, cut, fromdate, iso, mdhm, pad, rep, S, sl, sortBy, tsvRea
 import { hasData, legs, type Line, lstate, proven, readLedger } from "./ledger.ts";
 import { lsRows, short } from "./lead-cmds.ts";
 import { PaseoFail, type PortAgent } from "./port.ts";
+import { doerCell, doerK, doerOf, pageText } from "./pair.ts";
 
 interface Ask { leg: string; text: string; at: string; since: string; note: { t: any; text: any } | null }
 interface Row {
   ps: string; slug: string; id: string; gen: string; st: string; ctx: number; done: number; n: number; proven: number; now: string[];
   asks: Ask[]; fails: { stream: string; proof: string; res: string }[]; notyet: number; open: number; last: string;
+  /** the doer (pair.ts): its cell, and its context in k (null: none known) */
+  doer: string; dctx: number | null;
 }
 
 /** One board row of a mission. */
-function brow(c: Ctx, m: Mission, id: string, gen: string, st: string): Row {
+function brow(c: Ctx, m: Mission, id: string, gen: string, st: string, A: readonly PortAgent[]): Row {
   const all = readLedger(lfile(c, m)), S0 = lstate(all), R = legs(all).filter((l) => l.state !== "cut");
   const said = all.filter((l) => l.by !== "mission" && l.by != null);
   const noteOf = (leg: string): Ask["note"] => {
@@ -25,7 +28,9 @@ function brow(c: Ctx, m: Mission, id: string, gen: string, st: string): Row {
   };
   let lastT = "";
   for (const l of said) if (cmp(l.t ?? null, lastT) > 0) lastT = l.t;
+  const doer = doerOf(c.cfg, A, m, pageText(m));
   return {
+    doer: doerCell(doer), dctx: doerK(doer),
     ps: `${m.p}/${m.s}`, slug: m.s, id: short(id), gen, st, ctx: Math.trunc(contextTokens(c.cfg, id) / 1000),
     done: R.filter((l) => l.state === "done").length, n: R.length, proven: R.filter((l) => l.state === "done" && proven(S0, l.leg)).length,
     now: R.filter((l) => l.state === "now").map((l) => l.leg),
@@ -71,13 +76,13 @@ export async function cmdBoard(c: Ctx, a: string[]): Promise<void> {
   if (P !== "" && !Object.hasOwn(c.cfg.projects, P)) die(`unknown project: ${P}`);
   const rows: Row[] = [], seen = new Set<string>();
   // when Paseo gives no leads, the bash CLI shows the line of the paseo CLI and a board with no live lead
-  let leads: PortAgent[] = [];
-  try { leads = lsRows(await (await c.paseo()).agents("ls"), { role: "lead" }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); }
+  let leads: PortAgent[] = [], A: PortAgent[] = [];
+  try { A = await (await c.paseo()).agents("ls"); leads = lsRows(A, { role: "lead" }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); }
   for (const r of leads) {
     const [id, pr, mi, gen, st] = tsvRead([r.id, r.labels.project, r.labels.mission, r.labels.gen ?? "?", r.status], 5);
     if (id === "" || mi === "reporter" || (P !== "" && pr !== P)) continue;
     if (!Object.hasOwn(c.cfg.projects, pr)) continue;
-    rows.push(brow(c, split(c, `${pr}/${mi}`), id, gen, st)); seen.add(`${pr}/${mi}`);
+    rows.push(brow(c, split(c, `${pr}/${mi}`), id, gen, st, A)); seen.add(`${pr}/${mi}`);
   }
   const order = P === "" ? [] : legs(readLedger(join(c.cfg.ledgerDir, P, "reporter.jsonl"))).filter((l) => l.state !== "cut").map((l) => l.leg);
   const idle = fresh(c.cfg.ledgerDir, P).filter((m) => !seen.has(m)).join(" ");
@@ -93,7 +98,9 @@ export async function cmdBoard(c: Ctx, a: string[]): Promise<void> {
     for (const l of L) if (l.kind === "close" && !open.some((o) => o.startsWith(l.stream + "."))) ans.set(l.stream, l.t);
   }
 
-  const cmax = Math.trunc(c.cfg.ctxMax / 1000), full = (m: Row): boolean => m.ctx * 10 >= cmax * 8;
+  const cmax = Math.trunc(c.cfg.ctxMax / 1000), near = (k: number | null): boolean => k !== null && k * 10 >= cmax * 8;
+  const full = (m: Row): boolean => near(m.ctx) || near(m.dctx);
+  const ctxCell = (m: Row): string => `${m.ctx}k${near(m.ctx) ? "!" : ""}/${m.dctx === null ? "-" : `${m.dctx}k${near(m.dctx) ? "!" : ""}`}`;
   const mins = (t: string): string => {
     if (t === "") return "-";
     const n = Math.floor((c.now() / 1000 - fromdate(t)) / 60);
@@ -103,10 +110,10 @@ export async function cmdBoard(c: Ctx, a: string[]): Promise<void> {
   const B = rows.map((r, i) => ({ r, i })).sort((x, y) => at(x.r.slug) - at(y.r.slug) || cmp(x.r.ps, y.r.ps) || x.i - y.i).map((e) => e.r);
   const answered = (m: Row, q: Ask): string => ans.get(`ask.${m.slug}.${q.leg}`) ?? "";
   c.w(`${P || "all projects"} · board · ${mdhm(c.now())} UTC · ${B.length} live leads`);
-  c.w(`  ${pad("MISSION", 24)} ${pad("LEAD", 7)} GEN ${pad("CTX", 6)} ${pad("ROAD", 30)} ${pad("PROVEN", 6)} LAST LINE`);
+  c.w(`  ${pad("MISSION", 24)} ${pad("LEAD", 7)} ${pad("DOER", 15)} GEN ${pad("CTX", 12)} ${pad("ROAD", 30)} ${pad("PROVEN", 6)} LAST LINE`);
   for (const m of B) {
     const now = m.now.join(","), road = m.n === 0 ? "no road" : `${rep("█", m.done)}${rep("░", m.n - m.done)} ${m.done}/${m.n} ▶${now === "" ? "-" : now}`;
-    c.w(`  ${pad(cut(m.ps, 24), 24)} ${m.id} ${pad(m.gen, 3)} ${pad(`${m.ctx}k${full(m) ? "!" : ""}`, 6)} ${pad(cut(road, 30), 30)} ${pad(`${m.proven}/${m.done}`, 6)} ${mins(m.last)}`);
+    c.w(`  ${pad(cut(m.ps, 24), 24)} ${m.id} ${pad(m.doer, 15)} ${pad(m.gen, 3)} ${pad(ctxCell(m), 12)} ${pad(cut(road, 30), 30)} ${pad(`${m.proven}/${m.done}`, 6)} ${mins(m.last)}`);
   }
   c.w("");
   const done: string[] = [], waits: { at: string; line: string }[] = [];

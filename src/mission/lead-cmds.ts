@@ -822,7 +822,7 @@ export const dirtyOf = operation({
 /** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, lsRows },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -860,6 +860,15 @@ export const cmdRetire = operation({
       h.say(t.table(TABLES.ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
       if (parked.some((x) => x.agentId === id)) h.unpark?.(id);
       try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
+    }
+    // the doer goes with its lead (the pair, mission/mediator-2): Paseo's archive ends its turn, as a lead's
+    for (const x of d.lsRows.run({ input: { A: await P.agents("ls"), want: { project: m.p, mission: m.s, role: "doer" } } })) {
+      let at = "";
+      try { at = await P.archiveAgent(x.id); } catch (err) {
+        h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+        throw new Die(`could not archive doer ${x.id.slice(0, 7)}`);
+      }
+      h.say(t.table(TABLES.ARCHIVE, { agentId: x.id, status: "archived", archivedAt: at }));
     }
     // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
     const termsEnded = await d.endOwned.run({ input: { P, owner: `${m.p}/${m.s}` } });

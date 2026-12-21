@@ -2,6 +2,9 @@
 // (labels role=doer and the mission's project and mission, not archived, the newest), else the page's "Doer: <id>" line.
 // What it gives: its id, its status, its context (as a lead's is read: the last usage in its transcript) and its leg.
 // The same as src/mission/pair.ts doerOf.
+import { readFileSync } from "node:fs";
+import { posix } from "node:path";
+
 import { contextTokens } from "./budget.ts";
 import type { Config } from "./config.ts";
 import type { PortAgent } from "./port.ts";
@@ -20,6 +23,20 @@ export interface Doer {
 
 /** The page's "Doer: <id> (<date>)" line, at the start of a line: the id ("" for none). */
 export const pageDoer = (page: string): string => /^Doer:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})/m.exec(page)?.[1] ?? "";
+
+/** The text a Doer: line is read from: the handoff file, and the page it names (Mission page: `path`, in the checkout). */
+export function pageText(m: { hd: string; s: string }): string {
+  if (m.hd === "") return "";
+  const read = (p: string): string => { try { return readFileSync(`${m.hd}/${p}`, "utf8"); } catch { return ""; } };
+  const ho = read(`docs/handoff/${m.s}.md`), raw = /Mission page: `([^`\n]*)`/.exec(ho)?.[1] ?? "", norm = posix.normalize(raw);
+  const inside = raw !== "" && !raw.startsWith("/") && norm !== ".." && !norm.startsWith("../");
+  return inside ? `${ho}\n${read(raw)}` : ho;
+}
+
+/** The DOER cell of status and board: "<id7> <status>", or "-" for none. */
+export const doerCell = (d: Doer | null): string => (d ? `${d.id.slice(0, 7)} ${d.status}` : "-");
+/** The doer's half of a CTX cell: its k, "-" for none or one only the page names that Paseo here does not list. */
+export const doerK = (d: Doer | null): number | null => (d === null || d.status === "unknown" ? null : Math.trunc(d.ctx / 1000));
 
 /** A mission's doer among the agents Paseo lists (A, not archived) and on its page; null when it has none. */
 export function doerOf(cfg: Config, A: readonly PortAgent[], m: { p: string; s: string }, page: string): Doer | null {

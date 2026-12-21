@@ -137,7 +137,7 @@ export const mediated = (s: string): string => s
   })
   .split(OLD_LONG).join("Long run. Start as mediator. Repeat until stopped.\n")
   .replace(OLD_FIRST, (_, slug: string) => `Write the mission page at the top of docs/handoff/${slug}.md. Use docs/handoff/README.md for the rest.\nGet the human's yes before anyone builds.\n`);
-export const questioned = (s: string): string => mediated(recalled(sixed(s)));
+export const questioned = (s: string, argv: readonly string[] = []): string => paired(mediated(recalled(sixed(s))), argv);
 const sixed = (s: string): string => {
   if (!s.includes(OLD_Q) && !s.includes(OLD_W)) return s;
   const key = /mission retire (\S+?)\.\n/.exec(s)?.[1] ?? "KEY";
@@ -158,4 +158,25 @@ export const stopDelta = (s: string): string => s.replace(/Then send the report 
  *  check (evidence and odd checks, stream bs); its verify result is now of the check itself, so the lists after the first
  *  verify (step 8 of 13: the list is printed before its checks run) show it. */
 const asWritten = (s: string): string => !/^- slow \(|^closed \(last 10\):/m.test(s) ? s : s.split("    check [proxy]: test -f 'a\\.b'\n").join("    check [proxy]: test -f 'a\\.b' · last run: fail 12-01T04:00\n");
-export const delta = (s: string, argv: readonly string[] = []): string => asWritten(questioned(smokeWord(hinted(fenced(visual(s.split(BASH_USAGE).join(USAGE))), argv), argv)));
+/** The pair is first class (the human, 12-21 14:40; docs/handoff/mediator-2.md, Done when): status and board have a
+ *  DOER column after the lead's and the doer's half of CTX (lead/doer). The golden world has no doer: "-" in each. */
+const padBytes = (x: string, n: number): string => x + " ".repeat(Math.max(0, n - Buffer.byteLength(x)));
+const padChars = (x: string, n: number): string => x + " ".repeat(Math.max(0, n - [...x].length));
+const STATUS_W = [7, 24, 8, 8, 20, 4, 10, 6];
+const statusRow = (v: string[]): string => v.map((x, i) => (i < STATUS_W.length ? padBytes(x, STATUS_W[i] ?? 0) : x)).join(" ");
+export const paired = (s: string, argv: readonly string[]): string => {
+  if (argv[0] === "status") return s.split("\n").map((l) => {
+    if (/^PROJECT +MISSION +LEAD +STATUS +GEN +CTX +AGE-H +ROAD$/.test(l)) return statusRow(["PROJECT", "MISSION", "LEAD", "STATUS", "DOER", "GEN", "CTX", "AGE-H", "ROAD"]);
+    // a status or a gen can be empty (a record with no labels): the first that is there is the status
+    const r = /^(\S+) +(\S+) +(\S+) +(\S*) +(\S*) +(\d+k) +(\d*) +(.*)$/.exec(l);
+    return r ? statusRow([r[1] ?? "", r[2] ?? "", r[3] ?? "", r[4] ?? "", "-", r[5] ?? "", `${r[6] ?? ""}/-`, r[7] ?? "", r[8] ?? ""]) : l;
+  }).join("\n");
+  if (argv[0] === "board") return s.split("\n").map((l) => {
+    if (/^  MISSION +LEAD +GEN CTX +ROAD/.test(l)) return `  ${padChars("MISSION", 24)} ${padChars("LEAD", 7)} ${padChars("DOER", 15)} GEN ${padChars("CTX", 12)} ${padChars("ROAD", 30)} ${padChars("PROVEN", 6)} LAST LINE`;
+    // a gen can be longer than its 3 (a record with odd labels) or empty
+    const r = /^  (.{24}) (\S{7}) (\S*) +(\d+k!?) +(.*)$/u.exec(l);
+    return r ? `  ${r[1]} ${r[2]} ${padChars("-", 15)} ${padChars(r[3] ?? "", 3)} ${padChars(`${r[4] ?? ""}/-`, 12)} ${r[5]}` : l;
+  }).join("\n");
+  return s;
+};
+export const delta = (s: string, argv: readonly string[] = []): string => asWritten(questioned(smokeWord(hinted(fenced(visual(s.split(BASH_USAGE).join(USAGE))), argv), argv), argv));

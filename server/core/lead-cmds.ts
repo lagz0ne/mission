@@ -14,6 +14,7 @@ import { PaseoFail, type PaseoPort, type PortAgent } from "./port.ts";
 import { rules, takeover } from "./rules.ts";
 import { ARCHIVE, SCHEDULE, SEND, table, WS_ARCHIVE } from "./table.ts";
 import { REPORTER_README } from "./texts.ts";
+import { doerCell, doerK, doerOf, pageText } from "./pair.ts";
 
 const ORDER: Record<string, number> = { running: 0, idle: 1 };
 /** The rows of "paseo ls -g --label ...": the agents with these labels; the running first, then the idle, then the rest;
@@ -350,7 +351,8 @@ export async function cmdSend(c: Ctx, a: string[]): Promise<void> {
     message: !waits ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
 }
 
-const STATUS_W = [7, 24, 8, 8, 4, 6, 6];
+// DOER and the doer's half of CTX: the pair is first class (the human, 12-21 14:40; docs/handoff/mediator-2.md)
+const STATUS_W = [7, 24, 8, 8, 20, 4, 10, 6];
 const statusLine = (v: string[]): string => v.map((x, i) => (i < STATUS_W.length ? padBytes(x, STATUS_W[i]) : x)).join(" ");
 /** The age of an agent in hours, as: floor((now - CreatedAt) / 3600) */
 const ageH = (c: Ctx, a: PortAgent): string => { const t = Date.parse(a.createdAt.replace(/\.[0-9]+Z$/, "Z")); return Number.isNaN(t) ? "" : String(Math.floor((c.now() - t) / 3600_000)); };
@@ -359,12 +361,15 @@ const ageH = (c: Ctx, a: PortAgent): string => { const t = Date.parse(a.createdA
 export async function cmdStatus(c: Ctx, a: string[]): Promise<void> {
   const want: Record<string, string> = { role: "lead" };
   if (a.length > 0) { const m = split(c, a[0]); want.project = m.p; want.mission = m.s; }
-  c.w(statusLine(["PROJECT", "MISSION", "LEAD", "STATUS", "GEN", "CTX", "AGE-H", "ROAD"]));
-  const P = await c.paseo();
-  for (const r of lsRows(await P.agents("ls"), want)) {
+  c.w(statusLine(["PROJECT", "MISSION", "LEAD", "STATUS", "DOER", "GEN", "CTX", "AGE-H", "ROAD"]));
+  const P = await c.paseo(), A = await P.agents("ls");
+  for (const r of lsRows(A, want)) {
     const [id, pr, mi, st, gen] = tsvRead([r.id, r.labels.project, r.labels.mission, r.status, r.labels.gen ?? "?"], 5);
     const road = roadShort(legs(readLedger(join(c.cfg.ledgerDir, pr, mi + ".jsonl"))));
-    c.w(statusLine([pr, mi, short(id), st, gen, `${Math.trunc(contextTokens(c.cfg, id) / 1000)}k`, ageH(c, r), road]));
+    let page = "";
+    try { page = pageText(split(c, `${pr}/${mi}`)); } catch (err) { if (!(err instanceof Die)) throw err; }
+    const doer = doerOf(c.cfg, A, { p: pr, s: mi }, page), dk = doerK(doer);
+    c.w(statusLine([pr, mi, short(id), st, doerCell(doer), gen, `${Math.trunc(contextTokens(c.cfg, id) / 1000)}k/${dk === null ? "-" : `${dk}k`}`, ageH(c, r), road]));
     let wl = "";
     try { wl = worktreeStatus(c.cfg.home, split(c, `${pr}/${mi}`)); } catch (err) { if (!(err instanceof Die)) throw err; }
     if (wl !== "") c.w(wl);
@@ -458,6 +463,12 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
     try { at = await P.archiveAgent(id); } catch (err) { c.e(`Error: ${(err as Error).message}`); die(`could not archive lead ${short(id)}`); }
     c.w(table(ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
     try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); }
+  }
+  // the doer goes with its lead (the pair, mission/mediator-2): Paseo's archive ends its turn, as a lead's
+  for (const d of lsRows(await P.agents("ls"), { project: m.p, mission: m.s, role: "doer" })) {
+    let at = "";
+    try { at = await P.archiveAgent(d.id); } catch (err) { c.e(`Error: ${(err as Error).message}`); die(`could not archive doer ${short(d.id)}`); }
+    c.w(table(ARCHIVE, { agentId: d.id, status: "archived", archivedAt: at }));
   }
   // a worktree goes with its workspace (Paseo removes the folder, uncommitted files too), so only when it holds
   // nothing that origin/main lacks (MT5); else it stays for a ship or the next lead

@@ -10,25 +10,30 @@ import { worktreeGit } from "./lead-cmds.ts";
 import { roadShort } from "./ledger-cmds.ts";
 import { order, text } from "./text.ts";
 import type { Line, PortAgent } from "./types.ts";
+import { doerCell, doerK, doerOf, pageText } from "./pair.ts";
 
 interface Ask { leg: string; text: unknown; at: string; since: string; note: { t: unknown; text: unknown } | null }
 interface Row {
   ps: string; slug: string; id: string; gen: string; st: string; ctx: number; done: number; n: number; proven: number; now: string[];
   asks: Ask[]; fails: { stream: string; proof: string; res: string }[]; notyet: number; open: number; last: string;
+  /** the doer (pair.ts): its cell, and its context in k (null: none known) */
+  doer: string; dctx: number | null;
 }
 
 /** One board row of a mission: its ledger is read once. */
 export const brow = operation({
   label: "board.row",
-  depends: { order, text, split, lfile, readLedger, lstate, legs, proven, contextTokens },
-  run: (d, { input }: Operation.Ctx<{ key: string; id: string; gen: string; st: string }>): Row => {
+  depends: { order, text, split, lfile, readLedger, lstate, legs, proven, contextTokens, doerOf, pageText },
+  run: (d, { input }: Operation.Ctx<{ key: string; id: string; gen: string; st: string; A?: readonly PortAgent[] }>): Row => {
     const t = d.text, cmp = d.order.cmp, m = d.split.run({ input: input.key });
     const all = d.readLedger.run({ input: d.lfile.run({ input: m }) }), S0 = d.lstate.run({ input: all });
     const R = d.legs.run({ input: all }).filter((l) => l.state !== "cut");
     const said = all.filter((l) => l.by !== "mission" && l.by != null);
     let lastT = "";
     for (const l of said) if (cmp(l.t ?? null, lastT) > 0) lastT = String(l.t);
+    const doer = d.doerOf.run({ input: { A: input.A ?? [], m, page: d.pageText.run({ input: m }) } });
     return {
+      doer: doerCell(doer), dctx: doerK(doer),
       ps: `${m.p}/${m.s}`, slug: m.s, id: input.id.slice(0, 7), gen: input.gen, st: input.st, ctx: Math.trunc(d.contextTokens.run({ input: input.id }) / 1000),
       done: R.filter((l) => l.state === "done").length, n: R.length,
       proven: R.filter((l) => l.state === "done" && d.proven.run({ input: { st: S0, leg: l.leg } })).length,
@@ -110,14 +115,14 @@ export const cmdBoard = operation({
     if (P !== "" && !Object.hasOwn(cfg.projects, P)) throw new Die(`unknown project: ${P}`);
     const rows: Row[] = [], seen = new Set<string>();
     // when Paseo gives no leads, the bash CLI shows the line of the paseo CLI and a board with no live lead
-    let leads: PortAgent[] = [];
-    try { leads = d.lsRows.run({ input: { A: await (await d.paseo.get().open()).agents("ls"), want: { role: "lead" } } }); }
+    let leads: PortAgent[] = [], A: PortAgent[] = [];
+    try { A = await (await d.paseo.get().open()).agents("ls"); leads = d.lsRows.run({ input: { A, want: { role: "lead" } } }); }
     catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
     for (const r of leads) {
       const [id = "", pr = "", mi = "", gen = "", st = ""] = t.tsvRead([r.id, r.labels.project, r.labels.mission, r.labels.gen ?? "?", r.status], 5);
       if (id === "" || mi === "reporter" || (P !== "" && pr !== P)) continue;
       if (!Object.hasOwn(cfg.projects, pr)) continue;
-      rows.push(d.brow.run({ input: { key: `${pr}/${mi}`, id, gen, st } })); seen.add(`${pr}/${mi}`);
+      rows.push(d.brow.run({ input: { key: `${pr}/${mi}`, id, gen, st, A } })); seen.add(`${pr}/${mi}`);
     }
     // the reporter's ledger, read once: its road gives the order, its lines the messages and the answers
     const rep: Line[] = P === "" ? [] : d.readLedger.run({ input: `${cfg.ledgerDir}/${P}/reporter.jsonl` });
@@ -130,16 +135,17 @@ export const cmdBoard = operation({
     const open = L.filter((l) => l.kind !== "close").map((l) => t.S(l.stream));
     for (const l of L) if (l.kind === "close" && !open.some((o) => o.startsWith(t.S(l.stream) + "."))) ans.set(t.S(l.stream), t.str(l.t));
 
-    const cmax = Math.trunc(cfg.ctxMax / 1000);
+    const cmax = Math.trunc(cfg.ctxMax / 1000), near = (k: number | null): boolean => k !== null && k * 10 >= cmax * 8;
+    const ctxCell = (m: Row): string => `${m.ctx}k${near(m.ctx) ? "!" : ""}/${m.dctx === null ? "-" : `${m.dctx}k${near(m.dctx) ? "!" : ""}`}`;
     const place = new Map<string, number>();
     order.forEach((x, i) => { if (!place.has(x)) place.set(x, i); });
     const B = rows.map((r, i) => ({ r, i }))
       .sort((x, y) => (place.get(x.r.slug) ?? 999) - (place.get(y.r.slug) ?? 999) || cmp(x.r.ps, y.r.ps) || x.i - y.i).map((e) => e.r);
     h.say(`${P || "all projects"} · board · ${t.mdhm(now)} UTC · ${B.length} live leads`);
-    h.say(`  ${t.pad("MISSION", 24)} ${t.pad("LEAD", 7)} GEN ${t.pad("CTX", 6)} ${t.pad("ROAD", 30)} ${t.pad("PROVEN", 6)} LAST LINE`);
+    h.say(`  ${t.pad("MISSION", 24)} ${t.pad("LEAD", 7)} ${t.pad("DOER", 15)} GEN ${t.pad("CTX", 12)} ${t.pad("ROAD", 30)} ${t.pad("PROVEN", 6)} LAST LINE`);
     for (const m of B) {
       const nw = m.now.join(","), road = m.n === 0 ? "no road" : `${t.rep("█", m.done)}${t.rep("░", m.n - m.done)} ${m.done}/${m.n} ▶${nw === "" ? "-" : nw}`;
-      h.say(`  ${t.pad(t.cut(m.ps, 24), 24)} ${m.id} ${t.pad(m.gen, 3)} ${t.pad(`${m.ctx}k${m.ctx * 10 >= cmax * 8 ? "!" : ""}`, 6)} ${t.pad(t.cut(road, 30), 30)} ${t.pad(`${m.proven}/${m.done}`, 6)} ${d.since.run({ input: { at: m.last, now } })}`);
+      h.say(`  ${t.pad(t.cut(m.ps, 24), 24)} ${m.id} ${t.pad(m.doer, 15)} ${t.pad(m.gen, 3)} ${t.pad(ctxCell(m), 12)} ${t.pad(t.cut(road, 30), 30)} ${t.pad(`${m.proven}/${m.done}`, 6)} ${d.since.run({ input: { at: m.last, now } })}`);
     }
     h.say("");
     const done: string[] = [], waits: { at: string; line: string }[] = [];
@@ -170,31 +176,35 @@ export const cmdBoard = operation({
     const nr = B.filter((m) => m.n === 0).map((m) => m.ps);
     if (nr.length > 0) h.say(`No road yet: ${nr.join(", ")}`);
     if (idle !== "") h.say(`Ledger lines in 48 h, no live lead: ${idle}`);
-    if (B.some((m) => m.ctx * 10 >= cmax * 8)) h.say("! = context at 80% of the window");
+    if (B.some((m) => near(m.ctx) || near(m.dctx))) h.say("! = context at 80% of the window");
     h.say("PROVEN = done legs with a run of the app or tests, of all done legs.");
     return 0;
   },
 });
 
-const STATUS_W = [7, 24, 8, 8, 4, 6, 6];
+// DOER and the doer's half of CTX: the pair is first class (the human, 12-21 14:40; docs/handoff/mediator-2.md)
+const STATUS_W = [7, 24, 8, 8, 20, 4, 10, 6];
 
 /** status [project/slug] */
 export const cmdStatus = operation({
   label: "cmd.status",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, lsRows, readLedger, legs, roadShort, contextTokens, git: worktreeGit },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, lsRows, readLedger, legs, roadShort, contextTokens, git: worktreeGit, doerOf, pageText },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     const t = d.text, h = d.host.get(), now = clock.currentTimeMillis();
     const want: Record<string, string> = { role: "lead" };
     if (a.length > 0) { const m = d.split.run({ input: a[0] }); want.project = m.p; want.mission = m.s; }
-    const head = ["PROJECT", "MISSION", "LEAD", "STATUS", "GEN", "CTX", "AGE-H", "ROAD"];
+    const head = ["PROJECT", "MISSION", "LEAD", "STATUS", "DOER", "GEN", "CTX", "AGE-H", "ROAD"];
     h.say(head.map((x, i) => (i < STATUS_W.length ? t.padBytes(x, STATUS_W[i] ?? 0) : x)).join(" "));
-    const P = await d.paseo.get().open();
-    for (const r of d.lsRows.run({ input: { A: await P.agents("ls"), want } })) {
+    const P = await d.paseo.get().open(), A = await P.agents("ls");
+    for (const r of d.lsRows.run({ input: { A, want } })) {
       const [id = "", pr = "", mi = "", st = "", gen = ""] = t.tsvRead([r.id, r.labels.project, r.labels.mission, r.status, r.labels.gen ?? "?"], 5);
       const road = d.roadShort.run({ input: d.legs.run({ input: d.readLedger.run({ input: `${d.cfg.ledgerDir}/${pr}/${mi}.jsonl` }) }) });
       // the age in hours: floor((now - CreatedAt) / 3600)
       const born = Date.parse(r.createdAt.replace(/\.[0-9]+Z$/, "Z")), age = Number.isNaN(born) ? "" : String(Math.floor((now - born) / 3600_000));
-      const v = [pr, mi, id.slice(0, 7), st, gen, `${Math.trunc(d.contextTokens.run({ input: id }) / 1000)}k`, age, road];
+      let page = "";
+      try { page = d.pageText.run({ input: d.split.run({ input: `${pr}/${mi}` }) }); } catch (err) { if (!(err instanceof Die)) throw err; }
+      const doer = d.doerOf.run({ input: { A, m: { p: pr, s: mi }, page } }), dk = doerK(doer);
+      const v = [pr, mi, id.slice(0, 7), st, doerCell(doer), gen, `${Math.trunc(d.contextTokens.run({ input: id }) / 1000)}k/${dk === null ? "-" : `${dk}k`}`, age, road];
       h.say(v.map((x, i) => (i < STATUS_W.length ? t.padBytes(x, STATUS_W[i] ?? 0) : x)).join(" "));
       let wl = "";
       try { wl = await d.git.status(d.cfg.home, d.split.run({ input: `${pr}/${mi}` })); } catch (err) { if (!(err instanceof Die)) throw err; }
