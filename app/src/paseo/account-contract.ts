@@ -1,3 +1,4 @@
+import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 export type Defaults = { model?: string; thinkingOptionId?: string };
@@ -100,6 +101,16 @@ export type HarnessServer = {
   pins: string[];
   compact: HarnessCompact;
 };
+
+/**
+ * The servers that hold a harness: an account there, or a login a read could not check. A harness is in use when one
+ * does. The one rule for it: the server's read (harness.server.ts) and the tab's kept rows (harness.ts) both use it.
+ */
+export const heldServers = operation({
+  label: "harness.held",
+  run: (_, { input: servers }: { input: readonly HarnessServer[] }) =>
+    servers.filter((at) => at.accounts.length + at.unknown.length > 0),
+});
 
 /**
  * Engines > Harnesses: one harness (Paseo's base provider: claude, codex, ...) as all servers have it. Pins and

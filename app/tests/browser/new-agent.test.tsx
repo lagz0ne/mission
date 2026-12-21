@@ -504,14 +504,14 @@ const rowsNow = operation({
   run: ({ rows }) => rows.get(),
 });
 
-/** One harness at one server: `ids` its providers there. */
-const at = (server: string, home: boolean, ids: string[]) => ({
+/** One harness at one server: `ids` its providers there; `signed` those of them that are accounts. */
+const at = (server: string, home: boolean, ids: string[], signed: string[] = []) => ({
   server,
   name: server,
   home,
   providers: ids,
   on: true,
-  accounts: [],
+  accounts: signed.map((id) => ({ id, label: id })),
   unknown: [],
   pins: [],
   compact: { window: null, pct: null, off: false },
@@ -534,7 +534,7 @@ const readOf = (unused: readonly string[]): HarnessRead => ({
   kind: "read",
   offline: [],
   harnesses: ["claude", "codex"].map((id) =>
-    harnessAt(id, !unused.includes(id), [at("home", true, [id])]),
+    harnessAt(id, !unused.includes(id), [at("home", true, [id], unused.includes(id) ? [] : [id])]),
   ),
 });
 
@@ -936,6 +936,42 @@ test("a server that does not answer a read keeps its rows from the last one, mar
       ["claude", true, [true]],
       ["codex", false, [true]],
     ]);
+  } finally {
+    await live.close();
+  }
+});
+
+test("a harness kept only on a server that did not answer is in use as that server's rows say, never by the old flag", async () => {
+  const { live, reads } = await heldReads(async () => null);
+  // here claude has no account; its one account is on box
+  const first: HarnessRead = {
+    kind: "read",
+    offline: [],
+    harnesses: [
+      harnessAt("claude", true, [
+        at("home", true, ["claude"]),
+        at("box", false, ["claude"], ["claude"]),
+      ]),
+    ],
+  };
+
+  try {
+    const good = live.run(readHarnesses, { input: {} });
+    await expect.poll(() => reads.length).toBe(1);
+    reads[0]?.(first);
+    await good;
+
+    // this server times out, and box answers with no claude at all
+    const again = live.run(readHarnesses, { input: {} });
+    await expect.poll(() => reads.length).toBe(2);
+    reads[1]?.({ kind: "read", offline: [{ server: "home", name: "home" }], harnesses: [] });
+    await again;
+
+    const rows = live.run(rowsNow, { input: undefined });
+    if (rows.kind !== "read") throw new Error("no rows");
+    expect(
+      rows.harnesses.map((one) => [one.id, one.inUse, one.servers.map((at) => at.server)]),
+    ).toEqual([["claude", false, ["home"]]]);
   } finally {
     await live.close();
   }

@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import {
   COMPACT_KEYS,
+  heldServers,
   type Harness,
   type HarnessChange,
   type HarnessCompact,
@@ -371,9 +372,9 @@ const modelsOf = operation({
  */
 const harnessesOf = operation({
   label: "harness.list",
-  depends: { basesOf, serverOf, labelOf, modelsOf },
+  depends: { basesOf, serverOf, labelOf, modelsOf, heldServers },
   run: (
-    { basesOf, serverOf, labelOf, modelsOf },
+    { basesOf, serverOf, labelOf, modelsOf, heldServers },
     { input: seen }: { input: readonly Seen[] },
   ): Harness[] => {
     const harnesses = basesOf.run({ input: seen }).map((id) => {
@@ -382,7 +383,7 @@ const harnessesOf = operation({
         return at ? [at] : [];
       });
 
-      const held = servers.filter((at) => at.accounts.length + at.unknown.length > 0);
+      const held = heldServers.run({ input: servers });
       return {
         id,
         label: labelOf.run({ input: { id, seen } }),

@@ -488,7 +488,8 @@ function MyModels({
       ) : (
         <ServerChips
           servers={harness.servers
-            .filter((at) => at.accounts.length + at.unknown.length)
+            // a stale row is an earlier read's: its server shows once, as waiting offline
+            .filter((at) => !at.stale && at.accounts.length + at.unknown.length)
             .map((at) => ({
               server: at.server,
               name: at.name,
@@ -561,11 +562,13 @@ function AutoCompact({
             <Said said={save.data} what="Set" />
           ) : (
             <ServerChips
-              servers={harness.servers.map((at) => ({
-                server: at.server,
-                name: at.name,
-                same: same(at),
-              }))}
+              servers={harness.servers
+                .filter((at) => !at.stale)
+                .map((at) => ({
+                  server: at.server,
+                  name: at.name,
+                  same: same(at),
+                }))}
               offline={offline}
               differs="differs"
               kind="compact"
@@ -671,7 +674,7 @@ function ServerChips({
           className="flex items-center gap-1 rounded border border-dashed px-1.5 py-0.5 text-xs text-muted-foreground"
         >
           <Clock aria-hidden="true" className="size-3" />
-          {one.name}: waits, offline
+          {one.name}: waiting: offline
         </span>
       ))}
     </div>

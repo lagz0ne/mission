@@ -6,9 +6,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
+import { z } from "zod/mini";
 
 import { NewScratch } from "@/chats/new-scratch";
-import { readHarnesses, setHarness } from "@/paseo/harness";
+import type { HarnessRead } from "@/paseo/account-contract";
+import { harnessRows, readHarnesses, setHarness } from "@/paseo/harness";
 import { HarnessesSection } from "@/paseo/harnesses";
 import { ModelPicker } from "@/paseo/model-picker";
 import { cli } from "@/paseo/profile-cli.server";
@@ -348,6 +350,63 @@ test("the compact form saves once for the harness; the profile keeps its folder;
     await click(host.querySelector("[data-harness-detail=claude] button"));
     await expect.poll(() => shows(host, "claude")).toBe(false);
     expect(host.querySelector("[data-harness=claude]")?.closest(".max-lg\\:hidden")).toBeNull();
+  } finally {
+    await close();
+  }
+});
+
+/** The harness rows of a tab, read, or written in place of a read. */
+const rows = operation({
+  label: "test.harnesses.rows",
+  input: z.custom<HarnessRead | null>(),
+  depends: { rows: harnessRows.controller },
+  run: ({ rows }, { input }) => {
+    if (input) rows.set(input);
+    return rows.get();
+  },
+});
+
+test("a server kept from an earlier read shows once, waiting offline: never set or differs on its old rows", async () => {
+  await page.viewport(1440, 900);
+  const { live, host, close } = await mount();
+
+  try {
+    await expect.poll(() => host.querySelector("[data-server-state='pins/home']")).not.toBeNull();
+    const now = live.run(rows, { input: null });
+    if (now.kind !== "read") throw new Error("no rows");
+
+    // box answered before with the same settings; the last read found it offline, and kept its rows stale
+    await act(async () => {
+      live.run(rows, {
+        input: {
+          ...now,
+          offline: [{ server: "srv_box", name: "box" }],
+          harnesses: now.harnesses.map((one) => ({
+            ...one,
+            servers: [
+              ...one.servers,
+              ...one.servers.map((at) => ({
+                ...at,
+                server: "srv_box",
+                name: "box",
+                home: false,
+                stale: true,
+              })),
+            ],
+          })),
+        },
+      });
+    });
+    for (const kind of ["pins", "compact"]) {
+      expect(host.querySelector(`[data-server-state='${kind}/srv_box']`)).toBeNull();
+      expect(host.querySelector(`[data-server-state='${kind}/home']`)?.textContent).toBe(
+        "This server: set",
+      );
+    }
+    const box = [...host.querySelectorAll("[data-harness-detail=claude] span")].filter(
+      (one) => one.textContent === "box: waiting: offline",
+    );
+    expect(box).toHaveLength(2);
   } finally {
     await close();
   }

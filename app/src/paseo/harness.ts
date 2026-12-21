@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import {
   harnessChange,
+  heldServers,
   type Harness,
   type HarnessRead,
   type HarnessSaved,
@@ -45,8 +46,9 @@ export const turned = data<{ harness: string; said: HarnessSaved } | null>({
  */
 const mergeRows = operation({
   label: "harness.rows.merge",
+  depends: { heldServers },
   run: (
-    _,
+    { heldServers },
     {
       input: { was, now },
     }: {
@@ -68,17 +70,16 @@ const mergeRows = operation({
       const more = (old ? kept(old) : []).filter(
         (at) => !harness.servers.some((one) => one.server === at.server),
       );
-      return {
-        ...harness,
-        servers: [...harness.servers, ...more],
-        inUse: harness.inUse || more.some((at) => at.accounts.length + at.unknown.length > 0),
-      };
+      const servers = [...harness.servers, ...more];
+      return { ...harness, servers, inUse: heldServers.run({ input: servers }).length > 0 };
     });
 
     const lost = was.harnesses.flatMap((old) => {
       const servers = kept(old);
       const known = now.harnesses.some((one) => one.id === old.id);
-      return known || !servers.length ? [] : [{ ...old, servers }];
+      // in use only as its kept servers say: never the old flag, which other servers gave
+      const inUse = heldServers.run({ input: servers }).length > 0;
+      return known || !servers.length ? [] : [{ ...old, servers, inUse }];
     });
     return { ...now, harnesses: [...joined, ...lost] };
   },
