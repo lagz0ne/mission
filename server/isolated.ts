@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, type Stats } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { leadGuardScript } from "./core/guard.ts";
+import { compactScript } from "./core/hooks.ts";
 
 // Check configured paths from the top down, before mkdir can follow a link.
 // The operator still controls the ancestors and the contents of root/bin.
@@ -189,23 +190,29 @@ function checkInputs(home: string) {
   }
 }
 
-// The lead guard of Claude Code (bin/mission-hook.ts guard-lead): no lead made by hand, no keys to a terminal but
-// through mission terms --keys. A private home has no personal settings, so Mission writes this hook there itself.
+// The lead hooks of Claude Code, as the personal settings give an ordinary lead (bin/setup-lib.ts wantedHooks): the
+// lead guard (bin/mission-hook.ts guard-lead: no lead made by hand, no keys to a terminal but through mission terms
+// --keys), and the context after a compaction (mission-hook session-start: road, ledger, rules). A private home has no
+// personal settings, so Mission writes these hooks there itself.
 const GUARD_MATCHER = "Bash|mcp__paseo__send_terminal_keys";
 export const guardHookSettings = (command: string) =>
   ({ PreToolUse: [{ matcher: GUARD_MATCHER, hooks: [{ type: "command", command, timeout: 10 }] }] });
-// The script beside the settings, and the command: a runtime (the plugin's, which an upgrade may move), then the script.
-const GUARD_SCRIPT = "mission-guard.cjs";
-const guardCommand = (runtime: string[], home: string) =>
-  [...runtime, join(home, ".claude", GUARD_SCRIPT)].map(quoteArg).join(" ");
-// Anything else in hooks is refused.
-// Exactly: one quoted runtime, Bun's --no-env-file if any, then this home's script.
+// The scripts beside the settings, each run by a runtime (the plugin's, which an upgrade may move).
+const GUARD_SCRIPT = "mission-guard.cjs", COMPACT_SCRIPT = "mission-compact.cjs";
+const scriptCommand = (runtime: string, home: string, script: string) => runtime + " " + quoteArg(join(home, ".claude", script));
+export const leadHookSettings = (runtime: string, home: string) => ({
+  ...guardHookSettings(scriptCommand(runtime, home, GUARD_SCRIPT)),
+  SessionStart: [{ matcher: "compact", hooks: [{ type: "command", command: scriptCommand(runtime, home, COMPACT_SCRIPT), timeout: 90 }] }],
+});
+// Anything else in hooks is refused. The runtime is exactly one quoted path, then Bun's --no-env-file if any.
+// The guard alone is a lead from before the compaction hook: its next open adds it.
 const QUOTED = "'[^']*'(?:\\\\''[^']*')*";
 function guardHooks(value: unknown, home: string): boolean {
   const command = (value as any)?.PreToolUse?.[0]?.hooks?.[0]?.command, tail = " " + quoteArg(join(home, ".claude", GUARD_SCRIPT));
-  return typeof command === "string" && command.endsWith(tail) &&
-    new RegExp("^" + QUOTED + "(?: '--no-env-file')?$").test(command.slice(0, -tail.length)) &&
-    JSON.stringify(value) === JSON.stringify(guardHookSettings(command));
+  if (typeof command !== "string" || !command.endsWith(tail)) return false;
+  const runtime = command.slice(0, -tail.length), have = JSON.stringify(value);
+  return new RegExp("^" + QUOTED + "(?: '--no-env-file')?$").test(runtime) &&
+    (have === JSON.stringify(guardHookSettings(command)) || have === JSON.stringify(leadHookSettings(runtime, home)));
 }
 // Write through a temp file of a unique name, removed when the write or the rename fails.
 function replaceFile(dir: string, name: string, text: string) {
@@ -215,14 +222,14 @@ function replaceFile(dir: string, name: string, text: string) {
 }
 export const quoteArg = (word: string) => "'" + word.replace(/'/g, "'\\''") + "'";
 
-// Write the guard script when it is missing or old. Only a private regular file is replaced.
-function writeGuard(config: string) {
-  const file = join(config, GUARD_SCRIPT), text = leadGuardScript();
+// Write a hook script when it is missing or old. Only a private regular file is replaced.
+function writeScript(config: string, name: string, text: string) {
+  const file = join(config, name);
   const entry = lstatSync(file, { throwIfNoEntry: false });
-  if (entry && !privateInput(entry)) throw new Error("Mission isolation requires a private regular file for .claude/" + GUARD_SCRIPT);
+  if (entry && !privateInput(entry)) throw new Error("Mission isolation requires a private regular file for .claude/" + name);
   // Compare sizes first: a huge file is replaced unread.
   if (entry && entry.size === Buffer.byteLength(text) && readFileSync(file, "utf8") === text) return;
-  replaceFile(config, GUARD_SCRIPT, text);
+  replaceFile(config, name, text);
 }
 
 // Claude walks above the Git root even when HOME is private. Match only
@@ -242,8 +249,11 @@ function claudeSettings(cwd: string, home: string, guard?: string[]) {
   mkdirSync(config, { recursive: true, mode: 0o700 });
   const file = join(config, "settings.json");
   const existing = lstatSync(file, { throwIfNoEntry: false });
-  if (guard) writeGuard(config);
-  const hooks = guard ? { hooks: guardHookSettings(guardCommand(guard, home)) } : {};
+  if (guard) {
+    writeScript(config, GUARD_SCRIPT, leadGuardScript());
+    writeScript(config, COMPACT_SCRIPT, compactScript());
+  }
+  const hooks = guard ? { hooks: leadHookSettings(guard.map(quoteArg).join(" "), home) } : {};
   if (!existing) {
     writeFileSync(file, JSON.stringify({ claudeMdExcludes: excludes, ...hooks }) + "\n", { flag: "wx", mode: 0o600 });
     return;
@@ -254,7 +264,7 @@ function claudeSettings(cwd: string, home: string, guard?: string[]) {
     throw new Error("Claude isolation settings do not match the checkout");
   }
   // Keep what Claude wrote there itself; checkInputs refused anything that adds code or servers.
-  // Set only Mission's guard: a lead from before the guard gets it, an upgrade gets the new path.
+  // Set only Mission's hooks: a lead from before them gets them, an upgrade gets the new path.
   const next = { ...have, ...hooks };
   if (!guard) delete next.hooks;
   if (JSON.stringify(next) === JSON.stringify(have)) return;
@@ -277,7 +287,7 @@ export async function needsClaudeExclusions(provider: string, paseo: PluginHookC
 
 // Only the scratch daemon sets this root. Provider ids include user-defined names,
 // so neither they nor the agent id can be used directly as a path component.
-// guard: the runtime that runs Mission's lead guard for a Claude lead, as argv (see guardHookSettings).
+// guard: the runtime that runs Mission's lead hooks for a Claude lead, as argv (see leadHookSettings).
 export function isolatedOpen(request: PluginSessionOpenRequest, root: string, shim?: string, claude = request.provider === "claude", extra: Record<string, string> = {}, guard?: string[]): PluginSessionOpenRequest {
   if (request.wrap) throw new Error("Mission isolation cannot replace another launch wrapper");
   root = launchPath(root, "root");

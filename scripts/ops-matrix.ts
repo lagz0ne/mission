@@ -434,6 +434,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     if (first.pid === resumed.pid) throw new Error(H + " Claude reload kept the same process");
     await expectExit(first.pid, H + " Claude reload");
     let last = resumed;
+    if (!cross) await claude.compact(agent, host, MISSION);
     if (cross) {
       if (!turns || !guard) throw new Error("Missing native switch fixture");
       const history = [first.prompt, first.answer, resumed.prompt, resumed.answer];

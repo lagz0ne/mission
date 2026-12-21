@@ -4,7 +4,8 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { guardHook, KEYS_TOOL, keysAsked, keysDeny, leadGuardScript } from "../server/core/guard.ts";
-import { isolatedOpen, quoteArg } from "../server/isolated.ts";
+import { compactScript, compactText } from "../server/core/hooks.ts";
+import { guardHookSettings, isolatedOpen, leadHookSettings, quoteArg } from "../server/isolated.ts";
 
 const bash = (command: string) => JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } });
 const EVENTS = [
@@ -124,5 +125,91 @@ test("a Codex lead gets no Claude guard", () => {
   try {
     const env = f.open([process.execPath]).env!;
     expect(lstatSync(join(env.HOME!, ".claude", "mission-guard.cjs"), { throwIfNoEntry: false })).toBeUndefined();
+  } finally { f.cleanup(); }
+});
+
+// A fake "mission" on the PATH: each command prints its name and argument, ledger fails for the mission "broken".
+function fakeMission(dir: string) {
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "mission"), '#!/bin/sh\ncase "$2" in */broken) [ "$1" = ledger ] && exit 3;; esac\nprintf "%s of %s\\n\\n\\n" "$1" "$2"\n[ "$1" = road ] && [ "$2" = p/noroad ] && exit 1\nexit 0\n', { mode: 0o755 });
+  return bin;
+}
+const fakeRun = (argv: string[]) => {
+  if (argv[1].endsWith("/broken") && argv[0] === "ledger") return { code: 3, stdout: "" };
+  return { code: argv[0] === "road" && argv[1] === "p/noroad" ? 1 : 0, stdout: `${argv[0]} of ${argv[1]}\n\n\n` };
+};
+
+test("the compaction script runs alone and tells a lead in a private home what an ordinary lead is told", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "lead-compact-")));
+  try {
+    const script = join(dir, "mission-compact.cjs"), bin = fakeMission(dir);
+    writeFileSync(script, compactScript());
+    const run = (key?: string) => spawnSync(process.execPath, [script], { input: "{}", encoding: "utf8",
+      env: { PATH: bin + ":/usr/bin:/bin", ...(key === undefined ? {} : { MISSION_KEY: key }) } });
+    for (const key of ["p/s", "p/noroad", "p/reporter"]) {
+      const [p, s] = key.split("/"), out = run(key);
+      expect(out.status).toBe(0);
+      expect(out.stdout).toBe(await compactText(p, s, fakeRun));
+      expect(out.stdout).toStartWith("Your context was just compacted.");
+      expect(out.stdout).toContain(`ledger of ${key}\nBefore you act on a stream, run: mission ledger ${key} --verify`);
+    }
+    expect(run("p/s").stdout).toContain("compacted. The ledger is the source of truth for open work and the road, not the summary.\nroad of p/s\n\nledger of p/s\n");
+    expect(run("p/s").stdout).toEndWith("Your mission rules (the summary can drop them):\nrules of p/s\n");
+    // no mission, a key that is no mission, a ledger that fails, no mission command: nothing
+    for (const key of [undefined, "", "p", "p/s/t", "p/ s", "p/broken"]) expect(run(key).stdout).toBe("");
+    expect(spawnSync(process.execPath, [script], { encoding: "utf8", env: { PATH: "/nowhere", MISSION_KEY: "p/s" } }).stdout).toBe("");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a Claude lead in a private home gets the compaction hook beside the guard, and a lead with the guard alone gets it on its next open", () => {
+  const f = fixture();
+  try {
+    const runtime = [process.execPath, "--no-env-file"];
+    const env = f.open(runtime).env!, config = env.CLAUDE_CONFIG_DIR!, settings = join(config, "settings.json");
+    const home = env.HOME!, words = runtime.map(quoteArg).join(" ");
+    const hooks = () => JSON.parse(readFileSync(settings, "utf8")).hooks;
+    expect(hooks()).toEqual(leadHookSettings(words, home));
+    expect(hooks().SessionStart).toEqual([{ matcher: "compact", hooks: [{ type: "command", timeout: 90,
+      command: words + " " + quoteArg(join(config, "mission-compact.cjs")) }] }]);
+    expect(readFileSync(join(config, "mission-compact.cjs"), "utf8")).toBe(compactScript());
+    expect(lstatSync(join(config, "mission-compact.cjs")).mode & 0o077).toBe(0);
+    // the guard alone, as the last version wrote it
+    const guardOnly = { ...JSON.parse(readFileSync(settings, "utf8")), hooks: guardHookSettings(words + " " + quoteArg(join(config, "mission-guard.cjs"))) };
+    writeFileSync(settings, JSON.stringify(guardOnly));
+    rmSync(join(config, "mission-compact.cjs"));
+    f.open(runtime);
+    expect(hooks()).toEqual(leadHookSettings(words, home));
+    expect(readFileSync(join(config, "mission-compact.cjs"), "utf8")).toBe(compactScript());
+    // Anything else in the compaction hook is refused.
+    const good = leadHookSettings(words, home);
+    for (const bad of [
+      { ...good, SessionStart: [{ ...good.SessionStart[0], matcher: "startup|compact" }] },
+      { ...good, SessionStart: [{ matcher: "compact", hooks: [{ ...good.SessionStart[0].hooks[0], command: words + " " + quoteArg(join(f.root, "x.cjs")) }] }] },
+      { ...good, SessionStart: [{ matcher: "compact", hooks: [{ ...good.SessionStart[0].hooks[0], command: "'/bin/sh' " + quoteArg(join(config, "mission-compact.cjs")) }] }] },
+      { ...good, SessionStart: [...good.SessionStart, ...good.SessionStart] },
+      { ...good, Stop: good.SessionStart },
+    ]) {
+      const body = JSON.stringify({ ...guardOnly, hooks: bad });
+      writeFileSync(settings, body);
+      expect(() => f.open(runtime)).toThrow("hooks in .claude/settings.json");
+      expect(readFileSync(settings, "utf8")).toBe(body);
+    }
+    // A link in place of the script is refused, never followed.
+    writeFileSync(settings, JSON.stringify({ ...guardOnly, hooks: good }));
+    const other = join(f.root, "other.cjs");
+    writeFileSync(other, "keep");
+    rmSync(join(config, "mission-compact.cjs"));
+    symlinkSync(other, join(config, "mission-compact.cjs"));
+    expect(() => f.open(runtime)).toThrow("private regular file for .claude/mission-compact.cjs");
+    expect(readFileSync(other, "utf8")).toBe("keep");
+  } finally { f.cleanup(); }
+});
+
+test("a Codex lead gets no compaction script", () => {
+  const f = fixture("codex");
+  try {
+    const env = f.open([process.execPath]).env!;
+    expect(lstatSync(join(env.HOME!, ".claude", "mission-compact.cjs"), { throwIfNoEntry: false })).toBeUndefined();
   } finally { f.cleanup(); }
 });

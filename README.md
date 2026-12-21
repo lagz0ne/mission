@@ -87,7 +87,7 @@ or later and npm.
 | the Mission app | `app/`: a server and a web page (a PWA) | The board, the road and ledger of each mission, the asks, and the agents' chats. It reads the ledgers itself; its server talks to the Paseo daemon for the agents and their chats, reads and writes. |
 | rules of a lead | `mission start`, `new` | A lead gets its rules in its first prompt (on Mission's own daemon: as its system prompt, see below); after a compaction the hook gives them again. `mission adopt` gives none: the lead runs `mission rules`. |
 | lead guard | Claude Code (`mission-hook guard`; a lead in a private home: `.claude/mission-guard.cjs`, which Mission writes there) | `paseo run` or `paseo agent update` with `role=lead` is refused. |
-| ledger after a compaction | Claude Code (`mission-hook session-start`) | A lead gets its road, its open streams and its rules again. |
+| ledger after a compaction | Claude Code (`mission-hook session-start`; a lead in a private home: `.claude/mission-compact.cjs`, which Mission writes there) | A lead gets its road, its open streams and its rules again. |
 | road nudge | none yet | The plugin sent one message to a lead whose `WAITING` report had no road; the client has no such hook yet. |
 | Paseo daemon | installed beside Mission, or Mission's own (`mission daemon`) | Agents, workspaces, chats, other machines (its hosts). |
 
