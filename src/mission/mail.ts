@@ -101,7 +101,8 @@ export const mailBlock = operation({
     const out = [`Mailbox: ${n} ${n === 1 ? "note" : "notes"} (${by.join(", ")})`];
     for (const x of members) {
       // a long note shows its head and says how much is cut, and whom to ask for the whole
-      const cut = x.text.length - NOTE_MAX, body = cut <= 0 ? x.text : `${x.text.slice(0, NOTE_MAX)}\n[cut: ${cut} more characters of this note; ask ${x.from} for a commit or a file]`;
+      // characters as code points: an emoji at the edge is kept whole or cut whole (codex)
+      const cps = [...x.text], cut = cps.length - NOTE_MAX, body = cut <= 0 ? x.text : `${cps.slice(0, NOTE_MAX).join("")}\n[cut: ${cut} more characters of this note; ask ${x.from} for a commit or a file]`;
       out.push(`${x.from}, ${age(x.at)} ago${x.cls === "fold" ? "" : `, ${x.cls}`}: ${body.replace(/\n/g, "\n  ")}`);
       if (KEY.test(x.from)) out.push(`  answer: ${answer(x.from)}`);
     }

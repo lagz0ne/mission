@@ -127,6 +127,14 @@ test("the block: the count by class, then each note first in first out, with its
       `q/other, 1 min ago: ${edge}`,
       '  answer: mission send q/other "..."',
     ].join("\n"));
+    // characters are code points: an emoji at the edge stays whole, and one past it is cut whole and counted as one
+    const smile = "😀", fits = "f".repeat(NOTE_MAX - 1) + smile, over = fits + smile;
+    expect(await s.run(probe.mailBlock, { input: { to: "p/m", now: at(1), members: [n("a", 0, "tick", "fold", fits), n("b", 0, "tick", "fold", over)] } })).toBe([
+      "Mailbox: 2 notes (2 fold)",
+      `tick, 1 min ago: ${fits}`,
+      `tick, 1 min ago: ${fits}`,
+      "  [cut: 1 more characters of this note; ask tick for a commit or a file]",
+    ].join("\n"));
     // to a reporter: its plain send is the human's word, so the answer it is shown is its own (--ask); a lead of another
     // project hears from it through that project's reporter, as mission send allows
     expect(await s.run(probe.mailBlock, { input: { to: "p/reporter", now: at(1), members: [n("a", 0, "q/other", "fold", "x"), n("b", 0, "tick", "fold", "y"), n("c", 0, "p/x", "fold", "z"), n("d", 0, "q/reporter", "fold", "w")] } }))

@@ -27,7 +27,9 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
   const w = { min: 0, mode: "on", fail: false, file, dir, sent, said, leads: o.leads ?? [lead("lead-m", "p", "m")], far: o.far ?? [], hostUp: true, hostFail: false, known: true,
     // the hosts with a lead's token; the ids a daemon's own listing leaves out (archived there just now); a send Paseo
     // answers as a duplicate; what each look asked the port to read too
-    tokens: ["srv-b"], hidden: [] as string[], dup: false, asked: [] as string[][] };
+    tokens: ["srv-b"], hidden: [] as string[], dup: false, asked: [] as string[][],
+    // what happens while the list of all agents is read (a note that lands during the lookup)
+    onList: (): void => undefined };
   const daemon = (via: string, list: () => PortAgent[]) => ({ agents: async () => { if (via === "srv-b" && w.hostFail) throw new Error("host route closed"); return list().filter((a) => !w.hidden.includes(a.id)); },
     send: async (to: string, text: string, how: Sent["how"]) => {
       // what the ledger holds when Paseo is asked: the batch line is there before
@@ -39,7 +41,7 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
     } }) as unknown as PaseoPort;
   const home = daemon("home", () => w.leads), host = daemon("srv-b", () => w.far);
   // the port over all: reads give every daemon; a send goes to the lead's own daemon, never through it
-  const all = { agents: async () => [...w.leads, ...(w.hostUp && !w.hostFail ? w.far : [])], send: async () => { throw new Error("a send through the port over all"); } } as unknown as PaseoPort;
+  const all = { agents: async () => { w.onList(); return [...w.leads, ...(w.hostUp && !w.hostFail ? w.far : [])]; }, send: async () => { throw new Error("a send through the port over all"); } } as unknown as PaseoPort;
   const keeper = () => keepMail({ ledgerDir: dir, cfg: () => ({ mediator: w.mode, mediatorWindow: 15 }), now: () => at(w.min), everyMs: 0, say: (l) => said.push(l),
     port: async (also: string[]) => ({ port: all, close: async () => {}, tokened: (sid: string) => w.tokens.includes(sid), ...(w.asked.push(also) ? {} : {}),
       // each daemon alone (server/mission-port.ts at): a host only while it is reached
@@ -87,6 +89,13 @@ test("an idle lead takes its mail without the window: once the fold notes are qu
   x.w.min = 12.5; expect(await k.look()).toBe(1);
   expect(x.lines().filter((l) => l.kind === "batch").at(-1)).toMatchObject({ members: ["g", "c"] });
   expect(x.sent).toHaveLength(2);
+  // a part that lands while the lead is looked up holds the delivery: the quiet time counts from it (codex)
+  x.note("d", 20);
+  x.w.min = 21;
+  x.w.onList = () => { x.w.onList = () => undefined; x.note("e", 21); };
+  expect(await k.look()).toBe(0);
+  x.w.min = 21 + 20 / 60; expect(await k.look()).toBe(1);
+  expect(x.lines().filter((l) => l.kind === "batch").at(-1)).toMatchObject({ members: ["d", "e"] });
 });
 
 test("a note after the close opens the next window; fyi never wakes a lead and rides with the next delivery", async () => {

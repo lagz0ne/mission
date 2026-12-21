@@ -182,6 +182,8 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           const asks = mode === "on" && st.open.length === 0 && st.pending.some((n) => n.cls === "fold");
           const now0 = asks ? await leadOf(key) : "";
           const idle = typeof now0 !== "string" && now0.idle;
+          // a note that came while the lead was looked up is in the plan, so the quiet time counts from it (codex)
+          if (asks) { lines = grow(file); st = await live.run(mediator.state, { input: lines }); }
           const { resend, members } = await live.run(mediator.plan, { input: { state: st, now: now(), windowMs, mode, idle } });
           const done = doneOf(lines);
           // first in, first out: a delivery that did not go holds the ones after it, and no new one is made
