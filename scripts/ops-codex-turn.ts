@@ -194,7 +194,8 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
         if (turn.exchange && !turn.exchange.complete()) throw new Error(label + " incomplete tool exchange: " + result.status);
         if (result.status !== "idle" || !turn.markers) throw new Error(label + " did not finish through the local endpoint: " + result.status);
         if (!turn.pid || !basename(readlinkSync("/proc/" + turn.pid + "/exe")).startsWith("codex")) {
-          throw new Error(label + " did not identify a live Codex executable");
+          const exe = turn.pid ? (() => { try { return basename(readlinkSync("/proc/" + turn.pid + "/exe")); } catch (e) { return String(e); } })() : "no pid";
+          throw new Error(label + " did not identify a live Codex executable (the caller is " + exe + ")");
         }
         print(fixture.verify(host + " " + stage, turn.markers, stage === "control" ? host : undefined));
         if (!turn.instructions) throw new Error(label + " unexpected Mission instructions");

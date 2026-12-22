@@ -52,7 +52,10 @@ export function codexFixture(executable: string, node: string, base: string, che
     verify(label: string, found: unknown, control?: string) {
       const expected = control ? [...project, ...personal(control)] : project;
       if (Array.isArray(found) && ancestor.some(marker => found.includes(marker))) throw new Error(label + " read markers above the checkout");
-      if (JSON.stringify(found) !== JSON.stringify(expected)) throw new Error(label + " unexpected Codex prompt markers");
+      if (JSON.stringify(found) !== JSON.stringify(expected)) {
+        const names = (v: unknown) => JSON.stringify(v).split("-" + tag).join("");
+        throw new Error(label + " unexpected Codex prompt markers: found " + names(found) + ", expected " + names(expected));
+      }
       return label + " Codex prompt excluded parent markers, kept both project markers and " + (control ? "all four personal markers" : "no personal markers");
     },
   };

@@ -84,7 +84,10 @@ if (claudeMode && (!isolationOnly || native || args.includes("--codex-prompt") |
 if (native || claudeMode) requireLoopback();
 const claudeBin = claudeMode ? which("claude") : undefined;
 if (claudeMode && !claudeBin) throw new Error("Claude check requires the native Claude Code CLI");
-const codex = native || cross || args.includes("--codex-prompt") ? which("codex") : undefined;
+// the Codex CLI itself: a shell wrapper first on PATH (one that finds Codex under $HOME) fails in a private home
+const realCodex = (): string => spawnSync("bash", ["-c", "type -ap codex"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean)
+  .find((p) => { try { return !/^#!.*\b(ba|z)?sh\b/.test(readFileSync(realpathSync(p), "utf8").slice(0, 80)); } catch { return false; } }) ?? "";
+const codex = native || cross || args.includes("--codex-prompt") ? realCodex() : undefined;
 if (codex !== undefined && (!isolationOnly || !codex)) {
   console.error("Codex checks need isolation and an installed Codex CLI");
   process.exit(1);
