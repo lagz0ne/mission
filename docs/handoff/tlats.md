@@ -26,7 +26,8 @@ Each model is a `<name>.tla.ts` file that imports the real code (no copy) and st
 - Exit 12 means an invariant was broken; 75 means no export could be checked. A skipped export prints a line: read them.
 - Number parameters range over -3..3 only. Put boundary values in the types as literals (docs/limits).
 - An async export runs as one step. To find a race, split it into one action per await.
-- Unknown: whether a Tinker `operation` (src/mission, app/) imports into a model. Check in leg t0.
+- A Tinker op body checks when the model calls `op.run(deps, { input })` itself (exit 12 on a planted bug).
+  Through `createScope().ready` and `live.run` it fails (TypeError, exit 14): no scope, capsules or exits in a model.
 - Unknown: whether vibea2 has Node for offload runs. Check in leg t0.
 
 ## Next steps
