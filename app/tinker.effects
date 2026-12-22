@@ -302,7 +302,9 @@ paseo.chat.agentCall done writes{}
 paseo.chat.agentCall failed writes{}
 paseo.chat.deliver failed writes{}
 paseo.chat.deliver sent writes{}
+paseo.chat.models.key value writes{}
 paseo.chat.models.load failed writes{paseo.chat.unlisted}
+paseo.chat.models.load failed writes{}
 paseo.chat.parseSlash value writes{}
 paseo.chat.say command writes{}
 paseo.chat.say failed writes{}
@@ -311,6 +313,7 @@ paseo.chat.slashes.load failed writes{paseo.chat.unslashed}
 paseo.chat.switch value writes{}
 paseo.chat.turnOf value writes{}
 paseo.chat.warm warmed writes{paseo.chat.unlisted,paseo.chat.unslashed}
+paseo.chat.warm warmed writes{paseo.chat.unslashed}
 paseo.composer.files.read failed writes{}
 paseo.far.entries value writes{}
 paseo.far.names value writes{}
