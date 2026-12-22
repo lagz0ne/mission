@@ -15,6 +15,7 @@ const PAIR = "server/core/pair.ts";
 const LEDGER = "src/mission/ledger.ts";
 const PLUGIN_LEDGER = "server/core/ledger.ts";
 const MAIL = "src/mission/mail.ts";
+const HOSTS = "app/src/paseo/hosts.ts";
 
 export const breaks: readonly Break[] = [
   { model: "doer-cap", rule: "oldestWrites", file: PAIR, old: "if (i <= 0) return \"\";", next: "if (i < 0) return \"\";" },
@@ -25,6 +26,7 @@ export const breaks: readonly Break[] = [
   { model: "claims", rule: "coresAgree", file: "server/core/claims-read.ts", old: "else if (ended.delete(leg)) held.delete(leg);", next: "else ended.delete(leg);" },
   { model: "road", rule: "eachLegOnce", file: LEDGER, old: "cur.filter((c) => !top(c) && c.under === p.leg)", next: "cur.filter((c) => c.under === p.leg)" },
   { model: "road", rule: "childFollowsParent", file: LEDGER, old: "if (cur.every(top)) return cur;", next: "return cur;" },
+  { model: "road", rule: "childFollowsParent", file: LEDGER, old: 'under = ul && ul.under !== "" ? t.S(ul.under) : null;', next: "under = ul ? null : null;" },
   { model: "road", rule: "newLifeWaitsOnNothing", file: LEDGER, old: 'const cut = z.state === "cut" ? -1 : e.map((x) => x.state).lastIndexOf("cut");', next: "const cut = -1;" },
   { model: "road", rule: "coresAgree", file: PLUGIN_LEDGER, old: "if (i !== -1) cur = [...r.slice(0, i + 1), m,", next: "if (i !== -1) cur = [...r.slice(0, i), m," },
   { model: "streams", rule: "openUntilClosed", file: LEDGER, old: 'open: l.kind !== "close"', next: 'open: l.kind === "open"' },
@@ -32,5 +34,7 @@ export const breaks: readonly Break[] = [
   { model: "streams", rule: "coresAgree", file: PLUGIN_LEDGER, old: "const same = r != null && r.ran === c;", next: "const same = r != null;" },
   { model: "mail", rule: "noNoteLost", file: MAIL, old: "new Set(batches.flatMap((b) => b.members))", next: 'new Set(lines.filter((l) => l.kind === "batch").flatMap((l) => (Array.isArray(l.members) ? l.members.map((x) => t.S(x)) : [])))' },
   { model: "mail", rule: "onceForOneLead", file: MAIL, old: " && !inBatch.has(t.S(l.id))", next: "" },
+  { model: "mail", rule: "onceForOneLead", file: MAIL, old: "members: w && now >= w.close ? held.filter((n) => n.at <= w.close) : []", next: "members: w && now >= w.close ? [...held, ...held] : []" },
   { model: "mail", rule: "takenNotSentAgain", file: MAIL, old: "open: unfinished.filter((b) => !took.has(b.id)), finish: unfinished.filter((b) => took.has(b.id))", next: "open: unfinished, finish: []" },
+  { model: "app/host-list", rule: "pageIsTrue", file: HOSTS, old: "hosts: now.hosts.map((one) => (one.registrationId === registration ? turned : one)),", next: "hosts: [...now.hosts, turned]," },
 ];

@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { models, planted, verdictOf } from "../scripts/tla.ts";
+import { known, models, page, planted, verdictOf } from "../scripts/tla.ts";
 import { breaks } from "../tla/breaks.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -39,6 +39,19 @@ test("only a finished search with no error is a pass", () => {
   expect(verdictOf(null, DONE).kind).toBe("unclear");
   expect(verdictOf(75, 'Error: The first argument of Assert evaluated to FALSE; the second argument was:\n"tla-ts can\'t run the host\'s URL"\n'))
     .toEqual({ kind: "unclear", why: 'exit 75: Error: The first argument of Assert evaluated to FALSE; the second argument was:\n"tla-ts can\'t run the host\'s URL"' });
+});
+
+test("the exits of an op come from tinker.graph, and what the tests read of it from tinker.effects", () => {
+  const graph = "# tinker.graph 4\na.load.more exits{x}\na.load exits{failed,read} faults{link} reads{}\n";
+  expect(known("a.load", graph, "a.load failed writes{a}\na.load.more x writes{}\n")).toEqual({ exits: ["failed", "read"], seen: ["failed writes{a}"] });
+  expect(known("b", graph, "")).toEqual({ exits: [], seen: [] });
+});
+
+test("docs/tla.md lists each model with its rules, bounds and what it leaves out, as the models say them now", () => {
+  const plain = (s: string): string => s.replace(/^Last run: .*?; /gm, "");
+  const now = page(new Map());
+  expect(now).not.toMatch(/^(Bounds|Leaves out): $/m);
+  expect(plain(readFileSync(join(ROOT, "docs/tla.md"), "utf8"))).toBe(plain(now));
 });
 
 test("a model with an export tla-ts skips is not a pass", () => {

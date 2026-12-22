@@ -164,9 +164,15 @@ road 36 ms to 33 ms.
 ```sh
 bun install
 bun test             # golden tests against recorded output of the bash tools, on a made-up world
-bunx tsc --noEmit
+bun run typecheck
+bun run tla          # model checks the shipped code (tla/); docs/tla.md says what they check and what they leave out
+bun run check        # all three
 bun run build        # dist/mission
 ```
+
+A model in `tla/` imports the shipped code, moves it through every order of steps inside its bounds, and holds it to its
+rules. Each rule has a bug in `tla/breaks.ts` that it must catch. `bun run tla --witness` prints a call for each exit of the
+ops in `tla/app/witness/`, and the exits no test reads yet. A run of all models takes some minutes and most of the cores.
 
 `bun scripts/sandbox.ts` runs the steps of "Set up a new machine" and "Mission's own daemon" in a clean container (podman,
 or `CONTAINER=docker`; `test/sandbox/Containerfile`): `bare` has no bun or Node, `full` must pass. It needs the

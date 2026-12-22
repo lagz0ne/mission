@@ -1,15 +1,17 @@
 // Notes to a lead, from the send to the lead, with a crash of the mediator at any write or send (src/mission/mail.ts, on
 // the steps of one look of server/mediator.ts).
-// Bounds: 2 notes, one change of lead (with a time of no lead between), a crash after any of the first 6 effects of a look.
-// Leaves out: the window (every lead is idle and quiet), a lead that changes in the middle of a look, fyi notes, hosts out
-// of reach. Paseo takes a message id once per agent, as server/mediator.ts says of Paseo 0.21.
+// Bounds: 2 notes, one change of lead (with a time of no lead between), a crash after any of the first 6 effects of a look,
+// a lead idle or busy, a look before or after the window closes.
+// Leaves out: a lead or a note that changes in the middle of a look, fyi notes, hosts out of reach. Paseo takes a message id once per agent, as server/mediator.ts says of Paseo 0.21.
 import { type Batch, mailOf, type MailState, type Note, planMail } from "../src/mission/mail.ts";
 import type { Line } from "../src/mission/types.ts";
 import { wired } from "./op.ts";
 
 const stateOf = wired<readonly Line[], MailState>(mailOf);
 const plan = wired<{ state: MailState; now: number; windowMs: number; mode: string; idle?: boolean }, { resend: Batch[]; members: Note[] }>(planMail);
-const LATER = 1_900_000_000_000;
+const WINDOW = 900_000;
+/** A look a minute after the notes, and one after their window. */
+const SOON = Date.parse("2026-12-22T00:01:00Z"), LATE = SOON + WINDOW;
 
 let lines: Line[] = [];
 let lead: "one" | "" | "two" = "one";
@@ -25,7 +27,7 @@ export const leadGoes = (): void => { if (lead === "one") lead = ""; };
 export const leadStarts = (): void => { if (lead === "") lead = "two"; };
 
 /** One look; it dies after `effects` writes and sends (7: it ends). */
-export const look = (effects: 1 | 2 | 3 | 4 | 5 | 6 | 7): void => {
+export const look = (effects: 1 | 2 | 3 | 4 | 5 | 6 | 7, late: boolean, leadIdle: boolean): void => {
   let left: number = effects;
   const dead = (): boolean => effects !== 7 && left === 0;
   const write = (line: Line): void => { if (!dead()) { left -= 1; lines = [...lines, line]; } };
@@ -45,7 +47,9 @@ export const look = (effects: 1 | 2 | 3 | 4 | 5 | 6 | 7): void => {
   };
 
   for (const b of stateOf(lines).finish) delivered(b);
-  const { resend, members } = plan({ state: stateOf(lines), now: LATER, windowMs: 900_000, mode: "on", idle: true });
+  // the mediator asks if the lead is idle only when a note waits and no delivery is open
+  const state = stateOf(lines), idle = leadIdle && lead !== "" && state.open.length === 0 && state.pending.length > 0;
+  const { resend, members } = plan({ state, now: late ? LATE : SOON, windowMs: WINDOW, mode: "on", idle });
   for (const b of resend) if (!deliver(b)) return;
   if (members.length === 0 || lead === "" || dead()) return;
   const b: Batch = { id: `b${lines.filter((l) => l.kind === "batch").length + 1}`, to: "p/m", members: members.map((x) => x.id), text: "x", agent: lead, daemon: "home" };
@@ -61,8 +65,8 @@ export const noNoteLost = (): boolean => {
   return notes().every((id) => pending.some((x) => x.id === id) || [...open, ...finish].some((b) => b.members.includes(id)) || taken.some((x) => x.members.includes(id)));
 };
 
-/** Rule: one lead gets a note at most once, whatever crashes. */
-export const onceForOneLead = (): boolean => notes().every((id) => ["one", "two"].every((agent) => taken.filter((x) => x.agent === agent && x.members.includes(id)).length <= 1));
+/** Rule: one lead gets a note at most once, whatever crashes: in one delivery, and once in it. */
+export const onceForOneLead = (): boolean => notes().every((id) => ["one", "two"].every((agent) => taken.filter((x) => x.agent === agent).flatMap((x) => x.members).filter((x) => x === id).length <= 1));
 
 /** Rule: a delivery the ledger says was taken is never sent again. */
 export const takenNotSentAgain = (): boolean => !sentAgain;

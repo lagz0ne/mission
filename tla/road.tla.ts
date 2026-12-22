@@ -22,14 +22,22 @@ export const waits = (): void => add({ leg: "a", state: "next", waits: "b" });
 /** Rule: each leg of the ledger is on the road once. */
 export const eachLegOnce = (): boolean => appLegs(lines).map((l) => l.leg).sort().join() === [...new Set(lines.map((l) => String(l.leg)))].sort().join();
 
-/** Rule: a leg under a live leg of the trunk comes after it, with only its other legs between. */
+/** What the ledger says of a leg, read here and not by legs(): is it live, and the leg it was last put under in this life. */
+const isLive = (id: string): boolean => (lines.findLast((l) => l.leg === id)?.state ?? "cut") !== "cut";
+const parentOf = (id: string): string => {
+  const mine = lines.filter((l) => l.leg === id), life = mine.slice(mine.findLastIndex((l) => l.state === "cut") + 1);
+  const parent = String(life.findLast((l) => l.under !== undefined)?.under ?? "");
+  return isLive(parent) ? parent : "";
+};
+
+/** Rule: a live leg under a live leg of the trunk comes after it, with only its other legs between. */
 export const childFollowsParent = (): boolean => {
-  const road = appLegs(lines), live = (id: string | null) => road.find((l) => l.leg === id && l.state !== "cut");
-  return road.every((l, i) => {
-    const parent = live(l.under);
-    if (parent === undefined || parent.leg === l.leg || live(parent.under) !== undefined) return true;
+  const road = appLegs(lines).map((l) => l.leg);
+  return road.every((id, i) => {
+    const parent = isLive(id) ? parentOf(id) : "";
+    if (parent === "" || parent === id || parentOf(parent) !== "") return true;
     const at = road.indexOf(parent);
-    return at < i && road.slice(at + 1, i).every((x) => x.under === parent.leg);
+    return at !== -1 && at < i && road.slice(at + 1, i).every((x) => !isLive(x) || parentOf(x) === parent);
   });
 };
 

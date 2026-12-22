@@ -24,7 +24,7 @@
   ],
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tla/app",
     "bench": "bun scripts/bench.ts",
     "smoke:ops": "bun scripts/ops-matrix.ts",
     "build": "bun build --compile --bytecode --format esm --minify cmds/mission.ts --outfile dist/mission",
@@ -32,7 +32,8 @@
     "golden:record-hooks": "bun scripts/golden-record-hooks.ts",
     "stamp": "bun scripts/stamp.ts",
     "live:compare": "bun scripts/live-compare.ts",
-    "tla": "bun scripts/tla.ts"
+    "tla": "bun scripts/tla.ts",
+    "check": "bun run typecheck && bun test && bun run tla"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.22.3",
