@@ -235,10 +235,9 @@ function compactKit() {
 export const { compactText, memoryOf } = compactKit();
 
 /** The road a doer runs, in the order of its road (the bin's road is the app's, src/mission/ledger.ts legs): a leg
- *  under a leg on the trunk follows it, as --under says in the leg's life since its last cut. Leg lines with no leg id or
- *  no state are left out (a ledger line can hold any JSON). Cut legs are not on it. */
-function doerRoad(lines: readonly Line[]): Leg[] {
-  const road = lines.filter((l) => l.kind === "leg" && typeof l.leg === "string" && l.leg !== "" && /^(done|now|next|ask|cut)$/.test(S(l.state)));
+ *  under a leg on the trunk follows it, as --under says in the leg's life since its last cut. road: the hook's valid leg
+ *  lines only (doerText). Cut legs are not on it. */
+function doerRoad(road: readonly Line[]): Leg[] {
   const L = legs(road);
   const underOf = (id: string): string | null => {
     const e = road.filter((l) => l.leg === id), z = e[e.length - 1], c = z?.state === "cut" ? -1 : e.map((x) => x.state).lastIndexOf("cut");
@@ -258,10 +257,15 @@ function doerRoad(lines: readonly Line[]): Leg[] {
 async function doerText(cfg: Config, D: Lead, agentId: string, run: (argv: string[]) => Promise<{ code: number; stdout: string }>): Promise<string> {
   const k = `${D.project}/${D.mission}`, file = join(cfg.ledgerDir, D.project, D.mission + ".jsonl");
   if (!existsSync(file)) return "";
-  const lines = readLedger(file), me = `paseo-${agentId.slice(0, 7)}`;
+  const all = readLedger(file), me = `paseo-${agentId.slice(0, 7)}`;
+  // the hook's own view of the ledger (a ledger line can hold any JSON; codex round 4): leg lines only with a leg name
+  // (letters, digits, . _ -: safe in the stream matchers) and a state of the road, for the road and the owners alike;
+  // stream lines only with a stream name that is a string, and a check that is no string reads as text
+  const legLines = all.filter((l) => l.kind === "leg" && typeof l.leg === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(l.leg) && /^(done|now|next|ask|cut)$/.test(S(l.state)));
+  const lines = all.filter((l) => l.kind !== "leg" && (l.stream == null || typeof l.stream === "string")).map((l) => (l.check == null || typeof l.check === "string" ? l : { ...l, check: S(l.check) }));
   // a ledger line can hold any JSON: a text that is no string prints as the plain road prints it (an object as JSON)
   const line = (v: unknown, n: number): string => { const c = Array.from((v == null || v === false ? "" : S(v)).replace(/\s*\n\s*/g, " / ")); return c.length > n ? c.slice(0, n - 1).join("") + "…" : c.join(""); };
-  const R = doerRoad(lines), own = R.filter((g) => g.state === "now" && ownerOf(lines, g.leg) === me);
+  const R = doerRoad(legLines), own = R.filter((g) => g.state === "now" && ownerOf(legLines, g.leg) === me);
   // each open stream has one leg, as the road finds it (its --leg, else its name, else a word and its name); a stream
   // the road gives no leg by them is no doer's; a stream name that is no string is no name
   const home = (x: { leg: unknown; stream: unknown }): string =>

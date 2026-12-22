@@ -242,6 +242,54 @@ describe("codex round 3 (memory-build)", () => {
   });
 });
 
+describe("codex round 4 (memory-build)", () => {
+  const A = "12121212-0000-4000-8000-00000000me08", B = "34343434-0000-4000-8000-00000000me09";
+  const record = (id: string): void => {
+    const dir = join(ROOT, "home", ".paseo", "agents", "d1");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, id + ".json"), JSON.stringify({ id, labels: { project: "gamma", mission: "solo", role: "doer" } }));
+  };
+  const hook = (id: string): Promise<string> => sessionStartHook(worldConfig(), id, async (argv: string[]) => runCli(argv, { cfg: worldConfig(), agentId: id, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) }));
+  const by = (id: string): string => `paseo-${id.slice(0, 7)}`;
+  const base = (): void => {
+    buildWorld(); reset(); record(A); record(B);
+    put(leg("cur", "next", 0.6 * H), { ...leg("cur", "now", 0.5 * H), by: by(A), text: "build the cache" },
+      { t: iso(0.4 * H), by: by(A), stream: "cur.1", kind: "open", text: "cache slice", leg: "cur" },
+      note("cur", 0.35 * H, "human: (12-01 03:40, to the doer) 'keep it small'"));
+  };
+  const intact = (out: string): void => {
+    expect(out).toContain("Your leg: cur (now): build the cache\n");
+    expect(out).toContain("keep it small");
+    expect(out).toContain("  · cur.1: cache slice\n");
+  };
+
+  test("a leg row with no state, then a now again by another writer: the doer keeps its leg and its streams", async () => {
+    base();
+    put({ t: iso(0.3 * H), by: "x", kind: "leg", leg: "cur" });
+    intact(await hook(A));
+    put({ ...leg("cur", "now", 0.2 * H), by: by(B), text: "build the cache" });
+    intact(await hook(A));
+    expect(await hook(B)).toContain(`No leg of ${K} is yours now`);
+  });
+
+  test("a step with a number stream, or a number check on a closed stream, leaves the doer's work and memory", async () => {
+    base();
+    put({ t: iso(0.3 * H), by: by(A), stream: "7", kind: "open", text: "named seven", leg: "cur" }, { t: iso(0.25 * H), by: "x", stream: 7, kind: "step", text: "number" },
+      { t: iso(0.3 * H), by: "x", stream: "old.1", kind: "open", text: "old", check: 7 }, { t: iso(0.25 * H), by: "x", stream: "old.1", kind: "close", text: "done" });
+    const out = await hook(A);
+    intact(out);
+    expect(out).toContain("  · 7: named seven\n");
+  });
+
+  test("a leg name that is no leg name (bad[) beside a loose stream does not cost the doer its hook", async () => {
+    base();
+    put(leg("bad[", "next", 0.3 * H), { t: iso(0.25 * H), by: "x", stream: "loose", kind: "open", text: "no leg" });
+    const out = await hook(A);
+    intact(out);
+    expect(out).not.toContain("loose");
+  });
+});
+
 describe("codex round 2 (memory-build)", () => {
   const both = async (): Promise<string> => { const r = await app(["road", K, "--memory"]), c = await core(["road", K, "--memory"]); expect(c.stdout).toBe(r.stdout); return r.stdout; };
   test("a leg line with no leg id, or a leg id that is no string, is no leg of the memory in either core", async () => {
