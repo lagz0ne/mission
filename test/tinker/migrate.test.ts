@@ -26,7 +26,7 @@ import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-22T10:00:00Z");
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@invalid", GIT_CONFIG_NOSYSTEM: "1" };
-const MIGRATE_SCRIPT = /pushed \$b|echo same|ls-remote --exit-code|merge-base --is-ancestor/;
+const MIGRATE_SCRIPT = /pushed \$b|echo same|ls-remote --exit-code|git fetch -q origin/;
 
 async function world(dir: string) {
   const proj = join(dir, "proj"), led = join(dir, "led"), origin = join(dir, "origin.git"), bRepo = join(dir, "b", "proj"), cRepo = join(dir, "c", "proj");
@@ -96,6 +96,12 @@ test("migrate: each refusal leaves the lead on B as it was; a good one moves it 
   writeFileSync(join(bDir, "work.txt"), "work\n");
   W.git(bDir, "add", "."); W.git(bDir, "commit", "-q", "-m", "work on B");
   const sha = W.git(bDir, "rev-parse", "HEAD").stdout.trim();
+  // main moves on after B's branch forked: C's worktree starts at that newer main, and the move must still go
+  const later = join(dir, "later");
+  spawnSync("git", ["clone", "-q", W.origin, later]);
+  writeFileSync(join(later, "later.txt"), "later\n");
+  W.git(later, "add", "."); W.git(later, "commit", "-q", "-m", "main moves on"); W.git(later, "push", "-q", "origin", "HEAD:main");
+  W.git(join(dir, "c", "proj"), "fetch", "-q");
   const before = W.ledger();
   const unchanged = () => {
     expect(W.tokens()).toEqual([expect.objectContaining({ agentId: bLead, serverId: "srv-b" })]);
@@ -109,8 +115,14 @@ test("migrate: each refusal leaves the lead on B as it was; a good one moves it 
   expect(busy.code).toBe(1);
   expect(busy.out).toContain("preflight pass host hostc: linked, with a clone of gamma");
   expect(busy.out).toContain(`preflight FAIL lead ${bLead.slice(0, 7)} on host hostb: idle: it is in a turn`);
-  expect(busy.out).toContain("the lead on host hostb is unchanged and goes on");
+  expect(busy.out).toContain("the preflight failed; the lead on host hostb is unchanged and goes on");
   expect(loadState(W.cState).calls.filter((c) => c.op === "wt-create")).toEqual([]);
+  unchanged();
+  W.setAgents(W.bState, { status: "idle" });
+
+  // a lead still starting is not idle
+  W.setAgents(W.bState, { status: "initializing" });
+  expect((await W.run("migrate", "gamma/far", "--host", "hostc")).out).toContain("its status is initializing: migrate when it is idle");
   unchanged();
   W.setAgents(W.bState, { status: "idle" });
 
@@ -170,6 +182,8 @@ test("migrate: each refusal leaves the lead on B as it was; a good one moves it 
   // --finish: before C's turn ends, and after an error turn, refused; after a good turn, B archived and unparked
   expect((await W.run("migrate", "gamma/far", "--finish")).out).toContain("has not ended a turn yet");
   const after = { lastUserMessageAt: new Date(NOW).toISOString(), updatedAt: new Date(NOW + 60_000).toISOString() };
+  W.setAgents(W.cState, { ...after, status: "initializing" });
+  expect((await W.run("migrate", "gamma/far", "--finish")).out).toContain("has not ended a turn yet");
   W.setAgents(W.cState, { ...after, status: "error", lastError: "provider not logged in" });
   const sick = await W.run("migrate", "gamma/far", "--finish");
   expect(sick.code).toBe(1);
