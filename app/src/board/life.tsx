@@ -583,8 +583,8 @@ function FootAsks(props: {
 }
 
 /**
- * The foot's one menu button (as GitHub's and Vercel's actions menus): the theme's default size (32 px, 40 on a
- * phone), it opens the commands over the foot; a pick runs only from the open menu, and one that cannot be undone asks first (FootAsks). While a command
+ * The foot's one menu button (as GitHub's and Vercel's actions menus): the theme's default size, 32 px; on a phone it
+ * keeps 32 px drawn, room round it in the 40 px header row, and a 40 px tap area (as the theme's icon size). It opens the commands over the foot; a pick runs only from the open menu, and one that cannot be undone asks first (FootAsks). While a command
  * runs (the menu has shut by then), it spins and says it is busy, so the human does not pick again.
  */
 function FootMenu({ busy, children }: { busy: boolean; children: ReactNode }) {
@@ -592,7 +592,12 @@ function FootMenu({ busy, children }: { busy: boolean; children: ReactNode }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-busy={busy || undefined}
-        render={<Button variant="plain" className="shrink-0" />}
+        render={
+          <Button
+            variant="plain"
+            className="shrink-0 max-sm:relative max-sm:h-8 max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:top-1/2 max-sm:after:h-10 max-sm:after:-translate-y-1/2"
+          />
+        }
       >
         Actions
         {busy ? <Spinner /> : <ChevronDown />}

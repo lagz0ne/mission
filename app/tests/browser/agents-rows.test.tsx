@@ -22,11 +22,23 @@ const legs = [
   leg("plan", "done"),
   leg("build", "now", "Build the text. Check: bun test."),
   leg("logo", "ask", "Which logo?"),
+  leg("fence", "next", "The fence."),
 ];
 
-const open = (lead: string, doer?: string | DoerGiven) =>
+/** An open stream on a leg, as the board lists it: opened by the doer (doer-pair: `paseo-` and its first 7). */
+const held = (leg: string, by = "paseo-doer-pa") => ({
+  stream: `${leg}.1`,
+  leg,
+  by,
+  at: "2026-12-22T10:00:00Z",
+});
+
+/** The pair's doer holds the build leg: its stream there is open. */
+const holding = [held("build")];
+
+const open = (lead: string, doer?: string | DoerGiven, streams = holding) =>
   openMission("/m/mission/pair", {
-    missions: [mission("pair", legs)],
+    missions: [{ ...mission("pair", legs), ...(streams.length ? { open: streams } : {}) }],
     leads: { pair: lead },
     ...(doer ? { doers: { pair: doer } } : {}),
     timelines: { "lead-pair": chatOf("Lead"), ...(doer ? { "doer-pair": chatOf("Doer") } : {}) },
@@ -71,14 +83,17 @@ test("a pair shows one doer row over the lead's box, with its leg, state, last w
   await expect.poll(() => row(element, "doer"), { timeout: 10_000 }).not.toBeNull();
   // the lead at rest: no Lead row
   expect(count(element, '[data-work-row="lead"]')).toBe(0);
-  const words = row(element, "doer")?.textContent ?? "";
-  expect(words).toMatch(/^Doer · build · at work · Build the text\. Check: bun test\. · \d+[smhd]/);
+  // its leg: the now leg its open stream is on; its line: the newest line of its chat (read once the row shows)
+  await expect
+    .poll(() => row(element, "doer")?.textContent ?? "")
+    .toMatch(/^Doer · build · at work · Doer line 12\. .* · \d+[smhd]/);
   // over the lead's box, in its chat
   expect(count(element, "[data-chat-pane] [data-at-work] [data-work-row='doer']")).toBe(1);
   // one layout: no toggle, no side-by-side, the doer's chat not drawn until asked for
   expect(count(element, "[data-pair-tabs]")).toBe(0);
   expect(count(element, "[data-pair-side]")).toBe(0);
-  expect(text(element, "[data-chat-pane]")).not.toContain("Doer line 12.");
+  // (the row says the doer's newest line; its chat is not drawn: the lead's is the one chat)
+  expect(count(element, "[data-chat-pane] [data-scroller]")).toBe(1);
 });
 
 test("wide, the doer row opens the brief with the doer docked: its chat and its own box", async () => {
@@ -87,13 +102,9 @@ test("wide, the doer row opens the brief with the doer docked: its chat and its 
   onTestFinished(close);
 
   await expect.poll(() => row(element, "doer"), { timeout: 10_000 }).not.toBeNull();
-  // the lead at work: its row first, over the doer's
-  expect(text(element, '[data-work-row="lead"]')).toMatch(/^Lead · at work/);
-  expect(
-    [...element.querySelectorAll("[data-at-work] [data-work-row]")].map((one) =>
-      one.getAttribute("data-work-row"),
-    ),
-  ).toEqual(["lead", "doer"]);
+  // the lead at work: still no Lead row (the top bar says its word, the working line its turn)
+  expect(count(element, '[data-work-row="lead"]')).toBe(0);
+  expect(count(element, "[data-at-work] [data-work-row]")).toBe(1);
   await click(row(element, "doer"));
   await expect
     .poll(() => text(element, "[data-brief-pane] [data-doer-dock]"), { timeout: 10_000 })
@@ -172,11 +183,93 @@ test("with no ask, the doer row keeps the working line's room under it: the lead
   expect(doer && band ? doer.bottom <= band.top + 1 : false).toBe(true);
 });
 
-test("a doer with no leg label shows the one leg moving now, not the ask the mission's focus names", async () => {
+test("the doer's leg is the now leg its open stream is on: an old label, a stream on a next leg, or none show no leg", async () => {
   await browser.viewport(1440, 900);
-  const { element, close } = await open("idle", { status: "running" });
+  // an old label (the agent was made for another leg) is no word on what it holds now
+  const labelled = await open("idle", { status: "running", leg: "pair" });
+  onTestFinished(labelled.close);
+  await expect
+    .poll(() => row(labelled.element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer · build · at work · Doer line 12\./);
+  await labelled.close();
+
+  // its one open stream is on a next leg (it opened it before, and works on another): no leg
+  const next = await open("idle", { status: "running" }, [held("fence")]);
+  onTestFinished(next.close);
+  await expect
+    .poll(() => row(next.element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer · at work · Doer line 12\./);
+  await next.close();
+
+  // a doer on a linked host signs its streams with its host: still its own
+  const far = await open("idle", { status: "running" }, [held("build", "paseo-doer-pa@far")]);
+  onTestFinished(far.close);
+  await expect
+    .poll(() => row(far.element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer · build · at work/);
+  await far.close();
+
+  // another agent's stream on the now leg, none of its own: no leg
+  const others = await open("idle", { status: "running" }, [held("build", "paseo-1234567")]);
+  onTestFinished(others.close);
+  await expect
+    .poll(() => row(others.element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer · at work · Doer line 12\./);
+});
+
+const rect = (node: Element | null | undefined) => node?.getBoundingClientRect() ?? new DOMRect();
+
+const dataName = (node: Element) =>
+  node.getAttributeNames().find((name) => name.startsWith("data-"));
+
+test("asks first, then the doer row, in the chat's column, with the doer's state dot; the working line under them", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await openMission("/m/mission/pair", {
+    missions: [
+      mission("pair", [leg("logo", "ask", "Which logo?"), leg("build", "now", "Build the text.")]),
+    ],
+    leads: { pair: "running" },
+    doers: { pair: { status: "running", leg: "build" } },
+    timelines: { "lead-pair": chatOf("Lead"), "doer-pair": chatOf("Doer") },
+    store: memoryStore(),
+    fill: true,
+  });
   onTestFinished(close);
 
   await expect.poll(() => row(element, "doer"), { timeout: 10_000 }).not.toBeNull();
-  expect(row(element, "doer")?.textContent).toMatch(/^Doer · build · at work · Build the text\./);
+  await expect.poll(() => count(element, "[data-ask-bar]")).toBe(1);
+  // the mockup (12-22): the ask row, then the Doer row, then Working
+  const box = element.querySelector("[data-chat-pane] [data-over-box]");
+  expect([...(box?.children ?? [])].map(dataName)).toEqual(["data-ask-bar", "data-at-work"]);
+  expect(count(element, "[data-work-row='doer'] [data-state-dot='running']")).toBe(1);
+  // one column: the doer row starts where the ask row does, not at the pane's edge
+  const ask = rect(element.querySelector("[data-ask='logo'] summary"));
+  const doer = rect(row(element, "doer"));
+  expect([Math.round(doer.left), Math.round(doer.width)]).toEqual([
+    Math.round(ask.left),
+    Math.round(ask.width),
+  ]);
+  expect(doer.left).toBeGreaterThan(rect(element.querySelector("[data-chat-pane]")).left);
+  expect(doer.bottom).toBeLessThanOrEqual(rect(element.querySelector("[data-work-line]")).top + 1);
+});
+
+test("on a phone, Actions has room in its 40 px row, and still a 40 px tap area", async () => {
+  await browser.viewport(393, 852);
+  const { element, close } = await open("idle", { status: "running", leg: "build" });
+  onTestFinished(close);
+
+  const button = () =>
+    [...element.querySelectorAll<HTMLElement>("[data-admin-spot] button")].find((one) =>
+      one.textContent?.includes("Actions"),
+    );
+  await expect.poll(() => button(), { timeout: 10_000 }).toBeDefined();
+  const spot = rect(element.querySelector("[data-admin-spot]"));
+  const drawn = rect(button());
+  expect(spot.height).toBe(40);
+  // its border does not touch the top edge
+  expect(drawn.top - spot.top).toBeGreaterThanOrEqual(3);
+  // a tap at the row's top or bottom edge still hits it
+  const x = drawn.left + drawn.width / 2;
+  expect(document.elementFromPoint(x, spot.top + 1)?.closest("button")).toBe(button());
+  expect(document.elementFromPoint(x, spot.bottom - 1)?.closest("button")).toBe(button());
 });

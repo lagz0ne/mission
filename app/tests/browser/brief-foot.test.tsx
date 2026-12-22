@@ -44,7 +44,9 @@ const oneLine = async (element: HTMLElement, word: string) => {
   expect(buttons.map((one) => one.textContent?.trim())).toEqual(["Actions"]);
   const trigger = buttons[0] ?? document.createElement("button");
   expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
-  expect(trigger.getBoundingClientRect().height).toBe(innerWidth < 640 ? 40 : 32);
+  // drawn 32 px; on a phone, room round it in its 40 px row and a 40 px tap area (its ::after)
+  expect(trigger.getBoundingClientRect().height).toBe(32);
+  expect(getComputedStyle(trigger, "::after").height).toBe(innerWidth < 640 ? "40px" : "auto");
 
   const row = box.querySelector<HTMLElement>("[data-admin-lead]") ?? box;
   expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);

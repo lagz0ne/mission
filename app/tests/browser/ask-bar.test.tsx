@@ -46,7 +46,10 @@ test("over the composer, one line an ask; it opens to the question and its box; 
   // no working line over the box (no turn, no sub-agents): the room for one under the asks is kept all the same, so the
   // line coming later moves nothing (b-foot-line, b-jobs-shift)
   expect(element.querySelector("[data-chat-pane] [data-work-line]")?.childElementCount).toBe(0);
-  expect(getComputedStyle(bar).paddingBottom).toBe("24px");
+  expect(getComputedStyle(one(element, "[data-chat-pane] [data-over-box]")).paddingBottom).toBe(
+    "24px",
+  );
+  expect(bar.parentElement?.hasAttribute("data-over-box")).toBe(true);
 
   // a tap opens the question and the box to answer it
   await click(one(line("logo"), "summary"));

@@ -134,6 +134,51 @@ test("a Done-when review is not something that landed; a stream still open is no
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("each open stream says its leg and who opened it; a closed one is not listed; none open, no list", async () => {
+  // pair-phone: a doer's row names the leg it holds by the streams it opened (the open line's `by`)
+  const dir = mkdtempSync(`${tmpdir()}/open-`);
+  mkdirSync(`${dir}/p`);
+  const line = (o: Record<string, string>) =>
+    JSON.stringify({ t: "2026-12-22T10:00:00Z", by: "paseo-1234567", ...o });
+  writeFileSync(
+    `${dir}/p/x.jsonl`,
+    [
+      line({ kind: "leg", leg: "build", state: "now", text: "the build" }),
+      line({ kind: "leg", leg: "work", state: "next", text: "the work" }),
+      line({ kind: "leg", leg: "fix", state: "cut", text: "the fix" }),
+      line({ stream: "build.1", kind: "open", text: "the text", leg: "build" }),
+      line({ by: "paseo-abcdef0", stream: "logo.x", kind: "open", text: "the logo" }),
+      // no --leg: its leg as the ledger finds it: a leg's name first (work), then a word and a leg (fix.build)
+      line({ by: "paseo-abcdef0", stream: "work.build.2", kind: "open", text: "more work" }),
+      // a cut leg is off the road (fix): the word and the leg (build); a --leg off the road, or no leg found: none
+      line({ by: "paseo-abcdef0", stream: "fix.build.3", kind: "open", text: "more build" }),
+      line({ stream: "gone.1", kind: "open", text: "gone", leg: "gone" }),
+      line({ stream: "old.1", kind: "open", text: "old" }),
+      line({ t: "2026-12-22T11:00:00Z", stream: "old.1", kind: "close", text: "done" }),
+    ].join("\n") + "\n",
+  );
+  writeFileSync(
+    `${dir}/p/y.jsonl`,
+    line({ kind: "leg", leg: "plan", state: "now", text: "x" }) + "\n",
+  );
+  const { server, tab } = await joined(dir);
+  const got = await tab.run(board.api["board.read"], { input: {} });
+  const of = (slug: string) => got.projects[0]?.missions.find((one) => one.slug === slug);
+
+  expect([...(of("x")?.open ?? [])].sort((a, b) => a.stream.localeCompare(b.stream))).toEqual([
+    { stream: "build.1", leg: "build", by: "paseo-1234567", at: "2026-12-22T10:00:00Z" },
+    { stream: "fix.build.3", leg: "build", by: "paseo-abcdef0", at: "2026-12-22T10:00:00Z" },
+    { stream: "gone.1", leg: "", by: "paseo-1234567", at: "2026-12-22T10:00:00Z" },
+    { stream: "logo.x", leg: "", by: "paseo-abcdef0", at: "2026-12-22T10:00:00Z" },
+    { stream: "work.build.2", leg: "work", by: "paseo-abcdef0", at: "2026-12-22T10:00:00Z" },
+  ]);
+  expect(of("y")).not.toHaveProperty("open");
+
+  await tab.close();
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("a leg under a leg names its parent, a leg that waits names what it waits on; a flat leg has neither", async () => {
   const dir = mkdtempSync(`${tmpdir()}/depth-`);
   mkdirSync(`${dir}/p`);
@@ -492,17 +537,45 @@ test("how a mission runs, as its ledger says (new-new): a long run, the main che
   mkdirSync(`${dir}/p`);
   const step = (text: string, t = "2026-12-15T05:00:00Z") =>
     JSON.stringify({ t, by: "human", stream: "-", kind: "step", text });
-  const leg = JSON.stringify({ t: "2026-12-15T05:01:00Z", by: "paseo-1", kind: "leg", leg: "r1", state: "now", text: "round 1" });
-  writeFileSync(`${dir}/p/long.jsonl`, [step("checkout: main"), step("run: long"), leg].join("\n") + "\n");
+  const leg = JSON.stringify({
+    t: "2026-12-15T05:01:00Z",
+    by: "paseo-1",
+    kind: "leg",
+    leg: "r1",
+    state: "now",
+    text: "round 1",
+  });
+  writeFileSync(
+    `${dir}/p/long.jsonl`,
+    [step("checkout: main"), step("run: long"), leg].join("\n") + "\n",
+  );
   // a worktree made after main: it works there now
-  writeFileSync(`${dir}/p/moved.jsonl`, [step("checkout: main"), step("worktree made: /w on m-moved; the next lead starts there", "2026-12-15T05:02:00Z"), leg].join("\n") + "\n");
+  writeFileSync(
+    `${dir}/p/moved.jsonl`,
+    [
+      step("checkout: main"),
+      step("worktree made: /w on m-moved; the next lead starts there", "2026-12-15T05:02:00Z"),
+      leg,
+    ].join("\n") + "\n",
+  );
   writeFileSync(`${dir}/p/old.jsonl`, leg + "\n");
-  writeFileSync(`${dir}/.account-waits.json`, JSON.stringify({ "p/long": Date.parse("2099-01-02T03:04:00Z") }));
+  writeFileSync(
+    `${dir}/.account-waits.json`,
+    JSON.stringify({ "p/long": Date.parse("2099-01-02T03:04:00Z") }),
+  );
   const { server, tab } = await joined(dir);
   const got = await tab.run(board.api["board.read"], { input: {} });
-  expect(got.projects.flatMap((p) => p.missions).find((m) => m.slug === "long")?.accountWait).toContain("2099-01-02 03:04 UTC");
-  const by = Object.fromEntries(got.projects.flatMap((p) => p.missions).map((m) => [m.slug, [m.long, m.main]]));
-  expect(by).toEqual({ long: [true, true], moved: [undefined, undefined], old: [undefined, undefined] });
+  expect(
+    got.projects.flatMap((p) => p.missions).find((m) => m.slug === "long")?.accountWait,
+  ).toContain("2099-01-02 03:04 UTC");
+  const by = Object.fromEntries(
+    got.projects.flatMap((p) => p.missions).map((m) => [m.slug, [m.long, m.main]]),
+  );
+  expect(by).toEqual({
+    long: [true, true],
+    moved: [undefined, undefined],
+    old: [undefined, undefined],
+  });
 
   await tab.close();
   await server.close();
@@ -512,18 +585,36 @@ test("how a mission runs, as its ledger says (new-new): a long run, the main che
 test("the host a mission's lead runs on, as its ledger's last host step names it; none for one here or from before", async () => {
   const dir = mkdtempSync(`${tmpdir()}/hosts-`);
   mkdirSync(`${dir}/p`);
-  const step = (text: string, t: string) => JSON.stringify({ t, by: "mission", stream: "-", kind: "step", text });
-  const leg = JSON.stringify({ t: "2026-12-15T05:01:00Z", by: "paseo-1", kind: "leg", leg: "r1", state: "now", text: "round 1" });
+  const step = (text: string, t: string) =>
+    JSON.stringify({ t, by: "mission", stream: "-", kind: "step", text });
+  const leg = JSON.stringify({
+    t: "2026-12-15T05:01:00Z",
+    by: "paseo-1",
+    kind: "leg",
+    leg: "r1",
+    state: "now",
+    text: "round 1",
+  });
   const there = step("host: far (ssh /w there; gen 2)", "2026-12-15T05:00:00Z");
   writeFileSync(`${dir}/p/far.jsonl`, [there, leg].join("\n") + "\n");
   // started here again after: the last step says here
-  writeFileSync(`${dir}/p/back.jsonl`, [there, step("host: here", "2026-12-15T05:02:00Z"), leg].join("\n") + "\n");
+  writeFileSync(
+    `${dir}/p/back.jsonl`,
+    [there, step("host: here", "2026-12-15T05:02:00Z"), leg].join("\n") + "\n",
+  );
   writeFileSync(`${dir}/p/old.jsonl`, leg + "\n");
   // a label with a space: all of the name before its checkout
-  writeFileSync(`${dir}/p/mac.jsonl`, [step("host: Build Mac (main folder /w x there; gen 3)", "2026-12-15T05:00:00Z"), leg].join("\n") + "\n");
+  writeFileSync(
+    `${dir}/p/mac.jsonl`,
+    [step("host: Build Mac (main folder /w x there; gen 3)", "2026-12-15T05:00:00Z"), leg].join(
+      "\n",
+    ) + "\n",
+  );
   const { server, tab } = await joined(dir);
   const got = await tab.run(board.api["board.read"], { input: {} });
-  const by = Object.fromEntries(got.projects.flatMap((p) => p.missions).map((m) => [m.slug, m.host]));
+  const by = Object.fromEntries(
+    got.projects.flatMap((p) => p.missions).map((m) => [m.slug, m.host]),
+  );
   expect(by).toEqual({ far: "far", back: undefined, old: undefined, mac: "Build Mac" });
 
   await tab.close();

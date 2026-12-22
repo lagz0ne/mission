@@ -287,9 +287,10 @@ ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter
 ledgers.host exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{.findLast(&&) ??(?:)} own{2} depth{1} reach{0} weight{2}
 ledgers.landed exits{value} faults{} reads{?} writes{} calls{ledger.lstate} uses{mission.text} tree{ledger.lstate .filter(&&) .map(|| .findLast(&&) ||) .filter(&&) .map .map .filter(&&) .map .sort(?:)} own{8} depth{2} reach{1} weight{8}
 ledgers.leadState exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .find(.some) if ?:} own{2} depth{2} reach{0} weight{2}
-ledgers.mission exits{value} faults{} reads{?} writes{} calls{account.wait,ledger.legs,ledger.read,ledgers.focus,ledgers.host,ledgers.landed,ledgers.leadState,ledgers.retired,ledgers.stateOf} uses{?,mission.text} tree{ledger.read ledger.legs .map(ledgers.stateOf ?: ?: ?:) .filter(&&) .map .reduce(?:) .find .filter(&& ||) .map .findLast .filter(&&) .map .findLast(||) ledgers.host account.wait ledgers.leadState ledgers.focus ?? ledgers.landed ledgers.retired ?: ?: ?:} own{16} depth{2} reach{10} weight{36}
-ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{11} weight{63}
-ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.filter .flatMap(.filter .map))} own{1} depth{4} reach{12} weight{91}
+ledgers.mission exits{value} faults{} reads{?} writes{} calls{account.wait,ledger.legs,ledger.read,ledgers.focus,ledgers.host,ledgers.landed,ledgers.leadState,ledgers.open,ledgers.retired,ledgers.stateOf} uses{?,mission.text} tree{ledger.read ledger.legs .map(ledgers.stateOf ?: ?: ?:) .filter(&&) .map .reduce(?:) .find .filter(&& ||) .map .findLast .filter(&&) .map .findLast(||) ledgers.host ledgers.open .filter .map account.wait ledgers.leadState ledgers.focus ?? ledgers.landed ledgers.retired ?: ?: ?: ?:} own{17} depth{2} reach{12} weight{41}
+ledgers.open exits{value} faults{} reads{?} writes{} calls{ledger.legOf,ledger.lstate} uses{mission.text} tree{ledger.lstate .filter .map(||(.find .find(ledger.legOf) .find(ledger.legOf)) .findLast(&&))} own{2} depth{2} reach{2} weight{4}
+ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{3} reach{13} weight{71}
+ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.filter .flatMap(.filter .map))} own{1} depth{4} reach{14} weight{102}
 ledgers.retired exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{.findLast(&&) if .some(&&) ?:} own{4} depth{1} reach{0} weight{4}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
 lifecycle.goesOn exits{stop,wait} faults{} reads{} writes{} calls{} uses{} tree{if(?:) if(?:)} own{6} depth{2} reach{0} weight{6}
@@ -677,18 +678,17 @@ view src/chats/menu-groups.tsx#NewIn reads{} runs{board.pickNewFor}
 view src/chats/menu-groups.tsx#ProjectGroup reads{shell.folded.get} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
 view src/chats/mission-chat.tsx#AskBar reads{board.answered.get,board.missions.of} runs{}
-view src/chats/mission-chat.tsx#AtWork reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.briefOpen.get,shell.chat.get} runs{}
 view src/chats/mission-chat.tsx#BriefStrip reads{board.missions.of,shell.briefOpen.get} runs{shell.setBrief}
-view src/chats/mission-chat.tsx#ChatPane reads{paseo.agents.get,paseo.live.farLeads.of} runs{}
 view src/chats/mission-chat.tsx#Chats reads{chats.doerShown.get,shell.chat.get} runs{chats.showDoer,paseo.chat.find.toggle,shell.setBrief,shell.setChat}
 view src/chats/mission-chat.tsx#DockedDoer reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerDock reads{chats.doerShown.get} runs{}
+view src/chats/mission-chat.tsx#DoerLeg reads{board.missions.of} runs{}
+view src/chats/mission-chat.tsx#DoerLine reads{} runs{paseo.bridge.api/agent.timeline}
 view src/chats/mission-chat.tsx#DoerOf reads{paseo.agents.get,paseo.chat.homes.get,paseo.live.farDoers.where,paseo.live.reach.get} runs{}
 view src/chats/mission-chat.tsx#DoerRow reads{paseo.agents.get} runs{}
-view src/chats/mission-chat.tsx#DoerWords reads{board.missions.of} runs{}
+view src/chats/mission-chat.tsx#DoerWords reads{paseo.live.farReach.get,paseo.live.reach.get} runs{}
 view src/chats/mission-chat.tsx#Head reads{board.missions.of} runs{shell.setBrief}
-view src/chats/mission-chat.tsx#LegText reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{}
 view src/chats/mission-chat.tsx#MissionChat reads{board.missions.of,board.retiring.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
@@ -1000,4 +1000,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3450}
-outside tests files{224} lines{47146}
+outside tests files{224} lines{47306}

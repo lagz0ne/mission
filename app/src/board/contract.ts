@@ -70,6 +70,9 @@ export const mission = z.object({
   /** The linked host its lead runs on, by name: its ledger's last "host: <name>" step (mission start --host). Left out
    *  for one here, and for a mission whose ledger names none. */
   host: z.optional(z.string()),
+  /** Its open streams: each one's leg, who opened it (the ledger's `by`, `paseo-<first 7 of the agent id>`) and when.
+   *  A doer's row names the leg it holds by them (pair-phone). Left out when none is open. */
+  open: z.optional(z.array(z.object({ stream: z.string(), leg: z.string(), by: z.string(), at: z.string() }))),
 });
 
 export type Mission = z.infer<typeof mission>;

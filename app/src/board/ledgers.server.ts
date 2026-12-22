@@ -10,7 +10,16 @@ import type { Line } from "@repo/src/mission/types.ts";
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { boardApi, landedMax, leg, type Leg, type LegState, legStates, type Mission, missions } from "./contract";
+import {
+  boardApi,
+  landedMax,
+  leg,
+  type Leg,
+  type LegState,
+  legStates,
+  type Mission,
+  missions,
+} from "./contract";
 
 // The ledgers, read through the mission tools of the repo (`../src/mission`): the same reader and
 // the same road as the command line. One write: the human's answer to an ask, as `mission note`.
@@ -107,6 +116,33 @@ export const landedOf = operation({
   },
 });
 
+/**
+ * Its open streams, each with its leg (its own, else the stream's first part), who opened it (the open line's `by`)
+ * and when it last moved: what a doer's row reads to name the leg it holds (pair-phone).
+ */
+export const openOf = operation({
+  label: "ledgers.open",
+  depends: { lstate, legOf, text },
+  run: (
+    { lstate, legOf, text: t },
+    { input }: { input: { lines: readonly Line[]; legs: readonly string[] } },
+  ) =>
+    lstate
+      .run({ input: input.lines })
+      .filter((s) => s.open)
+      .map((s) => ({
+        stream: s.stream,
+        // as the ledger finds it (ledger.homeOf), on the road with no cut leg: its own leg, by name, then by word; else none
+        leg:
+          input.legs.find((leg) => leg === s.leg) ||
+          input.legs.find((leg) => legOf.run({ input: { stream: s.stream, leg, by: "name" } })) ||
+          input.legs.find((leg) => legOf.run({ input: { stream: s.stream, leg, by: "word" } })) ||
+          "",
+        by: t.S(input.lines.findLast((l) => l.kind === "open" && l.stream === s.stream)?.by),
+        at: s.at,
+      })),
+});
+
 /** The words `mission retire` starts its last line with. */
 const retiredWord = "retired: ";
 
@@ -119,7 +155,9 @@ export const hostOf = operation({
   label: "ledgers.host",
   depends: { text },
   run: ({ text: t }, { input }: { input: readonly Line[] }) => {
-    const step = input.findLast((l) => l.kind === "step" && l.stream === "-" && hostWord.test(t.S(l.text)));
+    const step = input.findLast(
+      (l) => l.kind === "step" && l.stream === "-" && hostWord.test(t.S(l.text)),
+    );
     return hostWord.exec(step ? t.S(step.text) : "")?.[1] ?? "here";
   },
 });
@@ -148,7 +186,21 @@ export const retiredOf = operation({
 export const missionOf = operation({
   label: "ledgers.mission",
   input: z.object({ project: z.string(), slug: z.string(), file: z.string() }),
-  depends: { dir: ledgerDir, host: host.required, accountWait, readLedger, legs, text, stateOf, leadState, focusOf, landedOf, retiredOf, hostOf },
+  depends: {
+    dir: ledgerDir,
+    host: host.required,
+    accountWait,
+    readLedger,
+    legs,
+    text,
+    stateOf,
+    leadState,
+    focusOf,
+    landedOf,
+    retiredOf,
+    hostOf,
+    openOf,
+  },
   run: (d, { input }) => {
     const lines = d.readLedger.run({ input: input.file });
     const road: Leg[] = d.legs.run({ input: lines }).map((l) => ({
@@ -175,15 +227,28 @@ export const missionOf = operation({
       .map((l) => d.text.txt(l.text))
       .findLast((t) => t !== "");
     // how it runs, as its ledger says (new-new): a long run; the main checkout, when that is the last word on where
-    const steps = lines.filter((l) => l.kind === "step" && l.stream === "-").map((l) => d.text.S(l.text));
-    const main = steps.findLast((s) => s === "checkout: main" || /^worktree( made| gone)?: /.test(s)) === "checkout: main";
+    const steps = lines
+      .filter((l) => l.kind === "step" && l.stream === "-")
+      .map((l) => d.text.S(l.text));
+    const main =
+      steps.findLast((s) => s === "checkout: main" || /^worktree( made| gone)?: /.test(s)) ===
+      "checkout: main";
     const away = d.hostOf.run({ input: lines });
+    // the road a stream may be on: no cut leg (as ledger.homeOf)
+    const open = d.openOf.run({
+      input: { lines, legs: road.filter((one) => one.state !== "cut").map((one) => one.leg) },
+    });
 
     return {
       project: input.project,
       slug: input.slug,
       legs: road,
-      accountWait: d.accountWait.run({ input: { raw: d.host.get().read(`${d.dir}/.account-waits.json`), key: `${input.project}/${input.slug}` } }),
+      accountWait: d.accountWait.run({
+        input: {
+          raw: d.host.get().read(`${d.dir}/.account-waits.json`),
+          key: `${input.project}/${input.slug}`,
+        },
+      }),
       state: d.leadState.run({ input: road }),
       last,
       focus: d.focusOf.run({ input: { legs: road, said: said ?? "" } }),
@@ -192,6 +257,7 @@ export const missionOf = operation({
       ...(steps.includes("run: long") ? { long: true } : {}),
       ...(main ? { main: true } : {}),
       ...(away === "here" ? {} : { host: away }),
+      ...(open.length === 0 ? {} : { open }),
     };
   },
 });

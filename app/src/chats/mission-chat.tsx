@@ -3,13 +3,12 @@ import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import {
   ChevronRight,
-  CircleAlert,
   Menu as MenuIcon,
   PanelRightClose,
   PanelRightOpen,
   ScrollText,
 } from "lucide-react";
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useRef, type ReactNode } from "react";
 
 import { board } from "@/board";
 import { retiring, retiringHold } from "@/board/admin";
@@ -369,12 +368,8 @@ function AskBar({ project, slug, lead }: Key & { lead: string }) {
     <ol
       data-ask-bar
       aria-label="Asks"
-      // the working line (paseo/working.tsx) floats from the composer over the room just above it, which is the chat's
-      // foot when no ask is there; with an ask, the bar keeps the line's room under its lines, so the ask stays in
-      // sight and to the tap, over the working line (b-foot-line: the two were drawn on top of each other). The room is
-      // kept whether the line is drawn or not: the line comes and goes with a turn and with the lead's jobs, and a bar
-      // that grew and shrank with it moved the chat above it (b-jobs-shift: 25 px for a reader scrolled up)
-      className="shrink-0 divide-y border-t pb-6"
+      // the working line's room under it: its box (data-over-box)
+      className="divide-y border-t"
     >
       {asks.map((leg) => (
         <AskLine
@@ -477,15 +472,9 @@ function DoerOf({
  * opens from its row, docked in the brief when wide (DoerDock), full screen over the lead's chat on a phone.
  */
 function ChatPane({ project, slug, lead }: Key & { lead: string }) {
-  // the lead here, else on its linked host (farHomes)
-  const farLead = useData(bridge.live.farLeads.of({ id: lead }))?.agent;
-  const here = useData(agents, (list) => list.find((agent) => agent.id === lead)) ?? farLead;
-
   return (
     <DoerOf project={project} slug={slug}>
-      {(doer, server) => (
-        <Chats project={project} slug={slug} lead={lead} leadAgent={here} doer={doer} doerServer={server} />
-      )}
+      {(doer, server) => <Chats project={project} slug={slug} lead={lead} doer={doer} doerServer={server} />}
     </DoerOf>
   );
 }
@@ -495,10 +484,9 @@ function Chats({
   project,
   slug,
   lead,
-  leadAgent,
   doer,
   doerServer,
-}: Key & { lead: string; leadAgent?: Agent; doer?: Agent; doerServer?: string }) {
+}: Key & { lead: string; doer?: Agent; doerServer?: string }) {
   const shown = useData(chat);
   const brief = useRun(setChat);
   const fold = useRun(setBrief);
@@ -616,15 +604,16 @@ function Chats({
             dock={
               <>
                 <OwnedTerms project={project} slug={slug} />
-                <AtWork
-                  project={project}
-                  slug={slug}
-                  lead={leadAgent}
-                  doer={doer}
-                  server={doerServer}
-                  onDoer={openDoer}
-                />
-                <AskBar project={project} slug={slug} lead={lead} />
+                {/* the working line (paseo/working.tsx) floats from the composer over the room just above it, which is
+                    the chat's foot when no row is there; with rows, they keep the line's room under them, so they stay
+                    in sight and to the tap, over the working line (b-foot-line: the two were drawn on top of each
+                    other). The room is kept whether the line is drawn or not: it comes and goes with a turn and with
+                    the lead's jobs, and rows that grew and shrank with it moved the chat above them (b-jobs-shift: 25
+                    px for a reader scrolled up). Asks first, then the doer (the mockup, 12-22) */}
+                <div data-over-box className="shrink-0 pb-6 empty:pb-0">
+                  <AskBar project={project} slug={slug} lead={lead} />
+                  <AtWork doer={doer} server={doerServer} project={project} slug={slug} onDoer={openDoer} />
+                </div>
               </>
             }
           />
@@ -668,52 +657,43 @@ const stateWord = new Map([
   ["closed", "closed"],
 ]);
 
-/** A lead that shows no row: at rest or gone. */
-const restful = new Set(["idle", "closed"]);
-
 /**
- * The agents at work, over the lead's box (pair-phone, the human, 12-22): a pair's lead when it is not at rest, then
- * its doer (DoerRow). A solo mission: none (its working line says the lead's turn).
+ * The agents at work, over the lead's box (pair-phone, the human, 12-22): a pair's doer (DoerRow). No lead row: the top
+ * bar says the lead's word, and the working line its turn (mediator-2 on slice 2, 12-22). A solo mission: none.
  */
 function AtWork({
   project,
   slug,
-  lead,
   doer,
   server,
   onDoer,
-}: Key & { lead?: Agent; doer?: Agent; server?: string; onDoer: (node: HTMLElement) => void }) {
-  const asks = useData(board.live.missions.of({ project, slug }))?.legs.some((leg) => leg.state === "ask");
-  // solo, the working line over the box says the lead's turn already: a row would say it twice, and move the chat
+}: Key & { doer?: Agent; server?: string; onDoer: (node: HTMLElement) => void }) {
   if (!doer) return null;
 
-  const leadRow = lead !== undefined && !restful.has(lead.status);
-
   return (
-    <ol
-      data-at-work
-      aria-label="At work"
-      // no ask bar under the rows: they keep the working line's room under them, as the bar does (AskBar), so the
-      // line floating over it hides no row, and its coming and going moves nothing
-      className={cn("shrink-0 divide-y border-t text-xs", !asks && "pb-6")}
-    >
-      {leadRow ? (
-        <li data-work-row="lead" className="flex h-8 items-center gap-1 px-3 text-muted-foreground">
-          <span className="text-foreground">Lead</span>
-          <span> · {stateWord.get(lead.status) ?? lead.status}</span>
-          {lead.status === "error" ? (
-            <CircleAlert aria-hidden className="size-3 shrink-0 text-signal-text" />
-          ) : null}
-        </li>
-      ) : null}
+    <ol data-at-work aria-label="At work" className="border-t text-xs">
       <DoerRow project={project} slug={slug} doer={doer} server={server} onDoer={onDoer} />
     </ol>
   );
 }
 
+/** A doer's state dot: green at work, red in error, grey at rest. */
+function StateDot({ status }: { status: string }) {
+  return (
+    <span
+      data-state-dot={status}
+      aria-hidden
+      className={cn(
+        "size-2 shrink-0 rounded-full",
+        status === "running" ? "bg-leg-done" : status === "error" ? "bg-signal" : "bg-muted-foreground/40",
+      )}
+    />
+  );
+}
+
 /**
- * The doer's row: "Doer · leg · state · its leg's last word · age ›", a red dot when it waits on the human (an ask or
- * its terminal); a tap opens it.
+ * The doer's row (the mockup, 12-22): "● Doer · leg · state · its newest line · age ›", in the chat's column as the
+ * asks over it. Its dot says its state, red when it waits on the human (an ask or its terminal); a tap opens it.
  */
 function DoerRow({
   project,
@@ -731,15 +711,17 @@ function DoerRow({
         type="button"
         data-work-row="doer"
         onClick={(event) => onDoer(event.currentTarget)}
-        className="flex h-8 w-full items-center gap-1 px-3 text-left text-muted-foreground hover:bg-muted"
+        className="mx-auto flex h-8 w-full max-w-[30rem] items-center gap-1 px-6 text-left text-muted-foreground hover:bg-muted max-sm:px-3 md:max-w-3xl"
       >
         {live.asks.length > 0 ? (
-          <span data-waits aria-label="Waits on you" className="size-2 shrink-0 rounded-full bg-signal" />
+          <span data-waits aria-label="Waits on you" className="mr-1 size-2 shrink-0 rounded-full bg-signal" />
         ) : live.terminal ? (
-          <TermDot term={live.terminal} server={server} dir={server ? live.cwd : undefined} />
-        ) : null}
+          <TermDot term={live.terminal} server={server} dir={server ? live.cwd : undefined} status={doer.status} />
+        ) : (
+          <StateDot status={doer.status} />
+        )}
         <span className="shrink-0 text-foreground">Doer</span>
-        <DoerWords project={project} slug={slug} doer={doer} />
+        <DoerWords project={project} slug={slug} doer={doer} server={server} />
         <span className="shrink-0"> · </span>
         <Age at={doer.updatedAt} />
         <ChevronRight aria-hidden className="ml-auto size-3.5 shrink-0" />
@@ -756,11 +738,14 @@ function TermDot({
   term,
   server,
   dir: far,
+  status,
 }: {
   term: { id: string; workspace: string };
   server?: string;
   /** a doer on a linked host: its own folder (Mission's daemon does not list that host's workspaces) */
   dir?: string;
+  /** the doer's state: its dot once the terminal is gone */
+  status: string;
 }) {
   const kit = useResource(listKit);
   const spaces = useData(bridge.live.workspaces.where({}));
@@ -771,35 +756,85 @@ function TermDot({
   return (
     <span
       ref={kit.list(term.workspace, dir, term.id, server)}
-      data-waits={gone ? undefined : ""}
-      aria-label={gone ? undefined : "Waits on you"}
-      className={gone ? "hidden" : "size-2 shrink-0 rounded-full bg-signal"}
-    />
+      className="contents"
+    >
+      {gone ? (
+        <StateDot status={status} />
+      ) : (
+        <span data-waits aria-label="Waits on you" className="size-2 shrink-0 rounded-full bg-signal" />
+      )}
+    </span>
   );
 }
 
-/** A doer row's words after "Doer": its leg (its label, else the mission's focus), its state, its leg's last word. */
-function DoerWords({ project, slug, doer }: Key & { doer: Agent }) {
-  const mission = useData(board.live.missions.of({ project, slug }));
-  // no leg label: the one leg moving now, if it is one; the mission's focus can be an ask that is not the doer's
-  const nows = (mission?.legs ?? []).filter((one) => one.state === "now").map((one) => one.leg);
-  const legName = doer.labels.leg ?? (nows.length === 1 ? nows.join("") : "");
+/** A doer row's words after "Doer": the leg it holds (DoerLeg), its state, and its newest chat line (DoerLine). */
+function DoerWords({ project, slug, doer, server }: Key & { doer: Agent; server?: string }) {
+  // how its daemon is reached: a line read while it was out is read again as it comes back
+  const far = useData(bridge.live.farReach);
+  const here = useData(bridge.live.reach);
+  const up = server ? JSON.stringify(Object.values(far).find((one) => one.server === server)?.reach) : here;
 
-  // a long leg name shrinks, to a point; the state stays whole; the leg's last word takes what is left
   return (
     <>
-      {legName ? <span className="max-w-32 min-w-0 truncate">{` · ${legName}`}</span> : null}
+      <DoerLeg project={project} slug={slug} doer={doer} className="max-w-32 min-w-0 truncate text-foreground" />
       <span className="shrink-0">{` · ${stateWord.get(doer.status) ?? doer.status}`}</span>
-      <LegText project={project} slug={slug} leg={legName} />
+      {/* a newer doer that takes over gets a line of its own: none of the old one's kept */}
+      <DoerLine key={`${server} ${doer.id}`} doer={doer} server={server} up={up} />
     </>
   );
 }
 
-/** A leg's last word, after its name and state on a doer's row (DoerWords): it takes what room is left. */
-function LegText({ project, slug, leg }: Key & { leg: string }) {
-  const text = useData(board.live.missions.of({ project, slug }))?.legs.find((one) => one.leg === leg)?.text;
+/**
+ * The leg a doer holds now: the now leg its newest open stream is on (the ledger's `by`: `paseo-` and the first 7 of
+ * its id, and its host's name after an @ for one on a linked host). A stream on a leg that is not now, another agent's, or none: no leg (not its label, which says only what it
+ * was made for).
+ */
+function DoerLeg({ project, slug, doer, className }: Key & { doer: Agent; className?: string }) {
+  const mission = useData(board.live.missions.of({ project, slug }));
+  const by = `paseo-${doer.id.slice(0, 7)}`;
+  const now = new Set((mission?.legs ?? []).filter((one) => one.state === "now").map((one) => one.leg));
+  const held = (mission?.open ?? [])
+    // a doer on a linked host signs as `paseo-<7>@<host>` (src/mission/ctx.ts, actor)
+    .filter((one) => one.by.split("@")[0] === by && now.has(one.leg))
+    .toSorted((a, b) => b.at.localeCompare(a.at))[0];
 
-  return text ? <span className="min-w-0 flex-1 truncate">{` · ${text}`}</span> : null;
+  return held ? <span className={className}>{` · ${held.leg}`}</span> : null;
+}
+
+/**
+ * A doer's newest chat line, its last activity: its timeline's newest item with words (or a tool's name), read again
+ * each time the agent moves (its updatedAt), and as its daemon comes back (up).
+ */
+function DoerLine({ doer, server, up }: { doer: Agent; server?: string; up?: string }) {
+  const page = useRun(bridge.api["agent.timeline"]);
+  // the last line read, kept while the next read is on its way (a read clears what it held until it ends)
+  const kept = useRef({ of: "", line: "" });
+  const read = useCallback(
+    (node: HTMLElement | null) => {
+      if (node) page.run({ input: { agent: doer.id, limit: 5, server } });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once a move: the agent, its host, its time
+    [doer.id, server, doer.updatedAt, up],
+  );
+  const items = (page.data?.entries ?? []).map((entry) => entry.item);
+  // its words, an error's message, or a tool's name: whichever the newest item has
+  const said = items
+    .map((item) => {
+      const has: { type: string; text?: unknown; message?: unknown; name?: unknown } = item;
+      return [has.text, has.message, has.name].find((one) => typeof one === "string" && one.trim() !== "");
+    })
+    .findLast((words) => typeof words === "string");
+  const of = `${server} ${doer.id}`;
+  const fresh = String(said ?? "").trim().split("\n")[0] ?? "";
+  // a read on its way keeps the last line; one that ended says what it found, also nothing
+  if (page.status !== "pending" || fresh) kept.current = { of, line: fresh };
+  const line = kept.current.line;
+
+  return (
+    <span ref={read} className="min-w-0 flex-1 truncate">
+      {line ? ` · ${line}` : null}
+    </span>
+  );
 }
 
 /**
@@ -830,7 +865,7 @@ function DockedDoer({ project, slug, doer }: Key & { doer: Agent }) {
     >
       <header className="flex h-8 shrink-0 items-center gap-1 border-b px-3 text-xs text-muted-foreground">
         <span className="text-foreground">Doer</span>
-        {doer.labels.leg ? <span className="min-w-0 truncate">· {doer.labels.leg}</span> : null}
+        <DoerLeg project={project} slug={slug} doer={doer} className="min-w-0 truncate" />
         <span className="shrink-0">· {stateWord.get(doer.status) ?? doer.status}</span>
         <button
           type="button"
