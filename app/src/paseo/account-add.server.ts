@@ -889,6 +889,14 @@ export const tokenAdd = operation({
   },
 });
 
+/** A Claude API key's fingerprint, to read it back by (codex login confirms a Codex key itself); none: "". */
+const keyPrint = operation({
+  label: "accounts.add.keyprint",
+  depends: { printOf },
+  run: ({ printOf }, { input: { ask, secret } }: { input: { ask: AccountAdd; secret: string } }) =>
+    secret && ask.harness === "claude" ? printOf.run({ input: { prefix: "key", secret } }) : "",
+});
+
 /**
  * Adds an account: a profile with its name on each server picked. A token is added in its fingerprint's lock, after the
  * token guard (tokenAdd).
@@ -896,9 +904,9 @@ export const tokenAdd = operation({
 export const accountAdd = operation({
   label: "accounts.add",
   input: paseoApi["accounts.add"].input,
-  depends: { link, targetsOf, askWhy, pickedOf, printOf, printLocks, tokenAdd, addOn },
+  depends: { link, targetsOf, askWhy, pickedOf, printOf, printLocks, tokenAdd, addOn, keyPrint },
   run: async (
-    { link, targetsOf, askWhy, pickedOf, printOf, printLocks, tokenAdd, addOn },
+    { link, targetsOf, askWhy, pickedOf, printOf, printLocks, tokenAdd, addOn, keyPrint },
     { input: ask },
   ): Promise<AccountAdded> => {
     const slug = ask.name
@@ -924,10 +932,8 @@ export const accountAdd = operation({
     }
 
     const servers = [];
+    const print = keyPrint.run({ input: { ask, secret } });
     for (const target of picked.chosen) {
-      // a Claude API key is read back by its fingerprint too (codex login confirms a Codex key itself)
-      const keyed = secret && ask.harness === "claude";
-      const print = keyed ? printOf.run({ input: { prefix: "key", secret } }) : "";
       servers.push(await addOn.run({ input: { target, ask, slug, secret, print } }));
     }
     return { kind: "added", servers };
@@ -935,13 +941,17 @@ export const accountAdd = operation({
 });
 
 /**
- * Whether a Claude profile of this server holds an API key, not a token: a replace keeps its kind (claudeToken), and a
- * key is not a token that runs on one server, so the token guard is not for it.
+ * Whether a replace on this profile needs no token guard: not on Claude (its base as profileToken finds it, so Paseo's
+ * own claude with a folder is guarded too), or a Claude profile that holds an API key, not a token (a replace keeps its
+ * kind, and a key is not a token that runs on one server).
  */
-const holdsKey = operation({
+const unguarded = operation({
   label: "accounts.add.replace.key",
   depends: { keptEnv },
-  run: async ({ keptEnv }, { input: env }: { input: Record<string, string> }) => {
+  run: async ({ keptEnv }, { input: { id, set } }: { input: { id: string; set?: Provider } }) => {
+    if ((set?.extends ?? id) !== "claude") return true;
+
+    const env = set?.env ?? {};
     const kept = { ...(await keptEnv.run({ input: { home: true, base: "claude", env } })), ...env };
     return Boolean(kept.ANTHROPIC_API_KEY) && !kept.CLAUDE_CODE_OAUTH_TOKEN;
   },
@@ -985,7 +995,7 @@ export const tokenReplace = operation({
     tokenGuard,
     replaceWhy,
     profileToken,
-    holdsKey,
+    unguarded,
   },
   run: async (
     {
@@ -997,16 +1007,14 @@ export const tokenReplace = operation({
       tokenGuard,
       replaceWhy,
       profileToken,
-      holdsKey,
+      unguarded,
     },
     { input },
   ): Promise<ProfileTokenSaved> => {
     const got = await configAt.run({ input: undefined });
     if (got.kind === "failed") return { kind: "failed", error: got.error };
-    // the base as profileToken finds it: Paseo's own claude, with a folder of its own, is guarded too
     const set = got.config.providers?.[input.id];
-    if ((set?.extends ?? input.id) !== "claude") return profileToken.run({ input });
-    if (await holdsKey.run({ input: set?.env ?? {} })) return profileToken.run({ input });
+    if (await unguarded.run({ input: { id: input.id, set } })) return profileToken.run({ input });
 
     const print = printOf.run({ input: { prefix: "tok", secret: input.token.trim() } });
     return printLocks.run(print, async () => {

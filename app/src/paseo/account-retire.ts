@@ -2,7 +2,7 @@ import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { useInRolling } from "./account-book";
-import type { Login, LoginBook, LoginStatus } from "./account-contract";
+import type { EnginesRead, Login, LoginBook, LoginStatus } from "./account-contract";
 import { loginBook, readLogins } from "./account-logins";
 import type { Work, WorkRead } from "./account-move-contract";
 import { followWord, type MoveView, serverMove } from "./account-move";
@@ -427,11 +427,25 @@ export const nextLead = operation({
  * nextLead's (else the defaults would name an account that is gone, and their save would be refused). No write when
  * it was neither.
  */
+type Rotation = Extract<EnginesRead, { kind: "read" }>["rotation"];
+
+/** The gone profiles the rolling or its fallback still names. */
+const rollingOut = operation({
+  label: "accounts.retire.out",
+  run: (
+    _,
+    { input: { gone, rotation } }: { input: { gone: readonly string[]; rotation: Rotation } },
+  ) => {
+    const named = [...(rotation?.rooms.map((one) => one.id) ?? []), ...(rotation?.fallback ?? [])];
+    return gone.filter((id) => named.includes(id));
+  },
+});
+
 export const leaveRolling = operation({
   label: "accounts.retire.rolling",
-  depends: { defaults: enginesDefaults.controller, useInRolling, nextLead },
+  depends: { defaults: enginesDefaults.controller, useInRolling, nextLead, rollingOut },
   run: async (
-    { defaults, useInRolling, nextLead },
+    { defaults, useInRolling, nextLead, rollingOut },
     { input }: { input: { changes: readonly RetireChange[]; home: string; harness: string } },
   ) => {
     const got = defaults.get();
@@ -441,8 +455,7 @@ export const leaveRolling = operation({
       .filter((one) => one.state === "done" && one.server === input.home)
       .map((one) => one.provider);
     const rolling = got.rotation?.rooms.map((one) => one.id) ?? [];
-    const fallback = got.rotation?.fallback ?? [];
-    const out = gone.filter((id) => rolling.includes(id) || fallback.includes(id));
+    const out = rollingOut.run({ input: { gone, rotation: got.rotation } });
     const lead = nextLead.run({
       input: { lead: got.lead.provider, gone, rolling, harness: input.harness },
     });
