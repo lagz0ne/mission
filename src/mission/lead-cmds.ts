@@ -660,7 +660,8 @@ const lastLine = operation({
 const idleSays = operation({
   label: "migrate.idleSays",
   run: (_d, { input: x }: Operation.Ctx<PortAgent | null | undefined>): string =>
-    x === null ? "its host does not answer" : x === undefined ? "its host does not list it" : x.status === "running" || x.busy ? "it is in a turn: let it end the turn, then migrate again" : "",
+    x === null ? "its host does not answer" : x === undefined ? "its host does not list it" : x.status === "running" || x.busy ? "it is in a turn: let it end the turn, then migrate again"
+      : x.status !== "idle" ? `its status is ${x.status}: migrate when it is idle` : "",
 });
 
 /** migrate <project/slug> --host <name>: a planned move of a running mission's lead from the host it is on to another,
@@ -703,7 +704,9 @@ export const cmdMigrate = operation({
       for (;;) {
         const x = await agentOn(far);
         if (x === undefined) return { ok: false, why: "its host does not list it" };
-        if (x && x.status !== "running" && !x.busy && x.lastUserMessageAt && x.updatedAt && Date.parse(x.updatedAt) > Date.parse(x.lastUserMessageAt)) {
+        // still starting or in a turn: not ended (as server/heartbeat.ts pending)
+        const pending = x !== null && (x.status === "running" || x.status === "initializing" || x.busy === true);
+        if (x && !pending && x.lastUserMessageAt && x.updatedAt && Date.parse(x.updatedAt) > Date.parse(x.lastUserMessageAt)) {
           if (x.status !== "idle") return { ok: false, why: `its status is ${x.status}${x.lastError ? `: ${x.lastError}` : ""}` };
           return x.lastError ? { ok: false, why: x.lastError } : { ok: true, why: "" };
         }
@@ -717,8 +720,8 @@ export const cmdMigrate = operation({
         // the host answers and no longer lists it: archived already (by hand there), as retire reads it
         if (!done && (await agentOn(o)) !== undefined) { h.err(`mission: could not archive the lead ${o.agentId.slice(0, 7)} on host ${o.name}; it stays parked: mission migrate ${key} --finish\n`); return 1; }
         h.unpark?.(o.agentId);
-        line(`migrate: lead ${o.agentId} on host ${o.name} archived after the first good turn of ${now.agentId.slice(0, 7)} on host ${now.name}; its worktree there stays`);
-        h.say(`archived the lead ${o.agentId.slice(0, 7)} on host ${o.name}`);
+        line(`migrate: lead ${o.agentId} on host ${o.name} ${done ? "archived" : "was gone already"} after the first good turn of ${now.agentId.slice(0, 7)} on host ${now.name}; its worktree there stays`);
+        h.say(`${done ? "archived" : "gone already:"} the lead ${o.agentId.slice(0, 7)} on host ${o.name}`);
       }
       return 0;
     };
@@ -780,7 +783,7 @@ export const cmdMigrate = operation({
         row(`git on host ${to}: clean worktree, origin answers`, r.code === 0 ? "" : last(r.out));
       }
       for (const r of rows) h.say(`preflight ${r}`);
-      if (bad || !target) { h.err(`mission: host ${to} is not ready; the lead on host ${from.name} is unchanged and goes on\n`); return 1; }
+      if (bad || !target) { h.err(`mission: the preflight failed; the lead on host ${from.name} is unchanged and goes on\n`); return 1; }
       // ---- 2. checkpoint: push m-<slug> on the old host (no other branch), then the new host fetches that exact sha ----
       const pushScript = `b=$(git rev-parse --abbrev-ref HEAD) || { echo "git failed"; exit 1; }; [ "$b" = '${branch}' ] || { echo "the lead works on $b, not ${branch}: a migrate moves a worktree lead"; exit 1; }; s=$(git status --porcelain) || { echo "git status failed"; exit 1; }; [ -z "$s" ] || { echo "uncommitted files: the lead commits them first"; exit 1; }; h=$(git rev-parse HEAD) || exit 1; git push -q origin "HEAD:refs/heads/$b" || { echo "push failed"; exit 1; }; [ "$(git ls-remote origin "refs/heads/$b" | cut -f1)" = "$h" ] || { echo "origin does not have $h"; exit 1; }; echo "pushed $b $h"`;
       const push = await checkOn(from, pushScript, "120");
@@ -788,7 +791,7 @@ export const cmdMigrate = operation({
       if (push.rc !== 0 || !pushed || pushed[1] !== branch) { h.err(`mission: the push on host ${from.name} did not finish (${last(push.notRun ?? push.out)}); the lead there is unchanged and goes on\n`); return 1; }
       const sha = pushed[2] ?? "";
       // C: that sha, with no commits of its own lost (its branch must be behind or at the sha), and the handoff in it
-      const fetched = await onC('git fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1" || { echo "fetch failed"; exit 1; }; [ "$(git rev-parse "origin/$1")" = "$2" ] || { echo "origin/$1 is not $2"; exit 1; }; git merge-base --is-ancestor HEAD "$2" || { echo "the worktree has commits that $2 has not"; exit 1; }; git cat-file -e "$2:docs/handoff/$3.md" 2>/dev/null || { echo "docs/handoff/$3.md is not in $2: the lead writes it, then migrate again"; exit 1; }; git checkout -q -B "$1" "$2" && git branch -q --set-upstream-to="origin/$1" && echo "at $2"', [branch, sha, m.s]);
+      const fetched = await onC('git fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1" || { echo "fetch failed"; exit 1; }; [ "$(git rev-parse "origin/$1")" = "$2" ] || { echo "origin/$1 is not $2"; exit 1; }; [ -z "$(git rev-list -1 HEAD --not "$2" --remotes=origin)" ] || { echo "the worktree has commits that $2 and origin have not"; exit 1; }; git cat-file -e "$2:docs/handoff/$3.md" 2>/dev/null || { echo "docs/handoff/$3.md is not in $2: the lead writes it, then migrate again"; exit 1; }; git checkout -q -B "$1" "$2" && git branch -q --set-upstream-to="origin/$1" && echo "at $2"', [branch, sha, m.s]);
       if (fetched.code !== 0) { h.err(`mission: host ${to} cannot go on from ${sha} (${last(fetched.out)}); the lead on host ${from.name} is unchanged and goes on\n`); return 1; }
       h.say(`checkpoint: ${branch} at ${sha} pushed on host ${from.name}, fetched on host ${to}`);
       // ---- 3. cutover. First the old lead again: a message or a schedule can start a turn without the lock ----
