@@ -131,7 +131,8 @@ export const watchRun = operation({
 });
 
 /**
- * Runs `mission <command> <project>/<slug> [goal] [--long] [--main]` as the human: with no agent id, so the ledger says `by: human`.
+ * Runs `mission <command> <project>/<slug> [goal] [--long] [--main]` as the human: with no agent id, so the ledger says `by: human`,
+ * and MISSION_HUMAN=1, so its role check (src/mission/who.ts) lets the human retire.
  * It reads what the command says as it says it: each line is an item done, so a command that works through long items
  * (a worktree's setup) runs on, and one that goes quiet for the item time is stopped (goesOn). It ran (any exit code,
  * with what it said), or it could not run, or it was stopped, with the line it said last.
@@ -163,7 +164,8 @@ export const runMission = operation({
 
     try {
       const run = Bun.spawn(argv, {
-        env: { ...cli.env, PASEO_AGENT_ID: undefined },
+        // a person clicked it: the command line takes no terminal and no agent id as the human only with this
+        env: { ...cli.env, PASEO_AGENT_ID: undefined, MISSION_HUMAN: "1" },
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",

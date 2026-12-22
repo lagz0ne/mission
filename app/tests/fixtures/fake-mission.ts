@@ -1,4 +1,5 @@
-// A stand-in for the mission command line: it says its words and who runs it, and ends as they ask. "slow" waits with
+// A stand-in for the mission command line: it says its words and who runs it (with no agent id and no terminal, the
+// human only by MISSION_HUMAN=1, as cmds/mission.ts reads it; else nobody), and ends as they ask. "slow" waits with
 // no word; "steady" says a line each 100 ms, 30 of them (3 s); "quiet" says one line, then waits with no word; "trap" does too, and ends with 143 on a SIGTERM (as a
 // shell that traps it).
 const [command = "", key = "", ...rest] = process.argv.slice(2);
@@ -22,8 +23,10 @@ if (key.endsWith("/trap")) {
   await new Promise((done) => setTimeout(done, 10_000));
 }
 
+const human = process.env.MISSION_HUMAN === "1" ? "human" : "nobody";
+
 process.stdout.write(
-  `${command} ${key} ${JSON.stringify(rest)} by ${process.env.PASEO_AGENT_ID ?? "human"}\n`,
+  `${command} ${key} ${JSON.stringify(rest)} by ${process.env.PASEO_AGENT_ID ?? human}\n`,
 );
 
 process.stderr.write("Using workspace w1\n");
