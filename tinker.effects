@@ -59,6 +59,14 @@ cmd.term value writes{}
 cmd.terms value writes{}
 cmd.who value writes{}
 cmd.worktree value writes{}
+codex-watch.config refuse writes{}
+codex-watch.config same writes{}
+codex-watch.config write writes{}
+codex-watch.is-codex value writes{}
+codex-watch.step value writes{}
+codex-watch.switches value writes{}
+codex-watch.week none writes{}
+codex-watch.week week writes{}
 compact.candidates value writes{}
 compact.context value writes{}
 compact.family value writes{}

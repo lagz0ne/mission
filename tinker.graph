@@ -59,6 +59,11 @@ cmd.term exits{value} faults{} reads{?,mission.caller.get} writes{} calls{ctx.ca
 cmd.terms exits{value} faults{} reads{?,mission.caller.get} writes{} calls{claims.liveLeads,ctx.agentIndex,ctx.callerMission,terms.end,terms.mayUse,terms.ownerGone,terms.read,terms.unhand} uses{?,mission.text} tree{?? && ?:(?:(?:(?:(?:)))) if if terms.read .catch .filter(.findIndex) && ?:(ctx.callerMission) ?: fn(terms.mayUse) fn(|| && ?: ||(||) ||) || if(?? .find if if(?:) if if(if .catch for) if ?? ?: .catch) if(.filter(||) if(?:(||)) for) if ctx.agentIndex .some if claims.liveLeads .map for(&&(terms.ownerGone) if(terms.unhand) ||(terms.ownerGone) if(if) if(terms.end ||) if if catch(?:) terms.end ||) .filter(??) for ?: ?: ?:} own{90} depth{5} reach{13} weight{204}
 cmd.who exits{value} faults{} reads{?,mission.caller.get} writes{?} calls{claims.canon,claims.changedIn,claims.conflictsOf,claims.cpath,claims.liveLeads,claims.of,claims.worktreeRoot,ctx.agentFiles,ctx.agentRecords,ctx.callerMission,ctx.split,ctx.worktreeOf,ledger.read} uses{?,claims.changes,claims.merges,mission.text} tree{ctx.callerMission && ?: ?? || if(if(claims.liveLeads .find if else) ctx.agentRecords if ?: ??(ctx.agentFiles) && if(??) else(&& ?:(&& ?:)) else) fn(claims.worktreeRoot if(for(claims.canon ?? if)) if(for(?? if))) claims.canon ?: if(.map(??)) claims.liveLeads fn(if claims.changedIn) fn(|| if if(if) ?? ledger.read catch) fn(if claims.canon for(?: ?:(ctx.worktreeOf) &&(claims.canon claims.canon) if) ?:(.then(claims.conflictsOf))) fn(if if(?: ctx.agentFiles for(&& if ?? catch && if)) ??) if(claims.of for(?:) .map for(.filter .map for(&& if) if(.map)) for(for) for for) fn(claims.canon ctx.split claims.canon catch) for(?:(claims.canon) ?: claims.cpath claims.of for(||(||) if if else(?:) else(||)) for(?:) if(for(if(for))) && if(.map) else) if(for)} own{178} depth{7} reach{19} weight{518}
 cmd.worktree exits{value} faults{} reads{?} writes{?} calls{agents.keyOf,ctx.actor,ctx.lfile,ctx.split,ctx.worktreeMade,lead.lock,ledger.append} uses{?,lead.git,mission.text} tree{ctx.split ??(&& ?:) || if if &&(ctx.lfile) if if lead.lock ?? .map(?? ??) .filter ctx.worktreeMade ??(.find(&&) ?:(.find(&&))) ?:(.find) ?:(agents.keyOf) && if ?? if(?? catch(if ?:) ?:) ||(??) if(ledger.append ctx.lfile ctx.actor) if(?:(??))} own{31} depth{3} reach{9} weight{95}
+codex-watch.config exits{refuse,same,write} faults{} reads{} writes{} calls{codex-watch.is-codex} uses{} tree{catch || if ||(codex-watch.is-codex) if && if} own{7} depth{1} reach{2} weight{12}
+codex-watch.is-codex exits{value} faults{} reads{} writes{} calls{compact.family} uses{} tree{||(?? compact.family)} own{1} depth{1} reach{1} weight{5}
+codex-watch.step exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& ?:(??) ||} own{3} depth{1} reach{0} weight{3}
+codex-watch.switches exits{value} faults{} reads{} writes{} calls{codex-watch.is-codex} uses{} tree{fn(&&(codex-watch.is-codex)) .filter(&& ||) .filter(&&(??)) .map} own{4} depth{2} reach{2} weight{13}
+codex-watch.week exits{none,week} faults{} reads{} writes{} calls{} uses{} tree{.filter(&& || &&) .flatMap .filter(&&) || if} own{6} depth{1} reach{0} weight{6}
 compact.candidates exits{value} faults{} reads{?} writes{?} calls{compact.context,compact.family} uses{} tree{if fn(.some(?:)) .filter(||(|| &&) if ?:(compact.family) ?: compact.context &&)} own{14} depth{3} reach{2} weight{26}
 compact.context exits{value} faults{} reads{} writes{} calls{compact.family} uses{} tree{if compact.family ?? ?:(??)} own{2} depth{1} reach{1} weight{6}
 compact.family exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& while || ?:} own{4} depth{1} reach{0} weight{4}
@@ -210,6 +215,6 @@ outside app files{527} lines{97482}
 outside bin files{5} lines{368}
 outside client files{3} lines{160}
 outside scripts files{48} lines{5092}
-outside server files{74} lines{9202}
+outside server files{75} lines{9424}
 outside shared files{3} lines{93}
-outside test files{145} lines{17716}
+outside test files{146} lines{18049}

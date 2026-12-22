@@ -448,6 +448,38 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // the mediator (server/mediator.ts): held notes go as one block per receiver a window; the config is read each look,
   // so "mediator": "off" sends what is held at the next look (the kill switch). It finds a lead as mission send does, on
   // the port the mission command gives (server/mission-port.ts); with none given, no mediator
+  // the Codex usage watch (server/codex-watch.ts): at the word's switch point, the config's Codex lead and the Codex
+  // leads and running agents of the same daemons move to Claude; nothing without "codexWatch" in the config. Its state
+  // and the config file before its one write sit beside the ledgers (machine facts stay out of the repo)
+  const { keepCodexWatch, usageReportsOf } = await import("./codex-watch.ts");
+  const watchFile = resolve(ledgerDir, ".codex-watch.json");
+  const put = (path: string, text: string): void => {
+    const tmp = path + "." + process.pid;
+    writeFileSync(tmp, text, { mode: 0o600 });
+    renameSync(tmp, path);
+  };
+  const codexWatch = keepCodexWatch({
+    word: () => loadConfig(process.env, configFile).codexWatch,
+    reports: async () => {
+      const d = await daemon();
+      try { return usageReportsOf((await d.c.listUsageReports({ forceRefresh: true })).reports); } finally { await d.close(); }
+    },
+    ports,
+    config: { read: () => readFileSync(configFile, "utf8"), write: (text) => put(configFile, text), keep: (name, text) => put(resolve(ledgerDir, ".codex-watch-" + name + ".json"), text) },
+    state: {
+      read: () => {
+        try {
+          const v: unknown = JSON.parse(readFileSync(watchFile, "utf8"));
+          if (!v || typeof v !== "object") return null;
+          const reset: unknown = Reflect.get(v, "reset"), pending: unknown = Reflect.get(v, "pending");
+          if (typeof reset !== "string" || !pending || typeof pending !== "object") return null;
+          return { reset, changed: Reflect.get(v, "changed") === true, pending: Object.fromEntries(Object.entries(pending).filter((e): e is [string, number] => typeof e[1] === "number")) };
+        } catch { return null; }
+      },
+      write: (state) => put(watchFile, JSON.stringify(state)),
+    },
+    say: (l) => say("lead-mcp: " + l + "\n"),
+  });
   const mailer = mail ? keepMail({ ledgerDir, cfg: () => loadConfig(process.env, configFile), port: (also) => mailPort(mail, ledgerDir, configFile, also), say: (l) => say("lead-mcp: " + l + "\n") }) : null;
   const sigs = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
   await new Promise<void>((done) => { for (const sig of sigs) process.once(sig, () => done()); });
@@ -456,6 +488,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   accounts.close();
   beats.close();
   await compacts.close();
+  await codexWatch.close();
   mailer?.close();
   await s.close();
   return 0;

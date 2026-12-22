@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import type { CodexWatchWord } from "mission-core/codex-watch.ts";
+
 /** The doer cap when the config file names none: claude's auto and codex's auto-review are one level (the lead, 12-22 09:0x). */
 export const DOER_MODES: readonly string[] = ["auto", "acceptEdits", "auto-review"];
 
@@ -39,6 +41,8 @@ export interface Config {
   rotation?: { accounts: string[]; switchAt: number; fallback?: string[] };
   /** "compact": idle compaction (server/compact.ts); none: no compaction */
   compact?: CompactWord;
+  /** "codexWatch": the Codex usage watch (server/codex-watch.ts); none: no watch */
+  codexWatch?: CodexWatchWord;
   /** "probe": the heartbeat of accounts with no usage read (server/heartbeat.ts): how often, in which folder, and each
    *  harness's cheapest model and lowest thinking; none: the defaults (probeOf) */
   probe?: { beatMs: number; dir: string; cheap: Record<string, { model: string; thinking: string }> };
@@ -83,6 +87,32 @@ export function probeOf(v: unknown): { probe?: { beatMs: number; dir: string; ch
     if (typeof model === "string" && model) cheap[h] = { model, thinking: typeof thinking === "string" ? thinking : "" };
   }
   return { probe: { beatMs: Number.isFinite(ms) ? Math.min(240_000, Math.max(60_000, ms)) : 240_000, dir: typeof dir === "string" && dir ? dir : "/tmp", cheap } };
+}
+
+/** "codexWatch": { "account": <the Codex account, as Paseo's usage reports label it>, "plan": <its plan; "" any>,
+ *  "switchAt": <used % of the week, more than 0, 100 at most>, "model": <the Claude model the agents move to>, "thinking":
+ *  <its thinking; none: Paseo's>, "modes": { <mode now>: <mode on Claude>, "*": <any other> }, "to": { "home" or <host
+ *  name>: <its Claude account> }, "from": [<provider ids that are Codex beside codex and its profiles>], "config": { <the
+ *  keys the config takes when its lead is on Codex> }, "dry": <true: says what it would do, changes nothing> }. No
+ *  account, model, "home" in "to", or a switchAt in range: no watch (server/codex-watch.ts). */
+export function codexWatchOf(v: unknown): { codexWatch?: CodexWatchWord } {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  const text = (k: string): string => { const x: unknown = Reflect.get(v, k); return typeof x === "string" ? x : ""; };
+  const names = (k: string): Record<string, string> => {
+    const x: unknown = Reflect.get(v, k);
+    const out: Record<string, string> = {};
+    for (const [n, s] of Object.entries(x && typeof x === "object" && !Array.isArray(x) ? x : {})) if (typeof s === "string" && s !== "") out[n] = s;
+    return out;
+  };
+  const at = Number(Reflect.get(v, "switchAt")), to = names("to"), keys: unknown = Reflect.get(v, "config"), from: unknown = Reflect.get(v, "from");
+  // home moves first (the config, then its agents): a word with no home in "to" would wait for it for ever
+  if (!text("account") || !text("model") || !to.home || !(at > 0 && at <= 100)) return {};
+  return { codexWatch: {
+    account: text("account"), plan: text("plan"), switchAt: at, model: text("model"), thinking: text("thinking") || null, modes: names("modes"), to,
+    from: Array.isArray(from) ? from.filter((s): s is string => typeof s === "string" && s !== "") : [],
+    ...(keys && typeof keys === "object" && !Array.isArray(keys) ? { config: Object.fromEntries(Object.entries(keys)) } : {}),
+    dry: Reflect.get(v, "dry") === true,
+  } };
 }
 
 /** "compact", as read: a window for each harness that is on, the labels left out, and whether every agent counts */
@@ -168,6 +198,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     mainOnly: mainOnlyOf(raw.worktrees),
     ...rotationOf(raw.rotation),
     ...compactOf(raw.compact),
+    ...codexWatchOf(raw.codexWatch),
     ...probeOf(raw.probe),
     mediator,
     mediatorWindow,

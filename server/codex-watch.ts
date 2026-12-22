@@ -1,0 +1,215 @@
+// The Codex usage watch (src/mission/codex-watch.ts): beside the rotation and compaction keepers in the lead MCP, it reads
+// the weekly use of one Codex account each minute (Paseo's usage reports, read fresh), and at the word's switch point it
+// moves the Codex work to Claude: the config's Codex lead once, then the Codex leads and the running Codex agents of
+// Mission's daemon and each online host linked to it, after their running turn. It replaces the box timer (slice 2 of the
+// box jobs, the human 12-21). Each line is said once: a line said at the last look is not said again. Nothing runs
+// without "codexWatch" in the config; with "dry": true it says what it would do and changes nothing.
+import { capsule, createScope, operation } from "@tinkered/core";
+
+import { type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type UsageReport, type WatchState } from "mission-core/codex-watch.ts";
+import type { PaseoPort, PortAgent } from "mission-core/types.ts";
+
+type WeekIn = { reports: UsageReport[]; now: number; word: CodexWatchWord };
+type StepIn = { previous: WatchState | null; resetsAt: string; usedPct: number; switchAt: number };
+type SwitchIn = { agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; provider: string; from: string[] };
+type ConfigIn = { text: string; word: CodexWatchWord; bases: Record<string, string> };
+const week = operation({ label: "codex-watch.keeper.week", depends: { codexWeek }, run: ({ codexWeek }, { input }: { input: WeekIn }) => codexWeek.run({ input }) });
+const step = operation({ label: "codex-watch.keeper.step", depends: { codexWeekStep }, run: ({ codexWeekStep }, { input }: { input: StepIn }) => codexWeekStep.run({ input }) });
+const switches = operation({ label: "codex-watch.keeper.switches", depends: { codexSwitches }, run: ({ codexSwitches }, { input }: { input: SwitchIn }) => codexSwitches.run({ input }) });
+const after = operation({ label: "codex-watch.keeper.config", depends: { codexConfigAfter }, run: ({ codexConfigAfter }, { input }: { input: ConfigIn }) => codexConfigAfter.run({ input }) });
+const watcher = capsule({ label: "codex-watch", exports: { week, step, switches, after } });
+
+export const WATCH_MS = 60_000;
+/** how long one call to a daemon (its reports, agents, accounts, a move) may take before the look gives up on it */
+export const CALL_MS = 30_000;
+/** a move asked and not seen done after this long is asked again (a move waits for the agent's running turn first) */
+export const RETRY_MS = 6 * 3_600_000;
+/** how long the routes to the daemons may take to open (more than a connect and one host's route) */
+export const PORTS_MS = 45_000;
+/** a line said at each look is said again after this long (a blocked watch is not silent for the week) */
+export const SAY_AGAIN_MS = 3_600_000;
+/** how long close waits for a look in flight */
+export const CLOSE_MS = 10_000;
+/** the first prompt of a moved agent on Claude: the box timer's words */
+export const HANDOFF = "Weekly Codex limit handoff. Retain the same role and mission. Continue only work left unfinished by the preceding turn, respecting all approval and pause requirements. If idle or finished, reply READY only and wait.";
+
+/** What the watch needs of a daemon: its agents, its accounts on, its providers' bases, its queues, and a move. */
+export type CodexWatchPort = Pick<PaseoPort, "agents" | "providers" | "providerBases" | "queued" | "switchProvider">;
+
+export interface KeepCodexWatch {
+  /** the word, read at each look ("codexWatch" in the config); none: the watch does nothing */
+  word: () => CodexWatchWord | undefined;
+  /** Paseo's usage reports, read fresh (server/lead-mcp.ts: listUsageReports on Mission's daemon) */
+  reports: () => Promise<UsageReport[]>;
+  /** Mission's daemon ("home") first, then each online host linked to it, as the other keepers have them */
+  ports: () => Promise<{ ports: ({ name: string; id?: string; port: CodexWatchPort } | { name: string; error: string })[]; close: () => Promise<void> }>;
+  /** the config file: read, write (whole), and keep a copy of it under a name before the write */
+  config: { read: () => string; write: (text: string) => void; keep: (name: string, text: string) => void };
+  /** what lasts across looks and restarts */
+  state: { read: () => WatchState | null; write: (state: WatchState) => void };
+  say?: (line: string) => void;
+  now?: () => number;
+  everyMs?: number;
+  /** the time limit of each call (CALL_MS) */
+  callMs?: number;
+}
+
+/** The promise, or an error after ms (a move cut off this way may have been sent). */
+function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let stop: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_r, no) => { stop = setTimeout(() => no(new Error(what + " took longer than " + Math.round(ms / 1000) + " s")), ms); });
+  return Promise.race([p, late]).finally(() => clearTimeout(stop));
+}
+
+/** Paseo's usage reports (listUsageReports' reports) in the watch's words; a report it cannot read has empty fields. */
+export function usageReportsOf(reports: unknown): UsageReport[] {
+  const text = (o: unknown, k: string): string => { const v: unknown = o && typeof o === "object" ? Reflect.get(o, k) : undefined; return typeof v === "string" ? v : ""; };
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  return list(reports).map((r) => {
+    const report: unknown = r && typeof r === "object" ? Reflect.get(r, "report") : undefined;
+    const account: unknown = r && typeof r === "object" ? Reflect.get(r, "account") : undefined;
+    const windows = list(report && typeof report === "object" ? Reflect.get(report, "windows") : undefined).map((w) => {
+      const used: unknown = w && typeof w === "object" ? Reflect.get(w, "usedPct") : undefined;
+      return { id: text(w, "id"), usedPct: typeof used === "number" && Number.isFinite(used) ? used : null, resetsAt: text(w, "resetsAt") };
+    });
+    return { source: text(r, "sourceId"), account: text(account, "label"), plan: text(report, "planLabel"), status: text(report, "status"), fetchedAt: text(r, "fetchedAt"), windows };
+  });
+}
+
+/** Starts the watch; look: one look now (the tests call it). close: no more looks, once the look in flight has ended, or
+ *  waitMs passed. */
+export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; close: (waitMs?: number) => Promise<void> } {
+  const now = o.now ?? Date.now;
+  const callMs = o.callMs ?? CALL_MS;
+  const err = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+  // the lines said at the last look, and when: one said again is not said (a host that stays off, a dry run, a stale
+  // report) until SAY_AGAIN_MS has passed, so a state that blocks the watch (a refused config) is said each hour
+  let last = new Map<string, number>();
+  let closed = false;
+  const lookWith = async (word: CodexWatchWord, tell: (line: string) => void): Promise<void> => {
+    const p = watcher({});
+    const live = await createScope({ capsules: [p] }).ready;
+    const dry = word.dry ? " (dry run)" : "";
+    try {
+      const w = live.run(p.week, { input: { reports: await within(o.reports(), callMs, "the usage read"), now: now(), word } });
+      if (w.kind === "none") { tell(`codex watch: ${w.why}`); return; }
+      const previous = o.state.read();
+      const s = live.run(p.step, { input: { previous, resetsAt: w.resetsAt, usedPct: w.usedPct, switchAt: word.switchAt } });
+      const state = s.state;
+      const save = (): void => { if (!word.dry) o.state.write(state); };
+      if (s.renewed && previous && !word.dry) {
+        save();
+        tell(`codex watch: a new week (resets ${w.resetsAt}): watching again; nothing moves back`);
+      }
+      if (!s.triggered && !word.dry) return;
+      // a dry run says each look whether it would watch or switch, as the box timer printed it
+      const verdict = word.dry ? (s.triggered ? "switch" : "watch") : "the Codex work moves to Claude";
+      if (word.dry || !state.changed) tell(`codex watch${dry}: Codex weekly ${w.usedPct}% of ${word.switchAt}% (resets ${w.resetsAt}): ${verdict}`);
+      // one daemon: its Claude account on, then (home, once a week) the config, then its agents
+      const host = async (name: string, port: CodexWatchPort, provider: string): Promise<void> => {
+        // a failed read of the bases fails the look: read as none, a Codex profile lead would look like Claude, and the
+        // config would be left for the whole week
+        const [on, agents, bases] = await within(Promise.all([port.providers ? port.providers() : Promise.resolve<string[]>([]), port.agents("all"), port.providerBases ? port.providerBases() : Promise.resolve({})]), callMs, "the read of its agents and accounts");
+        if (!on.includes(provider)) throw new Error(`its account ${provider} is off or missing`);
+        const plan = live.run(p.switches, { input: { agents, bases, pending: state.pending, provider, from: word.from } });
+        const was = !state.changed && name === "home" ? o.config.read() : "";
+        const first = was ? live.run(p.after, { input: { text: was, word, bases } }) : null;
+        if (word.dry) {
+          tell(`codex watch (dry run): ${name}: ${s.triggered ? "would move" : "at the switch point would move"} ${plan.targets.length} Codex agents to ${provider}${plan.targets.length ? ": " + plan.targets.map((a) => a.id.slice(0, 8)).join(" ") : ""}`);
+          if (first) tell(`codex watch (dry run): the config: ${first.kind === "write" ? "its Codex lead would take the word's config keys" : first.kind === "refuse" ? "refused: " + first.why : "left (its lead is not on Codex)"}`);
+          return;
+        }
+        if (!state.changed) {
+          if (!first) throw new Error("waits for home to move first");
+          if (first.kind === "refuse") throw new Error(first.why);
+          if (first.kind === "write") {
+            const text = o.config.read();
+            // a person or a tool wrote it meanwhile: not over their change (the next look reads it again)
+            if (text !== was) throw new Error("the config file changed during the look");
+            o.config.keep("config-before-" + String(Date.parse(state.reset)), text);
+            o.config.write(first.text);
+            tell(`codex watch: the config's Codex lead took the word's config keys (the file before is kept as config-before-${Date.parse(state.reset)})`);
+          }
+          state.changed = true;
+          save();
+        }
+        for (const id of plan.confirmed) {
+          state.pending = Object.fromEntries(Object.entries(state.pending).filter(([k]) => k !== id));
+          save();
+          tell(`codex watch: ${name}: agent ${id.slice(0, 8)} is on ${provider} now (confirmed)`);
+        }
+        // asked already: not again until RETRY_MS has passed, the agent is still on Codex, and nothing waits in its queue
+        // (a move waits behind the running turn: a lead held on a question overnight is not asked twice)
+        const asked = async (id: string): Promise<boolean> => {
+          if (!(id in state.pending)) return false;
+          if (now() - (state.pending[id] ?? 0) < RETRY_MS) return true;
+          return port.queued ? within(port.queued(id), callMs, "the read of its queue") : false;
+        };
+        if (!port.switchProvider) throw new Error("this daemon cannot move an agent");
+        for (const a of plan.targets) {
+          if (await asked(a.id)) continue;
+          // pending before the call: a move that fails or is cut off may still be queued on the daemon (the link gives
+          // no clear refusal), so it is asked again only after RETRY_MS, never at the next look
+          state.pending = { ...state.pending, [a.id]: now() };
+          save();
+          const mode = word.modes[a.mode ?? ""] ?? word.modes["*"] ?? null;
+          try {
+            await within(port.switchProvider(a.id, { provider, model: word.model, mode, thinking: word.thinking }, HANDOFF), callMs, "the move");
+            tell(`codex watch: ${name}: agent ${a.id.slice(0, 8)} (${a.labels.role === "lead" ? "lead" : a.status}) moves to ${provider}/${word.model}`);
+          } catch (e) { tell(`codex watch: ${name}: agent ${a.id.slice(0, 8)} not moved (asked again in ${RETRY_MS / 3_600_000} h): ${err(e)}`); }
+        }
+      };
+      // the routes have 10 s to connect and 20 s for each host (server/lead-mcp.ts); routes that open too late are closed
+      const opening = o.ports();
+      const { ports, close } = await within(opening, PORTS_MS, "the routes to the daemons").catch((e: unknown) => {
+        void opening.then((r) => r.close()).catch(() => {});
+        throw e;
+      });
+      try {
+        for (const one of ports) {
+          if ("error" in one) { tell(`codex watch: ${one.name}: ${one.error}`); continue; }
+          const provider = word.to[one.name];
+          if (!provider) continue;
+          try { await host(one.name, one.port, provider); } catch (e) { tell(`codex watch${dry}: ${one.name}: ${err(e)}`); }
+        }
+      } finally { await close().catch(() => {}); }
+    } finally { await live.close(); }
+  };
+  const lookOnce = async (): Promise<void> => {
+    const lines: string[] = [];
+    try {
+      const word = o.word();
+      if (closed || !word) return;
+      await lookWith(word, (l) => { lines.push(l); });
+    } catch (e) { lines.push(`codex watch: ${err(e)}`); }
+    finally {
+      const at = now();
+      const next = new Map<string, number>();
+      for (const l of lines) {
+        const was = last.get(l);
+        if (was === undefined || at - was >= SAY_AGAIN_MS) { o.say?.(l); next.set(l, at); } else next.set(l, was);
+      }
+      last = next;
+    }
+  };
+  let busy: Promise<void> | null = null, timer: ReturnType<typeof setInterval> | undefined;
+  // one look at a time
+  const look = (): Promise<void> => (busy ??= lookOnce().finally(() => { busy = null; }));
+  if ((o.everyMs ?? WATCH_MS) > 0) {
+    const t = setInterval(() => { void look(); }, o.everyMs ?? WATCH_MS);
+    const unref: unknown = Reflect.get(Object(t), "unref");
+    if (typeof unref === "function") unref.call(t);
+    timer = t;
+  }
+  return {
+    look,
+    close: async (waitMs = CLOSE_MS) => {
+      closed = true;
+      clearInterval(timer);
+      if (!busy) return;
+      let stop: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([busy.catch(() => {}), new Promise<void>((r) => { stop = setTimeout(r, waitMs); })]);
+      clearTimeout(stop);
+    },
+  };
+}
