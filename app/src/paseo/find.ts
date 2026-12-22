@@ -107,10 +107,16 @@ export const marks = resource({
   label: "paseo.chat.find.marks",
   depends: { screen },
   factory: ({ screen }, { defer }) => {
-    // the one highlight find lights: its ranges change; it is the page's while a chat reads it
-    const lit = new Highlight();
-    CSS.highlights.set("find", lit);
-    defer(() => void CSS.highlights.delete("find"));
+    // the one highlight find lights: its ranges change; it is the page's while a chat reads it. A browser with no
+    // highlight API (Safari before 17.2): the ranges are kept in a plain set, so find still scrolls to its line, with
+    // no colour (the whole mission page broke on `new Highlight()` there)
+    const can =
+      typeof Highlight === "function" && typeof CSS !== "undefined" && "highlights" in CSS;
+    const lit = can ? new Highlight() : new Set<Range>();
+    if (!(lit instanceof Set)) {
+      CSS.highlights.set("find", lit);
+      defer(() => void CSS.highlights.delete("find"));
+    }
 
     // each chat's ranges in it: a pair's screen has two chats, each with its own find (pair.4)
     // with the chat they are in: a range of a text that went moves to a parent, so the chat's box says it is gone
