@@ -786,17 +786,20 @@ export const cmdMigrate = operation({
         // the project's work tools on the new host, each by its own check with TOOL_ACCOUNT set. Its output is never
         // shown (it can hold a token): only the exit code comes back
         for (const t of c.workTools?.[m.p] ?? []) {
-          const tr = await onC('TOOL_ACCOUNT="$1" sh -c "$2" </dev/null >/dev/null 2>&1; echo "rc=$?"', [t.account ?? "", t.check]);
+          // the check goes first, so an empty account can never move into its place; sh runs it, in termRunOn's 30 s
+          const tr = await onC('[ -n "$1" ] || { echo "rc=127"; exit 0; }; TOOL_ACCOUNT="$2" sh -c "$1" </dev/null >/dev/null 2>&1; echo "rc=$?"', [t.check, t.account ?? ""]);
           const rc = tr.code === 0 ? /^rc=(\d+)$/m.exec(tr.out)?.[1] : undefined;
-          row(`tool ${t.name}${t.account ? `, account ${t.account}` : ""} on host ${to}: there`, rc === "0" ? "" : rc === undefined ? "missing (the check did not run)" : `missing (exit ${rc})`);
+          row(`tool ${t.name}${t.account ? `, account ${t.account}` : ""} on host ${to}: there`, rc === "0" ? "" : rc === undefined ? "missing (the check did not run or gave no answer in 30 s)" : `missing (exit ${rc})`);
         }
       }
       // the logins the lead may run on: Mission never copies one itself (the app does, on the human's click)
+      // the config's hosts list names hosts by name, and --host may give a serverId
+      const toName = target?.name ?? to;
       for (const p of [...new Set([c.lead.split("/")[0] ?? "", ...(c.rotation?.accounts ?? [])])].filter((x) => x !== "")) {
         const l = c.logins?.[p];
         if (!l) note(`login ${p}: not chosen: own`);
-        else if (l.use === "share" && (l.hosts ?? []).includes(to)) note(`login ${p}: share: carry over needs the human's click for ${p} on ${to}`);
-        else note(`login ${p}: own: host ${to} signs in itself`);
+        else if (l.use === "share" && (l.hosts ?? []).includes(toName)) note(`login ${p}: share: carry over needs the human's click for ${p} on ${toName}`);
+        else note(`login ${p}: own: host ${toName} signs in itself`);
       }
       for (const r of rows) h.say(`preflight ${r}`);
       if (bad || !target) { h.err(`mission: the preflight failed; the lead on host ${from.name} is unchanged and goes on\n`); return 1; }
