@@ -5,7 +5,8 @@
 //   its parent is `mission mcp`;
 //   that one's parent is not a shell, has the same PASEO_AGENT_ID (Paseo puts it in the provider's environment), and
 //   holds the write end of the server's stdin (so a shell's `exec mission mcp` or `x | mission mcp` stays a shell);
-//   and that one's parent is no agent, and is the Paseo daemon of this home (the pid in paseo.pid), or a worker of it.
+//   and above that one, through a few processes with no agent id and no shell (Paseo 0.22.3: a node launcher helper,
+//   then the "Paseo Daemon" worker), the Paseo daemon of this home (the pid in paseo.pid).
 // All agents run as one Unix user, so this is a guard rail against drift, not a wall (roles.md).
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
@@ -87,7 +88,16 @@ export function providerCalls(o: { self: number; agentId: string; daemons: reado
   if (provider === null || SHELLS.has(proc.comm(provider)) || proc.agentId(provider) !== o.agentId) return false;
   const peer = proc.stdinPeer(mcp);
   if (peer === "" || !proc.writes(provider).includes(peer)) return false;
-  // the provider's parent is the daemon or its worker, which are no agent: a wrapper under the provider has the agent above it
-  const up = proc.ppid(provider);
-  return up !== null && proc.agentId(up) === "" && (o.daemons.includes(up) || o.daemons.includes(proc.ppid(up) ?? -1));
+  // up from the provider to the daemon (live-7b, 12-22): on Paseo 0.22.3 the provider's parent is a node launcher helper,
+  // its parent the "Paseo Daemon" worker, its parent the daemon in paseo.pid. Each one on the way is no agent (a wrapper
+  // under the provider has the agent's id) and no shell (a terminal the daemon opened stays a shell).
+  let up = proc.ppid(provider);
+  for (let n = 0; up !== null && n < DAEMON_DEPTH; n++) {
+    if (proc.agentId(up) !== "" || SHELLS.has(proc.comm(up))) return false;
+    if (o.daemons.includes(up)) return true;
+    up = proc.ppid(up);
+  }
+  return false;
 }
+/** How many processes up from the provider the daemon may be: launcher, worker, daemon, and one to spare. */
+export const DAEMON_DEPTH = 4;

@@ -28,6 +28,23 @@ test("a tool call of the provider's own stdio server, under the daemon, is the t
   expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...live, 30: [20, "bun", ["bun", "cmds/mission.ts", "mcp"], ID, "socket:[901]", []] }) })).toBe(true);
 });
 
+// Paseo 0.22.3 on the box (live-7b, 12-22): supervisor 10 (paseo.pid) -> worker 11 "Paseo Daemon" -> 15 the node launcher
+// helper ("node -e ...", no PASEO_AGENT_ID) -> claude 20 -> mission mcp 30 -> the tool call 40
+const launched: Record<number, Row> = { ...live, 15: [11, "node-MainThread", ["node", "-e", "\"use strict\";"], "", "", []],
+  20: [15, "claude", ["claude"], ID, "", ["socket:[900]", "socket:[901]"]] };
+test("the 4-level chain of Paseo 0.22.3 (provider, launcher helper, worker, daemon) is the tool path", () => {
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree(launched) })).toBe(true);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [11], proc: tree(launched) })).toBe(true);
+  // on the way up: a shell, an agent, an unreadable one, or no daemon within DAEMON_DEPTH: a shell
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "zsh", ["zsh"], "", "", []] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "node-MainThread", ["node"], "other-agent", "", []] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "node-MainThread", ["node"], "?", "", []] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [16, "node", ["node"], "", "", []], 16: [17, "node", ["node"], "", "", []], 17: [11, "node", ["node"], "", "", []] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [99], proc: tree(launched) })).toBe(false);
+  // a terminal the daemon opened: worker -> zsh -> claude with an agent id set by hand: a shell
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 20: [25, "claude", ["claude"], ID, "", ["socket:[900]", "socket:[901]"]], 25: [11, "zsh", ["zsh"], "", "", []] }) })).toBe(false);
+});
+
 test("a shell is a shell: mission mcp under a shell, a command under the provider's shell, another agent's id, no daemon", () => {
   // the agent's Bash tool runs `mission mcp` itself: its parent is zsh
   expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...live, 30: [25, "mission", ["/x/mission", "mcp"], ID, "socket:[901]", []], 25: [20, "zsh", ["zsh", "-c"], ID, "", []] }) })).toBe(false);

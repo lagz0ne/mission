@@ -249,7 +249,7 @@ else {
   const farDoer = remote !== undefined && /^[A-Za-z0-9-]{1,80}$/.test(env.MISSION_FAR_DOER ?? "");
   // a call of the stdio mission tools (cmds/mcp.ts) that the agent's own provider process started under the daemon: the
   // tool path, as the plugin's tools (server/provider-call.ts); one under a shell stays a shell (roles-build.3)
-  const viaTool = remote === undefined && env.MISSION_VIA === "mcp" && providerCalls({ self: process.pid, agentId: env.PASEO_AGENT_ID ?? "", daemons: daemonPids([cfg.paseoHome, cfg.otherHome ?? ""]), proc: procFs });
+  const viaTool = remote === undefined && env.MISSION_VIA === "mcp" && providerCalls({ self: process.pid, agentId: env.PASEO_AGENT_ID ?? "", daemons: daemonPids([...new Set([cfg.paseoHome, cfg.otherHome ?? "", daemonHome])]), proc: procFs });
   try {
     code = await live.run(app.main, { input: { argv, agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(viaTool ? { tool: true } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues
