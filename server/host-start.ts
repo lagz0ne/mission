@@ -244,6 +244,11 @@ export function linkWithin(cfg: Config, env: Record<string, string | undefined>,
   };
 }
 
+/** linkWithin for a check asked again after its route was cut (server/remote-check.ts): it asks a host marked down too. */
+export function linkAgain(cfg: Config, env: Record<string, string | undefined>, ledgerDir: string): ReturnType<typeof linkWithin> {
+  return linkWithin(cfg, env, ledgerDir, { fresh: () => true });
+}
+
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
  *  hosts of the config file. */
 export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, term?: TermOpen, hostTerm?: HostTerm, verify?: Verify): Host {
