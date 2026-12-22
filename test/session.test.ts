@@ -40,7 +40,7 @@ const agreed = (key: string, wt: string, br: string, mail?: number): string => {
   const [p = "", s = ""] = key.split("/");
   const lines = block.replaceAll("<p>/<s>", key).replaceAll("<p>/reporter", `${p}/reporter`).replace("{project: <p>, mission: <s>,", `{project: ${p}, mission: ${s},`).replace("<worktree>", wt).replace("<branch>", br)
     .replace("<minutes>", String(mail ?? "")).split("\n");
-  const from = lines.findIndex((l) => l.startsWith("Mail ")), to = lines.findIndex((l) => l.startsWith("Handle "));
+  const from = lines.findIndex((l) => l.startsWith("Mail ")), to = lines.findIndex((l) => l.startsWith("Text is shown as markdown"));
   return (mail ? lines : [...lines.slice(0, from), ...lines.slice(to + 1)]).join("\n");
 };
 const FIRST = (slug: string, goal: string, long: boolean) => `${slug}: ${goal}.\n${long ? "Long run. Start as mediator. Repeat until stopped.\n" : ""}Write the mission page at the top of docs/handoff/${slug}.md. Use docs/handoff/README.md for the rest.\nGet the human's yes before anyone builds.\n`;

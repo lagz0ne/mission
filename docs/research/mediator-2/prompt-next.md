@@ -96,6 +96,7 @@ Mail goes once per <minutes> min window. Do other legs until the answer comes. m
 Use --now only to stop harm or for a blocker with no workaround. Answer --now asks with --now.
 Use --fyi for news needing no reply. It never wakes a lead.
 Handle a Mailbox block this turn. Reply with the line it gives.
+Text is shown as markdown in the app. Use lists and code blocks.
 "From the reporter" carries the human's words. Act on them and log them.
 Answer "Question from the reporter" with mission send <p>/reporter "<answer>".
 
