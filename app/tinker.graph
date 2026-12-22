@@ -418,12 +418,12 @@ paseo.new.providers.load exits{failed,kept,read} faults{decode,encode,failed,inv
 paseo.new.scratch exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/scratch.make,paseo.new.start} uses{} tree{paseo.bridge.api/scratch.make if paseo.new.start} own{1} depth{2} reach{5} weight{14}
 paseo.new.start exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call,paseo.new.defaults,paseo.new.pin} uses{} tree{paseo.new.defaults if fn(|| ||(?:)) paseo.new.pin ?: .filter paseo.bridge.api/daemon.call switch(case case)} own{7} depth{2} reach{3} weight{13}
 paseo.own.alive exits{value} faults{} reads{} writes{} calls{} uses{module:node:fs,module:node:process} tree{?: || && if catch} own{5} depth{1} reach{0} weight{5}
-paseo.own.at exits{value} faults{} reads{} writes{} calls{paseo.own.home,paseo.own.json,paseo.own.text,paseo.own.words} uses{} tree{paseo.own.words || if paseo.own.home paseo.own.json paseo.own.text ?:} own{3} depth{1} reach{4} weight{10}
+paseo.own.at exits{value} faults{} reads{} writes{} calls{paseo.own.home,paseo.own.json,paseo.own.text,paseo.own.words} uses{} tree{paseo.own.words || if paseo.own.home paseo.own.json paseo.own.text ?:(||) && ?:} own{6} depth{1} reach{4} weight{13}
 paseo.own.besideHome exits{value} faults{} reads{} writes{} calls{paseo.own.homes} uses{} tree{paseo.own.homes || ?:(?:)} own{4} depth{2} reach{5} weight{13}
 paseo.own.home exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? || ||} own{2} depth{0} reach{0} weight{2}
 paseo.own.homes exits{value} faults{} reads{} writes{} calls{paseo.own.home,paseo.own.words} uses{} tree{paseo.own.words fn(??) || paseo.own.home ||} own{2} depth{1} reach{4} weight{9}
 paseo.own.json exits{value} faults{} reads{} writes{} calls{} uses{} tree{catch} own{1} depth{1} reach{0} weight{1}
-paseo.own.other exits{value} faults{} reads{} writes{} calls{paseo.own.alive,paseo.own.besideHome,paseo.own.json,paseo.own.text} uses{} tree{paseo.own.besideHome if paseo.own.json paseo.own.text ||(paseo.own.alive) if ?:} own{4} depth{2} reach{7} weight{22}
+paseo.own.other exits{value} faults{} reads{} writes{} calls{paseo.own.alive,paseo.own.besideHome,paseo.own.json,paseo.own.text} uses{} tree{paseo.own.besideHome if paseo.own.json paseo.own.text ||(paseo.own.alive) if ?:(?:)} own{6} depth{2} reach{7} weight{24}
 paseo.own.text exits{value} faults{} reads{} writes{} calls{} uses{module:node:fs/promises} tree{catch} own{1} depth{1} reach{0} weight{1}
 paseo.own.words exits{value} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{} tree{||(||(??)) paseo.own.json paseo.own.text ?:} own{3} depth{1} reach{2} weight{5}
 paseo.panel.tab exits{kept} faults{} reads{paseo.panel.tabs.of} writes{paseo.panel.tabs.set} calls{} uses{} tree{??} own{0} depth{0} reach{0} weight{0}
@@ -477,7 +477,7 @@ paseo.server.timeline exits{value} faults{} reads{} writes{} calls{} uses{paseo.
 paseo.server.timeline.via exits{value} faults{} reads{} writes{} calls{} uses{} tree{fn(&& if) fn(if .catch if .subscribeConnectionStatus(if)) fn(for)} own{12} depth{3} reach{0} weight{12}
 paseo.server.usage exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?? ?? ??} own{1} depth{1} reach{0} weight{1}
 paseo.server.wait exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
-paseo.server.workspace exits{value} faults{} reads{} writes{} calls{paseo.server.workspace.git} uses{} tree{?? ?? paseo.server.workspace.git ?? ?: ??} own{1} depth{1} reach{1} weight{2}
+paseo.server.workspace exits{value} faults{} reads{} writes{} calls{paseo.server.workspace.git} uses{} tree{?? ?? ?? paseo.server.workspace.git ?? ?: ??} own{1} depth{1} reach{1} weight{2}
 paseo.server.workspace.git exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ?:(??)} own{1} depth{1} reach{0} weight{1}
 paseo.spaces.label exits{failed,labelled} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?:} own{1} depth{1} reach{1} weight{1}
 paseo.subagents.after exits{value} faults{} reads{} writes{} calls{paseo.subagents.keep} uses{} tree{?:(paseo.subagents.keep ?:)} own{3} depth{3} reach{1} weight{8}
@@ -955,5 +955,5 @@ copy .map(?:(accounts.move.follow.one ??)) accounts.move.follow accounts.retire.
 copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.keep paseo.profiles.token
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{177}
-outside scripts files{17} lines{3330}
-outside tests files{218} lines{45533}
+outside scripts files{17} lines{3331}
+outside tests files{218} lines{45550}

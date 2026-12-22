@@ -104,6 +104,8 @@ const cells = new Set([
   "farLeads",
   // each linked host's reach, by its names (src/paseo/far.ts farReach), watched like farLeads: xr-s8, live 12-22 0013
   "farReach",
+  // each linked host's doers (role=doer), watched beside farLeads (src/paseo/far.ts): 9b062159, live 12-22 0644
+  "farDoers",
 ]);
 
 /** The calls that only read. */
