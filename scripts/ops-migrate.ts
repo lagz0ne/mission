@@ -6,14 +6,16 @@
 // command is home's dist/mission, as the human runs it (MISSION_HUMAN=1). One line per row: pass, or FAIL <cause>.
 //   1 start on b: mission start <key> --host b; the lead ends its first turn; its branch m-<slug> holds the handoff.
 //   2 schedule on b: Paseo's scheduleCreate, target b's lead, every 24 h (it does not fire in the run).
-//   3 refusal: a workTools gh check with a wrong account fails the preflight ("missing (exit 1)"); b is unchanged; the
-//     "logins" share note names the human's click; nothing is copied.
+//   3 refusal: a workTools gh check fails the preflight ("missing (exit 1)") for a login with no token (ghost: the
+//     [ -n "$t" ] guard) and for a wrong account; b is unchanged; the "logins" share note names the human's click; the
+//     made-up login in home's and b's HOME is not on c (checked again after rows 4 and 5).
 //   4 rollback: c's start fails after the cutover (the mission command cannot be put on c: a file is in its folder's place);
 //     "migrate failed; lead on host b resumed"; b's lead has its same token (its mission road call works), is not
 //     parked, and its schedule is active again. The mixed-case right account passes its preflight row here.
 //   5 good move: c fixed; the lead on c ends its first good turn; b's lead is archived; only c's lead has a token; the
 //     schedule is paused on b and made again on c for c's lead; c's worktree is at the sha b pushed.
-//   6 send lock: while a process holds the mission lock, mission send says nothing was sent.
+//   6 send lock: in row 5's real cutover (b's token held) mission send says nothing was sent, and b's schedule is
+//     paused; so does a send while a process holds the mission lock.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -77,12 +79,15 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
   const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...a], { cwd, encoding: "utf8", env: gitEnv });
   /** the mission command as the human runs it at home: home's config, home's daemon, no agent id. Not spawnSync: the
    *  offline model in this process must answer while the command waits on a lead's turn */
+  const children = new Set<{ kill(): void }>();
   const mission = async (a: string[], extra: Record<string, string> = {}, ms = 120_000) => {
     const p = Bun.spawn([o.bin, ...a], { cwd: clone("home"), env: { ...childEnv("home"), MISSION_HUMAN: "1", ...extra }, stdout: "pipe", stderr: "pipe" });
+    children.add(p);
     const timer = setTimeout(() => p.kill(), ms);
     const [stdout, stderr] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
     const code = await p.exited;
     clearTimeout(timer);
+    children.delete(p);
     print("--- mission " + a.join(" ") + " -> exit " + code + "\n" + (stdout + stderr).trim());
     return { code, stdout, stderr };
   };
@@ -151,6 +156,12 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
   const logins = join(stub, "logins");
   writeFileSync(logins, "octo-user tok-octo\nghost\n");
   writeFileSync(join(stub, "gh"), ghStub(logins), { mode: 0o755 });
+  // a made-up login in the HOMEs of home and b: a move must never bring it to c (the human's click does, not Mission)
+  const LOGIN_MARK = "fake-login-" + crypto.randomUUID();
+  for (const n of ["home", "b"] as const) {
+    mkdirSync(join(hh(n), ".claude"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(hh(n), ".claude", ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: LOGIN_MARK, refreshToken: LOGIN_MARK } }) + "\n", { mode: 0o600 });
+  }
   // the origin: main with the handoff and a project rule that lets the lead call the mission tools
   const seed = join(base, "seed");
   mkdirSync(join(seed, "docs", "handoff"), { recursive: true });
@@ -161,7 +172,12 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
   writeFileSync(join(seed, "docs", "handoff", SLUG + ".md"), "# Handoff: " + SLUG + "\n\nA scratch mission that moves from host b to host c.\n");
   writeFileSync(join(seed, ".claude", "settings.json"), JSON.stringify({ permissions: { allow: ["mcp__mission"] } }, null, 2) + "\n");
   git(seed, "add", "."); git(seed, "commit", "-q", "-m", "seed"); git(seed, "push", "-q", origin, "HEAD:main");
-  for (const n of NAMES) if (git(base, "clone", "-q", origin, clone(n)).status !== 0) { print("FAIL: cannot clone the scratch origin"); return 1; }
+  for (const n of NAMES) if (git(base, "clone", "-q", origin, clone(n)).status !== 0) {
+    print("FAIL: cannot clone the scratch origin");
+    await model.stop(true);
+    rmSync(base, { recursive: true, force: true });
+    return 1;
+  }
   const homeCfg = (account: string) => ({
     projects: { [PROJECT]: clone("home") }, ledgerDir: ledgers.home, daemon: "own", lead: "claude/sonnet",
     // Claude's auto mode asks the model for a safety check, which the offline endpoint cannot give: the default mode, with
@@ -200,7 +216,12 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
       if (r.status !== 0 || alive(pid) || alive(lead)) leftRunning.push(n + " (stop exit " + r.status + ")");
     }
   };
-  for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) process.on(sig, () => { print(sig + ": stopping the scratch daemons"); stopAll(); process.exit(code); });
+  for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) process.on(sig, () => {
+    print(sig + ": stopping the mission commands and the scratch daemons");
+    for (const p of children) p.kill();
+    stopAll();
+    process.exit(code);
+  });
 
   const openOf = async (home: string) => {
     const { createHostClient } = await import("@getpaseo/client/node");
@@ -344,6 +365,7 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     if (notIdle) print("info b's lead is " + notIdle);
     const before = { rec: recordOf(bLead), ledger: ledgerText() };
     const unchanged = async (): Promise<string> => {
+      if (before.rec === "") return "home's tokens file had no token record of b's lead before the migrate";
       const t = tokens(), a = (await B.agents("all")).find((x: any) => x.id === bLead);
       if (recordOf(bLead) !== before.rec || t.live.length !== 1) return "b's lead token changed: " + t.live.map((l) => l.agentId.slice(0, 7) + "@" + l.name).join(", ");
       if (t.parked.length > 0 || t.held.length > 0) return "a token is parked or held: " + JSON.stringify({ parked: t.parked.length, held: t.held.length });
@@ -351,16 +373,36 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
       if ((await active()) !== "active") return "the schedule on b is " + (await active());
       return "";
     };
-    const credentials = () => { const out: string[] = []; const walk = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else if (/credential|oauth|auth\.json/i.test(e.name)) out.push(p); } }; walk(join(claudeHome("c"))); return out; };
+    // a login on c: a file named as one, or any file with the made-up login of home and b in it, in c's HOME or c's Claude home
+    const credentials = (): string[] => {
+      const out: string[] = [];
+      const walk = (d: string) => {
+        for (const e of readdirSync(d, { withFileTypes: true })) {
+          const p = join(d, e.name);
+          if (e.isDirectory()) walk(p);
+          else if (e.isFile() && (/credential|oauth|auth\.json/i.test(e.name) || (Bun.file(p).size < 8_000_000 && readFileSync(p, "utf8").includes(LOGIN_MARK)))) out.push(p);
+        }
+      };
+      for (const d of [hh("c"), claudeHome("c")]) if (existsSync(d)) walk(d);
+      return out;
+    };
+    const noLogin = (): string => { const on = credentials(); return on.length > 0 ? "a login file is on c: " + on.join(", ") : ""; };
+    // "ghost" is a login with no token: real gh then falls back to the active login, so only the [ -n "$t" ] guard says missing
+    writeHomeCfg("ghost");
+    const ghost = await mission(["migrate", KEY, "--host", "c"], { MISSION_MIGRATE_WAIT_S: "0" }, 300_000);
+    let fail3 = ghost.code !== 1 ? "migrate (ghost) exit " + ghost.code
+      : !(ghost.stdout + ghost.stderr).includes("preflight FAIL tool gh, account ghost on host c: there: missing (exit 1)") ? "the empty token of ghost was not refused: " + short(ghost.stdout + ghost.stderr, 300) : "";
+    if (!fail3) fail3 = await unchanged();
+    writeHomeCfg("wrong-user");
     const refused = await mission(["migrate", KEY, "--host", "c"], { MISSION_MIGRATE_WAIT_S: "0" }, 300_000);
     const all3 = refused.stdout + refused.stderr;
-    let fail3 = refused.code !== 1 ? "migrate exit " + refused.code : "";
+    if (!fail3 && refused.code !== 1) fail3 = "migrate exit " + refused.code;
     if (!fail3 && !all3.includes("preflight FAIL tool gh, account wrong-user on host c: there: missing (exit 1)")) fail3 = "no gh row missing (exit 1): " + short(all3, 300);
     if (!fail3 && !all3.includes("carry over needs the human's click for claude on c")) fail3 = "no logins note for claude on c";
     if (!fail3 && !all3.includes("the preflight failed; the lead on host b is unchanged and goes on")) fail3 = "no preflight-failed line";
     if (!fail3) fail3 = await unchanged();
     if (!fail3 && ledgerText() !== before.ledger) fail3 = "home's ledger changed";
-    if (!fail3 && credentials().length > 0) fail3 = "a login file is on c: " + credentials().join(", ");
+    if (!fail3) fail3 = noLogin();
     row(3, "refusal at the preflight leaves b as it was", fail3);
 
     // ---- 4 ----
@@ -379,6 +421,7 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     if (!fail4 && !all4.includes("cutover:")) fail4 = "no cutover: " + short(all4, 300);
     if (!fail4 && !ledgerText().includes("migrate failed; lead on host b resumed")) fail4 = "home's ledger has no rollback line";
     if (!fail4) fail4 = await unchanged();
+    if (!fail4) fail4 = noLogin();
     if (!fail4) {
       const a = (await B.agents("all")).find((x: any) => x.id === bLead);
       const asked = await B.send(bLead, ROAD_ASK + " " + crypto.randomUUID().slice(0, 8)).then(() => "", (e: Error) => e.message);
@@ -409,8 +452,17 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     let done5 = false;
     const moving = mission(["migrate", KEY, "--host", "c"], { MISSION_MIGRATE_WAIT_S: "120" }, 300_000).finally(() => { done5 = true; });
     const cStates = new Map<string, number>();
-    while (!done5) {
-      await Bun.sleep(2000);
+    // in the cutover (home holds b's token; the command holds the mission lock): a send must be refused, and b's schedule
+    // must be paused, so neither can start a turn of the lead that moves
+    let cut: { send: string; plan: string } | null = null;
+    for (let tick = 0; !done5; tick++) {
+      await Bun.sleep(250);
+      if (cut === null && tokens().held.length > 0) {
+        const [sent, plan] = await Promise.all([mission(["send", KEY, "x"], { MISSION_SEND_LOCK_S: "1" }), active()]);
+        cut = { send: sent.code !== 0 && (sent.stdout + sent.stderr).includes(KEY + " is being started or moved now: nothing was sent") ? "" : "send in the cutover exit " + sent.code + ": " + short(sent.stdout + sent.stderr), plan };
+        print("info in the cutover: " + (cut.send || "the send was refused, nothing sent") + "; b's schedule " + plan);
+      }
+      if (tick % 8 !== 0) continue;
       const raw: any = await C.raw((c) => c.fetchAgents({ filter: { includeBackground: true } })).catch(() => null);
       const x = (raw?.entries ?? []).map((e: any) => e.agent ?? e).find((e: any) => e.labels?.mission === SLUG);
       if (!x) continue;
@@ -421,6 +473,7 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     print("info c's lead while the command waited: " + [...cStates].map(([s, n]) => n + "x " + s).join(" | "));
     const all5 = moved.stdout + moved.stderr;
     let fail5 = moved.code !== 0 ? "migrate exit " + moved.code + ": " + short(all5, 300) : "";
+    if (!fail5) fail5 = noLogin();
     const t5 = tokens();
     const cLead = t5.live[0]?.agentId ?? "";
     if (!fail5 && (t5.live.length !== 1 || t5.live[0].serverId !== sid.c)) fail5 = "the tokens do not hold c's lead only: " + t5.live.map((l) => l.agentId.slice(0, 7) + "@" + l.name).join(", ");
@@ -468,7 +521,8 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     const lockFile = join(ledgers.home, PROJECT, "." + SLUG + ".lock");
     const holder = spawn("flock", ["-x", lockFile, "sh", "-c", "echo held; read x"], { stdio: ["pipe", "pipe", "ignore"] });
     const held = await new Promise<boolean>((done) => { const t = setTimeout(() => done(false), 10_000); holder.stdout.on("data", (b) => { if (String(b).includes("held")) { clearTimeout(t); done(true); } }); });
-    let fail6 = held ? "" : "the lock was not taken";
+    let fail6 = cut === null ? "the run never saw the cutover of row 5 (no held token)" : cut.send ? cut.send : cut.plan !== "paused" ? "b's schedule in the cutover is " + cut.plan : "";
+    if (!fail6 && !held) fail6 = "the lock was not taken";
     const cBefore = (await C.agents("all")).find((x: any) => x.id === cLead)?.lastUserMessageAt;
     if (!fail6) {
       const sent = await mission(["send", KEY, "x"], { MISSION_SEND_LOCK_S: "1" });
@@ -477,7 +531,7 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     holder.stdin.end();
     await new Promise((done) => { if (holder.exitCode !== null) done(0); else holder.on("exit", done); });
     if (!fail6 && (await C.agents("all")).find((x: any) => x.id === cLead)?.lastUserMessageAt !== cBefore) fail6 = "c's lead got a message";
-    row(6, "send refused while the mission lock is held", fail6);
+    row(6, "send refused in a real cutover and while the lock is held; b's schedule paused", fail6);
   } catch (e) {
     broke = (e as Error).message;
     print("broke: " + ((e as Error).stack ?? e));
@@ -487,7 +541,7 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     await model.stop(true);
   }
   if (odd > 0) print("info the offline model refused " + odd + " request(s) to other paths");
-  const names: Record<number, string> = { 1: "lead started on b and ended its first turn", 2: "schedule on b targets b's lead", 3: "refusal at the preflight leaves b as it was", 4: "rollback resumes b's lead with its same token", 5: "good move to c", 6: "send refused while the mission lock is held" };
+  const names: Record<number, string> = { 1: "lead started on b and ended its first turn", 2: "schedule on b targets b's lead", 3: "refusal at the preflight leaves b as it was", 4: "rollback resumes b's lead with its same token", 5: "good move to c", 6: "send refused in a real cutover and while the lock is held; b's schedule paused" };
   for (let n = 1; n <= 6; n++) if (!rows.some((r) => r.n === n)) { rows.push({ n, name: names[n], v: "FAIL not measured" + (broke ? " (the run broke: " + short(broke, 160) + ")" : "") }); }
   print("--- migrate rows");
   for (const r of rows.sort((a, b) => a.n - b.n)) print(r.n + " " + r.name + ": " + r.v);
