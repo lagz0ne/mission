@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
+import { data, operation } from "@tinkered/core";
 import { useData, useRun, useResource } from "@tinkered/react";
 import { cn } from "cn";
 import { SendHorizontal } from "lucide-react";
 import { memo } from "react";
+import { z } from "zod/mini";
 
 import { Button } from "@/components/ui/button";
 import { bridge } from "@/paseo/bridge";
@@ -53,6 +55,69 @@ function Outcome({ done }: { done: Done }) {
 type AskKey = { project: string; slug: string; leg: string; since: string };
 
 /**
+ * The answers typed and not taken yet, by ask (its mission, leg and when it was asked, joined by new lines): every place that shows
+ * the ask (over the box, Blockers in the brief, Asks) shows the same draft, so a switch or a move loses no word; a new
+ * question on the same leg starts empty.
+ */
+const answerDrafts = data<Readonly<Record<string, string>>>({
+  label: "board.answerDrafts",
+  initial: {},
+});
+
+/** The asks whose answer is on its way, by the same key: every box of the ask waits, so none sends it twice. */
+const answerSending = data<readonly string[]>({ label: "board.answerSending", initial: [] });
+
+/** Keeps what is typed for an ask (none: no draft). */
+const draftAnswer = operation({
+  label: "board.answer.draft",
+  input: z.object({ key: z.string(), text: z.string() }),
+  depends: { drafts: answerDrafts.controller },
+  run: ({ drafts }, { input }) => {
+    drafts.update((all) => {
+      const rest = Object.fromEntries(Object.entries(all).filter(([key]) => key !== input.key));
+      return input.text ? { ...rest, [input.key]: input.text } : rest;
+    });
+    return input.text;
+  },
+});
+
+/** Sends an answer (answerAndKeep); its draft goes once the answer is taken, and stays when the send fails. */
+const answerFromDraft = operation({
+  label: "board.answer.fromDraft",
+  input: z.object({
+    project: z.string(),
+    slug: z.string(),
+    leg: z.string(),
+    since: z.string(),
+    text: z.string(),
+    agent: z.string(),
+    /** the draft as it was sent: one typed on while the send ran is newer, and stays */
+    typed: z.string(),
+  }),
+  depends: {
+    send: answerAndKeep,
+    drafts: answerDrafts.controller,
+    sending: answerSending.controller,
+  },
+  run: async ({ send, drafts, sending }, { input }) => {
+    const { typed, ...answer } = input;
+    const key = [input.project, input.slug, input.leg, input.since].join("\n");
+    sending.update((all) => [...all, key]);
+    const done = await send
+      .run({ input: answer })
+      .finally(() => sending.update((all) => all.filter((one) => one !== key)));
+    if (done.kind !== "noted" && done.kind !== "sent") return done;
+
+    drafts.update((all) =>
+      all[key] === typed
+        ? Object.fromEntries(Object.entries(all).filter(([one]) => one !== key))
+        : all,
+    );
+    return done;
+  },
+});
+
+/**
  * The answer, then the box: Enter sends, Shift+Enter breaks the line. The answer goes on the leg, then to the lead
  * (`agent`) when one runs; with none, the next lead finds it there. Once on the leg it stays in sight, labelled, under
  * the question; `answered` (it reached where it goes) shows it waits on the lead, with no box.
@@ -66,9 +131,16 @@ export function Answer(props: { ask: AskKey; agent: string; answered?: boolean }
 
 /** Answer's body, for one ask: the run it sends, what it kept, and the box. */
 function AnswerTo({ ask, agent, answered }: { ask: AskKey; agent: string; answered?: boolean }) {
-  const send = useRun(answerAndKeep);
+  const send = useRun(answerFromDraft);
+  const type = useRun(draftAnswer);
+  // what is typed for this ask, kept by ask: the same in each place that shows it
+  const key = [ask.project, ask.slug, ask.leg, ask.since].join("\n");
+  const draft = useData(answerDrafts, (all) => all[key] ?? "");
+  // on its way from any box of this ask: this one waits too
+  const sending = useData(answerSending, (all) => all.includes(key));
   // the last text the leg kept for this ask: a refused resend leaves it, a newer kept one takes its place
   const kept = useData(keptAnswers.of(ask))?.text ?? "";
+
   return (
     <>
       <AnswerSaid text={kept} />
@@ -79,10 +151,12 @@ function AnswerTo({ ask, agent, answered }: { ask: AskKey; agent: string; answer
       ) : (
         <AnswerBox
           leg={ask.leg}
+          draft={draft}
+          onType={(text) => type.run({ input: { key, text } })}
           placeholder={agent ? "Answer" : "Answer, for its next lead"}
-          pending={send.status === "pending"}
+          pending={sending || send.status === "pending"}
           done={send.data}
-          onSend={(text) => send.run({ input: { ...ask, text, agent } })}
+          onSend={(typed) => send.run({ input: { ...ask, text: typed.trim(), agent, typed } })}
         />
       )}
     </>
@@ -92,23 +166,28 @@ function AnswerTo({ ask, agent, answered }: { ask: AskKey; agent: string; answer
 /** The box to answer in, its send button and what came of the last answer. */
 function AnswerBox(props: {
   leg: string;
+  /** what is typed, kept by ask (answerDrafts) */
+  draft: string;
+  onType: (text: string) => void;
   placeholder: string;
   pending: boolean;
   done: Done | undefined;
-  onSend: (text: string) => void;
+  /** sends the draft as typed (the answer is it, trimmed) */
+  onSend: (typed: string) => void;
 }) {
   return (
     <form
       className="flex items-end gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        const form = event.currentTarget;
-        const value = new FormData(form).get("text");
-        const text = typeof value === "string" ? value.trim() : "";
-        if (!text) return;
+        // the field's own text (the draft, as typed), kept as the draft until the answer is taken (answerFromDraft)
+        const value = new FormData(event.currentTarget).get("text");
+        const typed = typeof value === "string" ? value : "";
+        // one send at a time: Enter again while it runs sends nothing twice
+        if (!typed.trim() || props.pending) return;
 
-        form.reset();
-        props.onSend(text);
+        props.onType(typed);
+        props.onSend(typed);
       }}
     >
       <textarea
@@ -117,6 +196,8 @@ function AnswerBox(props: {
         maxLength={answerMax}
         aria-label={`Answer ${props.leg}`}
         placeholder={props.placeholder}
+        value={props.draft}
+        onChange={(event) => props.onType(event.currentTarget.value)}
         className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none rounded-md border bg-transparent px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
         onKeyDown={(event) => {
           // on a phone, Enter is a new line; the send button sends

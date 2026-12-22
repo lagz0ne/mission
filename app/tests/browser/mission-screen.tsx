@@ -201,6 +201,10 @@ export async function openMission(
     farLeads?: Record<string, string>;
     /** A retire (mission.run) answers only once this holds no more: a test sees the page while it runs. */
     runHold?: { held: Promise<void> };
+    /** An answer (ask.answer) answers only once this holds no more: a test types on while it runs. */
+    answerHold?: { held: Promise<void> };
+    /** An answer to an ask is refused with these words (ask.answer); none: it is noted. */
+    answerRefuses?: string;
     /** The modes the leads' provider takes, as the daemon lists them (availableModes); none given: not said. */
     leadModes?: { id: string; label: string }[];
     /** The doer commands (doer.run, a stub) end refused with these words, as the command line says them. */
@@ -357,9 +361,12 @@ export async function openMission(
       "ask.answer": operation({
         label: "test.screen.answer",
         input: boardApi["ask.answer"].input,
-        run: (_, { input }) => {
+        run: async (_, { input }) => {
           answers.push(`${input.leg}: ${input.text}`);
-          return { kind: "noted" } as const;
+          await given.answerHold?.held;
+          return given.answerRefuses
+            ? ({ kind: "refused", why: given.answerRefuses } as const)
+            : ({ kind: "noted" } as const);
         },
       }),
       "mission.run": operation({

@@ -27,7 +27,7 @@ const legs = [
   leg("logo", "ask", "Which logo?"),
 ];
 
-const open = (doer?: DoerGiven) =>
+const open = (doer?: DoerGiven, answerRefuses?: string) =>
   openMission("/m/mission/pair", {
     missions: [
       {
@@ -42,6 +42,7 @@ const open = (doer?: DoerGiven) =>
     timelines: { "lead-pair": chatOf("Lead"), ...(doer ? { "doer-pair": chatOf("Doer") } : {}) },
     store: memoryStore(),
     fill: true,
+    ...(answerRefuses ? { answerRefuses } : {}),
   });
 
 const block = (element: HTMLElement) => element.querySelector<HTMLElement>("[data-doer-block]");
@@ -264,4 +265,92 @@ test("a doer with no lead's chat drawn: the block shows, with no switch", async 
 
   await expect.poll(() => block(element), { timeout: 10_000 }).not.toBeNull();
   expect(block(element)?.querySelector("[data-doer-switch]")).toBeNull();
+});
+
+/** The answer boxes of the ask logo, in each place: over the box (the main place's or the lead's) and Blockers. */
+const answerBox = (within: ParentNode | null | undefined) =>
+  within?.querySelector<HTMLTextAreaElement>("textarea[aria-label='Answer logo']") ?? null;
+
+/** Opens the ask line over a chat's box (a details), so its answer box shows. */
+const openAsk = async (within: ParentNode | null | undefined) => {
+  await click(within?.querySelector<HTMLElement>("[data-ask-bar] summary"));
+};
+
+test("an answer typed over the doer's box is kept by its ask: the lead's box and Blockers show it after a switch", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await open({ status: "running" });
+  onTestFinished(close);
+
+  await expect.poll(() => side(element, "Doer"), { timeout: 10_000 }).toBeDefined();
+  await click(side(element, "Doer"));
+  await expect
+    .poll(() => main(element)?.querySelector("[data-ask-bar]"), { timeout: 10_000 })
+    .not.toBeNull();
+  await openAsk(main(element));
+  answerBox(main(element))?.focus();
+  await userEvent.keyboard("the round one");
+
+  await click(side(element, "Lead"));
+  await expect.poll(() => main(element)).toBeNull();
+  expect(answerBox(element.querySelector("[aria-label='Blockers']"))?.value).toBe("the round one");
+  const lead = element.querySelector("[data-lead-chat]");
+  await openAsk(lead);
+  expect(answerBox(lead)?.value).toBe("the round one");
+});
+
+test("an answer's draft stays when the answer is refused, and goes once it is taken", async () => {
+  await browser.viewport(1440, 900);
+  const refused = await open(undefined, "the leg moved on");
+  onTestFinished(refused.close);
+
+  const blockers = () => refused.element.querySelector("[aria-label='Blockers']");
+  await expect.poll(() => answerBox(blockers()), { timeout: 10_000 }).not.toBeNull();
+  answerBox(blockers())?.focus();
+  await userEvent.keyboard("the round one{Enter}");
+  await expect.poll(() => refused.answers).toEqual(["logo: the round one"]);
+  await expect.poll(() => blockers()?.textContent ?? "").toContain("the leg moved on");
+  expect(answerBox(blockers())?.value).toBe("the round one");
+  await refused.close();
+
+  const taken = await open();
+  onTestFinished(taken.close);
+  const box = () => answerBox(taken.element.querySelector("[aria-label='Blockers']"));
+  await expect.poll(box, { timeout: 10_000 }).not.toBeNull();
+  box()?.focus();
+  await userEvent.keyboard("the round one{Enter}");
+  await expect.poll(() => taken.answers).toEqual(["logo: the round one"]);
+  await expect.poll(() => box()?.value ?? "").toBe("");
+});
+
+test("a send that runs on while the answer is typed on: the newer text stays once the send is taken", async () => {
+  await browser.viewport(1440, 900);
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  const { element, answers, close } = await openMission("/m/mission/pair", {
+    missions: [mission("pair", legs)],
+    leads: { pair: "idle" },
+    timelines: { "lead-pair": chatOf("Lead") },
+    store: memoryStore(),
+    answerHold: { held },
+  });
+  onTestFinished(close);
+
+  const box = () => answerBox(element.querySelector("[aria-label='Blockers']"));
+  await expect.poll(box, { timeout: 10_000 }).not.toBeNull();
+  box()?.focus();
+  await userEvent.keyboard("the round one{Enter}");
+  await expect.poll(() => answers).toEqual(["logo: the round one"]);
+  // typed on while the send runs; Enter again sends nothing twice
+  await userEvent.keyboard(", or square{Enter}");
+  release();
+  // the send done: the leg's kept answer shows, and the box may send again
+  const blockers = () => element.querySelector("[aria-label='Blockers']");
+  await expect
+    .poll(() => blockers()?.querySelector("[data-answer-said]")?.textContent ?? "")
+    .toContain("the round one");
+  await expect
+    .poll(() => blockers()?.querySelector<HTMLButtonElement>("button[aria-label='Send']")?.disabled)
+    .toBe(false);
+  expect(box()?.value).toBe("the round one, or square");
+  expect(answers).toEqual(["logo: the round one"]);
 });
