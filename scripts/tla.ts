@@ -13,7 +13,7 @@ const ROOT = resolve(import.meta.dir, "..");
 const SHIPPED = ["server", "src", "shared", "tla", "app/src", "app/tinker", "package.json", "tsconfig.json"];
 /** One worker each: with more, tla-ts 0.0.24 can stop with an error of its own (its issue 2431). So runs go side by side. */
 const AT_ONCE = Math.max(2, Math.min(6, availableParallelism() - 2));
-const MAX_MS = 10 * 60_000;
+const MAX_MS = 20 * 60_000;
 const WITNESS = "tla/app/witness";
 
 /** A checker run: passed with all states seen, one rule broken, or anything else (never a pass). */

@@ -23,7 +23,8 @@ Each model is a `<name>.tla.ts` file that imports the real code (no copy) and st
 - t0: tla 0.0.24 pinned; `scripts/tla.ts` runs each model and each planted bug of `tla/breaks.ts` (in a copy of the code).
 - Models: doer-cap, doer-cap-parity, claims, road, streams, mail, app/host-list. Rules, bounds and stats: `docs/tla.md`.
 - witness: `bun run tla --witness` prints a call for each exit of `paseo.chat.models.load`, and the exits no test reads.
-- Codex reviewed twice: 5 findings, all taken (blind spots in road, mail and streams; docs/tla.md had to be committed).
+- Codex reviewed three times; every finding is taken (blind spots in road, mail and streams).
+- The planted-bug check caught main's change of the mail planner (0668addf) in the first rebase; the model follows it.
 
 ## Facts
 - Run: `bun run tla [model...]`, `--write` for docs/tla.md. Full check from a worktree:
