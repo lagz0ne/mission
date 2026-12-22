@@ -44,7 +44,15 @@ the original separate terminal and are never retried automatically.
 - Each lead's shell gets `MISSION_KEY` and `HUBQ_FROM` = `<project>/<slug>` when Paseo opens it (create, resume, refresh). `hubq send` reads `HUBQ_FROM`, so each Hub request records the mission that filed it as `created_by` and `from:<project>-<slug>`.
 - Code: `server/plugin.ts` (withMission, all four lead paths). Isolated leads get it through `isolatedOpen(..., extra)` in `server/isolated.ts`, so it is in the `env -i` wrapper too.
 - A lead running now gets it at its next open. Old requests still say `create`.
-- Not done yet (the human said later): on Resume in Work Hub, send the request to the missions that filed it.
+
+## Resume tells the filer (route-resume)
+
+- Duke's yes, 2026-12-22: build it now.
+- After the Hub takes a Resume (unblock), the app runs `mission send <created_by> "Work Hub: the human resumed Hub request <id> (...)"`. Only a `created_by` of the form `<project>/<slug>` gets it; a person or a tool gets nothing.
+- It goes as the human's send, as an ask answer does: it joins the lead's running turn. Paseo has no queued send from no agent.
+- The send never changes the answer (saved). A failed send only logs `queue: mission send ...` in the app's journal.
+- Code: `app/src/paseo/queue.server.ts` (missionTell, tellFiler, the unblock branch of `change`). Test: `app/tests/queue-resume-tell.test.ts`.
+- Live after the next app build and restart of the app service.
 
 ## Traps
 - The fixture simulates authenticated sessions, private roots and a single
@@ -54,6 +62,12 @@ the original separate terminal and are never retried automatically.
 - The browser replay uses a measured delay. Repeat it before claiming a gain.
 - A ready projection excludes initial sync. The fixture signals disconnection
   explicitly. A live feed would need freshness checks for silent stalls.
+- Queue down with "Workspace ... is not active": the workspace that
+  `queue.json` names was archived on the work host (12-21). Unarchive it
+  (restoreWorkspace through Mission's daemon). Who archived it is not known.
+- The rpc socket takes only the public origin. A page opened by address shows
+  "Could not reach the Hub" while the Hub is fine. Test through the public
+  origin, or a local relay that sets Origin to it.
 
 ## How
 - From `app`, run `bun scripts/sweep.ts --queue-bench` with the guarded
