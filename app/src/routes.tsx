@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { isError, type Scope } from "@tinkered/core";
 import { lazy } from "react";
+import { z } from "zod/mini";
 
 import { baseVersion } from "~/components/health";
 
@@ -229,6 +230,12 @@ const spaceFiles = createRoute({
   component: () => <FilesScreen {...spaceFiles.useParams()} {...spaceFiles.useSearch()} />,
 });
 
+/** Open full's way back (b-file-view): the chat's own place, a path in this app and never another site, and its agent. */
+const wayBack = z.object({
+  back: z.catch(z.optional(z.string().check(z.regex(/^\/(?![/\\])[^\x00-\x1f]*$/))), undefined),
+  agent: z.catch(z.optional(z.string().check(z.minLength(1))), undefined),
+});
+
 const spaceFile = createRoute({
   getParentRoute: () => root,
   path: "/workspaces/$space/file",
@@ -236,7 +243,13 @@ const spaceFile = createRoute({
   // reads a quoted number
   validateSearch: (
     search: Record<string, unknown>,
-  ): { path: string; host: string; line?: number | undefined } => ({
+  ): {
+    path: string;
+    host: string;
+    line?: number | undefined;
+    back?: string | undefined;
+    agent?: string | undefined;
+  } => ({
     // always set: the router keeps a search value its route leaves out, so a bad one would stay
     line:
       (typeof search.line === "number" || typeof search.line === "string") &&
@@ -255,6 +268,7 @@ const spaceFile = createRoute({
         : typeof search.host === "string"
           ? search.host
           : "",
+    ...wayBack.parse(search),
   }),
   loaderDeps: ({ search }) => ({ host: search.host }),
   loader: ({ context, deps }) => {

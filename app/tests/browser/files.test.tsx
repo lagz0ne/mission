@@ -189,7 +189,10 @@ test("a workspace's folder: folders first; a folder opens in the list, a file wh
 
   // a file whole: its text, under the folders on its way, each a link back
   await opens(element, "src/main.ts");
-  await expect.poll(() => element.querySelector("pre")?.textContent).toBe("export const a = 1;\n");
+  // each line its own row (b-file-view: its number in a gutter, out of the text)
+  await expect
+    .poll(() => [...element.querySelectorAll("[data-line]")].map((one) => one.textContent))
+    .toEqual(["export const a = 1;", ""]);
   expect(element.textContent).toContain("Site/src/main.ts");
   // back to a folder read before: its list shows at once while it is read again, nothing grows when the read lands
   let go = (): void => undefined;
@@ -200,9 +203,7 @@ test("a workspace's folder: folders first; a folder opens in the list, a file wh
   await userEvent.click(
     [...element.querySelectorAll("h1 a")].find((one) => one.textContent === "src") ?? element,
   );
-  await expect
-    .poll(() => asked.slice(reads))
-    .toContain('listDirectory ["/srv/site","src"]');
+  await expect.poll(() => asked.slice(reads)).toContain('listDirectory ["/srv/site","src"]');
   expect(names(element)).toEqual(["src/main.ts"]);
   expect(element.querySelector("[data-files] [data-slot=spinner]")).toBeNull();
   go();
@@ -276,7 +277,9 @@ test("a workspace on another host: its folder and its files are read there, thro
   expect(element.textContent).toContain("Box");
 
   await opens(element, "README.md");
-  await expect.poll(() => element.querySelector("pre")?.textContent).toBe("# Site\nHello");
+  // b-file-view: a Markdown file shows rendered
+  await expect.poll(() => element.querySelector("[data-file-doc] h1")?.textContent).toBe("Site");
+  expect(element.querySelector("[data-file-lines]")?.textContent).toBe("# SiteHello");
   expect(asked).toContain("file /box/site README.md 262144 on srv-h1");
 
   await close();

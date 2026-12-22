@@ -806,6 +806,7 @@ view src/paseo/engines-defaults.tsx#LeadDefaults reads{paseo.profiles.get} runs{
 view src/paseo/engines-defaults.tsx#Rolling reads{paseo.profiles.get} runs{}
 view src/paseo/file-panel.tsx#FilePanel reads{paseo.files.panel.get} runs{paseo.files.close}
 view src/paseo/file-panel.tsx#Shown reads{paseo.live.farDoers.of,paseo.live.farLeads.of} runs{paseo.files.close}
+view src/paseo/files-screen.tsx#FileBack reads{} runs{paseo.files.open}
 view src/paseo/files-screen.tsx#FileBody reads{paseo.files.shown.of} runs{}
 view src/paseo/files-screen.tsx#FileScreen reads{paseo.hosts.views.get,paseo.live.workspaces.where} runs{}
 view src/paseo/files-screen.tsx#FilesScreen reads{paseo.hosts.views.get,paseo.live.workspaces.where} runs{}
@@ -987,4 +988,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3338}
-outside tests files{221} lines{46594}
+outside tests files{222} lines{46963}

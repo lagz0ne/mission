@@ -14,6 +14,7 @@ import { userEvent } from "vite-plus/test/browser/context";
 
 import { agents } from "@/paseo/chat";
 import { FilesBeside, Row } from "@/paseo/chat-screen";
+import { FileScreen } from "@/paseo/files-screen";
 import { lines } from "@/paseo/feed";
 import { closeFile, filePanel } from "@/paseo/files";
 import { subagents, subagentViews } from "@/paseo/subagents";
@@ -51,10 +52,18 @@ const subReply = "See [its main](src/main.ts:2).";
 /** A file of 200 lines, each its number: line 150 is far below the panel's first screen. */
 const long = Array.from({ length: 200 }, (_, at) => `line ${at + 1}`).join("\n");
 
-const reply =
-  "See [long.ts](src/long.ts:150), [main](/srv/site/src/main.ts#L2) and [make](Makefile:12).";
+/** One line far wider than any panel. */
+const wide = `const wide = "${"word ".repeat(400)}";\nconst next = 2;\n`;
 
-async function setUp(beside = true, sub = false) {
+/** A Markdown doc: a heading, a part, a list and a table. */
+const doc =
+  "# Title\n\nSome words.\n\n## Part\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+
+const reply =
+  "See [long.ts](src/long.ts:150), [main](/srv/site/src/main.ts#L2) and [make](Makefile:12). " +
+  "Also [wide](src/wide.ts), [doc](docs/a.md) and [doc line](docs/a.md:3).";
+
+async function setUp(beside = true, sub = false, full = false) {
   const asked: string[] = [];
   const fake = fakeLink(
     [],
@@ -65,6 +74,8 @@ async function setUp(beside = true, sub = false) {
         const texts: Record<string, string> = {
           "src/long.ts": long,
           "src/main.ts": "const a = 1;\nexport { a };\n",
+          "src/wide.ts": wide,
+          "docs/a.md": doc,
         };
         const text = texts[path];
         if (text === undefined) throw new Error(`ENOENT: no such file ${path}`);
@@ -170,12 +181,18 @@ async function setUp(beside = true, sub = false) {
     validateSearch: (search: Record<string, unknown>) => ({
       path: typeof search.path === "string" ? search.path : "",
       host: typeof search.host === "string" ? search.host : "",
+      line: typeof search.line === "number" ? search.line : 0,
+      back: typeof search.back === "string" ? search.back : "",
+      agent: typeof search.agent === "string" ? search.agent : "",
     }),
-    component: () => (
-      <p data-screen>
-        file {file.useSearch().path} in {file.useParams().space}
-      </p>
-    ),
+    component: () =>
+      full ? (
+        <FileScreen {...file.useParams()} {...file.useSearch()} />
+      ) : (
+        <p data-screen>
+          file {file.useSearch().path} in {file.useParams().space}
+        </p>
+      ),
   });
   const router = createRouter({
     routeTree: root.addChildren([chat, file]),
@@ -282,7 +299,10 @@ test("Open full goes to the file's own page and shuts the panel", async () => {
   if (!full) throw new Error("no Open full link");
   // as the files' own links write it (files-screen.tsx): the host, "" for this daemon, in the search
   // p-file-hash: its line goes with it, for the page to mark
-  expect(full.getAttribute("href")).toBe("/workspaces/w1/file?path=src%2Flong.ts&host=&line=150");
+  // b-file-view: and the way back, to this chat and this agent's panel
+  expect(full.getAttribute("href")).toBe(
+    "/workspaces/w1/file?path=src%2Flong.ts&host=&line=150&back=%2Fagents%2Fa1&agent=a1",
+  );
   await userEvent.click(full);
 
   await expect
@@ -349,4 +369,119 @@ test("b-subagent-cwd: a file link in a sub-agent's timeline opens from the sub-a
     });
 
   await end();
+});
+
+/** The panel's one element at `selector`; none throws, which a poll tries again. */
+function inPanel(selector: string) {
+  const one = document.querySelector<HTMLElement>(`[data-file-panel] ${selector}`);
+  if (!one) throw new Error(`no ${selector} in the panel`);
+
+  return one;
+}
+
+/** Open full from the panel on long.ts at line 150: the file's own page. */
+async function openFull(on: Awaited<ReturnType<typeof setUp>>) {
+  await userEvent.click(on.link("long.ts"));
+  await expect.poll(() => on.panel()?.querySelector("[data-line='150']")).toBeTruthy();
+
+  const full = [...(on.panel()?.querySelectorAll("a") ?? [])].find(
+    (one) => one.textContent === "Open full",
+  );
+  if (!full) throw new Error("no Open full link");
+
+  await userEvent.click(full);
+  await expect.poll(() => on.router.state.location.pathname).toBe("/workspaces/w1/file");
+  await expect
+    .poll(() => on.host.querySelector("[data-file] [data-marked]")?.getAttribute("data-line"))
+    .toBe("150");
+}
+
+test("b-file-view: the full page has Back; it returns to the chat with the panel open at the same line", async () => {
+  const on = await setUp(true, false, true);
+  await openFull(on);
+
+  const back = on.host.querySelector<HTMLElement>("[data-file-back]");
+  expect(back?.textContent).toContain("Back");
+  await userEvent.click(back ?? document.body);
+
+  await expect.poll(() => on.router.state.location.pathname).toBe("/agents/a1");
+  // the browser's Back went: no new entry, so Back and Esc never loop
+  expect(on.router.history.length).toBe(2);
+  await expect
+    .poll(() => on.live.controller(filePanel).get())
+    .toEqual({ agent: "a1", space: "w1", host: "", path: "src/long.ts", line: 150, open: true });
+  await expect.poll(() => on.marked().lines).toEqual(["150"]);
+
+  await on.end();
+});
+
+test("b-file-view: Esc on the full page goes back to the chat with the panel open", async () => {
+  const on = await setUp(true, false, true);
+  await openFull(on);
+
+  await userEvent.keyboard("{Escape}");
+
+  await expect.poll(() => on.router.state.location.pathname).toBe("/agents/a1");
+  await expect.poll(() => on.marked().lines).toEqual(["150"]);
+
+  await on.end();
+});
+
+test("b-file-view: a Markdown file shows rendered, its headings h1 and h2; Source shows its text", async () => {
+  const on = await setUp();
+
+  await userEvent.click(on.link("doc"));
+  await expect.poll(() => inPanel("[data-file-doc] h1").textContent).toBe("Title");
+  expect(inPanel("[data-file-doc] h2").textContent).toBe("Part");
+  expect(document.querySelectorAll("[data-file-panel] [data-file-doc] li").length).toBe(2);
+  expect(inPanel("[data-file-doc] table td").textContent).toBe("1");
+  // styled, not raw: the heading is larger than the words
+  const size = (selector: string) =>
+    Number.parseFloat(getComputedStyle(inPanel(selector)).fontSize);
+  expect(size("[data-file-doc] h1")).toBeGreaterThan(size("[data-file-doc] p"));
+
+  const source = inPanel("[data-file-view='source'] input");
+  expect(source).toMatchObject({ checked: false });
+  await userEvent.click(inPanel("[data-file-view='source']"));
+  await expect.poll(() => inPanel("[data-line='1']").checkVisibility()).toBe(true);
+  expect(inPanel("[data-line='1']").textContent).toBe("# Title");
+  expect(inPanel("[data-file-doc] h1").checkVisibility()).toBe(false);
+
+  await on.end();
+});
+
+test("b-file-view: a Markdown link to a line opens its source, the line marked", async () => {
+  const on = await setUp();
+
+  await userEvent.click(on.link("doc line"));
+  await expect.poll(() => on.marked().lines).toEqual(["3"]);
+  expect(on.marked().seen).toBe(true);
+  expect(inPanel("[data-file-doc] h1").checkVisibility()).toBe(false);
+
+  await on.end();
+});
+
+test("b-file-view: a long line wraps inside the panel; Wrap off scrolls it, and the choice is kept", async () => {
+  localStorage.removeItem("mission.file.wrap");
+  const on = await setUp();
+
+  await userEvent.click(on.link("wide"));
+  await expect
+    .poll(() => on.panel()?.querySelector("[data-line='2']")?.textContent)
+    .toBe("const next = 2;");
+  const scroller = () => on.panel()?.querySelector<HTMLElement>("[data-file-scroll]");
+  const fits = () => (scroller()?.scrollWidth ?? 0) <= (scroller()?.clientWidth ?? 0);
+  expect(fits()).toBe(true);
+  // its number stays at the top of its first row
+  const row = on.panel()?.querySelector<HTMLElement>("[data-line='1']");
+  expect(row?.getBoundingClientRect().height).toBeGreaterThan(40);
+
+  const wrap = on.panel()?.querySelector<HTMLElement>("[data-file-wrap]");
+  expect(wrap?.querySelector("input")?.checked).toBe(true);
+  await userEvent.click(wrap ?? document.body);
+  await expect.poll(fits).toBe(false);
+  expect(localStorage.getItem("mission.file.wrap")).toBe("off");
+
+  await on.end();
+  localStorage.removeItem("mission.file.wrap");
 });

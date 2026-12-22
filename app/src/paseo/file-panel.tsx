@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { Maximize2 } from "lucide-react";
 
@@ -11,7 +11,7 @@ import { FileBody, WorkspaceFile } from "./files-screen";
 
 // A file an agent names, beside its chat, as Paseo's app opens it in a pane (p-file-link): a sheet on the right, at the
 // bottom on a phone, as the sub-agent's panel (subagent-panel.tsx). Its path is its title; Open full is its own page, at
-// the same line.
+// the same line, whose Back comes here with the panel open again.
 
 /** The side panel on the file a link in this chat opened: its path, Open full, Close, and its text at the line. */
 export function FilePanel({ agent }: { agent: string }) {
@@ -42,6 +42,8 @@ export function FilePanel({ agent }: { agent: string }) {
 /** The file the panel shows: its path and Open full (which shuts the panel), then its text, at its line. */
 function Shown({ view }: { view: FileView }) {
   const close = useRun(closeFile);
+  // the chat's own place, for the full page's Back to come to with the panel open again
+  const back = useLocation({ select: (location) => location.href });
   // Opening a mission directly never visits the host's workspace list. File links
   // in the lead's chat (or the doer's) are relative to the checkout it runs in.
   const farLead = useData(bridge.live.farLeads.of({ id: view.agent }));
@@ -57,7 +59,13 @@ function Shown({ view }: { view: FileView }) {
         <Link
           to="/workspaces/$space/file"
           params={{ space: view.space }}
-          search={{ path: view.path, host: view.host, ...(view.line ? { line: view.line } : {}) }}
+          search={{
+            path: view.path,
+            host: view.host,
+            ...(view.line ? { line: view.line } : {}),
+            back,
+            agent: view.agent,
+          }}
           onClick={() => close.run({ input: { agent: view.agent } })}
           className={buttonVariants({ variant: "ghost", size: "sm" })}
         >
