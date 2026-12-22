@@ -601,7 +601,11 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       // the writes of a lead one at a time, in order; a read waits for none: a check of that lead's close that reads the
       // road (the mission command on its host) would else wait for the close that waits for it
       const t = x.method === "tools/call" ? TOOLS.find((y) => y.name === x.params?.name) : undefined;
-      return await (t?.writes === true ? inTurn(who, go) : reading(who, go));
+      if (t?.writes !== true) return await reading(who, go);
+      // a term waits for the human, for minutes: it takes a lane of its own (one term of a lead at a time), so the
+      // lead's other writes, and its doers', do not wait behind it till the far host gives up (b-home-hang). terms
+      // waits in that lane: no keys to, nor a read of, a terminal while the human is asked there
+      return await inTurn(t.name === "term" || t.name === "terms" ? who + " term" : who, go);
     } finally { if (running.get(key) === stop) running.delete(key); }
   };
   const send = (res: ServerResponse, code: number, body?: unknown, head: Record<string, string> = {}): void => {

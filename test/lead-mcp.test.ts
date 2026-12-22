@@ -208,6 +208,35 @@ describe("what a lead may do", () => {
       expect(out).toContain("token is taken back");
     } finally { await srv3.close(); await s3.close(); }
   });
+  test("a term that waits for the human holds none of the lead's other writes; a second term and terms wait for it", async () => {
+    let free = (): void => {};
+    const held = new Promise<void>((go) => { free = go; });
+    const seen: string[] = [];
+    // the term waits till the test lets it go, as a term waits for the human
+    const waits: Run = async (argv) => { seen.push(argv[0] ?? ""); if (argv[0] === "term") await held; return { code: 0, out: `ran ${argv[0] ?? ""}`, err: "" }; };
+    const s5 = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => waits)] }).ready;
+    const srv5 = await serveLeadMcp({ tokens, scope: s5 });
+    try {
+      const u = `http://127.0.0.1:${srv5.port}/mcp`, h = { "content-type": "application/json", authorization: `Bearer ${token}` };
+      const one = (id: number, name: string, args: Record<string, unknown>) => fetch(u, { method: "POST", headers: h, body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }) });
+      const term = one(31, "term", { command: ["true"] });
+      for (let i = 0; i < 50 && !seen.includes("term"); i++) await Bun.sleep(10);
+      expect(seen).toContain("term");
+      const term2 = one(32, "term", { command: ["true"] });
+      const keys = one(36, "terms", { keys: "t1", text: "y" });
+      const quick = (p: Promise<Response>) => Promise.race([p.then((r) => r.status), Bun.sleep(1000).then(() => "waited")]);
+      expect(await quick(one(33, "leg", { mission: "proj/remote", leg: "l1", state: "now" }))).toBe(200);
+      expect(await quick(one(34, "send", { mission: "proj/other", text: "hi" }))).toBe(200);
+      expect(await quick(one(35, "road", { mission: "proj/remote" }))).toBe(200);
+      expect(seen.filter((x) => x === "term")).toEqual(["term"]);
+      expect(await quick(keys)).toBe("waited");
+      free();
+      expect((await term).status).toBe(200);
+      expect((await term2).status).toBe(200);
+      expect(seen.filter((x) => x === "term")).toEqual(["term", "term"]);
+      expect((await keys).status).toBe(200);
+    } finally { free(); await srv5.close(); await s5.close(); }
+  });
   test("a cancel of the lead ends its running call", async () => {
     let seen: AbortSignal | undefined;
     const slow: Run = (_argv, signal) => new Promise((done) => { seen = signal; signal?.addEventListener("abort", () => done({ code: 1, out: "", err: "cancelled" })); });
