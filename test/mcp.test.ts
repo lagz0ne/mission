@@ -231,13 +231,15 @@ describe("mission mcp: the real program over stdio", () => {
       call("road", { mission: "demo/one" }, 4),
       call("leg", { mission: "demo/one", leg: "build", state: "sideways", what: "x" }, 5),
       call("note", { mission: "demo/two", leg: "build", text: "found: not mine" }, 6),
+      // this stdio server runs under bun test, not under a provider the daemon started: it is a shell (roles-build.3)
+      call("leg", { mission: "demo/one", leg: "ship", state: "next", what: "the ship" }, 7),
     ];
     for (const m of msgs) p.stdin.write(`${JSON.stringify(m)}\n`);
     p.stdin.end();
     const code = await new Promise<number | null>((done) => p.on("close", done));
     expect(code).toBe(0);
     const out = got.trim().split("\n").map((l) => JSON.parse(l));
-    expect(out.map((o) => o.id)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(out.map((o) => o.id)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(out[1].result.tools.length).toBe(13);
     expect(out[2].result).toEqual({ content: [{ type: "text", text: "ledger demo/one: open s1 (check: proxy, fails first: yes)" }], isError: false });
     expect(out[3].result.isError).toBe(false);
@@ -247,5 +249,6 @@ describe("mission mcp: the real program over stdio", () => {
     expect(out[5].result.isError).toBe(true);
     // the scope of the command holds through the tool: a lead writes only to its own mission
     expect(out[6].result).toEqual({ content: [{ type: "text", text: "mission: this ledger is demo/two. Your mission is demo/one. Do not take its work. Ask its lead: mission send demo/two \"...\"" }], isError: true });
+    expect(out[7].result).toEqual({ content: [{ type: "text", text: "mission: an agent's shell cannot move a leg to next of demo/one: use the mission tool mission_leg." }], isError: true });
   }, 60_000);
 });

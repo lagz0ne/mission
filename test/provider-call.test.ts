@@ -1,0 +1,78 @@
+// The stdio mission tools as the tool path (roles-build.3; the lead, 12-22 06:2x): a tool call of a `mission mcp` that
+// the agent's provider process started, under the Paseo daemon, may steer; one under a shell may not.
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { canWrite, daemonPids, peerOf, type Proc, procFs, providerCalls, statPpid } from "../server/provider-call.ts";
+
+/** pid -> parent, name, arguments, PASEO_AGENT_ID, the other end of its stdin, the open files it can write to. */
+type Row = [number, string, string[], string, string, string[]];
+/** A made-up process tree. */
+const tree = (rows: Record<number, Row>): Proc => ({
+  ppid: (p) => rows[p]?.[0] ?? null, comm: (p) => rows[p]?.[1] ?? "", cmdline: (p) => rows[p]?.[2] ?? [], agentId: (p) => rows[p]?.[3] ?? "",
+  stdinPeer: (p) => rows[p]?.[4] ?? "", writes: (p) => rows[p]?.[5] ?? [],
+});
+const ID = "64d5b05a-51e7-4a76-954b-7ac6b06e4d86";
+// supervisor 10 (paseo.pid) -> worker 11 "Paseo Daemon" -> claude 20 -> mission mcp 30 -> the tool call 40
+// claude 20 holds socket:[901], the other end of the server's stdin (a socket pair, as on the box)
+const live: Record<number, Row> = { 10: [1, "Paseo Supervisor", ["node"], "", "", []], 11: [10, "Paseo Daemon", ["node"], "", "", []],
+  20: [11, "claude", ["claude"], ID, "", ["socket:[900]", "socket:[901]"]], 30: [20, "mission", ["/x/mission", "mcp"], ID, "socket:[901]", []],
+  40: [30, "mission", ["/x/mission", "leg"], ID, "", []] };
+
+test("a tool call of the provider's own stdio server, under the daemon, is the tool path", () => {
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree(live) })).toBe(true);
+  // the worker itself in paseo.pid, or a provider run as bun: the same
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [11], proc: tree(live) })).toBe(true);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...live, 30: [20, "bun", ["bun", "cmds/mission.ts", "mcp"], ID, "socket:[901]", []] }) })).toBe(true);
+});
+
+test("a shell is a shell: mission mcp under a shell, a command under the provider's shell, another agent's id, no daemon", () => {
+  // the agent's Bash tool runs `mission mcp` itself: its parent is zsh
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...live, 30: [25, "mission", ["/x/mission", "mcp"], ID, "socket:[901]", []], 25: [20, "zsh", ["zsh", "-c"], ID, "", []] }) })).toBe(false);
+  // the agent's Bash tool runs `mission leg ...`: its parent is a shell, no mcp
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...live, 40: [25, "mission", ["/x/mission", "leg"], ID, "", []], 25: [20, "bash", ["bash"], ID, "", []] }) })).toBe(false);
+  // the shell runs `exec mission mcp` (so its parent is the provider), fed by a pipe the shell holds, or by a file
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...live, 30: [20, "mission", ["/x/mission", "mcp"], ID, "pipe:[77]", []] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...live, 30: [20, "mission", ["/x/mission", "mcp"], ID, "", []] }) })).toBe(false);
+  // the provider holds the pipe only at its read end; a wrapper the shell runs under the provider feeds the server
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [11], proc: tree({ ...live, 30: [20, "mission", ["/x/mission", "mcp"], ID, "pipe:[78]", []] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [11], proc: tree({ ...live, 30: [21, "mission", ["/x/mission", "mcp"], ID, "socket:[903]", []], 21: [20, "python3", ["python3", "w.py"], ID, "", ["socket:[903]"]] }) })).toBe(false);
+  // an id set by hand that is not the provider's
+  expect(providerCalls({ self: 40, agentId: "someone-else", daemons: [10], proc: tree(live) })).toBe(false);
+  // a provider that the daemon did not start
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [99], proc: tree(live) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [], proc: tree(live) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: "", daemons: [10], proc: tree(live) })).toBe(false);
+});
+
+test("stat: the parent is read after the last ), whatever the name; the peer of a pipe or a socket", () => {
+  expect(statPpid("3 (x) S 12345) R 2 1 1 0")).toBe(2);
+  expect(statPpid("40 (mission) S 30 40 40 0")).toBe(30);
+  expect(statPpid("garbage")).toBe(null);
+  const ss = "u_str ESTAB 0 0 * 858087899 * 858087900\nu_str ESTAB 0 0 /run/a.sock 5 * 6\n";
+  expect(peerOf("socket:[858087899]", ss)).toBe("socket:[858087900]");
+  expect(peerOf("socket:[858087900]", ss)).toBe("");
+  expect(peerOf("pipe:[7]", "")).toBe("pipe:[7]");
+  expect(peerOf("/dev/null", ss)).toBe("");
+  expect(canWrite("pos:\t0\nflags:\t01\nmnt_id:\t15\n")).toBe(true);
+  expect(canWrite("pos:\t0\nflags:\t02004002\n")).toBe(true);
+  expect(canWrite("pos:\t0\nflags:\t00\n")).toBe(false);
+  expect(canWrite("")).toBe(false);
+});
+
+test("daemonPids reads paseo.pid of each home; /proc gives this process's own parent and name", () => {
+  const d = mkdtempSync(join(tmpdir(), "pc-"));
+  try {
+    writeFileSync(join(d, "paseo.pid"), JSON.stringify({ pid: 79448, listen: "x" }));
+    expect(daemonPids([d, join(d, "none"), ""])).toEqual([79448]);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+  expect(procFs.ppid(process.pid)).toBe(process.ppid);
+  expect(procFs.cmdline(process.pid).length).toBeGreaterThan(0);
+  // a process gone (or not ours): its id is "?", so it is neither the agent nor "no agent"
+  expect(procFs.agentId(2 ** 22 + 4321)).toBe("?");
+  expect(procFs.ppid(2 ** 22 + 4321)).toBe(null);
+  // this test runs under bun test, not under a provider the daemon started
+  expect(providerCalls({ self: process.pid, agentId: "x", daemons: [1], proc: procFs })).toBe(false);
+});

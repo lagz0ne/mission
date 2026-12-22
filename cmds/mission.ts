@@ -23,6 +23,7 @@ import { mission } from "../src/mission/index.ts";
 import type { Config } from "../src/mission/types.ts";
 import { spoolOf, type TeleConfig, telemetry } from "../src/telemetry/index.ts";
 import { disk } from "../server/disk.ts";
+import { daemonPids, procFs, providerCalls } from "../server/provider-call.ts";
 import { type Opener, paseoLink } from "./link.ts";
 import { spoolDisk } from "./spool.ts";
 
@@ -240,8 +241,11 @@ else {
   const clock = env.MISSION_NOW ? makeTestClock({ now: Number(env.MISSION_NOW) * 1000 }) : undefined;
   const live = await createScope({ clock, capsules: t === null ? [app] : [t, app] }).ready;
   const farDoer = remote !== undefined && /^[A-Za-z0-9-]{1,80}$/.test(env.MISSION_FAR_DOER ?? "");
+  // a call of the stdio mission tools (cmds/mcp.ts) that the agent's own provider process started under the daemon: the
+  // tool path, as the plugin's tools (server/provider-call.ts); one under a shell stays a shell (roles-build.3)
+  const viaTool = remote === undefined && env.MISSION_VIA === "mcp" && providerCalls({ self: process.pid, agentId: env.PASEO_AGENT_ID ?? "", daemons: daemonPids([cfg.paseoHome, cfg.otherHome ?? ""]), proc: procFs });
   try {
-    code = await live.run(app.main, { input: { argv, agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}),
+    code = await live.run(app.main, { input: { argv, agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(viaTool ? { tool: true } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues
       ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}),
       // only a real terminal is the human when no agent id is set (roles.md); a script, a pipe or a hook is not, unless
