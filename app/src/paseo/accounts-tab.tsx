@@ -232,12 +232,7 @@ function NeedsYou({ logins }: { logins: readonly Login[] }) {
     (one) => one.fix.kind === "signin" && one.login.status === "notchecked",
   );
   const needs = split.get(false) ?? [];
-  const servers = [
-    ...Map.groupBy(
-      (split.get(true) ?? []).map((one) => one.fix.place),
-      (place) => place.server,
-    ),
-  ];
+  const servers = [...Map.groupBy(split.get(true) ?? [], (one) => one.fix.place.server)];
   if (!needs.length && !servers.length) return null;
 
   return (
@@ -247,17 +242,22 @@ function NeedsYou({ logins }: { logins: readonly Login[] }) {
         Needs you · {needs.length + servers.length}
       </h3>
       <ul>
-        {servers.map(([server, places]) => (
+        {servers.map(([server, group]) => (
           <li
             key={server}
             data-needs-server={server}
             className="flex min-w-0 flex-col gap-0.5 border-b py-2.5 pr-3 pl-4 text-sm"
           >
             <span className="truncate font-medium">
-              {places[0]?.serverName}: {places.length} account{places.length === 1 ? "" : "s"}
+              {group[0]?.fix.place.serverName}: {group.length} account
+              {group.length === 1 ? "" : "s"}
             </span>
             <span className="text-xs text-signal-text">
-              Their usage does not read. Open one to sign in again.
+              {group.every((one) => one.fix.place.usage === "none") ? (
+                <NoUsage harnesses={group.map((one) => one.login.harness)} />
+              ) : (
+                "Their usage does not read. Open one to sign in again."
+              )}
             </span>
           </li>
         ))}
@@ -711,13 +711,34 @@ function Room({ login }: { login: Login }) {
   );
 }
 
+/** Why a room does not read: Paseo on that server gives no usage of these harnesses at all. */
+function NoUsage({ harnesses }: { harnesses: readonly string[] }) {
+  const names = [...new Set(harnesses)];
+  return (
+    <>
+      Paseo gives no{" "}
+      {names.map((id, at) => (
+        <span key={id}>
+          {at ? " or " : null}
+          <HarnessName id={id} first />
+        </span>
+      ))}{" "}
+      usage on this server.
+    </>
+  );
+}
+
 /** Where the room was read and when, and when it resets; or why it is not known. */
 function RoomRead({ login }: { login: Login }) {
   const { source, at, resetsAt } = login.room;
   const none =
-    login.kind === "token"
-      ? "Not probed yet. A probe sends one tiny request and reads how full the plan is."
-      : "Its usage does not read.";
+    login.kind === "token" ? (
+      "Not probed yet. A probe sends one tiny request and reads how full the plan is."
+    ) : login.places.some((one) => one.usage === "none") ? (
+      <NoUsage harnesses={[login.harness]} />
+    ) : (
+      "Its usage does not read."
+    );
   return (
     <span data-room-read className={why}>
       {source === "none" ? (

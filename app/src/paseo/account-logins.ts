@@ -65,7 +65,10 @@ const uncheckedFix = operation({
           kind: "signin",
           place,
           label: "Sign in again",
-          why: "Its usage does not read",
+          why:
+            place.usage === "none"
+              ? `Paseo gives no ${login.harness.slice(0, 1).toUpperCase()}${login.harness.slice(1)} usage on this server`
+              : "Its usage does not read",
         } as const);
   },
 });

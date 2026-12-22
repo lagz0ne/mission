@@ -415,12 +415,18 @@ test("logins whose usage does not read are one Needs you row a server, not one a
   try {
     const unread = (key: string, server: string) => ({
       key,
-      harness: "pi",
+      harness: "claude",
       kind: "subscription" as const,
       name: key,
       status: "notchecked" as const,
       room: room(null),
-      places: [place(server, key, { signedIn: null })],
+      // Paseo gives no Claude usage on lab at all; home's does not read
+      places: [
+        place(server, key, {
+          signedIn: null,
+          ...(server === "lab" ? { usage: "none" as const } : {}),
+        }),
+      ],
     });
     loginsNow.book = {
       ...book(),
@@ -435,7 +441,11 @@ test("logins whose usage does not read are one Needs you row a server, not one a
     await live.run(readLogins, { input: {} });
     await expect.poll(() => host.querySelectorAll("[data-needs-server]").length).toBe(2);
     expect(text(host, "[data-needs-server='lab']")).toContain("lab: 3 accounts");
+    expect(text(host, "[data-needs-server='lab']")).toContain(
+      "Paseo gives no Claude usage on this server.",
+    );
     expect(text(host, "[data-needs-server='home']")).toContain("This server: 1 account");
+    expect(text(host, "[data-needs-server='home']")).toContain("Their usage does not read");
     expect(host.querySelector("[data-needs='u-1']")).toBeNull();
     // the tokens keep their own rows; the head counts rows
     expect(text(host, "[data-needs-you] h3")).toBe("Needs you · 5");
@@ -445,6 +455,9 @@ test("logins whose usage does not read are one Needs you row a server, not one a
     await expect
       .poll(() => host.querySelector("[data-login-detail='u-1'] [data-fix-for='lab']"))
       .not.toBeNull();
+    expect(text(host, "[data-login-detail='u-1'] [data-room-read]")).toContain(
+      "Paseo gives no Claude usage on this server.",
+    );
   } finally {
     await close();
   }
