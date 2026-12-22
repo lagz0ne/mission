@@ -32,6 +32,7 @@ let hold: (() => void) | null = null;
 const run: Run = async (argv) => {
   ran.push(argv);
   if (argv[0] === "close" && argv[2] === "held") await new Promise<void>((done) => { hold = done; });
+  if (argv[0] === "close" && argv[2] === "slow") await Bun.sleep(1500);
   if (argv[0] === "close") return { code: 3, out: "closed out\n", err: "close err" };
   return { code: 0, out: `ran ${argv.join(" ")}\n`, err: "" };
 };
@@ -119,6 +120,27 @@ test("with node and no bun on the host, the same", async () => {
   rmSync(join(dir, "package.json"));
   expect(r).toEqual({ code: 0, out: "ran road proj/remote --all\n", err: "" });
   expect(ran).toEqual([["road", "proj/remote", "--all"]]);
+});
+
+test("a write that waits longer than node's fetch gives headers (a term: the human, up to 9 min) still answers", async () => {
+  const node = Bun.which("node");
+  if (node === null || dirname(node) === dirname(process.execPath)) { expect(node === null || dirname(node) === dirname(process.execPath)).toBe(true); return; }
+  // node's fetch gives up when no headers come in 300 s (UND_ERR_HEADERS_TIMEOUT); here in 300 ms, so the test is quick
+  const cut = join(dir, "headers-cut.cjs");
+  writeFileSync(cut, 'const f = globalThis.fetch; globalThis.fetch = (u, o) => Promise.race([f(u, o), new Promise((_, no) => setTimeout(() => no(new TypeError("fetch failed", { cause: { code: "UND_ERR_HEADERS_TIMEOUT" } })), 300))]);\n');
+  const r = await shim(["close", "proj/remote", "slow", "done"], { MISSION_LEAD_ID: "agent-on-b", PATH: `${dirname(node)}:/usr/bin:/bin`, NODE_OPTIONS: `--require ${cut}` });
+  expect(r).toEqual({ code: 3, out: "closed out\n", err: "close err\n" });
+});
+
+test("a write whose answer is cut after home's headers: it may have run (75, read the road), not home not reached", async () => {
+  const cutter = await new Promise<{ port: number; close: () => void }>((done) => { const s = createServer((c) => { c.on("data", () => { c.write("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{\"jsonrpc\""); setTimeout(() => c.destroy(), 50); }); }); s.listen(0, "127.0.0.1", () => { const a = s.address(); done({ port: typeof a === "object" && a !== null ? a.port : 0, close: () => s.close() }); }); });
+  leadFile("agent-cut", "tok-cut", `http://127.0.0.1:${cutter.port}/mcp`);
+  const r = await shim(["log", "proj/remote", "s1", "x"], { MISSION_LEAD_ID: "agent-cut" });
+  cutter.close();
+  // the next tests pick the newest lead file of this worktree for a shell with no id
+  rmSync(join(leads, "agent-cut.json"));
+  expect(r.code).toBe(75);
+  expect(r.err).toContain("may have run");
 });
 
 test("term and terms: a far lead asks the human through home, for its own mission", async () => {

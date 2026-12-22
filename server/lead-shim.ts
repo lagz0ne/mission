@@ -467,6 +467,28 @@ function callerOf(cmd) {
   return leadOf(false);
 }
 
+/** One POST to home with node's http (bun has it too): it has no headers timeout of its own. Node's fetch gives up when
+ *  no headers come in 300 s, and a term waits for the human up to 9 min (b-term-300). ms ends it, as a TimeoutError. */
+function post(url, headers, body, ms) {
+  return new Promise((done, fail) => {
+    let over = false, heard = false, timer;
+    // a fault after home's headers: home has the call, and a write may have run (after)
+    const end = (f, v) => { if (over) return; over = true; clearTimeout(timer); if (heard && v instanceof Error) v.after = true; f(v); };
+    const u = new URL(url);
+    const req = require(u.protocol === "https:" ? "node:https" : "node:http").request(u, { method: "POST", headers: { ...headers, "content-length": Buffer.byteLength(body) } }, (res) => {
+      heard = true;
+      const parts = [];
+      res.on("data", (b) => parts.push(b));
+      res.on("end", () => end(done, { status: res.statusCode || 0, text: Buffer.concat(parts).toString("utf8") }));
+      res.on("error", (e) => end(fail, e));
+      res.on("close", () => end(fail, new Error("the answer was cut")));
+    });
+    timer = setTimeout(() => { const e = new Error("no answer in " + ms + " ms"); e.name = "TimeoutError"; req.destroy(e); end(fail, e); }, ms);
+    req.on("error", (e) => end(fail, e));
+    req.end(body);
+  });
+}
+
 async function main(argv) {
   const cmd = argv[0] || "";
   const args = parse(argv);
@@ -481,16 +503,16 @@ async function main(argv) {
   let res;
   for (let tries = 0; ; tries++) {
     try {
-      res = await fetch(lead.url, { method: "POST", body, signal: AbortSignal.timeout(ms), headers: { "content-type": "application/json", accept: "application/json", authorization: "Bearer " + lead.token, "mcp-protocol-version": "2025-06-18", "x-mission-shim": doer ? DOER_VERSION : VERSION, ...(doer ? { "x-mission-doer": doer } : {}) } });
+      res = await post(lead.url, { "content-type": "application/json", accept: "application/json", authorization: "Bearer " + lead.token, "mcp-protocol-version": "2025-06-18", "x-mission-shim": doer ? DOER_VERSION : VERSION, ...(doer ? { "x-mission-doer": doer } : {}) }, body, ms);
       break;
     } catch (e) {
-      const why = (e && e.cause && e.cause.code) || (e && e.name) || String(e);
+      const why = (e && e.code) || (e && e.name) || String(e);
       if (read && tries === 0) continue;
-      const late = why === "TimeoutError" && !read;
+      const late = (why === "TimeoutError" || (e && e.after === true)) && !read;
       return notRun(late ? "no answer from home within " + ms / 1000 + " s (" + cmd + " may have run: read the road before you run it again)" : "home not reached (" + why + ")");
     }
   }
-  const text = await res.text();
+  const text = res.text;
   if (res.status === 401) {
     // only home's own answer: another program on that port (the tunnel down) is not home, and the file stays
     if (!text.includes("no lead has this token")) return notRun("the port of home answered 401, not as home does (is the tunnel up?)");
