@@ -46,9 +46,10 @@ export const capSays = (mode: string, cap: readonly string[], key: string): stri
 /** The line for a mission whose lead runs on another host. */
 export const farSays = (key: string): string =>
   `the lead of ${key} runs on another host: mission doer runs a doer at home only for now. Start the doer there with Paseo, and name it on the page's Doer: line.`;
-/** The live doers of a mission, in the doer cap's order: the oldest first, then by id. */
+/** The live doers of a mission, in the doer cap's order: the oldest first, then by id. Live: not archived (Paseo lists no
+ *  archived agent); a doer at rest is there too (Paseo says closed when its turn ended; doer stop archives). */
 export const liveDoers = (A: readonly PortAgent[], m: { p: string; s: string }): PortAgent[] =>
-  A.filter((a) => a.status !== "closed" && a.labels?.role === "doer" && a.labels?.project === m.p && a.labels?.mission === m.s && (a.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}`)
+  A.filter((a) => a.labels?.role === "doer" && a.labels?.project === m.p && a.labels?.mission === m.s && (a.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}`)
     .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
 /** The doer a stop or a set is for: the one named by --id (a start of its id), or the only one. */
 export function pickDoer(live: readonly PortAgent[], id: string, key: string): PortAgent {

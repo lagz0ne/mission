@@ -363,3 +363,23 @@ test("a second doer's worktree: one doer at a time in it; kept while its branch 
     `doer worktree: ${join(dir, "nowhere")} on one-br for one-8doer-aaaa`, `doer worktree gone: ${join(dir, "nowhere")}`,
     `doer worktree: ${join(dir, "one-wt")} on one-br for one-15doer-aaaa`]);
 });
+
+test("a doer at rest (Paseo says closed: its turn ended) is still there until it is archived: start refuses a second; set, answer and stop find it", async () => {
+  for (const s of ["one", "two"]) {
+    const id = `${s}-16rest-aaaa`, metadata = { mission: { key: `proj/${s}`, project: "proj", slug: s, role: "doer" } };
+    writeFileSync(join(ph, "agents", "w", id + ".json"), JSON.stringify({ id, labels: { project: "proj", mission: s, role: "doer" }, metadata, createdAt: "2026-12-22T03:00:00Z", archivedAt: null, lastStatus: "closed" }));
+    agents.push({ ...ag(id, { project: "proj", mission: s, role: "doer" }, metadata, "2026-12-22T03:00:00Z"), status: "closed", asks: [] });
+  }
+  await said("one-lead", ["doer", "start", "proj/one", "more"], "proj/one has a doer (one-16r): stop it first: mission doer stop proj/one, or start a second with --second \"<why>\"");
+  const set = await both("one-lead", ["doer", "set", "proj/one", "--effort", "low"]);
+  expect(set.out).toBe("doer one-16rest-aaaa of proj/one: model m0, effort low, mode auto\n");
+  expect(set.calls).toEqual(['set one-16rest-aaaa {"thinking":"low"}']);
+  await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "doer one-16r of proj/one has no open prompt");
+  const stop = await both("one-lead", ["doer", "stop", "proj/one"]);
+  expect(stop.out.split("\n")[0]).toBe("doer one-16rest-aaaa of proj/one stopped: 0 open streams logged, revoked, archived");
+  expect(stop.calls.slice(0, 2)).toEqual(["cancel one-16rest-aaaa", "archive one-16rest-aaaa"]);
+  // archived: gone for each of them
+  await said("one-lead", ["doer", "set", "proj/one", "--effort", "low"], "proj/one has no live doer");
+  await said("one-lead", ["doer", "stop", "proj/one"], "proj/one has no live doer");
+  await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "proj/one has no live doer");
+});

@@ -51,12 +51,13 @@ export const doerArgs = operation({
   },
 });
 
-/** The live doers of a mission, in the doer cap's order: the oldest first, then by id. */
+/** The live doers of a mission, in the doer cap's order: the oldest first, then by id. Live: not archived (Paseo lists no
+ *  archived agent); a doer at rest is there too (Paseo says closed when its turn ended; doer stop archives). */
 export const liveDoers = operation({
   label: "doer.live",
   depends: { text },
   run: (d, { input: { A, m } }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string } }>): PortAgent[] =>
-    A.filter((a) => a.status !== "closed" && a.labels?.role === "doer" && a.labels?.project === m.p && a.labels?.mission === m.s && (d.text.get(d.text.get(a.metadata, "mission"), "key") ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}`)
+    A.filter((a) => a.labels?.role === "doer" && a.labels?.project === m.p && a.labels?.mission === m.s && (d.text.get(d.text.get(a.metadata, "mission"), "key") ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}`)
       .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)),
 });
 
