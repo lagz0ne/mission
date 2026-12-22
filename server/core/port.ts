@@ -52,6 +52,8 @@ export interface PortPlan {
   cadence: { type: "every"; everyMs: number } | { type: "cron"; expression: string; timezone?: string };
   target: { type: "agent"; agentId: string } | { type: "new-agent"; config: { cwd: string; provider: string } & Record<string, unknown> };
   maxRuns: number | null; expiresAt: string | null;
+  /** how many times it ran: a copy gets maxRuns less these */
+  ran?: number;
 }
 export interface RunRequest {
   workspace: string;

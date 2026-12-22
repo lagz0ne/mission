@@ -129,14 +129,14 @@ describe("the token store", () => {
     expect(r.status).toBe(503);
     expect(await r.text()).toContain("moving to another host now");
     expect((await ping(other)).status).toBe(200);
-    expect(tokens.release("agent-moving")).toBe(1);
+    expect(tokens.release((l) => l.agentId === "agent-moving")).toBe(1);
     expect(tokens.find(held)?.agentId).toBe("agent-moving");
     expect((await ping(held)).status).toBe(200);
     expect(tokens.hold((l) => l.mission === "proj/moving")).toBe(1);
-    expect(tokens.drop("agent-moving")).toBe(1);
+    expect(tokens.drop((l) => l.agentId === "agent-moving")).toBe(1);
     expect(tokens.isHeld(held)).toBe(false);
     expect((await ping(held)).status).toBe(401);
-    expect(tokens.release("agent-moving")).toBe(0);
+    expect(tokens.release((l) => l.agentId === "agent-moving")).toBe(0);
     tokens.revoke((l) => l.mission === "proj/stays");
   });
 

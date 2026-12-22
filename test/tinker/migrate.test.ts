@@ -17,7 +17,7 @@ import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { loadConfig } from "../../server/core/config.ts";
 import { type HostTerm, hostLeads, type TermOpen } from "../../server/host-start.ts";
 import { leadStateFile } from "../../server/lead-mcp.ts";
-import { leadTokensFile } from "../../server/lead-tokens.ts";
+import { leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
@@ -63,7 +63,7 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   writeFileSync(join(stub, "logins"), "octo-user tok-octo\nghost\n");
   const env = { ...GIT_ENV, PATH: `${stub}:${process.env.PATH ?? ""}`, GH_STUB: join(stub, "logins") };
   const sh = (script: string, cwd: string, args: string[]) => { const r = spawnSync("sh", ["-c", script, "sh", ...args], { cwd, encoding: "utf8", env }); return { code: r.status, out: r.stdout + r.stderr }; };
-  const hooks = { afterPush: () => {} };
+  const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number) };
   const open = async (_serverId: string, cwd: string, _workspaceId: string) => ({
     run: async (script: string, args: string[]) => (MIGRATE_SCRIPT.test(script) ? sh(script, cwd, args) : { code: 0, out: "mission-shim-ok" }),
     close: async () => {},
@@ -72,8 +72,14 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   const hostTerm: HostTerm = (serverId) => open(serverId, "", "");
   // a check on B runs in its lead's worktree there (server/remote-check.ts runRemoteCheck)
   const bCwd = () => loadState(bState).agents.find((x) => !x.archivedAt)?.cwd ?? "";
-  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; },
-    checkOn: async (_far, cmd) => { const r = sh(cmd, bCwd(), []); if (cmd.includes("pushed $b")) hooks.afterPush(); return { rc: r.code ?? 127, out: r.out }; } }, led, cfgFile, async () => true, term, hostTerm) });
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => {
+    const base = hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; },
+      checkOn: async (_far, cmd) => { const r = sh(cmd, bCwd(), []); if (cmd.includes("pushed $b")) hooks.afterPush(); return { rc: r.code ?? 127, out: r.out }; } }, led, cfgFile, async () => true, term, hostTerm);
+    const { park, releaseLeads } = base;
+    // the hooks a test breaks the cutover with: a park that throws, a release that gives nothing back
+    return { ...base, ...(park ? { park: (k: string, f: Parameters<typeof park>[1]) => { hooks.beforePark(); park(k, f); } } : {}),
+      ...(releaseLeads ? { releaseLeads: (k: string) => (hooks.release ? hooks.release() : releaseLeads(k)) } : {}) };
+  } });
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [
     { name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }, { name: "host hostc", port: fakePort(cState, NOW), strict: false, serverId: "srv-c" }]).port, close: async () => {} }) }) });
   const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
@@ -286,7 +292,7 @@ test("migrate: the old lead's schedules are paused for the move, resumed when it
     { name: "lead check", status: "active", prompt: "do lead check", cadence: { type: "every", everyMs: 3_600_000 }, target: { type: "agent", agentId: cLead } },
     { name: "m: far · nightly", status: "active", prompt: "do m: far · nightly", cadence: { type: "every", everyMs: 3_600_000 }, target: { type: "new-agent", config: { provider: "claude", cwd: `${cDir}/sub` } } },
   ]);
-  expect(ok.out).toContain("schedules: made again on host hostc for the new lead: lead check, m: far · nightly; left paused on host hostb (move them by hand): m: far · elsewhere");
+  expect(ok.out).toContain("schedules: made again on host hostc for the new lead: lead check, m: far · nightly (the old ones stay paused on host hostb: do not resume them); left paused on host hostb (move them by hand): m: far · elsewhere");
   expect(W.ledger()).toContain('"text":"migrate: schedules made again on host hostc: lead check, m: far · nightly; left paused on host hostb: m: far · elsewhere"');
 }));
 
@@ -350,3 +356,54 @@ test("migrate: the work tools on C by mission/app's gh check, case-blind; a wron
   expect(ok.out).toContain("preflight note login claude: share: carry over needs the human's click for claude on hostc");
   expect(W2.tokens()).toEqual([expect.objectContaining({ serverId: "srv-c" })]);
 }));
+
+test("migrate: a throw right after the hold rolls back too; a stray new token goes; a release that gives nothing leaves B parked with no token, its schedules named", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  const bLead = W.tokens()[0]?.agentId ?? "", bDir = W.bCwd();
+  W.setAgents(W.bState, { status: "idle" });
+  const st = loadState(W.bState);
+  st.plans = [{ id: "p1", name: "lead check", status: "active", prompt: "check", cadence: { type: "every", everyMs: 60_000 }, target: { type: "agent", agentId: bLead }, maxRuns: null, expiresAt: null }];
+  writeFileSync(W.bState, JSON.stringify(st));
+  const planStatus = () => loadState(W.bState).plans?.[0]?.status;
+  const before = JSON.parse(readFileSync(leadTokensFile(W.led), "utf8")).leads;
+  // the park throws after the hold, and a stray token of the mission (as a start that failed after its mint) is there
+  W.hooks.beforePark = () => { tokenStore(leadTokensFile(W.led)).mint({ mission: "gamma/far", agentId: "stray-agent-on-c", serverId: "srv-c" }); throw new Error("the token file is locked"); };
+  const r = await W.run("migrate", "gamma/far", "--host", "hostc");
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("the start on host hostc failed (the token file is locked). The lead on host hostb goes on as before");
+  expect(JSON.parse(readFileSync(leadTokensFile(W.led), "utf8")).leads).toEqual(before);
+  expect(W.parked()).toEqual([]);
+  expect(planStatus()).toBe("active");
+  W.hooks.beforePark = () => {};
+  // no way back: B's held token goes for good, B stays parked for retire, its schedule stays paused and is named
+  const c0 = loadState(W.cState); c0.fail = { run: "provider not logged in" }; writeFileSync(W.cState, JSON.stringify(c0));
+  W.hooks.release = () => 0;
+  const r2 = await W.run("migrate", "gamma/far", "--host", "hostc");
+  expect(r2.code).not.toBe(0);
+  expect(r2.out).toContain("could not be given back. That lead is parked with no token");
+  expect(r2.out).toContain("Its schedules stay paused on host hostb: lead check.");
+  expect(W.tokens()).toEqual([]);
+  expect(W.held()).toBeUndefined();
+  expect(W.parked()).toEqual([expect.objectContaining({ agentId: bLead })]);
+  expect(planStatus()).toBe("paused");
+  expect(W.ledger()).toContain("is parked, with no token; its schedules stay paused there: lead check");
+  expect(bDir).toContain("m-far");
+}));
+
+test("send: senders share the lock (two at once go); a start waits for a send's lock a little", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  const lockFile = join(W.led, "gamma", ".far.lock");
+  // a send in flight: a shared holder for about 1 s
+  const sharer = spawn("flock", ["-s", lockFile, "sh", "-c", "echo ok; sleep 1"], { stdio: ["ignore", "pipe", "ignore"] });
+  await new Promise((r) => sharer.stdout.once("data", r));
+  const n0 = loadState(W.bState).calls.filter((c) => c.op === "send").length;
+  const sent = await W.run("send", "gamma/far", "hello");
+  expect(sent.out).not.toContain("being started or moved");
+  expect(loadState(W.bState).calls.filter((c) => c.op === "send").length).toBe(n0 + 1);
+  // a start (here a refusal that needs the lock: the lead is there) waits for the send, then runs
+  const again = await W.run("start", "gamma/far", "--host", "hostb");
+  expect(again.out).not.toContain("another start of gamma/far runs now");
+  if (sharer.exitCode === null && sharer.signalCode === null) await new Promise((r) => sharer.once("close", r));
+}), 30_000);

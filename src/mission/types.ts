@@ -133,9 +133,10 @@ export interface Host {
   parkedOf?(mission: string): FarLeadInfo[];
   /** a migrate's cutover: the mission's lead tokens stop working but are kept (server/lead-tokens.ts hold); gives how many */
   holdLeads?(mission: string): number;
-  /** the held tokens of that agent work again: a failed migrate gives the old lead back; gives how many */
-  releaseLeads?(agentId: string): number;
-  /** the held tokens of the old lead go for good, and their files on its host (a migrate that went through) */
+  /** the mission's held tokens work again: a failed migrate gives the old lead back; gives how many */
+  releaseLeads?(mission: string): number;
+  /** the mission's held tokens go for good, and their files on the old lead's host (a migrate that went through, or one
+   *  that cannot go back) */
   dropHeld?(mission: string, far: FarLeadInfo): Promise<number>;
   park?(mission: string, far: FarLeadInfo): void;
   unpark?(agentId: string): void;
@@ -150,7 +151,7 @@ export interface Host {
   /** whether the host (its serverId) answers through the home daemon's host link now */
   reachable?(serverId: string): Promise<boolean>;
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
-  flock(path: string, wait: number): Promise<"busy" | (() => Promise<void>)>;
+  flock(path: string, wait: number, shared?: boolean): Promise<"busy" | (() => Promise<void>)>;
   out(text: string): void;
   /** one line to stdout */
   say(line: string): void;
@@ -198,6 +199,8 @@ export interface PortPlan {
   cadence: { type: "every"; everyMs: number } | { type: "cron"; expression: string; timezone?: string };
   target: { type: "agent"; agentId: string } | { type: "new-agent"; config: { cwd: string; provider: string } & Record<string, unknown> };
   maxRuns: number | null; expiresAt: string | null;
+  /** how many times it ran: a copy gets maxRuns less these */
+  ran?: number;
 }
 /** On a daemon Mission owns, what a lead's session gets at its start: its id (chosen by Mission), the lead rules as its
  *  system prompt, and its MCP servers (server/daemon-port.ts passes them to Paseo). dropped: the port set it, because the

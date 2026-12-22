@@ -215,7 +215,7 @@ export function portOn(c: any): PaseoPort {
     plans: async () => {
       const r = await c.scheduleList();
       if (r.error) throw new Error(r.error);
-      return r.schedules.map((s: any): PortPlan => ({ id: s.id, name: s.name ?? null, status: s.status, prompt: s.prompt, cadence: s.cadence, target: s.target, maxRuns: s.maxRuns ?? null, expiresAt: s.expiresAt ?? null }));
+      return r.schedules.map((s: any): PortPlan => ({ id: s.id, name: s.name ?? null, status: s.status, prompt: s.prompt, cadence: s.cadence, target: s.target, maxRuns: s.maxRuns ?? null, expiresAt: s.expiresAt ?? null, ran: Array.isArray(s.runs) ? s.runs.length : 0 }));
     },
     setPlan: async (id, to) => {
       const r = to === "pause" ? await c.schedulePause({ id }) : await c.scheduleResume({ id });
