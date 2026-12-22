@@ -1,6 +1,8 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { AccountCheck } from "./contract";
+
 export type Defaults = { model?: string; thinkingOptionId?: string };
 
 export type AccountEntry = Defaults & {
@@ -240,6 +242,8 @@ export type LoginPlace = {
   leads: number;
   /** other agents on it */
   chats: number;
+  /** its last check by the controller (a usage read or a heartbeat chat), when it has made one */
+  check?: AccountCheck;
 };
 
 /**

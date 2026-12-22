@@ -17,8 +17,9 @@ import type {
 import { probeRoom, probesFile, probesRead } from "./account-probes.server";
 import { accountInventory, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
-import { paseoApi } from "./contract";
+import { type AccountCheck, paseoApi } from "./contract";
 import { daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
+import { accountChecks } from "./profiles.server";
 
 // Accounts as logins (the human, 12-21: "Accounts lists each login once"): every server Mission sees, each profile on
 // it named by who it signs in as, so one subscription on three servers is one row. A token or a key is named by a hash
@@ -368,6 +369,33 @@ export const loginOf = operation({
       signedIn: null,
     } as const;
   },
+});
+
+/**
+ * Each login's places with their last check, from the controller's file (accountChecks): "home" holds this server's,
+ * a host's are by its serverId.
+ */
+const withChecks = operation({
+  label: "paseo.accounts.book.checks",
+  run: (
+    _,
+    {
+      input: { logins, home, checks },
+    }: {
+      input: {
+        logins: Login[];
+        home: string;
+        checks: Record<string, Record<string, AccountCheck>>;
+      };
+    },
+  ): Login[] =>
+    logins.map((login) => ({
+      ...login,
+      places: login.places.map((place) => {
+        const check = checks[place.server === home ? "home" : place.server]?.[place.provider];
+        return check ? { ...place, check } : place;
+      }),
+    })),
 });
 
 /** A count of the server reads in this process: the tie-breaker of two reads in the same millisecond. */
@@ -720,6 +748,8 @@ export const accountBook = operation({
     probesFile,
     probesRead,
     probeRoom,
+    accountChecks,
+    withChecks,
   },
   run: async (
     {
@@ -734,6 +764,8 @@ export const accountBook = operation({
       probesFile,
       probesRead,
       probeRoom,
+      accountChecks,
+      withChecks,
     },
     { clock },
   ): Promise<LoginBook> => {
@@ -770,7 +802,10 @@ export const accountBook = operation({
       probed.map((probe) => [probe.key, probeRoom.run({ input: { probe, now: at } })]),
     );
 
-    const logins = mergeLogins.run({ input: { placed, switchAt: switchAtOf.run(), probes } });
+    const merged = mergeLogins.run({ input: { placed, switchAt: switchAtOf.run(), probes } });
+    const home = targets.find((one) => one.server === undefined)?.id ?? "";
+    const checks = await accountChecks.run().catch(() => ({}));
+    const logins = withChecks.run({ input: { logins: merged, home, checks } });
     return {
       kind: "read",
       logins,

@@ -441,6 +441,7 @@ function LoginRow({ login, current }: { login: Login; current: boolean }) {
         <span className="truncate text-sm font-medium">{login.name}</span>
         <Tag>{kinds[login.kind]}</Tag>
         <RollingTag login={login} />
+        <CheckTag login={login} />
         <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs">
           <Word status={login.status} />
           {left === null || login.status === "signedout" ? null : (
@@ -479,6 +480,40 @@ function Word({ status }: { status: LoginStatus }) {
   return (
     <span data-status={status} className={"font-medium " + tones[status]}>
       {words[status]}
+    </span>
+  );
+}
+
+/**
+ * A place's last check, short (the human, 12-20: "just show the compact tag"): "checked 09:41" when it could be used
+ * then, "check failed" with its words when not; nothing while it is not known. An older check shows its day.
+ */
+function CheckWords({ check }: { check: LoginPlace["check"] }) {
+  if (!check || check.ok === null) return null;
+
+  const day = new Date(check.at);
+  const when =
+    day.toDateString() === new Date().toDateString()
+      ? day.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : day.toLocaleDateString([], { month: "short", day: "numeric" });
+  return check.ok ? (
+    <span data-check="ok"> · checked {when}</span>
+  ) : (
+    <span data-check="failed" className="text-destructive">
+      {" "}
+      · check failed {when}: {check.why}
+    </span>
+  );
+}
+
+/** A login's newest failed check on any server: a short tag on its row. */
+function CheckTag({ login }: { login: Login }) {
+  const failed = login.places.filter((one) => one.check?.ok === false);
+  if (!failed.length) return null;
+
+  return (
+    <span data-check-tag className="shrink-0 text-[11px] font-medium text-destructive">
+      check failed
     </span>
   );
 }
@@ -790,6 +825,7 @@ function PlaceRow({
                 ? "signed in"
                 : "signed out"}
             {place.enabled ? "" : " · off"} · <WorkWords places={[place]} />
+            <CheckWords check={place.check} />
           </span>
         </span>
         <Button

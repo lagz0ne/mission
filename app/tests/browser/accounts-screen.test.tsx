@@ -68,7 +68,17 @@ function logins(): Login[] {
       name: "Max",
       status: "ready",
       room: room(36),
-      places: [place("home", "claude", { leads: 5, chats: 2 }), place("lab", "max", { chats: 1 })],
+      places: [
+        place("home", "claude", {
+          leads: 5,
+          chats: 2,
+          check: { ok: true, why: "", at: Date.now(), by: "usage" },
+        }),
+        place("lab", "max", {
+          chats: 1,
+          check: { ok: false, why: "Invalid API key", at: Date.now(), by: "heartbeat" },
+        }),
+      ],
     },
     {
       key: "tok-long",
@@ -311,6 +321,12 @@ test("one row per login, however many servers share it; Needs you lists each fix
       [...host.querySelectorAll("[data-place]")].map((one) => one.getAttribute("data-place")),
     ).toEqual(["home", "lab"]);
     expect(text(host, "[data-place='lab']")).toContain("signed in · 1 chat");
+    // each server row's last check, short; a failed one with its words, and a tag on the login's row
+    expect(text(host, "[data-place='home'] [data-check='ok']")).toMatch(/checked \d/);
+    expect(text(host, "[data-place='lab'] [data-check='failed']")).toContain("check failed");
+    expect(text(host, "[data-place='lab'] [data-check='failed']")).toContain("Invalid API key");
+    expect(text(host, "[data-login='sub-max'] [data-check-tag]")).toBe("check failed");
+    expect(host.querySelector("[data-login='sub-pro'] [data-check-tag]")).toBeNull();
     expect([...host.querySelectorAll("[data-work] > div > [data-lead]")]).toHaveLength(3);
     expect(text(host, "[data-all-work] summary")).toBe("All 5");
     expect(text(host, "[data-how]")).toContain("Browser login on each server");

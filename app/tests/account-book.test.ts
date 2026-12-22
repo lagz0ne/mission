@@ -337,6 +337,44 @@ test("a token or a key is named by a hash of it, and no secret or account label 
   }
 });
 
+test("each server row carries its account's last check: this server's from home, a host's by its serverId", async () => {
+  const made = await side(world, [online("srv_a", "Box A")]);
+  try {
+    mkdirSync(`${made.root}/ledgers`, { recursive: true });
+    writeFileSync(
+      `${made.root}/ledgers/.account-probes.json`,
+      JSON.stringify({
+        home: { shown: [{ id: "claude", host: "home", by: "usage", ok: true, why: "", at: 1 }] },
+        srv_a: {
+          shown: [
+            { id: "work", host: "a", by: "heartbeat", ok: false, why: "Invalid API key", at: 2 },
+          ],
+        },
+      }),
+    );
+    const read = await made.scope.run(accountBook, {
+      input: {},
+      tags: [daemonEnv({ APP_LEDGER_DIR: `${made.root}/ledgers` })],
+    });
+    if (read.kind !== "read") throw new Error("no read");
+
+    const places = read.logins.flatMap((one) => one.places);
+    const at = (server: string, provider: string) =>
+      places.find((one) => one.server === server && one.provider === provider)?.check;
+    expect(at("home", "claude")).toEqual({ ok: true, why: "", at: 1, by: "usage" });
+    // the same profile id on a host has its own check, or none
+    expect(at("srv_a", "claude")).toBeUndefined();
+    expect(at("srv_a", "work")).toEqual({
+      ok: false,
+      why: "Invalid API key",
+      at: 2,
+      by: "heartbeat",
+    });
+  } finally {
+    await made.close();
+  }
+});
+
 test("each login has one word: ready, low, out, signed out, off, not checked", async () => {
   const made = await side(world, [online("srv_a", "Box A")]);
   try {
