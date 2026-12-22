@@ -99,6 +99,18 @@ export const firstPage = operation({
   },
 });
 
+/**
+ * The first page of a screen that is no chat: no chat's items, whatever its query says. A route's input is its query and
+ * its path; a file opened full keeps the chat it came from in its query (?agent=, its way back), and the page would
+ * wait on that chat's read for items it does not draw (b-first-rest).
+ */
+export const firstScreen = operation({
+  label: "first.screen",
+  input: z.object({}),
+  depends: { firstPage },
+  run: ({ firstPage }) => firstPage.run({ input: {} }),
+});
+
 /** The app's screens, as the server answers them: each with its first data. */
 export const screens = {
   "GET /": firstPage,
@@ -121,6 +133,13 @@ export const screens = {
   "GET /terminals": firstPage,
   "GET /terminals/{terminal}": firstPage,
   "GET /workspaces/{space}/terminals": firstPage,
+  // the other direct links, cold, the same way (b-first-rest); a chat on no mission carries its newest items
+  "GET /workspaces": firstScreen,
+  "GET /workspaces/{space}/files": firstScreen,
+  "GET /workspaces/{space}/file": firstScreen,
+  "GET /chats": firstScreen,
+  "GET /chats/{agent}": firstPage,
+  "GET /hosts/{server}": firstScreen,
 } as const;
 
 /** The same screens as Bun route patterns, so they reach the route table before the static page. */
@@ -143,6 +162,12 @@ export const screenPaths = [
   "/terminals",
   "/terminals/:terminal",
   "/workspaces/:space/terminals",
+  "/workspaces",
+  "/workspaces/:space/files",
+  "/workspaces/:space/file",
+  "/chats",
+  "/chats/:agent",
+  "/hosts/:server",
 ];
 
 /** The built page the screens are made from. */

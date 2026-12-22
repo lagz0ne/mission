@@ -231,6 +231,53 @@ test("a direct terminal link, cold, gets the first page: the frame draws before 
   await scope.close();
 });
 
+test("a direct link to workspaces, files, chats or a host, cold, gets the first page (b-first-rest)", async () => {
+  const scope = await server(async () => page);
+  const fetch = scope.resolve(routes).fetch;
+
+  // the paths Bun serves the first page on, kept by hand beside the table
+  expect(screenPaths).toEqual(
+    expect.arrayContaining([
+      "/workspaces",
+      "/workspaces/:space/files",
+      "/workspaces/:space/file",
+      "/chats",
+      "/chats/:agent",
+      "/hosts/:server",
+    ]),
+  );
+
+  const paths = [
+    "/workspaces",
+    "/workspaces/w1/files",
+    "/workspaces/w1/file",
+    "/chats",
+    "/hosts/h1",
+  ];
+  for (const path of paths) {
+    const reply = await fetch(new Request(`https://mission.test${path}`), scope);
+    if (!reply) throw new Error(`no first page for ${path}`);
+
+    const { first } = await read(reply);
+    expect(first, path).toMatchObject({ agents: [{ id: "a1" }], reach: "on" });
+    expect(first.chat, path).toBeUndefined();
+  }
+
+  // a file opened full keeps its chat in its query, for the way back: the page reads no chat for it
+  const file = await fetch(
+    new Request("https://mission.test/workspaces/w1/file?path=a.ts&back=/agents/a1&agent=a1"),
+    scope,
+  );
+  if (!file) throw new Error("no first page for a file opened full");
+  expect((await read(file)).first.chat).toBeUndefined();
+
+  // a chat on no mission carries its newest items too, as an agent's chat does
+  const chat = await fetch(new Request("https://mission.test/chats/a1"), scope);
+  if (!chat) throw new Error("no first page for /chats/a1");
+  expect((await read(chat)).first).toMatchObject({ chat: { agent: "a1" } });
+  await scope.close();
+});
+
 test("a reload of Engines, or of the old Accounts link, gets the first page", () => {
   expect(screenPaths).toEqual(
     expect.arrayContaining([

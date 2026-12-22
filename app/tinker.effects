@@ -155,6 +155,7 @@ engines.set refused writes{}
 engines.set saved writes{}
 engines.usage value writes{}
 first.page value writes{}
+first.screen value writes{}
 gate.guard refused writes{}
 gate.guard value writes{}
 gate.login value writes{}
