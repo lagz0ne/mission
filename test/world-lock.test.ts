@@ -63,6 +63,14 @@ describe("a lock of the test world that its run left behind", () => {
     const other = spawn("sleep", ["30"], { stdio: "ignore" });
     try {
       await new Promise((ok) => other.once("spawn", ok));
+      // "spawn" can come before the exec: for some ms the child is still a copy of this bun (its cmdline says bun), or
+      // its cmdline is empty, so wait until it is sleep (golden-tmp: two runs at once hit it)
+      let cmd = "";
+      for (const until = Date.now() + 2_000; !cmd.startsWith("sleep") && Date.now() < until; ) {
+        try { cmd = readFileSync(`/proc/${other.pid}/cmdline`, "utf8"); } catch { cmd = ""; }
+        if (!cmd.startsWith("sleep")) await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(cmd).toStartWith("sleep");
       expect(lockIsStale(lock(String(other.pid), null, FAR_MS - 5_000))).toBe(false);
       expect(lockIsStale(lock(String(other.pid), null, FAR_MS + 5_000))).toBe(true);
       const l = lock(String(other.pid), null, FAR_MS + 5_000);
