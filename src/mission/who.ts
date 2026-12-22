@@ -6,7 +6,7 @@
 // (read), 1 doer (work), 2 lead (steer), 3 human (gate). The same as server/core/who.ts.
 import { type Operation, operation } from "@tinkered/core";
 
-import { actor, agentFiles, lfile } from "./ctx.ts";
+import { actor, agentFiles, lfile, missionLeads } from "./ctx.ts";
 import { caller, cfg, host } from "./deps.ts";
 import { pageText } from "./doer-cap.ts";
 import { Die } from "./fail.ts";
@@ -17,7 +17,7 @@ import { text } from "./text.ts";
 export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "other"; why: string }
 /** doers: the agent ids the page's Doer: line names, each a prefix that only one agent here has (whoCalls). farDoer:
  *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. */
-export interface WhoFacts { key: string; id: string; tty: boolean; record: unknown; doers: string[]; remote?: string; farDoer?: boolean; parent?: unknown }
+export interface WhoFacts { key: string; id: string; tty: boolean; record: unknown; doers: string[]; remote?: string; farDoer?: boolean; parent?: unknown; sole?: boolean; parentSole?: boolean }
 
 /** The ids the page's Doer: line names (7 or more chars each): its first, and the one after "second:". */
 export const pageDoers = operation({
@@ -29,13 +29,48 @@ export const pageDoers = operation({
   },
 });
 
-/** A lead by birth: mission start tagged it for this mission (metadata mission.key), and it holds the lead label. */
+/** A lead by birth: mission start tagged it for this mission (metadata mission.key), and it holds the lead label. sole:
+ *  it is the mission's only open lead here (missionLeads) and steered a leg of it (soleLead): a lead with no tag then
+ *  counts too, as mission status shows it for LEAD (a lead started before the tag; the go-live blocker, 12-22). */
 export const leadOf = operation({
   label: "who.leadOf",
   depends: { text },
-  run: ({ text: t }, { input: r }: Operation.Ctx<{ record: unknown; key: string }>): boolean => {
-    const born = t.get(t.get(r.record, "metadata"), "mission");
-    return r.record !== null && t.get(born, "key") === r.key && t.get(born, "role") !== "doer" && t.get(t.get(r.record, "labels"), "role") === "lead";
+  run: ({ text: t }, { input: r }: Operation.Ctx<{ record: unknown; key: string; sole?: boolean }>): boolean => {
+    const born = t.get(t.get(r.record, "metadata"), "mission"), labels = t.get(r.record, "labels"), key = t.get(born, "key");
+    if (r.record === null || t.get(labels, "role") !== "lead" || t.get(born, "role") === "doer") return false;
+    return key === r.key || (r.sole === true && key == null && `${t.str(t.get(labels, "project"))}/${t.str(t.get(labels, "mission"))}` === r.key);
+  },
+});
+
+/** Did this agent steer a leg of the mission (a leg line, state next, ask or cut, by paseo-<its id7>)? Each needs level
+ *  2 today: an agent below the lead cannot write one now. Its 7 chars name it only when no other agent here (archived or
+ *  closed too) has them; a ledger that does not read is no proof. The same as server/core/who.ts ledLegs. */
+export const ledLegs = operation({
+  label: "who.ledLegs",
+  depends: { cfg, agentFiles, readLedger, lfile },
+  run: (d, { input: x }: Operation.Ctx<{ id: string; m: { p: string; s: string } }>): boolean => {
+    const id7 = x.id.slice(0, 7), home = `${d.cfg.paseoHome}/agents/`;
+    const same = new Set(d.agentFiles.run({ input: { start: id7, end: ".json" } }).filter((f) => f.startsWith(home)).map((f) => f.split("/").pop() ?? ""));
+    if (same.size !== 1) return false;
+    let lines: Line[];
+    try { lines = d.readLedger.run({ input: d.lfile.run({ input: x.m }) }); } catch { return false; }
+    return lines.some((l) => l.by === `paseo-${id7}` && l.kind === "leg" && (l.state === "next" || l.state === "ask" || l.state === "cut"));
+  },
+});
+
+/** Is the record the only open lead of the mission here, and did it steer a leg of it (ledLegs: who.ts counts its
+ *  untagged lead so). Labels are the agent's own to set: a leg it moved to next, ask or cut is what a lead wrote while
+ *  it led (codex 12-22). A tagged record needs no count (leadOf reads its tag): the scan of every record runs for an
+ *  untagged lead only. */
+export const soleLead = operation({
+  label: "who.soleLead",
+  depends: { text, missionLeads, ledLegs },
+  run: ({ text: t, missionLeads: ml, ledLegs: led }, { input: x }: Operation.Ctx<{ record: unknown; m: { p: string; s: string } }>): boolean => {
+    const labels = t.get(x.record, "labels");
+    if (x.record === null || t.get(t.get(t.get(x.record, "metadata"), "mission"), "key") != null) return false;
+    if (t.get(labels, "role") !== "lead" || t.get(labels, "project") !== x.m.p || t.get(labels, "mission") !== x.m.s) return false;
+    const ids = ml.run({ input: x.m }), id = t.str(t.get(x.record, "id"));
+    return ids.length === 1 && ids[0] === id && led.run({ input: { id, m: x.m } });
   },
 });
 
@@ -49,7 +84,7 @@ export const doerBorn = operation({
     if (f.record === null) return "";
     if ((t.get(born, "key") === f.key && t.get(born, "role") === "doer") || f.doers.includes(f.id)) return "tag";
     const mine = t.get(labels, "role") === "doer" && `${t.str(t.get(labels, "project"))}/${t.str(t.get(labels, "mission"))}` === f.key;
-    return mine && lo.run({ input: { record: f.parent ?? null, key: f.key } }) ? "made" : "";
+    return mine && lo.run({ input: { record: f.parent ?? null, key: f.key, sole: f.parentSole === true } }) ? "made" : "";
   },
 });
 
@@ -63,7 +98,7 @@ export const roleOf = operation({
     if (f.remote !== undefined) return f.remote === f.key ? { level: 2, role: "lead", why: `the lead of ${f.key}, by its token` } : { level: 0, role: "other", why: `a lead of ${f.remote}, not of ${f.key}: read only. ${ask}` };
     if (f.id === "") return f.tty ? { level: 3, role: "human", why: "the human at a terminal" } : { level: 0, role: "other", why: "no agent id and no terminal: read only. Run it at a terminal, or as an agent of the mission" };
     const labels = t.get(f.record, "labels");
-    if (lo.run({ input: { record: f.record, key: f.key } })) return { level: 2, role: "lead", why: `the lead of ${f.key}` };
+    if (lo.run({ input: { record: f.record, key: f.key, sole: f.sole === true } })) return { level: 2, role: "lead", why: `the lead of ${f.key}` };
     const born = db.run({ input: f });
     if (born !== "") return { level: 1, role: "doer", why: born === "tag" ? `a doer of ${f.key}` : `a doer of ${f.key}, made by its lead` };
     const says = t.get(labels, "role") === "lead" && `${t.str(t.get(labels, "project"))}/${t.str(t.get(labels, "mission"))}` === f.key;
@@ -89,7 +124,7 @@ export const recordOf = operation({
 /** Who an agent is in mission m: whoCalls for that id (the doctor asks it for each live doer, as no terminal). */
 export const whoIs = operation({
   label: "who.is",
-  depends: { cfg, agentFiles, pageText, pageDoers, roleOf, recordOf, text },
+  depends: { cfg, agentFiles, pageText, pageDoers, roleOf, recordOf, soleLead, text },
   run: (d, { input: x }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; id: string; tty: boolean; remote?: string; farDoer?: boolean }>): Who => {
     const m = x.m, key = `${m.p}/${m.s}`;
     const record = d.recordOf.run({ input: x.id });
@@ -103,7 +138,9 @@ export const whoIs = operation({
       return ids.length === 1 ? ids : [];
     };
     const doers = record === null ? [] : d.pageDoers.run({ input: d.pageText.run({ input: { hd, s: m.s } }) }).flatMap(one);
-    return d.roleOf.run({ input: { key, id: x.id, tty: x.tty, record, doers, ...(x.remote !== undefined ? { remote: x.remote } : {}), ...(x.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) } });
+    // a lead with no tag (started before it) counts when it is the mission's only open lead here; so does its doer's parent
+    const sole = d.soleLead.run({ input: { record, m } }), parentSole = d.soleLead.run({ input: { record: parent, m } });
+    return d.roleOf.run({ input: { key, id: x.id, tty: x.tty, record, doers, sole, parentSole, ...(x.remote !== undefined ? { remote: x.remote } : {}), ...(x.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) } });
   },
 });
 

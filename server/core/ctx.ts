@@ -186,6 +186,21 @@ export function missionDoers(cfg: Config, m: { p: string; s: string }): { id: st
   return [...out].map(([id, created]) => ({ id, created }));
 }
 
+/** The open leads of a mission here, by their records: labelled role=lead and the mission (what mission status reads
+ *  for LEAD), not archived, not closed. who.ts counts a lead with no tag as born when it is the only one. The same as
+ *  src/mission/ctx.ts missionLeads. */
+export function missionLeads(cfg: Config, m: { p: string; s: string }): string[] {
+  const out = new Set<string>();
+  for (const f of agentFiles(cfg, (n) => n.endsWith(".json"))) {
+    let r: Record<string, any> | null = null;
+    // every record is parsed: a role written with a JSON escape is still "lead" (codex 12-22)
+    try { r = JSON.parse(readFileSync(f, "utf8")); } catch { /* none */ }
+    const l = r?.labels ?? {};
+    if (r && l.role === "lead" && l.project === m.p && l.mission === m.s && r.archivedAt == null && r.lastStatus !== "closed") out.add(String(r.id ?? ""));
+  }
+  return [...out];
+}
+
 /** An agent writes only to the ledger of its own mission; a doer of it only as one of its first two (doer-cap). */
 export function scope(c: Ctx, m: { p: string; s: string; hd?: string }): void {
   if (!c.agentId) return;

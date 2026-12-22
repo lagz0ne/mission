@@ -76,6 +76,7 @@ ctx.globDirs value writes{}
 ctx.globLedgers value writes{}
 ctx.lfile value writes{}
 ctx.missionDoers value writes{}
+ctx.missionLeads value writes{}
 ctx.scope value writes{}
 ctx.split value writes{}
 ctx.worktreeMade value writes{}
@@ -91,6 +92,8 @@ doctor.audit value writes{}
 doctor.doerFacts value writes{}
 doctor.doerFix value writes{}
 doctor.doerRows value writes{}
+doctor.leadFacts value writes{}
+doctor.leadRows value writes{}
 doctor.lines value writes{}
 doctor.wsName value writes{}
 doer.args value writes{}
@@ -192,9 +195,11 @@ who.doerTakes value writes{}
 who.gate value writes{}
 who.is value writes{}
 who.leadOf value writes{}
+who.ledLegs value writes{}
 who.levelSays value writes{}
 who.needOf value writes{}
 who.ownerOf value writes{}
 who.pageDoers value writes{}
 who.recordOf value writes{}
 who.roleOf value writes{}
+who.soleLead value writes{}

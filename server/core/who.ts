@@ -6,14 +6,14 @@
 // 0 anyone (read), 1 doer (work), 2 lead (steer), 3 human (gate). The same as src/mission/who.ts.
 import { basename, join } from "node:path";
 
-import { type Ctx, actor, agentFiles, agentRecord, die, lfile } from "./ctx.ts";
+import { type Ctx, actor, agentFiles, agentRecord, die, lfile, missionLeads } from "./ctx.ts";
 import { type Line, legs, lstate, proven, readLedger } from "./ledger.ts";
 import { pageText } from "./pair.ts";
 
 export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "other"; why: string }
 /** doers: the agent ids the page's Doer: line names, each a prefix that only one agent here has (whoCalls). farDoer:
  *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. */
-export interface WhoFacts { key: string; id: string; tty: boolean; record: Record<string, any> | null; doers: string[]; remote?: string; farDoer?: boolean; parent?: Record<string, any> | null }
+export interface WhoFacts { key: string; id: string; tty: boolean; record: Record<string, any> | null; doers: string[]; remote?: string; farDoer?: boolean; parent?: Record<string, any> | null; sole?: boolean; parentSole?: boolean }
 
 /** The ids the page's Doer: line names (7 or more chars each): its first, and the one after "second:". */
 export function pageDoers(page: string): string[] {
@@ -22,10 +22,33 @@ export function pageDoers(page: string): string[] {
   return [first, second].filter((x) => x !== undefined);
 }
 
-/** A lead by birth: mission start tagged it for this mission (metadata mission.key), and it holds the lead label. */
-export function leadOf(r: Record<string, any> | null | undefined, key: string): boolean {
+/** A lead by birth: mission start tagged it for this mission (metadata mission.key), and it holds the lead label. sole:
+ *  it is the mission's only open lead here (missionLeads) and steered a leg of it (soleLead): a lead with no tag then
+ *  counts too, as mission status shows it for LEAD (a lead started before the tag; the go-live blocker, 12-22). */
+export function leadOf(r: Record<string, any> | null | undefined, key: string, sole = false): boolean {
   const born = r?.metadata?.mission ?? {};
-  return r != null && born.key === key && born.role !== "doer" && r.labels?.role === "lead";
+  if (r == null || r.labels?.role !== "lead" || born.role === "doer") return false;
+  return born.key === key || (sole && born.key == null && `${r.labels?.project ?? ""}/${r.labels?.mission ?? ""}` === key);
+}
+/** Is the record the only open lead of the mission here, and did it steer a leg of it (who.ts counts its untagged lead
+ *  so). Labels are the agent's own to set: a leg it moved to next, ask or cut is what a lead wrote while it led; an
+ *  agent that labels itself now cannot write one (each needs level 2; codex 12-22). */
+export function soleLead(c: Ctx, r: Record<string, any> | null, m: { p: string; s: string }): boolean {
+  // a tagged record needs no count (leadOf reads its tag): the scan of every record runs for an untagged lead only
+  if (r === null || r.metadata?.mission?.key != null || r.labels?.role !== "lead" || r.labels?.project !== m.p || r.labels?.mission !== m.s) return false;
+  const all = missionLeads(c.cfg, m);
+  return all.length === 1 && all[0] === r.id && ledLegs(c, String(r.id), m);
+}
+/** The lead's steps today (NEED 2): a leg moved to next, ask or cut. An agent below the lead cannot write one now. */
+const STEER: readonly string[] = ["next", "ask", "cut"];
+/** Did this agent steer a leg of the mission (a leg line, state next, ask or cut, by paseo-<its id7>)? Its 7 chars name
+ *  it only when no other agent here (archived or closed too) has them; a ledger that does not read is no proof. */
+function ledLegs(c: Ctx, id: string, m: { p: string; s: string }): boolean {
+  const id7 = id.slice(0, 7), same = new Set(agentFiles(c.cfg, (n) => n.startsWith(id7) && n.endsWith(".json")).map((f) => basename(f, ".json")));
+  if (same.size !== 1) return false;
+  let lines: Line[];
+  try { lines = readLedger(lfile(c, m)); } catch { return false; }
+  return lines.some((l) => l.by === `paseo-${id7}` && l.kind === "leg" && typeof l.state === "string" && STEER.includes(l.state));
 }
 /** A doer by birth: mission doer start tagged it, the page names it, or its lead made it (Paseo's labels: role=doer of
  *  this mission; parent, the record its paseo.parent-agent-id names, is the tagged lead of the mission). */
@@ -33,7 +56,7 @@ export function doerBorn(f: WhoFacts): boolean {
   const labels = f.record?.labels ?? {}, born = f.record?.metadata?.mission ?? {};
   if (f.record === null) return false;
   if ((born.key === f.key && born.role === "doer") || f.doers.includes(f.id)) return true;
-  return labels.role === "doer" && `${labels.project ?? ""}/${labels.mission ?? ""}` === f.key && leadOf(f.parent, f.key);
+  return labels.role === "doer" && `${labels.project ?? ""}/${labels.mission ?? ""}` === f.key && leadOf(f.parent, f.key, f.parentSole === true);
 }
 
 /** The role of a caller in the mission key, from what is known of it. */
@@ -43,7 +66,7 @@ export function roleOf(f: WhoFacts): Who {
   if (f.remote !== undefined) return f.remote === f.key ? { level: 2, role: "lead", why: `the lead of ${f.key}, by its token` } : { level: 0, role: "other", why: `a lead of ${f.remote}, not of ${f.key}: read only. ${ask}` };
   if (f.id === "") return f.tty ? { level: 3, role: "human", why: "the human at a terminal" } : { level: 0, role: "other", why: "no agent id and no terminal: read only. Run it at a terminal, or as an agent of the mission" };
   const labels = f.record?.labels ?? {}, born = f.record?.metadata?.mission ?? {};
-  if (leadOf(f.record, f.key)) return { level: 2, role: "lead", why: `the lead of ${f.key}` };
+  if (leadOf(f.record, f.key, f.sole === true)) return { level: 2, role: "lead", why: `the lead of ${f.key}` };
   if (doerBorn(f)) return { level: 1, role: "doer", why: (born.key === f.key && born.role === "doer") || f.doers.includes(f.id) ? `a doer of ${f.key}` : `a doer of ${f.key}, made by its lead` };
   const says = labels.role === "lead" && `${labels.project}/${labels.mission}` === f.key;
   return { level: 0, role: "other", why: says ? `agent ${f.id.slice(0, 7)} says it is a lead of ${f.key}, but mission start did not make it: read only. ${ask}` : `agent ${f.id.slice(0, 7)} is not the lead or a doer of ${f.key}: read only. ${ask}` };
@@ -65,7 +88,9 @@ export function whoIs(c: Ctx, m: { p: string; s: string; hd?: string }, a: { id:
   // a short id on the page names a doer only when one agent here has it
   const one = (x: string): string[] => { const ids = [...new Set(agentFiles(c.cfg, (n) => n.startsWith(x) && n.endsWith(".json")).map((f) => basename(f, ".json")))]; return ids.length === 1 ? ids : []; };
   const doers = record === null ? [] : pageDoers(pageText({ hd, s: m.s })).flatMap(one);
-  return roleOf({ key, id: a.id, tty: a.tty, record, doers, ...(a.remote !== undefined ? { remote: a.remote } : {}), ...(a.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) });
+  // a lead with no tag (started before it) counts when it is the mission's only open lead here; so does its doer's parent
+  const sole = soleLead(c, record, m), parentSole = soleLead(c, parent, m);
+  return roleOf({ key, id: a.id, tty: a.tty, record, doers, sole, parentSole, ...(a.remote !== undefined ? { remote: a.remote } : {}), ...(a.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) });
 }
 /** An agent's record here; a record is a JSON object with keys: null, a number or {} is none, and so is an archived one
  *  (mission doer stop archives a doer: its Doer: line no longer gives it writes). As src/mission/who.ts reads it. */

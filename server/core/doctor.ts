@@ -118,6 +118,38 @@ export function doerFacts(c: Ctx, agents: readonly PortAgent[]): Record<string, 
   return known;
 }
 
+/** The live leads who.ts would not know (the go-live blocker, 12-22) that the audit does not list already: a lead tagged
+ *  for its mission (by project and slug) that who.ts does not read as its lead's: a doer's tag, or no key. known: what who.ts makes of each (leadFacts). A dry run: it writes nothing. The same
+ *  as src/mission/doctor.ts. */
+export function leadRows(o: { agents: readonly PortAgent[]; known: Readonly<Record<string, Known>> }): AuditRow[] {
+  const rows: AuditRow[] = [];
+  for (const a of o.agents) {
+    const l = a.labels ?? {}, k = `${l.project ?? ""}/${l.mission ?? ""}`, state = o.known[a.id];
+    if (state === undefined || state === "known") continue;
+    rows.push({ level: "warn", key: k, what: `lead ${a.id.slice(0, 7)} would not lead ${k}: its tag of ${k} is not a lead's (a doer's role, or no key)`, use: `retire it, then start a lead: mission start ${k}` });
+  }
+  return rows;
+}
+/** For leadRows: what who.ts makes of each live lead, as whoCalls reads it (as no terminal). A mission that does not
+ *  resolve here is left out, as no call reaches it; so is a lead whose record in this Paseo home does not say it is the
+ *  lead of that mission, or that has none (a lead of the other daemon; a made-up Paseo that does not write its records:
+ *  the doctor's output stays the bash CLI's). */
+export function leadFacts(c: Ctx, agents: readonly PortAgent[]): Record<string, Known> {
+  const known: Record<string, Known> = {};
+  for (const a of agents) {
+    const l = a.labels ?? {};
+    if (a.status === "closed" || l.role !== "lead" || !l.project || !l.mission) continue;
+    let m: Mission;
+    try { m = split(c, `${l.project}/${l.mission}`); } catch { continue; }
+    // a lead with no tag of its mission (by project and slug, as the audit reads it): the audit's own line lists it ("has
+    // no mission metadata"), and its fix (--fix) tags it; a lead whose record says nothing of a lead is a gap of the
+    // record, not of who.ts
+    const r = recordOf(c, a.id);
+    if (r?.metadata?.mission?.project === l.project && r.metadata?.mission?.slug === l.mission && r.labels?.role === "lead" && r.labels?.project === l.project && r.labels?.mission === l.mission) known[a.id] = whoIs(c, m, { id: a.id, tty: false }).level >= 2 ? "known" : "unknown";
+  }
+  return known;
+}
+
 export function auditLines(rows: readonly AuditRow[]): string[] {
   if (rows.length === 0) return ["mission doctor: ok, each mission has one lead and one workspace"];
   return rows.map((r) => `${r.level.toUpperCase().padEnd(8)} ${r.key.padEnd(22)} ${r.what}${r.use ? `\n         ${"".padEnd(22)} -> ${r.use}` : ""}`);
@@ -141,10 +173,11 @@ export async function cmdDoctor(c: Ctx, a: string[]): Promise<number> {
   // the bash CLI reads through its helper here: a read that fails is one line of the helper, and its exit code
   let rows: AuditRow[];
   try { rows = await audit(P, false); } catch (err) { c.e(`mission-meta: ${(err as Error).message}`); return 2; }
-  // the doers who.ts would not know (a dry run; roles-build.2b), from the pages of their missions
+  // the leads and the doers who.ts would not know (a dry run; roles-build.2b and the go-live blocker), the doers from the
+  // pages of their missions
   try {
     const agents = (await P.agents("all")).filter((a) => a.status !== "closed");
-    rows = [...rows, ...doerRows({ agents, known: doerFacts(c, agents) })];
+    rows = [...rows, ...leadRows({ agents, known: leadFacts(c, agents) }), ...doerRows({ agents, known: doerFacts(c, agents) })];
   } catch (err) { c.e(`mission-meta: ${(err as Error).message}`); return 2; }
   for (const l of auditLines(rows)) c.w(l);
   return rows.some((r) => r.level === "conflict") ? 1 : 0;

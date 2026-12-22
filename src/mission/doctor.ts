@@ -52,6 +52,46 @@ export const doerFacts = operation({
   },
 });
 
+/** For leadRows: what who.ts makes of each live lead, as whoCalls reads it (as no terminal). A mission that does not
+ *  resolve here is left out, as no call reaches it; so is a lead whose record in this Paseo home does not say it is the
+ *  lead of that mission, or that has none (a lead of the other daemon; a made-up Paseo that does not write its records:
+ *  the doctor's output stays the bash CLI's). */
+export const leadFacts = operation({
+  label: "doctor.leadFacts",
+  depends: { split, whoIs, recordOf, text },
+  run: (d, { input: agents }: Operation.Ctx<readonly PortAgent[]>): Record<string, Known> => {
+    const known: Record<string, Known> = {};
+    for (const a of agents) {
+      const l = a.labels ?? {};
+      if (a.status === "closed" || l.role !== "lead" || !l.project || !l.mission) continue;
+      let m: Mission;
+      try { m = d.split.run({ input: `${l.project}/${l.mission}` }); } catch { continue; }
+      // a lead with no tag of its mission (by project and slug, as the audit reads it): the audit's own line lists it ("has
+      // no mission metadata"), and its fix (--fix) tags it; a lead whose record says nothing of a lead is a gap of the
+      // record, not of who.ts
+      const r = d.recordOf.run({ input: a.id }), rl = d.text.get(r, "labels"), tag = d.text.get(d.text.get(r, "metadata"), "mission");
+      if (d.text.get(tag, "project") === l.project && d.text.get(tag, "slug") === l.mission && d.text.get(rl, "role") === "lead" && d.text.get(rl, "project") === l.project && d.text.get(rl, "mission") === l.mission) known[a.id] = d.whoIs.run({ input: { m, id: a.id, tty: false } }).level >= 2 ? "known" : "unknown";
+    }
+    return known;
+  },
+});
+
+/** The live leads who.ts would not know (the go-live blocker, 12-22) that the audit does not list already: a lead tagged
+ *  for its mission (by project and slug) that who.ts does not read as its lead's: a doer's tag, or no key. known: what who.ts makes of each (leadFacts). A dry run: it writes nothing. The same
+ *  as server/core/doctor.ts. */
+export const leadRows = operation({
+  label: "doctor.leadRows",
+  run: (_, { input: o }: Operation.Ctx<{ agents: readonly PortAgent[]; known: Readonly<Record<string, Known>> }>): AuditRow[] => {
+    const rows: AuditRow[] = [];
+    for (const a of o.agents) {
+      const l = a.labels ?? {}, k = `${l.project ?? ""}/${l.mission ?? ""}`, state = o.known[a.id];
+      if (state === undefined || state === "known") continue;
+      rows.push({ level: "warn", key: k, what: `lead ${a.id.slice(0, 7)} would not lead ${k}: its tag of ${k} is not a lead's (a doer's role, or no key)`, use: `retire it, then start a lead: mission start ${k}` });
+    }
+    return rows;
+  },
+});
+
 /** Looks at every workspace and every open agent. With fix: writes the missing metadata and names. */
 export const audit = operation({
   label: "doctor.audit",
@@ -168,7 +208,7 @@ export const auditLines = operation({
 /** doctor [--fix] */
 export const cmdDoctor = operation({
   label: "cmd.doctor",
-  depends: { host: host.required, paseo: paseo.required, text, lsRows, audit, auditLines, doerFacts, doerRows },
+  depends: { host: host.required, paseo: paseo.required, text, lsRows, audit, auditLines, leadFacts, leadRows, doerFacts, doerRows },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
     const t = d.text, h = d.host.get(), P = await d.paseo.get().open();
     if (a[0] === "--fix") {
@@ -189,9 +229,10 @@ export const cmdDoctor = operation({
     let rows: AuditRow[];
     try {
       rows = await d.audit.run({ input: { P, fix: false } });
-      // the doers who.ts would not know (a dry run; roles-build.2b), from the pages of their missions
+      // the leads and the doers who.ts would not know (a dry run; roles-build.2b and the go-live blocker), the doers from
+      // the pages of their missions
       const agents = (await P.agents("all")).filter((a) => a.status !== "closed");
-      rows = [...rows, ...d.doerRows.run({ input: { agents, known: d.doerFacts.run({ input: agents }) } })];
+      rows = [...rows, ...d.leadRows.run({ input: { agents, known: d.leadFacts.run({ input: agents }) } }), ...d.doerRows.run({ input: { agents, known: d.doerFacts.run({ input: agents }) } })];
     } catch (err) { h.err(`mission-meta: ${err instanceof Error ? err.message : String(err)}\n`); return 2; }
     for (const l of d.auditLines.run({ input: rows })) h.say(l);
     return rows.some((r) => r.level === "conflict") ? 1 : 0;

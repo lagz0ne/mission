@@ -246,6 +246,26 @@ export const agentIndex = operation({
 
 /** The doers of a mission that count for doer-cap: agents of this host's Paseo labelled role=doer and the mission, not
  *  archived, not closed; each with its id and when it was made. */
+/** The open leads of a mission here, by their records: labelled role=lead and the mission (what mission status reads
+ *  for LEAD), not archived, not closed. who.ts counts a lead with no tag as born when it is the only one. The same as
+ *  server/core/ctx.ts missionLeads. */
+export const missionLeads = operation({
+  label: "ctx.missionLeads",
+  depends: { cfg, host: host.required, agentIndex, agentFiles, text },
+  run: ({ cfg, host, agentIndex, agentFiles, text: t }, { input: m }: { input: { p: string; s: string } }): string[] => {
+    const home = `${cfg.paseoHome}/agents/`, out = new Set<string>();
+    for (const x of agentIndex.run().filter((a) => a.live && a.role === "lead" && a.project === m.p && a.mission === m.s)) {
+      for (const f of agentFiles.run({ input: { start: x.id7, end: ".json" } }).filter((n) => n.startsWith(home))) {
+        let r: unknown = null;
+        try { r = JSON.parse(host.get().read(f) ?? ""); } catch { /* no lead */ }
+        const l = t.get(r, "labels"), ours = t.get(l, "role") === "lead" && t.str(t.get(l, "project")) === m.p && t.str(t.get(l, "mission")) === m.s;
+        if (ours && t.get(r, "archivedAt") == null && t.get(r, "lastStatus") !== "closed") out.add(t.str(t.get(r, "id")));
+      }
+    }
+    return [...out];
+  },
+});
+
 export const missionDoers = operation({
   label: "ctx.missionDoers",
   depends: { cfg, host: host.required, agentIndex, agentFiles, text },
