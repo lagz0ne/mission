@@ -1,6 +1,6 @@
 // A stream of the ledger: open or closed, and whether its last check counts (src/mission/ledger.ts lstate, and the
 // plugin's server/core/ledger.ts).
-// Bounds: 4 lines on one stream, 2 checks.
+// Bounds: 4 lines on one stream, 2 checks; a result of the first is ok or fail, of the second ok.
 // Leaves out: other streams, an open with no check, the run of the check itself, who wrote a line, and the proof kinds.
 import { lstate as pluginState } from "../server/core/ledger.ts";
 import { lstate, type StreamState } from "../src/mission/ledger.ts";
@@ -17,7 +17,7 @@ const add = (line: Line): void => { if (lines.length < 4) lines = [...lines, { s
 export const open = (check: Check): void => add({ kind: "open", text: "x", check });
 export const log = (): void => add({ kind: "log", text: "x" });
 export const close = (): void => add({ kind: "close", text: "x" });
-export const result = (ran: Check): void => add({ kind: "result", ran, res: "ok", proof: "proxy" });
+export const result = (said: "true ok" | "true fail" | "false ok"): void => { const [ran, res] = said.split(" "); add({ kind: "result", ran, res, proof: "proxy" }); };
 
 const said = (): Line[] => lines.filter((l) => l.stream === "s" && l.kind !== "result");
 const row = (): StreamState | undefined => appState(lines).find((r) => r.stream === "s");

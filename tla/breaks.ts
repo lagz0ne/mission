@@ -31,6 +31,7 @@ export const breaks: readonly Break[] = [
   { model: "road", rule: "coresAgree", file: PLUGIN_LEDGER, old: "if (i !== -1) cur = [...r.slice(0, i + 1), m,", next: "if (i !== -1) cur = [...r.slice(0, i), m," },
   { model: "streams", rule: "openUntilClosed", file: LEDGER, old: 'open: l.kind !== "close"', next: 'open: l.kind === "open"' },
   { model: "streams", rule: "resultOfThisCheck", file: LEDGER, old: "const same = r != null && r.ran === c;", next: "const same = r != null;" },
+  { model: "streams", rule: "resultOfThisCheck", file: LEDGER, old: "r = t.last(rs);", next: "r = rs[0] ?? null;" },
   { model: "streams", rule: "coresAgree", file: PLUGIN_LEDGER, old: "const same = r != null && r.ran === c;", next: "const same = r != null;" },
   { model: "mail", rule: "noNoteLost", file: MAIL, old: "new Set(batches.flatMap((b) => b.members))", next: 'new Set(lines.filter((l) => l.kind === "batch").flatMap((l) => (Array.isArray(l.members) ? l.members.map((x) => t.S(x)) : [])))' },
   { model: "mail", rule: "onceForOneLead", file: MAIL, old: " && !inBatch.has(t.S(l.id))", next: "" },
