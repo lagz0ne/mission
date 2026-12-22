@@ -710,6 +710,8 @@ export const cmdMigrate = operation({
       const rows: string[] = [];
       let bad = false;
       const row = (what: string, fail: string): void => { rows.push(`${fail ? "FAIL" : "pass"} ${what}${fail ? ": " + fail : ""}`); if (fail) bad = true; };
+      // a fact the human acts on, neither pass nor fail
+      const note = (what: string): void => { rows.push(`note ${what}`); };
       let target: { name: string; serverId: string; repo: string } | null = null;
       try { target = await h.hostTarget({ project: m.p, host: to }); row(`host ${to}: linked, with a clone of ${m.p}`, ""); }
       catch (err) { row(`host ${to}`, err instanceof Error ? err.message : String(err)); }
@@ -747,6 +749,20 @@ export const cmdMigrate = operation({
       if (target && !bad) {
         const r = await onC('s=$(git status --porcelain) || { echo "git status failed"; exit 1; }; [ -z "$s" ] || { echo "the worktree has changes"; exit 1; }; git ls-remote --exit-code origin HEAD >/dev/null || { echo "git ls-remote origin failed"; exit 1; }', []);
         row(`git on host ${to}: clean worktree, origin answers`, r.code === 0 ? "" : last(r.out));
+        // the project's work tools on the new host, each by its own check with TOOL_ACCOUNT set. Its output is never
+        // shown (it can hold a token): only the exit code comes back
+        for (const t of c.workTools?.[m.p] ?? []) {
+          const tr = await onC('TOOL_ACCOUNT="$1" sh -c "$2" </dev/null >/dev/null 2>&1; echo "rc=$?"', [t.account ?? "", t.check]);
+          const rc = tr.code === 0 ? /^rc=(\d+)$/m.exec(tr.out)?.[1] : undefined;
+          row(`tool ${t.name}${t.account ? `, account ${t.account}` : ""} on host ${to}: there`, rc === "0" ? "" : rc === undefined ? "missing (the check did not run)" : `missing (exit ${rc})`);
+        }
+      }
+      // the logins the lead may run on: Mission never copies one itself (the app does, on the human's click)
+      for (const p of [...new Set([c.lead.split("/")[0] ?? "", ...(c.rotation?.accounts ?? [])])].filter((x) => x !== "")) {
+        const l = c.logins?.[p];
+        if (!l) note(`login ${p}: not chosen: own`);
+        else if (l.use === "share" && (l.hosts ?? []).includes(to)) note(`login ${p}: share: carry over needs the human's click for ${p} on ${to}`);
+        else note(`login ${p}: own: host ${to} signs in itself`);
       }
       for (const r of rows) h.say(`preflight ${r}`);
       if (bad || !target) { h.err(`mission: the preflight failed; the lead on host ${from.name} is unchanged and goes on\n`); return 1; }
@@ -773,7 +789,7 @@ export const cmdMigrate = operation({
       catch (err) {
         const why = err instanceof Error ? err.message : String(err);
         line(`migrate: the start on host ${to} failed (${why}); lead ${old0.agentId} on host ${old0.name} is parked, with no token`);
-        h.err(`mission: the start on host ${to} failed. The lead on host ${old0.name} is parked with no token (its tools are gone); the work is on origin ${branch} at ${sha}. To go on: mission retire ${key} (it archives that lead and frees the claims), then mission start ${key} --host ${to} or --host ${old0.name}\n`);
+        h.err(`mission: the start on host ${to} failed. The lead on host ${old0.name} is parked with no token (its tools are gone); the work is on origin ${branch} at ${sha}. The mission's claims do not hold until a lead runs again. To go on: mission retire ${key} (it archives that lead and frees the claims), then mission start ${key} --host ${to} or --host ${old0.name}\n`);
         throw err;
       }
     } finally { await free(); }

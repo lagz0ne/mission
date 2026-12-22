@@ -52,6 +52,10 @@ export interface Config {
   mediator?: "off" | "shadow" | "on";
   /** on: how long a receiver's window stays open, in minutes, from its first held note (config word mediatorWindow; 15) */
   mediatorWindow?: number;
+  /** "workTools": per project, the tools its lead needs on its host, checked there before a move (server/core/config.ts) */
+  workTools?: Record<string, { name: string; account?: string; check: string }[]>;
+  /** "logins": per provider id, share (to the hosts named) or own; not named: own (server/core/config.ts) */
+  logins?: Record<string, { use: "share" | "own"; hosts?: string[] }>;
 }
 
 /** What the commands may do outside the process: read and write files, run a process, print. */
