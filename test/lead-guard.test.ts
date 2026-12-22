@@ -213,3 +213,24 @@ test("a Codex lead gets no compaction script", () => {
     expect(lstatSync(join(env.HOME!, ".claude", "mission-compact.cjs"), { throwIfNoEntry: false })).toBeUndefined();
   } finally { f.cleanup(); }
 });
+
+test("a Claude lead is refused while a .mcp.json is above its checkout; a Codex lead and the checkout's own are fine", () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.cwd, ".mcp.json"), "{}");
+    expect(() => f.open()).not.toThrow();
+    writeFileSync(join(f.root, ".mcp.json"), "{}");
+    expect(() => f.open()).toThrow("Claude loads a .mcp.json above the checkout");
+    rmSync(join(f.root, ".mcp.json"));
+    // a .mcp.json that comes after the open: each launch refuses it too
+    const wrap = f.open().wrap!;
+    const run = () => spawnSync(wrap[0], [...wrap.slice(1), "/bin/echo", "launched"], { encoding: "utf8" });
+    expect(run().stdout).toBe("launched\n");
+    writeFileSync(join(f.root, ".mcp.json"), "{}");
+    expect(run().status).toBe(78);
+    expect(run().stderr).toContain("Claude loads a .mcp.json above the checkout");
+    expect(run().stdout).toBe("");
+    const codex = isolatedOpen({ agentId: "guard-lead", provider: "codex", cwd: f.cwd } as Parameters<typeof isolatedOpen>[0], join(f.root, "private"), undefined, false);
+    expect(codex.wrap).not.toContain("mission-mcp-guard");
+  } finally { f.cleanup(); }
+});

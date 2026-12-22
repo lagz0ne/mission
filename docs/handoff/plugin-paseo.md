@@ -243,15 +243,29 @@ The plugin leaves existing settings and saved sessions
 intact. This limits automatic instruction loading. Files remain readable.
 The test checks for a clean outer parent path once at startup and seeds
 rules inside the scratch tree.
-canary sources (12-21, `--claude-turn`, `--claude-alias`, `--native-switch`, Claude CLI of this
-host): above the checkout, the ordinary control got both hidden rule files (.claude/rules/.hidden.md,
-.claude/rules/.deep/rule.md). No request of a lead got either, or any marker of the other host, on
-start, reload, compaction and switch, on home and B. A parent skill, command, agent, output style,
-`@` import from a parent CLAUDE.md and .mcp.json were absent for the control too, and the parent
-settings.json hook did not run during the control's Bash calls. Those have no positive control
-(external imports can need approval, a skill body loads only when used, the MCP marker is only a
-launch argument), so their isolation stays unproven. Machine-wide rules (/etc managed files) stay
-untested: writing them needs root.
+canary sources (12-21, `--claude-turn`, `--claude-alias`, `--native-switch`, Claude CLI 2.1.353):
+the scratch's own personal settings (never the human's) open the parent to the ordinary control:
+additionalDirectories, enableAllProjectMcpServers, outputStyle, and approved external imports in
+its .claude.json. Its model then uses the parent skill and command (Skill) and agent (Agent).
+- Positive, then absent for the lead: hidden rule files (.claude/rules/.hidden.md, .deep/rule.md),
+  an `@` import in the parent CLAUDE.md, and a real MCP server in a parent .mcp.json. No request of a
+  lead got any of them, or any marker of the other host, on start, reload, compaction and switch.
+  The scratch requires these four positives on each host, and scans every lead request.
+- Found and fixed: a parent .mcp.json reached an isolated lead. Claude loads .mcp.json from each
+  folder above the checkout and starts its servers in a Paseo session with no approval; no user or
+  project setting turns that off (allowedMcpServers is managed only). The open of a Claude lead now
+  refuses a .mcp.json in any folder above the real checkout path (server/isolated.ts claudeSettings),
+  and the launch wrapper checks the same paths again at each launch, since Paseo can restart Claude
+  inside a session (exit 78). A file made between that check and Claude's read is a race. The
+  checkout's own .mcp.json stays project input; a lead opened in a subfolder of its checkout would
+  refuse the checkout's (leads open at the checkout root). The scratch shows the refusal on home and
+  B; the clean lead turns after it ran once the parent .mcp.json was removed.
+- No positive control in this setup: a parent skill, command or agent (with additionalDirectories,
+  Claude answers "Unknown skill" and has no such agent type), an output style named in settings,
+  and a parent settings.json hook. --add-dir is another path that can load skills, commands and
+  agents; Paseo does not pass it, and it was not tested. A lead in mode auto cannot run Agent offline (its safety check needs
+  the real model), so only the control uses it. Machine-wide (/etc managed) files stay untested:
+  they need root.
 
 The first probe found no `mission` on the local lead's PATH. The plugin now gives
 isolated leads a private command using the plugin's runtime. On home it accepts

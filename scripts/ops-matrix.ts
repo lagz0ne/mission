@@ -435,6 +435,16 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       await expectExit(controlPid, label + " archive");
     }
     const provider = claude ? claude.name(host) + "/sonnet" : turns && !nativeSwitch ? "codex/gpt-5.4" : "probe/probe";
+    // A Claude lead is refused while a .mcp.json is above its checkout (Claude would load it); then it goes.
+    if (claude) {
+      // a refused create keeps its id taken: a linked lead tries with another one
+      const refused = await w.agents.create({ ...(linkedHost ? { agentId: crypto.randomUUID() } : {}), config: { provider, modeId: "auto" }, title: "ops probe lead",
+        labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } })
+        .then(async (a: any) => { await a.archive().catch(() => {}); return ""; }, (e: Error) => String(e?.message ?? e));
+      if (!refused.includes("Claude loads a .mcp.json above the checkout")) throw new Error(H + " a Claude lead opened with a .mcp.json above its checkout: " + short(refused || "no error"));
+      print(H + " Claude lead refused while a .mcp.json is above its checkout");
+      claude.dropParentMcp(host);
+    }
     // A Claude or Codex lead starts in Mission's default mode, as mission start asks (server/core/config.ts mode).
     agent = await w.agents.create({ ...(linkedHost ? { agentId } : {}), config: { provider, ...(claude || (turns && !nativeSwitch) ? { modeId: "auto" } : {}) }, title: "ops probe lead", labels: { project: "ops", mission: "probe", role: "lead", gen: "1", ...(route || linkedHost ? { missionLink: "home" } : {}) } });
   } catch (e) {

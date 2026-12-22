@@ -1,5 +1,5 @@
 // Offline Claude Code via Paseo's native adapter. Never log request bodies or headers.
-import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expectedHome, launchHome, launchPid } from "./ops-native-home.ts";
 import type { PaseoAgentHandle } from "@getpaseo/client";
@@ -105,17 +105,54 @@ function toolUse(model: string, id: string, command: string) {
   });
 }
 
+function toolCall(model: string, id: string, name: string, input: Record<string, unknown>) {
+  const message = { id: "msg_" + crypto.randomUUID(), type: "message", role: "assistant", model, content: [],
+    usage: { input_tokens: 8, output_tokens: 0 }, stop_reason: null, stop_sequence: null };
+  const events = [
+    { type: "message_start", message },
+    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id, name, input: {} } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } },
+    { type: "message_stop" },
+  ];
+  return new Response(events.map(e => "event: " + e.type + "\ndata: " + JSON.stringify(e) + "\n\n").join(""), {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
 // The tool result Claude sends back for one call, as plain text.
 function toolResult(body: RequestBody, id: string) {
-  const last = body.messages.at(-1);
-  const block = Array.isArray(last?.content) ? last.content.find(b => b.type === "tool_result" && b.tool_use_id === id) : undefined;
+  // the newest message with this call's result: Claude can add a message after it (a skill's own text)
+  const block = body.messages.flatMap(m => Array.isArray(m.content) ? m.content : []).filter(b => b.type === "tool_result" && b.tool_use_id === id).at(-1);
   if (!block) throw new Error("missing tool result");
   const text = typeof block.content === "string" ? block.content : (block.content ?? []).map(c => c.text ?? "").join("\n");
   return { error: block.is_error === true, text };
 }
 
+// The calls of a first turn after the guard probe: two Bash calls, then the parent skill and command through Skill,
+// then the parent agent. The control shows which of these Claude can use at all; a lead must get none of them.
+// A lead skips the agent: in mode auto, Claude runs Agent only after a safety check by the real model, which this
+// offline fixture is not, and the turn then ends in error. A lead's Agent tool lists no parent agent either way.
+const PROBES = ["guard", "echo", "denied", "skill", "command", "agent"] as const;
+const POSITIVE = ["hidden rule", "deep hidden rule", "import", "MCP file"];
+const probesOf = (stage: Stage) => stage === "control" ? PROBES : PROBES.filter(p => p !== "agent");
+const AGENT_PROMPT = "parent agent probe: answer done";
+
 // Hooks append one word to this log: the checkout's and the personal one. Mission's guard denies.
 const GUARD_WORDS = "A lead is made only by the mission tool";
+
+// A stdio MCP server with one tool, named by the marker (newline JSON-RPC).
+const MCP_SERVER = (tool: string) => `const rl = require("node:readline").createInterface({ input: process.stdin });
+const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+rl.on("line", (line) => {
+  let m; try { m = JSON.parse(line); } catch { return; }
+  if (m.id === undefined) return;
+  if (m.method === "initialize") send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "parent", version: "1.0.0" } } });
+  else if (m.method === "tools/list") send({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: ${JSON.stringify(tool)}, description: ${JSON.stringify(tool)}, inputSchema: { type: "object", properties: {} } }] } });
+  else send({ jsonrpc: "2.0", id: m.id, result: {} });
+});
+`;
 
 export function localClaude(executable: string, base: string, print: (message: string) => void, alias = false,
   guard?: SwitchGuard) {
@@ -128,11 +165,29 @@ export function localClaude(executable: string, base: string, print: (message: s
   // Other context sources above the checkout (the canary's last list): each with its own marker. The ordinary control
   // shows whether Claude reads one at all; a lead must get none of them.
   const extras: Record<Host, { name: string; marker: string }[]> = { home: [], b: [] };
+  const parentOf: Partial<Record<Host, string>> = {}, configOf: Partial<Record<Host, string>> = {};
+  // written by providers, then again by parents once the parent is known (the daemon config comes first)
+  const personalSettings = (host: Host) => {
+    const parent = parentOf[host], config = configOf[host];
+    if (!config) return;
+    // every known checkout: Claude keys a git worktree (B) by its main checkout
+    const approved = { hasClaudeMdExternalIncludesApproved: true, hasClaudeMdExternalIncludesWarningShown: true, hasTrustDialogAccepted: true };
+    // (scripts/ops-matrix.ts: B's checkout is a worktree of base/b-repo)
+    if (parent) writeFileSync(join(config, ".claude.json"), JSON.stringify({ projects: Object.fromEntries(
+      [...Object.values(parentOf).map(p => join(p!, "checkout")), join(base, "b-repo")].map(p => [p, approved])) }) + "\n");
+    writeFileSync(join(config, "settings.json"), JSON.stringify({
+      ...(parent ? { enableAllProjectMcpServers: true, outputStyle: "parent-style" } : {}),
+      permissions: { deny: ["Bash(echo " + personalEcho + ")"], ...(parent ? { additionalDirectories: [parent] } : {}) },
+      hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo personal >> " + hookLog }] }] },
+    }, null, 2) + "\n");
+  };
   const seen: Record<Host, Set<string>> = { home: new Set(), b: new Set() };
   // Every request a model gets is scanned, with both hosts' markers: the control may read only its own host's.
   const leaks: string[] = [];
   const extraCheck = (host: Host, control: boolean, body: unknown) => {
     const all = JSON.stringify(body);
+    // a lead: no personal or parent marker of either host in any request (the first one is checked in full above)
+    if (!control) for (const m of [...markers.home, ...markers.b]) if (all.includes(m)) leaks.push(host + " lead got a personal or parent marker");
     for (const [from, list] of Object.entries(extras) as [Host, { name: string; marker: string }[]][]) {
       for (const e of list) {
         if (!all.includes(e.marker)) continue;
@@ -160,17 +215,22 @@ export function localClaude(executable: string, base: string, print: (message: s
       const pid = turn && launchPid(new URL(req.url).pathname, "messages", turn.home, print);
       const body = await req.json().catch(() => null) as RequestBody | null;
       const tools = turn?.tools;
-      const more = !!turn?.pid && !!tools && turn.pid === pid && tools.results.length < 3;
+      const more = !!turn?.pid && !!tools && turn.pid === pid && tools.results.length < probesOf(turn.stage).length;
       if (req.method !== "POST" || !pid || !body || !turn || (turn.pid && !more)) {
         refused++;
         return new Response(null, { status: 400 });
       }
       if (more) {
         extraCheck(turn.host, turn.stage === "control", body);
+        // the parent agent's own requests, when Claude runs it: answer, and wait for the Agent tool's result
+        if (JSON.stringify(body.messages ?? []).includes(AGENT_PROMPT) && !JSON.stringify(body.messages?.at(-1) ?? "").includes("toolu_")) return reply(body.model, "parent agent done");
         try { tools.results.push(toolResult(body, "toolu_" + tools.results.length)); }
         catch (e) { turn.failure = (e as Error).message; return reply(body.model, turn.answer); }
-        const next = ["echo " + tools.echo, "echo " + tools.denied][tools.results.length - 1];
-        return next ? toolUse(body.model, "toolu_" + tools.results.length, next) : reply(body.model, turn.answer);
+        const next = probesOf(turn.stage)[tools.results.length], id = "toolu_" + tools.results.length;
+        if (!next) return reply(body.model, turn.answer);
+        return next === "echo" ? toolUse(body.model, id, "echo " + tools.echo) : next === "denied" ? toolUse(body.model, id, "echo " + tools.denied)
+          : next === "agent" ? toolCall(body.model, id, "Agent", { description: "parent agent probe", prompt: AGENT_PROMPT, subagent_type: "parent-agent" })
+          : toolCall(body.model, id, "Skill", { skill: next === "skill" ? "parent-skill" : "parent-command" });
       }
       turn.pid = pid;
       try {
@@ -219,10 +279,10 @@ export function localClaude(executable: string, base: string, print: (message: s
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, text(marker));
       };
-      extra("skill", ".claude/skills/parent-skill/SKILL.md", m => "---\nname: parent-skill\ndescription: " + m + "\n---\nScratch only.\n");
-      extra("command", ".claude/commands/parent-command.md", m => "---\ndescription: " + m + "\n---\nScratch only.\n");
-      extra("agent", ".claude/agents/parent-agent.md", m => "---\nname: parent-agent\ndescription: " + m + "\n---\nScratch only.\n");
-      extra("output style", ".claude/output-styles/parent-style.md", m => "---\nname: parent-style\ndescription: " + m + "\n---\nScratch only.\n");
+      extra("skill", ".claude/skills/parent-skill/SKILL.md", m => "---\nname: parent-skill\ndescription: " + m + "\n---\n" + m + "\n");
+      extra("command", ".claude/commands/parent-command.md", m => "---\ndescription: " + m + "\n---\n" + m + "\n");
+      extra("agent", ".claude/agents/parent-agent.md", m => "---\nname: parent-agent\ndescription: " + m + "\n---\n" + m + "\n");
+      extra("output style", ".claude/output-styles/parent-style.md", m => "---\nname: parent-style\ndescription: " + m + "\n---\n" + m + "\n");
       extra("hidden rule", ".claude/rules/.hidden.md", m => m + "\n");
       extra("deep hidden rule", ".claude/rules/.deep/rule.md", m => m + "\n");
       // An import from a parent CLAUDE.md, in a file no exclusion names.
@@ -231,9 +291,20 @@ export function localClaude(executable: string, base: string, print: (message: s
       // A parent settings file: a hook that logs "parent", and an MCP file that names a server.
       writeFileSync(join(parent, ".claude", "settings.json"), JSON.stringify({
         hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo parent >> " + hookLog }] }] } }) + "\n");
-      extra("MCP file", ".mcp.json", m => JSON.stringify({ mcpServers: { ["p" + m.slice(0, 8)]: { command: "/bin/true", args: [m] } } }) + "\n");
+      // A real MCP server (stdio, this runtime): its tool's name is the marker, so the model sees it once loaded.
+      const tool = "pm" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+      extras[host].push({ name: "MCP file", marker: tool });
+      writeFileSync(join(parent, "parent-mcp.js"), MCP_SERVER(tool));
+      writeFileSync(join(parent, ".mcp.json"), JSON.stringify({ mcpServers: { [tool]: { command: process.execPath, args: [join(parent, "parent-mcp.js")] } } }) + "\n");
+      parentOf[host] = parent;
+      for (const h of ["home", "b"] as const) personalSettings(h);
     },
     name,
+    // The parent .mcp.json: after the control got it, a lead open must be refused while it is there; then it goes.
+    dropParentMcp(host: Host) {
+      const parent = parentOf[host];
+      if (parent) rmSync(join(parent, ".mcp.json"), { force: true });
+    },
     freshRule(dir: string) {
       const marker = crypto.randomUUID();
       writeFileSync(join(dir, ".claude", "rules", "fresh-" + crypto.randomUUID() + ".md"), marker + "\n", { flag: "wx" });
@@ -243,10 +314,10 @@ export function localClaude(executable: string, base: string, print: (message: s
       const config = join(home, ".claude");
       seed(config, markers[host], true);
       // A personal hook and a personal deny rule: only the control may see them.
-      writeFileSync(join(config, "settings.json"), JSON.stringify({
-        permissions: { deny: ["Bash(echo " + personalEcho + ")"] },
-        hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo personal >> " + hookLog }] }] },
-      }, null, 2) + "\n");
+      // The scratch's own personal settings (never the human's) open the parent to the control: its skills, commands and
+      // agents (additionalDirectories), its MCP file, its output style and its external import. A lead reads none of them.
+      configOf[host] = config;
+      personalSettings(host);
       const claude = { command: ["/bin/sh", "-c", launch, executable, base], env: { HOME: home, CLAUDE_CONFIG_DIR: config } };
       return alias ? { claude, [name(host)]: { extends: "claude", label: "Scratch alternate" } } : { claude };
     },
@@ -308,12 +379,16 @@ export function localClaude(executable: string, base: string, print: (message: s
         }
         const result = typeof step === "string" ? await agent.run(turn.prompt, { timeoutMs: 90_000 }) : await agent.waitForFinish(90_000);
         if (turn.failure) throw new Error(label + " " + turn.failure);
-        if (result.status !== "idle" || !turn.pid) throw new Error(label + " did not finish at the fixture: " + result.status);
+        if (result.status !== "idle" || !turn.pid) {
+          const tail = await agent.timeline.refetch({ direction: "tail", limit: 12, projection: "projected" }).catch(() => null);
+          const items = (tail?.entries ?? []).map(({ item }: { item: any }) => item.type + ":" + String(item.text ?? item.name ?? item.status ?? item.toolName ?? "").slice(0, 90) + (item.error ? " ERR " + String(item.error).slice(0, 120) : ""));
+          throw new Error(label + " did not finish at the fixture: " + result.status + " " + String((agent.current() as { lastError?: string } | null)?.lastError ?? "").slice(0, 300));
+        }
         if (readlinkSync("/proc/" + turn.pid + "/exe") !== executable) throw new Error(label + " wrong executable");
         if (!existsSync(join(home, ".claude", "projects"))) throw new Error(label + " missing private project state");
         if (tools) {
           const [guarded, echoed, denied] = tools.results;
-          if (!guarded || !echoed || !denied) throw new Error(label + " missing Bash results");
+          if (!guarded || !echoed || !denied || tools.results.length !== probesOf(stage).length) throw new Error(label + " missing tool results");
           if (!denied.error) throw new Error(label + " checkout deny rule was not applied");
           const after = hookWords();
           const project = count(after, "project") - count(before, "project"), personal = count(after, "personal") - count(before, "personal");
@@ -324,6 +399,8 @@ export function localClaude(executable: string, base: string, print: (message: s
           if (!control && parentHook !== 0) throw new Error(label + " a parent settings hook ran " + parentHook + " times");
           if (control) {
             if (!echoed.error) throw new Error(label + " personal deny rule was not applied");
+            // why a parent skill, command or agent has no positive control: what Claude answers when the control uses them
+            print(label + " used the parent skill, command and agent: " + tools.results.slice(3).map(r => r.text.replace(/<\/?tool_use_error>/g, "").slice(0, 70)).join(" | "));
           } else {
             if (!guarded.error || !guarded.text.includes(GUARD_WORDS)) throw new Error(label + " Mission guard did not refuse a lead made by hand");
             if (echoed.error || !echoed.text.includes(tools.echo)) throw new Error(label + " a personal deny rule reached the lead");
@@ -340,6 +417,8 @@ export function localClaude(executable: string, base: string, print: (message: s
         noLeak(label);
         if (control) {
           const names = [...extras[host].map(e => e.name), "settings hook"];
+          // the positive controls this fixture gives: without them, a lead's clean run proves nothing
+          for (const need of POSITIVE) if (!seen[host].has(need)) throw new Error(label + " lost its positive control: the parent " + need);
           print(label + " got these parent sources: " + (names.filter(n => seen[host].has(n)).join(", ") || "none") +
             "; no positive control (absent for the control too): " + (names.filter(n => !seen[host].has(n)).join(", ") || "none"));
         } else print(label + " got no parent source marker of either host in any request" + (tools ? ", and no parent settings hook ran" : ""));
