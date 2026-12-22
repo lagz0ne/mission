@@ -13,6 +13,8 @@ type Row = [number, string, string[], string, string, string[]];
 const tree = (rows: Record<number, Row>): Proc => ({
   ppid: (p) => rows[p]?.[0] ?? null, comm: (p) => rows[p]?.[1] ?? "", cmdline: (p) => rows[p]?.[2] ?? [], agentId: (p) => rows[p]?.[3] ?? "",
   stdinPeer: (p) => rows[p]?.[4] ?? "", writes: (p) => rows[p]?.[5] ?? [],
+  // the program: its first word; the working folder: /w
+  exe: (p) => rows[p]?.[2]?.[0] ?? "", cwd: () => "/w",
 });
 const ID = "64d5b05a-51e7-4a76-954b-7ac6b06e4d86";
 // supervisor 10 (paseo.pid) -> worker 11 "Paseo Daemon" -> claude 20 -> mission mcp 30 -> the tool call 40
@@ -52,7 +54,7 @@ test("the 4-level chain of Paseo 0.22.3 (provider, launcher helper, worker, daem
 
 test("toolPath gives the chain it read, or the step that fails (scripts/tool-path-probe.ts prints it)", () => {
   expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: tree(launched) })).toEqual({ why: "", chain: [30, 20, 15, 11, 10] });
-  expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "zsh", ["zsh"], "", "", []] }) }).why).toBe("15 above the provider is a shell (zsh)");
+  expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "zsh", ["zsh"], "", "", []] }) }).why).toBe("no daemon above the provider in a shape Paseo runs it (15 is no node -e launcher)");
   expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: tree({ ...launched, 30: [20, "mission", ["/x/mission", "mcp"], ID, "pipe:[77]", []] }) }).why).toBe("its parent 20 does not hold the other end of its stdin");
   expect(toolPath({ mcp: 30, agentId: ID, daemons: [], proc: tree(launched) }).why).toBe("no daemon pid in the homes (paseo.pid)");
   expect(toolPath({ mcp: 30, agentId: ID, daemons: [99], proc: tree(launched) }).why).toBe("no daemon above the provider in a shape Paseo runs it");
@@ -60,6 +62,29 @@ test("toolPath gives the chain it read, or the step that fails (scripts/tool-pat
   // which argv is mission mcp, exactly as cmds/mission.ts runs it: the bin under any name (self), bun on a script
   for (const a of [["/x/mission", "mcp"], ["/x/mission.0.22.3-c515f51", "mcp"], ["bun", "/w/cmds/mission.ts", "mcp"], ["/x/msn", "mcp"]]) expect(isMissionMcp(a)).toBe(true);
   for (const a of [["/x/mission", "lead-mcp"], ["mcp"], ["/x/mission", "mcp", "--x"], ["/x/mission", "x", "mcp"], ["", "mcp"]]) expect(isMissionMcp(a)).toBe(false);
+});
+
+test("codex round 2: the server is this program; the worker and the daemon are Paseo's", () => {
+  const srv = (argv: string[]) => tree({ ...launched, 30: [20, argv[0] ?? "", argv, ID, "socket:[901]", []] });
+  // another MCP server under the same provider (same id, same stdin peer, same ancestors): by name, it is no mission mcp
+  for (const a of [["/x/paseo", "mcp"], ["/x/missionary", "mcp"], ["bun", "/x/other.ts", "mcp"]]) expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: srv(a) }).why).toBe("30 is no mission mcp");
+  for (const a of [["/x/mission", "mcp"], ["/x/mission.0.22.3-c515f51", "mcp"], ["bun", "/w/cmds/mission.ts", "mcp"], ["bun", "cmds/mission.ts", "mcp"]]) expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: srv(a) }).why).toBe("");
+  // a tool call: the server must be the same program as the call (its binary, and its script under a runtime)
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: srv(["/x/mission", "mcp"]), me: { exe: "/x/mission", script: "" } })).toBe(true);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: srv(["/x/term", "mcp"]), me: { exe: "/x/mission", script: "" } })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: srv(["/x/msn", "mcp"]), me: { exe: "/x/msn", script: "" } })).toBe(true);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: srv(["bun", "cmds/mission.ts", "mcp"]), me: { exe: "bun", script: "/w/cmds/mission.ts" } })).toBe(true);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: srv(["bun", "/x/other.ts", "mcp"]), me: { exe: "bun", script: "/w/cmds/mission.ts" } })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: srv(["/x/mission", "mcp"]), me: { exe: "", script: "" } })).toBe(false);
+  // an unrelated worker, in both shapes
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...live, 11: [10, "tmux: server", ["tmux"], "", "", []] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 11: [10, "tmux: server", ["tmux"], "", "", []] }) })).toBe(false);
+  // a paseo.pid that names a process that is not Paseo's (stale), or one with an agent id
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 10: [1, "nginx", ["nginx"], "", "", []] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 10: [1, "Paseo Supervisor", ["node"], "x", "", []] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [20], proc: tree({ ...live, 20: [11, "claude", ["claude"], ID, "", ["socket:[900]", "socket:[901]"]] }) })).toBe(false);
+  // the supervisor's name as /proc has it on the box (cut to 15 signs)
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 10: [1, "Paseo Superviso", ["node"], "", "", []] }) })).toBe(true);
 });
 
 test("a shell is a shell: mission mcp under a shell, a command under the provider's shell, another agent's id, no daemon", () => {
