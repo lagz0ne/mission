@@ -200,7 +200,7 @@ test("two open leads for one mission: no chat, no start, stop or retire; the foo
   const foot = () => document.querySelector("[data-admin='mission/zero-issues']");
   await expect
     .poll(() => foot()?.querySelector("[data-many-leads]")?.textContent)
-    .toBe("2 leads run (here, far). Run mission doctor to keep one.");
+    .toBe("2 leads run. Run mission doctor to keep one (here, far).");
   expect(document.querySelector("[data-chat-pane]")).toBeNull();
   expect(foot()?.textContent).not.toContain("Actions");
   // the menu row: an error, not a lead at work
@@ -292,6 +292,8 @@ test("a far lead retires from its foot: its turn stopped through its host, and t
   await new Promise((done) => setTimeout(done, 200));
   expect(paneText()).toContain("Built on far.");
   expect(footWord()).toBe("The mission retires");
+  // in sight, also on a phone, whose header shows the word only when there is no menu to hold it
+  expect(footLine()?.querySelector("[data-lead-word]")?.checkVisibility()).toBe(true);
   expect(footText()).not.toContain("No lead");
   // and no menu while it runs: no Start a lead, no second retire
   expect(named(footOrBody(), "Actions")).toBeUndefined();

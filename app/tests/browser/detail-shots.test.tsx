@@ -34,9 +34,7 @@ const shoot = async (width: number, slug: string, word: string) => {
   await act(() => screen.tab.run(setChat, { input: false }));
   const at = (sel: string) => screen.element.querySelector(sel);
 
-  await expect
-    .poll(() => at("[data-brief-foot]")?.textContent, { timeout: 10_000 })
-    .toContain(word);
+  await expect.poll(() => at("[data-admin]")?.textContent, { timeout: 10_000 }).toContain(word);
   await expect.poll(() => at("[aria-label='Where it works']")).not.toBeNull();
   await both(`${slug}-${width}`, at("[data-brief-pane]"));
   await both(`${slug}-${width}-head`, at("[data-head]"));

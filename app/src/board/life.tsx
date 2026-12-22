@@ -1,7 +1,7 @@
 import { resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { Archive, Check, ChevronUp, Circle, Play, Plus, Square, X } from "lucide-react";
+import { Archive, Check, ChevronDown, Circle, Play, Plus, Square, X } from "lucide-react";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 
 import { CopyButton } from "@/components/copy";
@@ -595,12 +595,61 @@ function FootMenu({ busy, children }: { busy: boolean; children: ReactNode }) {
         render={<Button variant="plain" className="shrink-0" />}
       >
         Actions
-        {busy ? <Spinner /> : <ChevronUp />}
+        {busy ? <Spinner /> : <ChevronDown />}
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="end" className="min-w-48">
+      <DropdownMenuContent side="bottom" align="end" className="min-w-48">
         {children}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * What a command said, under the header's line, over the page: a stop that failed, or what a start or retire said. Its
+ * × puts it away, so it covers nothing for long.
+ */
+function SaidBoxes(props: {
+  stopped: { kind: string; error?: string } | undefined;
+  /** each command's last word (retire, start): one box each, so one put away hides no other */
+  ran: readonly (Ran | undefined)[];
+  /** what each box's × runs: it clears that command's word (stop, retire, start), so a retry's word shows again */
+  onPut: readonly (() => void)[];
+}) {
+  return (
+    <div className="absolute top-full right-0 z-30 mt-1 flex max-h-[calc(100dvh-4rem)] flex-col items-end gap-1 overflow-y-auto empty:hidden">
+      {props.stopped?.kind === "failed" ? (
+        <SaidBox onPut={props.onPut[0]}>
+          <FootSaid stopped={props.stopped} ran={undefined} />
+        </SaidBox>
+      ) : null}
+      {props.ran.map((one, at) =>
+        one ? (
+          <SaidBox key={at} onPut={props.onPut[at + 1]}>
+            <FootSaid stopped={undefined} ran={one} />
+          </SaidBox>
+        ) : null,
+      )}
+    </div>
+  );
+}
+
+/** One said box, with its × (SaidBoxes). */
+function SaidBox({ children, onPut }: { children: ReactNode; onPut?: () => void }) {
+  return (
+    <div
+      data-admin-said
+      className="flex w-max max-w-80 items-start gap-2 rounded-md border bg-popover py-1.5 pr-1.5 pl-2.5 shadow-md"
+    >
+      <div className="flex min-w-0 flex-col gap-1">{children}</div>
+      <button
+        type="button"
+        aria-label="Put away"
+        onClick={onPut}
+        className="grid size-5 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+      >
+        <X className="size-3.5" />
+      </button>
+    </div>
   );
 }
 
@@ -619,6 +668,18 @@ function FootSaid(props: {
   );
 }
 
+/**
+ * The header line's word: it gives way first, for the mission's name; on a phone it is in the menu alone, but a retire
+ * that runs has no menu, so its word stays.
+ */
+function HeadWord(props: { retiring: boolean; far: LeadAt | undefined; status: string }) {
+  return (
+    <span className={cn("flex max-w-56 min-w-0", !props.retiring && "max-sm:hidden")}>
+      <FootWord retiring={props.retiring} far={props.far} status={props.status} />
+    </span>
+  );
+}
+
 /** The foot's line: how the lead is, and its one menu of commands, busy while one runs. */
 function FootLine(props: {
   lead: { id: string; status: string } | undefined;
@@ -634,21 +695,30 @@ function FootLine(props: {
   onStart: () => void;
   onStop: () => void;
   onRetire: () => void;
+  /** an asleep lead's word, at the top of the menu (the header has no room for a second line) */
+  asleep?: ReactNode;
 }) {
+  const status = props.unknown ? "unknown" : (props.lead?.status ?? "");
+
   return (
     <div
       data-admin-lead
       data-far-lead={props.far?.server}
-      className="flex min-w-0 items-center gap-3"
+      className="flex min-w-0 items-center gap-3 max-sm:gap-2"
     >
-      <FootWord
-        retiring={props.retiring}
-        far={props.far}
-        status={props.unknown ? "unknown" : (props.lead?.status ?? "")}
-      />
+      <HeadWord retiring={props.retiring} far={props.far} status={status} />
       {/* a retire that runs: nothing to do here until it ends */}
       {props.retiring ? null : (
         <FootMenu busy={props.busy || props.stopping}>
+          {/* the lead's word whole: the header's line may cut it (a far host out of reach says why here) */}
+          <div data-admin-word className="flex max-w-64 px-2.5 py-1.5 [&_*]:whitespace-normal">
+            <FootWord
+              retiring={props.retiring}
+              far={props.far}
+              status={status}
+            />
+          </div>
+          {props.asleep}
           <Commands look={{ kind: "foot" }} {...props} far={props.far !== undefined || props.unknown} />
         </FootMenu>
       )}
@@ -720,8 +790,10 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const working = lead?.status === "running";
   // a host out of reach: its lead cannot be told anything now
   const busy = [life.status, retire.status].includes("pending") || Boolean(far?.stale);
+  // in the mission's header (pair-phone, the human 12-22: "kill that footer ... administrative button to header area"):
+  // the lead's word and Actions on the header's line; what a command said drops under it, over the page
   return (
-    <div className="flex flex-col gap-2">
+    <div className="relative flex min-w-0 items-center">
       <span hidden ref={hold.of(key)} />
       <FootLine
         lead={lead}
@@ -734,9 +806,18 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
         onStart={() => life.run({ input: { project, slug, goal: "", command: "start" } })}
         onStop={() => ask.run({ input: { ask: "stop", key } })}
         onRetire={() => ask.run({ input: { ask: "retire", key } })}
+        asleep={
+          <div className="max-w-64 px-2.5 py-1.5 empty:hidden">
+            <SleepHint lead={lead} look={{ kind: "foot" }} />
+          </div>
+        }
       />
-      <SleepHint lead={lead} look={{ kind: "foot" }} />
-      <FootSaid stopped={halt.data} ran={retire.data ?? life.data} />
+      {/* each result its own box, keyed by it: one put away stays away, and a new one shows */}
+      <SaidBoxes
+        stopped={halt.data}
+        ran={[retire.data, life.data]}
+        onPut={[halt.reset, retire.reset, life.reset]}
+      />
       <FootAsks
         project={project}
         slug={slug}

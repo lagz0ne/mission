@@ -266,7 +266,7 @@ test("a mission with no lead: what to do with it first, line by line; what waits
   // The mission's screen loads lazily: a busy test host takes longer than a second for the first.
   await expect.poll(() => brief()?.textContent, { timeout: 10_000 }).toContain("Which logo?");
   // no lead: what to do with it sits in the brief's dock, under what scrolls: no lead, and one menu (start one; retire)
-  const admin = element.querySelector("[data-brief-pane] > footer > [data-admin='mission/asks']");
+  const admin = element.querySelector("[data-admin='mission/asks']");
   if (!admin) throw new Error("no admin dock");
   expect(element.querySelector("[data-brief] [data-admin]")).toBeNull();
   expect(admin.querySelector("[data-admin-lead]")?.textContent).toContain("No lead");
@@ -289,7 +289,7 @@ test("a mission with no lead: what to do with it first, line by line; what waits
   await close();
 });
 
-test("the phone brief starts with content and keeps progress and actions at its foot", async () => {
+test("the phone brief: its header holds what to do with the mission, then its content, and progress at its foot", async () => {
   const { element, close } = await open("/m/mission/asks");
   const pane = () => element.querySelector("[data-brief-pane]");
 
@@ -297,33 +297,33 @@ test("the phone brief starts with content and keeps progress and actions at its 
     .poll(() => pane()?.querySelector("[data-head]")?.textContent, { timeout: 10_000 })
     .toContain("1 of 2");
 
-  // three parts, in order: the head, what scrolls, the foot; the head and the line are not in what scrolls
+  // three parts: the header (pair-phone: what to do with the mission, as the top bar has it wide), what scrolls, the
+  // head with progress, shown at the foot; none of them in what scrolls, and no foot of commands left
   const parts = [...(pane()?.children ?? [])];
   const named = (one: Element) =>
-    one.hasAttribute("data-head")
-      ? "head"
-      : one.hasAttribute("data-brief")
-        ? "brief"
-        : one.tagName.toLowerCase();
-  expect(parts.map(named)).toEqual(["head", "brief", "footer"]);
-  const [head, middle, foot] = parts;
-  if (!head || !middle || !foot) throw new Error("no brief parts");
-  expect(head.hasAttribute("data-head")).toBe(true);
-  expect(middle.hasAttribute("data-brief")).toBe(true);
+    [
+      ["data-head", "head"],
+      ["data-brief", "brief"],
+      ["data-brief-top", "top"],
+    ].find(([attribute]) => one.hasAttribute(attribute ?? ""))?.[1] ?? one.tagName.toLowerCase();
+  expect(parts.map(named)).toEqual(["top", "head", "brief"]);
+  const [top, head, middle] = parts;
+  if (!top || !head || !middle) throw new Error("no brief parts");
   expect(middle.querySelector("[data-head], [data-admin]")).toBeNull();
-  expect(foot.querySelector("[data-admin='mission/asks']")).not.toBeNull();
+  // what to do with the mission lies over the header row, at its right end
+  const admin = (
+    element.querySelector("[data-admin='mission/asks']") ?? document.body
+  ).getBoundingClientRect();
+  const row = top.getBoundingClientRect();
+  expect(admin.top).toBeGreaterThanOrEqual(row.top);
+  expect(admin.bottom).toBeLessThanOrEqual(row.bottom);
 
-  // docked: only the middle scrolls, the progress and actions below it, held at their size
+  // docked: only the middle scrolls, the header above it and the progress below it, held at their size
   expect(getComputedStyle(middle).overflowY).toBe("auto");
-  expect([getComputedStyle(head).flexShrink, getComputedStyle(foot).flexShrink]).toEqual([
-    "0",
-    "0",
-  ]);
-  expect(middle.getBoundingClientRect().top).toBe(pane()?.getBoundingClientRect().top);
+  expect([getComputedStyle(top).flexShrink, getComputedStyle(head).flexShrink]).toEqual(["0", "0"]);
+  expect(top.getBoundingClientRect().top).toBe(pane()?.getBoundingClientRect().top);
+  expect(middle.getBoundingClientRect().top).toBe(top.getBoundingClientRect().bottom);
   expect(head.getBoundingClientRect().top).toBe(middle.getBoundingClientRect().bottom);
-  expect(foot.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-    head.getBoundingClientRect().bottom,
-  );
 
   await close();
 });
@@ -340,11 +340,7 @@ test("a mission with a lead opens on its chat; its brief beside it: its line, an
   expect(element.querySelector("[data-swipe] [aria-label='Back to the missions']")).toBeNull();
   expect(head()).not.toContain("lead-1");
   expect(element.querySelector("[data-brief] textarea")).toBeNull();
-  expect(
-    element.querySelector(
-      "[data-brief-pane] > footer > [data-admin='mission/app'] [data-admin-lead]",
-    ),
-  ).not.toBeNull();
+  expect(element.querySelector("[data-admin='mission/app'] [data-admin-lead]")).not.toBeNull();
 
   // nothing blocks: no Blockers; the road in its groups, In progress (the leg that moves now, marked), then Finished
   expect(element.querySelector("[aria-label='Blockers']")).toBeNull();

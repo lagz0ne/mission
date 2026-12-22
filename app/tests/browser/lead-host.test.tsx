@@ -23,7 +23,7 @@ const open = async (slug: string, given: Omit<Parameters<typeof openMission>[1],
 
   const facts = () => screen.element.querySelector("[data-facts]");
   await expect
-    .poll(() => screen.element.querySelector("[data-brief-foot]")?.textContent, { timeout: 10_000 })
+    .poll(() => screen.element.querySelector("[data-admin]")?.textContent, { timeout: 10_000 })
     .toMatch(/lead/i);
 
   const texts = (tag: string) =>

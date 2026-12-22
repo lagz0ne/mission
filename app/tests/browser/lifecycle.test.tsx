@@ -349,11 +349,12 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
 
   const lead = (slug: string) =>
     element.querySelector(`[data-admin="mission/${slug}"]`) ?? document.createElement("section");
-  await expect.poll(() => lead("sleepy").textContent).toContain("Its lead sleeps");
+  await expect.poll(() => lead("sleepy").textContent).toContain("The lead sleeps");
 
-  // A lead that sleeps is still the lead: its menu has no Start a lead, so no second one starts.
+  // A lead that sleeps is still the lead: its menu says why it sleeps, and has no Start a lead, so no second one starts.
   await click(button(lead("sleepy"), "Actions"));
   await expect.poll(() => menuItem("Stop")).toBeDefined();
+  expect(document.querySelector("[role='menu']:not([data-closed])")?.textContent).toContain("Its lead sleeps");
   expect(menuItem("Start a lead")).toBeUndefined();
   await act(async () =>
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),

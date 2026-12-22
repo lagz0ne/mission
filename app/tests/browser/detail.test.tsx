@@ -19,9 +19,7 @@ const open = async (width: number, slug = "long") => {
 
   await act(() => screen.tab.run(setChat, { input: false }));
   const at = (sel: string) => screen.element.querySelector<HTMLElement>(sel);
-  await expect
-    .poll(() => at("[data-brief-foot]")?.textContent, { timeout: 10_000 })
-    .toMatch(/lead/i);
+  await expect.poll(() => at("[data-admin]")?.textContent, { timeout: 10_000 }).toMatch(/lead/i);
   return { ...screen, at };
 };
 
@@ -60,7 +58,7 @@ test("a main checkout says so in the facts", async () => {
 
 test("the foot's action button is compact: its content's width, 32 px tall on a computer", async () => {
   const { at } = await open(1440);
-  const box = at("[data-brief-foot] button[aria-haspopup='menu']")?.getBoundingClientRect();
+  const box = at("[data-admin] button[aria-haspopup='menu']")?.getBoundingClientRect();
   expect(box?.height).toBe(32);
   expect(box?.width ?? 999).toBeLessThan(110);
 });

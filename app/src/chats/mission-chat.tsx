@@ -424,6 +424,30 @@ function AskLine(props: {
 }
 
 /**
+ * What to do with the mission (Admin), drawn once in the mission's strip, which stays as the width changes: over the top
+ * bar's right end when wide, over a phone's header row (the chat's name row, or the brief's top row) when narrow. So a
+ * start or retire on its way keeps its state through a turn of the phone. The rows keep its width free (--admin-w).
+ */
+function AdminSpot({ project, slug }: Key) {
+  return (
+    <div
+      data-admin-spot
+      ref={(node) => {
+        const strip = node?.parentElement;
+        if (!node || !strip) return;
+
+        const watch = new ResizeObserver(() => strip.style.setProperty("--admin-w", `${node.offsetWidth}px`));
+        watch.observe(node);
+        return () => watch.disconnect();
+      }}
+      className="absolute top-0 right-6 z-30 flex h-11 items-center max-sm:right-1 max-sm:h-10"
+    >
+      <Admin project={project} slug={slug} />
+    </div>
+  );
+}
+
+/**
  * A mission's doer (doerOf), once its chat can be read: here, or on its linked host once homes routes it there
  * (far-homes.ts). None: a solo mission.
  */
@@ -555,15 +579,17 @@ function Chats({
         brief.run({ input: true });
       }}
     >
-      <h1
-        data-mission-name
-        title={key}
-        className="flex shrink-0 justify-center px-3 py-1 text-xs font-medium sm:hidden"
+      {/* a phone's header: the mission's name, and what to do with the mission (the top bar has both wide) */}
+      <div
+        data-phone-head
+        className="flex h-10 shrink-0 items-center gap-2 pr-[calc(var(--admin-w,0px)+0.5rem)] pl-3 sm:hidden"
       >
-        <span className="max-w-2/5 truncate font-normal text-muted-foreground">{project}</span>
-        <span className="font-normal text-muted-foreground">/</span>
-        <span className="truncate">{slug}</span>
-      </h1>
+        <h1 data-mission-name title={key} className="flex min-w-0 flex-1 text-xs font-medium">
+          <span className="max-w-2/5 truncate font-normal text-muted-foreground">{project}</span>
+          <span className="font-normal text-muted-foreground">/</span>
+          <span className="truncate">{slug}</span>
+        </h1>
+      </div>
       {/* the lead's chat keeps its place in the tree as a doer comes or goes: its scroll, its draft and its open
           lines stay; the doer full screen lies over it */}
       <div
@@ -908,6 +934,8 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
     >
       <BriefStrip project={project} slug={slug} lead={lead} />
       <BriefEdge lead={lead} />
+      {/* a phone: the brief's top row is its header, where what to do with the mission lies (AdminSpot) */}
+      <div data-brief-top aria-hidden="true" className="h-10 shrink-0 border-b sm:hidden" />
       <Head project={project} slug={slug} lead={lead} />
       <div data-brief className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl pb-6">
@@ -920,13 +948,6 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
         </div>
       </div>
       <DoerDock project={project} slug={slug} />
-      <footer
-        data-brief-foot
-        className="shrink-0 border-t bg-card max-sm:order-2 sm:pb-[env(safe-area-inset-bottom)]"
-      >
-        {/* what to do with the mission: start or stop its lead, retire it */}
-        <Admin project={project} slug={slug} />
-      </footer>
     </section>
   );
 }
@@ -1148,6 +1169,8 @@ export function MissionChat({ project, slug }: Key) {
                   </Button>
                 </Tip>
               ) : null}
+              {/* room for what to do with the mission, which lies over this line (AdminSpot) */}
+              <span aria-hidden="true" className="w-(--admin-w,0px) shrink-0" />
             </>
           }
         >
@@ -1169,6 +1192,8 @@ export function MissionChat({ project, slug }: Key) {
             <Marks project={project} slug={slug} />
           </h1>
         </TopBar>
+        {/* keyed by the mission: what a command said there stays there */}
+        <AdminSpot key={`${project}/${slug}`} project={project} slug={slug} />
         <div className="relative flex min-h-0 flex-1">
           {lead ? <ChatPane project={project} slug={slug} lead={lead} /> : null}
           <BriefPane project={project} slug={slug} lead={lead} />

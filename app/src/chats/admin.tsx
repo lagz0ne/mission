@@ -5,7 +5,8 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { leadOf, type LeadAt } from "@/paseo/lead-of";
 
-// What to do with a mission, docked at the foot of its brief, one line (the human, 12-14: "some administrative
+// What to do with a mission, in its header (pair-phone, the human 12-22: "making the administrative button to header
+// area. Those buttons are not commonly needed"; before, docked at the foot of its brief), one line (the human, 12-14: "some administrative
 // functions should be moved to the current footer (actually, only the stop and retire or creating lead stuff)"): no
 // lead, start one; a lead, stop its turn; retire either way. They run as a mission's held menu does
 // (src/board/life.tsx, LeadAdmin). The worktree and the page are at the end of the brief (./brief-more.tsx).
@@ -15,7 +16,7 @@ import { leadOf, type LeadAt } from "@/paseo/lead-of";
 
 type Key = { project: string; slug: string };
 
-/** The dock of a brief: the lead's line, what a command said under it. */
+/** The header's lead line: its word and Actions; what a command said drops under it. */
 export function Admin({ project, slug }: Key) {
   const leads = useResource(leadOf);
   const farLeads = useData(bridge.live.farLeads.where({}));
@@ -27,8 +28,12 @@ export function Admin({ project, slug }: Key) {
   );
 
   return (
-    <section aria-label="Lead" data-admin={`${project}/${slug}`}>
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-2.5 px-6 py-3 max-sm:px-4">
+    <section
+      aria-label="Lead"
+      data-admin={`${project}/${slug}`}
+      className="flex min-w-0 items-center"
+    >
+      <div className="flex min-w-0 items-center">
         {pick.kind === "many" ? (
           <ManyFoot leads={pick.leads} />
         ) : (
@@ -50,9 +55,12 @@ function ManyFoot({ leads }: { leads: LeadAt[] }) {
       data-admin-lead
       data-many-leads={leads.length}
       role="alert"
-      className="text-xs text-destructive"
+      title={`${leads.length} leads run. Run mission doctor to keep one (${where}).`}
+      // up to three short lines in the header's height; the step first, so a cut takes only hosts
+      className="line-clamp-3 max-w-72 text-xs leading-[14px] text-destructive"
     >
-      {leads.length} leads run ({where}). Run mission doctor to keep one.
+      {/* the step first: the line may be cut, and only the hosts go then */}
+      {leads.length} leads run. Run mission doctor to keep one ({where}).
     </p>
   );
 }

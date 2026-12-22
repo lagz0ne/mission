@@ -43,7 +43,7 @@ const places = (root: HTMLElement) =>
     "[aria-label='Facts'] dl",
     "[aria-label='Road']",
     "[aria-label='Where it works']",
-    "[data-brief-foot]",
+    "[data-admin]",
   ].map((sel) => {
     const rect = root.querySelector(sel)?.getBoundingClientRect();
     return `${sel}: ${Math.round(rect?.top ?? -1)}+${Math.round(rect?.height ?? -1)}`;

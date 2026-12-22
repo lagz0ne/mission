@@ -11,7 +11,7 @@ import { click, leg, mission, named, openMission } from "./mission-screen";
 // the end of the brief; the asks a flat stack, as the road's groups.
 
 const foot = (element: HTMLElement) =>
-  element.querySelector("[data-brief-pane] > footer") ?? document.createElement("footer");
+  element.querySelector("[data-admin]") ?? document.createElement("section");
 
 const words = (within: Element) =>
   [...within.querySelectorAll("button")].map((one) => one.textContent?.trim());

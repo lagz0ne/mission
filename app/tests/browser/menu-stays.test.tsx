@@ -234,7 +234,7 @@ const parts = (element: HTMLElement) => ({
     element.querySelector<HTMLElement>(
       `[aria-label='Missions menu'] li[data-mission='mission/${slug}'] a`,
     ),
-  here: (slug: string) => element.querySelector(`[data-brief-pane] [data-admin='mission/${slug}']`),
+  here: (slug: string) => element.querySelector(`[data-admin='mission/${slug}']`),
   width: (selector: string) => element.querySelector(selector)?.getBoundingClientRect().width ?? 0,
   place: () => {
     const menu = element.querySelector("[aria-label='Missions menu']");

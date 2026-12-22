@@ -6,14 +6,15 @@ import { askFoot, forgetFoot } from "@/board/admin";
 
 import { click, leg, mission, named, openMission } from "./mission-screen";
 
-// The brief's foot (b-foot-squeeze, the human 12-15: "the footer is very squeezed. Those buttons should be combined to
+// The mission's lead line, in its header since pair-phone (the human 12-22: "kill that footer ... administrative button
+// to header area"); before, the brief's foot (b-foot-squeeze, the human 12-15: "the footer is very squeezed. Those buttons should be combined to
 // one with selectable options, it's important and should not be easy to make mistake from"): the lead's word, and one
 // menu button (as GitHub's and Vercel's actions menus) that lists the commands. A pick that cannot be undone asks
-// first, Keep in focus; nothing wraps or runs off, on a phone or in the brief's column beside the chat.
+// first, Keep in focus; nothing wraps or runs off, on a phone or in the brief's column beside the chat. The menu opens
+// with the lead's word whole (the header's line may cut it).
 
 const foot = (element: HTMLElement) =>
-  element.querySelector<HTMLElement>("[data-brief-pane] > footer") ??
-  document.createElement("footer");
+  element.querySelector<HTMLElement>("[data-admin]") ?? document.createElement("section");
 
 /** The open menu (one shutting may still be on its way out). */
 const menu = () =>
@@ -37,6 +38,8 @@ const oneLine = async (element: HTMLElement, word: string) => {
   await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain(word);
   const box = foot(element);
 
+  // the brief has no foot left
+  expect(element.querySelector("[data-brief-pane] > footer")).toBeNull();
   const buttons = [...box.querySelectorAll("button")];
   expect(buttons.map((one) => one.textContent?.trim())).toEqual(["Actions"]);
   const trigger = buttons[0] ?? document.createElement("button");
@@ -51,7 +54,7 @@ const oneLine = async (element: HTMLElement, word: string) => {
     const rect = one.getBoundingClientRect();
     return Math.round(rect.top + rect.height / 2);
   };
-  const middles = [...row.children].map(middle);
+  const middles = [...row.children].filter((one) => one.checkVisibility()).map(middle);
   expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
 
   return trigger;
@@ -110,11 +113,11 @@ const foots = async (width: number, height: number) => {
   await browser.viewport(414, 896);
 };
 
-test("on a phone (393 px) the foot is the lead's word and one menu button; a pick that cannot be undone asks first", async () => {
+test("on a phone (393 px) the header holds the lead's word and one menu button, and the brief no foot; a pick that cannot be undone asks first", async () => {
   await foots(393, 852);
 }, 30_000);
 
-test("on a computer, in the brief's column beside the chat, the foot is one line too, with the same menu", async () => {
+test("on a computer, the header holds the lead's line too, with the same menu, and the brief no foot", async () => {
   await foots(1440, 900);
 }, 30_000);
 
@@ -157,6 +160,9 @@ test("a stop from the foot that does not go says why under its line", async () =
   await expect.poll(() => foot(element).textContent).toContain("Not stopped:");
   expect(foot(element).textContent).toContain("lead-stuck did not stop");
   expect(stopped).toEqual([]);
+  // over the page, under the header's line: its × puts it away
+  await click(foot(element).querySelector<HTMLElement>("[aria-label='Put away']"));
+  await expect.poll(() => foot(element).querySelector("[data-admin-said]")).toBeNull();
 
   await close();
   await browser.viewport(414, 896);
