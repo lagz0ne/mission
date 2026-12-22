@@ -550,12 +550,15 @@ In the ledger: `mission ledger mission/app --verify`.
   joinHosts in server/host-list.ts, which a page cannot load; tests/host-names.test.ts holds the two the same) and its
   reach: unread, on, out. A config entry for a host not listed now keeps its name, out. Mission.host is the ledger's
   last "host:" step (hostOf, ledgers.server.ts). leadOf takes host and hosts (hostRead: by name, else server id, as
-  findHost); a mission row not loaded yet passes null: not known. Each watch has a turn; a let-go watch's late word is
-  dropped. Not done (xr-s8b): mission-row.tsx Key, row-menu.tsx and mission-chat.tsx still pass no host (mediator-2
+  findHost); a mission row not loaded yet passes null: not known. farReach keeps joinHosts order and the first of two
+  same names, so a server id finds the listed host before a config entry. A host step keeps a label with spaces
+  ("host: Build Mac (main folder ... there; gen 3)" reads "Build Mac"); the CLI's own hostNote reads only the first
+  word. Each watch has a turn; a let-go watch's late word is dropped. Live src-206e05f (12-22 00:15). Not done (xr-s8b): mission-row.tsx Key, row-menu.tsx and mission-chat.tsx still pass no host (mediator-2
   holds them), and cmds/browser.tsx (bugee's) does not seed farReach from the first data, so a far mission reads "not
-  known" until the socket brings it.
+  known" until the socket brings it. Until xr-s8b, the row and chat can still show an old local lead while the foot
+  says not known (codex round 7).
 - mission-row-shift.test.tsx fails in each full tinker check (12-21) and passes alone: leg row-shift-flake.
-  On a busy box other browser tests fail too (chat-scroll-shift, genui-files, file-panel); each passes alone.
+  On a busy box other browser tests fail too (chat-scroll-shift, genui-files, file-panel, profiles); each passes alone.
   genui-files.test.tsx failed once in a full run (15:38) and passes alone.
 - scripts/sweep.ts:283 (bugee's f4cab89b) fails the complexity rule on main: tinker check stops at rules. Told bugee;
   my checks ran with that line changed locally, not committed.
