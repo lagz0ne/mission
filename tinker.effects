@@ -184,6 +184,12 @@ mcp.refusal ok writes{}
 mcp.refusal toolLine writes{}
 mcp.serve value writes{}
 mcp.wrong value writes{}
+memory.fit value writes{}
+memory.gone value writes{}
+memory.kinds value writes{}
+memory.notes value writes{}
+memory.notice value writes{}
+memory.text value writes{}
 mission.main value writes{mission.caller}
 mission.main value writes{}
 pair.doerCap value writes{}

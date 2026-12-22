@@ -7,6 +7,7 @@ import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, s
 import { notLanded, notLandedLine } from "./landed.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
 import { flock } from "./lock.ts";
+import { memoryText } from "./memory.ts";
 import { gate } from "./who.ts";
 
 const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
@@ -271,7 +272,12 @@ export function roadLines(c: Ctx, m: Mission, all = false): string[] {
   return out;
 }
 /** road <project/slug> [--all] */
-export async function cmdRoad(c: Ctx, a: string[]): Promise<void> { for (const l of roadLines(c, split(c, a[0]), a[1] === "--all")) c.w(l); }
+export async function cmdRoad(c: Ctx, a: string[]): Promise<void> {
+  // --memory (the lead's yes 12-22 16:0x): the recall of the mission alone (server/core/memory.ts), --all with it: every
+  // note, no budget; plain road as it was
+  if (a.slice(1).includes("--memory")) { const m = split(c, a[0]); for (const l of memoryText(`${m.p}/${m.s}`, readLedger(lfile(c, m)), c.now(), a.slice(1).includes("--all"))) c.w(l); return; }
+  for (const l of roadLines(c, split(c, a[0]), a[1] === "--all")) c.w(l);
+}
 
 /** "7/12 ▶p3,p4": the road in one word, for status. */
 export function roadShort(all: readonly Leg[]): string {

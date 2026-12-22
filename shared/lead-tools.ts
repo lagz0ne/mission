@@ -7,7 +7,7 @@ const mission: Prop = { type: "string", description: "the mission, <project>/<sl
 
 export const TOOLS: Tool[] = [
   { name: "road", description: "The road of a mission: its legs, done, now, next, ask or cut. Every report to the human starts with it.",
-    props: { mission, all: { type: "boolean", description: "every done leg too" } }, required: ["mission"], writes: false },
+    props: { mission, all: { type: "boolean", description: "every done leg too" }, memory: { type: "boolean", description: "the memory of the mission instead: the human's words, the decisions, fresh findings" } }, required: ["mission"], writes: false },
   { name: "leg", description: "Set a leg of the road: done (with the sha), now, next, ask (waits on the human: your pick, one reason, by when) or cut.",
     props: { mission, leg: { type: "string", description: "the leg's name" }, state: { type: "string", description: "the new state", enum: ["done", "now", "next", "ask", "cut"] },
       what: { type: "string", description: "what the leg is, short; with the sha when done; empty keeps the leg's text" }, after: { type: "string", description: "put a new leg after this leg" },

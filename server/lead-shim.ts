@@ -293,7 +293,7 @@ function parse(argv) {
     stop("usage: mission terms [--read <terminal> | --keys <terminal> \"<text>\" [--enter]] (quote a text with spaces)", 2);
   }
   const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"], claim: ["--leg"], free: ["--leg"], term: ["--name", "--wait"] }[cmd] || [];
-  const bools = { road: ["--all"], ledger: ["--all"], free: ["--all"], send: ["--ask", "--fyi", "--now"] }[cmd] || [];
+  const bools = { road: ["--all", "--memory"], ledger: ["--all"], free: ["--all"], send: ["--ask", "--fyi", "--now"] }[cmd] || [];
   const f = {}, p = [];
   let words = false;
   for (let i = 0; i < rest.length; i++) {
@@ -308,7 +308,7 @@ function parse(argv) {
   const n = (lo, hi, use) => { if (p.length < lo || p.length > hi) stop("usage: mission " + cmd + " " + use + " (quote a text with spaces)", 2); };
   switch (cmd) {
     case "ledger":
-    case "road": n(1, 1, "<project>/<slug> [--all]"); return { mission: p[0], ...(f["--all"] ? { all: true } : {}) };
+    case "road": n(1, 1, "<project>/<slug> [--all]"); return { mission: p[0], ...(f["--all"] ? { all: true } : {}), ...(f["--memory"] ? { memory: true } : {}) };
     case "leg": {
       n(3, 4, "<project>/<slug> <leg> done|now|next|ask|cut [\"<what>\"] [--after <leg>] [--under <leg>] [--waits <leg>,<leg>]");
       const a = { mission: p[0], leg: p[1], state: p[2], what: p[3] === undefined ? "" : p[3] };
@@ -614,10 +614,14 @@ async function hookStart() {
     return x && typeof x.out === "string" ? { code: typeof x.exit === "number" ? x.exit : 1, out: x.out } : { code: 1, out: "" };
   };
   const [ledger, road, rules] = await Promise.all([read("ledger"), read("road"), read("rules")]);
+  // the memory of the mission (memory-build), as home's hook shows it; a home without the flag: none
+  const mr = await homeCall(lead, "tools/call", { name: "road", arguments: { mission: k, memory: true } }, HOOK_READ_MS), mx = mr && mr._meta && mr._meta.mission;
+  const mo = mx && typeof mx.out === "string" && mx.exit === 0 ? mx.out.replace(/\n+$/, "") : "";
+  const memory = mo.startsWith("Memory of ") && !/^Memory of \S+: none yet/.test(mo) ? mo + "\n\n" : "";
   if (ledger.code !== 0) return "";
   const cut = (t) => t.replace(/\n+$/, "");
   // word for word as home's hook (server/core/hooks.ts sessionStartHook)
-  return "Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n" + (road.code === 0 ? cut(road.out) : "") + "\n\n" + cut(ledger.out)
+  return "Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n" + (road.code === 0 ? cut(road.out) : "") + "\n\n" + memory + cut(ledger.out)
     + "\nBefore you act on a stream, run: mission ledger " + k + " --verify\nYour next report to the human starts with: mission road " + k + "\n"
     + "\nYour mission rules (the summary can drop them):\n" + cut(rules.out) + "\n";
 }

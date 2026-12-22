@@ -5,12 +5,22 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { agentFiles, agentRecords } from "./ctx.ts";
+import { S } from "./jq.ts";
+import { type Leg, type Line, legs, lstate, namedFor, readLedger, wordFor } from "./ledger.ts";
+import { ownerOf } from "./who.ts";
 
 export interface Lead { project: string; mission: string }
 /** The mission of a lead, from the labels of its agent; null for each other agent. */
 export function leadOf(labels: Record<string, unknown> | null | undefined): Lead | null {
   const L = labels ?? {};
   return L.role === "lead" && typeof L.project === "string" && L.project !== "" && typeof L.mission === "string" && L.mission !== "" ? { project: L.project, mission: L.mission } : null;
+}
+
+/** The mission of a doer, from the labels of its agent (role=doer, as mission doer start sets them); null for each
+ *  other agent. */
+export function doerOf(labels: Record<string, unknown> | null | undefined): Lead | null {
+  const L = labels ?? {};
+  return L.role === "doer" && typeof L.project === "string" && L.project !== "" && typeof L.mission === "string" && L.mission !== "" ? { project: L.project, mission: L.mission } : null;
 }
 
 /** The word after "WAITING:" on the last line of the text a turn ended with, as written; null when it ends with no such line. */
@@ -189,7 +199,7 @@ export function holdReason(cfg: Config, L: Lead, facts: TurnFacts, agentId: stri
 /** Runs a mission command and gives what it printed. */
 export type Run = (argv: string[]) => Promise<{ code: number; stdout: string }>;
 /** How long each command of the hook may take, in seconds, as the bash hook gave them with "timeout". */
-export const HOOK_SECONDS = { ledger: 20, road: 20, board: 30, rules: 10 };
+export const HOOK_SECONDS = { ledger: 20, road: 20, board: 30, rules: 10, leg: 20 };
 /** A command that takes too long counts as failed, with no output (exit 124, as "timeout" gives): the rest of the hook still speaks. */
 const within = (run: Run, argv: string[], seconds: number): Promise<{ code: number; stdout: string }> => new Promise((done) => {
   const timer = setTimeout(() => done({ code: 124, stdout: "" }), seconds * 1000);
@@ -201,11 +211,17 @@ const within = (run: Run, argv: string[], seconds: number): Promise<{ code: numb
 function compactKit() {
   const cut = (text: string): string => text.replace(/\n+$/, "");
   type Ran = { code: number; stdout: string };
+  // the memory of the mission (mission road <key> --memory, memory-build): "" when it has none, or the read fails (a
+  // mission CLI from before the flag says so on stderr and exits 1)
+  async function memoryOf(k: string, run: (argv: string[]) => Ran | Promise<Ran>): Promise<string> {
+    const r = await run(["road", k, "--memory"]), out = r.code === 0 ? cut(r.stdout) : "";
+    return out.startsWith("Memory of ") && !/^Memory of \S+: none yet/.test(out) ? out + "\n\n" : "";
+  }
   async function compactText(p: string, s: string, run: (argv: string[]) => Ran | Promise<Ran>): Promise<string> {
     const ledger = await run(["ledger", `${p}/${s}`]);
     if (ledger.code !== 0) return "";
-    const road = await run(["road", `${p}/${s}`]);
-    let text = `Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n${road.code === 0 ? cut(road.stdout) : ""}\n\n${cut(ledger.stdout)}\nBefore you act on a stream, run: mission ledger ${p}/${s} --verify\nYour next report to the human starts with: mission road ${p}/${s}\n`;
+    const road = await run(["road", `${p}/${s}`]), memory = s === "reporter" ? "" : await memoryOf(`${p}/${s}`, run);
+    let text = `Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n${road.code === 0 ? cut(road.stdout) : ""}\n\n${memory}${cut(ledger.stdout)}\nBefore you act on a stream, run: mission ledger ${p}/${s} --verify\nYour next report to the human starts with: mission road ${p}/${s}\n`;
     if (s === "reporter") {
       // a reporter also gets the board of its project, so it does not build it again from memory
       const board = await run(["board", p]);
@@ -214,21 +230,65 @@ function compactKit() {
     } else text += `\nYour mission rules (the summary can drop them):\n${cut((await run(["rules", `${p}/${s}`])).stdout)}\n`;
     return text;
   }
-  return { compactText };
+  return { compactText, memoryOf };
 }
-export const { compactText } = compactKit();
+export const { compactText, memoryOf } = compactKit();
+
+/** The road a doer runs, in the order of its road (the bin's road is the app's, src/mission/ledger.ts legs): a leg
+ *  under a leg on the trunk follows it, as --under says in the leg's life since its last cut. Leg lines with no leg id or
+ *  no state are left out (a ledger line can hold any JSON). Cut legs are not on it. */
+function doerRoad(lines: readonly Line[]): Leg[] {
+  const road = lines.filter((l) => l.kind === "leg" && typeof l.leg === "string" && l.leg !== "" && /^(done|now|next|ask|cut)$/.test(S(l.state)));
+  const L = legs(road);
+  const underOf = (id: string): string | null => {
+    const e = road.filter((l) => l.leg === id), z = e[e.length - 1], c = z?.state === "cut" ? -1 : e.map((x) => x.state).lastIndexOf("cut");
+    const u = e.slice(c + 1).reverse().find((x) => typeof x.under === "string")?.under;
+    return typeof u === "string" && u !== "" ? u : null;
+  };
+  const U = new Map(L.map((g) => [g.leg, underOf(g.leg)] as const)), live = (id: string | null | undefined): boolean => L.some((p) => p.leg === id && p.state !== "cut");
+  const top = (g: Leg): boolean => { const u = U.get(g.leg); return u == null || !(live(u) && (U.get(u) == null || !live(U.get(u)))); };
+  const order = L.every(top) ? L : L.filter(top).flatMap((p) => [p, ...L.filter((c) => !top(c) && U.get(c.leg) === p.leg)]);
+  return order.filter((g) => g.state !== "cut");
+}
+
+/** A doer after a compaction (memory-build: before, it got nothing): the legs it took and holds now, the memory of the
+ *  mission, and the open streams of its legs; no road duty and no rules text (its brief holds them). Read from the
+ *  ledger here: the card of another doer's leg, or another doer's streams, are not its work (codex round 1). "" when
+ *  the mission has no ledger. */
+async function doerText(cfg: Config, D: Lead, agentId: string, run: (argv: string[]) => Promise<{ code: number; stdout: string }>): Promise<string> {
+  const k = `${D.project}/${D.mission}`, file = join(cfg.ledgerDir, D.project, D.mission + ".jsonl");
+  if (!existsSync(file)) return "";
+  const lines = readLedger(file), me = `paseo-${agentId.slice(0, 7)}`;
+  // a ledger line can hold any JSON: a text that is no string prints as the plain road prints it (an object as JSON)
+  const line = (v: unknown, n: number): string => { const c = Array.from((v == null || v === false ? "" : S(v)).replace(/\s*\n\s*/g, " / ")); return c.length > n ? c.slice(0, n - 1).join("") + "…" : c.join(""); };
+  const R = doerRoad(lines), own = R.filter((g) => g.state === "now" && ownerOf(lines, g.leg) === me);
+  // each open stream has one leg, as the road finds it (its --leg, else its name, else a word and its name); a stream
+  // the road gives no leg by them is no doer's; a stream name that is no string is no name
+  const home = (x: { leg: unknown; stream: unknown }): string =>
+    typeof x.stream !== "string" ? "" : typeof x.leg === "string" && x.leg !== "" && R.some((g) => g.leg === x.leg) ? x.leg : R.find((g) => namedFor(S(x.stream), g.leg))?.leg ?? R.find((g) => wordFor(S(x.stream), g.leg))?.leg ?? "";
+  const legText = own.length === 0 ? `No leg of ${k} is yours now: take a next leg (mission road ${k}), or ask your lead.`
+    : own.map((g) => `Your leg: ${g.leg} (now): ${line(g.text, 300)}\nIts card: mission leg show ${k} ${g.leg}`).join("\n");
+  const open = lstate(lines).filter((x) => x.open && own.some((g) => g.leg === home(x)));
+  const streams = open.length === 0 ? ["  none"] : open.map((x) => `  · ${line(x.stream, 60)}: ${line(x.last, 160)}`);
+  const memory = await memoryOf(k, run);
+  return `Your context was just compacted. The ledger is the source of truth for your leg and the open work, not the summary.\n${legText}\n\n${memory}Your open streams:\n${streams.join("\n")}\nBefore you act on a stream, run: mission ledger ${k} --verify\n`;
+}
+
 
 /**
- * The SessionStart hook of Claude Code after a compaction: a lead gets its road, its open streams and its rules again.
- * The summary can drop them; the ledger cannot. Gives the text to print; "" for a session that is no lead.
+ * The SessionStart hook of Claude Code after a compaction: a lead gets its road, the memory of its mission, its open
+ * streams and its rules again; a doer its leg, the memory and the open streams. The summary can drop them; the ledger
+ * cannot. Gives the text to print; "" for a session that is neither.
  */
-export async function sessionStartHook(cfg: Config, agentId: string, run: Run, seconds = HOOK_SECONDS): Promise<string> {
+export async function sessionStartHook(cfg: Config, agentId: string, run: Run, seconds: Partial<Record<keyof typeof HOOK_SECONDS, number>> = HOOK_SECONDS): Promise<string> {
   if (!agentId) return "";
   const all = agentRecords(cfg, agentId);
   // two records for one id name no lead: the bash hook read two roles there, and neither was "lead"
-  const L = all.length === 1 ? leadOf(all[0].labels) : null;
+  const L = all.length === 1 ? leadOf(all[0].labels) : null, D = all.length === 1 && !L ? doerOf(all[0].labels) : null;
+  const timed = (argv: string[]) => within(run, argv, seconds[argv[0] as keyof typeof HOOK_SECONDS] ?? 20);
+  if (D) return doerText(cfg, D, agentId, timed);
   if (!L) return "";
-  return compactText(L.project, L.mission, (argv) => within(run, argv, seconds[argv[0] as keyof typeof HOOK_SECONDS]));
+  return compactText(L.project, L.mission, timed);
 }
 
 /** The same hook for a lead in a private home (server/isolated.ts), as a script that loads no module of Mission: its

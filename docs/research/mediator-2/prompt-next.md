@@ -53,6 +53,8 @@ A step that cannot be undone is the human's: an ask leg, even when mission_doer 
 Brief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);
 how it checks a leg before done; what to do when a thing is missing (say exactly what and stop: no mock, no guess);
 and what needs the human's yes. Give it a small leg first, so you see how it reports.
+Put this line in the brief: Write each word the human says to you as a note on your leg at once, before you act:
+  mission note <p>/<s> <leg> "human: (<MM-DD HH:MM>, to the doer) '<the words>'". Send the lead no message for it.
 It builds, tests, commits and ships leg by leg until the Done when checks pass. It opens, logs and closes its streams.
 After each ship it takes the next ready leg in the same turn.
 You keep the page, the road and all contact with the human and other leads.

@@ -58,6 +58,7 @@ describe("mission mcp: the messages", () => {
     const f = fake(), m = "p/s";
     await handle(call("road", { mission: m, all: true }), f.run, AGENT);
     await handle(call("road", { mission: m }), f.run, AGENT);
+    await handle(call("road", { mission: m, memory: true }), f.run, AGENT);
     await handle(call("leg", { mission: m, leg: "a", state: "next", what: "x y", after: "b", under: "c", waits: ["d", "e"] }), f.run, AGENT);
     await handle(call("leg", { mission: m, leg: "a", state: "done", what: "w (abc123)" }), f.run, AGENT);
     await handle(call("leg", { mission: m, leg: "a", state: "done" }), f.run, AGENT);
@@ -90,7 +91,7 @@ describe("mission mcp: the messages", () => {
     ]);
     f.calls.splice(-6);
     expect(f.calls).toEqual([
-      ["road", m, "--all"], ["road", m],
+      ["road", m, "--all"], ["road", m], ["road", m, "--memory"],
       ["leg", m, "a", "next", "x y", "--after", "b", "--under", "c", "--waits", "d,e"], ["leg", m, "a", "done", "w (abc123)"], ["leg", m, "a", "done", ""], ["leg", m, "a", "next", "", "--under", "", "--waits", ""],
       ["open", m, "a.1", "t", "--check", "bun test x", "--leg", "a", "--baseline-ok", "tracked"],
       ["log", m, "-", "note: n"], ["close", m, "a.1", "done abc"], ["note", m, "a", "found: f"],

@@ -71,7 +71,7 @@ const argv = operation({
     switch (input.name) {
       case "ledger": return ["ledger", str(a.mission), ...(a.all === true ? ["--all"] : [])];
       case "leg_show": return ["leg", "show", str(a.mission), str(a.leg), ...(a.all === true ? ["--all"] : [])];
-      case "road": return ["road", str(a.mission), ...(a.all === true ? ["--all"] : [])];
+      case "road": return ["road", str(a.mission), ...(a.memory === true ? ["--memory"] : []), ...(a.all === true ? ["--all"] : [])];
       case "leg": return ["leg", str(a.mission), str(a.leg), str(a.state), str(a.what), ...given(a, "after", "--after", str(a.after)), ...given(a, "under", "--under", str(a.under)), ...given(a, "waits", "--waits", list(a.waits).join(","))];
       case "open": return ["open", str(a.mission), str(a.stream), str(a.text), ...opt("--check", a.check), ...opt("--leg", a.leg), ...opt("--baseline-ok", a.baseline_ok)];
       case "log": return ["log", str(a.mission), str(a.stream), str(a.text)];

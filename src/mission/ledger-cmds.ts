@@ -8,6 +8,7 @@ import { cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
 import { landed } from "./landed.ts";
+import { memoryText } from "./memory.ts";
 import { text } from "./text.ts";
 import type { CheckRun, FarLeadInfo } from "./types.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
@@ -557,12 +558,17 @@ export const roadLines = operation({
   },
 });
 
-/** road <project/slug> [--all] */
+/** road <project/slug> [--all] [--memory]. --memory (the lead's yes 12-22 16:0x): the recall of the mission alone
+ *  (src/mission/memory.ts), --all with it: every note, no budget; plain road as it was. */
 export const cmdRoad = operation({
   label: "cmd.road",
-  depends: { host: host.required, split, roadLines },
-  run: ({ host, split, roadLines }, { input: a }: { input: string[] }): void => {
-    for (const l of roadLines.run({ input: { m: split.run({ input: a[0] }), all: a[1] === "--all" } })) host.get().out(l + "\n");
+  depends: { host: host.required, split, roadLines, lfile, readLedger, memoryText },
+  run: (d, { input: a, clock }: Operation.Ctx<string[]>): void => {
+    const m = d.split.run({ input: a[0] });
+    const out = a.slice(1).includes("--memory")
+      ? d.memoryText.run({ input: { key: `${m.p}/${m.s}`, lines: d.readLedger.run({ input: d.lfile.run({ input: m }) }), now: clock.currentTimeMillis(), all: a.slice(1).includes("--all") } })
+      : d.roadLines.run({ input: { m, all: a[1] === "--all" } });
+    for (const l of out) d.host.get().out(l + "\n");
   },
 });
 

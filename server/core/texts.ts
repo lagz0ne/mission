@@ -47,6 +47,8 @@ export function rulesLead(v: TextVars): string {
     "Brief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n" +
     "how it checks a leg before done; what to do when a thing is missing (say exactly what and stop: no mock, no guess);\n" +
     "and what needs the human's yes. Give it a small leg first, so you see how it reports.\n" +
+    "Put this line in the brief: Write each word the human says to you as a note on your leg at once, before you act:\n" +
+    "  mission note " + K + " <leg> \"human: (<MM-DD HH:MM>, to the doer) '<the words>'\". Send the lead no message for it.\n" +
     "It builds, tests, commits and ships leg by leg until the Done when checks pass. It opens, logs and closes its streams.\n" +
     "After each ship it takes the next ready leg in the same turn.\n" +
     "You keep the page, the road and all contact with the human and other leads.\n" +
