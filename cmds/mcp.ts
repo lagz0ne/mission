@@ -146,14 +146,18 @@ const session = resource({
  *  its own (detached), so its end takes the checks it started too: when the time is up (MISSION_MCP_CALL_MS), when the
  *  client cancels, and when it exits and a check left a process behind (bun run dev &), which would hold its output
  *  open, and with it the calls after it. */
+// This program's path, read once at start: a compiled bin that reads it first after its file was replaced (a go-live
+// swap) gets "<path> (deleted)", and every call would fail with ENOENT (live-7b, 12-22). Read now, it stays the path,
+// so the calls run the file there: a swap reaches them.
+const SELF_EXE = process.execPath, SELF_A1 = process.argv[1] ?? "";
 const runner = resource({
   label: "mcp.runner",
   depends: { session },
   factory: ({ session }): Run => {
     const ms = Number(process.env.MISSION_MCP_CALL_MS) || CALL_MS;
     return (argv, signal, env) => new Promise((done) => {
-      const a1 = process.argv[1] ?? "";
-      const [cmd = "", ...pre] = a1 !== "" && !a1.startsWith("/$bunfs/") && /\.[cm]?[jt]s$/.test(a1) ? [process.execPath, a1] : [process.execPath];
+      const a1 = SELF_A1;
+      const [cmd = "", ...pre] = a1 !== "" && !a1.startsWith("/$bunfs/") && /\.[cm]?[jt]s$/.test(a1) ? [SELF_EXE, a1] : [SELF_EXE];
       const p = spawn(cmd, [...pre, ...argv], { env: { ...process.env, ...env, MISSION_VIA: "mcp" }, stdio: ["ignore", "pipe", "pipe"], detached: true }), o: Buffer[] = [], e: Buffer[] = [];
       let why = "", code: number | null = null, over = false, exited = false;
       const timers: ReturnType<typeof setTimeout>[] = [];
