@@ -49,11 +49,11 @@ Notes to a lead, from the send to the lead, with a crash of the mediator at any 
 - **onceForOneLead**: one lead gets a note at most once, whatever crashes: in one delivery, and once in it.
 - **takenNotSentAgain**: a delivery the ledger says was taken is never sent again.
 
-Bounds: 2 notes, one change of lead (with a time of no lead between), a crash after any effect of a look (2 notes make 5 at most), a lead idle or busy, a look before or after the window closes, one word of the human.
+Bounds: 2 notes, one change of lead (with a time of no lead between; the old lead stays on its daemon's list until it is archived, or for good), a crash after any effect of a look (2 notes make 5 at most), a lead idle or busy, a look before or after the window closes, one word of the human.
 
 Leaves out: a lead or a note that changes in the middle of a look, fyi notes, hosts out of reach, how a delivery meets a running turn (a hold only delays it), and a receipt Paseo keeps pending: the mediator voids that delivery after a minute, so the lead may get its notes twice (server/mediator.ts says so). Paseo takes a message id once per agent, as server/mediator.ts says of Paseo 0.21.
 
-Last run: 3810 states, 32918 steps, no rule broken; 4 planted bugs caught.
+Last run: 4781 states, 45516 steps, no rule broken; 4 planted bugs caught.
 
 ## road
 
@@ -95,4 +95,4 @@ Bounds: 1 host at the start, 1 added; each op once.
 
 Leaves out: answers that fail; a second read; answers out of order. Paseo's daemon (0.22.3) lists from memory and answers at once, on one socket, so an answer lands in the order asked. Let `land` take any answer and pageIsTrue fails: a read answered before a remove, landing after it, brings the removed host back.
 
-Last run: 602 states, 1206 steps, no rule broken; 2 planted bugs caught.
+Last run: 602 states, 1206 steps, no rule broken; 3 planted bugs caught.
