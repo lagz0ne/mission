@@ -197,7 +197,9 @@ harness.write value writes{}
 inspect.answer.take late writes{}
 inspect.answer.take taken writes{}
 inspect.ask answered writes{inspect.asks}
+inspect.ask refused writes{}
 inspect.ask silent writes{inspect.asks}
+inspect.pictures value writes{}
 ledgers.answer noted writes{}
 ledgers.answer refused writes{}
 ledgers.detail found writes{}

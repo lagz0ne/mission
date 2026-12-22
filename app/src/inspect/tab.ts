@@ -2,14 +2,18 @@ import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { book } from "./book";
+import { errorKeeper } from "./errors";
 import { inspect } from "./index";
 
 // A tab's side of an inspection: what it answers with. Loaded after the first screen (cmds/browser.tsx), so the start
 // stays in its budget. Read only: it reads storage, the service worker, the scope's cells and React's tree, and runs
 // nothing it is sent.
 
-/** A ask's narrowing: a key, a label, a component's name; empty for all. */
+/** A ask's narrowing: a key, a label, a component's name, a selector; empty for all. */
 const narrow = z.object({ filter: z.string() });
+
+/** An act's input: the element's selector (or a path), and the text it types or the key it presses. */
+const actInput = z.object({ filter: z.string(), text: z._default(z.string(), "") });
 
 /** The largest answer, as JSON: a deeper one is sent shallower. */
 const most = 300_000;
@@ -274,6 +278,428 @@ export const memoryOf = operation({
   },
 });
 
+/** The roles of the tags that have one of their own. */
+const roles: Readonly<Record<string, string>> = {
+  A: "link",
+  BUTTON: "button",
+  INPUT: "textbox",
+  TEXTAREA: "textbox",
+  SELECT: "combobox",
+  IMG: "img",
+  H1: "heading",
+  H2: "heading",
+  H3: "heading",
+  H4: "heading",
+  DIALOG: "dialog",
+  NAV: "navigation",
+  MAIN: "main",
+};
+
+/** Text, cut to `most` characters, in one line. */
+export const cut = operation({
+  label: "inspect.cut",
+  input: z.object({ text: z.string(), most: z.number() }),
+  run: (_, { input }) => {
+    const line = input.text.replace(/\s+/g, " ").trim();
+    return line.length > input.most ? line.slice(0, input.most) + "…" : line;
+  },
+});
+
+/** A selector that finds an element again: its id, its test id, else its tag and first class. */
+export const atOf = operation({
+  label: "inspect.at",
+  input: z.object({ element: z.instanceof(Element) }),
+  run: (_, { input: { element } }) => {
+    const test = element.getAttribute("data-testid");
+    if (element.id) return "#" + CSS.escape(element.id);
+    if (test) return `[data-testid="${test}"]`;
+
+    const first = element.classList[0];
+    return element.tagName.toLowerCase() + (first ? "." + CSS.escape(first) : "");
+  },
+});
+
+/** The attributes that name an element, the first one it has. */
+const naming = ["aria-label", "title", "alt", "placeholder"] as const;
+
+/** An element as a person names it: its tag, role, accessible name, a selector to find it again, and its box. */
+export const describe = operation({
+  label: "inspect.describe",
+  input: z.object({ element: z.unknown() }),
+  depends: { cut, atOf },
+  run: async ({ cut, atOf }, { input }) => {
+    const element = input.element;
+    if (!(element instanceof Element)) return null;
+
+    const box = element.getBoundingClientRect();
+    const name = naming.map((one) => element.getAttribute(one)).find((one) => one !== null) ?? "";
+    return {
+      tag: element.tagName.toLowerCase(),
+      role: element.getAttribute("role") ?? roles[element.tagName] ?? "",
+      name: await cut.run({ input: { text: name, most: 80 } }),
+      at: await atOf.run({ input: { element } }),
+      box: [box.x, box.y, box.width, box.height].map(Math.round),
+    };
+  },
+});
+
+/** Whether an element's box is in the view, with a size. */
+export const inView = operation({
+  label: "inspect.in-view",
+  input: z.object({ element: z.instanceof(Element) }),
+  run: (_, { input: { element } }) => {
+    const box = element.getBoundingClientRect();
+    const sized = box.width >= 1 && box.height >= 1;
+    return sized && box.bottom >= 0 && box.right >= 0 && box.top <= innerHeight && box.left <= innerWidth;
+  },
+});
+
+/** Whether an element shows: in the view, with a size, not hidden or see-through. */
+export const shows = operation({
+  label: "inspect.shows",
+  input: z.object({ element: z.instanceof(Element) }),
+  depends: { inView },
+  run: async ({ inView }, { input: { element } }) => {
+    if (!(await inView.run({ input: { element } }))) return false;
+
+    const style = getComputedStyle(element);
+    return style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0;
+  },
+});
+
+/** An element's own text: its text nodes only, not its children's; a field's value. */
+export const ownTextOf = operation({
+  label: "inspect.own-text",
+  input: z.object({ element: z.instanceof(Element) }),
+  run: (_, { input: { element } }) => {
+    const own = [...element.childNodes]
+      .filter((one) => one.nodeType === Node.TEXT_NODE)
+      .map((one) => one.textContent ?? "")
+      .join(" ");
+    const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
+    return own.trim() !== "" || !field ? own : element.value;
+  },
+});
+
+/** The tags a person acts on. */
+const controls = "a,button,input,textarea,select,summary,[role],[tabindex],[contenteditable=true]";
+
+/**
+ * One element as the screen shows it: its row (role, name, text, box, a selector) when it holds text or a person acts
+ * on it, it shows, and its text or name has `needle`; else null.
+ */
+export const rowOf = operation({
+  label: "inspect.screen.row",
+  input: z.object({ element: z.instanceof(Element), needle: z.string() }),
+  depends: { describe, shows, cut, ownTextOf },
+  run: async ({ describe, shows, cut, ownTextOf }, { input: { element, needle } }) => {
+    const text = await cut.run({ input: { text: await ownTextOf.run({ input: { element } }), most: 160 } });
+    const wanted = text !== "" || element.matches(controls);
+    const said = wanted && (await shows.run({ input: { element } })) ? await describe.run({ input: { element } }) : null;
+
+    const found = said !== null && (needle === "" || (text + " " + said.name).toLowerCase().includes(needle));
+    return found ? { ...said, text } : null;
+  },
+});
+
+/**
+ * What is on the screen now, as a person sees it: each element in the view that holds text or that a person acts on
+ * (role, name, text, box, a selector), 400 at most; the focus, the open dialogs and menus, the scroll. `filter`
+ * keeps the elements whose text or name has it.
+ */
+export const screenOf = operation({
+  label: "inspect.screen",
+  input: narrow,
+  depends: { describe, shows, rowOf },
+  run: async ({ describe, shows, rowOf }, { input }) => {
+    const elements: unknown[] = [];
+    const needle = input.filter.toLowerCase();
+    for (const element of document.body.querySelectorAll(":not(script, style)")) {
+      if (elements.length >= 400) break;
+
+      const row = await rowOf.run({ input: { element, needle } });
+      if (row) elements.push(row);
+    }
+
+    const open = [
+      ...document.querySelectorAll("dialog[open],[role=dialog],[role=alertdialog],[role=menu],[aria-modal=true]"),
+    ];
+    const shown = await Promise.all(
+      open.map(async (element) => ((await shows.run({ input: { element } })) ? describe.run({ input: { element } }) : null)),
+    );
+    return {
+      url: location.href,
+      title: document.title,
+      view: [innerWidth, innerHeight],
+      scroll: [Math.round(scrollX), Math.round(scrollY)],
+      focus: await describe.run({ input: { element: document.activeElement } }),
+      open: shown.filter((one) => one !== null),
+      elements,
+    };
+  },
+});
+
+/** The styles that tell why an element shows as it does. */
+const styleKeys = [
+  "display",
+  "visibility",
+  "opacity",
+  "position",
+  "zIndex",
+  "overflow",
+  "transform",
+  "pointerEvents",
+  "color",
+  "backgroundColor",
+  "fontFamily",
+  "fontSize",
+  "fontWeight",
+  "lineHeight",
+  "margin",
+  "padding",
+  "border",
+  "width",
+  "height",
+] as const;
+
+/**
+ * How the elements of a selector look, 20 at most: each one's box, its key styles, its text, and what is on top at its
+ * centre when that is not itself or inside it (a cover). A bad selector is said.
+ */
+export const lookOf = operation({
+  label: "inspect.look",
+  input: narrow,
+  depends: { describe, shows, cut },
+  run: async ({ describe, shows, cut }, { input }) => {
+    let found: Element[] = [];
+    try {
+      found = [...document.querySelectorAll(input.filter || "body")].slice(0, 20);
+    } catch (error) {
+      return { error: "bad selector: " + (error instanceof Error ? error.message : String(error)) };
+    }
+
+    return Promise.all(
+      found.map(async (element) => {
+        const said = await describe.run({ input: { element } });
+        const style = getComputedStyle(element);
+
+        const box = element.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        const covered =
+          top && top !== element && !element.contains(top)
+            ? await describe.run({ input: { element: top } })
+            : null;
+        return {
+          ...said,
+          shows: await shows.run({ input: { element } }),
+          text: await cut.run({ input: { text: element.textContent ?? "", most: 300 } }),
+          style: Object.fromEntries(styleKeys.map((key) => [key, style[key]])),
+          covered,
+        };
+      }),
+    );
+  },
+});
+
+/** The tab's errors since it loaded, 50 at most, the oldest first; `filter` keeps those whose message has it. */
+export const errorsOf = operation({
+  label: "inspect.errors",
+  input: narrow,
+  depends: { errorKeeper },
+  run: ({ errorKeeper }, { input }) => ({
+    errors: errorKeeper.kept.filter((one) => one.message.includes(input.filter)),
+  }),
+});
+
+/** The element of an act: the first for its selector, or what has the focus for none; null for a bad selector. */
+export const targetOf = operation({
+  label: "inspect.target",
+  input: z.object({ filter: z.string() }),
+  run: (_, { input }) => {
+    try {
+      return input.filter === "" ? document.activeElement : document.querySelector(input.filter);
+    } catch {
+      return null;
+    }
+  },
+});
+
+/** modern-screenshot, which draws the page into a PNG: loaded at the first picture, not before. */
+export const screenshotModule = resource({
+  label: "module:modern-screenshot",
+  factory: async () => {
+    const { domToPng } = await import("modern-screenshot");
+    return { domToPng };
+  },
+});
+
+/** How long a picture may take: less than the wait the operator gives it (10 s in scripts/inspect.ts). */
+const pictureWait = 8000;
+
+/**
+ * A picture of the tab as it shows now (or of one element, by its selector), a PNG drawn from the page (modern-
+ * screenshot, loaded only for this): the server keeps it as a file. Not pixel-exact: the browser's own paint is not
+ * read. A bad selector, or no picture in time, is said.
+ */
+export const pictureOf = operation({
+  label: "inspect.picture",
+  input: narrow,
+  depends: { targetOf, screenshotModule },
+  run: async ({ targetOf, screenshotModule: { domToPng } }, { input }) => {
+    const element = input.filter === "" ? document.body : await targetOf.run({ input });
+    if (!element) return { error: "no element for " + input.filter };
+
+    const whole = element === document.body;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((done) => {
+      timer = setTimeout(() => done("late"), pictureWait);
+    });
+    const png = await Promise.race([
+      domToPng(element, {
+        scale: 1,
+        ...(whole
+          ? {
+              width: innerWidth,
+              height: innerHeight,
+              style: { transform: `translate(${-scrollX}px, ${-scrollY}px)` },
+            }
+          : {}),
+      }),
+      late,
+    ]).catch((error: unknown) => ({
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    clearTimeout(timer);
+
+    if (png === "late") return { error: "no picture in " + pictureWait + " ms" };
+    if (typeof png !== "string") return png;
+    return { png, view: [innerWidth, innerHeight], of: whole ? "view" : input.filter };
+  },
+});
+
+
+/** A click on an element as a pointer gives it: down, up, click. */
+export const clickOn = operation({
+  label: "inspect.click",
+  input: actInput,
+  depends: { describe, targetOf },
+  run: async ({ describe, targetOf }, { input }) => {
+    const element = await targetOf.run({ input: { filter: input.filter } });
+    if (!(element instanceof HTMLElement)) return { error: "no element for " + input.filter };
+
+    element.scrollIntoView({ block: "nearest" });
+    const box = element.getBoundingClientRect();
+    const at = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      clientX: box.x + box.width / 2,
+      clientY: box.y + box.height / 2,
+    };
+    element.dispatchEvent(
+      new PointerEvent("pointerdown", { ...at, pointerType: "mouse", isPrimary: true }),
+    );
+    element.dispatchEvent(new MouseEvent("mousedown", at));
+    element.focus();
+    element.dispatchEvent(
+      new PointerEvent("pointerup", { ...at, pointerType: "mouse", isPrimary: true }),
+    );
+    element.dispatchEvent(new MouseEvent("mouseup", at));
+    element.click();
+    return { done: "click", on: await describe.run({ input: { element } }) };
+  },
+});
+
+/** Types `text` into a field as a person does: a React field sees the change, an editable element gets the text. */
+export const typeIn = operation({
+  label: "inspect.type",
+  input: actInput,
+  depends: { describe, targetOf },
+  run: async ({ describe, targetOf }, { input }) => {
+    const element = await targetOf.run({ input: { filter: input.filter } });
+    if (!(element instanceof HTMLElement)) return { error: "no element for " + input.filter };
+
+    element.focus();
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+      // React keeps its own copy of the value: the prototype's setter, then an input event, as a key would
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")?.set;
+      setter?.call(element, element.value + input.text);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    } else if (element.isContentEditable) {
+      document.execCommand("insertText", false, input.text);
+    } else {
+      return { error: "not a field: " + input.filter };
+    }
+    return { done: "type", on: await describe.run({ input: { element } }) };
+  },
+});
+
+/** Presses a key (`text`, as KeyboardEvent.key names it: Enter, Escape, a) on an element, or on what has the focus. */
+export const keyOn = operation({
+  label: "inspect.key",
+  input: actInput,
+  depends: { describe, targetOf },
+  run: async ({ describe, targetOf }, { input }) => {
+    const element = (await targetOf.run({ input: { filter: input.filter } })) ?? document.body;
+    if (input.text === "") return { error: "no key: give it as text (Enter, Escape, a)" };
+
+    const at = { key: input.text, bubbles: true, cancelable: true, composed: true };
+    element.dispatchEvent(new KeyboardEvent("keydown", at));
+    element.dispatchEvent(new KeyboardEvent("keyup", at));
+    return { done: "key", on: await describe.run({ input: { element } }) };
+  },
+});
+
+/** Scrolls an element into the view (`filter`), or the page to `text` as "x,y". */
+export const scrollOn = operation({
+  label: "inspect.scroll",
+  input: actInput,
+  depends: { targetOf },
+  run: async ({ targetOf }, { input }) => {
+    if (input.filter === "") {
+      const [x = 0, y = 0] = input.text.split(",").map(Number);
+      window.scrollTo({ left: x, top: y });
+      return { done: "scroll", scroll: [Math.round(scrollX), Math.round(scrollY)] };
+    }
+    const element = await targetOf.run({ input: { filter: input.filter } });
+    if (!element) return { error: "no element for " + input.filter };
+
+    element.scrollIntoView({ block: "center" });
+    return { done: "scroll", scroll: [Math.round(scrollX), Math.round(scrollY)] };
+  },
+});
+
+/** Goes to a path of this app (`filter`, such as /m/mission/app), as a link does: the router moves, no reload. */
+export const goTo = operation({
+  label: "inspect.go",
+  input: actInput,
+  run: (_, { input }) => {
+    if (!input.filter.startsWith("/") || input.filter.startsWith("//")) {
+      return { error: "a path of this app, starting with one /: " + input.filter };
+    }
+    history.pushState(history.state, "", input.filter);
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+    return { done: "go", url: location.href };
+  },
+});
+
+/** How the tab reloads: the browser's own reload; a test gives its own. */
+export const reloader = resource({
+  label: "inspect.reloader",
+  factory: () => () => location.reload(),
+});
+
+/** Reloads the tab, after the answer is sent: a new tab id comes with it. */
+export const reloadTab = operation({
+  label: "inspect.reload",
+  input: actInput,
+  depends: { reloader },
+  run: ({ reloader }) => {
+    setTimeout(reloader, 300);
+    return { done: "reload" };
+  },
+});
+
 /**
  * Answers the asks for this tab (or every tab) as they come: each one once, with what its collector found. The
  * tab's id is new at each load.
@@ -289,6 +715,16 @@ export const answerer = resource({
     react: reactOf,
     where: whereOf,
     memory: memoryOf,
+    screen: screenOf,
+    look: lookOf,
+    errors: errorsOf,
+    picture: pictureOf,
+    click: clickOn,
+    type: typeIn,
+    key: keyOn,
+    scroll: scrollOn,
+    go: goTo,
+    reload: reloadTab,
   },
   factory: ({ asks, answer, ...collectors }, { defer }) => {
     const tab = crypto.randomUUID();
@@ -302,7 +738,7 @@ export const answerer = resource({
         // an ask this tab's build does not know (a newer server): said so, not thrown
         const collector = Object.hasOwn(collectors, one.what) ? collectors[one.what] : null;
         const found = collector
-          ? collector.run({ input: { filter: one.filter } })
+          ? collector.run({ input: { filter: one.filter, text: one.text } })
           : { unknown: "this tab cannot answer " + String(one.what) };
         void Promise.resolve(found)
           .then((body) => answer.run({ input: { tab, id: one.id, body } }))

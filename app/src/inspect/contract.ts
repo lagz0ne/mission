@@ -6,17 +6,49 @@ import { z } from "zod/mini";
 // tab holds, never code to run. The operator asks on the server's own machine (inspect.server.ts).
 
 /**
- * What a tab can be asked: its storage, its service worker, its scope's cells, its React tree, where it is, and how much
- * memory it holds.
+ * What a tab can be asked. Reads: its storage, its service worker, its scope's cells, its React tree, where it is, how
+ * much memory it holds, what is on its screen, how one element looks, its errors, a picture. Acts, one tab at a time:
+ * click, type, scroll, go to a path, a key, reload. A fixed list: the tab runs no code it is sent.
  */
-export const what = z.enum(["storage", "worker", "scope", "react", "where", "memory"]);
+export const what = z.enum([
+  "storage",
+  "worker",
+  "scope",
+  "react",
+  "where",
+  "memory",
+  "screen",
+  "look",
+  "errors",
+  "picture",
+  "click",
+  "type",
+  "scroll",
+  "go",
+  "key",
+  "reload",
+]);
 
-/** One ask: to one tab by its id, or "*" to every tab; `filter` narrows it (a key, a label, a component's name). */
+/** The asks that change the tab: one named tab only, never every tab. */
+export const acts: ReadonlySet<string> = new Set([
+  "click",
+  "type",
+  "scroll",
+  "go",
+  "key",
+  "reload",
+]);
+
+/**
+ * One ask: to one tab by its id, or "*" to every tab; `filter` narrows it (a key, a label, a component's name, a CSS
+ * selector, a path); `text` is what an act types or presses.
+ */
 export const ask = z.object({
   tab: z.string().check(z.minLength(1)),
   id: z.string().check(z.minLength(1)),
   what,
   filter: z.string(),
+  text: z._default(z.string(), ""),
 });
 
 export type Ask = z.infer<typeof ask>;

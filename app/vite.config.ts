@@ -169,6 +169,7 @@ export default defineConfig({
             "@tinkered/react",
             "react-dom/client",
             "@tanstack/react-router",
+            "modern-screenshot",
           ],
         },
         test: {

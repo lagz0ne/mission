@@ -247,16 +247,35 @@ harness.why.off exits{value} faults{} reads{} writes{} calls{harness.why.leads,h
 harness.why.pins exits{value} faults{} reads{} writes{} calls{} uses{} tree{if .find(.some) ?:} own{2} depth{2} reach{0} weight{2}
 harness.write exits{value} faults{} reads{} writes{} calls{harness.kept,harness.patch} uses{paseo.server.link} tree{if ?: harness.patch harness.kept ?: catch(?:)} own{6} depth{4} reach{12} weight{72}
 inspect.answer.take exits{late,taken} faults{} reads{} writes{} calls{} uses{inspect.pending} tree{?:} own{1} depth{1} reach{0} weight{1}
-inspect.ask exits{answered,silent} faults{} reads{} writes{inspect.asks.delete,inspect.asks.set} calls{} uses{inspect.pending} tree{?:} own{1} depth{1} reach{0} weight{1}
+inspect.ask exits{answered,refused,silent} faults{} reads{} writes{inspect.asks.delete,inspect.asks.set} calls{} uses{inspect.pending} tree{&& if ?:} own{3} depth{1} reach{0} weight{3}
+inspect.at exits{value} faults{} reads{} writes{} calls{} uses{} tree{if if ?:} own{3} depth{1} reach{0} weight{3}
+inspect.click exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.target} uses{} tree{inspect.target if inspect.describe} own{1} depth{1} reach{4} weight{8}
+inspect.cut exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
+inspect.describe exits{value} faults{} reads{} writes{} calls{inspect.at,inspect.cut} uses{} tree{if ??(.map .find) ?? inspect.cut inspect.at} own{1} depth{1} reach{2} weight{5}
+inspect.errors exits{value} faults{} reads{} writes{} calls{} uses{inspect.errors.keeper} tree{.filter} own{0} depth{1} reach{0} weight{0}
+inspect.go exits{value} faults{} reads{} writes{} calls{} uses{} tree{|| if} own{2} depth{1} reach{0} weight{2}
+inspect.in-view exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& &&} own{2} depth{0} reach{0} weight{2}
+inspect.key exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.target} uses{} tree{??(inspect.target) if inspect.describe} own{1} depth{1} reach{4} weight{8}
+inspect.look exits{value} faults{} reads{} writes{} calls{inspect.cut,inspect.describe,inspect.shows} uses{} tree{|| catch(?:) .map(inspect.describe && ?:(inspect.describe) inspect.shows inspect.cut ?? .map)} own{7} depth{2} reach{5} weight{27}
 inspect.memory exits{value} faults{} reads{} writes{} calls{inspect.memory.measure} uses{} tree{inspect.memory.measure ?:} own{1} depth{2} reach{1} weight{7}
 inspect.memory.measure exits{value} faults{} reads{} writes{} calls{} uses{} tree{if if Promise(setTimeout) .then .then(?:) if if} own{6} depth{2} reach{0} weight{6}
+inspect.own-text exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .map(??) || || ?:} own{3} depth{1} reach{0} weight{3}
+inspect.picture exits{value} faults{} reads{} writes{} calls{inspect.target} uses{module:modern-screenshot} tree{?:(inspect.target) if Promise(setTimeout) ?: .catch(?:) if if ?:} own{8} depth{2} reach{1} weight{13}
+inspect.pictures exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map(if)} own{2} depth{2} reach{0} weight{2}
 inspect.react exits{value} faults{} reads{} writes{} calls{inspect.react.fiber,inspect.summary} uses{} tree{??(.find) && while(?? if inspect.react.fiber if) inspect.summary ?:} own{7} depth{4} reach{4} weight{51}
 inspect.react.fiber exits{value} faults{} reads{} writes{} calls{inspect.react.hooks,inspect.react.name} uses{} tree{inspect.react.name && ?:(?:(inspect.react.hooks))} own{4} depth{3} reach{2} weight{13}
 inspect.react.hooks exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& for} own{2} depth{1} reach{0} weight{2}
 inspect.react.name exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& for(??) ?:(??)} own{3} depth{1} reach{0} weight{3}
+inspect.reload exits{value} faults{} reads{} writes{} calls{} uses{inspect.reloader} tree{} own{0} depth{0} reach{0} weight{0}
 inspect.scope exits{value} faults{} reads{inspect.book.get} writes{} calls{inspect.summary} uses{} tree{?? .filter .map ?? .filter inspect.summary ?:} own{1} depth{4} reach{1} weight{24}
+inspect.screen exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.screen.row,inspect.shows} uses{} tree{for(if inspect.screen.row if) .map(inspect.shows ?:(inspect.describe)) inspect.describe .filter} own{7} depth{2} reach{7} weight{33}
+inspect.screen.row exits{value} faults{} reads{} writes{} calls{inspect.cut,inspect.describe,inspect.own-text,inspect.shows} uses{} tree{inspect.cut inspect.own-text || &&(inspect.shows) ?:(inspect.describe) && || ?:} own{6} depth{2} reach{6} weight{24}
+inspect.scroll exits{value} faults{} reads{} writes{} calls{inspect.target} uses{} tree{if inspect.target if} own{2} depth{1} reach{1} weight{4}
+inspect.shows exits{value} faults{} reads{} writes{} calls{inspect.in-view} uses{} tree{inspect.in-view if &&} own{2} depth{1} reach{1} weight{4}
 inspect.storage exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map(.filter)} own{0} depth{2} reach{0} weight{0}
 inspect.summary exits{value} faults{} reads{} writes{} calls{} uses{} tree{for(.stringify(if if ?? if if(?:) ?:) || if(??))} own{23} depth{4} reach{0} weight{23}
+inspect.target exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: catch} own{2} depth{1} reach{0} weight{2}
+inspect.type exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.target} uses{} tree{inspect.target if || if else else inspect.describe} own{5} depth{1} reach{4} weight{12}
 inspect.where exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map .filter} own{0} depth{1} reach{0} weight{0}
 inspect.worker exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?: ?: ?: .map(?: ?? ??) .map} own{6} depth{2} reach{0} weight{6}
 ledgers.answer exits{noted,refused} faults{} reads{?} writes{} calls{ledger.append,ledger.legs,ledger.read} uses{?,mission.text} tree{&& ?:(ledger.legs ledger.read) .find(&&) if ledger.append} own{4} depth{1} reach{3} weight{6}
@@ -903,9 +922,10 @@ capsule gate exports{guard=gate.guard,signedIn=gate.signedIn} governs{} config{e
 capsule inspect exports{api=inspect.api,live=inspect.live} governs{} config{} hooks{}
 capsule inspect.api exports{answer=rpc.answer,inspect.answer=inspect.api/inspect.answer,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule inspect.book exports{book=inspect.book} governs{*} config{} hooks{run,start,write}
+capsule inspect.errors exports{errorKeeper=inspect.errors.keeper} governs{} config{} hooks{start}
 capsule inspect.live exports{drop=remoteData.drop,faults=remoteData.faults,inspectAsks=inspect.asks,invalidate=remoteData.invalidate,states=remoteData.states} governs{inspectAsks} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule inspect.live.wire exports{answer=remoteData.answer,inspectAsks.ask=inspect.live.wire/inspectAsks.ask,inspectAsks=inspect.live.wire/inspectAsks,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
-capsule inspect.server exports{answer=inspect.answer.take,ask=inspect.ask,listener=inspect.listener} governs{} config{env} hooks{start}
+capsule inspect.server exports{answer=inspect.answer.take,ask=inspect.ask,keepPictures=inspect.pictures,listener=inspect.listener} governs{} config{env} hooks{start}
 capsule ledgers exports{answer=ledgers.answer,detail=ledgers.detail,follow=ledgers.follow,read=ledgers.read} governs{} config{dir,host} hooks{start}
 capsule lifecycle exports{run=lifecycle.run} governs{} config{cli} hooks{}
 capsule link exports{api=link.api} governs{} config{} hooks{}
@@ -941,6 +961,7 @@ hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
 hook inspect.book#run reads{?} writes{?} runs{} wraps{} uses{}
 hook inspect.book#start reads{?} writes{?} runs{} wraps{} uses{}
 hook inspect.book#write reads{?} writes{?} runs{} wraps{} uses{}
+hook inspect.errors#start reads{} writes{} runs{} wraps{} uses{inspect.errors.keeper}
 hook inspect.server#start reads{} writes{} runs{} wraps{} uses{inspect.listener}
 hook ledgers#start reads{} writes{} runs{} wraps{} uses{ledgers.follow}
 hook paseo#start reads{?} writes{?} runs{paseo.plugins.sync} wraps{} uses{paseo.agents.copy,paseo.chat.farHomes,paseo.spaces.held}

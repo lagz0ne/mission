@@ -1,10 +1,10 @@
-import { chmod, mkdir, rm } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { asks, inspectApi, what } from "./contract";
+import { acts, asks, inspectApi, what } from "./contract";
 
 /**
  * Inspection on the server. An ask goes in the served cell `asks`; the tab it names, or every tab, answers with
@@ -59,11 +59,15 @@ const pending = resource({
   },
 });
 
-/** What the operator asks: what, of which tab ("*": every tab), narrowed by `filter`, waiting `wait` ms at most. */
+/**
+ * What the operator asks: what, of which tab ("*": every tab), narrowed by `filter`, with `text` for an act, waiting
+ * `wait` ms at most.
+ */
 export const askInput = z.object({
   what,
   tab: z._default(z.string().check(z.minLength(1)), "*"),
   filter: z._default(z.string(), ""),
+  text: z._default(z.string(), ""),
   wait: z._default(z.number().check(z.gte(100), z.lte(30_000)), 2_000),
 });
 
@@ -73,9 +77,15 @@ export const ask = operation({
   input: askInput,
   depends: { asks: asks.controller, pending },
   run: async ({ asks, pending }, { input }) => {
+    if (acts.has(input.what) && input.tab === "*") {
+      return {
+        kind: "refused",
+        reason: "an act goes to one tab: give its id (from where)",
+      } as const;
+    }
     const id = crypto.randomUUID();
     const got = pending.wait(id, input.tab !== "*", input.wait);
-    asks.set({ tab: input.tab, id, what: input.what, filter: input.filter });
+    asks.set({ tab: input.tab, id, what: input.what, filter: input.filter, text: input.text });
 
     const answers = await got;
     asks.delete({ tab: input.tab, id });
@@ -95,11 +105,43 @@ export const answer = operation({
       : ({ kind: "late" } as const),
 });
 
+/** A data URL of a PNG: its bytes. */
+const pngOf = z.looseObject({ png: z.string().check(z.startsWith("data:image/png;base64,")) });
+
+/** Each answer with a picture: the PNG kept in `dir` as a file, its path in the answer in place of the bytes. */
+export const keepPictures = operation({
+  label: "inspect.pictures",
+  input: z.object({
+    dir: z.string(),
+    answers: z.array(z.object({ tab: z.string(), body: z.unknown() })),
+  }),
+  run: async (_, { input }) => {
+    await mkdir(input.dir, { recursive: true, mode: 0o700 });
+    return Promise.all(
+      input.answers.map(async (one) => {
+        const picture = pngOf.safeParse(one.body);
+        if (!picture.success) return one;
+
+        const path = `${input.dir}/${new Date().toISOString().replaceAll(":", "-")}-${one.tab.slice(0, 8)}.png`;
+        await writeFile(
+          path,
+          Buffer.from(picture.data.png.slice(picture.data.png.indexOf(",") + 1), "base64"),
+          {
+            mode: 0o600,
+          },
+        );
+        const { png: _bytes, ...rest } = picture.data;
+        return { tab: one.tab, body: { ...rest, file: path } };
+      }),
+    );
+  },
+});
+
 /** The operator's socket: POST an ask as JSON, get its answers. Null when no path is set. */
 export const listener = resource({
   label: "inspect.listener",
-  depends: { env, ask },
-  factory: async ({ env, ask }, { defer }) => {
+  depends: { env, ask, keepPictures },
+  factory: async ({ env, ask, keepPictures }, { defer }) => {
     const path =
       env.APP_INSPECT_SOCKET ||
       (env.XDG_RUNTIME_DIR ? `${env.XDG_RUNTIME_DIR}/mission-app/inspect.sock` : "");
@@ -111,9 +153,20 @@ export const listener = resource({
       unix: path,
       fetch: async (request) => {
         const read = askInput.safeParse(await request.json().catch(() => null));
-        return read.success
-          ? Response.json(await ask.run({ input: read.data }))
-          : Response.json({ kind: "invalid", issues: read.error.issues }, { status: 400 });
+        if (!read.success) {
+          return Response.json({ kind: "invalid", issues: read.error.issues }, { status: 400 });
+        }
+
+        const said = await ask.run({ input: read.data });
+        if (said.kind !== "answered") {
+          return Response.json(said, { status: said.kind === "refused" ? 400 : 200 });
+        }
+        return Response.json({
+          ...said,
+          answers: await keepPictures.run({
+            input: { dir: `${dirname(path)}/pictures`, answers: said.answers },
+          }),
+        });
       },
     });
     await chmod(path, 0o600);
@@ -129,7 +182,7 @@ export const listener = resource({
 export const inspectServer = capsule({
   label: "inspect.server",
   config: { env },
-  exports: { ask, answer, listener },
+  exports: { ask, answer, listener, keepPictures },
   hooks: {
     async start({ next, load }) {
       const done = await next();

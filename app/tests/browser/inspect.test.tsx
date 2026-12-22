@@ -1,6 +1,6 @@
 import { exits } from "@tinkered/cli/test";
 import { createScope, data, operation } from "@tinkered/core";
-import { memory } from "@tinkered/core/testing";
+import { memory, preset } from "@tinkered/core/testing";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
@@ -8,14 +8,26 @@ import { expect, test } from "vite-plus/test";
 import { inspect } from "@/inspect";
 import { inspectBook } from "@/inspect/book";
 import { asks } from "@/inspect/contract";
+import { errorKeeper, inspectErrors } from "@/inspect/errors";
 import {
   answerer,
+  clickOn,
+  errorsOf,
+  goTo,
+  keyOn,
+  lookOf,
   measureOf,
   memoryOf,
+  pictureOf,
   reactOf,
+  reloader,
+  reloadTab,
+  screenOf,
+  scrollOn,
   scopeOf,
   storageOf,
   summary,
+  typeIn,
   whereOf,
   workerOf,
 } from "@/inspect/tab";
@@ -151,6 +163,7 @@ test("the answerer answers each ask for this tab or every tab once, and leaves t
     capsules: [
       exits({ store: localStorage }),
       inspectBook,
+      inspectErrors,
       memory.client({ peer: server }),
       inspect.live({ read: memory.client }),
       inspect.api({ remote: memory.client }),
@@ -159,10 +172,10 @@ test("the answerer answers each ask for this tab or every tab once, and leaves t
   const me = await tab.resolve(answerer);
 
   const list = server.controller(asks);
-  list.set({ tab: "*", id: "a1", what: "where", filter: "" });
-  list.set({ tab: "someone-else", id: "a2", what: "where", filter: "" });
-  list.set({ tab: me.tab, id: "a3", what: "storage", filter: "nothing-here" });
-  list.set({ tab: me.tab, id: "a4", what: "memory", filter: "" });
+  list.set({ tab: "*", id: "a1", what: "where", filter: "", text: "" });
+  list.set({ tab: "someone-else", id: "a2", what: "where", filter: "", text: "" });
+  list.set({ tab: me.tab, id: "a3", what: "storage", filter: "nothing-here", text: "" });
+  list.set({ tab: me.tab, id: "a4", what: "memory", filter: "", text: "" });
   await expect.poll(() => took.map((one) => one.id).sort()).toEqual(["a1", "a3", "a4"]);
   expect(took.find((one) => one.id === "a4")?.body).toMatchObject({ rows: 0, measured: null });
   expect(took.find((one) => one.id === "a3")).toEqual({
@@ -178,4 +191,197 @@ test("the answerer answers each ask for this tab or every tab once, and leaves t
 
   await tab.close();
   await server.close();
+});
+
+/** A screen to read and act on: a heading, a button that counts, a field React holds, a key that is heard, a cover. */
+function Page() {
+  const [clicks, setClicks] = useState(0);
+  const [name, setName] = useState("");
+  const [key, setKey] = useState("");
+  return (
+    <main onKeyDown={(event) => setKey(event.key)}>
+      <h1>Inspect page</h1>
+      <button type="button" aria-label="Count" onClick={() => setClicks(clicks + 1)}>
+        clicked {clicks}
+      </button>
+      <input
+        id="who"
+        placeholder="Name"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+      />
+      <p id="said">{name}</p>
+      <p id="key">{key}</p>
+      <div style={{ position: "relative", width: 100, height: 40 }}>
+        <div id="under" style={{ position: "relative", width: 100, height: 40 }}>
+          under
+        </div>
+        <div id="cover" style={{ position: "absolute", inset: 0, background: "white" }} />
+      </div>
+      <p id="far" style={{ marginTop: 3000 }}>
+        far below
+      </p>
+    </main>
+  );
+}
+
+test("screen, look, errors and a picture read what the tab shows", async () => {
+  const tab = await createScope({ capsules: [exits({ store: localStorage }), inspectErrors] })
+    .ready;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<Page />));
+
+  const screen = await tab.run(screenOf, { input: { filter: "" } });
+  expect(screen.elements).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ tag: "h1", role: "heading", text: "Inspect page" }),
+      expect.objectContaining({ tag: "button", role: "button", name: "Count", text: "clicked 0" }),
+      expect.objectContaining({ tag: "input", at: "#who", name: "Name" }),
+    ]),
+  );
+  expect(screen.elements.some((one) => JSON.stringify(one).includes("far below"))).toBe(false);
+  expect(screen).toMatchObject({ url: location.href, view: [innerWidth, innerHeight], open: [] });
+  const narrowed = await tab.run(screenOf, { input: { filter: "count" } });
+  expect(narrowed.elements).toEqual([expect.objectContaining({ tag: "button" })]);
+
+  const looked = await tab.run(lookOf, { input: { filter: "#under" } });
+  expect(looked).toEqual([
+    expect.objectContaining({
+      tag: "div",
+      at: "#under",
+      shows: true,
+      style: expect.objectContaining({ position: "relative", width: "100px" }),
+      covered: expect.objectContaining({ at: "#cover" }),
+    }),
+  ]);
+  expect(await tab.run(lookOf, { input: { filter: "h1" } })).toEqual([
+    expect.objectContaining({ covered: null }),
+  ]);
+  expect(await tab.run(lookOf, { input: { filter: "[[" } })).toEqual({
+    error: expect.stringContaining("bad selector"),
+  });
+
+  const keeper = await tab.resolve(errorKeeper);
+  console.error("inspect-test boom");
+  keeper.keep("rejection", new Error("inspect-test gone"));
+  const errors = await tab.run(errorsOf, { input: { filter: "inspect-test" } });
+  expect(errors.errors).toEqual([
+    expect.objectContaining({ kind: "console.error", message: "inspect-test boom", stack: "" }),
+    expect.objectContaining({
+      kind: "rejection",
+      message: "inspect-test gone",
+      stack: expect.stringContaining("Error"),
+    }),
+  ]);
+  console.warn("inspect-test", { a: 1 });
+  window.dispatchEvent(new ErrorEvent("error", { error: new Error("inspect-test thrown") }));
+  window.dispatchEvent(
+    new PromiseRejectionEvent("unhandledrejection", {
+      promise: Promise.resolve(),
+      reason: "inspect-test said",
+    }),
+  );
+  expect(
+    (await tab.run(errorsOf, { input: { filter: "inspect-test" } })).errors.map((one) => one.kind),
+  ).toEqual(["console.error", "rejection", "console.warn", "error", "rejection"]);
+  for (let one = 0; one < 60; one++) keeper.keep("console.error", { n: one });
+  expect(keeper.kept).toHaveLength(50);
+  expect(keeper.kept.at(-1)).toMatchObject({ message: '{"n":59}' });
+
+  const whole = await tab.run(pictureOf, { input: { filter: "" } });
+  expect(whole).toMatchObject({
+    png: expect.stringMatching(/^data:image\/png;base64,/),
+    of: "view",
+  });
+  const one = await tab.run(pictureOf, { input: { filter: "h1" } });
+  expect(one).toMatchObject({ png: expect.stringMatching(/^data:image\/png;base64,/), of: "h1" });
+  expect(await tab.run(pictureOf, { input: { filter: "#none" } })).toEqual({
+    error: "no element for #none",
+  });
+
+  root.unmount();
+  host.remove();
+  await tab.close();
+});
+
+test("acts: click, type, a key, scroll, go and reload change the tab as a person would", async () => {
+  let reloads = 0;
+  const tab = await createScope({
+    capsules: [exits({ store: localStorage })],
+    presets: [preset(reloader, () => () => void reloads++)],
+  }).ready;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<Page />));
+
+  expect(await tab.run(clickOn, { input: { filter: "button", text: "" } })).toMatchObject({
+    done: "click",
+  });
+  await expect.poll(() => document.querySelector("button")?.textContent).toBe("clicked 1");
+  expect(await tab.run(clickOn, { input: { filter: "#none", text: "" } })).toEqual({
+    error: "no element for #none",
+  });
+
+  expect(await tab.run(typeIn, { input: { filter: "#who", text: "Ann" } })).toMatchObject({
+    done: "type",
+  });
+  await expect.poll(() => document.getElementById("said")?.textContent).toBe("Ann");
+  expect(await tab.run(typeIn, { input: { filter: "h1", text: "x" } })).toEqual({
+    error: "not a field: h1",
+  });
+  expect(await tab.run(typeIn, { input: { filter: "#none", text: "x" } })).toEqual({
+    error: "no element for #none",
+  });
+  const editable = document.createElement("div");
+  editable.contentEditable = "true";
+  editable.id = "edit";
+  host.append(editable);
+  expect(await tab.run(typeIn, { input: { filter: "#edit", text: "hi" } })).toMatchObject({
+    done: "type",
+  });
+  expect(editable.textContent).toBe("hi");
+
+  expect(await tab.run(keyOn, { input: { filter: "#who", text: "Escape" } })).toMatchObject({
+    done: "key",
+  });
+  await expect.poll(() => document.getElementById("key")?.textContent).toBe("Escape");
+  expect(await tab.run(keyOn, { input: { filter: "", text: "" } })).toEqual({
+    error: "no key: give it as text (Enter, Escape, a)",
+  });
+
+  expect(await tab.run(scrollOn, { input: { filter: "#far", text: "" } })).toMatchObject({
+    done: "scroll",
+  });
+  expect(scrollY).toBeGreaterThan(0);
+  expect(await tab.run(scrollOn, { input: { filter: "", text: "0,0" } })).toEqual({
+    done: "scroll",
+    scroll: [0, 0],
+  });
+  expect(await tab.run(scrollOn, { input: { filter: "#none", text: "" } })).toEqual({
+    error: "no element for #none",
+  });
+
+  const back = location.pathname + location.search;
+  const moves: string[] = [];
+  const heard = () => moves.push(location.pathname);
+  window.addEventListener("popstate", heard);
+  expect(await tab.run(goTo, { input: { filter: "/inspect-test", text: "" } })).toMatchObject({
+    done: "go",
+  });
+  expect(moves).toEqual(["/inspect-test"]);
+  window.removeEventListener("popstate", heard);
+  history.replaceState(history.state, "", back);
+  expect(await tab.run(goTo, { input: { filter: "https://elsewhere", text: "" } })).toEqual({
+    error: "a path of this app, starting with one /: https://elsewhere",
+  });
+
+  expect(await tab.run(reloadTab, { input: { filter: "", text: "" } })).toEqual({ done: "reload" });
+  await expect.poll(() => reloads).toBe(1);
+
+  root.unmount();
+  host.remove();
+  await tab.close();
 });

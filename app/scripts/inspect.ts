@@ -2,11 +2,17 @@
 // Asks the live tabs of this machine's Mission server what they hold, through its inspection socket
 // (src/inspect/inspect.server.ts): only this user on this machine can ask. Read only.
 //
-//   bun scripts/inspect.ts <what> [filter] [--tab <id>] [--wait <ms>]
+//   bun scripts/inspect.ts <what> [filter] [--tab <id>] [--text <text>] [--wait <ms>]
 //
-// what: where (every tab: its id, address, view, build), storage, worker, scope, react, memory (the JS heap in
-// Chromium or Edge, the elements and the chat's rows; the whole tab's bytes only when it is cross-origin isolated).
-// filter: a key (storage), a cell's label (scope), a component's name (react); none for all.
+// Reads: where (every tab: its id, address, view, build), storage, worker, scope, react, memory (the JS heap in
+// Chromium or Edge, the elements and the chat's rows; the whole tab's bytes only when it is cross-origin isolated),
+// screen (what is in view: role, name, text, box; focus, open dialogs, scroll), look <selector> (box, styles, a
+// cover), errors (the last 50 since load), picture [selector] (a PNG; the server keeps it as a file, the answer has
+// its path).
+// Acts, one tab only (--tab): click <selector>, type <selector> --text <text>, key [selector] --text <key>,
+// scroll <selector> or --text x,y, go <path>, reload.
+// filter: a key (storage), a cell's label (scope), a component's name (react), text (screen, errors), a CSS selector
+// (look, picture, the acts), a path (go); none for all.
 // --tab: one tab's id from `where`; by default every tab answers.
 // The socket: APP_INSPECT_SOCKET, else mission-app/inspect.sock in XDG_RUNTIME_DIR.
 
@@ -21,6 +27,7 @@ const flag = (name: string) => {
 };
 
 const tab = flag("--tab");
+const text = flag("--text");
 const wait = flag("--wait");
 
 const [what = "where", filter = ""] = args;
@@ -32,7 +39,14 @@ const response = await fetch("http://inspect/ask", {
   unix: socket,
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ what, filter, ...(tab ? { tab } : {}), ...(wait ? { wait: Number(wait) } : {}) }),
+  body: JSON.stringify({
+    what,
+    filter,
+    ...(tab ? { tab } : {}),
+    ...(text ? { text } : {}),
+    // a picture takes longer than a read: up to 8 s in the tab
+    ...(wait ? { wait: Number(wait) } : what === "picture" ? { wait: 10_000 } : {}),
+  }),
 }).catch((error: unknown) => {
   console.error(`no inspection socket at ${socket}: ${String(error)}`);
   process.exit(2);

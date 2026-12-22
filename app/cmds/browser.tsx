@@ -12,6 +12,7 @@ import { board } from "@/board";
 import { menus } from "@/board/order";
 import { inspect } from "@/inspect";
 import { inspectBook } from "@/inspect/book";
+import { inspectErrors } from "@/inspect/errors";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import { push } from "@/push";
@@ -58,6 +59,8 @@ const app = createScope({
   capsules: [
     // First, so it sees every write: the scope's cells for an inspection from the server (src/inspect).
     inspectBook,
+    // The tab's errors from the start, for the server's `errors` ask (src/inspect/errors.ts).
+    inspectErrors,
     telemetry.browser({ service: "mission-browser", console }),
     offlineSocket({ link: { events: handshakes } }),
     ws.client({
