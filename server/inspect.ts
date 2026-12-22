@@ -7,8 +7,8 @@ import { dirname, isAbsolute } from "node:path";
 import { z } from "zod";
 import { panelWhat } from "../shared/contracts.ts";
 
-/** One ask pushed to a panel. */
-export type PanelAsk = { id: string; what: z.infer<typeof panelWhat>; filter: string };
+import type { PanelAsk } from "../shared/contracts.ts";
+export type { PanelAsk };
 /** One panel's answer. */
 export type PanelAnswer = { panel: string; body: unknown };
 

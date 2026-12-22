@@ -3,7 +3,7 @@
 import { useRpc, useSubscription } from "@getpaseo/plugin/client";
 import { useMemo, useRef } from "react";
 import { panelAnswer, panelAsks } from "../shared/contracts.ts";
-import type { PanelAsk } from "../server/inspect.ts";
+import type { PanelAsk } from "../shared/contracts.ts";
 
 /** One line of text, cut to `most` characters. */
 const cut = (text: string, most: number): string => {

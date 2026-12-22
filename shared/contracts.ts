@@ -36,6 +36,9 @@ export type MissionViewInput = z.infer<typeof missionView.input>;
 
 /** What a panel can be asked: where it is, what it holds, what it shows. */
 export const panelWhat = z.enum(["where", "state", "screen"]);
+/** One ask pushed to a panel (server/inspect.ts). Here, not there: Paseo 0.22.3 keeps every server/ module, even a type
+ *  import, out of the plugin's client bundle. */
+export type PanelAsk = { id: string; what: z.infer<typeof panelWhat>; filter: string };
 
 /** The asks for one panel, pushed while it is open. */
 export const panelAsks = defineSubscription({
