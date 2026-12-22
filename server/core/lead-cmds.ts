@@ -77,7 +77,8 @@ export async function ws(c: Ctx, P: PaseoPort, m: Mission): Promise<string> {
 export async function lock(c: Ctx, m: Mission): Promise<() => Promise<void>> {
   const dir = join(c.cfg.ledgerDir, m.p);
   mkdirSync(dir, { recursive: true });
-  return flock(join(dir, `.${m.s}.lock`), 0, () => die(`another start of ${m.p}/${m.s} runs now. Wait a minute, then: mission status ${m.p}/${m.s}`));
+  // 5 s: a send holds it (shared) while its message goes
+  return flock(join(dir, `.${m.s}.lock`), 5, () => die(`another start of ${m.p}/${m.s} runs now. Wait a minute, then: mission status ${m.p}/${m.s}`));
 }
 /** Says where the lead of this mission is, when another open lead holds it. */
 async function taken(c: Ctx, P: PaseoPort, m: Mission, me = ""): Promise<boolean> {
@@ -337,7 +338,7 @@ export async function cmdSend(c: Ctx, a: string[]): Promise<void> {
   const text = rest[0] || die("give the text");
   // a start or a migrate holds the mission lock: wait for it a little, then send nothing (src/mission/lead-cmds.ts cmdSend)
   mkdirSync(join(c.cfg.ledgerDir, m.p), { recursive: true });
-  const unlock = await flock(join(c.cfg.ledgerDir, m.p, `.${m.s}.lock`), 20, () => die(`${m.p}/${m.s} is being started or moved now: nothing was sent. Send it again in a minute`));
+  const unlock = await flock(join(c.cfg.ledgerDir, m.p, `.${m.s}.lock`), 20, () => die(`${m.p}/${m.s} is being started or moved now: nothing was sent. Send it again in a minute`), true);
   try {
   const to = await lead(c, m), P = await c.paseo();
   let me = "";

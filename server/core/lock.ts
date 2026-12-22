@@ -2,12 +2,12 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, rmdirSync, statSync } from "node:fs";
 
-/** Takes the lock on file f: wait 0 is flock -n, else flock -w <wait>. busy() runs when another holds it.
+/** Takes the lock on file f: wait 0 is flock -n, else flock -w <wait>; shared: flock -s. busy() runs when another holds it.
  *  Gives the function that lets go. */
-export async function flock(f: string, wait: number, busy: () => never): Promise<() => Promise<void>> {
+export async function flock(f: string, wait: number, busy: () => never, shared = false): Promise<() => Promise<void>> {
   const got = await new Promise<(() => Promise<void>) | "busy" | "no flock">((done) => {
     // the child holds the lock while its stdin is open; it lets go when this process ends, however it ends
-    const ch = spawn("flock", [...(wait > 0 ? ["-w", String(wait)] : ["-n"]), f, "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
+    const ch = spawn("flock", [...(shared ? ["-s"] : []), ...(wait > 0 ? ["-w", String(wait)] : ["-n"]), f, "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
     ch.on("error", () => done("no flock"));
     // letting go is done only when the child is gone: the next lock in this process must find the file free
     ch.stdout.once("data", () => done(() => new Promise<void>((gone) => { if (ch.exitCode !== null || ch.signalCode !== null) return gone(); ch.once("close", () => gone()); ch.stdin.end(); })));

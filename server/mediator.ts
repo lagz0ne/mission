@@ -297,7 +297,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           // a start or a migrate of this receiver holds its mission lock: a delivery then could start a turn of a lead
           // that is moving. It waits for the next look (src/mission/lead-cmds.ts cmdSend waits the same way)
           const [lp = "", ls = ""] = key.split("/");
-          try { unlock = await flock(join(o.ledgerDir, lp, `.${ls}.lock`), 0, () => { throw new Error("busy"); }); }
+          try { unlock = await flock(join(o.ledgerDir, lp, `.${ls}.lock`), 0, () => { throw new Error("busy"); }, true); }
           catch { failed = `${key} is being started or moved now: its delivery waits for the next look`; if (told.get(key) !== failed) { told.set(key, failed); o.say?.(`mail: ${failed}`); } continue; }
           // first in, first out: a delivery that did not go holds the ones after it, and no new one is made
           let held = false;

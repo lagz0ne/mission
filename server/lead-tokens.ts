@@ -35,10 +35,10 @@ export interface Tokens {
   /** a migrate's cutover: the tokens of the leads that match stop working (find and has skip them), but they are kept, so
    *  release gives the same tokens back if the new host does not start; gives how many */
   hold(match: (l: Lead) => boolean): number;
-  /** the held tokens of this agent work again (a failed migrate); gives how many */
-  release(agentId: string): number;
-  /** the held tokens of this agent go for good (the migrate went through); gives how many */
-  drop(agentId: string): number;
+  /** the held tokens that match work again (a failed migrate); gives how many */
+  release(match: (l: Lead) => boolean): number;
+  /** the held tokens that match go for good (the migrate went through, or cannot go back); gives how many */
+  drop(match: (l: Lead) => boolean): number;
   /** a held token: home answers it "held", not "taken back", so the host's command keeps its file */
   isHeld(token: string): boolean;
   held(match: (l: Lead) => boolean): Lead[];
@@ -151,17 +151,17 @@ export function tokenStore(file: string): Tokens {
       if (n > 0) save(leads, parked, held);
       return n;
     }),
-    release: (agentId) => locked(() => {
+    release: (match) => locked(() => {
       const { leads, parked, held } = load();
       let n = 0;
-      for (const [k, l] of Object.entries(held)) if (l.agentId === agentId) { leads[k] = l; delete held[k]; n++; }
+      for (const [k, l] of Object.entries(held)) if (match(l)) { leads[k] = l; delete held[k]; n++; }
       if (n > 0) save(leads, parked, held);
       return n;
     }),
-    drop: (agentId) => locked(() => {
+    drop: (match) => locked(() => {
       const { leads, parked, held } = load();
       let n = 0;
-      for (const [k, l] of Object.entries(held)) if (l.agentId === agentId) { delete held[k]; n++; }
+      for (const [k, l] of Object.entries(held)) if (match(l)) { delete held[k]; n++; }
       if (n > 0) save(leads, parked, held);
       return n;
     }),

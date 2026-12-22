@@ -77,10 +77,11 @@ export const disk = resource({
       p.on("error", () => done({ rc: 127, out: "" }));
       p.on("close", (code) => done({ rc: code ?? 1, out: Buffer.concat(chunks).toString("utf8").replace(/\n+$/, "") }));
     }),
-    flock: async (f, wait) => {
+    flock: async (f, wait, shared) => {
       const got = await new Promise<(() => Promise<void>) | "busy" | "no flock">((done) => {
-        // the child holds the lock while its stdin is open; it lets go when this process ends, however it ends
-        const ch = spawn("flock", [...(wait > 0 ? ["-w", String(wait)] : ["-n"]), f, "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
+        // the child holds the lock while its stdin is open; it lets go when this process ends, however it ends. shared:
+        // many senders at once, none while a start or a migrate holds it (and the other way round)
+        const ch = spawn("flock", [...(shared ? ["-s"] : []), ...(wait > 0 ? ["-w", String(wait)] : ["-n"]), f, "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
         ch.on("error", () => done("no flock"));
         ch.stdout.once("data", () => done(() => new Promise<void>((gone) => { if (ch.exitCode !== null || ch.signalCode !== null) { gone(); return; } ch.once("close", () => gone()); ch.stdin.end(); })));
         ch.on("close", () => done("busy"));

@@ -116,7 +116,8 @@ export const lock = operation({
   run: async (d, { input: m }: Operation.Ctx<Mission>): Promise<() => Promise<void>> => {
     const h = d.host.get(), dir = `${d.cfg.ledgerDir}/${m.p}`;
     h.mkdir(dir);
-    const free = await h.flock(`${dir}/.${m.s}.lock`, 0);
+    // 5 s: a send holds it (shared) while its message goes
+    const free = await h.flock(`${dir}/.${m.s}.lock`, 5);
     if (free === "busy") throw new Die(`another start of ${m.p}/${m.s} runs now. Wait a minute, then: mission status ${m.p}/${m.s}`);
     return free;
   },
@@ -838,27 +839,40 @@ export const cmdMigrate = operation({
       const still = again === "" ? await checkOn(old0, `[ "$(git rev-parse HEAD)" = '${sha}' ] || { echo "it has commits after ${sha}"; exit 1; }; s=$(git status --porcelain) || exit 1; [ -z "$s" ] || { echo "it has uncommitted files"; exit 1; }; echo same`, "60") : null;
       if (again !== "" || !still || still.rc !== 0) { h.err(`mission: the lead on host ${from.name} moved on since the push (${again || last(still?.notRun ?? still?.out ?? "")}); it is unchanged and goes on. Migrate again when it is idle\n`); return 1; }
       // one writer: the old token is held (its calls get "moving"), then the new lead starts. A start that fails gives it back
+      let n = 0;
+      try { n = holdLeads(key); }
+      catch (e) { h.err(`mission: the token of the lead on host ${from.name} could not be held (${e instanceof Error ? e.message : String(e)}); it is unchanged and goes on\n`); return 1; }
       cut = true;
-      const n = holdLeads(key);
-      h.park(key, old0);
-      line(`migrate: host ${old0.name} -> host ${to} (planned); lead ${old0.agentId} parked, its worktree ${bDir || "(not known)"} on host ${old0.name}; ${branch} at ${sha}`);
-      h.say(`cutover: ${n} token(s) of host ${old0.name} held; the lead ${old0.agentId.slice(0, 7)} is parked`);
-      try { await d.hostStart.run({ input: { m, name: to, moved: { from: old0.name, branch, sha } } }); started = true; }
-      catch (err) {
+      // a ledger line in the rollback must not stop it
+      const note2 = (text: string): void => { try { line(text); } catch (e) { h.err(`mission: the ledger line was not written (${e instanceof Error ? e.message : String(e)}): ${text}\n`); } };
+      try {
+        h.park(key, old0);
+        line(`migrate: host ${old0.name} -> host ${to} (planned); lead ${old0.agentId} parked, its worktree ${bDir || "(not known)"} on host ${old0.name}; ${branch} at ${sha}`);
+        h.say(`cutover: ${n} token(s) of host ${old0.name} held; the lead ${old0.agentId.slice(0, 7)} is parked`);
+        await d.hostStart.run({ input: { m, name: to, moved: { from: old0.name, branch, sha } } });
+        started = true;
+      } catch (err) {
         const why = err instanceof Error ? err.message : String(err);
-        // the rollback: the same token works again (the lead's MCP header has it, so a new one could not reach it), the
-        // lead is not parked, its schedules run again
+        // the rollback. First no other token of the mission (a start that failed after its mint may have left one), then
+        // the same old token works again (the lead's MCP header has it, so a new one could not reach it), the lead is
+        // not parked, its schedules run again
+        await Promise.resolve(h.revokeLeads?.(key)).catch(() => 0);
         let back = 0;
-        try { back = releaseLeads(old0.agentId); } catch { back = 0; }
+        for (let i = 0; i < 2 && back === 0; i++) { try { back = releaseLeads(key); } catch { back = 0; } }
         if (back > 0) {
           h.unpark(old0.agentId);
           await resumeB();
-          line(`migrate failed; lead on host ${old0.name} resumed (the start on host ${to} failed: ${why}); ${branch} at ${sha} is on origin`);
+          note2(`migrate failed; lead on host ${old0.name} resumed (the start on host ${to} failed: ${why}); ${branch} at ${sha} is on origin`);
           h.err(`mission: the start on host ${to} failed (${why}). The lead on host ${old0.name} goes on as before: its token works again, and its schedules run again. Migrate again when host ${to} is fixed\n`);
           return 1;
         }
-        line(`migrate: the start on host ${to} failed (${why}); lead ${old0.agentId} on host ${old0.name} is parked, with no token`);
-        h.err(`mission: the start on host ${to} failed, and the token of the lead on host ${old0.name} could not be given back. That lead is parked with no token (its tools are gone); the work is on origin ${branch} at ${sha}. The mission's claims do not hold until a lead runs again. To go on: mission retire ${key} (it archives that lead and frees the claims), then mission start ${key} --host ${to} or --host ${old0.name}\n`);
+        // no way back: the held token goes for good (the old host's command removes its file at home's 401), the lead
+        // stays parked for retire, and its schedules stay paused, by name
+        await dropHeld(key, old0).catch(() => 0);
+        const still0 = paused.map((s) => s.name ?? s.id).join(", ");
+        paused = [];
+        note2(`migrate: the start on host ${to} failed (${why}); lead ${old0.agentId} on host ${old0.name} is parked, with no token${still0 ? `; its schedules stay paused there: ${still0}` : ""}`);
+        h.err(`mission: the start on host ${to} failed, and the token of the lead on host ${old0.name} could not be given back. That lead is parked with no token (its tools are gone); the work is on origin ${branch} at ${sha}.${still0 ? ` Its schedules stay paused on host ${old0.name}: ${still0}.` : ""} The mission's claims do not hold until a lead runs again. To go on: mission retire ${key} (it archives that lead and frees the claims), then mission start ${key} --host ${to} or --host ${old0.name}\n`);
         throw err;
       }
       // the move went through: the old token goes for good (and its files there)
@@ -870,14 +884,18 @@ export const cmdMigrate = operation({
         const moved: string[] = [], left: string[] = [];
         for (const s of paused) {
           const tgt = s.target.type === "agent" ? (nw ? { type: "agent" as const, agentId: nw.agentId } : null)
-            : bDir !== "" && (s.target.config.cwd === bDir || s.target.config.cwd.startsWith(`${bDir}/`)) ? { type: "new-agent" as const, config: { ...s.target.config, cwd: dir + s.target.config.cwd.slice(bDir.length) } } : null;
+            : bDir !== "" && (s.target.config.cwd === bDir || s.target.config.cwd.startsWith(`${bDir}/`)) ? { type: "new-agent" as const, config: { ...s.target.config, cwd: dir + s.target.config.cwd.slice(bDir.length),
+              // an MCP server with a token in it (the old lead's) is not copied
+              ...(s.target.config.mcpServers && typeof s.target.config.mcpServers === "object" ? { mcpServers: Object.fromEntries(Object.entries(s.target.config.mcpServers).filter(([, v]) => !/bearer/i.test(JSON.stringify(v)))) } : {}) } } : null;
           const nm = s.name ?? s.id;
           if (!tgt || !TC?.makePlan) { left.push(nm); continue; }
-          try { await TC.makePlan({ name: s.name, prompt: s.prompt, cadence: s.cadence, target: tgt, maxRuns: s.maxRuns, expiresAt: s.expiresAt }); moved.push(nm); }
+          // the runs left, not all again
+          const maxRuns = s.maxRuns === null ? null : Math.max(1, s.maxRuns - (s.ran ?? 0));
+          try { await TC.makePlan({ name: s.name, prompt: s.prompt, cadence: s.cadence, target: tgt, maxRuns, expiresAt: s.expiresAt }); moved.push(nm); }
           catch { left.push(nm); }
         }
         line(`migrate: schedules ${moved.length > 0 ? `made again on host ${to}: ${moved.join(", ")}` : "none made again"}${left.length > 0 ? `; left paused on host ${old0.name}: ${left.join(", ")}` : ""}`);
-        h.say(`schedules: ${moved.length > 0 ? `made again on host ${to} for the new lead: ${moved.join(", ")}` : "none made again"}${left.length > 0 ? `; left paused on host ${old0.name} (move them by hand): ${left.join(", ")}` : ""}`);
+        h.say(`schedules: ${moved.length > 0 ? `made again on host ${to} for the new lead: ${moved.join(", ")} (the old ones stay paused on host ${old0.name}: do not resume them)` : "none made again"}${left.length > 0 ? `; left paused on host ${old0.name} (move them by hand): ${left.join(", ")}` : ""}`);
         paused = [];
       }
     } finally {
@@ -1026,7 +1044,7 @@ export const cmdSend = operation({
     h.mkdir(ldir);
     // 20 s; MISSION_SEND_LOCK_S for a test
     const waitS = Number(process.env.MISSION_SEND_LOCK_S ?? "20");
-    const unlock = await h.flock(`${ldir}/.${m.s}.lock`, Number.isFinite(waitS) && waitS > 0 ? waitS : 20);
+    const unlock = await h.flock(`${ldir}/.${m.s}.lock`, Number.isFinite(waitS) && waitS > 0 ? waitS : 20, true);
     if (unlock === "busy") throw new Die(`${m.p}/${m.s} is being started or moved now: nothing was sent. Send it again in a minute`);
     try {
       let me = "";
