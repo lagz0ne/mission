@@ -1,6 +1,6 @@
 # Mission: work-hub
 
-State: retiring the Hub queue (2026-12-22)
+State: done 2026-12-22 (the Hub queue is retired)
 
 Mode: solo (2026-12-22)
 Doer: none
