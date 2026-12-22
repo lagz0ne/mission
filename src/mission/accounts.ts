@@ -98,14 +98,6 @@ export const PROBE_OUT_MS = 10 * 60_000;
 /** The controller's file of account checks, in the ledger folder (server/probe.ts, server/lead-mcp.ts). */
 export const PROBE_FILE = ".account-probes.json";
 
-/** One check the file shows, when it reads as one. */
-const failedBeat = (v: unknown): { id: string; why: string; at: number } | null => {
-  if (typeof v !== "object" || v === null) return null;
-  const o: Record<string, unknown> = { ...v };
-  return o.by === "heartbeat" && o.ok === false && typeof o.id === "string" && typeof o.at === "number"
-    ? { id: o.id, why: typeof o.why === "string" ? o.why : "", at: o.at } : null;
-};
-
 /**
  * The accounts the controller's heartbeats found out on one host ("home": Mission's daemon; else the host's serverId),
  * each out for PROBE_OUT_MS from that beat, as the rotation keeper judges them. No file, or one that does not read: none.
@@ -119,9 +111,13 @@ export const heartbeatOuts = operation({
     try { said = JSON.parse(d.host.get().read(`${d.cfg.ledgerDir}/${PROBE_FILE}`) ?? "null"); } catch { return []; }
     const one: unknown = typeof said === "object" && said !== null ? Object.entries(said).find(([k]) => k === input.host)?.[1] : null;
     const shown: unknown = typeof one === "object" && one !== null ? Object.entries(one).find(([k]) => k === "shown")?.[1] : null;
-    return (Array.isArray(shown) ? shown : []).flatMap((p) => {
-      const f = failedBeat(p);
-      return f && f.at + PROBE_OUT_MS > input.now ? [{ id: f.id, until: f.at + PROBE_OUT_MS, why: `heartbeat failed: ${f.why}` }] : [];
+    // each check the file shows that reads as a failed heartbeat, still in its time out
+    return (Array.isArray(shown) ? shown : []).flatMap((p: unknown) => {
+      if (typeof p !== "object" || p === null) return [];
+      const o: Record<string, unknown> = { ...p };
+      if (o.by !== "heartbeat" || o.ok !== false || typeof o.id !== "string" || typeof o.at !== "number") return [];
+      const why = typeof o.why === "string" ? o.why : "";
+      return o.at + PROBE_OUT_MS > input.now ? [{ id: o.id, until: o.at + PROBE_OUT_MS, why: `heartbeat failed: ${why}` }] : [];
     });
   },
 });
