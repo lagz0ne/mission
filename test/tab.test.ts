@@ -186,6 +186,10 @@ describe("the panel", () => {
       { panel: sub?.input.panel, id: "i2", body: expect.objectContaining({ pick: { project: "alpha", mission: null }, fault: null }) },
       { panel: sub?.input.panel, id: "i3", body: { error: "no DOM here: only the web app draws elements; ask state instead" } },
     ]);
+    // no folder and no host line leaves the panel
+    const said = JSON.stringify(answered);
+    expect(said).not.toContain(folder("alpha"));
+    expect(said).not.toContain("not ready: plugins off");
     r.unmount();
   });
 

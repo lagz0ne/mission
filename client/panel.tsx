@@ -30,8 +30,9 @@ export function MissionPanel({ theme, layout, workspaceId, revision, tab }: Plug
   // on the screen, which stays until the reader picks something else
   const turn = useRef(0), running = useRef(0), shown = useRef<string | null>(null), order = useRef<string[]>([]);
   // the plugin's reverse inspection: where the panel is, what it holds, what it draws (client/inspect.ts)
-  const root = usePanelInspect({ workspaceId, cwd, platform: layout.platform, compact: layout.compact, revision },
-    () => ({ pick, all, fault, at, data }));
+  // no home path, host name or secret leaves the panel: the folder and the host lines stay out
+  const root = usePanelInspect({ workspaceId, platform: layout.platform, compact: layout.compact, revision },
+    () => ({ pick, all, fault, at, data: data === null ? null : { project: data.project, projects: data.projects, mission: data.mission, missions: data.missions, board: data.board, road: data.road } }));
 
   const refresh = useCallback(async () => {
     const mine = ++turn.current;
