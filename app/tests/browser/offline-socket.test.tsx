@@ -69,8 +69,9 @@ test("a failed handshake shares a bounded health check across watches even when 
   const sent: string[] = [];
   const events = new EventTarget();
   const clock = makeTestClock({ now: 0 });
-  const app = await tab(sent, events, clock);
+  // the browser's word before the tab starts: a runner with no route says offline, and the tab would look at once
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const app = await tab(sent, events, clock);
   const probe = vi
     .spyOn(window, "fetch")
     .mockRejectedValueOnce(new TypeError("no network"))
@@ -104,8 +105,8 @@ test("online resumes waiting watches immediately and cancels the handshake retry
   const events = new EventTarget();
   const clock = makeTestClock({ now: 0 });
   const sent: string[] = [];
-  const app = await tab(sent, events, clock);
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const app = await tab(sent, events, clock);
   const probe = vi.spyOn(window, "fetch").mockResolvedValue(Response.json({ ok: true }));
 
   try {
@@ -118,6 +119,128 @@ test("online resumes waiting watches immediately and cancels the handshake retry
     await app.run(ws.client.call, { input });
     expect(probe).not.toHaveBeenCalled();
     expect(sent).toEqual(["a", "send"]);
+  } finally {
+    probe.mockRestore();
+    online.mockRestore();
+    await app.close();
+  }
+});
+
+test("the browser says offline but the same-origin loopback server answers: watches and calls go (b-loopback)", async () => {
+  // Chromium with only a loopback interface (no default route) says navigator.onLine false, while the local Mission
+  // server on 127.0.0.1 answers (reproduced 12-22: onLine=false, /api/health {"ok":true})
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const probe = vi.spyOn(window, "fetch").mockResolvedValue(Response.json({ ok: true }));
+  const events = new EventTarget();
+  const clock = makeTestClock({ now: 0 });
+  const sent: string[] = [];
+  const app = await tab(sent, events, clock);
+
+  try {
+    // the first look goes at once: no wait of 500 ms at each load of a loopback-only machine
+    const read = app.run(ws.client.watch, { input: watch("read") });
+    await expect.poll(() => probe.mock.calls.length).toBe(1);
+    await read;
+    expect(sent).toEqual(["read"]);
+    await app.run(ws.client.call, { input });
+    expect(sent).toEqual(["read", "send"]);
+
+    // the socket fails later: the proof goes, and the calls wait for a new one
+    events.dispatchEvent(new Event("failed"));
+    expect(await app.run(ws.client.call, { input })).toMatchObject({
+      kind: "link",
+      payload: { sent: false },
+    });
+    expect(sent).toEqual(["read", "send"]);
+  } finally {
+    probe.mockRestore();
+    online.mockRestore();
+    await app.close();
+  }
+});
+
+test("the browser says offline and the server does not answer: nothing dials, calls fail unsent, the check backs off", async () => {
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const probe = vi.spyOn(window, "fetch").mockRejectedValue(new TypeError("no network"));
+  const clock = makeTestClock({ now: 0 });
+  const sent: string[] = [];
+  const app = await tab(sent, new EventTarget(), clock);
+
+  try {
+    const stop = new AbortController();
+    const read = app.run(ws.client.watch, { input: watch("read"), signal: stop.signal });
+    await expect.poll(() => probe.mock.calls.length).toBe(1);
+
+    clock.advance(1000);
+    await expect.poll(() => probe.mock.calls.length).toBe(2);
+
+    clock.advance(2000);
+    await expect.poll(() => probe.mock.calls.length).toBe(3);
+
+    expect(await app.run(ws.client.call, { input })).toMatchObject({
+      kind: "link",
+      payload: { sent: false },
+    });
+    expect(sent).toEqual([]);
+    stop.abort();
+    await read.catch(() => undefined);
+  } finally {
+    probe.mockRestore();
+    online.mockRestore();
+    await app.close();
+  }
+});
+
+test("proven, the browser says offline again: a server that still answers keeps the calls going; one that does not pauses them", async () => {
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const probe = vi.spyOn(window, "fetch").mockResolvedValue(Response.json({ ok: true }));
+  const clock = makeTestClock({ now: 0 });
+  const sent: string[] = [];
+  const app = await tab(sent, new EventTarget(), clock);
+
+  try {
+    await app.run(ws.client.watch, { input: watch("read") });
+    window.dispatchEvent(new Event("offline"));
+    await expect.poll(() => probe.mock.calls.length).toBe(2);
+    await app.run(ws.client.call, { input });
+    expect(sent).toEqual(["read", "send"]);
+
+    probe.mockRejectedValue(new TypeError("no network"));
+    window.dispatchEvent(new Event("offline"));
+    await expect.poll(() => probe.mock.calls.length).toBe(4);
+    expect(await app.run(ws.client.call, { input })).toMatchObject({
+      kind: "link",
+      payload: { sent: false },
+    });
+    expect(sent).toEqual(["read", "send"]);
+  } finally {
+    probe.mockRestore();
+    online.mockRestore();
+    await app.close();
+  }
+});
+
+test("offline with no proof: online or a shown page does not lift the pause; only a health answer does", async () => {
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const probe = vi.spyOn(window, "fetch").mockRejectedValue(new TypeError("no network"));
+  const clock = makeTestClock({ now: 0 });
+  const sent: string[] = [];
+  const app = await tab(sent, new EventTarget(), clock);
+
+  try {
+    const read = app.run(ws.client.watch, { input: watch("read") });
+    window.dispatchEvent(new Event("online"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(await app.run(ws.client.call, { input })).toMatchObject({
+      kind: "link",
+      payload: { sent: false },
+    });
+    expect(sent).toEqual([]);
+
+    probe.mockResolvedValue(Response.json({ ok: true }));
+    clock.advance(5000);
+    await read;
+    expect(sent).toEqual(["read"]);
   } finally {
     probe.mockRestore();
     online.mockRestore();
