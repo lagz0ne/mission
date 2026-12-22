@@ -58,6 +58,8 @@ Read and drive a live Mission tab over the socket it holds: screen, look, errors
 - Live 12-22 10:52: the 5 app checks (screen, look, errors, picture, acts) pass on the human's phone tab, on the
   release src-c515f51 (holds 9228968b); streams closed with the check ok at close. The first two rounds failed while the
   phone tab slept between asks: a sleeping tab answers nothing, so keep it in front.
+- 845ff688 + 58e7bd15 (asked by plugin-paseo): test/client-imports.test.ts fails when the client entry reaches
+  server/, type imports too. Paseo 0.22.3 refuses such a plugin install (client/inspect.ts:6 did; plugin-paseo fixed it).
 
 ## In flight
 In the ledger: `mission ledger mission/reverse-inspector --verify`. Open: panel.x only (the plugin is off).
@@ -82,6 +84,8 @@ In the ledger: `mission ledger mission/reverse-inspector --verify`. Open: panel.
 - A tab on an old build answers `unknown` for a new ask. Reload the tab after the release.
 
 ## How
+- Codex review while plain `codex` is logged out: `CODEX_HOME=$HOME/.local/share/mission/profiles/codex-mission codex exec
+  --sandbox read-only "<prompt>"` (mission/app does the same).
 - Panel: the same POST to `$XDG_RUNTIME_DIR/mission-plugin/inspect.sock` (what: where|state|screen, panel: id|*).
 - Ask (`bun scripts/inspect.ts <what> [filter] [--tab id] [--text t]` in app/ does the same; a picture waits 10 s):
   `curl -s --unix-socket $XDG_RUNTIME_DIR/mission-app/inspect.sock -H 'content-type: application/json'
