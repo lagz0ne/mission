@@ -2,6 +2,9 @@
 
 State: done 2026-12-18
 
+Mode: solo (2026-12-22)
+Doer: none (no ready build leg; runner-link and hub-spread wait on ask-runner)
+
 Accepted 2026-12-18. The human approved the mission page and first isolated slice.
 Later that day the human approved the isolated carryover and queue performance slice.
 The human then asked to add notes and unblock requests directly from Mission.
