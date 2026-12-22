@@ -1,0 +1,66 @@
+// mission doctor --fix is the human's (level 3; codex 12-22, the lead 11:3x): it tags leads, and a tag makes a lead. An
+// agent (its shell or its tool), a far lead's token, or a caller with no terminal gets one line, before Paseo opens; the
+// dry run stays open to all. Both cores.
+import { afterAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+
+import { type Opener, paseoLink } from "../../cmds/link.ts";
+import { runCli } from "../../server/core/cli.ts";
+import { loadConfig } from "../../server/core/config.ts";
+import type { PaseoPort } from "../../server/core/port.ts";
+import { disk } from "../../server/disk.ts";
+import { hostOf } from "../../src/mission/deps.ts";
+import { mission as missionApp } from "../../src/mission/index.ts";
+import type { Host } from "../../src/mission/types.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "doctor-fix-")), proj = join(dir, "proj");
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
+mkdirSync(join(dir, "ph", "agents"), { recursive: true });
+writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, ledgerDir: join(dir, "ledgers"), paseoHome: join(dir, "ph") }));
+const cfg = () => loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
+let opened = 0;
+const empty = (): PaseoPort => {
+  opened++;
+  const none = async (): Promise<never> => { throw new Error("no change here"); };
+  return { agents: async () => [], workspaces: async () => [], schedules: async () => [], run: none, send: none, updateAgent: none, setAgentMetadata: none, archiveAgent: none,
+    createWorkspace: none, setWorkspaceMetadata: none, setWorkspaceTitle: none, archiveWorkspace: none, createWorktree: none, pauseSchedule: none };
+};
+const app = async (argv: string[], id: string, extra: { tty?: boolean; remote?: boolean; tool?: boolean } = {}): Promise<{ code: number; out: string; err: string }> => {
+  const said = { out: "", err: "" };
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; } }) });
+  const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: empty(), close: async () => {} }) }) });
+  const a = missionApp({ cfg: { ...cfg(), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
+  const remote = extra.remote ? { remote: { mission: "proj/one", host: "far", name: "far" } } : {};
+  try { const code = await live.run(a.main, { input: { argv, agentId: id, taskActor: "", cwd: proj, tty: extra.tty ?? false, tool: extra.tool ?? false, ...remote } }); return { code: code === 0 ? 0 : 1, ...said }; }
+  finally { await live.close(); }
+};
+const core = async (argv: string[], id: string, extra: { tty?: boolean; remote?: boolean; tool?: boolean } = {}): Promise<{ code: number; out: string; err: string }> => {
+  const r = await runCli(argv, { cfg: cfg(), agentId: id, tty: extra.tty ?? false, cwd: proj, now: () => Date.now(), paseo: async () => empty(), check: async () => ({ rc: 0, out: "" }), ...(extra.remote ? { linkedMission: "proj/one" } : {}) });
+  return { code: r.code === 0 ? 0 : 1, out: r.stdout, err: r.stderr };
+};
+const refused = { code: 1, out: "", err: "mission: doctor --fix changes every mission's Paseo records: the human runs it. Add an ask leg.\n" };
+
+test("doctor --fix: an agent, a far lead's token or no terminal gets one line, and Paseo is not opened", async () => {
+  for (const [id, extra] of [["lead-0001-aaaa", { tty: true }], ["lead-0001-aaaa", { tool: true }], ["", { tty: false }], ["", { tty: true, remote: true }]] as const) {
+    opened = 0;
+    expect(await app(["doctor", "--fix"], id, extra)).toEqual(refused);
+    expect(await core(["doctor", "--fix"], id, extra)).toEqual(refused);
+    expect(opened).toBe(0);
+  }
+});
+
+test("doctor --fix: the human at a terminal runs it; the dry run is open to an agent", async () => {
+  const ok = { code: 0, out: "mission doctor: ok, each mission has one lead and one workspace\nafter the fix:\nmission doctor: ok, each mission has one lead and one workspace\n", err: "" };
+  expect(await app(["doctor", "--fix"], "", { tty: true })).toEqual(ok);
+  expect(await core(["doctor", "--fix"], "", { tty: true })).toEqual(ok);
+  const dry = { code: 0, out: "mission doctor: ok, each mission has one lead and one workspace\n", err: "" };
+  expect(await app(["doctor"], "lead-0001-aaaa", { tool: true })).toEqual(dry);
+  expect(await core(["doctor"], "lead-0001-aaaa")).toEqual(dry);
+});

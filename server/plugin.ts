@@ -171,7 +171,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       try {
         const cfg = config();
         const result = await runTool(spec, input, agent.id, { cfg, check, paseo: LEAD_WORDS.includes(spec.command) ? guarded(spec.command) : paseo, farLeadOf: (k) => tokenStore(leadTokensFile(cfg.ledgerDir)).has((x) => x.mission === k) !== null });
-        if (spec.command === "doctor") result.text += (await readinessAt(cfg, env)).join("\n") + "\n";
+        // an agent's fix is refused (the human's only): no readiness lines after that line
+        const fixAsked = typeof input === "object" && input !== null && "fix" in input && input.fix === true;
+        if (spec.command === "doctor" && !fixAsked) result.text += (await readinessAt(cfg, env)).join("\n") + "\n";
         return result;
       }
       catch (err) { return { isError: true, text: `mission: ${(err as Error).message}\n` }; }

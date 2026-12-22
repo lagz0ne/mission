@@ -215,7 +215,7 @@ const daemon = resource({
   }),
 });
 
-let code = 1;
+let code = 1, failed = false;
 const argv = process.argv.slice(2);
 // mission doctor: the dependencies first (server/deps-check.ts). One missing: its lines and exit 2, before the daemon is
 // read; none: no line, and the doctor runs as before.
@@ -257,7 +257,7 @@ else {
       // only a real terminal is the human when no agent id is set (roles.md); a script, a pipe or a hook is not, unless
       // it says so with MISSION_HUMAN=1 (the human's own script, the tests); an agent has an id, so it never counts
       tty: process.stdin.isTTY === true || (env.MISSION_HUMAN === "1" && !env.PASEO_AGENT_ID && !remote) } });
-  } catch (e) { process.stderr.write(`mission: ${e instanceof Error ? e.message : String(e)}\n`); }
+  } catch (e) { failed = true; process.stderr.write(`mission: ${e instanceof Error ? e.message : String(e)}\n`); }
   // one line to the spool (ms: since this process started). Telemetry never fails a command.
   if (t !== null) {
     const ms = performance.now();
@@ -285,7 +285,8 @@ else {
     try { await live.run(t.record, { input: { argv, code, ms, reader, via: env.MISSION_VIA ?? "" } }); } catch (e) { if (env.MISSION_DEBUG) process.stderr.write(`mission: telemetry: ${String(e)}\n`); }
   }
   await live.close();
-  if (argv[0] === "doctor" && code !== 2) {
+  // a doctor that failed with its one line (a refused --fix) prints no readiness after it
+  if (argv[0] === "doctor" && code !== 2 && !failed) {
     const { readinessAt } = await import("../server/host-ready.ts");
     for (const line of await readinessAt({ ...cfg, socket: "" }, env)) process.stdout.write(line + "\n");
   }

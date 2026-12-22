@@ -1,5 +1,5 @@
 // doctor [--fix]: each mission has one lead and one workspace; a conflict names the thing to use.
-import { type Ctx, type Mission, split } from "./ctx.ts";
+import { type Ctx, type Mission, die, split } from "./ctx.ts";
 import { tsvRead } from "./jq.ts";
 import { keyOf, lsRows, nameOf, short } from "./lead-cmds.ts";
 import type { PaseoPort, PortAgent, PortWorkspace } from "./port.ts";
@@ -156,6 +156,9 @@ export function auditLines(rows: readonly AuditRow[]): string[] {
 }
 
 export async function cmdDoctor(c: Ctx, a: string[]): Promise<number> {
+  // --fix is the human's (level 3): it tags leads, and a tag makes a lead (codex 12-22; the lead, 11:3x). An agent, a far
+  // lead's token, or a caller with no terminal gets one line; the dry run stays open to all
+  if (a[0] === "--fix" && (c.agentId !== "" || c.linkedMission !== undefined || c.tty === false)) die("doctor --fix changes every mission's Paseo records: the human runs it. Add an ask leg.");
   const P = await c.paseo();
   if (a[0] === "--fix") {
     // the helper of the bash CLI prints its lines at the end: when a fix fails, it prints only its error, and the doctor goes on

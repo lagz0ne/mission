@@ -3,7 +3,8 @@ import { type Operation, operation } from "@tinkered/core";
 
 import { keyOf, lsRows } from "./agents.ts";
 import { type Mission, split } from "./ctx.ts";
-import { host, paseo } from "./deps.ts";
+import { caller, host, paseo } from "./deps.ts";
+import { Die } from "./fail.ts";
 import { text } from "./text.ts";
 import type { PaseoPort, PortAgent, PortWorkspace } from "./types.ts";
 import { recordOf, whoIs } from "./who.ts";
@@ -208,8 +209,12 @@ export const auditLines = operation({
 /** doctor [--fix] */
 export const cmdDoctor = operation({
   label: "cmd.doctor",
-  depends: { host: host.required, paseo: paseo.required, text, lsRows, audit, auditLines, leadFacts, leadRows, doerFacts, doerRows },
+  depends: { caller, host: host.required, paseo: paseo.required, text, lsRows, audit, auditLines, leadFacts, leadRows, doerFacts, doerRows },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
+    // --fix is the human's (level 3): it tags leads, and a tag makes a lead (codex 12-22; the lead, 11:3x). An agent, a far
+    // lead's token, or a caller with no terminal gets one line; the dry run stays open to all
+    const k = d.caller;
+    if (a[0] === "--fix" && (k.agentId !== "" || k.remote !== undefined || k.tty === false)) throw new Die("doctor --fix changes every mission's Paseo records: the human runs it. Add an ask leg.");
     const t = d.text, h = d.host.get(), P = await d.paseo.get().open();
     if (a[0] === "--fix") {
       // the helper of the bash CLI prints its lines at the end: when a fix fails, it prints only its error, and the doctor goes on
