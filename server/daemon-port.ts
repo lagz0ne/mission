@@ -67,9 +67,12 @@ const agentOf = (a: any): PortAgent => ({
   // its open permission prompts, for mission doer answer
   ...(Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0
     ? { asks: a.pendingPermissions.map((p: any) => ({ id: String(p.id), name: String(p.name ?? ""), kind: String(p.kind ?? ""), ...(typeof p.title === "string" ? { title: p.title } : {}), ...pathsOf(p) })) } : {}),
-  // busy: a turn runs or is queued, a permission is open, it waits on other agents, or work of its own runs in the background
+  // busy: a turn runs or is queued, a permission is open, it waits on other agents, or work of its own runs in the background.
+  // A schedule that targets the agent is a heartbeat item of its background work: not work that runs (the migrate proof,
+  // scripts/ops-migrate.ts: a lead with a schedule was never idle)
   busy: a.activeTurn != null || a.nextTurnPending === true || (Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0)
-    || (typeof a.waitingOn === "number" && a.waitingOn > 0) || (typeof a.backgroundWork?.count === "number" && a.backgroundWork.count > 0),
+    || (typeof a.waitingOn === "number" && a.waitingOn > 0)
+    || (typeof a.backgroundWork?.count === "number" && a.backgroundWork.count - (typeof a.backgroundWork.heartbeatCount === "number" ? a.backgroundWork.heartbeatCount : 0) > 0),
 });
 const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w.workspaceDirectory, createdAt: w.createdAt, metadata: w.metadata ?? {}, background: w.background === true });
 
