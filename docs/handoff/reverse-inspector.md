@@ -55,17 +55,20 @@ Read and drive a live Mission tab over the socket it holds: screen, look, errors
   29c0cf43 + 9228968b.
 - 855a6689 + 1d7bb85f: the Paseo panel answers where, state, screen (server/inspect.ts, client/inspect.ts). Codex
   review: 6 found, all fixed (a bare-number path, a non-socket file, chmod failure, forged answers, randomUUID, filter).
+- Live 12-22 10:52: the 5 app checks (screen, look, errors, picture, acts) pass on the human's phone tab, on the
+  release src-c515f51 (holds 9228968b); streams closed with the check ok at close. The first two rounds failed while the
+  phone tab slept between asks: a sleeping tab answers nothing, so keep it in front.
 
 ## In flight
-In the ledger: `mission ledger mission/reverse-inspector --verify`. Nothing builds before the human's yes (leg ask-yes).
+In the ledger: `mission ledger mission/reverse-inspector --verify`. Open: panel.x only (the plugin is off).
 
 ## Next steps
-1. Wait for mission/app's release (asked 07:56) and mission/plugin-paseo's plugin publish (asked 08:24).
-2. The human reloads the tab and opens the Mission panel in Paseo.
-3. Run `mission ledger mission/reverse-inspector --verify`; close screen.x, look.x, errors.x, picture.x, acts.x, panel.x.
+1. Wait for plugin-paseo's ask-switch (their last leg, not before 12-23, no date): it turns mission-test on.
+2. The human opens the Mission panel in Paseo.
+3. Run `mission ledger mission/reverse-inspector --verify`; close panel.x. Then all Done when lines pass.
 
 ## Waiting on the human
-- none. Panel live: the human chose (12-22) to wait for plugin-paseo's switch-over; mission-test stays disabled.
+- Panel live: the human chose (12-22) to wait for plugin-paseo's switch-over; mission-test stays disabled. Leg plugin-switch.
 
 ## Traps
 - `vp fmt` wraps at 100, the repo is at 120: do not run it on whole files (it rewraps old code).
