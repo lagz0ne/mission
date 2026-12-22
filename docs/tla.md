@@ -1,0 +1,98 @@
+# What the models check
+
+Written by `bun run tla --write` from tla/; do not edit it by hand. A pass holds inside the bounds only.
+
+## claims
+
+Which files a mission holds, as its ledger grows (src/mission/claims.ts, and the plugin's server/core/claims.ts).
+
+- **heldAsClaimed**: a file is held exactly when a leg claimed it, did not free it, and has not ended or been reopened since.
+- **coresAgree**: the plugin and the command hold the same files.
+
+Bounds: 4 lines on 1 file; claim and free with no leg or for leg a, which goes now, done and cut.
+
+Leaves out: other missions, live leads and worktrees; a second leg or file; the read of one leg (`free --leg`).
+
+Last run: 2801 states, 2801 steps, no rule broken; 2 planted bugs caught.
+
+## doer-cap-parity
+
+The two cores give one answer on who may write: src/mission/doer-cap.ts (the command) and server/core/pair.ts (the plugin).
+
+- **coresAgree**: both cores give the same line for the same doers and page.
+
+Bounds: 0 to 3 doers, 3 start times each (one is the epoch, two may be the same), 7 pages. One question a run.
+
+Leaves out: a start time that is no date: tla-ts does not read one.
+
+Last run: 11 states, 2269 steps, no rule broken; 1 planted bug caught.
+
+## doer-cap
+
+Who may write among a mission's doers, as they start, close and get named on the page (server/core/pair.ts).
+
+- **oldestWrites**: the oldest doer always writes.
+- **secondNeedsName**: the second doer writes only when the page names it.
+- **thirdNeverWrites**: a third doer never writes, named or not, so at most 2 do.
+
+Bounds: 3 agents, 4 starts, a page that names one second or none.
+
+Leaves out: the read of the page and of Paseo's agents; doers started at the same time (doer-cap-parity has them).
+
+Last run: 476 states, 3145 steps, no rule broken; 3 planted bugs caught.
+
+## mail
+
+Notes to a lead, from the send to the lead, with a crash of the mediator at any write or send (src/mission/mail.ts, on the steps of one look of server/mediator.ts).
+
+- **noNoteLost**: a note is never lost: it waits, is in a delivery, or Paseo took it.
+- **onceForOneLead**: one lead gets a note at most once, whatever crashes: in one delivery, and once in it.
+- **takenNotSentAgain**: a delivery the ledger says was taken is never sent again.
+
+Bounds: 2 notes, one change of lead (with a time of no lead between), a crash after any effect of a look (2 notes make 5 at most), a lead idle or busy, a look before or after the window closes, one word of the human.
+
+Leaves out: a lead or a note that changes in the middle of a look, fyi notes, hosts out of reach, how a delivery meets a running turn (a hold only delays it), and a receipt Paseo keeps pending: the mediator voids that delivery after a minute, so the lead may get its notes twice (server/mediator.ts says so). Paseo takes a message id once per agent, as server/mediator.ts says of Paseo 0.21.
+
+Last run: 3810 states, 32918 steps, no rule broken; 4 planted bugs caught.
+
+## road
+
+The road's legs, as its ledger grows (src/mission/ledger.ts legs, and the plugin's server/core/ledger.ts).
+
+- **eachLegOnce**: each leg of the ledger is on the road once.
+- **childFollowsParent**: a live leg under a live leg of the trunk comes after it, with only its other legs between.
+- **newLifeWaitsOnNothing**: a leg used again after a cut waits on nothing until it is told to.
+- **coresAgree**: the plugin and the command have the same legs in the same order, when no leg is under another.
+
+Bounds: 3 legs, 3 lines; one word (--after, --under or --waits) a line, for the pairs of legs below; only leg a is cut.
+
+Leaves out: the leg's text and times; how the road is drawn. The plugin knows no --under, so its order is not compared then.
+
+Last run: 1885 states, 1885 steps, no rule broken; 5 planted bugs caught.
+
+## streams
+
+A stream of the ledger: open or closed, and whether its last check counts (src/mission/ledger.ts lstate, and the plugin's server/core/ledger.ts).
+
+- **openUntilClosed**: a stream is open from its first line until a close, and again after a line that follows the close.
+- **resultOfThisCheck**: a result counts only when it is the last one and ran the check the stream has now.
+- **coresAgree**: the plugin and the command read each stream the same.
+
+Bounds: 4 lines on one stream, 2 checks; a result of the first is ok or fail, of the second ok.
+
+Leaves out: other streams, an open with no check, the run of the check itself, who wrote a line, and the proof kinds.
+
+Last run: 2801 states, 2801 steps, no rule broken; 4 planted bugs caught.
+
+## app/host-list
+
+The app's list of hosts while a read, a remove, an add and a turn cross on the wire (app/src/paseo/hosts.ts). The ops run as shipped: each stops at its await until the answer lands, and the others go on.
+
+- **readEnds**: a read whose answer landed is over: the list does not stay loading.
+- **pageIsTrue**: once the list was read and no answer is out, it is the daemon's own.
+
+Bounds: 1 host at the start, 1 added; each op once.
+
+Leaves out: answers that fail; a second read; answers out of order. Paseo's daemon (0.22.3) lists from memory and answers at once, on one socket, so an answer lands in the order asked. Let `land` take any answer and pageIsTrue fails: a read answered before a remove, landing after it, brings the removed host back.
+
+Last run: 602 states, 1206 steps, no rule broken; 2 planted bugs caught.
