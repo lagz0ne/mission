@@ -126,6 +126,43 @@ test("an agent of the mission that is no doer (a helper) logs only; the lead and
   await ok("one-lead", ["leg", "proj/one", "e", "cut"]);
 });
 
+test("a solo lead (no doer, no Doer: line) keeps every work write, from its own shell: open, log, close, claim and free on a leg, note, now and done", async () => {
+  // create/gym runs solo with build legs, by the human's word: its lead builds itself (the lead, 12-22 06:2x)
+  for (const s of ["one-solo", "two-solo"]) {
+    writeFileSync(join(proj, "docs", "handoff", s + ".md"), `# ${s}\n\nNo doer: the lead builds.\n`);
+    agent(`${s}-lead`, { project: "proj", mission: s, role: "lead", gen: "1" }, { mission: { key: `proj/${s}`, project: "proj", slug: s, gen: "1" } });
+  }
+  const K = "proj/one-solo", me = "one-solo-lead", built = join(dir, "solo-built");
+  await ok("", ["leg", K, "s1", "next", "leg s1"], true);
+  /** one step from the lead's shell (not its mission tool), in both cores */
+  const shell = async (argv: string[]): Promise<void> => {
+    const a = await app(argv, me, false, false), b = await core(argv.map(twin), twin(me), false);
+    expect({ argv, code: a.code === 0 ? 0 : 1, err: a.err }).toEqual({ argv, code: b.code === 0 ? 0 : 1, err: back(b.err) });
+    expect({ argv, code: a.code, err: a.err }).toEqual({ argv, code: 0, err: "" });
+  };
+  await shell(["leg", K, "s1", "now"]);
+  rmSync(built, { force: true });
+  await shell(["open", K, "s1.1", "build it", "--leg", "s1", "--check", `curl -sf file://${built} >/dev/null`]);
+  await shell(["log", K, "s1.1", "a line of the work"]);
+  await shell(["log", K, "s1.1", "the check is the test now", "--check", `test -f ${built}`]);
+  await shell(["log", K, "s1.1", "on s1", "--leg", "s1"]);
+  // a path of its own on each twin (claims are of the project)
+  await shell(["claim", K, "src/one-solo.ts", "--leg", "s1"]);
+  await shell(["free", K, "--leg", "s1"]);
+  // the server core has no note command (src/mission/ledger-cmds.ts cmdNote)
+  expect(await app(["note", K, "s1", "found: the lead builds"], me, false, false)).toEqual({ code: 0, err: "" });
+  writeFileSync(built, "built");
+  await shell(["close", K, "s1.1", "built"]);
+  await shell(["leg", K, "s1", "done"]);
+  // each write is on the ledger, by the lead, in both cores; the close ran the check the log set (the twin has no note)
+  const seen = (s: string): string[][] => lines(s).map((l) => [String(l.by), String(l.kind), String(l.state ?? l.ran ?? (Array.isArray(l.files) ? l.files[0] : l.check ?? l.text))]);
+  const want = [["human", "leg", "next"], [me, "leg", "now"], [me, "open", `curl -sf file://${built} >/dev/null`], [me, "step", "a line of the work"], [me, "step", `test -f ${built}`],
+    [me, "step", "on s1"], [me, "claim", "src/one-solo.ts"], [me, "free", "src/one-solo.ts"], [me, "note", "found: the lead builds"], [me, "close", "built"], ["mission", "result", `test -f ${built}`], [me, "leg", "done"]]
+    .map(([by = "", ...r]) => [by === me ? "paseo-one-sol" : by, ...r]);
+  expect(seen("one-solo")).toEqual(want);
+  expect(seen("two-solo")).toEqual(want.filter((r) => r[1] !== "note").map((r) => r.map(twin)));
+});
+
 test("steer and gate: the lead through its mission tool, never from its shell; retire is the human's", async () => {
   // a new leg is added, whatever its state: the lead's, through its tool
   expect(await app(["leg", "proj/one", "g", "now", "leg g"], "one-lead", false)).toEqual({ code: 1, err: "mission: an agent's shell cannot add a leg of proj/one: use the mission tool mission_leg.\n" });
