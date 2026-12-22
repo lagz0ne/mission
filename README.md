@@ -101,7 +101,7 @@ and Paseo's skill sync off. A home `mission daemon` did not make, or Paseo's own
 When `paseoHome` (the config word, not `PASEO_HOME`) has a `config.json`, each start carries it over, so the two
 daemons are on par: everything in it (providers and their logins, plugins, Paseo's own tools in each agent, the relay,
 cors and app address the Paseo app uses ...) and the plugins' settings. Mission keeps its own version, socket, host
-names, password (its clients sign in with the home's token; one set on Mission's daemon stays), web UI (off), skill
+names, password (none: its clients reach it on its socket with no token; one set on Mission's daemon stays), web UI (off), skill
 sync (off), log and worktrees (two daemons would share their folder and ports). Agents, chats, hosts and plugin data are not copied; the plugins run from
 where the live config names them. Change these on the live daemon: the next start writes Mission's config whole (it
 holds logins, so only you can read it), after the pinned server has read it: one it would refuse (a live Paseo of
@@ -113,7 +113,7 @@ your edits to it stay; when that file goes, the next start puts Mission's own ba
 1. **Install the server**, pinned to the version of the client the command line is built with. It needs Node 22.16
    or later (Paseo's floor).
    ```sh
-   npm install --prefix ~/.local/share/mission-daemon/server @getpaseo/server@0.21.0
+   npm install --prefix ~/.local/share/mission-daemon/server @getpaseo/server@0.22.3
    ```
 2. **Point Mission at it** in the config file. Only `"daemon": "own"` is needed; the other lines show the defaults
    (`"self"` has none: give the installed path of the command line, so a lead's MCP server outlives a new build).

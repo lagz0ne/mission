@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { OWN } from "../cmds/daemon.ts";
+import { homeReach } from "../server/daemon-port.ts";
 
 const BIN = join(import.meta.dir, "..", "dist", "mission");
 const env = process.env, home = env.HOME || homedir();
@@ -46,8 +47,8 @@ const configOf = (h: string): unknown => { try { return JSON.parse(readFileSync(
 const { createHostClient } = await import("@getpaseo/client/node");
 const { createPaseoApi } = await import("@getpaseo/client");
 const open = async (h: string) => {
-  const listen: string = JSON.parse(readFileSync(join(h, "paseo.pid"), "utf8")).listen;
-  const c = createHostClient(listen, { clientId: "mission-parity", clientType: "cli", localCredential: () => readFileSync(join(h, "local-credential"), "utf8").trim(), connectTimeoutMs: 10_000, reconnect: { enabled: false } });
+  const { where: listenAt, legacy } = homeReach(h);
+  const c = createHostClient(listenAt, { clientId: "mission-parity", clientType: "cli", ...(legacy ? { legacyLocalCredential: legacy } : {}), connectTimeoutMs: 10_000, reconnect: { enabled: false } });
   try { await c.connect(); } catch (e) { await c.close().catch(() => {}); throw e; }
   return { c, api: createPaseoApi(c) };
 };

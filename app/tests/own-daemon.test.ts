@@ -131,7 +131,8 @@ test("with daemon: own the server takes the socket of Mission's daemon from its 
   });
 });
 
-test("the link says hello to Mission's daemon on its socket with the home's token", async () => {
+// a daemon before Paseo 0.22 has no owner socket: one with a password lets in its home's token
+test("the link says hello to Mission's daemon on its socket with the home's token, when it names no owner socket", async () => {
   const home = `${root}/linked`;
   mkdirSync(home, { recursive: true });
   const daemon = fakeDaemon({ unix: `${home}/paseo.sock` });
@@ -147,6 +148,26 @@ test("the link says hello to Mission's daemon on its socket with the home's toke
       auth: { kind: "localCredential", token: "tok-own" },
     },
   });
+}, 20_000);
+
+// Paseo 0.22 names its owner socket in paseo.pid: there the daemon lets its owner in with no password, and refuses the old token
+test("the link says hello to Mission's daemon on its owner socket when the pid file names one, with no token, not on the shared one", async () => {
+  const home = `${root}/owner`;
+  mkdirSync(home, { recursive: true });
+  const shared = fakeDaemon({ unix: `${home}/paseo.sock` });
+  const owner = fakeDaemon({ unix: `${root}/owner.sock` });
+  writeFileSync(
+    `${home}/paseo.pid`,
+    JSON.stringify({ pid: process.pid, listen: `${home}/paseo.sock`, ownerEndpoint: `${root}/owner.sock` }),
+  );
+  writeFileSync(`${home}/local-credential`, "tok-old\n");
+  const own = config("owner", { daemon: "own", daemonHome: home });
+
+  const said = await helloOf("ws://127.0.0.1:9/ws", { MISSION_CONFIG: own }, owner);
+  await shared.server.stop(true);
+  expect(said).toMatchObject({ path: "/ws", hello: { type: "hello" } });
+  expect(said?.hello).not.toHaveProperty("auth");
+  expect(shared.hellos).toEqual([]);
 }, 20_000);
 
 test("the link to Mission's daemon says hello with no token when its home has none", async () => {

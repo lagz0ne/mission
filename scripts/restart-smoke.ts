@@ -13,6 +13,7 @@ import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { homeReach } from "../server/daemon-port.ts";
 
 const REPO = join(import.meta.dir, ".."), BIN = join(REPO, "dist", "mission");
 const env = process.env;
@@ -110,8 +111,8 @@ for (const [name, h] of Object.entries(homes)) {
 type Client = { close(): Promise<void>; [k: string]: any };
 const openOf = async (home: string): Promise<Client> => {
   const { createHostClient } = await import("@getpaseo/client/node");
-  const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen;
-  const c: Client = createHostClient(listen, { clientId: "mission-restart-smoke", clientType: "cli", localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(), connectTimeoutMs: 10_000, reconnect: { enabled: false } });
+  const { where: listenAt, legacy: listenToken } = homeReach(home);
+  const c: Client = createHostClient(listenAt, { clientId: "mission-restart-smoke", clientType: "cli", ...(listenToken ? { legacyLocalCredential: listenToken } : {}), connectTimeoutMs: 10_000, reconnect: { enabled: false } });
   try { await c.connect(); } catch (e) { await c.close().catch(() => {}); throw e; }
   return c;
 };

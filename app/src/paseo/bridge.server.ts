@@ -504,24 +504,27 @@ export const daemonLinks = resource({
     // a server never joins the live one's session (all copies said "mission-server" and shared one, 12-16)
     const clientId = `mission-server-${crypto.randomUUID().slice(0, 8)}`;
 
-    // Mission's own daemon when the config says so (own.server.ts): its socket, and its token read at each connect;
-    // listen "": the daemon at the url
-    const [home, other] = [own ?? { listen: "", credential: "" }, beside].map(
-      (reach): Link | null => {
+    // Mission's own daemon when the config says so (own.server.ts): its socket (Paseo 0.22: its owner socket), and its
+    // token where it has no owner socket (a daemon before 0.22), read as the link opens; listen "": the daemon at the url
+    const reaches = [own ?? { listen: "", credential: "" }, beside];
+    const tokens = await Promise.all(
+      reaches.map(async (reach) =>
+        reach?.credential ? (await textOf.run({ input: reach.credential })).trim() : "",
+      ),
+    );
+    const [home, other] = reaches.map(
+      (reach, at): Link | null => {
         if (reach === null) return null;
 
         const client = new lib.DaemonClient({
           url: reach.listen ? "ws://host-connector/ws" : url,
           clientId,
           clientType: "browser",
-          appVersion: "0.21.0",
+          appVersion: "0.22.3",
           transportFactory: reach.listen
             ? host.createHostTransportFactory(reach.listen)
             : undefined,
-          localCredential: async () =>
-            reach.credential
-              ? (await textOf.run({ input: reach.credential })).trim() || undefined
-              : undefined,
+          ...(tokens[at] ? { legacyLocalCredential: tokens[at] } : {}),
         });
         defer(() => client.close());
         // the hosts, as Paseo's app reaches them: a route through this daemon (docs/research/embed.md, Daemon to daemon)
@@ -1355,7 +1358,7 @@ export const workspaceOf = operation({
     const meta = missionMeta.safeParse(space.metadata);
     return {
       id: space.id,
-      project: space.projectDisplayName,
+      project: space.projectDisplayName ?? "",
       name: space.title ?? space.name,
       kind: space.workspaceKind,
       dir: space.workspaceDirectory ?? space.projectRootPath,

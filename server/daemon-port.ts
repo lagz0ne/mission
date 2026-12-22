@@ -58,12 +58,25 @@ export async function hostLink(cfg: Config, serverId: string, env: Record<string
   } catch (err) { await c.close().catch(() => {}); throw err; }
 }
 
+/** How a client reaches the daemon of a home, from its paseo.pid: Paseo 0.22's owner socket (Unix, private), where the
+ *  owner gets in with no password; else (a Paseo before 0.22) the socket it listens on, with the home's token, which such
+ *  a daemon with a password lets in. host: PASEO_HOST, when it names the daemon; the home's token goes only to its own socket. */
+export function homeReach(home: string, host = ""): { where: string; legacy: string } {
+  const pidFile = join(home, "paseo.pid");
+  const lock = host ? (() => { try { return JSON.parse(readFileSync(pidFile, "utf8")); } catch { return null; } })() : JSON.parse(readFileSync(pidFile, "utf8"));
+  const where: string = host || lock.ownerEndpoint || lock.listen;
+  // PASEO_HOST may name another daemon, or a 0.22 owner socket, which refuses that token
+  // one spelling per daemon: a Unix socket by its full path, an address with no tcp://
+  const bare = (s: string): string => (/^(unix:\/\/|\/|\.)/.test(s) ? resolve(s.replace(/^unix:\/\//, "")) : s.replace(/^tcp:\/\//, ""));
+  const legacy = !lock || lock.ownerEndpoint || bare(where) !== bare(lock.listen) ? "" : (() => { try { return readFileSync(join(home, "local-credential"), "utf8").trim(); } catch { return ""; } })();
+  return { where, legacy };
+}
+
 /** A connected client of the daemon of cfg.paseoHome (PASEO_HOST wins), as the paseo CLI reaches it. */
 export async function daemonClient(cfg: Config, env: Record<string, string | undefined>, connectMs: number): Promise<any> {
   const { createHostClient } = await import("@getpaseo/client/node");
-  const where = env.PASEO_HOST || JSON.parse(readFileSync(join(cfg.paseoHome, "paseo.pid"), "utf8")).listen;
-  const secret = (): string | undefined => { try { return readFileSync(join(cfg.paseoHome, "local-credential"), "utf8").trim() || undefined; } catch { return undefined; } };
-  const c: any = createHostClient(where, { clientId: clientIdOf(), clientType: "cli", localCredential: secret, connectTimeoutMs: connectMs, reconnect: { enabled: false } } as any);
+  const { where, legacy } = homeReach(cfg.paseoHome, env.PASEO_HOST);
+  const c: any = createHostClient(where, { clientId: clientIdOf(), clientType: "cli", ...(legacy ? { legacyLocalCredential: legacy } : {}), connectTimeoutMs: connectMs, reconnect: { enabled: false } } as any);
   try { await c.connect(); } catch (err) { await c.close().catch(() => {}); throw new Error(`cannot reach the Paseo daemon at ${where}: ${(err as Error).message}`); }
   return c;
 }

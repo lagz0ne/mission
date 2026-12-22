@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { brokerWorkspace } from "../server/host-broker.ts";
 import { termRunOn } from "../server/term-run.ts";
 import { routedClient } from "../server/tunnel-client.ts";
+import { homeReach } from "../server/daemon-port.ts";
 
 const env = process.env;
 const base = join(env.XDG_CACHE_HOME || join(env.HOME || homedir(), ".cache"), "mission", "term-run-smoke");
@@ -38,8 +39,9 @@ try {
   const { createHostClient } = await import("@getpaseo/client/node");
   const { createPaseoApi } = await import("@getpaseo/client");
   const open = async (home: string) => {
-    const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen;
-    const c: any = createHostClient(listen, { clientId: "mission-term-smoke-" + crypto.randomUUID().slice(0, 8), clientType: "cli", localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(), connectTimeoutMs: 10_000, reconnect: { enabled: false } } as any);
+    const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen; // a host link goes to this socket
+    const { where: listenAt, legacy: listenToken } = homeReach(home);
+    const c: any = createHostClient(listenAt, { clientId: "mission-term-smoke-" + crypto.randomUUID().slice(0, 8), clientType: "cli", ...(listenToken ? { legacyLocalCredential: listenToken } : {}), connectTimeoutMs: 10_000, reconnect: { enabled: false } } as any);
     await c.connect();
     cleanup.unshift(() => c.close().catch(() => {}));
     return { c, api: createPaseoApi(c), listen };

@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { openTunnel } from "../server/tunnel-client.ts";
+import { homeReach } from "../server/daemon-port.ts";
 
 const env = process.env;
 const [target, portArg, path] = process.argv.slice(2);
@@ -23,8 +24,8 @@ const want = createHash("sha256").update(body).digest("hex");
 const fail = (why: string): never => { console.log("FAIL: " + why); process.exit(1); };
 
 const { createHostClient } = await import("@getpaseo/client/node");
-const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen;
-const origin: any = createHostClient(listen, { clientId: "mission-tunnel-send-" + crypto.randomUUID().slice(0, 8), clientType: "cli", localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(), connectTimeoutMs: 10_000, reconnect: { enabled: false } } as any);
+const { where: listenAt, legacy } = homeReach(home);
+const origin: any = createHostClient(listenAt, { clientId: "mission-tunnel-send-" + crypto.randomUUID().slice(0, 8), clientType: "cli", ...(legacy ? { legacyLocalCredential: legacy } : {}), connectTimeoutMs: 10_000, reconnect: { enabled: false } } as any);
 let code = 1;
 try {
   await origin.connect();

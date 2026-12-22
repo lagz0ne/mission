@@ -6,9 +6,9 @@
 // Run: bun scripts/tunnel-probe.ts <host label or serverId> [--ports 1,6767] [--pings 5] [--http]
 // Env: MISSION_DAEMON_HOME (Mission's daemon home), MISSION_DAEMON_SERVER (its Paseo server folder, with node_modules).
 // Nothing it prints names a folder or a connection string.
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { homeReach } from "../server/daemon-port.ts";
 
 const env = process.env;
 const args = process.argv.slice(2);
@@ -34,8 +34,8 @@ const log = (s: string): void => console.log(`[${ms()}] ${s}`);
 const withTimeout = <T>(p: Promise<T>, t: number, what: string): Promise<T> =>
   Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(`${what}: no answer in ${t} ms`)), t))]);
 
-const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen;
-const origin: any = createHostClient(listen, { clientId: "mission-tunnel-probe", clientType: "cli", localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(), connectTimeoutMs: 10_000, reconnect: { enabled: false } } as any);
+const { where: listenAt, legacy } = homeReach(home);
+const origin: any = createHostClient(listenAt, { clientId: "mission-tunnel-probe", clientType: "cli", ...(legacy ? { legacyLocalCredential: legacy } : {}), connectTimeoutMs: 10_000, reconnect: { enabled: false } } as any);
 let bad = 0;
 const closers: (() => unknown)[] = [];
 try {

@@ -4,9 +4,10 @@
 // client of B's own. A host that is A itself is refused. Run: bun run build, then this. HOME is a folder of the run.
 // The homes stay in the cache folder: a first start makes Paseo's database (slow on a slow disk), the next is quicker.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { homeReach } from "../server/daemon-port.ts";
 
 const BIN = join(import.meta.dir, "..", "dist", "mission");
 const env = process.env;
@@ -35,8 +36,9 @@ type Open = { c: { close(): Promise<void> }; api: Awaited<ReturnType<typeof open
 const openOf = async (home: string) => {
   const { createHostClient } = await import("@getpaseo/client/node");
   const { createPaseoApi } = await import("@getpaseo/client");
-  const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen;
-  const c = createHostClient(listen, { clientId: "mission-hosts-smoke", clientType: "cli", localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(), connectTimeoutMs: 10_000, reconnect: { enabled: false } });
+  const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen; // a host link goes to this socket
+  const { where: listenAt, legacy: listenToken } = homeReach(home);
+  const c = createHostClient(listenAt, { clientId: "mission-hosts-smoke", clientType: "cli", ...(listenToken ? { legacyLocalCredential: listenToken } : {}), connectTimeoutMs: 10_000, reconnect: { enabled: false } });
   try { await c.connect(); } catch (e) { await c.close().catch(() => {}); throw e; }
   return { c, api: createPaseoApi(c), listen };
 };

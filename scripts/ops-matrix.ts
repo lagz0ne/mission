@@ -262,7 +262,8 @@ const openOf = async (home: string) => {
   const { createHostClient } = await import("@getpaseo/client/node");
   const { createPaseoApi } = await import("@getpaseo/client");
   const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen;
-  const c: any = createHostClient(listen, { clientId: "mission-ops-matrix", clientType: "cli", localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(), connectTimeoutMs: 10_000, reconnect: { enabled: false } });
+  const listenAt: string = ((p) => p.ownerEndpoint || p.listen)(JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8"))); // the client: Paseo 0.22's owner socket
+  const c: any = createHostClient(listenAt, { clientId: "mission-ops-matrix", clientType: "cli", connectTimeoutMs: 10_000, reconnect: { enabled: false } });
   try { await c.connect(); } catch (e) { await c.close().catch(() => {}); throw e; }
   return { c, api: createPaseoApi(c) as Api, listen };
 };

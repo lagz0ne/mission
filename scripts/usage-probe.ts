@@ -1,10 +1,10 @@
 // Asks a Paseo daemon what it knows of each provider's account usage (read only). Run: bun scripts/usage-probe.ts [home]
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { homeReach } from "../server/daemon-port.ts";
 const home = process.argv[2] || join(process.env.HOME || "", ".paseo-smith");
 const { createHostClient } = await import("@getpaseo/client/node");
-const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen;
-const c: any = createHostClient(listen, { clientId: "mission-usage-probe", clientType: "cli", localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(), connectTimeoutMs: 10_000, reconnect: { enabled: false } } as any);
+const { where: listenAt, legacy } = homeReach(home);
+const c: any = createHostClient(listenAt, { clientId: "mission-usage-probe", clientType: "cli", ...(legacy ? { legacyLocalCredential: legacy } : {}), connectTimeoutMs: 10_000, reconnect: { enabled: false } } as any);
 await c.connect();
 try {
   const info = c.getServerInfo?.() ?? c.serverInfo ?? null;

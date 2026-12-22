@@ -4,11 +4,11 @@
 // with only the keepalive; a new tunnel after a close (a new ticket); a spent ticket refused.
 // Run: bun scripts/tunnel-smoke.ts <host label or serverId> [--port 6767] [--hold 60]
 // Env: MISSION_DAEMON_HOME (Mission's daemon home). Prints PASS or FAIL: n; nothing it prints names a folder.
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { hello, openTunnel, REASONS, TunnelError } from "../server/tunnel-client.ts";
+import { homeReach } from "../server/daemon-port.ts";
 
 const env = process.env;
 const args = process.argv.slice(2);
@@ -23,8 +23,8 @@ const line = (ok: boolean, what: string): void => { if (!ok) bad++; console.log(
 
 const { createHostClient } = await import("@getpaseo/client/node");
 const [{ DaemonClient }, { createHostChannelTransport }] = await Promise.all([import("@getpaseo/client/internal/daemon-client"), import("@getpaseo/client/internal/hosts")]);
-const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen;
-const origin: any = createHostClient(listen, { clientId: "mission-tunnel-smoke-" + crypto.randomUUID().slice(0, 8), clientType: "cli", localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(), connectTimeoutMs: 10_000, reconnect: { enabled: false } } as any);
+const { where: listenAt, legacy: listenToken } = homeReach(home);
+const origin: any = createHostClient(listenAt, { clientId: "mission-tunnel-smoke-" + crypto.randomUUID().slice(0, 8), clientType: "cli", ...(listenToken ? { legacyLocalCredential: listenToken } : {}), connectTimeoutMs: 10_000, reconnect: { enabled: false } } as any);
 try {
   await origin.connect();
   const row = ((await origin.listHosts()).hosts ?? []).find((h: any) => h.label === target || h.serverId === target);

@@ -22,7 +22,12 @@ const words = z.object({
 });
 
 /** The pid file a running daemon writes in its home: its process and where it listens. */
-const pidFile = z.object({ pid: z.catch(z.number(), 0), listen: z.string() });
+// ownerEndpoint: Paseo 0.22's owner socket (Unix, private), where the daemon lets its owner in with no password
+const pidFile = z.object({
+  pid: z.catch(z.number(), 0),
+  listen: z.string(),
+  ownerEndpoint: z.optional(z.catch(z.string(), "")),
+});
 
 /** The disk, loaded when the server first reads a file: a page that imports the server's side (a browser test) has none. */
 export const fsModule = resource({
@@ -101,8 +106,9 @@ export const daemonAt = operation({
       jsonOf.run({ input: await textOf.run({ input: `${dir}/paseo.pid` }) }),
     );
     return {
-      listen: pid.success ? pid.data.listen : `unix://${dir}/paseo.sock`,
-      credential: `${dir}/local-credential`,
+      listen: pid.success ? pid.data.ownerEndpoint || pid.data.listen : `unix://${dir}/paseo.sock`,
+      // the token only where no owner socket is: a daemon before Paseo 0.22
+      credential: pid.success && pid.data.ownerEndpoint ? "" : `${dir}/local-credential`,
     };
   },
 });
@@ -191,7 +197,9 @@ export const otherAt = operation({
 
     return homeIsOwn
       ? { listen: "", credential: "" }
-      : { listen: pid.data.listen, credential: `${dir}/local-credential` };
+      : pid.data.ownerEndpoint
+        ? { listen: pid.data.ownerEndpoint, credential: "" }
+        : { listen: pid.data.listen, credential: `${dir}/local-credential` };
   },
 });
 

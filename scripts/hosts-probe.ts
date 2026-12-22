@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { hostPort, portOn } from "../server/daemon-port.ts";
 import { HOST_KEY, type HostWorktree, manyPort } from "../server/many-port.ts";
 import { runRemoteCheck } from "../server/remote-check.ts";
+import { homeReach } from "../server/daemon-port.ts";
 
 const BIN = join(import.meta.dir, "..", "dist", "mission");
 const env = process.env;
@@ -41,8 +42,9 @@ const step = async <T>(what: string, f: () => Promise<T>, ok: (v: T) => boolean 
 const openOf = async (home: string) => {
   const { createHostClient } = await import("@getpaseo/client/node");
   const { createPaseoApi } = await import("@getpaseo/client");
-  const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen;
-  const c = createHostClient(listen, { clientId: "mission-hosts-probe", clientType: "cli", localCredential: () => readFileSync(join(home, "local-credential"), "utf8").trim(), connectTimeoutMs: 10_000, reconnect: { enabled: false } });
+  const listen: string = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).listen; // a host link goes to this socket
+  const { where: listenAt, legacy } = homeReach(home);
+  const c = createHostClient(listenAt, { clientId: "mission-hosts-probe", clientType: "cli", ...(legacy ? { legacyLocalCredential: legacy } : {}), connectTimeoutMs: 10_000, reconnect: { enabled: false } });
   try { await c.connect(); } catch (e) { await c.close().catch(() => {}); throw e; }
   return { c, api: createPaseoApi(c), listen };
 };
