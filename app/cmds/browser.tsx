@@ -124,6 +124,8 @@ const app = createScope({
         ...(first.farLeads
           ? { farLeads: [{ read: "where", part: {}, members: first.farLeads }] }
           : {}),
+        // each linked host's reach too: a far mission whose host is on does not read "not known" till the socket opens
+        ...(first.farReach ? { farReach: first.farReach } : {}),
         // the workspaces too: a brief draws its workspace over its road on its first frame (src/paseo/spaces.ts)
         ...(first.workspaces
           ? { workspaces: [{ read: "where", part: {}, members: first.workspaces }] }

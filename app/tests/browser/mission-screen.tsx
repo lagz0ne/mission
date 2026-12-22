@@ -23,7 +23,7 @@ import { bridge } from "@/paseo/bridge";
 import type { Link } from "@/paseo/bridge.server";
 import { agents, workspaces } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
-import { farLeads } from "@/paseo/far";
+import { farLeads, farReach } from "@/paseo/far";
 import { missionChat } from "@/routes";
 import { shell } from "@/shell";
 import { terms } from "@/terms/contract";
@@ -172,6 +172,8 @@ export async function openMission(
     spacesLate?: number;
     /** The server refuses the tab's read of the workspaces, as one that cannot answer it: a fault. */
     spacesRefused?: boolean;
+    /** How long the tab waits for each answer on the linked hosts' reach (farReach), in ms (none: at once). */
+    farLate?: number;
     /**
      * Where the tab keeps its own state (the menu's fold, the theme, the plugins' approvals): none given, the page's localStorage. The test
      * files a worker runs one after another share that one, and a menu an earlier file left shut folds this one's on a
@@ -553,6 +555,7 @@ async function linkOf<Server extends Scope.Handle>(
     spaces?: readonly object[];
     spacesLate?: number;
     spacesRefused?: boolean;
+    farLate?: number;
     first?: boolean;
     farLeads?: Record<string, string>;
   },
@@ -561,15 +564,21 @@ async function linkOf<Server extends Scope.Handle>(
   await expect.poll(() => spaces.get().length).toBe(given.spaces?.length ?? 0);
   const far = server.resolve(farLeads.where({}));
   await expect.poll(() => far.get().length).toBe(Object.keys(given.farLeads ?? {}).length);
+  // each linked host's reach once its leads are told (a test with far leads lists host "far"), as firstPage carries it
+  const hosts = server.controller(farReach);
+  await expect
+    .poll(() => {
+      const now = Object.values(hosts.get());
+      return now.length === (given.farLeads ? 1 : 0) && now.every((one) => one.reach !== "unread");
+    })
+    .toBe(true);
 
-  const slow =
-    given.spacesLate || given.spacesRefused
-      ? late(server, { ms: given.spacesLate ?? 0, refused: given.spacesRefused === true })
-      : { peer: server, told: { late: 0, refused: 0 } };
+  const slow = slowOf(server, given);
   const first = {
     agents: [{ read: "where", part: {}, members: server.resolve(agents.where({})).get() }] as const,
     workspaces: [{ read: "where", part: {}, members: spaces.get() }] as const,
     farLeads: [{ read: "where", part: {}, members: far.get() }] as const,
+    farReach: hosts.get(),
   };
   const paseoTab = given.first
     ? [
@@ -582,6 +591,22 @@ async function linkOf<Server extends Scope.Handle>(
       ]
     : tabSide();
   return { slow, paseoTab };
+}
+
+/** The link's slow part, if any: the workspaces (late or refused), else the linked hosts' reach (late), else none. */
+function slowOf<Peer extends object>(
+  server: Peer,
+  given: { spacesLate?: number; spacesRefused?: boolean; farLate?: number },
+) {
+  if (given.spacesLate || given.spacesRefused) {
+    return late(server, {
+      ms: given.spacesLate ?? 0,
+      refused: given.spacesRefused === true,
+      on: /workspace/i,
+    });
+  }
+  if (given.farLate) return late(server, { ms: given.farLate, refused: false, on: /farReach/i });
+  return { peer: server, told: { late: 0, refused: 0, came: 0 } };
 }
 
 /** What a call on `target` gives back: its value, a function bound to it. */
@@ -597,15 +622,16 @@ const bound = (target: object, key: string | symbol) => {
  */
 function late<Peer extends object>(
   server: Peer,
-  { ms, refused }: { ms: number; refused: boolean },
+  { ms, refused, on }: { ms: number; refused: boolean; on: RegExp },
 ) {
-  const told = { late: 0, refused: 0 };
+  // late: answers held back; came: those given to the tab since; refused: reads not served
+  const told = { late: 0, refused: 0, came: 0 };
   const slowed = (run: (...args: unknown[]) => unknown) => (op: unknown, call: unknown) => {
     const input: unknown = Reflect.get(Object(call), "input");
     const push: unknown = Reflect.get(Object(input), "push");
     const said = `${String(Reflect.get(Object(input), "address"))} ${String(Reflect.get(Object(input), "text"))}`;
 
-    if (typeof push !== "function" || !/workspace/i.test(said)) return run(op, call);
+    if (typeof push !== "function" || !on.test(said)) return run(op, call);
     // refused: the stream is not served (the wire reads it as missing)
     if (refused) {
       told.refused += 1;
@@ -618,7 +644,10 @@ function late<Peer extends object>(
         ...Object(input),
         push: (answer: unknown) => {
           told.late += 1;
-          setTimeout(() => push(answer), ms);
+          setTimeout(() => {
+            told.came += 1;
+            push(answer);
+          }, ms);
           return true;
         },
       },

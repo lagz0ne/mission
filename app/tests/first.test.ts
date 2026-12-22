@@ -115,6 +115,8 @@ test("a chat's page carries the agents, the workspaces, the reach and the chat's
     agents: [{ id: "a1", title: "m: </script><b>" }],
     // no linked host here: no far lead
     farLeads: [],
+    // and no linked host's reach
+    farReach: {},
     // the brief draws its workspace with its road, before the socket opens
     workspaces: [{ id: "w1", mission: "mission/system", branch: "m-x$'</script>" }],
     reach: "on",
