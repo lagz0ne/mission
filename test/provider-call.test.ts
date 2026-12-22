@@ -89,20 +89,21 @@ test("codex round 2: the server is this program; the worker and the daemon are P
 });
 
 test("procFs reads a real server's script with links followed, and its arguments as UTF-8 (codex round 3)", async () => {
-  const d = mkdtempSync(join(tmpdir(), "pc-")), real = join(d, "café"), via = join(d, "link");
+  const d = mkdtempSync(join(tmpdir(), "pc-")), real = join(d, "café"), via = join(d, "lien-é");
+  let p: ReturnType<typeof spawn> | null = null;
   try {
     mkdirSync(real);
     symlinkSync(real, via);
     writeFileSync(join(real, "mission.ts"), "setTimeout(() => {}, 5000);\n");
-    const p = spawn(process.execPath, ["link/mission.ts", "mcp"], { cwd: d, stdio: "ignore" });
+    // the argument itself holds a sign outside ASCII, through a link to another such folder
+    p = spawn(process.execPath, ["lien-é/mission.ts", "mcp"], { cwd: d, stdio: "ignore" });
     await new Promise((r) => setTimeout(r, 300));
     const pid = p.pid ?? 0;
-    expect(procFs.cmdline(pid)).toEqual([process.execPath, "link/mission.ts", "mcp"]);
-    expect(procFs.script(pid)).toBe(realpathSync(join(via, "mission.ts")));
+    expect(procFs.cmdline(pid)).toEqual([process.execPath, "lien-é/mission.ts", "mcp"]);
+    expect(procFs.script(pid)).toBe(realpathSync(join(real, "mission.ts")));
     expect(procFs.script(pid)).toContain("café");
     expect(procFs.exe(pid)).toBe(realpathSync(process.execPath));
-    p.kill();
-  } finally { rmSync(d, { recursive: true, force: true }); }
+  } finally { p?.kill(); rmSync(d, { recursive: true, force: true }); }
 });
 
 test("the probe's verdict on an agent's servers: another product's server is not judged; a broken Mission server is", () => {
