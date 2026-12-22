@@ -162,9 +162,11 @@ test("a signed-out Claude or Codex profile signs in from its account: the termin
     signedOut("k-work", "subscription", "claude", "claude-work"),
     { ...unread, status: "notchecked", places },
   ]);
+  // a usage that does not read is one row for its server, not one a login
   await expect
-    .poll(() => host.querySelector("[data-needs='k-other']")?.textContent)
-    .toContain("Its usage does not read");
+    .poll(() => host.querySelector("[data-needs-server='home']")?.textContent)
+    .toContain("Their usage does not read");
+  expect(host.querySelector("[data-needs='k-other']")).toBeNull();
   // its sign-in is not known: its detail offers the sign-in all the same
   required(host, "[data-login='k-other']").click();
   await expect

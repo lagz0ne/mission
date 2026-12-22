@@ -409,6 +409,47 @@ test("as the mission page: rows between lines in the menu, small grey section he
   }
 });
 
+test("logins whose usage does not read are one Needs you row a server, not one a login", async () => {
+  await page.viewport(1440, 900);
+  const { live, host, close } = await mount();
+  try {
+    const unread = (key: string, server: string) => ({
+      key,
+      harness: "pi",
+      kind: "subscription" as const,
+      name: key,
+      status: "notchecked" as const,
+      room: room(null),
+      places: [place(server, key, { signedIn: null })],
+    });
+    loginsNow.book = {
+      ...book(),
+      logins: [
+        ...logins(),
+        unread("u-1", "lab"),
+        unread("u-2", "lab"),
+        unread("u-3", "lab"),
+        unread("u-4", "home"),
+      ],
+    };
+    await live.run(readLogins, { input: {} });
+    await expect.poll(() => host.querySelectorAll("[data-needs-server]").length).toBe(2);
+    expect(text(host, "[data-needs-server='lab']")).toContain("lab: 3 accounts");
+    expect(text(host, "[data-needs-server='home']")).toContain("This server: 1 account");
+    expect(host.querySelector("[data-needs='u-1']")).toBeNull();
+    // the tokens keep their own rows; the head counts rows
+    expect(text(host, "[data-needs-you] h3")).toBe("Needs you · 5");
+
+    // a login's page still offers its sign-in there
+    await follow(host.querySelector("[data-login='u-1']"));
+    await expect
+      .poll(() => host.querySelector("[data-login-detail='u-1'] [data-fix-for='lab']"))
+      .not.toBeNull();
+  } finally {
+    await close();
+  }
+});
+
 test("Probe now updates the room and its age; a failed probe shows its reason", async () => {
   await page.viewport(1440, 900);
   const { live, host, close } = await mount();

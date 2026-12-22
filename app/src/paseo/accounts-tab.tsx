@@ -221,19 +221,46 @@ function LoginPage({ login }: { login: string }) {
 /** The logins that need the human: signed out, not checked, or a failed probe; each a row with its fix, on top. */
 function NeedsYou({ logins }: { logins: readonly Login[] }) {
   const fixes = useData(loginFixes);
-  const needs = fixes.flatMap(({ key, fix }) => {
+  const all = fixes.flatMap(({ key, fix }) => {
     const login = logins.find((one) => one.key === key);
     return login ? [{ login, fix }] : [];
   });
-  if (!needs.length) return null;
+  // a usage that does not read is the server's, not each login's (bugee's sweep of live 0543: Needs you · 20): one row
+  // a server; each login's page still offers its sign-in
+  const split = Map.groupBy(
+    all,
+    (one) => one.fix.kind === "signin" && one.login.status === "notchecked",
+  );
+  const needs = split.get(false) ?? [];
+  const servers = [
+    ...Map.groupBy(
+      (split.get(true) ?? []).map((one) => one.fix.place),
+      (place) => place.server,
+    ),
+  ];
+  if (!needs.length && !servers.length) return null;
 
   return (
     <section data-needs-you>
       <h3 className={needsHead}>
         <CircleAlert aria-hidden="true" className="size-3.5" />
-        Needs you · {needs.length}
+        Needs you · {needs.length + servers.length}
       </h3>
       <ul>
+        {servers.map(([server, places]) => (
+          <li
+            key={server}
+            data-needs-server={server}
+            className="flex min-w-0 flex-col gap-0.5 border-b py-2.5 pr-3 pl-4 text-sm"
+          >
+            <span className="truncate font-medium">
+              {places[0]?.serverName}: {places.length} account{places.length === 1 ? "" : "s"}
+            </span>
+            <span className="text-xs text-signal-text">
+              Their usage does not read. Open one to sign in again.
+            </span>
+          </li>
+        ))}
         {needs.map(({ login, fix }) => (
           <li key={login.key} data-needs={login.key} className={placeRow}>
             <Link
