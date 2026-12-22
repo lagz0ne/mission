@@ -965,14 +965,19 @@ export const tokenReplace = operation({
   ): Promise<ProfileTokenSaved> => {
     const got = await configAt.run({ input: undefined });
     if (got.kind === "failed") return { kind: "failed", error: got.error };
-    if (got.config.providers?.[input.id]?.extends !== "claude") return profileToken.run({ input });
+    // the base as profileToken finds it: Paseo's own claude, with a folder of its own, is guarded too
+    const set = got.config.providers?.[input.id];
+    if ((set?.extends ?? input.id) !== "claude") return profileToken.run({ input });
 
     const print = printOf.run({ input: { prefix: "tok", secret: input.token.trim() } });
     return printLocks.run(print, async () => {
+      // no list of the servers: no one can say the token is not on one of them
       const listed = await link.call("listHosts", []).catch(() => null);
       const targets = targetsOf.run({ input: listed });
       const [here] = targets;
-      if (!here) return { kind: "refused", why: "Mission cannot tell which server this is." };
+      if (!directorySaid.safeParse(listed).success || !here?.id) {
+        return { kind: "refused", why: "Mission cannot read the servers it links to. Try again." };
+      }
 
       const self = input.id;
       const guard = await tokenGuard.run({

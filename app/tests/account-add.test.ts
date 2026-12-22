@@ -149,6 +149,7 @@ async function servers(start: Record<string, Record<string, Set>>) {
   const folder = (id: string) => `${home}/profiles/${id}`;
   return {
     home,
+    answers,
     providers,
     agents,
     patched,
@@ -829,6 +830,29 @@ test("Replace token: a token that runs on another server, or on another profile 
     made.broken.add("lab");
     expect(await replace("claude-twin", "tok-test-2-abcdefgh")).toMatchObject({ kind: "refused" });
     made.broken.clear();
+
+    // the list of servers does not read: no one can say where the token runs
+    const hosts = made.answers.listHosts;
+    made.answers.listHosts = () => {
+      throw new Error("no list");
+    };
+    expect(await replace("claude-twin", "tok-test-2-abcdefgh")).toEqual({
+      kind: "refused",
+      why: "Mission cannot read the servers it links to. Try again.",
+    });
+    if (hosts) {
+      made.answers.listHosts = hosts;
+    }
+
+    // Paseo's own claude with a folder of its own: guarded as a profile is
+    const own = made.folder("claude");
+    mkdirSync(own, { recursive: true });
+    made.providers.home.claude = { env: { CLAUDE_CONFIG_DIR: own } };
+    expect(await replace("claude", TOKEN)).toEqual({
+      kind: "refused",
+      why: "This token already runs on Home as claude-work.",
+    });
+    expect(existsSync(`${own}/settings.json`)).toBe(false);
 
     // a Codex key has no fingerprint: it goes to codex login as it is
     expect(await replace("codex-work", TOKEN)).toEqual({ kind: "saved" });
