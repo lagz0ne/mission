@@ -175,6 +175,8 @@ mcp.refusal ok writes{}
 mcp.refusal toolLine writes{}
 mcp.serve value writes{}
 mcp.wrong value writes{}
+migrate.idleSays value writes{}
+migrate.lastLine value writes{}
 mission.main value writes{mission.caller}
 mission.main value writes{}
 pair.doerCap value writes{}
