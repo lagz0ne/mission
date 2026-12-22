@@ -454,13 +454,39 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
 
 hubReplay((read, screen) => open("/chats", link.link, read, screen));
 
+/** The open request's page: its words, its code, whether its text stays inside its width. */
+function pageText(element: HTMLElement) {
+  return element.querySelector<HTMLElement>("[data-request-page]")?.innerText ?? "";
+}
+
+function pageId(element: HTMLElement) {
+  return element.querySelector("[data-request-page]")?.getAttribute("data-request-page") ?? "";
+}
+
+function pageFits(element: HTMLElement) {
+  const article = element.querySelector("[data-request-page] article");
+  return Boolean(article) && (article?.scrollWidth ?? 0) <= (article?.clientWidth ?? 0);
+}
+
+/** The text of the first match inside the open page. */
+function inPage(element: HTMLElement, selector: string) {
+  return element.querySelector("[data-request-page] " + selector)?.textContent ?? "";
+}
+
+/** The way back from a request's page to the menu (a phone's; wide, the menu stays beside it). */
+function back(element: HTMLElement) {
+  const link = element.querySelector<HTMLElement>("[aria-label='Back to the queue']");
+  if (!link) throw new Error("Missing the way back");
+  return link;
+}
+
 function requestSummary(element: Element, id: string) {
-  const summary = element.querySelector<HTMLElement>(`[data-request="${id}"] summary`);
-  if (!summary) throw new Error("Missing request summary for " + id);
+  const summary = element.querySelector<HTMLElement>(`[data-request="${id}"] a`);
+  if (!summary) throw new Error("Missing request link for " + id);
   return summary;
 }
 
-test("Queue reads code only for expanded requests and keeps long lines inside the phone", async () => {
+test("Queue reads a request's page only when it opens, and keeps long lines inside the phone", async () => {
   await browser.viewport(320, 640);
   const detailRequests: string[] = [];
   const readBody = async (_script: string, [id, version]: string[]) => {
@@ -503,7 +529,8 @@ test("Queue reads code only for expanded requests and keeps long lines inside th
 
     const summary = requestSummary(element, "hq-one");
     await userEvent.click(summary);
-    const retry = () => element.querySelector<HTMLButtonElement>("[data-request=hq-one] p button");
+    const retry = () =>
+      element.querySelector<HTMLButtonElement>("[data-request-page=hq-one] p button");
     await expect.poll(() => retry()?.textContent).toBe("Retry");
     await act(async () => retry()?.click());
 
@@ -512,12 +539,17 @@ test("Queue reads code only for expanded requests and keeps long lines inside th
       .toContain("const value");
     expect(detailRequests).toEqual(["hq-one", "hq-one"]);
 
-    expect(element.querySelector("[data-request] img")).toBeNull();
-    expect(element.querySelector("[data-request=hq-one] p a")?.getAttribute("href")).toBe(
+    expect(element.querySelector("[data-request-page] img")).toBeNull();
+    expect(element.querySelector("[data-request-page=hq-one] p a")?.getAttribute("href")).toBe(
       "/queue?request=hq-two",
     );
-    expect(summary.closest("details")?.scrollWidth).toBeLessThanOrEqual(summary.clientWidth);
-    await userEvent.click(summary);
+    const article = element.querySelector("[data-request-page=hq-one] article");
+    expect(article?.scrollWidth).toBeLessThanOrEqual(article?.clientWidth ?? 0);
+
+    // another request with the same version string reads its own page
+    await act(async () => requestSummary(element, "hq-two").click());
+    await expect.poll(() => detailRequests.at(-1)).toBe("hq-two");
+    await userEvent.click(back(element));
     await expect.poll(() => element.querySelector("pre")).toBeNull();
   } finally {
     await close();
@@ -556,17 +588,18 @@ test("Queue opens a linked request code even after three days and keeps the othe
   await browser.viewport(320, 640);
   const { element, close } = await open("/queue?request=hq-old", link.link, agedQueue);
   try {
-    const opened = () => element.querySelector("details[open] summary");
-    await expect.poll(() => opened()?.textContent).toContain("hq-old");
+    const opened = () =>
+      element.querySelector("[data-request-page]")?.getAttribute("data-request-page");
+    await expect.poll(opened).toBe("hq-old");
+    expect(element.querySelector("[data-request=hq-old]")).not.toBeNull();
     expect(element.querySelector("[data-request=hq-older]")).toBeNull();
-    expect(document.activeElement).toBe(opened());
 
-    const anchor = requestSummary(element, "hq-fresh").querySelector("a");
-    expect(anchor?.getAttribute("href")).toBe("/queue?request=hq-fresh");
-    await act(async () => anchor?.click());
-    await expect.poll(() => opened()?.textContent).toContain("hq-fresh");
-    await userEvent.click(requestSummary(element, "hq-fresh"));
-    await expect.poll(opened).toBeNull();
+    const anchor = requestSummary(element, "hq-fresh");
+    expect(anchor.getAttribute("href")).toBe("/queue?request=hq-fresh");
+    await act(async () => anchor.click());
+    await expect.poll(opened).toBe("hq-fresh");
+    await userEvent.click(back(element));
+    await expect.poll(opened).toBeUndefined();
   } finally {
     await close();
   }
@@ -577,7 +610,15 @@ test("Queue shows requests done in the last 3 days under Done, with no actions; 
   const done = async () =>
     JSON.stringify([
       { id: "hq-run", title: "Build", from: "tools", priority: 2, created_at: now, status: "open" },
-      { id: "hq-axe", title: "Farm question", from: "throughput", priority: 2, created_at: now, updated_at: now, status: "closed" },
+      {
+        id: "hq-axe",
+        title: "Farm question",
+        from: "throughput",
+        priority: 2,
+        created_at: now,
+        updated_at: now,
+        status: "closed",
+      },
     ]);
   const { element, close } = await open("/queue?request=hq-axe", link.link, done);
   try {
@@ -585,8 +626,16 @@ test("Queue shows requests done in the last 3 days under Done, with no actions; 
     await expect.poll(() => section()?.querySelector("[data-request=hq-axe]")).toBeTruthy();
     expect(element.querySelector("section[aria-label=Waiting] [data-request=hq-run]")).toBeTruthy();
 
-    await expect.poll(() => element.querySelector("[data-request] > details[open]")?.closest("[data-request]")?.getAttribute("data-request")).toBe("hq-axe");
-    expect(section()?.querySelector("button")?.textContent ?? "").not.toMatch(/Add note|Unblock/);
+    await expect
+      .poll(() => element.querySelector("[data-request-page]")?.getAttribute("data-request-page"))
+      .toBe("hq-axe");
+    expect(
+      element.querySelector<HTMLDetailsElement>("section[aria-label=Done] > details")?.open,
+    ).toBe(true);
+    const actions = [...element.querySelectorAll("[data-request-page] button")].map(
+      (b) => b.textContent,
+    );
+    expect(actions.join(" ")).not.toMatch(/Add note|Unblock/);
     expect(element.innerText).not.toContain("is no longer in the queue");
   } finally {
     await close();
@@ -598,11 +647,20 @@ test("Queue folds Done by default: its rows wait behind its title until it is op
   const done = async () =>
     JSON.stringify([
       { id: "hq-run", title: "Build", from: "tools", priority: 2, created_at: now, status: "open" },
-      { id: "hq-axe", title: "Farm question", from: "throughput", priority: 2, created_at: now, updated_at: now, status: "closed" },
+      {
+        id: "hq-axe",
+        title: "Farm question",
+        from: "throughput",
+        priority: 2,
+        created_at: now,
+        updated_at: now,
+        status: "closed",
+      },
     ]);
   const { element, close } = await open("/queue", link.link, done);
   try {
-    const fold = () => element.querySelector<HTMLDetailsElement>("section[aria-label=Done] > details");
+    const fold = () =>
+      element.querySelector<HTMLDetailsElement>("section[aria-label=Done] > details");
     await expect.poll(() => fold()?.textContent).toContain("Done1");
     expect(fold()?.open).toBe(false);
     expect(element.querySelector("section[aria-label=Waiting] [data-request=hq-run]")).toBeTruthy();
@@ -651,21 +709,23 @@ test("Queue opens from the rail, orders work, and keeps the last good list on a 
       [...element.querySelectorAll("[data-request]")].map((one) =>
         one.getAttribute("data-request"),
       );
-    await expect.poll(rows).toEqual(["hq-b", "hq-c", "hq-a", "hq-d"]);
-    expect(element.innerText).not.toContain("From tools");
+    // blocked first, as an ask heads a road; then running; then waiting by priority
+    await expect.poll(rows).toEqual(["hq-d", "hq-b", "hq-c", "hq-a"]);
+    const pageOf = () => element.querySelector("[data-request-page]")?.textContent ?? "";
+    expect(pageOf()).toBe("");
     await userEvent.click(requestSummary(element, "hq-b"));
-    expect(element.innerText).toContain("From tools");
+    await expect.poll(pageOf).toContain("from tools");
 
     const refresh = () =>
       element.querySelector<HTMLButtonElement>("[aria-label='Refresh queue']")?.click();
     await act(async () => refresh());
     await expect.poll(() => element.querySelector("[role='alert']")?.textContent).toContain("last");
     expect(rows()).toHaveLength(4);
-    expect(element.innerText).toContain("From tools");
+    expect(pageOf()).toContain("from tools");
 
     await act(async () => refresh());
     await expect.poll(rows).toEqual([]);
-    expect(element.textContent).toContain("Nothing running");
+    expect(element.textContent).toContain("The queue is empty");
     expect(element.querySelector("[role='alert']")).toBeNull();
   } finally {
     await close();
@@ -705,7 +765,7 @@ test("long chat and project names keep both New buttons inside a narrow phone", 
   }
 });
 
-test("Queue entries start collapsed, expand independently and wrap long details on a narrow phone", async () => {
+test("Queue rows open a request's page: a blocked one shows what it waits on, wrapped on a narrow phone", async () => {
   await browser.viewport(320, 640);
   const base = {
     from: "tools",
@@ -731,26 +791,22 @@ test("Queue entries start collapsed, expand independently and wrap long details 
 
   try {
     await expect.poll(() => element.innerText).toContain("Verify the backup");
-    expect(element.innerText).not.toMatch(/Add note|Unblock|Check the backup|From tools/);
-
-    const summary = requestSummary(element, blocked.id);
-    const height = summary.offsetHeight;
+    expect(element.innerText).not.toMatch(/Add note|Unblock/);
     if (import.meta.env.VITE_SHOT) {
-      await browser.screenshot({ path: "../../.shots/queue-folded.png" });
+      await browser.screenshot({ path: "../../.shots/queue-menu.png" });
     }
 
-    await userEvent.click(summary);
-    expect(summary.offsetHeight).toBeGreaterThan(height);
-    expect(element.innerText).toContain(blocked.reason);
-    expect(element.innerText).toContain("Unblock");
-    expect(summary.closest("details")?.scrollWidth).toBeLessThanOrEqual(summary.clientWidth);
+    await userEvent.click(requestSummary(element, blocked.id));
+    await expect.poll(() => pageText(element)).toContain(blocked.reason);
+    expect(pageText(element)).toContain("Unblock");
+    expect(pageText(element)).toContain("Waits on you");
+    expect(pageFits(element)).toBe(true);
 
+    await userEvent.click(back(element));
     await userEvent.click(requestSummary(element, "hq-build"));
-    expect(element.querySelectorAll("[data-request] details[open]")).toHaveLength(2);
-
-    await userEvent.click(summary);
-    expect(element.innerText).not.toContain("Unblock");
-    expect(element.innerText).toContain("Add note");
+    await expect.poll(() => pageId(element)).toBe("hq-build");
+    expect(pageText(element)).not.toContain("Unblock");
+    expect(pageText(element)).toContain("Add note");
   } finally {
     await close();
   }
@@ -785,7 +841,8 @@ test("Queue actions add notes and require explicit confirmation to resume a bloc
     },
   );
 
-  const request = () => element.querySelector("[data-request=hq-one]");
+  const request = () => element.querySelector("[data-request-page=hq-one]");
+  const rowText = () => element.querySelector<HTMLElement>("[data-request=hq-one]")?.innerText;
   const button = (name: string) =>
     [...(request()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === name);
   const click = async (name: string) => {
@@ -794,33 +851,38 @@ test("Queue actions add notes and require explicit confirmation to resume a bloc
   };
 
   try {
-    await expect.poll(() => request()?.textContent).toContain("Check the backup");
+    await expect.poll(rowText).toContain("Check the backup");
     await userEvent.click(requestSummary(element, row.id));
     expect(element.querySelector("[data-request=hq-two]")?.textContent).not.toContain("Unblock");
 
+    const field = () => {
+      const one = request()?.querySelector("textarea");
+      if (!one) throw new Error("missing note field");
+      return one;
+    };
     await click("Add note");
-    const field = request()?.querySelector("textarea");
-    if (!field) throw new Error("missing note field");
-    await userEvent.fill(field, "   ");
+    await userEvent.fill(field(), "   ");
     await click("Save note");
     await expect.poll(() => request()?.textContent).toContain("Enter a note");
     expect(writes).toHaveLength(0);
 
-    await userEvent.fill(field, "Verified backup");
+    // the page closes and opens again: the row says a note is open, and the draft waits
+    await userEvent.fill(field(), "Verified backup");
+    await userEvent.click(back(element));
+    await expect.poll(rowText).toContain("Editing note");
     await userEvent.click(requestSummary(element, row.id));
-    expect(element.innerText).toContain("Editing note");
-    await userEvent.click(requestSummary(element, row.id));
-    expect(field.value).toBe("Verified backup");
+    await expect.poll(() => field().value).toBe("Verified backup");
     await expect.poll(() => request()?.textContent).not.toContain("Enter a note");
     if (import.meta.env.VITE_SHOT) {
       await browser.screenshot({ path: "../../.shots/queue-note.png" });
     }
 
     await click("Save note");
+    await expect.poll(() => request()?.textContent).toContain("did not confirm");
+    await userEvent.click(back(element));
+    await expect.poll(rowText).toContain("did not confirm");
     await userEvent.click(requestSummary(element, row.id));
-    await expect.poll(() => requestSummary(element, row.id).innerText).toContain("did not confirm");
-    await userEvent.click(requestSummary(element, row.id));
-    expect(field.value).toBe("Verified backup");
+    await expect.poll(() => field().value).toBe("Verified backup");
 
     await click("Save note");
     await expect.poll(() => element.textContent).toContain("Note added to hq-one");
@@ -881,8 +943,8 @@ test("Queue actions reject a changed request and disable stale rows", async () =
   const button = (name: string) =>
     [...element.querySelectorAll("button")].find((b) => b.textContent === name);
   try {
-    await expect.poll(() => button("Unblock")?.disabled).toBe(false);
     await userEvent.click(requestSummary(element, row.id));
+    await expect.poll(() => button("Unblock")?.disabled).toBe(false);
     await act(async () => button("Unblock")?.click());
     await act(async () => button("Confirm unblock")?.click());
     await expect.poll(() => element.textContent).toContain("This request changed");
@@ -926,7 +988,7 @@ test("Queue links work in the block instruction and an arriving description leav
   );
 
   try {
-    const area = () => element.querySelector("[data-request=hq-lock] details[open]");
+    const area = () => element.querySelector("[data-request-page=hq-lock]");
     const unblock = () =>
       [...(area()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Unblock");
     await expect.poll(() => unblock()?.disabled).toBe(false);
@@ -948,9 +1010,7 @@ test("Queue links work in the block instruction and an arriving description leav
     if (!target) throw Error("Missing related Queue link");
     await userEvent.click(target);
     await expect.poll(() => router.state.location.href).toBe("/queue?request=hq-related");
-    await expect
-      .poll(() => element.querySelector("[data-request=hq-related] details[open]"))
-      .not.toBeNull();
+    await expect.poll(() => element.querySelector("[data-request-page=hq-related]")).not.toBeNull();
   } finally {
     pending.resolve({ code: 1, out: "" });
     await close();
@@ -1039,7 +1099,7 @@ for (const version of ["v1", "v2"]) {
     );
 
     const action = (label: string) =>
-      [...element.querySelectorAll("[data-request=hq-lock] button")].find(
+      [...element.querySelectorAll("[data-request-page=hq-lock] button")].find(
         (b): b is HTMLButtonElement => b instanceof HTMLButtonElement && b.textContent === label,
       );
 
@@ -1058,7 +1118,7 @@ for (const version of ["v1", "v2"]) {
       fresh.resolve(rows(version));
       await expect.poll(() => element.innerText).toContain("Body " + version);
       expect(reads).toEqual(["list", "hq-lock:v1", "list", "hq-lock:" + version]);
-      expect(element.querySelectorAll("details[open]")).toHaveLength(1);
+      expect(element.querySelectorAll("[data-request-page]")).toHaveLength(1);
       expect(writes).toEqual([]);
 
       if (version === "v1") {
@@ -1092,7 +1152,8 @@ test("Queue detail retry leaves stale details alone when refreshing fails", asyn
     },
   );
 
-  const retry = () => element.querySelector<HTMLButtonElement>("[data-request=hq-lock] p button");
+  const retry = () =>
+    element.querySelector<HTMLButtonElement>("[data-request-page=hq-lock] p button");
   try {
     await expect.poll(() => retry()?.disabled).toBe(false);
     await act(async () => retry()?.click());
@@ -1126,9 +1187,9 @@ test("Queue keeps a changed request's note draft until Cancel or a successful sa
   );
   const click = async (label: string, id = "hq-lock") => {
     const action = () =>
-      [...element.querySelectorAll<HTMLButtonElement>("[data-request=" + id + "] button")].find(
-        (b) => b.textContent === label,
-      );
+      [
+        ...element.querySelectorAll<HTMLButtonElement>("[data-request-page=" + id + "] button"),
+      ].find((b) => b.textContent === label);
     await expect.poll(() => action()?.disabled).toBe(false);
     await act(async () => action()?.click());
   };
@@ -1148,11 +1209,12 @@ test("Queue keeps a changed request's note draft until Cancel or a successful sa
     await expect.poll(() => element.innerText).toContain("This request changed");
     expect(element.querySelector("textarea")).toBeNull();
 
-    await userEvent.click(requestSummary(element, "hq-spare"));
+    await act(async () => requestSummary(element, "hq-spare").click());
     await click("Add note", "hq-spare");
     expect(draft().value).toBe("");
     await click("Cancel", "hq-spare");
 
+    await act(async () => requestSummary(element, "hq-lock").click());
     await click("Unblock");
     await click("Cancel");
     await click("Add note");
@@ -1169,6 +1231,110 @@ test("Queue keeps a changed request's note draft until Cancel or a successful sa
     await click("Add note");
     expect(draft().value).toBe("");
     expect(writes).toEqual([["hq-lock", "v2", "note", "Reviewed"]]);
+  } finally {
+    await close();
+  }
+});
+
+test("Queue page shows who is on a request, opens the agent that blocked it, and renders its thread", async () => {
+  await browser.viewport(1280, 800);
+
+  const now = new Date();
+  const at = (minutes: number) => new Date(now.getTime() - minutes * 60000).toISOString();
+
+  const rows = async () =>
+    JSON.stringify([
+      {
+        ...blockedRequest,
+        id: "hq-lock",
+        reason: "Approve the **key** rotation",
+        created_at: at(240),
+      },
+      {
+        id: "hq-run",
+        title: "Roll out the media worker 0.31.0",
+        status: "in_progress",
+        priority: 2,
+        from: "create",
+        created_at: at(30),
+        version: "r1",
+      },
+      {
+        id: "hq-wait",
+        title: "Rotate the backup token",
+        status: "open",
+        priority: 3,
+        from: "mission-app",
+        created_at: at(5),
+        version: "w1",
+      },
+      {
+        id: "hq-done",
+        title: "Pin the GC job",
+        status: "closed",
+        priority: 2,
+        from: "create",
+        created_at: at(600),
+        updated_at: at(60),
+        version: "d1",
+      },
+    ]);
+
+  const page = {
+    description:
+      "## What\n\nRotate the key on **policy**, then run `smoke`.\n\n- step one\n- step two",
+    comments: [
+      { author: "m-throughput", text: "Status only: the farm waits on this.", at: at(200) },
+      { author: "hub", text: "BLOCKED on the human: Approve the **key** rotation", at: at(120) },
+      // a note that reads like the Hub's block is still only a note
+      { author: "m-x", text: "BLOCKED on the human: not from the Hub", at: at(110) },
+    ],
+    attachments: [{ name: "report.md", size: 4096, at: at(100) }],
+    labels: ["from:tools", "kind:access", "needs-human", "req"],
+    filedBy: "create/policy",
+    blockedBy: "8c058e3c-f840-4fa3-9134-d2b1cd469592",
+    startedAt: at(230),
+    leaseUntil: "",
+    closedAt: "",
+    closeReason: "",
+  };
+
+  const { element, close } = await open(
+    "/queue?request=hq-lock",
+    link.link,
+    rows,
+    QueueScreen,
+    undefined,
+    async (_, [id, version]) => ({
+      code: 0,
+      out: JSON.stringify({ id, version, ...page }),
+    }),
+  );
+  try {
+    const notes = () => element.querySelectorAll("[data-request-page=hq-lock] [data-request-note]");
+    await expect.poll(() => notes().length).toBe(3);
+
+    const people = inPage(element, "[data-request-people]");
+    for (const word of ["create/policy", "m-throughput", "You", "access"]) {
+      expect(people).toContain(word);
+    }
+
+    // the queue's host is not in this test's config: the agent shows, with no link to a host
+    expect(inPage(element, "[data-runner]")).toBe("agent 8c058e3");
+    expect(inPage(element, "strong")).toBe("policy");
+    expect(inPage(element, "li code, p code")).toBe("smoke");
+    expect(pageText(element)).toContain("report.md");
+    expect(pageText(element).match(/blocked on you/g)).toHaveLength(1);
+
+    if (import.meta.env.VITE_SHOT) {
+      await browser.screenshot({ path: "../../.shots/queue-desktop.png" });
+      await browser.viewport(390, 844);
+      await expect.poll(() => pageFits(element)).toBe(true);
+      await browser.screenshot({ path: "../../.shots/queue-phone-page.png" });
+
+      await userEvent.click(back(element));
+      await browser.screenshot({ path: "../../.shots/queue-phone-menu.png" });
+    }
   } finally {
     await close();
   }

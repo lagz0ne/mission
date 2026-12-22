@@ -558,7 +558,8 @@ push.test exits{off,sent} faults{} reads{} writes{} calls{push.notify} uses{} tr
 push.unsubscribe exits{dropped,off} faults{} reads{} writes{} calls{} uses{push.devices} tree{if} own{1} depth{1} reach{0} weight{1}
 queue.action exits{changed,failed,invalid,saved} faults{} reads{} writes{} calls{queue.tellFiler} uses{queue.mirror,queue.terminal} tree{||(?:) if if if if(queue.tellFiler .catch) catch} own{7} depth{2} reach{2} weight{21}
 queue.choose exits{value} faults{} reads{queue.edit.get} writes{queue.edit.set} calls{} uses{queue.notes} tree{if if ??} own{2} depth{1} reach{0} weight{2}
-queue.detail exits{failed,read} faults{} reads{} writes{} calls{paseo.own.json} uses{queue.mirror,queue.terminal} tree{if && if if paseo.own.json || if catch} own{7} depth{1} reach{1} weight{8}
+queue.detail exits{failed,read} faults{} reads{} writes{} calls{paseo.own.json,queue.hubServer} uses{queue.mirror,queue.terminal} tree{if && if if paseo.own.json || if queue.hubServer catch} own{7} depth{1} reach{3} weight{11}
+queue.hubServer exits{value} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{} tree{|| paseo.own.json paseo.own.text ?:} own{2} depth{1} reach{2} weight{4}
 queue.read exits{cached,failed,read} faults{} reads{} writes{} calls{} uses{queue.mirror} tree{} own{0} depth{0} reach{0} weight{0}
 queue.refresh exits{value} faults{} reads{queue.edit.get,queue.list.get} writes{queue.list.set} calls{} uses{queue.accept,queue.reader} tree{if if && if(if) if} own{7} depth{2} reach{0} weight{7}
 queue.submit exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{queue.edit.get,queue.list.get} writes{queue.edit.set} calls{paseo.bridge.api/queue.action,queue.refresh} uses{queue.notes} tree{|| if && if paseo.bridge.api/queue.action .catch ?: queue.refresh} own{5} depth{2} reach{2} weight{12}
@@ -836,12 +837,17 @@ view src/paseo/permits.tsx#TermWaitAt reads{paseo.live.workspaces.where,paseo.te
 view src/paseo/pills.tsx#ComposerPills reads{paseo.plugins.running.get} runs{}
 view src/paseo/queue-detail.tsx#QueueDetail reads{} runs{paseo.bridge.api/queue.detail}
 view src/paseo/queue-detail.tsx#RetryDetail reads{queue.edit.get,queue.list.get} runs{queue.refresh}
+view src/paseo/queue-screen.tsx#EditNotice reads{queue.edit.get} runs{}
+view src/paseo/queue-screen.tsx#HubNotice reads{queue.list.get} runs{}
+view src/paseo/queue-screen.tsx#OpenElsewhere reads{queue.edit.get} runs{}
 view src/paseo/queue-screen.tsx#QueueActions reads{queue.edit.get,queue.list.get} runs{queue.choose}
+view src/paseo/queue-screen.tsx#QueueBar reads{queue.edit.get,queue.list.get,queue.live.get} runs{queue.refresh}
 view src/paseo/queue-screen.tsx#QueueForm reads{queue.edit.get,queue.list.get} runs{queue.choose,queue.submit}
 view src/paseo/queue-screen.tsx#QueueGroups reads{queue.edit.get,queue.list.get} runs{}
-view src/paseo/queue-screen.tsx#QueueScreen reads{queue.edit.get,queue.list.get} runs{queue.refresh}
-view src/paseo/queue-screen.tsx#QueueStatus reads{queue.edit.get,queue.list.get,queue.live.get} runs{}
-view src/paseo/queue-screen.tsx#RequestRow reads{queue.edit.get,queue.expanded.get} runs{}
+view src/paseo/queue-screen.tsx#ReadAt reads{queue.list.get} runs{}
+view src/paseo/queue-screen.tsx#RequestPane reads{queue.list.get} runs{}
+view src/paseo/queue-screen.tsx#RequestRow reads{queue.edit.get} runs{}
+view src/paseo/queue-screen.tsx#Summary reads{queue.list.get} runs{}
 view src/paseo/resume-screen.tsx#ArchivedRow reads{} runs{paseo.agent.resume}
 view src/paseo/resume-screen.tsx#ArchivedScreen reads{paseo.archived.get} runs{paseo.archived.load}
 view src/paseo/resume-screen.tsx#ImportSession reads{paseo.import.sessions.get} runs{paseo.import.find}
@@ -977,4 +983,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3338}
-outside tests files{220} lines{46312}
+outside tests files{220} lines{46469}

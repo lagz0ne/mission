@@ -14,7 +14,6 @@ import { paseo } from "@/paseo";
 import { readPush } from "@/push/device";
 import { shell } from "@/shell";
 import { Frame } from "@/shell/frame";
-import { PlaceTitle } from "@/shell/top-bar";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
 const AccountsScreen = lazyRouteComponent(
@@ -282,13 +281,7 @@ const QueueScreen = lazyRouteComponent(() => import("@/paseo/queue-screen"), "Qu
 function LoadingPlace({ name }: { name: "Queue" | "Terminals" | "Accounts" | "Harnesses" }) {
   return (
     <>
-      {name !== "Queue" ? (
-        <h1 className="border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only">{name}</h1>
-      ) : (
-        <PlaceTitle>
-          <h1 className="flex items-center gap-1.5 text-sm font-medium">{name}</h1>
-        </PlaceTitle>
-      )}
+      <h1 className="border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only">{name}</h1>
       <p role="status" className="px-4 py-5 text-sm text-muted-foreground sm:px-6">
         Loading {name.toLowerCase()}…
       </p>

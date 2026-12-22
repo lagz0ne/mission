@@ -28,7 +28,20 @@ test("Queue detail requires one versioned Hub id and no extra keys", () => {
   }
 });
 
-test("Queue detail projects only the selected live request on its host", async () => {
+// What the page reads besides the text, for this row: its one note, and nothing else recorded.
+const thread = {
+  comments: [{ author: "", text: "private", at: "" }],
+  attachments: [],
+  labels: [],
+  filedBy: "",
+  blockedBy: "",
+  startedAt: "",
+  leaseUntil: "",
+  closedAt: "",
+  closeReason: "",
+};
+
+test("Queue detail projects only the selected live request on its host, with its thread", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "hub-detail-"));
   mkdirSync(join(cwd, "lib"));
   writeFileSync(
@@ -67,8 +80,9 @@ test("Queue detail projects only the selected live request on its host", async (
     const read = (version = input.version) =>
       live.run(bridge.api["queue.detail"], { input: { ...input, version } });
     set({});
-    expect(await read()).toEqual({ kind: "read", description });
-    expect(outputs[0]?.trim()).toEqual(JSON.stringify({ ...input, description }));
+    // no queue.json here: the page names no host, and shows the blocking agent without a link
+    expect(await read()).toEqual({ kind: "read", description, ...thread, server: "" });
+    expect(JSON.parse(outputs[0] ?? "")).toEqual({ ...input, description, ...thread });
 
     expect(await read("old:1:open")).toEqual({ kind: "failed" });
     set({ id: "hq-two" });
@@ -78,12 +92,18 @@ test("Queue detail projects only the selected live request on its host", async (
     expect(outputs.slice(1)).toEqual(["", "", ""]);
 
     set({ description: undefined });
-    expect(await read()).toEqual({ kind: "read", description: "" });
+    expect(await read()).toEqual({ kind: "read", description: "", ...thread, server: "" });
 
     // a request done in the last 3 days still opens its description
     const closedAt = new Date().toISOString().replace(/\.\d+Z$/, "Z");
     set({ status: "closed", closed_at: closedAt });
-    expect(await read("now:1:closed")).toEqual({ kind: "read", description });
+    expect(await read("now:1:closed")).toEqual({
+      kind: "read",
+      description,
+      ...thread,
+      closedAt,
+      server: "",
+    });
   } finally {
     await live.close();
     rmSync(cwd, { recursive: true, force: true });

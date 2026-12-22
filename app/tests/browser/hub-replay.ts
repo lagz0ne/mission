@@ -144,18 +144,19 @@ export function hubReplay(open: Open) {
     try {
       await enter(element);
       await expect.poll(alert).toContain("Could not reach");
-      expect(element.textContent).not.toContain("Nothing waiting");
+      expect(element.textContent).not.toContain("The queue is empty");
       cache.connection(true);
 
-      await expect.poll(() => element.textContent).toContain("Nothing waiting");
+      await expect.poll(() => element.textContent).toContain("The queue is empty");
       expect(alert()).toBeUndefined();
       cache.apply(batch(1));
       await expect.poll(row).toContain("revision 1");
 
       expect(row()).toContain("P2");
-      expect(row()).not.toContain("From tools");
-      await act(async () => first()?.querySelector("summary")?.click());
-      expect(row()).toContain("From tools");
+      const page = () => element.querySelector<HTMLElement>("[data-request-page]")?.innerText;
+      expect(page()).toBeUndefined();
+      await act(async () => first()?.querySelector("a")?.click());
+      await expect.poll(page).toContain("from tools");
 
       const last = status();
 
@@ -170,7 +171,7 @@ export function hubReplay(open: Open) {
       await expect.poll(alert).toBeUndefined();
       cache.apply(batch(2));
       await expect.poll(row).toContain("revision 2");
-      expect(row()).toContain("From tools");
+      expect(page()).toContain("from tools");
     } finally {
       await close();
     }

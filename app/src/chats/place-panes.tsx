@@ -18,6 +18,7 @@ const nouns = {
   Terminals: "a terminal",
   Accounts: "an account",
   Harnesses: "a harness",
+  Queue: "a request",
 } as const;
 
 type PaneTitle = keyof typeof nouns;
@@ -159,11 +160,14 @@ export function PlacePanes({
   action,
   list,
   children,
+  hint,
 }: {
   title: PaneTitle;
   action: ReactNode;
   list: ReactNode;
   children?: ReactNode;
+  /** what the empty side says wide, when no item is picked */
+  hint?: ReactNode;
 }) {
   const noun = nouns[title];
   return (
@@ -178,7 +182,7 @@ export function PlacePanes({
           <Empty>
             <EmptyHeader>
               <EmptyTitle>{title}</EmptyTitle>
-              <EmptyDescription>Pick {noun} from the menu, or start a new one.</EmptyDescription>
+              <EmptyDescription>{hint ?? `Pick ${noun} from the menu, or start a new one.`}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         </div>

@@ -33,9 +33,18 @@ const kept = `select(${recent})`;
 
 const snapshot = `${list} 'map(${kept} | ${summary})'`;
 
+// A request as its page shows it: its text, its thread, who filed it, the agent that blocked it. Only a selected
+// request's page crosses the terminal; the thread keeps its last 50 notes, each cut at 4000 characters.
+const page = `{description: (.description // ""),
+    comments: [(.comments // [])[-50:][] | {author: (.author // ""), text: ((.text // "")[0:4000]), at: (.created_at // "")}],
+    attachments: [(.attachments // [])[] | {name: (.name // ""), size: ((.size // 0) | tonumber? // 0), at: (.at // "")}],
+    labels: (.labels // []), filedBy: (.created_by // ""), blockedBy: (.blocked_by_agent // ""),
+    startedAt: (.started_at // ""), leaseUntil: (.lease_expires_at // ""),
+    closedAt: (.closed_at // ""), closeReason: (.close_reason // "")}`;
+
 // Captured only inside the remote reader. No descriptions in list or follow replies.
 const index = `${list} 'map(${kept} |
-    {row: (${summary}), description: (.description // "")})'`;
+    {row: (${summary}), description: (.description // ""), detail: (${page})})'`;
 
 // Serialize Mission callers on the Hub. Never pass a note to unblock: the CLI
 // interprets a note resembling an hq-id as another request to resume.
@@ -398,19 +407,46 @@ const detail = `bash -eo pipefail -c '
   . ./lib/queue.sh
   req_get "$1" | jq -ace --arg id "$1" --arg version "$2" "$3"
 ' queue "$1" "$2" 'select(.id == $id and ${recent} and
-    (${version}) == $version) | {id, version: $version, description: (.description // "")}'`;
+    (${version}) == $version) | {id, version: $version} + (${page})'`;
 
+// Every field of a page is there, empty when the Hub has none: an old reader sends only the text.
 const requestContent = z.strictObject({
   id: z.string(),
   version: z.string(),
   description: z.string(),
+  comments: z._default(
+    z.array(z.strictObject({ author: z.string(), text: z.string(), at: z.string() })),
+    [],
+  ),
+  attachments: z._default(
+    z.array(z.strictObject({ name: z.string(), size: z.number(), at: z.string() })),
+    [],
+  ),
+  labels: z._default(z.array(z.string()), []),
+  filedBy: z._default(z.string(), ""),
+  blockedBy: z._default(z.string(), ""),
+  startedAt: z._default(z.string(), ""),
+  leaseUntil: z._default(z.string(), ""),
+  closedAt: z._default(z.string(), ""),
+  closeReason: z._default(z.string(), ""),
+});
+
+/** The host the Hub runs on, as the server's queue.json names it ("" for none): a page opens an agent there. */
+export const hubServer = operation({
+  label: "queue.hubServer",
+  depends: { env: daemonEnv, textOf, jsonOf },
+  run: async ({ env, textOf, jsonOf }) => {
+    const file = `${env.XDG_CONFIG_HOME || `${env.HOME}/.config`}/mission/queue.json`;
+    const cfg = location.safeParse(jsonOf.run({ input: await textOf.run({ input: file }) }));
+    return cfg.success ? cfg.data.server : "";
+  },
 });
 
 export const queueDetail = operation({
   label: "queue.detail",
   input: paseoApi["queue.detail"].input,
-  depends: { terminal: queueTerminal, jsonOf, mirror: queueMirror },
-  run: async ({ terminal, jsonOf, mirror }, { input }) => {
+  depends: { terminal: queueTerminal, jsonOf, hub: hubServer, mirror: queueMirror },
+  run: async ({ terminal, jsonOf, hub, mirror }, { input }) => {
     try {
       const view = mirror.fresh();
       if (!mirror.selected(view, input.id, input.version)) {
@@ -421,11 +457,11 @@ export const queueDetail = operation({
       if (view && view !== mirror.fresh()) return { kind: "failed" } as const;
       if (answer.code !== 0) return { kind: "failed" } as const;
 
-      const row = requestContent.parse(jsonOf.run({ input: answer.out }));
-      if (row.id !== input.id || row.version !== input.version) {
+      const { id, version, ...page } = requestContent.parse(jsonOf.run({ input: answer.out }));
+      if (id !== input.id || version !== input.version) {
         return { kind: "failed" } as const;
       }
-      return { kind: "read", description: row.description } as const;
+      return { kind: "read", ...page, server: await hub.run() } as const;
     } catch {
       return { kind: "failed" } as const;
     }

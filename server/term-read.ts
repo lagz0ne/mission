@@ -29,7 +29,7 @@ while read -r -t 90 mark mode key rev; do
       if [[ "$mode" == selected && -n "$items" ]]; then
         output=$(printf %s "$items" | jq -ace --arg id "$id" --arg version "$version" '
           .[] | select(.row.id == $id and .row.version == $version) |
-          {id: $id, version: $version, description}' 2>/dev/null)
+          {id: $id, version: $version} + (.detail // {description})' 2>/dev/null)
         rc=$?
       else
         output=$(sh -c "$2" queue "$id" "$version" </dev/null 2>/dev/null); rc=$?

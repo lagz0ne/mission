@@ -303,6 +303,28 @@ export const queueRows = z.array(
 
 export type QueueRow = z.infer<typeof queueRows>[number];
 
+/** One note in a request's thread: who wrote it, its text, when. */
+export const queueNote = z.object({ author: z.string(), text: z.string(), at: z.string() });
+export type QueueNote = z.infer<typeof queueNote>;
+
+/** A request's page as the queue reads it for its version: its text, its thread, its files, who is on it. */
+export const queuePage = z.object({
+  kind: z.literal("read"),
+  description: z.string(),
+  comments: z.array(queueNote),
+  attachments: z.array(z.object({ name: z.string(), size: z.number(), at: z.string() })),
+  labels: z.array(z.string()),
+  filedBy: z.string(),
+  blockedBy: z.string(),
+  startedAt: z.string(),
+  leaseUntil: z.string(),
+  closedAt: z.string(),
+  closeReason: z.string(),
+  server: z.string(),
+});
+
+export type QueuePage = z.infer<typeof queuePage>;
+
 export const queueActionInput = z.strictObject({
   id: z.string().check(z.regex(/^hq-[a-z0-9]+$/), z.maxLength(64)),
   version: z.string().check(z.minLength(1), z.maxLength(100)),
@@ -391,10 +413,7 @@ export const paseoApi = rpc({
   },
   "queue.detail": {
     input: queueDetailInput,
-    output: z.union([
-      z.object({ kind: z.literal("read"), description: z.string() }),
-      z.object({ kind: z.literal("failed") }),
-    ]),
+    output: z.union([queuePage, z.object({ kind: z.literal("failed") })]),
   },
   "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },
   "profiles.usage": {
