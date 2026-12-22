@@ -157,7 +157,10 @@ const rollingNext = operation({
     const kept = ids.filter((id) => !providers.includes(id));
 
     const accounts = !on ? kept : first ? [...providers, ...kept] : [...kept, ...providers];
-    const fallback = (rotation ? rotation.fallback : []).filter((id) => !accounts.includes(id));
+    // taken out: out of the fallback too (a profile turned off there is no fallback)
+    const fallback = (rotation ? rotation.fallback : []).filter(
+      (id) => !accounts.includes(id) && (on || !providers.includes(id)),
+    );
     return accounts.length
       ? { accounts, switchAt: rotation ? rotation.switchAt : 95, fallback }
       : null;

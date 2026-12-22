@@ -441,7 +441,8 @@ export const leaveRolling = operation({
       .filter((one) => one.state === "done" && one.server === input.home)
       .map((one) => one.provider);
     const rolling = got.rotation?.rooms.map((one) => one.id) ?? [];
-    const out = gone.filter((id) => rolling.includes(id));
+    const fallback = got.rotation?.fallback ?? [];
+    const out = gone.filter((id) => rolling.includes(id) || fallback.includes(id));
     const lead = nextLead.run({
       input: { lead: got.lead.provider, gone, rolling, harness: input.harness },
     });

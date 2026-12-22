@@ -458,6 +458,59 @@ test("phone: Pause with nothing on it only confirms; it is off on every server, 
   }
 });
 
+test("a paused account that is only a fallback leaves the fallback list too", async () => {
+  await page.viewport(1440, 900);
+  const { live, close, providers, agents } = await mount();
+
+  try {
+    // Max's profile on this server is "spare": not in the rolling, only its fallback
+    agents.home = [];
+    agents.lab = [];
+
+    const home = providers.home ?? {};
+    home.spare = profile();
+    delete home["claude-max"];
+
+    loginsNow.book = {
+      ...loginsNow.book,
+      logins: loginsNow.book.logins.map((one) =>
+        one.key === "sub-max"
+          ? { ...one, places: [place("home", "spare"), place("lab", "claude-max")] }
+          : one,
+      ),
+    };
+    await live.run(readLogins, { input: {} });
+    await live.run(saveEngines, {
+      input: {
+        lead: { provider: "claude", model: "opus" },
+        mode: "auto",
+        thinking: "high",
+        rotation: { accounts: ["claude", "work"], switchAt: 95, fallback: ["spare", "other"] },
+      },
+    });
+    await live.run(readEngines, { input: {} });
+    const before = enginesChanges.length;
+
+    expect(await live.run(openRetire, { input: { key: "sub-max", mode: "pause" } })).toEqual({
+      kind: "open",
+      rows: 0,
+    });
+    await live.run(setRetire, { input: { step: 2 } });
+    expect(await live.run(runRetire, { input: {} })).toMatchObject({ kind: "handed" });
+
+    // the rolling and the lead stay; only the fallback loses it
+    expect(enginesChanges.length).toBe(before + 1);
+    expect(enginesChanges.at(-1)?.rotation).toEqual({
+      accounts: ["claude", "work"],
+      switchAt: 95,
+      fallback: ["other"],
+    });
+    expect(enginesChanges.at(-1)?.lead).toEqual({ provider: "claude", model: "opus" });
+  } finally {
+    await close();
+  }
+});
+
 test("take off a server: only that server's work moves, and only there it changes; the other stays", async () => {
   await page.viewport(1440, 900);
   const { live, host, close, providers } = await mount();
