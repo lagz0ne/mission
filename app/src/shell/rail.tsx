@@ -50,7 +50,8 @@ const owners = [
   [/^\/workspaces(\/|$)/, "/"],
   [/^\/queue(\/|$)/, "/queue"],
   [/^\/terminals(\/|$)/, "/terminals"],
-  [/^\/engines(\/|$)/, "/engines"],
+  [/^\/(accounts|engines)(\/|$)/, "/accounts"],
+  [/^\/harnesses(\/|$)/, "/harnesses"],
   [/^\/(settings|hosts|plugins)(\/|$)/, "/settings"],
 ] as const;
 
