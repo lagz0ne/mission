@@ -368,6 +368,42 @@ test("compact in the base's --settings text: the read takes it over the env; a s
   }
 });
 
+test("compact in --settings: on clears its own off flag; a field left null keeps its value there", async () => {
+  const flag = (env: Record<string, unknown>) => ({
+    extraArgs: { settings: JSON.stringify({ env }) },
+  });
+  const home = daemon();
+  for (const where of [home.memory, home.disk]) {
+    where.claude = {
+      env: { OTHER: "x", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "200000" },
+      options: flag({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "500000", DISABLE_AUTO_COMPACT: "1" }),
+    };
+  }
+  const { scope } = await servers(home);
+
+  try {
+    expect(harnessIn(await scope.run(harnessRead, { input: {} }), "claude").compact).toEqual({
+      window: 500_000,
+      pct: null,
+      off: true,
+    });
+
+    // on, with only a %: the window in --settings stays 500k, and its off flag turns to 0
+    const input = { kind: "compact", harness: "claude", off: false, window: null, pct: 70 } as const;
+    expect(states(await scope.run(harnessSet, { input }))[0]).toBe("set");
+    expect(home.memory.claude?.options).toEqual(
+      flag({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "500000", DISABLE_AUTO_COMPACT: "0" }),
+    );
+    expect(harnessIn(await scope.run(harnessRead, { input: {} }), "claude").compact).toEqual({
+      window: 500_000,
+      pct: 70,
+      off: false,
+    });
+  } finally {
+    await scope.close();
+  }
+});
+
 test("pins go in order on the base and each profile on it, where the harness has an account", async () => {
   const { scope, home, box, patches } = await servers();
 

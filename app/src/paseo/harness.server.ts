@@ -555,11 +555,29 @@ const ownCompact = operation({
  * them, the same value both ways (only the keys it holds; the rest of that text stays). Inherited options are copied:
  * the provider gets its own, so nothing else of its base's changes.
  */
+/**
+ * The compact keys a change sets, as text: the window and the % only when given (null keeps the value there), off
+ * always (on writes 0, so an off flag in --settings does not stay).
+ */
+const changedKeys = operation({
+  label: "harness.compact.keys",
+  run: (_, { input: change }: { input: Extract<HarnessChange, { kind: "compact" }> }) => {
+    const keys: Record<string, string> = { [OFF]: change.off ? "1" : "0" };
+    if (change.window !== null) {
+      keys[WINDOW] = String(change.window);
+    }
+    if (change.pct !== null) {
+      keys[PCT] = String(change.pct);
+    }
+    return keys;
+  },
+});
+
 const compactPatch = operation({
   label: "harness.compact.patch",
-  depends: { optionsOf, flagOf, compactEnv },
+  depends: { optionsOf, flagOf, compactEnv, changedKeys },
   run: (
-    { optionsOf, flagOf, compactEnv },
+    { optionsOf, flagOf, compactEnv, changedKeys },
     {
       input: { id, read, change },
     }: { input: { id: string; read: Read; change: Extract<HarnessChange, { kind: "compact" }> } },
@@ -568,8 +586,9 @@ const compactPatch = operation({
     const options = optionsOf.run({ input: { id, config: read.config } });
     const flag = flagOf.run({ input: options });
 
-    const held = [WINDOW, PCT, OFF].flatMap((key) =>
-      flag?.env?.[key] !== undefined && env[key] !== undefined ? [[key, env[key]]] : [],
+    // only the keys its text holds, and only those the change sets
+    const held = Object.entries(changedKeys.run({ input: change })).filter(
+      ([key]) => flag?.env?.[key] !== undefined,
     );
     if (!flag || !held.length) return { env };
 
