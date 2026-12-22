@@ -8,6 +8,9 @@ Duke, 2026-12-11: "we are technically an alternative skin to paseo": every view 
 input it takes has a place in Mission.
 Duke has not yet agreed to this page.
 
+Mode: mediator (2026-12-22), the human's word through mediator-2 (12-21): a lead and one doer.
+Doer: 0b2c27a9 (2026-12-22).
+
 ## Kept true
 - Built on Tinker (`@tinkered/core`, `@tinkered/react`, `@tinkered/bun`); `tinker check` says OK.
 - shadcn on Base UI with current tokens (oklch). One theme, Mission's own, in light and dark.
