@@ -536,6 +536,9 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
   const self = process.argv[1] ?? "";
   if (!o.scope && !(self.startsWith("/$bunfs/") || /\/cmds\/mission\.ts$/.test(self))) throw new Error("serve the lead MCP from the mission program (mission ...), not from another program");
   const scope = o.scope ?? (await createScope({ capsules: [mcpTool] }).ready);
+  // the runner reads this program's path when it is built: build it now, at start, before any go-live swap can replace
+  // the file (the first request may come after one; cmds/mcp.ts runner)
+  await scope.resolve(mcpTool.runner);
   /** each lead's calls, one at a time, in the order they came (as mission mcp on stdio) */
   const chains = new Map<string, Promise<unknown>>();
   const inTurn = <T>(who: string, f: () => Promise<T>): Promise<T> => {

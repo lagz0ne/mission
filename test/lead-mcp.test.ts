@@ -97,6 +97,20 @@ describe("the runner of mission mcp (cmds/mcp.ts), as mission/embed asked", () =
   });
 });
 
+describe("the controller builds the runner at start (live-7b, codex round 8)", () => {
+  test("the runner is built before the first request, so it reads this program's path before any swap", async () => {
+    let built = 0;
+    const s = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => { built++; return run; })] }).ready;
+    const m = await serveLeadMcp({ tokens, scope: s });
+    try {
+      expect(built).toBe(1);
+    } finally {
+      await m.close();
+      await s.close();
+    }
+  });
+});
+
 describe("the token store", () => {
   test("a mint is refused for an id of this machine (or its first 7 signs), an empty id, or a mission that is a path", () => {
     expect(() => tokens.mint({ mission: "proj/remote", agentId: "abcdef1-on-b", serverId: "srv_b" }, { taken: ["abcdef1999"] })).toThrow("an agent of this machine");
