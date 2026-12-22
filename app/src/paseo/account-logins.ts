@@ -58,18 +58,20 @@ const uncheckedFix = operation({
       } as const;
     }
     if (login.status !== "notchecked") return null;
+    if (login.kind === "token") {
+      return { kind: "probe", place, label: "Probe now", why: "Never probed" } as const;
+    }
 
-    return login.kind === "token"
-      ? ({ kind: "probe", place, label: "Probe now", why: "Never probed" } as const)
-      : ({
+    // a sign-in fixes nothing where Paseo gives no usage of the harness at all: none is offered there
+    const where = login.places.find((one) => one.enabled && one.usage !== "none");
+    return where
+      ? ({
           kind: "signin",
-          place,
+          place: where,
           label: "Sign in again",
-          why:
-            place.usage === "none"
-              ? `Paseo gives no ${login.harness.slice(0, 1).toUpperCase()}${login.harness.slice(1)} usage on this server`
-              : "Its usage does not read",
-        } as const);
+          why: "Its usage does not read",
+        } as const)
+      : null;
   },
 });
 

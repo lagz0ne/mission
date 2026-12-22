@@ -253,11 +253,7 @@ function NeedsYou({ logins }: { logins: readonly Login[] }) {
               {group.length === 1 ? "" : "s"}
             </span>
             <span className="text-xs text-signal-text">
-              {group.every((one) => one.fix.place.usage === "none") ? (
-                <NoUsage harnesses={group.map((one) => one.login.harness)} />
-              ) : (
-                "Their usage does not read. Open one to sign in again."
-              )}
+              Their usage does not read. Open one to sign in again.
             </span>
           </li>
         ))}
@@ -711,19 +707,18 @@ function Room({ login }: { login: Login }) {
   );
 }
 
-/** Why a room does not read: Paseo on that server gives no usage of these harnesses at all. */
-function NoUsage({ harnesses }: { harnesses: readonly string[] }) {
-  const names = [...new Set(harnesses)];
+/** Why a room does not read: Paseo gives no usage of its harness at all on these places' servers; a login on several
+ * servers names them. */
+function NoUsage({ login }: { login: Login }) {
+  // a login with two profiles on one server has two places there: each server once
+  const servers = new Set(login.places.map((one) => one.server));
+  const none = [
+    ...new Set(login.places.filter((one) => one.usage === "none").map((one) => one.serverName)),
+  ];
   return (
     <>
-      Paseo gives no{" "}
-      {names.map((id, at) => (
-        <span key={id}>
-          {at ? " or " : null}
-          <HarnessName id={id} first />
-        </span>
-      ))}{" "}
-      usage on this server.
+      Paseo gives no <HarnessName id={login.harness} first /> usage on{" "}
+      {servers.size > 1 ? none.join(", ") : "this server"}.
     </>
   );
 }
@@ -735,7 +730,7 @@ function RoomRead({ login }: { login: Login }) {
     login.kind === "token" ? (
       "Not probed yet. A probe sends one tiny request and reads how full the plan is."
     ) : login.places.some((one) => one.usage === "none") ? (
-      <NoUsage harnesses={[login.harness]} />
+      <NoUsage login={login} />
     ) : (
       "Its usage does not read."
     );
