@@ -1,7 +1,7 @@
 // bun run tla [model...]: checks each model in tla/ with tla-ts (docs/handoff/tlats.md), then plants each bug of
 // tla/breaks.ts in a copy of the shipped code and wants the model's rule to catch it. Exit 1 when any of them is not so.
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { type Break, breaks } from "../tla/breaks.ts";
@@ -9,7 +9,8 @@ import { type Break, breaks } from "../tla/breaks.ts";
 const ROOT = resolve(import.meta.dir, "..");
 /** What a model can import: copied for each planted bug. */
 const SHIPPED = ["server", "src", "shared", "tla", "app/src", "app/tinker", "package.json", "tsconfig.json"];
-const AT_ONCE = 3;
+/** One worker each: with more, tla-ts 0.0.24 can stop with an error of its own (its issue 2431). So runs go side by side. */
+const AT_ONCE = Math.max(2, Math.min(6, availableParallelism() - 2));
 const MAX_MS = 10 * 60_000;
 
 /** A checker run: passed with all states seen, one rule broken, or anything else (never a pass). */
@@ -43,11 +44,14 @@ export function planted(b: Break, source: string): string {
 }
 
 async function check(root: string, model: string): Promise<{ verdict: Verdict; out: string }> {
+  // its own compile cache: one kept from a run with other options gives wrong errors (0.0.24)
+  const cache = mkdtempSync(join(tmpdir(), "mission-tla-cache-"));
   // node, not bun: tla-ts is built for it
-  const p = Bun.spawn(["node", join(ROOT, "node_modules/tla/dist/cli.js"), `tla/${model}.tla.ts`, "-noTE", "-deadlock", "-workers", "2"], {
-    cwd: root, stdout: "pipe", stderr: "pipe", timeout: MAX_MS,
+  const p = Bun.spawn(["node", join(ROOT, "node_modules/tla/dist/cli.js"), `tla/${model}.tla.ts`, "-noTE", "-deadlock", "-workers", "1"], {
+    cwd: root, env: { ...process.env, TLA_TS_UNIT_DIR: cache }, stdout: "pipe", stderr: "pipe", timeout: MAX_MS,
   });
   const [a, b, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  rmSync(cache, { recursive: true, force: true });
   return { verdict: verdictOf(code, a + b), out: a + b };
 }
 

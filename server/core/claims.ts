@@ -10,36 +10,11 @@ import { actor, agentFiles, callerMission, type Ctx, Die, die, globLedgers, lfil
 import { bashKeys, cmp, collate, iso, padBytes, S, sl } from "./jq.ts";
 import { type Line, parseLedger, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
+import { type Claim, replay } from "./claims-read.ts";
 import { flock } from "./lock.ts";
 import { gate } from "./who.ts";
 
-interface Claim { path: string; leg: string; by: string }
-
-/** The plain claim and each leg hold their own paths. Keep a finished leg available to
- *  free --leg after done/cut, but never bring its paths back when the leg reopens. */
-function replay(lines: readonly Line[], only?: string): Claim[] | null {
-  const held = new Map<string, Map<string, Claim>>(), ended = new Set<string>();
-  for (const e of lines) {
-    const leg = typeof e.leg === "string" ? e.leg : "";
-    if (e.kind === "leg" && leg) {
-      if (e.state === "done" || e.state === "cut") ended.add(leg);
-      else if (ended.delete(leg)) held.delete(leg);
-    }
-    if (e.kind !== "claim" && e.kind !== "free") continue;
-    if (!Array.isArray(e.files)) return null;
-    const paths = held.get(leg) ?? new Map<string, Claim>();
-    held.set(leg, paths);
-    for (const f of e.files) {
-      const path = String(f);
-      if (e.kind === "claim") paths.set(path, { path, leg, by: e.by });
-      else if (leg) paths.delete(path);
-      else for (const owner of held.values()) owner.delete(path); // plain free and retire release the mission's path
-    }
-  }
-  const out: Claim[] = [];
-  for (const [leg, paths] of held) if (only === undefined ? !ended.has(leg) : leg === only) for (const claim of paths.values()) out.push(claim);
-  return out.sort((a, b) => cmp(a.path, b.path));
-}
+export { activeClaims } from "./claims-read.ts";
 
 function claimArgs(a: string[]): { args: string[]; leg: string } {
   const args = a.slice(1), i = args.indexOf("--leg");
@@ -50,11 +25,6 @@ function claimArgs(a: string[]): { args: string[]; leg: string } {
   return { args, leg };
 }
 
-/** The files a ledger claims now, and by whom, in jq key order. null: the ledger cannot be read (jq fails: no claims). */
-export function activeClaims(lines: readonly Line[]): Map<string, string> | null {
-  const claims = replay(lines);
-  return claims && new Map(claims.map(({ path, by }) => [path, by]));
-}
 function readClaims(file: string, only?: string): Claim[] {
   try { return replay(parseLedger(readFileSync(file, "utf8")), only) ?? []; } catch { return []; }
 }

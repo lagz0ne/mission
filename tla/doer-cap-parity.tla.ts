@@ -3,7 +3,7 @@
 // Leaves out: a start time that is no date: tla-ts does not read one.
 import { doerCapSays } from "../server/core/pair.ts";
 import { doerCap } from "../src/mission/doer-cap.ts";
-import { body } from "./op.ts";
+import { wired } from "./op.ts";
 
 type Id = "aaaaaaa1" | "bbbbbbb2" | "ccccccc3";
 type When = "1970-01-01T00:00:00Z" | "2026-12-22T01:00:00Z" | "2026-12-22T02:00:00Z";
@@ -16,6 +16,8 @@ type Page =
   | "Doer: bbbbbbb2; second: `aaaaaaa1` review"
   | "x\nDoer: a\nsecond: bbbbbbb2 tests";
 
+const app = wired<Parameters<typeof doerCapSays>[0], string>(doerCap);
+
 let asked = false;
 let same = true;
 
@@ -24,7 +26,7 @@ export const ask = (count: 0 | 1 | 2 | 3, a: When, b: When, c: When, me: Id, pag
   asked = true;
   const doers = [{ id: "ccccccc3", created: c }, { id: "aaaaaaa1", created: a }, { id: "bbbbbbb2", created: b }].slice(0, count);
   const input = { key: "m/s", doers, me, page };
-  same = body(doerCap, {}, input) === doerCapSays(input);
+  same = app(input) === doerCapSays(input);
 };
 
 /** Rule: both cores give the same line for the same doers and page. */

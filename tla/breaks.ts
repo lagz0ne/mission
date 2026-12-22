@@ -12,10 +12,25 @@ export interface Break {
 }
 
 const PAIR = "server/core/pair.ts";
+const LEDGER = "src/mission/ledger.ts";
+const PLUGIN_LEDGER = "server/core/ledger.ts";
+const MAIL = "src/mission/mail.ts";
 
 export const breaks: readonly Break[] = [
   { model: "doer-cap", rule: "oldestWrites", file: PAIR, old: "if (i <= 0) return \"\";", next: "if (i < 0) return \"\";" },
   { model: "doer-cap", rule: "secondNeedsName", file: PAIR, old: "return secondNamed(page, me) ?", next: "return i === 1 ?" },
   { model: "doer-cap", rule: "thirdNeverWrites", file: PAIR, old: "if (i >= 2) return `", next: "if (i >= 3) return `" },
   { model: "doer-cap-parity", rule: "coresAgree", file: PAIR, old: "Date.parse(x.created) || 0;", next: "Date.parse(x.created) || Infinity;" },
+  { model: "claims", rule: "heldAsClaimed", file: "src/mission/claims.ts", old: "else if (ended.delete(leg)) held.delete(leg);", next: "else ended.delete(leg);" },
+  { model: "claims", rule: "coresAgree", file: "server/core/claims-read.ts", old: "else if (ended.delete(leg)) held.delete(leg);", next: "else ended.delete(leg);" },
+  { model: "road", rule: "eachLegOnce", file: LEDGER, old: "cur.filter((c) => !top(c) && c.under === p.leg)", next: "cur.filter((c) => c.under === p.leg)" },
+  { model: "road", rule: "childFollowsParent", file: LEDGER, old: "if (cur.every(top)) return cur;", next: "return cur;" },
+  { model: "road", rule: "newLifeWaitsOnNothing", file: LEDGER, old: 'const cut = z.state === "cut" ? -1 : e.map((x) => x.state).lastIndexOf("cut");', next: "const cut = -1;" },
+  { model: "road", rule: "coresAgree", file: PLUGIN_LEDGER, old: "if (i !== -1) cur = [...r.slice(0, i + 1), m,", next: "if (i !== -1) cur = [...r.slice(0, i), m," },
+  { model: "streams", rule: "openUntilClosed", file: LEDGER, old: 'open: l.kind !== "close"', next: 'open: l.kind === "open"' },
+  { model: "streams", rule: "resultOfThisCheck", file: LEDGER, old: "const same = r != null && r.ran === c;", next: "const same = r != null;" },
+  { model: "streams", rule: "coresAgree", file: PLUGIN_LEDGER, old: "const same = r != null && r.ran === c;", next: "const same = r != null;" },
+  { model: "mail", rule: "noNoteLost", file: MAIL, old: "new Set(batches.flatMap((b) => b.members))", next: 'new Set(lines.filter((l) => l.kind === "batch").flatMap((l) => (Array.isArray(l.members) ? l.members.map((x) => t.S(x)) : [])))' },
+  { model: "mail", rule: "onceForOneLead", file: MAIL, old: " && !inBatch.has(t.S(l.id))", next: "" },
+  { model: "mail", rule: "takenNotSentAgain", file: MAIL, old: "open: unfinished.filter((b) => !took.has(b.id)), finish: unfinished.filter((b) => took.has(b.id))", next: "open: unfinished, finish: []" },
 ];
