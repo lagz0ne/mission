@@ -15,6 +15,7 @@ import { createScope } from "@tinkered/core";
 
 import { mcpTool, type Msg, toolList, VERSIONS } from "../cmds/mcp.ts";
 import { watchLinkedLeads } from "./linked-leads.ts";
+import { callStore } from "./link-calls.ts";
 import { linkedMcp, type Deliver } from "./linked-mcp.ts";
 import type { Call } from "./mission-link.ts";
 import { LINK_TOOLS, TOOLS } from "../shared/lead-tools.ts";
@@ -274,7 +275,8 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     merge();
     // the broker hosts only once the rest is up: a failed start leaves no keeper running
     keep();
-    if (o.daemon) stopLinks = watchLinkedLeads(leadTokensFile(o.ledgerDir), o.daemon, s, ids => { linked = ids; save(); }, o.say);
+    if (o.daemon) stopLinks = watchLinkedLeads(leadTokensFile(o.ledgerDir), o.daemon, s, ids => { linked = ids; save(); }, o.say, undefined,
+      callStore(resolve(o.ledgerDir, ".link-calls.jsonl")));
   } catch (e) {
     // a failed start leaves no state file, no timer and no keeper
     closed = true;

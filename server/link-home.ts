@@ -2,8 +2,10 @@
 import { linkedCommands, events, answers, checks, type Call } from "./mission-link.ts";
 import { TOOLS, runTool } from "./tools.ts";
 import type { Deps } from "./core/cli.ts";
+import type { CallStore } from "./link-calls.ts";
 
-type Binding = { agent: string; mission: string; plugin: string } & (
+// kept: home's store of linked calls by id (server/link-calls.ts); none: each call runs as it comes
+type Binding = { agent: string; mission: string; plugin: string; kept?: CallStore } & (
   Pick<Deps, "cfg" | "paseo"> | { dispatch(call: Call): Promise<{ text: string; isError: boolean }> }
 );
 type Client = {
@@ -33,11 +35,27 @@ export async function serveLead(client: Client, binding: Binding, onError: (e: u
       },
     });
   }
+  // ids delivered more than once while a reply is out: the host takes one reply, and may refuse the others
+  const live = new Map<string, number>(), twice = new Set<string>();
   async function handle(event: unknown) {
     const call = events.event.parse(event);
-    const result = await answer(call).catch(e => ({ text: String(e) + "\n", isError: true }));
+    if (binding.kept) {
+      const n = (live.get(call.id) ?? 0) + 1;
+      live.set(call.id, n);
+      if (n > 1 || binding.kept.has(agent, call.id)) twice.add(call.id);
+    }
+    try { await reply(call); } finally {
+      const n = (live.get(call.id) ?? 1) - 1;
+      if (n > 0) live.set(call.id, n);
+      else { live.delete(call.id); twice.delete(call.id); }
+    }
+  }
+  async function reply(call: Call) {
+    const run = () => answer(call).catch(e => ({ text: String(e) + "\n", isError: true }));
+    // a call that comes again shares the kept run
+    const result = binding.kept ? await binding.kept.run(agent, call.id, run) : await run();
     const accepted = await client.invokePluginRpc(plugin, answers.name, { agent, id: call.id, result });
-    if (accepted !== true) throw new Error("mission: reply arrived after the call ended");
+    if (accepted !== true && !twice.has(call.id)) throw new Error("mission: reply arrived after the call ended");
   }
   const off = sub.subscribe({
     snapshot() {},

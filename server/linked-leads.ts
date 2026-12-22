@@ -2,6 +2,7 @@
 import { watchFile, unwatchFile } from "node:fs";
 import { tokenStore, type Lead } from "./lead-tokens.ts";
 import { serveLead } from "./link-home.ts";
+import type { CallStore } from "./link-calls.ts";
 import { frames } from "./linked-mcp.ts";
 import { routedClient } from "./tunnel-client.ts";
 import type { LeadMcp } from "./lead-mcp.ts";
@@ -10,7 +11,7 @@ type Connection = { c: any; close(): Promise<void> };
 type Session = { key: string; stop(): Promise<void> };
 
 export function watchLinkedLeads(file: string, daemon: () => Promise<Connection>, server: LeadMcp,
-  changed: (ids: string[]) => void, say?: (line: string) => void, route = routedClient) {
+  changed: (ids: string[]) => void, say?: (line: string) => void, route = routedClient, kept?: CallStore) {
   const sessions = new Map<string, Session>(), ready = new Set<string>();
   const store = tokenStore(file);
   let closed = false;
@@ -38,7 +39,7 @@ export function watchLinkedLeads(file: string, daemon: () => Promise<Connection>
       if (!current()) return origin.close();
       host = await route(origin.c, lead.serverId);
       if (!current()) return host.close();
-      release = await serveLead(host.c, { agent, mission: lead.mission, plugin,
+      release = await serveLead(host.c, { agent, mission: lead.mission, plugin, kept,
         dispatch: call => server.linked(lead, call, async message =>
           current() && await host?.c.invokePluginRpc(plugin, frames.name, message) === true) }, lost);
       if (!current()) return release();

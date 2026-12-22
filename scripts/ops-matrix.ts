@@ -754,6 +754,12 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     for (let i = 0; i < 50 && active(); i++) await Bun.sleep(100);
     if (active()) throw new Error("link remained after revoke");
     print("controller linked B, writes only at home, reads returned, link retired");
+    // b-cut: home kept each of B's linked calls by id, with its result (server/link-calls.ts)
+    const keptFile = join(ledgers.home, ".link-calls.jsonl");
+    const kept = (existsSync(keptFile) ? readFileSync(keptFile, "utf8") : "").split("\n").filter(Boolean).map(l => JSON.parse(l))
+      .filter((r: { key: string; result?: unknown }) => JSON.parse(r.key)[0] === agent.id && r.result);
+    if (kept.length === 0) throw new Error("home kept none of B's linked calls (" + (existsSync(keptFile) ? "rows for other agents only" : "no " + keptFile) + ")");
+    print("home kept " + kept.length + " of B's linked calls by id, each with its result");
     return;
   }
   if (route) {
