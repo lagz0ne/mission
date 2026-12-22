@@ -29,8 +29,9 @@ export interface Ctx {
   tty?: boolean;
   /** a far doer's call on its lead's token (x-mission-doer): a doer, not the lead */
   farDoer?: boolean;
-  /** true when the lead of the mission runs on another host (its token is in the lead tokens file here); unset: none */
-  farLeadOf?(mission: string): boolean;
+  /** the id of the mission's lead when it runs on another host (its token is in the lead tokens file here), else null;
+   *  unset: none */
+  farLeadOf?(mission: string): string | null;
   /** TASK_ACTOR, or "" */
   taskActor: string;
   now(): number;
@@ -143,12 +144,15 @@ function inWorktree(c: Ctx, m: Mission): Mission {
 export const actor = (c: Ctx): string => (c.agentId ? `paseo-${c.agentId.slice(0, 7)}` : c.taskActor || "human");
 
 // The agent files that the glob $HOME/.paseo/agents/<folder>/<name> finds, in the order of the glob: the whole path in
-// the locale order, no hidden folder. keep picks the file names.
+// the locale order, no hidden folder. keep picks the file names. While the other daemon runs (cfg.otherHome), its agents
+// folder too, as src/mission/ctx.ts agentFiles reads it: a doer of that daemon has its record there.
 export function agentFiles(cfg: Config, keep: (name: string) => boolean): string[] {
-  const root = join(cfg.paseoHome, "agents"), out: string[] = [];
-  let dirs: string[] = [];
-  try { dirs = readdirSync(root).filter((d) => !d.startsWith(".")); } catch { return out; }
-  for (const d of dirs) { try { for (const n of readdirSync(join(root, d))) if (!n.startsWith(".") && keep(n)) out.push(join(root, d, n)); } catch { /* not a folder */ } }
+  const out: string[] = [];
+  for (const root of [cfg.paseoHome, ...(cfg.otherHome ? [cfg.otherHome] : [])].map((h) => join(h, "agents"))) {
+    let dirs: string[] = [];
+    try { dirs = readdirSync(root).filter((d) => !d.startsWith(".")); } catch { continue; }
+    for (const d of dirs) { try { for (const n of readdirSync(join(root, d))) if (!n.startsWith(".") && keep(n)) out.push(join(root, d, n)); } catch { /* not a folder */ } }
+  }
   return out.sort(collate);
 }
 /** The records Paseo keeps of an agent on disk (labels, session). There is one, as a rule. */

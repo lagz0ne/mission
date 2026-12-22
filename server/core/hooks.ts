@@ -62,7 +62,7 @@ function roadOf(cfg: Config, L: Lead): Record<string, LegNow> {
  *  or role=worker (worker.md), and this project and mission, running, by the record Paseo keeps of it on disk in one of the homes.
  *  Only a home whose daemon runs counts (live): a daemon that stopped leaves records that say "running" for good. */
 function workerRuns(cfg: Config, L: Lead, homes: readonly string[], live: (home: string) => boolean): boolean {
-  for (const home of homes) if (live(home)) for (const f of agentFiles({ ...cfg, paseoHome: home }, (n) => n.endsWith(".json"))) {
+  for (const home of homes) if (live(home)) for (const f of agentFiles({ ...cfg, paseoHome: home, otherHome: "" }, (n) => n.endsWith(".json"))) {
     try {
       const text = readFileSync(f, "utf8");
       if (!text.includes('"worker"') && !text.includes('"doer"')) continue;
@@ -146,7 +146,7 @@ function nudgeOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: (
 const leadByRecord = (cfg: Config, agentId: string): Lead | null => leadOf(agentRecords(cfg, agentId)[0]?.labels);
 /** The same over more than one home of Paseo: the first home that has a record of the agent names its mission. */
 const leadIn = (cfg: Config, agentId: string, homes: readonly string[]): Lead | null => {
-  for (const home of homes) { const all = agentRecords({ ...cfg, paseoHome: home }, agentId); if (all.length > 0) return leadOf(all[0].labels); }
+  for (const home of homes) { const all = agentRecords({ ...cfg, paseoHome: home, otherHome: "" }, agentId); if (all.length > 0) return leadOf(all[0].labels); }
   return null;
 };
 

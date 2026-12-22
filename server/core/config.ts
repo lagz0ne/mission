@@ -29,6 +29,10 @@ export interface Config {
   checkTimeoutRun: string;
   home: string;
   paseoHome: string;
+  /** the home of the other daemon on this machine (the live one, or Mission's) while it runs: the agent files read its
+   *  agents folder too, so who.ts knows an agent of either daemon (the plugin and the bin set it; src/mission's config
+   *  has the same word). "" or left out: one home */
+  otherHome?: string;
   claudeHome: string;
   /** the socket the running plugin listens on, for the bin */
   socket: string;

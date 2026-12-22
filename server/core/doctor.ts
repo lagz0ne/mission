@@ -81,8 +81,9 @@ export async function audit(P: PaseoPort, fix: boolean): Promise<AuditRow[]> {
   return rows;
 }
 
-/** What who.ts makes of a live doer: it knows it, it does not, or it finds no record of it here (a Doer: line cannot help). */
-export type Known = "known" | "unknown" | "no record";
+/** What who.ts makes of a live doer: it knows it, it does not, or it finds no record of it here (a Doer: line cannot help);
+ *  far: no record here, and its mission's lead is on another host (its token here): it calls by that token. */
+export type Known = "known" | "unknown" | "no record" | "far";
 /** The live doers who.ts would not know (roles-build.2b), each with the Doer: line that fixes it: the doer cap's order
  *  (oldest first, then id) says which place it takes on the line. known: what who.ts makes of each (doerFacts). A dry
  *  run: it writes nothing. The same as src/mission/doctor.ts. */
@@ -91,9 +92,9 @@ export function doerRows(o: { agents: readonly PortAgent[]; known: Readonly<Reco
   const rows: AuditRow[] = [], live = o.agents.filter((a) => a.status !== "closed" && a.labels?.role === "doer");
   for (const a of live) {
     const l = a.labels, k = `${l.project ?? ""}/${l.mission ?? ""}`, state = o.known[a.id];
-    if (state === undefined || state === "known") continue;
-    if (state === "no record") { rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: who.ts finds no record of it in this Paseo home`, use: "check paseoHome in the mission config" }); continue; }
-    const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record")
+    if (state === undefined || state === "known" || state === "far") continue;
+    if (state === "no record") { rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: who.ts finds no record of it in the Paseo homes here`, use: "check paseoHome in the mission config" }); continue; }
+    const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record" && o.known[b.id] !== "far")
       .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
     const i = all.findIndex((b) => b.id === a.id), first = all[0]?.id ?? "", pid = l["paseo.parent-agent-id"] ?? "";
     const why = pid === "" ? "no parent" : `its parent ${pid.slice(0, 7)} is not the tagged lead of ${k}`;
@@ -113,7 +114,12 @@ export function doerFacts(c: Ctx, agents: readonly PortAgent[]): Record<string, 
     if (a.status === "closed" || l.role !== "doer" || !l.project || !l.mission) continue;
     let m: Mission;
     try { m = split(c, `${l.project}/${l.mission}`); } catch { continue; }
-    known[a.id] = recordOf(c, a.id) === null ? "no record" : whoIs(c, m, { id: a.id, tty: false }).level >= 1 ? "known" : "unknown";
+    // a far doer calls by its lead's token and x-mission-doer (roleOf's farDoer): no record of it here is no gap. Only
+    // the child of that lead (paseo.parent-agent-id) may (server/lead-shim.ts childOf): a doer of another parent is a gap
+    // the tokens file is read only then (a bad one does not stop the audit of a doer with a record; codex 12-22)
+    const none = recordOf(c, a.id) === null, pid = l["paseo.parent-agent-id"] ?? "";
+    const far = none && pid !== "" && (c.farLeadOf?.(`${m.p}/${m.s}`) ?? null) === pid;
+    known[a.id] = far ? "far" : none ? "no record" : whoIs(c, m, { id: a.id, tty: false }).level >= 1 ? "known" : "unknown";
   }
   return known;
 }

@@ -51,7 +51,7 @@ test("doctor: each live doer who.ts would not know, with its place on the Doer: 
     row("proj/three", "doer-0006-ffff", "its parent lead-00 is not the tagged lead of proj/three", "the doer cap lets 2 doers of proj/three write (doer-00, doer-00): ask the lead to close one"),
     row("proj/three", "doer-0005-eeee", "its parent lead-00 is not the tagged lead of proj/three", "write the Doer: line of the page of proj/three: \"Doer: doer-0004-dddd (<date>); second: doer-0005-eeee (<date>) <why>\""),
     row("proj/three", "doer-0004-dddd", "its parent lead-00 is not the tagged lead of proj/three", "start the Doer: line of the page of proj/three with \"Doer: doer-0004-dddd (<date>)\""),
-    { level: "warn", key: "proj/four", what: "doer doer-00 would read only: who.ts finds no record of it in this Paseo home", use: "check paseoHome in the mission config" },
+    { level: "warn", key: "proj/four", what: "doer doer-00 would read only: who.ts finds no record of it in the Paseo homes here", use: "check paseoHome in the mission config" },
     row("proj/four", "doer-0010-jjjj", "no parent", "start the Doer: line of the page of proj/four with \"Doer: doer-0010-jjjj (<date>)\""),
   ];
   expect(coreDoerRows({ agents, known })).toEqual(want);
@@ -82,4 +82,43 @@ test("doctor: the facts come from whoIs, in both cores; a mission of no project 
   const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: none }) });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
   try { expect(await live.run(doerFacts, { input: agents })).toEqual(want); } finally { await live.close(); }
+});
+
+// The go-live blocker (the lead, 12-22 11:37): a doer of the daemon beside this one (its record in that home) and a far
+// doer (no record here; its lead's token is here, so it calls by it) are no "no record" lines; a daemon that stopped
+// (pastHome) gives no live record
+test("doctor: a doer of the daemon beside this one is known by its record there; a far doer is far, with no line; a stopped daemon's record is none", async () => {
+  const oh = join(dir, "oh"), past = join(dir, "past");
+  mkdirSync(join(oh, "agents", "v"), { recursive: true });
+  mkdirSync(join(past, "agents", "v"), { recursive: true });
+  writeFileSync(join(proj, "docs", "handoff", "two.md"), "# two\n");
+  // beside: made by the tagged lead, whose record is in this home; gone: only in the stopped daemon's home
+  const beside = doer("doer0010-jjjj", "one", "lead-0001"), gone = doer("doer0011-kkkk", "one", "lead-0001"), byToken = doer("doer0012-llll", "two", "lead-far1");
+  // a doer of proj/two that the far lead did not make (another parent): it cannot call by that token (lead-shim childOf)
+  const notMine = doer("doer0013-mmmm", "two", "lead-old9");
+  writeFileSync(join(oh, "agents", "v", `${beside.id}.json`), JSON.stringify(beside));
+  writeFileSync(join(past, "agents", "v", `${gone.id}.json`), JSON.stringify(gone));
+  const agents = [lead, made, beside, gone, byToken, notMine];
+  const want = { "doer0005-eeee": "known", "doer0010-jjjj": "known", "doer0011-kkkk": "no record", "doer0012-llll": "far", "doer0013-mmmm": "no record" } as const;
+  const cfg = { ...loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") }), otherHome: oh };
+  const c: Ctx = { cfg, cwd: proj, agentId: "", taskActor: "", now: () => 0, w: () => {}, e: () => {}, check: async () => ({ rc: 0, out: "" }), paseo: async () => { throw new Error("no Paseo here"); }, farLeadOf: (k) => (k === "proj/two" ? "lead-far1" : null) };
+  expect(coreDoerFacts(c, agents)).toEqual(want);
+  expect(coreDoerFacts({ ...c, cfg: { ...cfg, otherHome: "" } }, agents)["doer0010-jjjj"]).toBe("no record");
+  // a tokens file that does not read is read only for a doer with no record and a parent: the others are still audited
+  expect(coreDoerFacts({ ...c, farLeadOf: () => { throw new Error("bad tokens file"); } }, [lead, made, beside])).toEqual({ "doer0005-eeee": "known", "doer0010-jjjj": "known" });
+  // the far doer gets no line; the ones with no record do
+  const gap = "doer doer001 would read only: who.ts finds no record of it in the Paseo homes here";
+  expect(coreDoerRows({ agents, known: want }).map((r) => r.what)).toEqual([gap, gap]);
+  const farLeadOf = (k: string) => (k === "proj/two" ? { agentId: "lead-far1", serverId: "srv_far", name: "far" } : null);
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }) => ({ ...disk, out: () => {}, say: () => {}, err: () => {}, farLeadOf }) });
+  const none = resource({ label: "test.paseo", factory: () => ({ open: async () => { throw new Error("no Paseo here"); } }) });
+  // src/mission reads the other daemon's home as otherHome while it runs, and a stopped one's as pastHome (not live)
+  for (const [words, w] of [[{ otherHome: oh }, want], [{ otherHome: "", pastHome: past }, { ...want, "doer0010-jjjj": "no record" }]] as const) {
+    const app = mission({ cfg: { ...cfg, ...words, cacheDir: join(dir, "cache2") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: none }) });
+    const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+    try {
+      expect(await live.run(doerFacts, { input: agents })).toEqual(w);
+      expect((await live.run(doerRows, { input: { agents, known: w } })).length).toBe(words.otherHome === "" ? 3 : 2);
+    } finally { await live.close(); }
+  }
 });

@@ -178,6 +178,17 @@ export const agentFiles = operation({
     return out.sort(t.collate);
   },
 });
+/** The agent files of the daemons that run: this home's, and the other daemon's while it runs (otherHome); not those
+ *  of a daemon that stopped (pastHome). who.ts reads an agent's record from them: a doer of the daemon beside this one
+ *  has its record in that home (the go-live blocker, 12-22). As server/core/ctx.ts agentFiles reads them. */
+export const liveAgentFiles = operation({
+  label: "ctx.liveAgentFiles",
+  depends: { cfg, agentFiles },
+  run: ({ cfg, agentFiles }, { input }: { input: { start: string; end: string } }): string[] => {
+    const past = cfg.otherHome || !cfg.pastHome ? "" : `${cfg.pastHome}/agents/`;
+    return agentFiles.run({ input }).filter((f) => past === "" || !f.startsWith(past));
+  },
+});
 /** The records Paseo keeps of agents on disk, as JSON objects. exact: the file is <id>.json; else its name starts with id.
  *  A record that is not JSON: skipped when exact, else none at all (jq -s fails). */
 export const agentRecords = operation({
@@ -246,16 +257,16 @@ export const agentIndex = operation({
 
 /** The doers of a mission that count for doer-cap: agents of this host's Paseo labelled role=doer and the mission, not
  *  archived, not closed; each with its id and when it was made. */
-/** The open leads of a mission here, by their records: labelled role=lead and the mission (what mission status reads
+/** The open leads of a mission here (both daemons while both run), by their records: labelled role=lead and the mission (what mission status reads
  *  for LEAD), not archived, not closed. who.ts counts a lead with no tag as born when it is the only one. The same as
  *  server/core/ctx.ts missionLeads. */
 export const missionLeads = operation({
   label: "ctx.missionLeads",
-  depends: { cfg, host: host.required, agentIndex, agentFiles, text },
-  run: ({ cfg, host, agentIndex, agentFiles, text: t }, { input: m }: { input: { p: string; s: string } }): string[] => {
-    const home = `${cfg.paseoHome}/agents/`, out = new Set<string>();
+  depends: { host: host.required, agentIndex, liveAgentFiles, text },
+  run: ({ host, agentIndex, liveAgentFiles, text: t }, { input: m }: { input: { p: string; s: string } }): string[] => {
+    const out = new Set<string>();
     for (const x of agentIndex.run().filter((a) => a.live && a.role === "lead" && a.project === m.p && a.mission === m.s)) {
-      for (const f of agentFiles.run({ input: { start: x.id7, end: ".json" } }).filter((n) => n.startsWith(home))) {
+      for (const f of liveAgentFiles.run({ input: { start: x.id7, end: ".json" } })) {
         let r: unknown = null;
         try { r = JSON.parse(host.get().read(f) ?? ""); } catch { /* no lead */ }
         const l = t.get(r, "labels"), ours = t.get(l, "role") === "lead" && t.str(t.get(l, "project")) === m.p && t.str(t.get(l, "mission")) === m.s;
@@ -268,18 +279,18 @@ export const missionLeads = operation({
 
 export const missionDoers = operation({
   label: "ctx.missionDoers",
-  depends: { cfg, host: host.required, agentIndex, agentFiles, text },
-  run: ({ cfg, host, agentIndex, agentFiles, text: t }, { input: m }: { input: { p: string; s: string } }): { id: string; created: string }[] => {
+  depends: { host: host.required, agentIndex, liveAgentFiles, text },
+  run: ({ host, agentIndex, liveAgentFiles, text: t }, { input: m }: { input: { p: string; s: string } }): { id: string; created: string }[] => {
     const ours = (r: unknown): boolean => {
       const l = t.get(r, "labels"), mine = t.get(l, "role") === "doer" && t.str(t.get(l, "project")) === m.p && t.str(t.get(l, "mission")) === m.s;
       // a birth tag that names another mission wins over the labels (mission doer start's liveDoers reads it so)
       const born = t.get(t.get(t.get(r, "metadata"), "mission"), "key") ?? `${m.p}/${m.s}`;
       return mine && born === `${m.p}/${m.s}` && t.get(r, "archivedAt") == null && t.get(r, "lastStatus") !== "closed";
     };
-    // this home's records only, as server/core reads them; a file that is no JSON is no doer and hides none
-    const home = `${cfg.paseoHome}/agents/`, out = new Map<string, string>();
+    // the records of the daemons that run, as server/core reads them; a file that is no JSON is no doer and hides none
+    const out = new Map<string, string>();
     for (const x of agentIndex.run().filter((a) => a.live && a.role === "doer" && a.project === m.p && a.mission === m.s)) {
-      for (const f of agentFiles.run({ input: { start: x.id7, end: ".json" } }).filter((n) => n.startsWith(home))) {
+      for (const f of liveAgentFiles.run({ input: { start: x.id7, end: ".json" } })) {
         let r: unknown = null;
         try { r = JSON.parse(host.get().read(f) ?? ""); } catch { /* no doer */ }
         if (ours(r)) out.set(t.str(t.get(r, "id")), t.str(t.get(r, "createdAt")));

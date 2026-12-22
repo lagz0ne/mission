@@ -6,7 +6,7 @@
 // (read), 1 doer (work), 2 lead (steer), 3 human (gate). The same as server/core/who.ts.
 import { type Operation, operation } from "@tinkered/core";
 
-import { actor, agentFiles, lfile, missionLeads } from "./ctx.ts";
+import { actor, lfile, liveAgentFiles, missionLeads } from "./ctx.ts";
 import { caller, cfg, host } from "./deps.ts";
 import { pageText } from "./doer-cap.ts";
 import { Die } from "./fail.ts";
@@ -47,10 +47,10 @@ export const leadOf = operation({
  *  closed too) has them; a ledger that does not read is no proof. The same as server/core/who.ts ledLegs. */
 export const ledLegs = operation({
   label: "who.ledLegs",
-  depends: { cfg, agentFiles, readLedger, lfile },
+  depends: { liveAgentFiles, readLedger, lfile },
   run: (d, { input: x }: Operation.Ctx<{ id: string; m: { p: string; s: string } }>): boolean => {
-    const id7 = x.id.slice(0, 7), home = `${d.cfg.paseoHome}/agents/`;
-    const same = new Set(d.agentFiles.run({ input: { start: id7, end: ".json" } }).filter((f) => f.startsWith(home)).map((f) => f.split("/").pop() ?? ""));
+    const id7 = x.id.slice(0, 7);
+    const same = new Set(d.liveAgentFiles.run({ input: { start: id7, end: ".json" } }).map((f) => f.split("/").pop() ?? ""));
     if (same.size !== 1) return false;
     let lines: Line[];
     try { lines = d.readLedger.run({ input: d.lfile.run({ input: x.m }) }); } catch { return false; }
@@ -106,14 +106,14 @@ export const roleOf = operation({
   },
 });
 
-/** An agent's record in this Paseo home only (as server/core reads it); not JSON, not an object with keys, or archived
- *  (mission doer stop archives a doer: its Doer: line no longer gives it writes), is none. */
+/** An agent's record in the homes of the daemons that run (this one, and the one beside it: liveAgentFiles; as
+ *  server/core reads it); not JSON, not an object with keys, or archived (mission doer stop archives a doer: its Doer:
+ *  line no longer gives it writes), is none. */
 export const recordOf = operation({
   label: "who.recordOf",
-  depends: { cfg, host: host.required, agentFiles, text },
+  depends: { host: host.required, liveAgentFiles, text },
   run: (d, { input: id }: Operation.Ctx<string>): unknown => {
-    const home = `${d.cfg.paseoHome}/agents/`;
-    const f = id === "" ? undefined : d.agentFiles.run({ input: { start: id + ".json", end: ".json" } }).find((x) => x.startsWith(home) && x.endsWith("/" + id + ".json"));
+    const f = id === "" ? undefined : d.liveAgentFiles.run({ input: { start: id + ".json", end: ".json" } }).find((x) => x.endsWith("/" + id + ".json"));
     let found: unknown = null;
     try { found = JSON.parse((f === undefined ? null : d.host.get().read(f)) ?? "null"); } catch { found = null; }
     const r = d.text.obj(found);
@@ -124,7 +124,7 @@ export const recordOf = operation({
 /** Who an agent is in mission m: whoCalls for that id (the doctor asks it for each live doer, as no terminal). */
 export const whoIs = operation({
   label: "who.is",
-  depends: { cfg, agentFiles, pageText, pageDoers, roleOf, recordOf, soleLead, text },
+  depends: { cfg, liveAgentFiles, pageText, pageDoers, roleOf, recordOf, soleLead, text },
   run: (d, { input: x }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; id: string; tty: boolean; remote?: string; farDoer?: boolean }>): Who => {
     const m = x.m, key = `${m.p}/${m.s}`;
     const record = d.recordOf.run({ input: x.id });
@@ -132,9 +132,9 @@ export const whoIs = operation({
     const labels = d.text.get(record, "labels"), pid = d.text.get(labels, "role") === "doer" ? d.text.get(labels, "paseo.parent-agent-id") : undefined;
     const parent = typeof pid === "string" ? d.recordOf.run({ input: pid }) : null;
     const hd = m.hd ?? (m.s === "reporter" ? `${d.cfg.ledgerDir}/_reporter/${m.p}` : d.cfg.projects[m.p] ?? "");
-    // a short id on the page names a doer only when one agent here (this Paseo home) has it
+    // a short id on the page names a doer only when one agent here (the daemons that run) has it
     const one = (pre: string): string[] => {
-      const ids = [...new Set(d.agentFiles.run({ input: { start: pre, end: ".json" } }).filter((f) => f.startsWith(`${d.cfg.paseoHome}/agents/`)).map((f) => (f.split("/").pop() ?? "").slice(0, -5)))];
+      const ids = [...new Set(d.liveAgentFiles.run({ input: { start: pre, end: ".json" } }).map((f) => (f.split("/").pop() ?? "").slice(0, -5)))];
       return ids.length === 1 ? ids : [];
     };
     const doers = record === null ? [] : d.pageDoers.run({ input: d.pageText.run({ input: { hd, s: m.s } }) }).flatMap(one);

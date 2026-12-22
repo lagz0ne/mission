@@ -21,8 +21,10 @@ try {
     out = g.guardHook(input);
     // keys to a terminal: only then is the session asked whether it is a lead (the rest of the guard loads nothing)
     if (out === "" && g.keysAsked(input)) {
-      const [{ loadConfig }, { isLeadAgent }] = await Promise.all([import("../server/core/config.ts"), import("../server/core/hooks.ts")]);
-      if (isLeadAgent(loadConfig(process.env), process.env.PASEO_AGENT_ID ?? "", process.env.HOME ?? "")) out = g.keysDeny();
+      const [{ loadConfig }, { isLeadAgent }, { besideRunning }] = await Promise.all([import("../server/core/config.ts"), import("../server/core/hooks.ts"), import("../server/daemon-port.ts")]);
+      // a lead of the daemon beside this home has its record there (otherHome, while that daemon runs)
+      const base = loadConfig(process.env);
+      if (isLeadAgent({ ...base, otherHome: besideRunning(process.env, base.paseoHome) }, process.env.PASEO_AGENT_ID ?? "", process.env.HOME ?? "")) out = g.keysDeny();
     }
   }
   else if (event === "stop" || event === "session-start") {
@@ -39,8 +41,9 @@ try {
       }
     }
     else {
-      const { runCommand } = await import("./run.ts");
-      out = await hooks.sessionStartHook(cfg, id, async (argv) => { let stdout = ""; const code = await runCommand(argv, env, (t) => { stdout += t; }, () => {}); return { code, stdout }; });
+      const [{ runCommand }, { besideRunning }] = await Promise.all([import("./run.ts"), import("../server/daemon-port.ts")]);
+      // a lead of the daemon beside this home has its record there (otherHome, while that daemon runs)
+      out = await hooks.sessionStartHook({ ...cfg, otherHome: besideRunning(env, cfg.paseoHome) }, id, async (argv) => { let stdout = ""; const code = await runCommand(argv, env, (t) => { stdout += t; }, () => {}); return { code, stdout }; });
     }
   }
 } catch { out = ""; }

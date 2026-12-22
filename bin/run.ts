@@ -12,7 +12,8 @@ const fullPaths = (cfg: Config): boolean => [cfg.ledgerDir, cfg.home, cfg.paseoH
 export async function runCommand(argv: string[], env: Env, out: (text: string) => void, err: (text: string) => void): Promise<number> {
   let close = async (): Promise<void> => {};
   try {
-    const cfg = loadConfig(env);
+    // otherHome: the daemon beside this home while it runs; who.ts reads an agent's record there too (server/daemon-port.ts)
+    const { besideRunning } = await import("../server/daemon-port.ts"), base = loadConfig(env), cfg: Config = { ...base, otherHome: besideRunning(env, base.paseoHome) };
     // MISSION_NOW (seconds since 1970) fixes the clock. It is for tests. MISSION_SOCKET=off: do not ask the plugin.
     const fixed = env.MISSION_NOW ? Number(env.MISSION_NOW) * 1000 : 0;
     let plugin: SocketClient | null = null, alone = cfg.socket === "off";
@@ -37,16 +38,18 @@ export async function runCommand(argv: string[], env: Env, out: (text: string) =
         await shut();
       }
     }
-    const [{ runCli }, { runCheckProcess }] = await Promise.all([import("../server/core/cli.ts"), import("../server/core/check.ts")]);
+    const [{ runCli }, { runCheckProcess }, { farLeadIdOf }] = await Promise.all([import("../server/core/cli.ts"), import("../server/core/check.ts"), import("../server/lead-tokens.ts")]);
     const r = await runCli(argv, {
       cfg, ...who, now: fixed ? () => fixed : undefined, check: runCheckProcess,
+      // a mission whose lead is on another host (its token here), as the plugin tells it: the doctor and mission doer read it
+      farLeadOf: farLeadIdOf(cfg.ledgerDir),
       // only a command that needs Paseo pays for a connection; the running plugin, when there is one, has it already
       paseo: async () => {
         const p = await ask();
         if (p) return p.port;
         // the home's daemon, and Mission's daemon (or the live one) beside it while both run (server/daemon-port.ts bothDaemons)
-        const m = await import("../server/daemon-port.ts"), { live, own } = m.daemonHomes(env), other = m.otherHomeOf(cfg.paseoHome, live, own);
-        const d = await m.bothDaemons(cfg, !env.PASEO_HOST && m.running(other) ? other : "", env); close = d.close; return d.port;
+        const m = await import("../server/daemon-port.ts");
+        const d = await m.bothDaemons(cfg, cfg.otherHome ?? "", env); close = d.close; return d.port;
       },
       onOut: o, onErr: e,
     });

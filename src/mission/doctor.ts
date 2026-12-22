@@ -10,8 +10,9 @@ import type { PaseoPort, PortAgent, PortWorkspace } from "./types.ts";
 import { recordOf, whoIs } from "./who.ts";
 
 export interface AuditRow { level: string; key: string; what: string; use: string }
-/** What who.ts makes of a live doer: it knows it, it does not, or it finds no record of it here (a Doer: line cannot help). */
-export type Known = "known" | "unknown" | "no record";
+/** What who.ts makes of a live doer: it knows it, it does not, or it finds no record of it here (a Doer: line cannot help);
+ *  far: no record here, and its mission's lead is on another host (its token here): it calls by that token. */
+export type Known = "known" | "unknown" | "no record" | "far";
 
 /** How a workspace shows in a line: its name and the end of its id, or "archived" when Paseo no longer has it. */
 export const wsName = operation({
@@ -39,7 +40,7 @@ export const doerFix = operation({
  *  while there). A mission that does not resolve here (no such project) is left out, as no call reaches it. */
 export const doerFacts = operation({
   label: "doctor.doerFacts",
-  depends: { split, whoIs, recordOf },
+  depends: { split, whoIs, recordOf, host: host.required },
   run: (d, { input: agents }: Operation.Ctx<readonly PortAgent[]>): Record<string, Known> => {
     const known: Record<string, Known> = {};
     for (const a of agents) {
@@ -47,7 +48,12 @@ export const doerFacts = operation({
       if (a.status === "closed" || l.role !== "doer" || !l.project || !l.mission) continue;
       let m: Mission;
       try { m = d.split.run({ input: `${l.project}/${l.mission}` }); } catch { continue; }
-      known[a.id] = d.recordOf.run({ input: a.id }) === null ? "no record" : d.whoIs.run({ input: { m, id: a.id, tty: false } }).level >= 1 ? "known" : "unknown";
+      // a far doer calls by its lead's token and x-mission-doer (roleOf's farDoer): no record of it here is no gap. Only
+      // the child of that lead (paseo.parent-agent-id) may (server/lead-shim.ts childOf): a doer of another parent is a gap
+      // the tokens file is read only then (a bad one does not stop the audit of a doer with a record; codex 12-22)
+      const none = d.recordOf.run({ input: a.id }) === null, pid = l["paseo.parent-agent-id"] ?? "";
+      const far = none && pid !== "" && d.host.get().farLeadOf?.(`${m.p}/${m.s}`)?.agentId === pid;
+      known[a.id] = far ? "far" : none ? "no record" : d.whoIs.run({ input: { m, id: a.id, tty: false } }).level >= 1 ? "known" : "unknown";
     }
     return known;
   },
@@ -187,9 +193,9 @@ export const doerRows = operation({
     const rows: AuditRow[] = [], live = o.agents.filter((a) => a.status !== "closed" && a.labels?.role === "doer");
     for (const a of live) {
       const l = a.labels, k = `${l.project ?? ""}/${l.mission ?? ""}`, state = o.known[a.id];
-      if (state === undefined || state === "known") continue;
-      if (state === "no record") { rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: who.ts finds no record of it in this Paseo home`, use: "check paseoHome in the mission config" }); continue; }
-      const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record")
+      if (state === undefined || state === "known" || state === "far") continue;
+      if (state === "no record") { rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: who.ts finds no record of it in the Paseo homes here`, use: "check paseoHome in the mission config" }); continue; }
+      const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record" && o.known[b.id] !== "far")
         .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
       rows.push(d.doerFix.run({ input: { key: k, id: a.id, parent: l["paseo.parent-agent-id"] ?? "", at: all.findIndex((b) => b.id === a.id), first: all[0]?.id ?? "", second: all[1]?.id ?? "" } }));
     }

@@ -60,7 +60,7 @@ const app = async (argv: string[], id: string, extra: { tool?: boolean; tty?: bo
 };
 /** The plugin's core, on the twin mission. */
 const core = async (argv: string[], id: string, extra: { tty?: boolean; remote?: boolean; far?: boolean } = {}): Promise<{ code: number; out: string; err: string }> => {
-  const r = await runCli(argv, { cfg: cfg(), agentId: id, tty: extra.tty ?? false, cwd: proj, now: () => Date.now(), paseo: async () => fake(), check: async () => ({ rc: 0, out: "" }), ...(extra.remote ? { linkedMission: "proj/two" } : {}), ...(extra.far ? { farLeadOf: (k: string) => k === "proj/two" } : {}) });
+  const r = await runCli(argv, { cfg: cfg(), agentId: id, tty: extra.tty ?? false, cwd: proj, now: () => Date.now(), paseo: async () => fake(), check: async () => ({ rc: 0, out: "" }), ...(extra.remote ? { linkedMission: "proj/two" } : {}), ...(extra.far ? { farLeadOf: (k: string) => (k === "proj/two" ? "far-lead" : null) } : {}) });
   return { code: r.code === 0 ? 0 : 1, out: r.stdout, err: r.stderr };
 };
 const twin = (s: string): string => s.replaceAll("proj/one", "proj/two").replaceAll("one-", "two-").replaceAll("ws-one", "ws-two").replaceAll('"mission":"one"', '"mission":"two"').replaceAll('"slug":"one"', '"slug":"two"');

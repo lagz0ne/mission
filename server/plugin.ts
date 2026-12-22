@@ -14,7 +14,8 @@ import { loginEnv } from "./shell-env.ts";
 import { isolatedOpen, needsClaudeExclusions } from "./isolated.ts";
 import { type Runner, serveSocket } from "./socket.ts";
 import { halfWrite, LEAD_WORDS } from "./both-port.ts";
-import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
+import { besideRunning } from "./daemon-port.ts";
+import { farLeadIdOf } from "./lead-tokens.ts";
 import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
 import { z } from "zod";
@@ -43,18 +44,19 @@ export interface LinkTimes { retryMs: number; idleMs: number; capMs: number }
 const TIMES: LinkTimes = { retryMs: 30_000, idleMs: 60_000, capMs: 600_000 };
 
 export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handle">, env: Record<string, string | undefined>, openLink?: Open, times: LinkTimes = TIMES): () => void {
-  // read at each use: a change of the config file needs no reload of the plugin
-  const config = (): Config => loadConfig(env);
+  // read at each use: a change of the config file needs no reload of the plugin. otherHome: the daemon beside this one
+  // while it runs, so who.ts finds the record of an agent of either daemon (the go-live blocker, 12-22)
+  const config = (): Config => { const c = loadConfig(env); return { ...c, otherHome: besideRunning(env, c.paseoHome) }; };
 
   // The connection to the daemon, made at the first call that needs Paseo. Its code is large (the checks of each
   // message of the daemon), so it loads then, not when the plugin starts. A connection that the client gave up
   // (it does not come back by itself) is replaced at the next call. While Mission's daemon runs beside the one this plugin
   // is in, the link holds both (server/both-port.ts); else the one daemon, as before. A link whose other daemon started
-  // or stopped since it opened is replaced too. (The plugin's own reads of the agent files, in server/core, read one home.)
+  // or stopped since it opened is replaced too. (The plugin's own reads of the agent files, in server/core, read both homes
+  // then: config's otherHome.)
   let link: Promise<Held> | null = null;
   const besideNow = async (): Promise<string> => {
-    const m = await import("./daemon-port.ts"), cfg = config(), { live, own } = m.daemonHomes(env), other = m.otherHomeOf(cfg.paseoHome, live, own);
-    return !env.PASEO_HOST && m.running(other) ? other : "";
+    return config().otherHome ?? "";
   };
   // the replaced links that are not closed yet: the plugin's stop closes them too
   const retired = new Set<Held>();  const shut = (h: Held): void => {
@@ -170,7 +172,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       });
       try {
         const cfg = config();
-        const result = await runTool(spec, input, agent.id, { cfg, check, paseo: LEAD_WORDS.includes(spec.command) ? guarded(spec.command) : paseo, farLeadOf: (k) => tokenStore(leadTokensFile(cfg.ledgerDir)).has((x) => x.mission === k) !== null });
+        const result = await runTool(spec, input, agent.id, { cfg, check, paseo: LEAD_WORDS.includes(spec.command) ? guarded(spec.command) : paseo, farLeadOf: farLeadIdOf(cfg.ledgerDir) });
         // an agent's fix is refused (the human's only): no readiness lines after that line
         const fixAsked = typeof input === "object" && input !== null && "fix" in input && input.fix === true;
         if (spec.command === "doctor" && !fixAsked) result.text += (await readinessAt(cfg, env)).join("\n") + "\n";
@@ -236,7 +238,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
         const argv = [spec.command, ...spec.argv(args.data)];
         if (spec.command === "road" && input.all) argv.push("--all");
         const result = await runCli(argv, {
-          cfg: current, agentId, cwd: request.cwd, paseo, farLeadOf: (k) => tokenStore(leadTokensFile(current.ledgerDir)).has((x) => x.mission === k) !== null,
+          cfg: current, agentId, cwd: request.cwd, paseo, farLeadOf: farLeadIdOf(current.ledgerDir),
           check: (dir, cmd, seconds) => runCheckProcess(dir, cmd, seconds, { ...clean.env, MISSION_IN_CHECK: "1" }),
         });
         return { text: result.stdout + result.stderr, isError: result.code !== 0,
@@ -337,7 +339,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   // The bin asks this process for its Paseo data, and passes it the commands that only read: here the code is loaded
   // and the connection is open. Such a command runs with the config that the bin read, and runs no check.
   const run: Runner = async (req, onOut, onErr) => (await runCli(req.argv, {
-    cfg: req.cfg, agentId: req.agentId, taskActor: req.taskActor, paseo, onOut, onErr,
+    cfg: req.cfg, agentId: req.agentId, taskActor: req.taskActor, paseo, onOut, onErr, farLeadOf: farLeadIdOf(req.cfg.ledgerDir),
     check: async () => { throw new Error("a command that the plugin runs for the bin runs no check"); },
   })).code;
   stopSocket = (): void => {};

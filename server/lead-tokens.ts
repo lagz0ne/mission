@@ -36,6 +36,8 @@ export interface Tokens {
 
 /** Where the tokens of remote leads are kept: beside the ledgers, a file no project reads. */
 export const leadTokensFile = (ledgerDir: string): string => `${ledgerDir}/.lead-tokens.json`;
+/** The server core's farLeadOf over the tokens file of ledgerDir: the id of a mission's lead on another host, null for none. */
+export const farLeadIdOf = (ledgerDir: string) => (mission: string): string | null => tokenStore(leadTokensFile(ledgerDir)).has((x) => x.mission === mission)?.agentId ?? null;
 
 /** a parked entry as park writes it; a hand-edited one that is not is left out */
 const isLead = (x: unknown): x is Lead => x !== null && typeof x === "object" && "mission" in x && typeof x.mission === "string"

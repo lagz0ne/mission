@@ -18,8 +18,8 @@ export interface Deps {
   agentId?: string;
   /** Trusted binding from home for a lead whose agent record lives on another host. */
   linkedMission?: string;
-  /** true when the lead of the mission runs on another host (server/lead-tokens.ts); unset: none */
-  farLeadOf?(mission: string): boolean;
+  /** the id of the mission's lead when it runs on another host (server/lead-tokens.ts farLeadIdOf), else null; unset: none */
+  farLeadOf?(mission: string): string | null;
   /** false: no real terminal (a caller with no agent id reads only); unset: code in this process */
   tty?: boolean;
   taskActor?: string;

@@ -65,7 +65,7 @@ export async function cmdDoer(c: Ctx, a: string[]): Promise<void> {
   const { sub, key, text, f } = doerArgs(a), m = split(c, key), cap = c.cfg.doerModes ?? DOER_MODES;
   scope(c, m);
   gate(c, m, { cmd: "doer", state: sub });
-  if (c.linkedMission !== undefined || c.farLeadOf?.(key) === true) die(farSays(key));
+  if (c.linkedMission !== undefined || (c.farLeadOf?.(key) ?? null) !== null) die(farSays(key));
   const why = f.why ?? (sub === "stop" && text !== "" ? text : "by the lead");
   if (f.mode !== undefined) { const says = capSays(f.mode, cap, key); if (says !== "") die(says); }
   if (sub === "start") return doerStart(c, m, text, f, why, cap[0] ?? "auto");

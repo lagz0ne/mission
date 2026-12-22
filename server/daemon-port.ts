@@ -301,6 +301,13 @@ export function running(home: string): boolean {
   } catch { return false; }
 }
 
+/** The other daemon's home while it runs (else ""; PASEO_HOST names one daemon): the server core's otherHome, which
+ *  the plugin and the bin give it, as cmds/mission.ts gives src/mission's config its own. */
+export function besideRunning(env: Record<string, string | undefined>, paseoHome: string): string {
+  const { live, own } = daemonHomes(env), other = otherHomeOf(paseoHome, live, own);
+  return !env.PASEO_HOST && running(other) ? other : "";
+}
+
 /** A lead's run on a daemon Mission does not own goes as the bash CLI's run: no session (its plugin gives the rules and
  *  the tools), and the rules back in the first prompt where src/mission/lead-cmds.ts put the pointer to them. The session
  *  it drops is marked dropped, so spawnLead does not look for its id. */

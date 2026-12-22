@@ -83,6 +83,7 @@ ctx.doerGate value writes{}
 ctx.globDirs value writes{}
 ctx.globLedgers value writes{}
 ctx.lfile value writes{}
+ctx.liveAgentFiles value writes{}
 ctx.missionDoers value writes{}
 ctx.missionLeads value writes{}
 ctx.scope value writes{}
