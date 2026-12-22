@@ -96,15 +96,16 @@ test("scrolled up a screen, a button goes down to the newest; a message sent goe
   expect(back.className).toContain("hidden");
   expect(back.className).toContain("group-data-away/scroll:grid");
   expect(away()).toBe(false);
+  // the mark is one frame after the scroll: a busy box can take more than the poll's 1 s for it
   scroller.scrollTop = -2000;
-  await expect.poll(away).toBe(true);
+  await expect.poll(away, { timeout: 5_000 }).toBe(true);
   back.click();
   await expect.poll(() => scroller.scrollTop, { timeout: 3_000 }).toBeGreaterThan(-2);
-  await expect.poll(away).toBe(false);
+  await expect.poll(away, { timeout: 5_000 }).toBe(false);
 
   // up again, then a message: the chat goes down to it
   scroller.scrollTop = -2000;
-  await expect.poll(away).toBe(true);
+  await expect.poll(away, { timeout: 5_000 }).toBe(true);
   const text = host.querySelector("textarea");
   if (!text) throw new Error("no box");
   text.value = "Go on";
