@@ -28,6 +28,7 @@ the lead talks with the human and the other leads, reads, and takes every interr
   chats side by side, equal (browser tests + screenshots in dist/mediator-2/).
 - Day count: over the day after 12-21 14:00, the pair missions do at least half of their build legs by a doer
   (scripts/delegation.ts --missions ... --since 2026-12-21T14:00:00Z). Baseline before: 4 of 503 build legs (1%).
+  At 12-22 00:47 (11 h in): 62 of 81 build legs by a doer (77%).
 
 ## Not in
 - A new command to start a worker. The lead uses the tool its harness gives (sub-agent or Paseo agent).
