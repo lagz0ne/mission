@@ -5,7 +5,7 @@
 // (the account, the switch point, the accounts per host, the model) is in the word, none here.
 //
 // At the switch point (switchAt, the used % of the week): the config's lead, when it is on Codex, takes the word's
-// "config" keys (a Claude lead) once; and the Codex leads (any state) and the running or starting Codex agents of each
+// "config" keys (a Claude lead) once; and the Codex leads (any state but closed) and the running or starting Codex agents of each
 // daemon move to that host's Claude account ("to"), queued after a running turn. On reset nothing moves back, as the box
 // timer did: a new week only watches again.
 import { type Operation, operation } from "@tinkered/core";
@@ -51,8 +51,9 @@ export interface UsageReport {
  *  move and not yet seen on their new account (id -> when). */
 export interface WatchState { reset: string; pending: Record<string, number>; changed: boolean }
 
-/** a report read longer ago than this is stale (the keeper asks for a fresh read each look) */
-export const FRESH_MS = 180_000;
+/** a report read longer ago than this is stale (the keeper reads fresh every 10 minutes: server/codex-watch.ts
+ *  REPORTS_MS, and a minute more for a slow read) */
+export const FRESH_MS = 660_000;
 /** the reports round the reset date: two dates this close are the same week */
 export const SAME_WEEK_MS = 3_600_000;
 
@@ -96,7 +97,8 @@ export const isCodex = operation({
     input.from.includes(input.provider.split("/")[0] ?? "") || d.compactFamily.run({ input: { provider: input.provider, bases: input.bases } }) === "codex",
 });
 
-/** The agents of one daemon to move: on Codex, and a lead (any state), running or starting, or pending (asked before);
+/** The agents of one daemon to move: on Codex, not closed (its mission ended or is parked, a pending one too), and a
+ *  lead, running or starting, or pending (asked before);
  *  not one pending already (asked once, as the box timer). confirmed: the pending ones now on the new account. */
 export const codexSwitches = operation({
   label: "codex-watch.switches",
@@ -104,7 +106,7 @@ export const codexSwitches = operation({
   run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; provider: string; from: string[] }>):
     { targets: PortAgent[]; confirmed: string[] } => {
     const codex = (a: PortAgent): boolean => a.provider !== undefined && d.isCodex.run({ input: { provider: a.provider, bases: input.bases, from: input.from } });
-    const targets = input.agents.filter((a) => codex(a) && (a.labels.role === "lead" || a.status === "running" || a.status === "initializing" || a.id in input.pending));
+    const targets = input.agents.filter((a) => codex(a) && a.status !== "closed" && (a.labels.role === "lead" || a.status === "running" || a.status === "initializing" || a.id in input.pending));
     const confirmed = input.agents.filter((a) => a.id in input.pending && (a.provider ?? "").split("/")[0] === input.provider).map((a) => a.id);
     return { targets, confirmed };
   },

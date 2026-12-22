@@ -1,5 +1,5 @@
 // The Codex usage watch (src/mission/codex-watch.ts): beside the rotation and compaction keepers in the lead MCP, it reads
-// the weekly use of one Codex account each minute (Paseo's usage reports, read fresh), and at the word's switch point it
+// the weekly use of one Codex account (Paseo's usage reports, read fresh every 10 minutes, looked at each minute), and at the word's switch point it
 // moves the Codex work to Claude: the config's Codex lead once, then the Codex leads and the running Codex agents of
 // Mission's daemon and each online host linked to it, after their running turn. It replaces the box timer (slice 2 of the
 // box jobs, the human 12-21). Each line is said once: a line said at the last look is not said again. Nothing runs
@@ -20,6 +20,8 @@ const after = operation({ label: "codex-watch.keeper.config", depends: { codexCo
 const watcher = capsule({ label: "codex-watch", exports: { week, step, switches, after } });
 
 export const WATCH_MS = 60_000;
+/** how often the accounts' use is read (a fresh read of every account): the looks between take the last read */
+export const REPORTS_MS = 600_000;
 /** how long one call to a daemon (its reports, agents, accounts, a move) may take before the look gives up on it */
 export const CALL_MS = 30_000;
 /** a move asked and not seen done after this long is asked again (a move waits for the agent's running turn first) */
@@ -86,13 +88,23 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
   // report) until SAY_AGAIN_MS has passed, so a state that blocks the watch (a refused config) is said each hour
   let last = new Map<string, number>();
   let closed = false;
+  // the last read of the accounts' use, and when: read again REPORTS_MS after it; a read that fails is not kept
+  let read: { at: number; reports: UsageReport[] } | null = null;
+  const reportsNow = async (): Promise<UsageReport[]> => {
+    // half a look early, so the tenth look reads, not the eleventh (its time comes a few ms after the tick)
+    if (read && now() - read.at < REPORTS_MS - (o.everyMs ?? WATCH_MS) / 2) return read.reports;
+    const at = now();
+    read = { at, reports: await within(o.reports(), callMs, "the usage read") };
+    return read.reports;
+  };
   const lookWith = async (word: CodexWatchWord, tell: (line: string) => void): Promise<void> => {
     const p = watcher({});
     const live = await createScope({ capsules: [p] }).ready;
     const dry = word.dry ? " (dry run)" : "";
     try {
-      const w = live.run(p.week, { input: { reports: await within(o.reports(), callMs, "the usage read"), now: now(), word } });
-      if (w.kind === "none") { tell(`codex watch: ${w.why}`); return; }
+      const w = live.run(p.week, { input: { reports: await reportsNow(), now: now(), word } });
+      // a read with no week in it (an error report, none of the account's) is not kept: the next look reads again
+      if (w.kind === "none") { read = null; tell(`codex watch: ${w.why}`); return; }
       const previous = o.state.read();
       const s = live.run(p.step, { input: { previous, resetsAt: w.resetsAt, usedPct: w.usedPct, switchAt: word.switchAt } });
       const state = s.state;

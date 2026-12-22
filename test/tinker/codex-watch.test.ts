@@ -91,8 +91,9 @@ test("at switchAt: the config lead goes to Claude once, the Codex leads and runn
   const t = watch();
   t.box.pct = 95;
   await t.w.look();
-  // four leads and the running worker on each of the three daemons; not the idle chat, not the Claude lead
-  expect(t.moves().map((m) => m.id).sort()).toEqual(["home", "smith", "vibea"].flatMap((h) => ["-lead-closed", "-lead-error", "-lead-idle", "-lead-running", "-worker"].map((s) => h + s)).sort());
+  // the three live leads and the running worker on each of the three daemons; not the closed lead, not the idle chat, not
+  // the Claude lead
+  expect(t.moves().map((m) => m.id).sort()).toEqual(["home", "smith", "vibea"].flatMap((h) => ["-lead-error", "-lead-idle", "-lead-running", "-worker"].map((s) => h + s)).sort());
   expect(t.hosts[0]?.moves.every((m) => m.to.provider === "claude-longterm" && m.to.model === "claude-opus-5-5" && m.to.thinking === "medium")).toBe(true);
   expect(t.hosts[2]?.moves.every((m) => m.to.provider === "claude")).toBe(true);
   // the mode as the word maps it: auto-review is auto, any other the "*"
@@ -107,12 +108,63 @@ test("at switchAt: the config lead goes to Claude once, the Codex leads and runn
   // the next look, the week still over switchAt: nothing more, nothing said again but what changed (the moves confirmed)
   t.box.pct = 96;
   await t.w.look();
-  expect(t.moves()).toHaveLength(15);
+  expect(t.moves()).toHaveLength(12);
   expect(t.box.writes).toBe(1);
   expect(t.box.state?.pending).toEqual({});
   expect(t.box.said.slice(said).every((l) => /confirmed/.test(l))).toBe(true);
   await t.w.look();
-  expect(t.box.said.length).toBe(said + 15);
+  expect(t.box.said.length).toBe(said + 12);
+});
+
+test("the accounts are read every 10 minutes, not each look: a read in between is the last one's", async () => {
+  let reads = 0;
+  const box = { now: NOW };
+  const t = watch({ reports: async () => { reads++; return [report(reads === 1 ? 50 : 99, { fetchedAt: new Date(box.now).toISOString() })]; } });
+  const at = async (ms: number) => { box.now = NOW + ms; t.box.now = box.now; await t.w.look(); };
+  await at(0);
+  await at(60_000);
+  await at(9 * 60_000);
+  expect(reads).toBe(1);
+  expect(t.moves()).toEqual([]);
+  // ten minutes after the last read: read again, now at the switch point
+  await at(10 * 60_000);
+  expect(reads).toBe(2);
+  expect(t.moves()).toHaveLength(12);
+});
+
+test("a report read up to 11 minutes ago is fresh: one 5 minutes old moves the work", async () => {
+  const t = watch();
+  t.box.reports = [report(99, { fetchedAt: at(-300_000) })];
+  await t.w.look();
+  expect(t.moves()).toHaveLength(12);
+});
+
+test("a closed Codex lead (a mission that ended) is not moved, nor asked again when it closed after its ask", async () => {
+  const h = daemon("home");
+  const asked: string[] = [];
+  h.port.switchProvider = async (id) => { asked.push(id); };
+  const t = watch({ hosts: [h] });
+  t.box.pct = 99;
+  await t.w.look();
+  expect(asked).not.toContain("home-lead-closed");
+  // asked, then its mission parked before the move: pending, closed, never asked again
+  const idle = h.agents.find((a) => a.id === "home-lead-idle");
+  if (idle) idle.status = "closed";
+  t.box.now = NOW + 6 * 3_600_000 + 1;
+  t.box.pct = 99;
+  await t.w.look();
+  expect(asked.filter((id) => id === "home-lead-idle")).toHaveLength(1);
+});
+
+test("a read with no week in it is not kept: the next look reads again", async () => {
+  let reads = 0;
+  const t = watch({ reports: async () => { reads++; return [report(99, { status: reads === 1 ? "error" : "available", fetchedAt: new Date(t.box.now).toISOString() })]; } });
+  await t.w.look();
+  expect(t.box.said[0]).toMatch(/no fresh weekly/);
+  t.box.now = NOW + 60_000;
+  await t.w.look();
+  expect(reads).toBe(2);
+  expect(t.moves()).toHaveLength(12);
 });
 
 test("a new Codex lead or running agent later in the same week moves too", async () => {
@@ -137,10 +189,10 @@ test("a host waits for home: home's account off, nothing moves anywhere; an offl
   t.box.pct = 99;
   t.box.offline = ["vibea"];
   await t.w.look();
-  expect(t.moves()).toHaveLength(10);
+  expect(t.moves()).toHaveLength(8);
   t.box.offline = [];
   await t.w.look();
-  expect(t.moves()).toHaveLength(15);
+  expect(t.moves()).toHaveLength(12);
 });
 
 test("a failed move is said and kept pending (it may be queued): not asked again at the next look, only after RETRY_MS", async () => {
@@ -150,13 +202,13 @@ test("a failed move is said and kept pending (it may be queued): not asked again
   const t = watch({ hosts: [h] });
   t.box.pct = 99;
   await t.w.look();
-  expect(t.box.said.filter((l) => /no session/.test(l))).toHaveLength(5);
-  expect(Object.keys(t.box.state?.pending ?? {})).toHaveLength(5);
+  expect(t.box.said.filter((l) => /no session/.test(l))).toHaveLength(4);
+  expect(Object.keys(t.box.state?.pending ?? {})).toHaveLength(4);
   await t.w.look();
-  expect(tries).toBe(5);
+  expect(tries).toBe(4);
   t.box.now = NOW + 6 * 3_600_000 + 1;
   await t.w.look();
-  expect(tries).toBe(10);
+  expect(tries).toBe(8);
 });
 
 test("past RETRY_MS, an agent whose queue still holds the move is not asked again", async () => {
@@ -169,8 +221,8 @@ test("past RETRY_MS, an agent whose queue still holds the move is not asked agai
   await t.w.look();
   t.box.now = NOW + 6 * 3_600_000 + 1;
   await t.w.look();
-  expect(asked).toHaveLength(9);
-  expect(asked.slice(5)).not.toContain("home-lead-running");
+  expect(asked).toHaveLength(7);
+  expect(asked.slice(4)).not.toContain("home-lead-running");
 });
 
 test("a move asked and not seen done is asked again only after RETRY_MS; a cut-off move waits too", async () => {
@@ -181,13 +233,13 @@ test("a move asked and not seen done is asked again only after RETRY_MS; a cut-o
   const t = watch({ hosts: [h] });
   t.box.pct = 99;
   await t.w.look();
-  expect(asked).toHaveLength(5);
+  expect(asked).toHaveLength(4);
   t.box.now = NOW + 3_600_000;
   await t.w.look();
-  expect(asked).toHaveLength(5);
+  expect(asked).toHaveLength(4);
   t.box.now = NOW + 6 * 3_600_000 + 1;
   await t.w.look();
-  expect(asked).toHaveLength(10);
+  expect(asked).toHaveLength(8);
 
   // a move that hangs past the time limit may be sent: kept pending, not asked again at once
   const slow = daemon("home");
@@ -196,11 +248,11 @@ test("a move asked and not seen done is asked again only after RETRY_MS; a cut-o
   const s = watch({ hosts: [slow], callMs: 20 });
   s.box.pct = 99;
   await s.w.look();
-  expect(calls).toBe(5);
-  expect(Object.keys(s.box.state?.pending ?? {})).toHaveLength(5);
+  expect(calls).toBe(4);
+  expect(Object.keys(s.box.state?.pending ?? {})).toHaveLength(4);
   expect(s.box.said.some((l) => /took longer than/.test(l))).toBe(true);
   await s.w.look();
-  expect(calls).toBe(5);
+  expect(calls).toBe(4);
 });
 
 test("a hung read ends the look with a line, and the next look runs", async () => {
@@ -210,7 +262,7 @@ test("a hung read ends the look with a line, and the next look runs", async () =
   expect(t.box.said.some((l) => /the usage read took longer than/.test(l))).toBe(true);
   expect(t.moves()).toEqual([]);
   await t.w.look();
-  expect(t.moves()).toHaveLength(15);
+  expect(t.moves()).toHaveLength(12);
 });
 
 test("a failed read of the bases fails the host's look: the config is not left for the week", async () => {
@@ -234,24 +286,27 @@ test("the reset: a new week does not move anyone back nor put the config back; a
   t.box.pct = 95;
   await t.w.look();
   const config = t.box.config;
-  // the service rounds the reset date: a second off is the same week, still switching
-  t.box.reports = [report(10, {}, new Date(Date.parse(at(DAY)) + 1000).toISOString())];
+  // the service rounds the reset date: a second off is the same week, still switching (the next read, 10 min on)
+  const fresh = () => ({ fetchedAt: new Date(t.box.now).toISOString() });
+  t.box.now += 600_000;
+  t.box.reports = [report(10, fresh(), new Date(Date.parse(at(DAY)) + 1000).toISOString())];
   await t.w.look();
   expect(t.box.state?.changed).toBe(true);
   // a real new week, below switchAt: the watch only watches again
-  t.box.reports = [report(3, {}, at(8 * DAY))];
+  t.box.now += 600_000;
+  t.box.reports = [report(3, fresh(), at(8 * DAY))];
   await t.w.look();
   expect(t.box.state).toMatchObject({ reset: at(8 * DAY), changed: false });
-  expect(t.moves()).toHaveLength(15);
+  expect(t.moves()).toHaveLength(12);
   expect(t.box.config).toBe(config);
   // and a new Codex lead that week is left alone until switchAt again
   t.hosts[0]?.agents.push(agent("home-new", { labels: { role: "lead" } }));
   await t.w.look();
-  expect(t.moves()).toHaveLength(15);
+  expect(t.moves()).toHaveLength(12);
 });
 
 test("a stale report, another account, another plan, or none: no switch, said once", async () => {
-  for (const bad of [report(99, { fetchedAt: at(-240_000) }), report(99, { account: "other" }), report(99, { plan: "plus" }), report(99, { status: "error" }), report(null)]) {
+  for (const bad of [report(99, { fetchedAt: at(-720_000) }), report(99, { account: "other" }), report(99, { plan: "plus" }), report(99, { status: "error" }), report(null)]) {
     const t = watch();
     t.box.reports = [bad];
     await t.w.look();
@@ -272,12 +327,14 @@ test("a dry run reads the use and says what it would do, below switchAt too, and
   expect(t.box.said.join("\n")).toMatch(/dry run/);
   // below the switch point it says watch, at it switch (the box timer's words), still changing nothing
   expect(t.box.said.some((l) => /Codex weekly 12% of 95%.*: watch$/.test(l))).toBe(true);
-  expect(t.box.said.some((l) => /home: at the switch point would move 5 /.test(l))).toBe(true);
+  expect(t.box.said.some((l) => /home: at the switch point would move 4 /.test(l))).toBe(true);
+  // the next read of the accounts, 10 min on
   t.box.pct = 96;
+  t.box.now += 600_000;
   await t.w.look();
   expect(t.box.said.some((l) => /Codex weekly 96% of 95%.*: switch$/.test(l))).toBe(true);
   expect(t.moves()).toEqual([]);
-  expect(t.box.said.some((l) => /home/.test(l) && /5/.test(l))).toBe(true);
+  expect(t.box.said.some((l) => /home/.test(l) && /4/.test(l))).toBe(true);
   expect(t.box.said.some((l) => /config/.test(l))).toBe(true);
 });
 
@@ -286,7 +343,7 @@ test("the config: a lead not on Codex is left; one with a rotation already is re
   claude.box.pct = 99;
   await claude.w.look();
   expect(claude.box.writes).toBe(0);
-  expect(claude.moves()).toHaveLength(15);
+  expect(claude.moves()).toHaveLength(12);
 
   const rotated = watch({ config: JSON.stringify({ lead: "codex/gpt-6.3-astra", rotation: { accounts: ["x"] } }) });
   rotated.box.pct = 99;
@@ -365,7 +422,7 @@ test("the step: the same week keeps its state, a new one starts watching again a
   });
 });
 
-test("the moves: Codex by the word's list or a base chain; leads in any state, running or starting agents, and the pending; a pending one on the new account is confirmed", async () => {
+test("the moves: Codex by the word's list or a base chain; leads in any state but closed, running or starting agents, and the pending; a pending one on the new account is confirmed", async () => {
   await inScope((live, p) => {
     const agents = [agent("lead", { labels: { role: "lead" } }), agent("starting", { status: "initializing" }), agent("idle"), agent("held", { provider: "work/gpt" }),
       agent("chain", { provider: "deep/gpt", status: "running" }), agent("done", { provider: "claude-longterm/claude-opus-5-5" }), agent("claude", { provider: "claude", status: "running" })];
