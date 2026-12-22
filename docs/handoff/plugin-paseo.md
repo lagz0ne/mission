@@ -30,6 +30,7 @@ The next lead uses the central ledger, road, notes and this file, losing at most
   They use a temporary subscription. They support mission and mission-test.
 
 - The lead tools reached main at 9f553b2. The rebase changed 893dd27 to 227015d with the same patch.
+- publish-home (12-22): codex was logged out after the daemon restart; the cross-review was a Claude subagent, by the lead's call.
 
 ## In flight
 The human chose integrated Paseo on both ends on 2026-12-17 to control environment
@@ -538,7 +539,7 @@ The older terminal path still handles checks outside a linked call, including ma
 ## Waiting on the human
 - Pi MCP check on main at 707ef43 and the call log at 1d523e7. No deployment.
 - Keep live changes for ask-switch.
-- ship-home: push the local work (dd5b563 on) after full checks, no deploy.
+- ship-home: the human said yes on 12-22; leg publish-home pushes it (no deploy).
 - Planned migrate: the human said yes on 12-22. It is on the page's Success. Leg b-move.migrate comes after b-cut.
 
 ## Traps
