@@ -43,7 +43,7 @@ export function rulesLead(v: TextVars): string {
     "mission refuses a third doer's writes.\n" +
     "Set its model, effort and mode for the leg: a high effort for a design leg, a lower one for a rename. A mode above the doer cap is the human's.\n" +
     "Allow only work inside the worktree that the brief allows. Read a Bash prompt's command in full before you allow it.\n" +
-    "A deploy, a push to a shared branch, a delete, a write outside the worktree or another irreversible step is the human's: an ask leg, even when mission_doer would let it through.\n" +
+    "A step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n" +
     "Brief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n" +
     "how it checks a leg before done; what to do when a thing is missing (say exactly what and stop: no mock, no guess);\n" +
     "and what needs the human's yes. Give it a small leg first, so you see how it reports.\n" +

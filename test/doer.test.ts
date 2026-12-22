@@ -42,7 +42,7 @@ describe("the rules of a mission name one doer", () => {
       expect(core).toContain("\n  start: the mission and the brief; for a second doer, also second (its reason). Then subscribe to it with Paseo's subscribe_agent.\n");
       expect(core).toContain("\n  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With two doers, give id.\n");
       expect(core).toContain("\nAllow only work inside the worktree that the brief allows. Read a Bash prompt's command in full before you allow it.\n");
-      expect(core).toContain("\nA deploy, a push to a shared branch, a delete, a write outside the worktree or another irreversible step is the human's: an ask leg, even when mission_doer would let it through.\n");
+      expect(core).toContain("\nA step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n");
       expect(core).toContain("\nAfter each ship it takes the next ready leg in the same turn.\n");
       expect(core).not.toContain("notifyOnFinish");
       expect(core).not.toContain("role: worker");
