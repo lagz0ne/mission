@@ -66,9 +66,11 @@ function report(account: string, used: number, status: "available" | "expired" =
 type Server = {
   entries: { provider: string; label?: string; enabled?: boolean }[];
   providers: Record<string, { extends?: string; enabled?: boolean; env?: Record<string, string> }>;
-  agents: { id: string; provider: string; labels?: Record<string, string> }[];
+  agents: { id: string; provider: string; labels?: Record<string, string>; status?: string }[];
   /** each agent's usage reports; "throw": Paseo fails the call */
   reports: Record<string, unknown[] | "throw">;
+  /** the reports asked for no agent (the whole list); "throw": Paseo fails the call */
+  whole?: unknown[] | "throw";
   hang?: boolean;
   nameless?: boolean;
 };
@@ -93,6 +95,7 @@ async function side(build: (root: string) => Record<string, Server>, hosts: unkn
   );
 
   const calls: string[] = [];
+  const asks: string[] = [];
   const call = async (method: string, args: readonly unknown[] = [], server?: string) => {
     calls.push(`${server ?? "home"} ${method}`);
     if (method === "listHosts") return { self: { serverId: "home", label: "Home" }, hosts };
@@ -112,8 +115,11 @@ async function side(build: (root: string) => Record<string, Server>, hosts: unkn
         pageInfo: { nextCursor: null },
       }),
       listUsageReports: () => {
-        const agent = String(Object(args[0]).agentId);
-        const reports = one.reports[agent] ?? [];
+        const asked: unknown = Object(args[0]).agentId;
+        const agent = String(asked);
+        asks.push(`${id} ${agent}`);
+
+        const reports = asked === undefined ? (one.whole ?? []) : (one.reports[agent] ?? []);
         if (reports === "throw") throw new Error("Unknown agent");
         return { requestId: "r1", reports };
       },
@@ -144,6 +150,8 @@ async function side(build: (root: string) => Record<string, Server>, hosts: unkn
     root,
     /** each call the daemon got: "<server> <method>" */
     calls,
+    /** each usage read: "<server> <agent id>", "undefined" for the whole list */
+    asks,
     /** how many calls hang now */
     hung: () => hung.size,
     close: async () => {
@@ -514,6 +522,100 @@ test("a profile with no live agent keeps the key a live agent gave it, so it sti
     for (const secret of ["acct-", "org-", "Label-test-1", "tok-test"]) {
       expect(text).not.toContain(secret);
     }
+  } finally {
+    await made.close();
+  }
+});
+
+test("a closed agent is not asked; a profile whose agent reads no report takes the whole list's only for its own login; a source Paseo does not give says so", async () => {
+  const lt = (
+    agents: Server["agents"],
+    reports: Server["reports"],
+    whole?: Server["whole"],
+  ): Server => ({
+    entries: [
+      { provider: "claude", label: "Claude" },
+      { provider: "longterm", label: "Long" },
+    ],
+    providers: { longterm: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/lt" } } },
+    agents,
+    reports,
+    whole,
+  });
+  const servers: Record<string, Server> = {};
+  servers.home = lt(
+    [
+      { id: "l1", provider: "claude" },
+      { id: "t1", provider: "longterm" },
+    ],
+    { l1: [report("acct-1.org-1", 10)], t1: [report("acct-2.org-1", 10)] },
+  );
+  const made = await side(() => servers, []);
+  const read = () =>
+    made.scope.run(accountBook, {
+      input: {},
+      tags: [daemonEnv({ APP_STATE_DIR: `${made.root}/state` })],
+    });
+  const seen = async () =>
+    (await read()).logins.map((login) => [
+      login.key,
+      login.status,
+      login.room.left,
+      login.places.map((place) => place.usage ?? "read"),
+    ]);
+  const one = `sub:${hex("claude:acct-1.org-1")}`;
+  const two = `sub:${hex("claude:acct-2.org-1")}`;
+
+  try {
+    // live agents name both logins; the whole list is not asked
+    expect(await seen()).toEqual([
+      [one, "ready", 90, ["read"]],
+      [two, "ready", 90, ["read"]],
+    ]);
+    expect(made.asks).toEqual(["home l1", "home t1"]);
+
+    // l1 is closed (Paseo forgets it) and t1 reads none: the whole list holds only login one's report, so the
+    // long-term profile keeps its own key, its room not known; it never shows login one's room
+    servers.home = lt(
+      [
+        { id: "l1", provider: "claude", status: "closed" },
+        { id: "t1", provider: "longterm", status: "idle" },
+      ],
+      { l1: "throw", t1: [] },
+      [report("acct-1.org-1", 20)],
+    );
+    made.asks.length = 0;
+    const { agents: agentsNow, reports: reportsNow } = servers.home;
+    expect(await seen()).toEqual([
+      [one, "ready", 80, ["read"]],
+      [two, "ready", null, ["read"]],
+    ]);
+    // the closed agent is not asked; the whole list is read once for the server
+    expect(made.asks.toSorted()).toEqual(["home t1", "home undefined"]);
+
+    // the whole list now has login two's report too: the long-term profile reads its own
+    servers.home = lt(agentsNow, reportsNow, [
+      report("acct-2.org-1", 50),
+      report("acct-1.org-1", 20),
+    ]);
+    expect(await seen()).toEqual([
+      [one, "ready", 80, ["read"]],
+      [two, "ready", 50, ["read"]],
+    ]);
+
+    // Paseo gives no Claude usage here at all: each place says so
+    servers.home = lt(agentsNow, reportsNow, []);
+    expect(await seen()).toEqual([
+      [one, "ready", null, ["none"]],
+      [two, "ready", null, ["none"]],
+    ]);
+
+    // a whole list that fails proves nothing: not "none"
+    servers.home = lt(agentsNow, reportsNow, "throw");
+    expect(await seen()).toEqual([
+      [one, "ready", null, ["read"]],
+      [two, "ready", null, ["read"]],
+    ]);
   } finally {
     await made.close();
   }

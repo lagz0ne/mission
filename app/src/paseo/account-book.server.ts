@@ -272,6 +272,21 @@ export const reportOf = operation({
   },
 });
 
+/** Every usage report the server keeps, asked for no agent; null when Paseo does not answer. */
+export const wholeReports = operation({
+  label: "paseo.accounts.book.whole",
+  depends: { link },
+  run: async (
+    { link },
+    { input: server }: { input: string },
+  ): Promise<readonly Report[] | null> => {
+    const said = reportsSaid.safeParse(
+      await link.call("listUsageReports", [{}], server).catch(() => null),
+    );
+    return said.success ? said.data.reports : null;
+  },
+});
+
 /**
  * Whether a report proves its login is signed in: yes when it read usage, no when Paseo says the login expired or was
  * refused; null for anything else (a failed fetch, one not fetched yet, no quota).
@@ -288,7 +303,8 @@ export const signedOf = operation({
 /**
  * A subscription's login: Paseo's usage report for one of its agents names its account. A profile with no agent, or one
  * Paseo names only by a hash of where its login is kept (the same path on two servers is no one login), is a login of
- * its own on this server.
+ * its own on this server. With no report from a live agent (none open, or a profile Paseo reads none for, as one
+ * that extends its harness), the server's whole list gives one only for the login this profile had: never another's.
  */
 export const subscriptionOf = operation({
   label: "paseo.accounts.book.subscription",
@@ -298,21 +314,38 @@ export const subscriptionOf = operation({
     {
       input,
     }: {
-      input: { server: string; entry: AccountEntry; agent: string | undefined; saved: string };
+      input: {
+        server: string;
+        entry: AccountEntry;
+        agent: string | undefined;
+        saved: string;
+        /** the server's whole list of reports, read once for all its profiles */
+        whole: () => Promise<readonly Report[] | null>;
+      };
     },
   ) => {
     const { server, entry, agent, saved } = input;
     const own = `${server}/${entry.id}`;
     const report = await reportOf.run({ input: { server, base: entry.base, agent } });
-    // no report now: the key a live agent's report gave it before, else a login of its own here
+
+    // no report now: the key a live agent's report gave it before (its room only from that login's own report), else a
+    // login of its own here; a server whose list has no report of the harness at all says so
     if (!report) {
+      const all = await input.whole();
+      const kept = all?.find(
+        (one) =>
+          one.sourceId === entry.base &&
+          printOf.run({ input: { prefix: "sub", secret: one.id } }) === saved,
+      );
       return {
         key: saved || own,
         kind: "subscription",
         named: saved !== "",
         live: false,
-        report,
+        report: kept,
+        // the whole list's report proves the login's room, not that this profile's own sign-in still works
         signedIn: null,
+        usage: all?.some((one) => one.sourceId === entry.base) === false ? "none" : "read",
       } as const;
     }
 
@@ -324,6 +357,7 @@ export const subscriptionOf = operation({
       live: named,
       report,
       signedIn: signedOf.run({ input: report }),
+      usage: "read",
     } as const;
   },
 });
@@ -348,15 +382,16 @@ export const loginOf = operation({
         agent: string | undefined;
         /** the sub: key a live agent's report gave this profile before; "" when none */
         saved: string;
+        whole: () => Promise<readonly Report[] | null>;
       };
     },
   ) => {
-    const { server, home, entry, set, agent, saved } = input;
+    const { server, home, entry, set, agent, saved, whole } = input;
     const env = set?.env ?? {};
     const kept = await keptEnv.run({ input: { home, base: entry.base, env } });
     const secret = secretOf.run({ input: { ...kept, ...env } });
     if (secret.kind === "none") {
-      return subscriptionOf.run({ input: { server, entry, agent, saved } });
+      return subscriptionOf.run({ input: { server, entry, agent, saved, whole } });
     }
 
     const prefix = secret.kind === "token" ? "tok" : "key";
@@ -367,6 +402,7 @@ export const loginOf = operation({
       live: false,
       report: undefined,
       signedIn: null,
+      usage: "read",
     } as const;
   },
 });
@@ -410,9 +446,9 @@ export const seenTick = resource({
 /** Each profile of one server (this daemon's when no server is given), as a place of the login it signs in as. */
 export const serverLogins = operation({
   label: "paseo.accounts.book.server",
-  depends: { accountInventory, loginOf, roomOf, seenTick },
+  depends: { accountInventory, loginOf, roomOf, seenTick, wholeReports },
   run: async (
-    { accountInventory, loginOf, roomOf, seenTick },
+    { accountInventory, loginOf, roomOf, seenTick, wholeReports },
     {
       input,
       clock,
@@ -430,10 +466,16 @@ export const serverLogins = operation({
     });
     if (!book.server) throw new Error("Paseo did not say which server it is.");
 
+    // the whole list of usage reports: read once, and only when a profile has no report of its own
+    let all: Promise<readonly Report[] | null> | undefined;
+    const whole = () => (all ??= wholeReports.run({ input: book.server }));
+
     return Promise.all(
       book.entries.map(async (entry) => {
         const on = agents.filter((one) => one.provider === entry.id);
-        const agent = on.find((one) => one.labels?.role === "lead") ?? on.at(0);
+        // a closed agent is gone from Paseo's memory ("Unknown agent"): only an open one is asked
+        const open = on.filter((one) => one.status !== "closed");
+        const agent = open.find((one) => one.labels?.role === "lead") ?? open.at(0);
         const who = await loginOf.run({
           input: {
             server: book.server,
@@ -442,6 +484,7 @@ export const serverLogins = operation({
             set: config.providers?.[entry.id],
             agent: agent?.id,
             saved: input.saved[`${book.server}/${entry.id}`] ?? "",
+            whole,
           },
         });
 
@@ -455,6 +498,7 @@ export const serverLogins = operation({
           signedIn: who.signedIn,
           leads: entry.leads.length,
           chats: on.filter((one) => one.labels?.role !== "lead").length,
+          ...(who.usage === "none" ? { usage: "none" as const } : {}),
         };
         return {
           key: who.key,

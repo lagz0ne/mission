@@ -244,6 +244,8 @@ export type LoginPlace = {
   chats: number;
   /** its last check by the controller (a usage read or a heartbeat chat), when it has made one */
   check?: AccountCheck;
+  /** "none": Paseo on that server gives no usage report of this harness at all, so its room cannot read there */
+  usage?: "none";
 };
 
 /**
