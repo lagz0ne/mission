@@ -361,7 +361,11 @@ function ModelChoice({
       title="Model"
       value={model}
       shown={rows.find((one) => one.id === model)?.label ?? model}
-      options={rows.map((one) => ({ id: one.id, label: one.label }))}
+      // mission doer set takes a model with no "/" (a provider/ part would go to Paseo as part of its name): an id
+      // with one is not offered, so no pick fails for sure
+      options={rows.flatMap((one) =>
+        one.id.includes("/") ? [] : [{ id: one.id, label: one.label }],
+      )}
       busy={busy}
       onPick={onPick}
       onSeen={() => load.run({ input: { provider: doer.provider, cwd: doer.cwd, again: true } })}
@@ -627,7 +631,6 @@ function StartForm(props: {
   );
 }
 
-/** One pick of the start form: a native select, its first option the default when there is one. */
 /**
  * The start form's modes, of the doer cap: a model picked is of the lead's provider, so only the cap's modes that
  * provider takes, when it says them; none picked, the doer's provider is the config's: the cap whole, and the command
@@ -652,6 +655,7 @@ function ModePick({ picked, lead }: { picked: string; lead: Agent | undefined })
   );
 }
 
+/** One pick of the start form: a native select, its first option the default when there is one. */
 function Pick(props: {
   name: string;
   label: string;

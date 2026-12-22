@@ -393,3 +393,36 @@ test("a lead found on a linked host before its ledger names one: the doer items 
     .toContain("The lead runs on");
   expect(named(menu(), "Start a doer")).toBeUndefined();
 });
+
+test("the doer's Model list leaves out an id with a slash: mission doer set refuses it", async () => {
+  await browser.viewport(1440, 900);
+  const listed = {
+    provider: "claude",
+    models: [
+      { provider: "claude", id: "m1", label: "Model One" },
+      { provider: "claude", id: "org/m9", label: "Model Nine" },
+    ],
+    fetchedAt: "t1",
+    requestId: "r1",
+  };
+  const { element, close } = await open(
+    { status: "idle" },
+    { calls: { listProviderModels: () => listed } },
+  );
+  onTestFinished(close);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  const model = () => menu().querySelector<HTMLElement>("[data-doer-choice='Model']");
+  await expect
+    .poll(() => model()?.hasAttribute("data-disabled") === false, { timeout: 10_000 })
+    .toBe(true);
+  await click(model());
+  await expect
+    .poll(() =>
+      [...document.querySelectorAll("[role='menuitemradio']")].map((one) =>
+        one.textContent?.trim(),
+      ),
+    )
+    .toEqual(["Model One"]);
+});
