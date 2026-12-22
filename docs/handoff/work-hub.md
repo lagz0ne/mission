@@ -20,8 +20,9 @@ work between missions goes by `mission send`; a lead does its host chores itself
 - Hub cut 19:00 UTC on the Hub host. Archive: `~/work/archive/hubq-retire-20261222` (requests.json, 508 requests; queue-dir; units.txt; memory-before.tgz; skill-hub-request; vibee and easel file backups). Undo: `systemctl --user enable --now ~/work/config/systemd/hub-queue.timer` (and `hub-queue-watch.service`), `ln -sfn ~/work/bin/hubq ~/.local/bin/hubq`.
 - `~/.local/bin/hubq` there is a wrapper: send, attach, note and cancel refuse with a pointer; reads go on.
 - Memories: smith edited (backup `~/.local/share/hubq-retire/smith-memory-20261222.tgz`); Hub host: work memory, create, mastermind and mission memory lines, skill hub-request archived. create's leads wrote their own memory hub-queue-closed.
-- vibee CLAUDE.md and easel AGENTS.md: local commits 1671cd9 and 9ceaf06 on the Hub host, not pushed.
-- Left: create's CLAUDE.md and AGENTS.md (asked create/throughput); `~/work/CLAUDE.md` line 76, skills hub-nats-queue and hub-beads, and committing the memory changes in `~/work` (asked work/perf). smith's clones of create and easel still have the old lines until they pull.
+- vibee CLAUDE.md and easel AGENTS.md: shipped (vibee 5a372ab, easel 427ae13 through its ship.sh).
+- `~/work` docs, units-off and memory: done by the hub's own agent (e66a165). Never raw `systemctl disable` a hub unit: use `work config off <unit> "<why>"`.
+- Left: create's CLAUDE.md, AGENTS.md and docs (create/throughput ships them after my answers of 19:06); mission/app makes /queue go to /asks.
 - The road could not take new legs on 12-22 ("an agent's shell cannot ...", roles-build.3b); sent to mission/mediator-2. Streams retire_* track the work.
 
 ## Traps
