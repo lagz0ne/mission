@@ -43,7 +43,7 @@ Each model is a `<name>.tla.ts` file that imports the real code (no copy) and st
 - The plugin core's legs() keeps --waits from before a cut and knows no --under; the command's does not. Not compared.
 
 ## Next steps
-1. `mission ledger mission/tlats --verify`, then the first open leg of the road.
+1. The build shipped (b11a59cd) and every "Done when" check passed. Left: the human retires the mission.
 2. Later: a proposal to lagz0ne/tinkered for a model stage in `tinker check` (a public post: the human's yes first).
 
 ## Traps
