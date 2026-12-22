@@ -215,7 +215,15 @@ export function portOn(c: any): PaseoPort {
     plans: async () => {
       const r = await c.scheduleList();
       if (r.error) throw new Error(r.error);
-      return r.schedules.map((s: any): PortPlan => ({ id: s.id, name: s.name ?? null, status: s.status, prompt: s.prompt, cadence: s.cadence, target: s.target, maxRuns: s.maxRuns ?? null, expiresAt: s.expiresAt ?? null, ran: Array.isArray(s.runs) ? s.runs.length : 0 }));
+      // the list gives summaries, with no runs: a schedule with a cap is read whole, so a copy gets only the runs left
+      const ranOf = async (s: any): Promise<number> => {
+        if (Array.isArray(s.runs)) return s.runs.length;
+        if (s.maxRuns === null || s.maxRuns === undefined) return 0;
+        const x = await c.scheduleInspect({ id: s.id });
+        if (x.error || !x.schedule) throw new Error(x.error ?? `Schedule not found: ${s.id}`);
+        return Array.isArray(x.schedule.runs) ? x.schedule.runs.length : 0;
+      };
+      return Promise.all(r.schedules.map(async (s: any): Promise<PortPlan> => ({ id: s.id, name: s.name ?? null, status: s.status, prompt: s.prompt, cadence: s.cadence, target: s.target, maxRuns: s.maxRuns ?? null, expiresAt: s.expiresAt ?? null, ran: await ranOf(s) })));
     },
     setPlan: async (id, to) => {
       const r = to === "pause" ? await c.schedulePause({ id }) : await c.scheduleResume({ id });

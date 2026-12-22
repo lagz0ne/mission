@@ -685,7 +685,7 @@ export const cmdMigrate = operation({
     const finishing = rest.length === 1 && rest[0] === "--finish";
     const to = rest.length === 2 && rest[0] === "--host" ? rest[1] ?? "" : "";
     if (!finishing && (to === "" || to.startsWith("-"))) throw new Die("migrate takes <project/slug> --host <name>, or <project/slug> --finish");
-    if (!h.farLeadOf || !h.hostTarget || !h.termOn || !h.checkOn || !h.holdLeads || !h.releaseLeads || !h.dropHeld || !h.park || !h.parkedOf || !h.unpark) throw new Die("this command line cannot move a lead between hosts");
+    if (!h.farLeadOf || !h.hostTarget || !h.termOn || !h.checkOn || !h.holdLeads || !h.heldOf || !h.releaseLeads || !h.dropHeld || !h.park || !h.parkedOf || !h.unpark) throw new Die("this command line cannot move a lead between hosts");
     const { termOn, checkOn, holdLeads, releaseLeads, dropHeld } = h;
     // the branch goes into the scripts on the hosts: split gives a slug of these letters only, so this never fails
     const branch = `m-${m.s}`;
@@ -737,6 +737,22 @@ export const cmdMigrate = operation({
       paused = [];
     };
     try {
+      // a migrate that was stopped in its cutover (a kill, a crash) left the old token held: with no new lead, the old one
+      // gets it back; with one, the held token goes
+      const held0 = h.heldOf(key);
+      if (held0.length > 0) {
+        const live = h.farLeadOf(key);
+        if (!live) {
+          const back = releaseLeads(key);
+          for (const x of held0) h.unpark(x.agentId);
+          line(`migrate: a move stopped in its cutover is undone: lead ${held0.map((x) => `${x.agentId} on host ${x.name}`).join(", ")} resumed (${back} token(s) back)`);
+          h.err(`mission: a migrate of ${key} was stopped in its cutover. The lead ${held0.map((x) => `${x.agentId.slice(0, 7)} on host ${x.name}`).join(", ")} has its token again and goes on. Its schedules may still be paused there: resume them on that host, then migrate again\n`);
+          return 1;
+        }
+        const old1 = held0[0];
+        if (old1) await dropHeld(key, old1).catch(() => 0);
+        h.say(`the held token of ${held0.map((x) => x.agentId.slice(0, 7)).join(", ")} is dropped: the lead on host ${live.name} holds the mission`);
+      }
       if (finishing) {
         const now = h.farLeadOf(key), old = h.parkedOf(key).filter((x) => x.serverId !== now?.serverId);
         if (!now || old.length === 0) throw new Die(`${key} has no migrate to finish`);
@@ -856,7 +872,7 @@ export const cmdMigrate = operation({
         // the rollback. First no other token of the mission (a start that failed after its mint may have left one), then
         // the same old token works again (the lead's MCP header has it, so a new one could not reach it), the lead is
         // not parked, its schedules run again
-        await Promise.resolve(h.revokeLeads?.(key)).catch(() => 0);
+        await Promise.resolve(h.revokeLeads?.(key)).catch((e: unknown) => h.err(`mission: a token of the failed start may still be there (${e instanceof Error ? e.message : String(e)}): mission retire ${key} ends every token of it\n`));
         let back = 0;
         for (let i = 0; i < 2 && back === 0; i++) { try { back = releaseLeads(key); } catch { back = 0; } }
         if (back > 0) {
@@ -885,8 +901,8 @@ export const cmdMigrate = operation({
         for (const s of paused) {
           const tgt = s.target.type === "agent" ? (nw ? { type: "agent" as const, agentId: nw.agentId } : null)
             : bDir !== "" && (s.target.config.cwd === bDir || s.target.config.cwd.startsWith(`${bDir}/`)) ? { type: "new-agent" as const, config: { ...s.target.config, cwd: dir + s.target.config.cwd.slice(bDir.length),
-              // an MCP server with a token in it (the old lead's) is not copied
-              ...(s.target.config.mcpServers && typeof s.target.config.mcpServers === "object" ? { mcpServers: Object.fromEntries(Object.entries(s.target.config.mcpServers).filter(([, v]) => !/bearer/i.test(JSON.stringify(v)))) } : {}) } } : null;
+              // an MCP server with a secret in it (the old lead's token, a key) is not copied
+              ...(s.target.config.mcpServers && typeof s.target.config.mcpServers === "object" ? { mcpServers: Object.fromEntries(Object.entries(s.target.config.mcpServers).filter(([, v]) => !/bearer|authorization|token|api[-_]?key|secret/i.test(JSON.stringify(v)))) } : {}) } } : null;
           const nm = s.name ?? s.id;
           if (!tgt || !TC?.makePlan) { left.push(nm); continue; }
           // the runs left, not all again
@@ -1189,6 +1205,9 @@ export const cmdRetire = operation({
     // counts as live here and holds its claims for good
     const far = h.farLeadOf?.(`${m.p}/${m.s}`) ?? null;
     if (far !== null) await h.revokeLeads?.(`${m.p}/${m.s}`);
+    // a token a migrate held and never gave back (stopped in its cutover) ends too, with its file on that host
+    const held1 = h.heldOf?.(`${m.p}/${m.s}`)?.[0];
+    if (held1) await h.dropHeld?.(`${m.p}/${m.s}`, held1);
     // and the leads there that a retire before could not archive (their host did not answer): this one tries again
     const parked = h.parkedOf?.(`${m.p}/${m.s}`) ?? [], aways = [...(far !== null ? [far] : []), ...parked.filter((x) => x.agentId !== far?.agentId)];
     const f = d.lfile.run({ input: m }), by = d.actor.run();
