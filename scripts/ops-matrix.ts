@@ -145,8 +145,9 @@ const daemon = (n: Name, word: string) => cliProbe || (peersOnly && n === "c")
   : spawnSync(BIN, ["daemon", word], { encoding: "utf8", timeout: 360_000, env: childEnv(n) });
 const gitEnv = { PATH: env.PATH ?? "", HOME: fakeHome, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "probe", GIT_AUTHOR_EMAIL: "probe@invalid", GIT_COMMITTER_NAME: "probe", GIT_COMMITTER_EMAIL: "probe@invalid" };
 const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...a], { cwd, encoding: "utf8", env: gitEnv });
-/** the mission command as home runs it: home's config, nothing of this machine */
-const missionAt = (...a: string[]) => spawnSync(BIN, a, { cwd: wsOf("home"), encoding: "utf8", timeout: 60_000, env: { PATH: hostPath, HOME: fakeHome, MISSION_CONFIG: cfgOf("home") } });
+/** the mission command as home runs it: home's config, nothing of this machine. The scratch is the human's own script
+ *  (MISSION_HUMAN=1, no agent id: cmds/mission.ts), so it may seed the scratch ledger's road. */
+const missionAt = (...a: string[]) => spawnSync(BIN, a, { cwd: wsOf("home"), encoding: "utf8", timeout: 60_000, env: { PATH: hostPath, HOME: fakeHome, MISSION_CONFIG: cfgOf("home"), MISSION_HUMAN: "1" } });
 
 // ---- the scratch world, made anew each run ----
 for (const n of names) { daemon(n, "stop"); rmSync(join(homes[n], "hosts.json"), { force: true }); }
