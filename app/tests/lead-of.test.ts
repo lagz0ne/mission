@@ -171,6 +171,10 @@ test("the same agent here and as a far row (a linked host that is the daemon bes
   const two = pick.of({ ...base, far: [far(lead), far(other)] });
   expect(two.kind).toBe("many");
 
+  // one watch says closed, the other running: the running row counts, so with another open lead it is many (codex)
+  const lagging = pick.of({ ...base, agents: [agent("a1", "closed")], far: [far(agent("a1", "running")), far(other)] });
+  expect(lagging.kind).toBe("many");
+
   // a closed lead here and far, its ledger's host out of reach: the far row that host showed last is its lead (codex)
   const slept = agent("a3", "closed");
   const out = { b: { server: "srv_b", listed: true, reach: "out" } } as const;
