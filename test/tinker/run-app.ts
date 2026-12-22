@@ -26,7 +26,9 @@ export async function runApp(st: Step, now: number): Promise<Ran> {
   let k = 0;
   const seed = [now, st.agent ?? "", ...st.argv].join("\u{0}"), step = (): string => { let h = 0; for (const ch of seed) h = (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0; return `note-${h.toString(16)}-${k++}`; };
   const live = await createScope({ clock: makeTestClock({ now }), capsules: [exits({ file: process.env.TINKER_EXITS }), app], presets: [preset(ids, () => ({ next: step }))] }).ready;
-  const code = await live.run(app.main, { input: { argv: st.argv, agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", cwd: st.cwd ?? ROOT } });
+  // tool: a step runs as the plugin's mission tool runs it (server/send-app.ts), as the bash CLI had no shell gate; the
+  // gate of an agent's shell has its own test (test/tinker/levels.test.ts)
+  const code = await live.run(app.main, { input: { argv: st.argv, agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", cwd: st.cwd ?? ROOT, tool: true } });
   await live.close();
   return { stdout: said.out, stderr: said.err, code };
 }

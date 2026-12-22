@@ -14,6 +14,7 @@ import { createScope, resource } from "@tinkered/core";
 
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { runCli } from "../../server/core/cli.ts";
+import { runTool, TOOLS } from "../../server/tools.ts";
 import { loadConfig } from "../../server/core/config.ts";
 import { disk } from "../../server/disk.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -26,13 +27,13 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const cfg = () => loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
 
 /** The mission command as cmds/mission.ts runs it, in this process so its exits count. */
-const app = async (argv: string[], id: string, tty: boolean): Promise<{ code: number; err: string }> => {
+const app = async (argv: string[], id: string, tty: boolean, tool = false): Promise<{ code: number; err: string }> => {
   const said = { err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: () => {}, say: () => {}, err: (t) => { said.err += t; } }) });
   const none = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => { throw new Error("no Paseo here"); } }) });
   const a = missionApp({ cfg: { ...cfg(), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: none }) });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
-  try { return { code: await live.run(a.main, { input: { argv, agentId: id, taskActor: "", cwd: proj, tty } }), err: said.err }; } finally { await live.close(); }
+  try { return { code: await live.run(a.main, { input: { argv, agentId: id, taskActor: "", cwd: proj, tty, tool } }), err: said.err }; } finally { await live.close(); }
 };
 /** The plugin's core, on the twin mission. */
 const core = async (argv: string[], id: string, tty: boolean): Promise<{ code: number; err: string }> => {
@@ -43,8 +44,9 @@ const core = async (argv: string[], id: string, tty: boolean): Promise<{ code: n
 const twin = (s: string): string => s.replaceAll("proj/one", "proj/two").replaceAll("one-", "two-");
 const back = (s: string): string => s.replaceAll("proj/two", "proj/one").replaceAll("two-", "one-");
 /** One step, in both cores: the same code and the same line. who: the agent's id on proj/one ("" for none). */
+/** the lead runs its steps through the mission tool (the daemon's id); every other caller from a shell */
 const both = async (who: string, argv: string[], tty = false): Promise<{ code: number; err: string }> => {
-  const a = await app(argv, who, tty), b = await core(argv.map(twin), twin(who), tty);
+  const a = await app(argv, who, tty, who.endsWith("-lead")), b = await core(argv.map(twin), twin(who), tty);
   const one = { code: a.code === 0 ? 0 : 1, err: a.err };
   expect({ argv, ...one }).toEqual({ argv, code: b.code, err: back(b.err) });
   return one;
@@ -83,7 +85,7 @@ test("a doer: a note on any leg; never the road's shape", async () => {
 });
 
 test("a doer's now: only a next leg on the road, ready, as it is", async () => {
-  await said("one-doer", ["leg", "proj/one", "new1", "now", "a leg of my own"], "new1 is not on the road of proj/one: a doer takes only a leg that is there. Put it in your report to the lead.");
+  await said("one-doer", ["leg", "proj/one", "new1", "now", "a leg of my own"], "a doer cannot add a leg of proj/one. Put it in your report to the lead.");
   await said("one-doer", ["leg", "proj/one", "c", "now"], "c is now: a doer takes only a next leg. See the next legs: mission road proj/one");
   await said("one-doer", ["leg", "proj/one", "b", "now"], "b waits on ask1 (ask): not ready. Take another next leg, or tell the lead.");
   await said("one-doer", ["leg", "proj/one", "a", "now", "a better text"], "a doer takes a leg as it is: give no text. Put a change in your report to the lead.");
@@ -122,4 +124,27 @@ test("an agent of the mission that is no doer (a helper) logs only; the lead and
   await said("", ["open", "proj/one", "h1", "x"], "only its lead or a doer may open a stream of proj/one; no agent id and no terminal: read only. Run it at a terminal, or as an agent of the mission");
   await ok("", ["leg", "proj/one", "e", "next", "leg e"], true);
   await ok("one-lead", ["leg", "proj/one", "e", "cut"]);
+});
+
+test("steer and gate: the lead through its mission tool, never from its shell; retire is the human's", async () => {
+  // a new leg is added, whatever its state: the lead's, through its tool
+  expect(await app(["leg", "proj/one", "g", "now", "leg g"], "one-lead", false)).toEqual({ code: 1, err: "mission: an agent's shell cannot add a leg of proj/one: use the mission tool mission_leg.\n" });
+  const shell = await app(["leg", "proj/one", "d", "cut"], "one-lead", false);
+  expect(shell).toEqual({ code: 1, err: "mission: an agent's shell cannot cut a leg of proj/one: use the mission tool mission_leg.\n" });
+  expect(await app(["ledger", "proj/one", "--verify"], "one-lead", false)).toEqual({ code: 1, err: "mission: an agent's shell cannot write check results of proj/one: use the mission tool mission_ledger.\n" });
+  expect(await app(["inbox", "proj/one"], "one-lead", false)).toEqual({ code: 1, err: "mission: an agent's shell cannot read the inbox of proj/one: use the mission tool mission_inbox.\n" });
+  expect((await app(["inbox", "proj/one"], "one-lead", false, true)).code).toBe(0);
+  expect(await app(["inbox", "proj/one"], "one-doer", false, true)).toEqual({ code: 1, err: "mission: a doer cannot read the inbox of proj/one. Put it in your report to the lead.\n" });
+  // a doer's own steps go from its shell
+  await ok("one-doer", ["leg", "proj/one", "d", "now"]);
+  await said("one-lead", ["retire", "proj/one"], "only the human may retire proj/one. Ask the human.");
+  await said("one-doer", ["retire", "proj/one"], "only the human may retire proj/one. Ask the human.");
+});
+
+test("every lead command has its mission tool: inbox, and a leg under another, run on the app with the daemon's id", async () => {
+  const tool = (name: string) => TOOLS.find((t) => t.name === name) ?? (() => { throw new Error(`no tool ${name}`); })();
+  const deps = { cfg: { ...cfg(), cacheDir: join(dir, "cache") }, cwd: proj, paseo: async () => { throw new Error("no Paseo here"); }, check: async () => ({ rc: 0, out: "" }) };
+  expect(await runTool(tool("mission_leg"), { mission: "proj/one", leg: "f", state: "next", text: "leg f", under: "d" }, "one-lead", deps)).toEqual({ text: "road proj/one: f next, under d\n", isError: false });
+  expect((await runTool(tool("mission_inbox"), { mission: "proj/one" }, "one-lead", deps)).text).toBe("inbox proj/one: nothing waits\n");
+  expect((await runTool(tool("mission_inbox"), { mission: "proj/one" }, "one-doer", deps)).text).toBe("mission: a doer cannot read the inbox of proj/one. Put it in your report to the lead.\n");
 });

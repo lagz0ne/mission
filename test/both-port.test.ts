@@ -449,10 +449,11 @@ describe("the plugin's link (server/plugin.ts)", () => {
       const got = await hooks["agent.open.before"]?.({ request: { purpose: "interactive", cwd: dir, tools: [], labels: {} } });
       const tool = (n: string): any => got.tools.find((x: { name: string }) => x.name === n);
       const said = "runs but does not answer, so its leads are not seen";
-      const r1 = await tool("mission_retire").execute({ mission: "p/s" }, { agent: { id: "a1" } });
+      const r1 = await tool("mission_start").execute({ mission: "p/s" }, { agent: { id: "a1" } });
       expect(r1.isError).toBe(true);
-      expect(r1.text).toContain(`the Paseo daemon in ${own} ${said}: mission retire waits until it answers`);
-      expect((await tool("mission_start").execute({ mission: "p/s" }, { agent: { id: "a1" } })).text).toContain(said);
+      expect(r1.text).toContain(`the Paseo daemon in ${own} ${said}: mission start waits until it answers`);
+      // retire is the human's (roles-build.3): an agent's tool call is refused before it asks Paseo anything
+      expect((await tool("mission_retire").execute({ mission: "p/s" }, { agent: { id: "a1" } })).text).toBe("mission: only the human may retire p/s. Ask the human.\n");
       expect((await tool("mission_reporter").execute({ project: "p" }, { agent: { id: "a1" } })).text).toContain(said);
       // a read tool runs as before
       expect(String((await tool("mission_road").execute({ mission: "p/s" }, { agent: { id: "a1" } })).text)).not.toContain(said);
@@ -460,7 +461,7 @@ describe("the plugin's link (server/plugin.ts)", () => {
       for (const h of ["gone", "in"] as const) {
         how = h;
         await Bun.sleep(5);
-        expect(String((await tool("mission_retire").execute({ mission: "p/s" }, { agent: { id: "a1" } })).text)).not.toContain(said);
+        expect(String((await tool("mission_start").execute({ mission: "p/s" }, { agent: { id: "a1" } })).text)).not.toContain(said);
       }
     } finally { stop(); rmSync(dir, { recursive: true, force: true }); rmSync(t.dir, { recursive: true }); }
   });

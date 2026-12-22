@@ -162,7 +162,8 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
   if (after !== "" && !all.some((l) => l.leg === after)) die(`no leg ${after} on the road`);
   if (waits !== undefined && waits !== "") { if (waits === id) die("a leg cannot wait on itself"); if (!all.some((l) => l.leg === waits)) die(`no leg ${waits} on the road`); }
   scope(c, m);
-  const act = { cmd: "leg", state, leg: id, text: a[3] ?? "", flags: [...(after !== "" ? ["--after"] : []), ...(waits !== undefined ? ["--waits"] : [])] };
+  // a leg that is not on the road yet is added: the lead's (roles.md), whatever its state
+  const act = { cmd: "leg", state, leg: id, text: a[3] ?? "", flags: [...(all.some((l) => l.leg === id) ? [] : ["add"]), ...(after !== "" ? ["--after"] : []), ...(waits !== undefined ? ["--waits"] : [])] };
   const line = { t: iso(c.now()), by: actor(c), kind: "leg", leg: id, state, text, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}) };
   // a doer's now is one atomic step: under the road's lock, the leg is still next with no owner, so one doer wins
   if (gate(c, m, act).role === "doer" && state === "now") {

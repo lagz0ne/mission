@@ -178,6 +178,7 @@ who.doerSays value writes{}
 who.doerTakes value writes{}
 who.gate value writes{}
 who.levelSays value writes{}
+who.needOf value writes{}
 who.ownerOf value writes{}
 who.pageDoers value writes{}
 who.roleOf value writes{}

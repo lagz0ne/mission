@@ -25,7 +25,7 @@ const main = operation({
     cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
-    d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}) });
+    d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}), ...(input.tool ? { tool: true } : {}) });
     const [c = "", ...a] = input.argv;
     try {
       let code: number | void = 0;

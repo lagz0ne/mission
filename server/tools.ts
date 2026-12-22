@@ -43,8 +43,9 @@ export const TOOLS: ToolSpec[] = [
   tool("leg", "Set a leg of the road of your mission: done (shipped), now (in work), next (not started), ask (waits on the human) or cut (off the road).",
     { mission: M, leg: z.string().describe("The leg: a-z 0-9 . _ - (such as p6, slice-6)"), state: z.string().describe("done, now, next, ask or cut"),
       text: z.string().optional().describe("What this leg is, short; with the sha when done. Left out: the text stays"), after: z.string().optional().describe("Put the leg behind this leg"),
-      waits: z.string().optional().describe("The ask leg this leg waits on: its answer moves this leg. An empty text clears it") },
-    (i) => [i.mission, i.leg, i.state, ...(i.text !== undefined || i.after !== undefined || i.waits !== undefined ? [i.text ?? ""] : []), ...pair("--after", i.after), ...pair("--waits", i.waits)]),
+      waits: z.string().optional().describe("The ask leg this leg waits on: its answer moves this leg. An empty text clears it"),
+      under: z.string().optional().describe("Put the leg under this leg (depth 1). An empty text takes it out") },
+    (i) => [i.mission, i.leg, i.state, ...(i.text !== undefined || i.after !== undefined || i.waits !== undefined || i.under !== undefined ? [i.text ?? ""] : []), ...pair("--after", i.after), ...pair("--waits", i.waits), ...pair("--under", i.under)]),
   tool("status", "The lead of each mission, or of one: status, generation, context size, age in hours and road.", { mission: M.optional() }, (i) => opt(i.mission)),
   tool("list", "Each handoff file of each project, and its lead.", {}, () => []),
   tool("board", "The live missions of a project (or of all) on one screen: road, proof, what waits on the human, checks that fail.", { project: P.optional() }, (i) => opt(i.project)),
@@ -69,12 +70,14 @@ export const TOOLS: ToolSpec[] = [
   tool("retire", "The mission is done or parked: pause its schedules, archive its lead and its workspace.", { mission: M }, (i) => [i.mission]),
   tool("adopt", "This chat becomes the lead of the mission. The only way to take over a mission by hand.", { mission: M }, (i) => [i.mission]),
   tool("reporter", "Start the reporter of a project, or show its lead.", { project: P }, (i) => [i.project]),
+  tool("inbox", "The messages that wait for the lead of your mission, the oldest first, and when the next delivery goes.", { mission: M }, (i) => [i.mission]),
 ];
 
 /** Runs a tool for an agent. The text is what the command line prints: stdout, then stderr. */
 export async function runTool(spec: ToolSpec, input: unknown, agentId: string, deps: Omit<Deps, "agentId">): Promise<{ text: string; isError: boolean }> {
   // send runs on the app, as the bin's send: its mark, flags and shadow lines (mission-mediator; codex review 12-17)
-  const run = spec.command === "send" ? runOnApp : runCli;
-  const r = await run([spec.command, ...spec.argv(input)], { ...deps, agentId });
+  // inbox and a leg --under are the app's alone (roles-build.3: every lead command has its tool)
+  const argv = spec.argv(input), run = spec.command === "send" || spec.command === "inbox" || (spec.command === "leg" && argv.includes("--under")) ? runOnApp : runCli;
+  const r = await run([spec.command, ...argv], { ...deps, agentId });
   return { text: r.stdout + r.stderr, isError: r.code !== 0 };
 }

@@ -10,6 +10,7 @@ import { collate, cps, iso, padBytes, S, tsvRead } from "./jq.ts";
 import { hasData, legs, lstate, readLedger } from "./ledger.ts";
 import { append, roadShort } from "./ledger-cmds.ts";
 import { flock } from "./lock.ts";
+import { gate } from "./who.ts";
 import { PaseoFail, type PaseoPort, type PortAgent } from "./port.ts";
 import { rules, takeover } from "./rules.ts";
 import { ARCHIVE, SCHEDULE, SEND, table, WS_ARCHIVE } from "./table.ts";
@@ -444,6 +445,8 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   // a ledger with no checkout (all/reporter)
   const m: Mission = k.includes("/") && !c.cfg.projects[p0] && existsSync(join(c.cfg.ledgerDir, p0))
     ? { p: p0, s: k.slice(p0.length + 1), dir: "", hd: "" } : split(c, a[0] ?? die("give <project>/<slug>"));
+  // the human's (roles-build.3): a lead leaves it to the human
+  gate(c, m, { cmd: "retire" });
   const now = iso(c.now()), P = await c.paseo(), leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
   const dirty = dirtyOf(c, m, ids), f = lfile(c, m);

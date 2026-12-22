@@ -8,6 +8,7 @@ import { readLines } from "./ledger.ts";
 import { mailOf, mailWindows } from "./mail.ts";
 import { age } from "./news-card.ts";
 import { text } from "./text.ts";
+import { gate } from "./who.ts";
 
 /** inbox <project>/<slug>: each msg line of its ledger that has no delivered line, the oldest first: who sent it, its
  *  class, its age and its text on one line; a note in a delivery Paseo has not taken says so. Then when the next delivery
@@ -15,10 +16,12 @@ import { text } from "./text.ts";
  *  switch sends what is held). */
 export const cmdInbox = operation({
   label: "cmd.inbox",
-  depends: { cfg, host: host.required, text, split, lfile, readLines, age, mailOf, mailWindows },
+  depends: { cfg, host: host.required, text, split, gate, lfile, readLines, age, mailOf, mailWindows },
   run: (d, { input: a }: Operation.Ctx<string[]>): void => {
     const t = d.text, h = d.host.get(), m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`;
     if (a.length > 1) throw new Die(`unknown: ${a[1] ?? ""}`);
+    // the lead's (roles-build.3), through its mission tool
+    d.gate.run({ input: { m, a: { cmd: "inbox" } } });
     const lines = d.readLines.run({ input: d.lfile.run({ input: m }) });
     const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => t.S(l.id)));
     const st = d.mailOf.run({ input: lines }), sending = new Map(st.open.flatMap((b) => b.members.map((x) => [x, b.id] as const)));

@@ -41,7 +41,8 @@ export async function runOnApp(argv: string[], deps: Deps): Promise<Result> {
   const app = mission({ cfg, host: hostOf({ backend: host }), paseo: linkOf({ o: link }) });
   const live = await createScope({ clock: deps.now ? makeTestClock({ now: deps.now() }) : undefined, capsules: [app] }).ready;
   try {
-    const code = await live.run(app.main, { input: { argv, agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", cwd: deps.cwd ?? process.env.PWD ?? process.cwd() } });
+    // tool: the mission tool, whose agent id the daemon gives: steer and gate may run (roles-build.3)
+    const code = await live.run(app.main, { input: { argv, agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), tool: true } });
     return { stdout: said.out, stderr: said.err, code };
   } finally { await live.close(); }
 }

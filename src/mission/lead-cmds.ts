@@ -17,6 +17,7 @@ import { TABLES, text } from "./text.ts";
 import { REPORTER_README } from "./texts.ts";
 import { pageText } from "./doer-cap.ts";
 import { doersToRetire } from "./pair.ts";
+import { gate } from "./who.ts";
 import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PortAgent } from "./types.ts";
 
 /** The leads of a mission, as "paseo ls" lists them. */
@@ -824,13 +825,15 @@ export const dirtyOf = operation({
 /** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
     let m: Mission;
     if (k.includes("/") && !d.cfg.projects[p0] && h.exists(`${d.cfg.ledgerDir}/${p0}`)) m = { p: p0, s: k.slice(p0.length + 1), dir: "", hd: "" };
     else { if (a[0] === undefined) throw new Die("give <project>/<slug>"); m = d.split.run({ input: a[0] }); }
+    // the human's (roles-build.3): a lead leaves it to the human
+    d.gate.run({ input: { m, a: { cmd: "retire" } } });
     const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open(), leads = await d.leadsOf.run({ input: m }), ids = leads.map((l) => l.id);
     for (const l of leads) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
     // a lead on another host: its token goes first, before anything that can fail, so a half retire leaves no lead that

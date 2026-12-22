@@ -91,7 +91,8 @@ const mission = async (argv: string[], id: string): Promise<{ status: number; st
   const cfg = loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
   const app = missionApp({ cfg: { ...cfg, cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: none }) });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
-  try { return { status: await live.run(app.main, { input: { argv, agentId: id, taskActor: "", cwd: proj } }), stderr: said.err }; } finally { await live.close(); }
+  // the lead shapes the road through its mission tool (roles-build.3); a doer runs from its shell
+  try { return { status: await live.run(app.main, { input: { argv, agentId: id, taskActor: "", cwd: proj, tool: id.startsWith("lead") } }), stderr: said.err }; } finally { await live.close(); }
 };
 const agent = (id: string, labels: Record<string, string>, createdAt: string, more: Record<string, unknown> = {}): void => {
   mkdirSync(join(lph, "agents", "w"), { recursive: true });

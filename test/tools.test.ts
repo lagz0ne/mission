@@ -56,7 +56,9 @@ test("there is a tool for each command, and no other", () => {
   // claim, free and who came to the bash CLI after the plugin was done (2026-12-01); mission bin leaves the plugin as it is.
   // worktree (create's spec T1502, MT7, 2026-12-11) likewise: the human or the lead runs it once, at the move
   const NO_TOOL = ["claim", "free", "who", "worktree"];
-  expect(TOOLS.map((t) => t.command).sort()).toEqual(Object.keys(COMMANDS).filter((k) => !NO_TOOL.includes(k)).sort());
+  // inbox is the app's alone (src/mission/inbox.ts), with its tool so a lead reads it without its shell (roles-build.3)
+  const APP_ONLY = ["inbox"];
+  expect(TOOLS.map((t) => t.command).sort()).toEqual([...Object.keys(COMMANDS).filter((k) => !NO_TOOL.includes(k)), ...APP_ONLY].sort());
   for (const t of TOOLS) { expect(t.name).toMatch(/^[a-z][a-z0-9_]{0,63}$/); expect(t.description.length).toBeGreaterThan(20); }
 });
 

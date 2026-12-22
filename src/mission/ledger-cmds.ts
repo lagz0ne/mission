@@ -190,7 +190,8 @@ export const cmdLedger = operation({
     if (verify) {
       h.say(""); h.say("checks:");
       let mayWrite = true;
-      try { d.scope.run({ input: m }); d.gate.run({ input: { m, a: { cmd: "ledger", state: "--verify" } } }); } catch { mayWrite = false; }
+      // a caller below the lead runs the checks and writes no result; an agent's shell is sent to the mission tool
+      try { d.scope.run({ input: m }); d.gate.run({ input: { m, a: { cmd: "ledger", state: "--verify" } } }); } catch (e) { if (e instanceof Die && e.message.startsWith("an agent's shell")) throw e; mayWrite = false; }
       // the open streams, and the dw.<n> streams closed too: a Done-when item stays proven only while its check passes
       for (const x of d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => (x.open || DW.test(x.stream)) && x.check !== "")) {
         // every check runs as written, as open and close run it (the human, 12-15: the bash CLI passed it through jq @tsv
@@ -309,7 +310,8 @@ export const cmdLeg = operation({
       if (mine !== theirs) throw new Die(`--after orders legs on one branch: ${after} is ${theirs === null ? "on the trunk" : `under ${theirs}`}, ${id} ${mine === null ? "is on the trunk" : `goes under ${mine}`}`);
     }
     d.scope.run({ input: m });
-    const act = { cmd: "leg", state, leg: id, text: a[3] ?? "", flags: [...(after !== "" ? ["--after"] : []), ...(waits !== undefined ? ["--waits"] : []), ...(under !== undefined ? ["--under"] : [])] };
+    // a leg that is not on the road yet is added: the lead's (roles.md), whatever its state
+    const act = { cmd: "leg", state, leg: id, text: a[3] ?? "", flags: [...(all.some((l) => l.leg === id) ? [] : ["add"]), ...(after !== "" ? ["--after"] : []), ...(waits !== undefined ? ["--waits"] : []), ...(under !== undefined ? ["--under"] : [])] };
     const line = { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}), ...(under !== undefined ? { under } : {}) };
     // a doer's now is one atomic step: under the road's lock, the leg is still next with no owner, so one doer wins
     if (d.gate.run({ input: { m, a: act } }).role === "doer" && state === "now") {

@@ -76,21 +76,33 @@ export const whoCalls = operation({
 export interface Act { cmd: string; state?: string; flags?: string[]; leg?: string; text?: string; streamLeg?: string }
 export const NEED: Readonly<Record<string, 0 | 1 | 2 | 3>> = {
   log: 0, "log --check": 1, "log --leg": 1, note: 1, open: 1, close: 1, claim: 1, free: 1, "leg now": 1, "leg done": 1,
-  "leg next": 2, "leg ask": 2, "leg cut": 2, "leg --after": 2, "leg --waits": 2, "leg --under": 2, "ledger --verify": 2,
+  "leg next": 2, "leg ask": 2, "leg cut": 2, "leg --after": 2, "leg --waits": 2, "leg --under": 2, "leg add": 2, "ledger --verify": 2, inbox: 2,
+  retire: 3,
 };
 const WHAT: Readonly<Record<string, string>> = {
   log: "write a note", "log --check": "change a stream's check", "log --leg": "move a stream to a leg", note: "write a note", open: "open a stream", close: "close a stream", claim: "claim files", free: "free files", "leg now": "take a leg",
   "leg done": "mark a leg done", "leg next": "move a leg to next", "leg ask": "make an ask leg", "leg cut": "cut a leg", "leg --after": "move a leg",
-  "leg --waits": "set what a leg waits on", "leg --under": "put a leg under another", "ledger --verify": "write check results",
+  "leg --waits": "set what a leg waits on", "leg --under": "put a leg under another", "leg add": "add a leg", "ledger --verify": "write check results",
+  inbox: "read the inbox", retire: "retire",
 };
+
+/** The key of the act that needs the most, and its level. */
+export const needOf = operation({
+  label: "who.needOf",
+  run: (_d, { input: a }: Operation.Ctx<Act>): { key: string; need: 0 | 1 | 2 | 3 } => {
+    const keys = [a.cmd, ...(a.state ? [`${a.cmd} ${a.state}`] : []), ...(a.flags ?? []).map((f) => `${a.cmd} ${f}`)].filter((k) => NEED[k] !== undefined);
+    return keys.reduce((best, k) => ((NEED[k] ?? 0) > best.need ? { key: k, need: NEED[k] ?? 0 } : best), { key: a.cmd, need: NEED[a.cmd] ?? 0 });
+  },
+});
 
 /** "" when the caller's level is enough for the act, else the one line that refuses it, with the next step. */
 export const levelSays = operation({
   label: "who.levelSays",
-  run: (_d, { input: { w, key, a } }: Operation.Ctx<{ w: Who; key: string; a: Act }>): string => {
-    const keys = [a.cmd, ...(a.state ? [`${a.cmd} ${a.state}`] : []), ...(a.flags ?? []).map((f) => `${a.cmd} ${f}`)].filter((k) => NEED[k] !== undefined);
-    const n = keys.reduce((best, k) => ((NEED[k] ?? 0) > best.need ? { key: k, need: NEED[k] ?? 0 } : best), { key: a.cmd, need: NEED[a.cmd] ?? 0 });
+  depends: { needOf },
+  run: (d, { input: { w, key, a } }: Operation.Ctx<{ w: Who; key: string; a: Act }>): string => {
+    const n = d.needOf.run({ input: a });
     if (w.level >= n.need) return "";
+    if (n.need === 3) return `only the human may ${WHAT[n.key] ?? n.key} ${key}. Ask the human.`;
     if (w.role === "doer") return `a doer cannot ${WHAT[n.key] ?? n.key} of ${key}. Put it in your report to the lead.`;
     return `only ${n.need >= 2 ? "its lead" : "its lead or a doer"} may ${WHAT[n.key] ?? n.key} of ${key}; ${w.why}`;
   },
@@ -158,10 +170,14 @@ export const doerSays = operation({
 /** The level gate of a write to mission m: refuses with one line, else gives who calls. */
 export const gate = operation({
   label: "who.gate",
-  depends: { whoCalls, levelSays, doerSays, readLedger, lfile, actor },
+  depends: { caller, whoCalls, levelSays, needOf, doerSays, readLedger, lfile, actor },
   run: (d, { input: { m, a } }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; a: Act }>): Who => {
     const key = `${m.p}/${m.s}`, w = d.whoCalls.run({ input: m }), says = d.levelSays.run({ input: { w, key, a } });
     if (says !== "") throw new Die(says);
+    // steer and gate (levels 2, 3; roles-build.3): an agent runs them through the daemon's id (the mission tool) or a far
+    // token, never from its shell, where any id can be set
+    const n = d.needOf.run({ input: a }), c = d.caller;
+    if (n.need >= 2 && c.agentId !== "" && !c.remote && c.tool !== true) throw new Die(`an agent's shell cannot ${WHAT[n.key] ?? n.key} of ${key}: use the mission tool mission_${a.cmd}.`);
     if (w.role !== "doer") return w;
     const own = d.doerSays.run({ input: { key, a, lines: d.readLedger.run({ input: d.lfile.run({ input: { p: m.p, s: m.s } }) }), me: d.actor.run() } });
     if (own !== "") throw new Die(own);

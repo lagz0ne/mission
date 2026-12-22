@@ -215,6 +215,10 @@ describe("mission mcp: the real program over stdio", () => {
     writeFileSync(join(d, "ph", "agents", "x", "lead1.json"), JSON.stringify({ id: "lead1", labels: { project: "demo", mission: "one", role: "lead" }, metadata: { mission: { key: "demo/one" } } }));
     const env = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: d, MISSION_CONFIG: join(d, "config.json"), MISSION_NOW: "1797235200", PASEO_AGENT_ID: "lead1" };
     const main = join(import.meta.dir, "..", "cmds", "mission.ts");
+    // the stdio tools run in the agent's own environment, as its shell does: a lead there adds no leg (roles-build.3);
+    // the human adds it, and the lead takes it
+    const { PASEO_AGENT_ID: _, ...human } = env;
+    expect(spawnSync(process.execPath, [main, "leg", "demo/one", "build", "next", "the build"], { env: { ...human, MISSION_HUMAN: "1" }, cwd: proj, encoding: "utf8" }).status).toBe(0);
     const p = spawn(process.execPath, [main, "mcp"], { env, cwd: proj, stdio: ["pipe", "pipe", "inherit"] });
     let got = "";
     p.stdout.on("data", (b: Buffer) => { got += b.toString(); });
