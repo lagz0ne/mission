@@ -343,6 +343,30 @@ test("a token and a key: kept in the profile's folder here (before Paseo shows i
     });
     expect(made.providers.lab?.["claude-console"]?.env).toEqual({ ANTHROPIC_API_KEY: key });
 
+    // lab keeps the profile but drops its key: the read back says it is not the key written
+    made.strip.add("lab");
+    expect(
+      await made.add({
+        harness: "claude",
+        kind: "apikey",
+        servers: ["lab"],
+        name: "dropped",
+        secret: key,
+      }),
+    ).toEqual({
+      kind: "added",
+      servers: [
+        {
+          server: "lab",
+          name: "lab",
+          id: "claude-dropped",
+          state: "failed",
+          why: "Paseo did not keep the profile",
+        },
+      ],
+    });
+    made.strip.clear();
+
     // a Codex key here goes to codex login, on its stdin
     expect(
       await made.add({
@@ -853,6 +877,18 @@ test("Replace token: a token that runs on another server, or on another profile 
       why: "This token already runs on Home as claude-work.",
     });
     expect(existsSync(`${own}/settings.json`)).toBe(false);
+
+    // an API key here is not a token: a server that cannot be read does not stop its replace
+    const keys = made.folder("claude-keys");
+    mkdirSync(keys, { recursive: true });
+    writeFileSync(`${keys}/settings.json`, JSON.stringify({ env: { ANTHROPIC_API_KEY: "key-test-old" } }));
+    made.providers.home["claude-keys"] = { extends: "claude", env: { CLAUDE_CONFIG_DIR: keys } };
+    made.broken.add("lab");
+    expect(await replace("claude-keys", "key-test-new-abcdefgh")).toEqual({ kind: "saved" });
+    expect(JSON.parse(readFileSync(`${keys}/settings.json`, "utf8")).env).toEqual({
+      ANTHROPIC_API_KEY: "key-test-new-abcdefgh",
+    });
+    made.broken.clear();
 
     // a Codex key has no fingerprint: it goes to codex login as it is
     expect(await replace("codex-work", TOKEN)).toEqual({ kind: "saved" });

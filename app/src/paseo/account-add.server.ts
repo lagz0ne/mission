@@ -393,9 +393,11 @@ export const printKept = operation({
     const { at, harness, env, print } = input;
     const kept = await keptEnv.run({ input: { home: at === undefined, base: harness, env } });
     const secret = secretOf.run({ input: { ...kept, ...env } });
-    if (secret.kind !== "token") return at === undefined ? "unread" : "other";
+    if (secret.kind === "none") return at === undefined ? "unread" : "other";
 
-    const same = printOf.run({ input: { prefix: "tok", secret: secret.secret } }) === print;
+    // a token's fingerprint is "tok:", an API key's "key:", as the book names them
+    const prefix = secret.kind === "token" ? "tok" : "key";
+    const same = printOf.run({ input: { prefix, secret: secret.secret } }) === print;
     return same ? "kept" : "other";
   },
 });
@@ -923,9 +925,25 @@ export const accountAdd = operation({
 
     const servers = [];
     for (const target of picked.chosen) {
-      servers.push(await addOn.run({ input: { target, ask, slug, secret, print: "" } }));
+      // a Claude API key is read back by its fingerprint too (codex login confirms a Codex key itself)
+      const keyed = secret && ask.harness === "claude";
+      const print = keyed ? printOf.run({ input: { prefix: "key", secret } }) : "";
+      servers.push(await addOn.run({ input: { target, ask, slug, secret, print } }));
     }
     return { kind: "added", servers };
+  },
+});
+
+/**
+ * Whether a Claude profile of this server holds an API key, not a token: a replace keeps its kind (claudeToken), and a
+ * key is not a token that runs on one server, so the token guard is not for it.
+ */
+const holdsKey = operation({
+  label: "accounts.add.replace.key",
+  depends: { keptEnv },
+  run: async ({ keptEnv }, { input: env }: { input: Record<string, string> }) => {
+    const kept = { ...(await keptEnv.run({ input: { home: true, base: "claude", env } })), ...env };
+    return Boolean(kept.ANTHROPIC_API_KEY) && !kept.CLAUDE_CODE_OAUTH_TOKEN;
   },
 });
 
@@ -958,9 +976,29 @@ const replaceWhy = operation({
 export const tokenReplace = operation({
   label: "accounts.add.replace",
   input: paseoApi["profiles.token"].input,
-  depends: { link, configAt, targetsOf, printOf, printLocks, tokenGuard, replaceWhy, profileToken },
+  depends: {
+    link,
+    configAt,
+    targetsOf,
+    printOf,
+    printLocks,
+    tokenGuard,
+    replaceWhy,
+    profileToken,
+    holdsKey,
+  },
   run: async (
-    { link, configAt, targetsOf, printOf, printLocks, tokenGuard, replaceWhy, profileToken },
+    {
+      link,
+      configAt,
+      targetsOf,
+      printOf,
+      printLocks,
+      tokenGuard,
+      replaceWhy,
+      profileToken,
+      holdsKey,
+    },
     { input },
   ): Promise<ProfileTokenSaved> => {
     const got = await configAt.run({ input: undefined });
@@ -968,6 +1006,7 @@ export const tokenReplace = operation({
     // the base as profileToken finds it: Paseo's own claude, with a folder of its own, is guarded too
     const set = got.config.providers?.[input.id];
     if ((set?.extends ?? input.id) !== "claude") return profileToken.run({ input });
+    if (await holdsKey.run({ input: set?.env ?? {} })) return profileToken.run({ input });
 
     const print = printOf.run({ input: { prefix: "tok", secret: input.token.trim() } });
     return printLocks.run(print, async () => {
