@@ -223,37 +223,84 @@ const remoteStatus = operation({
 /** The env keys a remote login check may see on a provider: its login folder, and the compact keys (no login). */
 const COMPACT: readonly string[] = Object.values(COMPACT_KEYS);
 
+/** The env keys of a credential Accounts > Add an account writes on a linked server (a Claude token, or an API key). */
+const CREDENTIALS: readonly string[] = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
+
+/**
+ * Whether a linked server's Claude profile is one Accounts > Add an account wrote there: no folder, one credential that
+ * is not empty, and nothing else but the compact keys. Its token is not run in a terminal there (it would sit on a
+ * command line); its usage read says when it fails.
+ */
+const credentialOf = operation({
+  label: "accounts.login.credential",
+  run: (
+    _,
+    { input: { base, env } }: { input: { base: string; env: Readonly<Record<string, string>> } },
+  ) => {
+    const names = Object.keys(env);
+    const held = names.filter((name) => CREDENTIALS.includes(name) && env[name]);
+    if (base !== "claude" || held.length !== 1) return false;
+
+    return names.every((name) => CREDENTIALS.includes(name) || COMPACT.includes(name));
+  },
+});
+
+/**
+ * A login on a linked server: a credential Add wrote there counts; else its CLI checks the login folder there, when that
+ * folder is all of the login (the compact keys Mission writes may sit next to it); else not known ("").
+ */
+const remoteLogin = operation({
+  label: "accounts.login.remote",
+  depends: { remoteStatus, credentialOf },
+  run: async (
+    { remoteStatus, credentialOf },
+    {
+      input: { server, entry, env },
+    }: {
+      input: {
+        server: string;
+        entry: Pick<AccountEntry, "id" | "base">;
+        env: Readonly<Record<string, string>>;
+      };
+    },
+  ) => {
+    const { base } = entry;
+    const key = base === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR";
+    const folder = env[key] ?? "";
+    // a profile of its own with no folder: only a credential Add wrote can be its login
+    const bare = entry.id !== base && !folder;
+    if (bare && credentialOf.run({ input: { base, env } })) return "yes";
+
+    const alone = Object.keys(env).every((name) => name === key || COMPACT.includes(name));
+    if (bare || !alone) return "";
+    return remoteStatus.run({ input: { server, base, folder } });
+  },
+});
+
 /**
  * No server fallback. Custom providers with no distinct home or explicit credential are unverifiable. The remote check
  * passes only the login folder to the CLI; the compact keys Mission writes are allowed next to it.
  */
 export const accountLogin = operation({
   label: "accounts.login",
-  depends: { link, remoteStatus, signedIn },
+  depends: { link, signedIn, remoteLogin },
   run: async (
-    { link, remoteStatus, signedIn },
+    { link, signedIn, remoteLogin },
     {
       input,
     }: { input: { server: string; entry: Pick<AccountEntry, "id" | "base">; set?: Provider } },
   ) => {
     const { server, entry, set } = input;
-    const canCheck = (folder: string, key: string, env: Record<string, string>) =>
-      (entry.id === entry.base || folder) &&
-      Object.keys(env).every((name) => name === key || COMPACT.includes(name));
-
     const { base } = entry;
     if (!["codex", "claude"].includes(base)) return "";
-    const env = set?.env ?? {};
-    const key = base === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR";
-    const folder = env[key] ?? "";
 
+    const env = set?.env ?? {};
     const home = identity.parse(await link.call("getLastServerInfoMessage", [])).serverId;
     if (home === server) {
       return (await signedIn.run({ input: { base, env, custom: entry.base !== entry.id } }))
         .signedIn;
     }
-    if (!canCheck(folder, key, env)) return "";
-    return remoteStatus.run({ input: { server, base, folder } });
+    return remoteLogin.run({ input: { server, entry, env } });
   },
 });
 
