@@ -31,7 +31,8 @@
     "golden:record": "bun scripts/golden-record.ts",
     "golden:record-hooks": "bun scripts/golden-record-hooks.ts",
     "stamp": "bun scripts/stamp.ts",
-    "live:compare": "bun scripts/live-compare.ts"
+    "live:compare": "bun scripts/live-compare.ts",
+    "tla": "bun scripts/tla.ts"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.22.3",
@@ -43,6 +44,7 @@
     "react": "19.1.0",
     "react-native": "0.81.5",
     "react-test-renderer": "19.1.0",
+    "tla": "0.0.24",
     "typescript": "^5.9.3",
     "vite": "npm:@voidzero-dev/vite-plus-core@1.0.0",
     "vite-plus": "1.0.0",

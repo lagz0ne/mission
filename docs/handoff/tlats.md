@@ -3,7 +3,7 @@
 Lead: see `mission who mission/tlats`. Opened 2026-12-22.
 Mode: solo (2026-12-22).
 Doer: none.
-Accepted: not yet. The human's yes is needed before anyone builds (leg ask-build).
+Accepted: 2026-12-22, the human: "Yes to ask-build with the Tinker additions: pin tla 0.0.24, export or extract ops where needed".
 
 ## Mission
 Build formal checks of the mission apps step by step with TLA-ts (npm package `tla`, github.com/aidenybai/tla-ts):
