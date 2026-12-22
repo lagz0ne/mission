@@ -453,7 +453,9 @@ function AdminSpot({ project, slug }: Key) {
 function ChatPane({ project, slug, lead }: Key & { lead: string }) {
   return (
     <DoerOf project={project} slug={slug}>
-      {(doer, server) => <Chats project={project} slug={slug} lead={lead} doer={doer} doerServer={server} />}
+      {(doer, server, known) => (
+        <Chats project={project} slug={slug} lead={lead} doer={doer} doerServer={server} known={known} />
+      )}
     </DoerOf>
   );
 }
@@ -465,7 +467,8 @@ function Chats({
   lead,
   doer,
   doerServer,
-}: Key & { lead: string; doer?: Agent; doerServer?: string }) {
+  known,
+}: Key & { lead: string; doer?: Agent; doerServer?: string; known: boolean }) {
   const shown = useData(chat);
   const brief = useRun(setChat);
   const fold = useRun(setBrief);
@@ -599,7 +602,7 @@ function Chats({
             }
           />
         </div>
-        <DoerOver project={project} slug={slug} lead={lead} doer={doer} how={how} />
+        <DoerOver project={project} slug={slug} lead={lead} doer={doer} how={how} known={known} />
       </div>
     </section>
   );
@@ -607,8 +610,9 @@ function Chats({
 
 /**
  * The doer over the lead's chat (Chats): full screen on a phone, or in the main place as the brief's switch puts it,
- * with ‹ Lead back. In the main place its box takes the keys, and the lead's asks stay in sight over it; a doer that
- * ends there goes back to Lead.
+ * with ‹ Lead back. In the main place its box takes the keys, and the lead's asks stay in sight over it. A doer at rest
+ * (closed: its daemon let its session go; a message wakes it) stays there; one gone from the list (archived) goes back
+ * to Lead. A list not read yet (known false: its daemon out of reach) is not gone.
  */
 function DoerOver({
   project,
@@ -616,20 +620,25 @@ function DoerOver({
   lead,
   doer,
   how,
-}: Key & { lead: string; doer?: Agent; how: string }) {
-  if (!doer || (how !== "full" && how !== "main")) return null;
+  known,
+}: Key & { lead: string; doer?: Agent; how: string; known: boolean }) {
+  if (!doer) return how === "main" && known ? <BackToLead project={project} slug={slug} /> : null;
+  if (how !== "full" && how !== "main") return null;
 
   return <DoerScreen project={project} slug={slug} lead={lead} doer={doer} main={how === "main"} />;
+}
+
+/** The doer is gone from the list (archived) while its chat was in the main place: back to Lead (DoerOver). */
+function BackToLead({ project, slug }: Key) {
+  const show = useRun(showDoer);
+
+  return <span hidden ref={(node) => (node ? show.run({ input: { key: `${project}/${slug}`, how: "" } }) : undefined)} />;
 }
 
 /** The doer's chat over the lead's (DoerOver); main: in the main place, wide. */
 function DoerScreen({ project, slug, lead, doer, main }: Key & { lead: string; doer: Agent; main: boolean }) {
   const show = useRun(showDoer);
   const key = `${project}/${slug}`;
-  // the doer ended while its chat was in the main place: back to Lead
-  if (main && doer.status === "closed") {
-    return <span hidden ref={(node) => (node ? show.run({ input: { key, how: "" } }) : undefined)} />;
-  }
 
   return (
     <section
@@ -687,13 +696,13 @@ function DoerScreen({ project, slug, lead, doer, main }: Key & { lead: string; d
   );
 }
 
-/** An agent's state in words, as a mission's row says its lead's. */
+/** An agent's state in words, as a mission's row says its lead's; closed is at rest too (a message wakes it). */
 const stateWord = new Map([
   ["running", "at work"],
   ["initializing", "starting"],
   ["idle", "at rest"],
   ["error", "error"],
-  ["closed", "closed"],
+  ["closed", "at rest"],
 ]);
 
 /**
@@ -916,7 +925,7 @@ function DoerBlock({ project, slug, lead }: Key & { lead: string }) {
 /** The doer's block (DoerBlock): its words, and the switch of the main place. */
 function DoerSwitch({ project, slug, doer, server, lead }: Key & { doer: Agent; server?: string; lead: string }) {
   const key = `${project}/${slug}`;
-  const onDoer = useData(doerShown, (all) => all[key] === "main") && doer.status !== "closed";
+  const onDoer = useData(doerShown, (all) => all[key] === "main");
   const show = useRun(showDoer);
   const side = "rounded-[5px] px-2 py-0.5 aria-pressed:bg-muted aria-pressed:text-foreground hover:text-foreground";
 
@@ -947,8 +956,7 @@ function DoerSwitch({ project, slug, doer, server, lead }: Key & { doer: Agent; 
           <button
             type="button"
             aria-pressed={onDoer}
-            disabled={doer.status === "closed"}
-            className={cn(side, "disabled:opacity-50")}
+            className={side}
             onClick={() => show.run({ input: { key, how: "main" } })}
           >
             Doer

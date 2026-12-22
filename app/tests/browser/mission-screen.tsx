@@ -199,6 +199,8 @@ export async function openMission(
     onHosts?: Record<string, object>;
     /** Leads on a linked host ("far", online), by slug: their status, as that host's daemon lists them. */
     farLeads?: Record<string, string>;
+    /** Doers on that linked host, by slug: their status (id `doer-<slug>`), as its daemon lists them. */
+    farDoers?: Record<string, string>;
     /** A retire (mission.run) answers only once this holds no more: a test sees the page while it runs. */
     runHold?: { held: Promise<void> };
     /** An answer (ask.answer) answers only once this holds no more: a test types on while it runs. */
@@ -316,7 +318,8 @@ export async function openMission(
         setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
         return () => undefined;
       },
-      hosts: async () => (given.farLeads ? farHosts : { self: { label: "home" }, hosts: [] }),
+      hosts: async () =>
+        given.farLeads || given.farDoers ? farHosts : { self: { label: "home" }, hosts: [] },
       follow: (agent, _listener, server, ended) => {
         follows.push(`${agent} ${server ?? "home"}`);
         if (ended) endOf.set(agent, ended);
@@ -324,13 +327,16 @@ export async function openMission(
       },
       watchHost: (_server, listener) => {
         farTell.listener = listener;
-        const far = Object.entries(given.farLeads ?? {}).map(([slug, status]) => {
-          const one = lead(`far-${slug}`, slug, status);
-          return {
-            ...one,
-            agent: { ...one.agent, pendingPermissions: given.farAsks?.[slug] ?? [] },
-          };
-        });
+        const far = [
+          ...Object.entries(given.farLeads ?? {}).map(([slug, status]) => {
+            const one = lead(`far-${slug}`, slug, status);
+            return {
+              ...one,
+              agent: { ...one.agent, pendingPermissions: given.farAsks?.[slug] ?? [] },
+            };
+          }),
+          ...Object.entries(given.farDoers ?? {}).map(([slug, status]) => doer(slug, status)),
+        ];
         const told = setTimeout(
           () => listener({ kind: "all", entries: JSON.parse(JSON.stringify(far)) }),
           0,

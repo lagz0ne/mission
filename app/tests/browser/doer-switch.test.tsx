@@ -197,7 +197,39 @@ test("on Lead, the doer's row docks its chat under the block, its box says the d
   await expect.poll(() => main(element)).not.toBeNull();
 });
 
-test("a doer that ends while its chat is in the main place goes back to Lead", async () => {
+test("a doer gone from the list (archived) while its chat is in the main place goes back to Lead", async () => {
+  await browser.viewport(1440, 900);
+  const { element, pairNow, close } = await open({ status: "running" });
+  onTestFinished(close);
+
+  await expect.poll(() => side(element, "Doer"), { timeout: 10_000 }).toBeDefined();
+  await click(side(element, "Doer"));
+  await expect.poll(() => main(element), { timeout: 10_000 }).not.toBeNull();
+  pairNow({ pair: "idle" }, {});
+  await expect.poll(() => main(element), { timeout: 10_000 }).toBeNull();
+  expect(element.querySelector("[data-lead-chat]")?.hasAttribute("inert")).toBe(false);
+  expect(block(element)).toBeNull();
+  // the choice went back to Lead: a new doer starts there, its chat not put in the main place by itself
+  pairNow(
+    { pair: "idle" },
+    {
+      pair: {
+        status: "running",
+        at: "2026-12-22T14:00:00Z",
+        id: "doer-new",
+        since: "2026-12-22T14:00:00Z",
+      },
+    },
+  );
+  await expect
+    .poll(() => side(element, "Lead")?.getAttribute("aria-pressed"), { timeout: 10_000 })
+    .toBe("true");
+  expect(main(element)).toBeNull();
+});
+
+// B2 (the lead, 12-22): closed is at rest, not ended. Paseo lets an idle session go; a message wakes it (proved on a
+// scratch agent on the real daemon); only an archived doer leaves the list
+test("a doer that closes while its chat is in the main place stays there, at rest", async () => {
   await browser.viewport(1440, 900);
   const { element, pairNow, close } = await open({ status: "running" });
   onTestFinished(close);
@@ -206,8 +238,54 @@ test("a doer that ends while its chat is in the main place goes back to Lead", a
   await click(side(element, "Doer"));
   await expect.poll(() => main(element), { timeout: 10_000 }).not.toBeNull();
   pairNow({ pair: "idle" }, { pair: { status: "closed", at: "2026-12-22T13:00:00Z" } });
-  await expect.poll(() => main(element), { timeout: 10_000 }).toBeNull();
-  expect(element.querySelector("[data-lead-chat]")?.hasAttribute("inert")).toBe(false);
+  await expect
+    .poll(() => main(element)?.querySelector("header")?.textContent ?? "", { timeout: 10_000 })
+    .toContain("Doer · at rest");
+  expect(main(element)?.textContent).toContain("Doer line 12.");
+  expect(side(element, "Doer")?.getAttribute("aria-pressed")).toBe("true");
+  expect(element.querySelector("[data-lead-chat]")?.hasAttribute("inert")).toBe(true);
+});
+
+test("Doer opens a closed doer's chat in the main place: its timeline is read, and a message in its box goes to it", async () => {
+  await browser.viewport(1440, 900);
+  const { element, sends, close } = await open({ status: "closed" });
+  onTestFinished(close);
+
+  await expect
+    .poll(() => block(element)?.textContent ?? "", { timeout: 10_000 })
+    .toContain("at rest");
+  expect(block(element)?.textContent).not.toContain("closed");
+  expect(side(element, "Doer")?.hasAttribute("disabled")).toBe(false);
+  await click(side(element, "Doer"));
+  await expect
+    .poll(() => main(element)?.textContent ?? "", { timeout: 10_000 })
+    .toContain("Doer line 12.");
+  const box = mainBox(element);
+  if (!box) throw new Error("no box in the main place");
+  box.focus();
+  await userEvent.type(box, "wake up{Enter}");
+  await expect.poll(() => sends).toContain("doer-pair home: wake up");
+});
+
+test("a closed doer on a linked host opens in the main place too, its timeline read from its host", async () => {
+  await browser.viewport(1440, 900);
+  const { element, follows, close } = await openMission("/m/mission/pair", {
+    missions: [mission("pair", legs)],
+    leads: { pair: "idle" },
+    farDoers: { pair: "closed" },
+    timelines: { "lead-pair": chatOf("Lead"), "doer-pair": chatOf("Doer") },
+    store: memoryStore(),
+    fill: true,
+  });
+  onTestFinished(close);
+
+  await expect.poll(() => side(element, "Doer"), { timeout: 10_000 }).toBeDefined();
+  expect(block(element)?.textContent).toContain("at rest");
+  await click(side(element, "Doer"));
+  await expect
+    .poll(() => main(element)?.textContent ?? "", { timeout: 10_000 })
+    .toContain("Doer line 12.");
+  expect(follows).toContain("doer-pair srv-far");
 });
 
 test("a phone: no switch; the doer full screen says who gets the words", async () => {
