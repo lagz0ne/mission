@@ -33,6 +33,10 @@ accounts.add.place failed writes{}
 accounts.add.place sent writes{}
 accounts.add.place written writes{}
 accounts.add.placed value writes{}
+accounts.add.replace failed writes{}
+accounts.add.replace refused writes{}
+accounts.add.replace saved writes{}
+accounts.add.replace.why refused writes{}
 accounts.add.route value writes{}
 accounts.add.saved value writes{}
 accounts.add.saved.here added writes{}
@@ -58,6 +62,8 @@ accounts.eligible value writes{}
 accounts.inventory value writes{}
 accounts.leads value writes{}
 accounts.login value writes{}
+accounts.login.credential value writes{}
+accounts.login.remote value writes{}
 accounts.logins.keep value writes{accounts.fixes,accounts.logins}
 accounts.logins.read failed writes{accounts.fixes,accounts.logins}
 accounts.logins.read read writes{accounts.fixes,accounts.logins}

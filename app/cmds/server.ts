@@ -21,7 +21,7 @@ import { firstData, screenPaths, screens } from "@/first.server";
 import { gate, gateRoutes, guard } from "@/gate.server";
 import { inspect } from "@/inspect";
 import { inspectServer } from "@/inspect/inspect.server";
-import { accountAdd } from "@/paseo/account-add.server";
+import { accountAdd, tokenReplace } from "@/paseo/account-add.server";
 import { accountBook } from "@/paseo/account-book.server";
 import { accountMove, accountWork } from "@/paseo/account-move.server";
 import { accountRetire } from "@/paseo/account-retire.server";
@@ -33,7 +33,7 @@ import { paseoServer } from "@/paseo/bridge.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { pairAccount } from "@/paseo/pairing.server";
-import { profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
+import { profileSignIn, profilesRead, usageRead } from "@/paseo/profiles.server";
 import { queueAction, queueDetail, queueFollow, queueRead } from "@/paseo/queue.server";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
@@ -248,7 +248,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.signin": profileSignIn,
-          "profiles.token": profileToken,
+          "profiles.token": tokenReplace,
           "scratch.make": scratchMake,
         },
         onStart,

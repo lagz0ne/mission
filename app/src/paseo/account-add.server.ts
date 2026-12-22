@@ -14,12 +14,12 @@ import {
   targetsOf,
 } from "./account-book.server";
 import type { AccountAdd, AccountAdded, AccountAddedOn } from "./account-contract";
-import { leadInventory, type Provider, type Settings } from "./accounts.server";
+import { liveAgents, type Provider, type Settings } from "./accounts.server";
 import { link } from "./bridge.server";
-import { paseoApi } from "./contract";
+import { paseoApi, type ProfileTokenSaved } from "./contract";
 import { fsModule, jsonOf, textOf } from "./own.server";
 import { settingsSaid } from "./profile-cli.server";
-import { claudeToken, codexToken, osModule, profilesHome } from "./profiles.server";
+import { claudeToken, codexToken, osModule, profilesHome, profileToken } from "./profiles.server";
 
 // Accounts > Add an account (docs/research/horrible-account/ux.md 5.1): a profile on each server picked, named by the
 // human, built on Claude Code or Codex. A subscription gets a folder of its own and signs in next; a token or an API
@@ -174,17 +174,20 @@ export const claudeTokenOff = operation({
   },
 });
 
-/** Why a token cannot come off its place yet: the leads that run on it there ("" when none). */
+/** Why a token cannot come off its place yet: the leads, else the chats, that run on it there ("" when none). */
 export const leadsWhy = operation({
   label: "accounts.add.leads",
-  depends: { leadInventory },
-  run: async ({ leadInventory }, { input: place }: { input: TokenPlace }) => {
-    const leads = (await leadInventory.run({ input: place.server })).filter(
+  depends: { liveAgents },
+  run: async ({ liveAgents }, { input: place }: { input: TokenPlace }) => {
+    const work = (await liveAgents.run({ input: place.server })).filter(
       (one) => one.provider === place.id,
     );
-    if (!leads.length) return "";
+    if (!work.length) return "";
 
-    const count = leads.length === 1 ? "1 lead runs" : `${leads.length} leads run`;
+    // a chat left on it would have no login once the token leaves
+    const leads = work.filter((one) => one.labels?.role === "lead").length;
+    const said = leads ? [leads, "lead"] : [work.length, "chat"];
+    const count = said[0] === 1 ? `1 ${said[1]} runs` : `${said[0]} ${said[1]}s run`;
     return `${count} on it on ${place.name}. Move them to another account there first (Move leads first opens its server row: Turn off moves them), then move the token.`;
   },
 });
@@ -692,12 +695,15 @@ export const tokenGuard = operation({
         print: string;
         move: boolean;
         listed: unknown;
+        /** the profile a replace writes to: its own place is not another one */
+        self?: string;
       };
     },
   ) => {
-    const { targets, here, print, move, listed } = input;
+    const { targets, here, print, move, listed, self } = input;
     const found = await tokenPlaces.run({ input: { targets, print } });
     if (found.kind === "failed") return { kind: "refused", why: found.why } as const;
+    const places = found.places.filter((one) => one.server !== here.id || one.id !== self);
 
     const read = targets.map((one) => one.id);
     const [offline] = await savedPlaces.run({ input: { print, read, listed } });
@@ -708,7 +714,7 @@ export const tokenGuard = operation({
       } as const;
     }
 
-    const same = found.places.find((one) => one.server === here.id);
+    const same = places.find((one) => one.server === here.id);
     if (same) {
       return {
         kind: "refused",
@@ -716,12 +722,12 @@ export const tokenGuard = operation({
       } as const;
     }
 
-    const [elsewhere] = found.places;
+    const [elsewhere] = places;
     if (!elsewhere) return { kind: "free" } as const;
     if (!move) {
       return { kind: "elsewhere", server: elsewhere.name, provider: elsewhere.id } as const;
     }
-    return heldOf.run({ input: found.places });
+    return heldOf.run({ input: places });
   },
 });
 
@@ -920,5 +926,62 @@ export const accountAdd = operation({
       servers.push(await addOn.run({ input: { target, ask, slug, secret, print: "" } }));
     }
     return { kind: "added", servers };
+  },
+});
+
+/** What a replace says when the token guard stops it: why, never the token. */
+const replaceWhy = operation({
+  label: "accounts.add.replace.why",
+  run: (
+    _,
+    {
+      input: guard,
+    }: {
+      input:
+        | { kind: "refused"; why: string }
+        | { kind: "elsewhere"; server: string; provider: string };
+    },
+  ): Extract<ProfileTokenSaved, { kind: "refused" }> =>
+    guard.kind === "refused"
+      ? guard
+      : {
+          kind: "refused",
+          why: `This token runs on ${guard.server} as ${guard.provider}. A token runs on one server: Add an account moves it here.`,
+        },
+});
+
+/**
+ * A new token for a Claude profile of this server (an account's Replace token): the token guard first, in its
+ * fingerprint's lock, as an add has it (codex on the ship review: a replace could run a token on two servers). The
+ * profile's own place does not count; a Codex key has no fingerprint, and goes as it is.
+ */
+export const tokenReplace = operation({
+  label: "accounts.add.replace",
+  input: paseoApi["profiles.token"].input,
+  depends: { link, configAt, targetsOf, printOf, printLocks, tokenGuard, replaceWhy, profileToken },
+  run: async (
+    { link, configAt, targetsOf, printOf, printLocks, tokenGuard, replaceWhy, profileToken },
+    { input },
+  ): Promise<ProfileTokenSaved> => {
+    const got = await configAt.run({ input: undefined });
+    if (got.kind === "failed") return { kind: "failed", error: got.error };
+    if (got.config.providers?.[input.id]?.extends !== "claude") return profileToken.run({ input });
+
+    const print = printOf.run({ input: { prefix: "tok", secret: input.token.trim() } });
+    return printLocks.run(print, async () => {
+      const listed = await link.call("listHosts", []).catch(() => null);
+      const targets = targetsOf.run({ input: listed });
+      const [here] = targets;
+      if (!here) return { kind: "refused", why: "Mission cannot tell which server this is." };
+
+      const self = input.id;
+      const guard = await tokenGuard.run({
+        input: { targets, here, print, move: false, listed, self },
+      });
+      if (guard.kind === "refused" || guard.kind === "elsewhere") {
+        return replaceWhy.run({ input: guard });
+      }
+      return profileToken.run({ input });
+    });
   },
 });

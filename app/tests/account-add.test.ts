@@ -15,7 +15,7 @@ import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { afterAll, expect, test } from "vite-plus/test";
 
-import { accountAdd, claudeTokenOff, freeId } from "@/paseo/account-add.server";
+import { accountAdd, claudeTokenOff, freeId, tokenReplace } from "@/paseo/account-add.server";
 import { printOf } from "@/paseo/account-book.server";
 import type { AccountAdd } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";
@@ -502,6 +502,19 @@ test("Move it here: refused while a lead runs on it there; else saved here first
     });
     expect(made.patched).toEqual([]);
 
+    // a chat on it, with no lead: it would be left with no login, so it is refused too
+    made.agents.lab = [
+      { id: "chat-1", provider: "claude-old" },
+      { id: "chat-2", provider: "claude-old" },
+      { id: "chat-3", provider: "claude-other" },
+    ];
+    expect(await made.add(ask)).toEqual({
+      kind: "refused",
+      why: "2 chats run on it on lab. Move them to another account there first (Move leads first opens its server row: Turn off moves them), then move the token.",
+      leads: { server: "lab", provider: "claude-old" },
+    });
+    expect(made.patched).toEqual([]);
+
     made.agents.lab = [];
     const answer = await made.add(ask);
     expect(answer).toEqual({
@@ -766,6 +779,68 @@ test("each ask that cannot be added says why, and writes nothing", async () => {
         input: { base: "claude-a", taken: ["claude-a", "claude-a-2"] },
       }),
     ).toBe("claude-a-3");
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("Replace token: a token that runs on another server, or on another profile here, is refused; its own is not", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  const work = made.folder("claude-work");
+  const codex = made.folder("codex-work");
+  mkdirSync(work, { recursive: true });
+  mkdirSync(codex, { recursive: true });
+  made.providers.home = {
+    "claude-work": { extends: "claude", env: { CLAUDE_CONFIG_DIR: work } },
+    "codex-work": { extends: "codex", env: { CODEX_HOME: codex } },
+  };
+  made.providers.lab = {
+    "claude-old": { extends: "claude", label: "old", env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } },
+  };
+  const replace = (id: string, token: string) =>
+    made.scope.run(tokenReplace, { input: { id, token } });
+  const kept = () => JSON.parse(readFileSync(`${work}/settings.json`, "utf8")).env;
+
+  try {
+    const there = {
+      kind: "refused",
+      why: "This token runs on lab as claude-old. A token runs on one server: Add an account moves it here.",
+    };
+    expect(await replace("claude-work", TOKEN)).toEqual(there);
+    expect(existsSync(`${work}/settings.json`)).toBe(false);
+
+    // gone from lab: saved here; saved again on the same profile, its own place is not another one
+    made.providers.lab = {};
+    expect(await replace("claude-work", TOKEN)).toEqual({ kind: "saved" });
+    expect(kept()).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN });
+    expect(await replace("claude-work", ` ${TOKEN} `)).toEqual({ kind: "saved" });
+
+    // another profile here has it now: refused, and nothing is written there
+    const twin = made.folder("claude-twin");
+    mkdirSync(twin, { recursive: true });
+    made.providers.home["claude-twin"] = { extends: "claude", env: { CLAUDE_CONFIG_DIR: twin } };
+    expect(await replace("claude-twin", TOKEN)).toEqual({
+      kind: "refused",
+      why: "This token already runs on Home as claude-work.",
+    });
+    expect(existsSync(`${twin}/settings.json`)).toBe(false);
+
+    // a server that cannot be read: no one can say the token is not there
+    made.broken.add("lab");
+    expect(await replace("claude-twin", "tok-test-2-abcdefgh")).toMatchObject({ kind: "refused" });
+    made.broken.clear();
+
+    // a Codex key has no fingerprint: it goes to codex login as it is
+    expect(await replace("codex-work", TOKEN)).toEqual({ kind: "saved" });
+    expect(made.fed).toEqual([`codex login --with-api-key CODEX_HOME the key`]);
+
+    // this server's config does not read: nothing is written
+    made.broken.add("home");
+    expect(await replace("claude-work", "tok-test-3-abcdefgh")).toEqual({
+      kind: "failed",
+      error: "home is down",
+    });
+    expect(kept()).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN });
   } finally {
     await made.scope.close();
   }
