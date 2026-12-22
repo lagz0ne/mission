@@ -8,9 +8,9 @@ import { cdp, page as browser } from "vite-plus/test/browser";
 // the Playwright provider's types: they give cdp()'s session its send()
 import type {} from "vite-plus/test/browser-playwright";
 
+import { Markdown } from "@/components/markdown";
 import { paseo } from "@/paseo";
 import type { Link } from "@/paseo/bridge.server";
-import { Markdown } from "@/components/markdown";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
 
@@ -63,7 +63,11 @@ const said = "Said at some length to fill the chat, and then some more of it. ";
 const item = (at: number) => {
   switch (at % 6) {
     case 0:
-      return { type: "user_message", text: `Ask ${at + 1}: look into the next part, please.`, messageId: `u${at}` };
+      return {
+        type: "user_message",
+        text: `Ask ${at + 1}: look into the next part, please.`,
+        messageId: `u${at}`,
+      };
     case 1:
       return {
         type: "assistant_message",
@@ -124,8 +128,17 @@ function named(value: number, source: unknown) {
   ];
 }
 
-/** The layout shift the page sees, but for what a tap moved; and what moved. */
-function shifts() {
+/** A step of the scroll, for a failure to name when a shift came (b-blank-rows: seen once in a full check, never alone).
+ *  It names the step a shift came in, not its cause (a picture asked for in one step can grow in the next); its
+ *  scrollTop is the one before that step's scroll. */
+type Step = { t: number; what: string };
+
+/** The step a shift came in: the last one that began before it. */
+const stepAt = (steps: Step[], t: number) =>
+  steps.filter((one) => one.t <= t).at(-1)?.what ?? "before the scroll";
+
+/** The layout shift the page sees, but for what a tap moved; and what moved, and in which step of the scroll. */
+function shifts(steps: Step[] = []) {
   const seen = { total: 0, moved: [""] };
   const watch = new PerformanceObserver((list) => {
     for (const one of list.getEntries()) {
@@ -134,7 +147,12 @@ function shifts() {
       const value = Number(Reflect.get(one, "value"));
       const sources: unknown = Reflect.get(one, "sources");
       seen.total += value;
-      seen.moved.push(...(Array.isArray(sources) ? sources : []).flatMap((source) => named(value, source)));
+      if (value > 0) {
+        seen.moved.push(`at ${Math.round(one.startTime)} ms, in ${stepAt(steps, one.startTime)}`);
+      }
+      seen.moved.push(
+        ...(Array.isArray(sources) ? sources : []).flatMap((source) => named(value, source)),
+      );
     }
   });
   watch.observe({ type: "layout-shift" });
@@ -185,16 +203,26 @@ async function scrollUpAndDown(width: number, height: number, scale: number) {
   if (!scroller) throw new Error("no chat");
   for (let at = 0; at < 10; at++) await frame();
 
-  const seen = shifts();
+  // each step: where the scroller is, the page's size and scale (a page that changed size moves every row)
+  const steps: Step[] = [];
+  const step = (what: string) =>
+    steps.push({
+      t: performance.now(),
+      what: `${what} (scrollTop ${Math.round(scroller.scrollTop)}, page ${innerWidth}x${innerHeight}@${devicePixelRatio}, ${scroller.querySelectorAll("[data-at]").length} lines)`,
+    });
+  const seen = shifts(steps);
   for (let at = 0; at < 20; at++) {
+    step(`up ${at + 1}`);
     scroller.scrollBy(0, -1200);
     await new Promise((done) => setTimeout(done, 200));
   }
   for (let at = 0; at < 40 && scroller.scrollTop < -1; at++) {
+    step(`down ${at + 1}`);
     scroller.scrollBy(0, 1200);
     await new Promise((done) => setTimeout(done, 120));
   }
   const top = scroller.scrollTop;
+  step("at the foot");
   for (let at = 0; at < 10; at++) await frame();
   // pictures did load and draw while the page was watched: a green is not a chat with none
   const loaded = [...host.querySelectorAll("img")].filter(
