@@ -213,6 +213,24 @@ test("the Archived page is no chat: the server reads no timeline for an agent na
   await scope.close();
 });
 
+test("a direct terminal link, cold, gets the first page: the frame draws before the socket opens (b-term-start)", async () => {
+  const scope = await server(async () => page);
+  const fetch = scope.resolve(routes).fetch;
+
+  // the paths Bun serves the first page on, kept by hand beside the table
+  expect(screenPaths).toEqual(
+    expect.arrayContaining(["/terminals", "/terminals/:terminal", "/workspaces/:space/terminals"]),
+  );
+  for (const path of ["/terminals", "/terminals/t1", "/workspaces/w1/terminals"]) {
+    const reply = await fetch(new Request(`https://mission.test${path}`), scope);
+    if (!reply) throw new Error(`no first page for ${path}`);
+    const { first } = await read(reply);
+    expect(first, path).toMatchObject({ agents: [{ id: "a1" }], reach: "on" });
+    expect(first.chat, path).toBeUndefined();
+  }
+  await scope.close();
+});
+
 test("a reload of Engines, or of the old Accounts link, gets the first page", () => {
   expect(screenPaths).toEqual(
     expect.arrayContaining([

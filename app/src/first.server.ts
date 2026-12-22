@@ -36,7 +36,20 @@ export const firstPage = operation({
     signedIn,
   },
   run: async (
-    { shell, missions, order, agents, far, farDoers, hosts, spaces, reach, timeline, request, signedIn },
+    {
+      shell,
+      missions,
+      order,
+      agents,
+      far,
+      farDoers,
+      hosts,
+      spaces,
+      reach,
+      timeline,
+      request,
+      signedIn,
+    },
     { input },
   ) => {
     // No session: the sign-in page first (src/gate.server.ts).
@@ -104,6 +117,10 @@ export const screens = {
   "GET /settings/plugins/{plugin}/{screen}": firstPage,
   "GET /plugins/{plugin}/{screen}": firstPage,
   "GET /tinker": firstPage,
+  // a direct terminal link, cold: its frame draws at once, not the splash till the socket opens (b-term-start)
+  "GET /terminals": firstPage,
+  "GET /terminals/{terminal}": firstPage,
+  "GET /workspaces/{space}/terminals": firstPage,
 } as const;
 
 /** The same screens as Bun route patterns, so they reach the route table before the static page. */
@@ -123,6 +140,9 @@ export const screenPaths = [
   "/settings/plugins/:plugin/:screen",
   "/plugins/:plugin/:screen",
   "/tinker",
+  "/terminals",
+  "/terminals/:terminal",
+  "/workspaces/:space/terminals",
 ];
 
 /** The built page the screens are made from. */
