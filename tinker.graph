@@ -2,7 +2,7 @@
 account.heartbeatOuts exits{value} faults{} reads{?} writes{?} calls{} uses{?} tree{if ?? catch && ?:(.find) && ?:(.find) ?: .flatMap(|| if || if ?: ?:)} own{17} depth{2} reach{0} weight{17}
 account.limit-reset exits{value} faults{} reads{} writes{} calls{account.wall,account.zone-time} uses{} tree{if if ?? ?: ?? fn(account.zone-time) ?? if(account.wall ??(.map .find)) account.wall ?:} own{5} depth{2} reach{2} weight{7}
 account.limits exits{value} faults{} reads{} writes{} calls{account.limit-reset} uses{} tree{.flatMap(||(??) ?:(account.limit-reset ?? ||(??)))} own{4} depth{4} reach{3} weight{29}
-account.moves exits{value} faults{} reads{?} writes{?} calls{account.pick,account.rooms} uses{} tree{?? ?:(??) account.rooms .filter .map if .flatMap(?? || &&(??) if account.pick ?? || if ?: || if ?? ?? ??)} own{14} depth{4} reach{2} weight{79}
+account.moves exits{value} faults{} reads{?} writes{?} calls{account.pick,account.rooms} uses{} tree{?? ?:(??) account.rooms .filter .map if .flatMap(?? || &&(??) if account.pick ?? || if ?: && ?: || if ?? ?? ??)} own{17} depth{4} reach{2} weight{82}
 account.pick exits{value} faults{} reads{?} writes{?} calls{account.rooms} uses{} tree{account.rooms ?? fn(?:(account.rooms .find)) if(?:) .map(?:(?:)) .sort(if if(||(|| ||)) ||(?? ??)) if ?: if if ?:} own{23} depth{4} reach{1} weight{52}
 account.resumes exits{value} faults{} reads{?} writes{?} calls{account.rooms} uses{} tree{?:(??) account.rooms .flatMap(.find ||(??) if)} own{4} depth{4} reach{1} weight{33}
 account.rooms exits{value} faults{} reads{?} writes{?} calls{} uses{} tree{if fn(.find if if(||) .filter(||) .flatMap(?:(?:)) .filter(??) ??(.map .filter .sort) ?: ?:(.map)) ?? .filter(||) .map(?? .filter(&&) .map if && ?: ||(.find) && ?:)} own{29} depth{4} reach{0} weight{29}
@@ -220,7 +220,7 @@ outside . files{3} lines{24}
 outside app files{527} lines{97482}
 outside bin files{5} lines{370}
 outside client files{3} lines{160}
-outside scripts files{48} lines{5092}
-outside server files{75} lines{9531}
-outside shared files{3} lines{95}
-outside test files{147} lines{18195}
+outside scripts files{48} lines{5360}
+outside server files{76} lines{9902}
+outside shared files{3} lines{96}
+outside test files{150} lines{18894}
