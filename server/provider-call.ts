@@ -5,8 +5,8 @@
 //   its parent is `mission mcp`;
 //   that one's parent is not a shell, has the same PASEO_AGENT_ID (Paseo puts it in the provider's environment), and
 //   holds the write end of the server's stdin (so a shell's `exec mission mcp` or `x | mission mcp` stays a shell);
-//   and above that one, through a few processes with no agent id and no shell (Paseo 0.22.3: a node launcher helper,
-//   then the "Paseo Daemon" worker), the Paseo daemon of this home (the pid in paseo.pid).
+//   and above that one the Paseo daemon of this home (the pid in paseo.pid): its parent, or through the "Paseo Daemon"
+//   worker, or (Paseo 0.22.3) through a node -e launcher helper and the worker; each one no agent and no shell.
 // All agents run as one Unix user, so this is a guard rail against drift, not a wall (roles.md).
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
@@ -78,39 +78,48 @@ export function daemonPids(homes: readonly string[]): number[] {
   return out;
 }
 
-/** Does argv run `mission mcp` (the bin, a versioned bin, or bun on cmds/mission.ts)? */
+/** The argv of `mission mcp` as cmds/mission.ts runs it, and no other: the bin (any name: the config word self may
+ *  rename it) and "mcp", or a runtime, a script and "mcp". */
 export function isMissionMcp(argv: readonly string[]): boolean {
-  const i = argv.indexOf("mcp");
-  return i >= 1 && /(^|\/)(mission([.-][^/]*)?|mission\.ts)$/.test(argv[i - 1] ?? "");
+  return (argv.length === 2 && argv[0] !== "" && argv[1] === "mcp") || (argv.length === 3 && /\.[cm]?[jt]s$/.test(argv[1] ?? "") && argv[2] === "mcp");
 }
+/** Paseo 0.22.3's launcher helper: node -e with its script. */
+const isLauncher = (argv: readonly string[]): boolean => /(^|\/)node[^/]*$/.test(argv[0] ?? "") && argv[1] === "-e";
 
-/** The tool path from a `mission mcp` up: its provider (the same agent id, no shell, holding the write end of its stdin),
- *  then processes with no agent id and no shell, up to a daemon in paseo.pid within DAEMON_DEPTH. why: "" when it is the
- *  tool path, else the step that fails; chain: the pids it read, from the server up (scripts/tool-path-probe.ts prints it). */
+/** The tool path from a `mission mcp` up: its provider (the same agent id, no shell, holding the other end of its stdin),
+ *  then the daemon in paseo.pid in one of the shapes Paseo runs a provider in: under the daemon; under its worker; or
+ *  (0.22.3, live-7b 12-22) under a node -e launcher helper under the worker. Each process on the way has a name, no
+ *  agent id and is no shell; anything else fails closed. why: "" when it is the tool path, else the step that fails;
+ *  chain: the pids it read, from the server up (scripts/tool-path-probe.ts prints it). */
 export function toolPath(o: { mcp: number; agentId: string; daemons: readonly number[]; proc: Proc }): { why: string; chain: number[] } {
   const { proc, mcp } = o;
   if (o.agentId === "") return { why: "no agent id", chain: [] };
   if (o.daemons.length === 0) return { why: "no daemon pid in the homes (paseo.pid)", chain: [] };
-  if (!proc.cmdline(mcp).slice(1).includes("mcp")) return { why: `${mcp} is no mission mcp`, chain: [mcp] };
+  if (!isMissionMcp(proc.cmdline(mcp))) return { why: `${mcp} is no mission mcp`, chain: [mcp] };
   const provider = proc.ppid(mcp);
   if (provider === null) return { why: "the server has no parent", chain: [mcp] };
-  const chain = [mcp, provider];
-  if (SHELLS.has(proc.comm(provider))) return { why: `its parent ${provider} is a shell (${proc.comm(provider)})`, chain };
+  const chain = [mcp, provider], comm = proc.comm(provider);
+  if (comm === "" || SHELLS.has(comm)) return { why: `its parent ${provider} is a shell or has no name (${comm})`, chain };
   if (proc.agentId(provider) !== o.agentId) return { why: `its parent ${provider} is not this agent`, chain };
   const peer = proc.stdinPeer(mcp);
   if (peer === "" || !proc.writes(provider).includes(peer)) return { why: `its parent ${provider} does not hold the other end of its stdin`, chain };
-  // up from the provider to the daemon (live-7b, 12-22): on Paseo 0.22.3 the provider's parent is a node launcher helper,
-  // its parent the "Paseo Daemon" worker, its parent the daemon in paseo.pid. Each one on the way is no agent (a wrapper
-  // under the provider has the agent's id) and no shell (a terminal the daemon opened stays a shell).
-  let up = proc.ppid(provider);
-  for (let n = 0; up !== null && n < DAEMON_DEPTH; n++) {
-    chain.push(up);
-    if (proc.agentId(up) !== "") return { why: `${up} (${proc.comm(up)}) above the provider has an agent id`, chain };
-    if (SHELLS.has(proc.comm(up))) return { why: `${up} above the provider is a shell (${proc.comm(up)})`, chain };
-    if (o.daemons.includes(up)) return { why: "", chain };
-    up = proc.ppid(up);
-  }
-  return { why: `no daemon within ${DAEMON_DEPTH} processes above the provider`, chain };
+  // a process on the way up: a name, no agent id (a wrapper under the provider has the agent's), no shell (a terminal
+  // the daemon opened stays a shell)
+  const plain = (p: number): string => { const c = proc.comm(p); return c === "" ? `${p} above the provider has no name` : proc.agentId(p) !== "" ? `${p} (${c}) above the provider has an agent id` : SHELLS.has(c) ? `${p} above the provider is a shell (${c})` : ""; };
+  const up1 = proc.ppid(provider);
+  if (up1 === null) return { why: "the provider has no parent", chain };
+  chain.push(up1);
+  if (o.daemons.includes(up1)) return { why: "", chain };
+  const w1 = plain(up1), up2 = proc.ppid(up1);
+  if (w1 !== "" || up2 === null) return { why: w1 || `${up1} has no parent`, chain };
+  chain.push(up2);
+  if (o.daemons.includes(up2)) return { why: "", chain };
+  // three up: only through Paseo's launcher helper
+  if (!isLauncher(proc.cmdline(up1))) return { why: `no daemon above the provider in a shape Paseo runs it (${up1} is no node -e launcher)`, chain };
+  const w2 = plain(up2), up3 = proc.ppid(up2);
+  if (w2 !== "" || up3 === null) return { why: w2 || `${up2} has no parent`, chain };
+  chain.push(up3);
+  return o.daemons.includes(up3) ? { why: "", chain } : { why: "no daemon above the provider in a shape Paseo runs it", chain };
 }
 
 /** Does this process run for the stdio mission tools of the agent's own provider process, that the daemon started. */
@@ -118,5 +127,3 @@ export function providerCalls(o: { self: number; agentId: string; daemons: reado
   const mcp = o.proc.ppid(o.self);
   return mcp !== null && toolPath({ mcp, agentId: o.agentId, daemons: o.daemons, proc: o.proc }).why === "";
 }
-/** How many processes up from the provider the daemon may be: launcher, worker, daemon, and one to spare. */
-export const DAEMON_DEPTH = 4;

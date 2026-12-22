@@ -40,6 +40,11 @@ test("the 4-level chain of Paseo 0.22.3 (provider, launcher helper, worker, daem
   expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "node-MainThread", ["node"], "other-agent", "", []] }) })).toBe(false);
   expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "node-MainThread", ["node"], "?", "", []] }) })).toBe(false);
   expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [16, "node", ["node"], "", "", []], 16: [17, "node", ["node"], "", "", []], 17: [11, "node", ["node"], "", "", []] }) })).toBe(false);
+  // only Paseo's shapes: an unrelated helper with no id where the launcher is, a process with no name, a fourth hop
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "tmux: server", ["tmux"], "", "", []] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "", ["node", "-e", "x"], "", "", []] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 20: [15, "", ["claude"], ID, "", ["socket:[900]", "socket:[901]"]] }) })).toBe(false);
+  expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [16, "node-MainThread", ["node", "-e", "x"], "", "", []], 16: [11, "node-MainThread", ["node", "-e", "y"], "", "", []] }) })).toBe(false);
   expect(providerCalls({ self: 40, agentId: ID, daemons: [99], proc: tree(launched) })).toBe(false);
   // a terminal the daemon opened: worker -> zsh -> claude with an agent id set by hand: a shell
   expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 20: [25, "claude", ["claude"], ID, "", ["socket:[900]", "socket:[901]"]], 25: [11, "zsh", ["zsh"], "", "", []] }) })).toBe(false);
@@ -50,10 +55,11 @@ test("toolPath gives the chain it read, or the step that fails (scripts/tool-pat
   expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "zsh", ["zsh"], "", "", []] }) }).why).toBe("15 above the provider is a shell (zsh)");
   expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: tree({ ...launched, 30: [20, "mission", ["/x/mission", "mcp"], ID, "pipe:[77]", []] }) }).why).toBe("its parent 20 does not hold the other end of its stdin");
   expect(toolPath({ mcp: 30, agentId: ID, daemons: [], proc: tree(launched) }).why).toBe("no daemon pid in the homes (paseo.pid)");
-  expect(toolPath({ mcp: 30, agentId: ID, daemons: [99], proc: tree(launched) }).why).toBe("no daemon within 4 processes above the provider");
-  // which argv is mission mcp: the bin, a versioned bin, bun on cmds/mission.ts; not lead-mcp, not another program's mcp
-  for (const a of [["/x/mission", "mcp"], ["/x/mission.0.22.3-c515f51", "mcp"], ["bun", "/w/cmds/mission.ts", "mcp"], ["mission", "mcp"]]) expect(isMissionMcp(a)).toBe(true);
-  for (const a of [["/x/mission", "lead-mcp"], ["/x/paseo", "mcp"], ["mcp"], ["/x/missionary", "mcp"]]) expect(isMissionMcp(a)).toBe(false);
+  expect(toolPath({ mcp: 30, agentId: ID, daemons: [99], proc: tree(launched) }).why).toBe("no daemon above the provider in a shape Paseo runs it");
+  expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "tmux: server", ["tmux"], "", "", []] }) }).why).toBe("no daemon above the provider in a shape Paseo runs it (15 is no node -e launcher)");
+  // which argv is mission mcp, exactly as cmds/mission.ts runs it: the bin under any name (self), bun on a script
+  for (const a of [["/x/mission", "mcp"], ["/x/mission.0.22.3-c515f51", "mcp"], ["bun", "/w/cmds/mission.ts", "mcp"], ["/x/msn", "mcp"]]) expect(isMissionMcp(a)).toBe(true);
+  for (const a of [["/x/mission", "lead-mcp"], ["mcp"], ["/x/mission", "mcp", "--x"], ["/x/mission", "x", "mcp"], ["", "mcp"]]) expect(isMissionMcp(a)).toBe(false);
 });
 
 test("a shell is a shell: mission mcp under a shell, a command under the provider's shell, another agent's id, no daemon", () => {
