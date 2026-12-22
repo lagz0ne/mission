@@ -71,10 +71,26 @@ export const pinsOf = operation({
   },
 });
 
-/** Reads the provider's models (for the agent's folder) into `models`; a provider read once is not read again. */
+/** Where a provider's models are kept: the provider's name, or the server and it when a server is named. */
+export const modelsKey = operation({
+  label: "paseo.chat.models.key",
+  run: (_, { input: { server, provider } }: { input: { server?: string; provider: string } }) =>
+    server ? JSON.stringify([server, provider]) : provider,
+});
+
+/**
+ * Reads the provider's models (for the agent's folder) into `models`; a provider read once is not read again. One whose
+ * read failed is not asked again by the reads ahead either (bugee's sweep of live 0543: each chat warmed asked again,
+ * with the config, 128 times); `again`, a picker opened by hand, asks again.
+ */
 export const loadModels = operation({
   label: "paseo.chat.models.load",
-  input: z.object({ provider: z.string(), cwd: z.string(), server: z.optional(z.string()) }),
+  input: z.object({
+    provider: z.string(),
+    cwd: z.string(),
+    server: z.optional(z.string()),
+    again: z.optional(z.boolean()),
+  }),
   depends: {
     call: bridge.api["daemon.call"],
     models: models.controller,
@@ -82,13 +98,17 @@ export const loadModels = operation({
     pinned: pinned.controller,
     pinFirst,
     pinsOf,
+    modelsKey,
   },
   run: async (
-    { call, models, unlisted, pinned, pinFirst, pinsOf },
-    { input: { provider, cwd, server } },
+    { call, models, unlisted, pinned, pinFirst, pinsOf, modelsKey },
+    { input: { provider, cwd, server, again } },
   ) => {
-    const key = server ? JSON.stringify([server, provider]) : provider;
+    const key = modelsKey.run({ input: { server, provider } });
     if (models.get()[key] !== undefined) return { kind: "kept" } as const;
+
+    const failed = unlisted.get()[key];
+    if (failed !== undefined && !again) return { kind: "failed", error: failed } as const;
 
     // the pins come with the config of the same server; a config that does not read pins nothing
     const [config, answer] = await Promise.all([
@@ -143,7 +163,8 @@ export const openPicker = operation({
   depends: { picker: picker.controller, load: loadModels },
   run: ({ picker, load }, { input }) => {
     picker.set({ for: input.for, provider: input.provider, server: input.server, query: "" });
-    return load.run({ input: { provider: input.provider, cwd: input.cwd, server: input.server } });
+    const { provider, cwd, server } = input;
+    return load.run({ input: { provider, cwd, server, again: true } });
   },
 });
 

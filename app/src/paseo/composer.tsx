@@ -603,7 +603,7 @@ function ChatSettings({ current, server }: { current: Agent; server?: string }) 
       className="min-w-0 sm:relative"
       onToggle={(event) => {
         if (event.currentTarget.open) {
-          load.run({ input: { provider: row.provider, cwd: row.cwd, server } });
+          load.run({ input: { provider: row.provider, cwd: row.cwd, server, again: true } });
         }
       }}
       onKeyDown={(event) => {
@@ -706,7 +706,7 @@ function ProfileRow({
                       choice: provider === current.provider ? undefined : { provider },
                     },
                   });
-                  load.run({ input: { provider, cwd: current.cwd, server } });
+                  load.run({ input: { provider, cwd: current.cwd, server, again: true } });
                 }
                 profiles.reset();
               }}

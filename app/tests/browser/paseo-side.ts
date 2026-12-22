@@ -368,36 +368,45 @@ export const tabSide = () => [
   terms.api({ remote: memory.client }),
 ];
 
+type Joining = {
+  first: () => Capsule.Installable;
+  capsules: Capsules;
+  presets?: Presets;
+  clock?: Clock.Handle;
+  /** What the tab's scope observes: a test counts its spans. */
+  observe?: Scope.RootOptions["observe"];
+  /** The server's own presets beside its link's: a CLI it runs, say. */
+  server?: Extract<Presets, readonly unknown[]>;
+};
+
 /**
  * A server with Paseo's bridge on `fake`, and a tab joined to it: `first` makes the exits capsule each starts with; then the
  * wire, Paseo's half, then the tab's own capsules; the tab runs on `clock` when one is given. Closing the tab closes the server.
+ * It gives the starting scope (a router's context) and the ready one.
  */
-export async function joined(
-  fake: Link,
-  tab: {
-    first: () => Capsule.Installable;
-    capsules: Capsules;
-    presets?: Presets;
-    clock?: Clock.Handle;
-    /** What the tab's scope observes: a test counts its spans. */
-    observe?: Scope.RootOptions["observe"];
-    /** The server's own presets beside its link's: a CLI it runs, say. */
-    server?: Extract<Presets, readonly unknown[]>;
-  },
-) {
+export async function joining(fake: Link, tab: Joining) {
   const side = serverSide(fake);
   const server = await createScope({
     capsules: [tab.first(), ...side.capsules, memory.server({ services: side.services })],
     presets: [...side.presets, ...(tab.server ?? [])],
   }).ready;
-  const live = await createScope({
+
+  const starting = createScope({
     clock: tab.clock,
     observe: tab.observe,
     capsules: [tab.first(), memory.client({ peer: server }), ...tabSide(), ...tab.capsules],
     presets: tab.presets ?? [],
-  }).ready;
+  });
+  const live = await starting.ready;
+
   live.onClose(async () => {
     await server.close();
   });
+  return { starting, live };
+}
+
+/** As `joining`, the ready tab alone. */
+export async function joined(fake: Link, tab: Joining) {
+  const { live } = await joining(fake, tab);
   return live;
 }
