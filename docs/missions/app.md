@@ -9,7 +9,7 @@ input it takes has a place in Mission.
 Duke has not yet agreed to this page.
 
 Mode: mediator (2026-12-22), the human's word through mediator-2 (12-21): a lead and one doer.
-Doer: 0b2c27a9 (2026-12-22).
+Doer: 0b2c27a9-60b1-459a-8ec5-9dd02a3dff15 (2026-12-22).
 Owns: Mission's embedded Paseo (the private daemon, its server, the client pin, the CLI built on it), since 2026-12-22.
 Duke, 2026-12-22: "yo'll own the mission embedded from now on. Let's do such, and do update asap"; earlier "Updates: B, roll
 when idle": tested updates roll out by themselves when the daemon is idle, keeping work and provider settings, with a rollback.
