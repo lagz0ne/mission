@@ -15,12 +15,15 @@ export type CallStore = {
 
 export const STOPPED: Kept = { isError: true, text: "mission: home stopped during this call; it may have run. Read the ledger before retrying.\n" };
 const DAY = 24 * 3_600_000;
+// a host holds a call for its timeout (120 s) and may send it again: compaction keeps every row this young
+const HOLD_MS = 10 * 60_000;
 
 export function callStore(file: string | null, now: () => number = Date.now, keepMs = DAY, max = 500): CallStore {
   // key: agent and call id; a row with no result was running when it was written. The map's order is the order of
   // last write, so compaction drops the oldest rows, never a result just written.
   const rows = new Map<string, Row>(), running = new Map<string, Promise<Kept>>();
-  let lines = 0, broken = "";
+  // compaction runs when the file holds twice the rows it kept last time, and at least 2 × max
+  let lines = 0, broken = "", limit = 2 * max;
   if (file && existsSync(file)) try {
     const text = readFileSync(file, "utf8");
     for (const line of text.split("\n")) {
@@ -42,7 +45,8 @@ export function callStore(file: string | null, now: () => number = Date.now, kee
     const old = now() - keepMs, next = new Map<string, Row>();
     for (const [k, r] of rows) if (k !== row.key && (r.at >= old || running.has(k))) next.set(k, r);
     next.set(row.key, row);
-    for (const k of [...next.keys()].slice(0, Math.max(0, next.size - max))) if (!running.has(k)) next.delete(k);
+    const young = now() - Math.min(HOLD_MS, keepMs);
+    for (const k of [...next.keys()].slice(0, Math.max(0, next.size - max))) if (!running.has(k) && next.get(k)!.at < young) next.delete(k);
     return next;
   };
   // throws when the row is not on disk
@@ -53,7 +57,7 @@ export function callStore(file: string | null, now: () => number = Date.now, kee
     try { put(row); } catch (e) { broken = e instanceof Error ? e.message : String(e); throw e; }
   };
   const put = (row: Row) => {
-    if (file && lines + 1 > 2 * max) {
+    if (file && lines + 1 > limit) {
       const next = pruned(row);
       const temp = file + "." + process.pid + ".tmp";
       try { durable(temp, [...next.values()].map((r) => JSON.stringify(r) + "\n").join(""), "w"); renameSync(temp, file); syncDir(file); }
@@ -61,6 +65,7 @@ export function callStore(file: string | null, now: () => number = Date.now, kee
       rows.clear();
       for (const [k, r] of next) rows.set(k, r);
       lines = rows.size;
+      limit = Math.max(2 * max, 2 * rows.size);
       return;
     }
     if (file) {

@@ -130,15 +130,28 @@ test("after a failed write the store runs no new call, and home's restart repair
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
+test("compaction keeps every result a host may still send again for", async () => {
+  const d = dir();
+  try {
+    const file = join(d, ".link-calls.jsonl");
+    const store = callStore(file, Date.now, 60 * 60_000, 3);
+    for (let i = 0; i < 10; i++) await store.run("a", "c" + i, async () => ok("r" + i));
+    let ran = false;
+    expect(await callStore(file, Date.now, 60 * 60_000, 3).run("a", "c0", async () => { ran = true; return ok("again"); })).toEqual(ok("r0"));
+    expect(ran).toBe(false);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
 test("old calls are dropped after a day, and the file is compacted", async () => {
   const d = dir();
   try {
     const file = join(d, ".link-calls.jsonl");
     let t = 0;
     const store = callStore(file, () => t, 1000, 3);
-    for (let i = 0; i < 10; i++) await store.run("a", "c" + i, async () => ok("r" + i));
+    // a call each 2 s: each row is older than the kept time at the next compaction
+    for (let i = 0; i < 10; i++, t += 2000) await store.run("a", "c" + i, async () => ok("r" + i));
     expect(readFileSync(file, "utf8").trim().split("\n").length).toBeLessThanOrEqual(6);
-    t = 5000;
+    t += 5000;
     await store.run("a", "late", async () => ok("late"));
     let ran = false;
     await callStore(file, () => t, 1000, 3).run("a", "c9", async () => { ran = true; return ok("new"); });

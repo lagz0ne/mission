@@ -33,21 +33,32 @@ export const checks = defineRpc({
 type Check = (seconds: string, sha?: string) => Promise<z.infer<typeof checks.output>>;
 type Result = z.infer<typeof result>;
 type Push = (call: Call) => Promise<void>;
-type Session = { push: Push; pending: Map<string, { finish(r: Result): void; check?: Check }> };
+// a session without push lost its home link: its pending calls wait for home to dial again, each until its own timer
+type Pending = { finish(r: Result): void; check?: Check; call: Call; again: boolean };
+type Session = { push?: Push; pending: Map<string, Pending> };
 const lost: Result = { isError: true, text: "mission: link interrupted, result unknown. Read the ledger before retrying.\n" };
 
 export function missionLink(timeoutMs = 120_000) {
   const sessions = new Map<string, Session>();
   function attach(agent: string, push: Push, signal: AbortSignal) {
     if (signal.aborted) return;
-    if (sessions.has(agent)) throw new Error("mission: lead already linked");
-    const session: Session = { push, pending: new Map() };
+    const held = sessions.get(agent);
+    if (held?.push) throw new Error("mission: lead already linked");
+    const session: Session = held ?? { pending: new Map() };
+    session.push = push;
     sessions.set(agent, session);
+    // home dialed again: send each held call once more, with its own id; home's store runs it at most once
+    for (const p of session.pending.values()) {
+      p.again = true;
+      try { void push(p.call).catch(() => {}); } catch { /* it waits for the next dial or its timer */ }
+    }
     const close = () => {
       signal.removeEventListener("abort", close);
-      if (sessions.get(agent) !== session) return;
-      sessions.delete(agent);
-      for (const { finish } of session.pending.values()) finish(lost);
+      if (sessions.get(agent) !== session || session.push !== push) return;
+      delete session.push;
+      // a stream's frames went to the old link: it cannot go on
+      for (const p of session.pending.values()) if (p.call.tool.startsWith("mcp.")) p.finish(lost);
+      if (session.pending.size === 0) sessions.delete(agent);
     };
     signal.addEventListener("abort", close, { once: true });
     return close;
@@ -55,13 +66,14 @@ export function missionLink(timeoutMs = 120_000) {
   function call(agent: string, tool: string, input: Call["input"], check?: Check,
     stream?: { refresh?: () => void }): Promise<Result> {
     const session = sessions.get(agent);
-    if (!session) return Promise.resolve({ isError: true, text: "mission: home disconnected, call not sent.\n" });
+    if (!session?.push) return Promise.resolve({ isError: true, text: "mission: home disconnected, call not sent.\n" });
     const id = randomUUID();
     return new Promise(resolve => {
       const finish = (r: Result) => {
         clearTimeout(timer);
         if (stream) delete stream.refresh;
         session.pending.delete(id);
+        if (!session.push && session.pending.size === 0 && sessions.get(agent) === session) sessions.delete(agent);
         resolve(r);
       };
       // Discovery runs inside agent.open.before. A stalled home must not hold up the whole launch.
@@ -70,9 +82,12 @@ export function missionLink(timeoutMs = 120_000) {
         clearTimeout(timer);
         timer = setTimeout(() => finish(lost), timeoutMs);
       };
-      session.pending.set(id, { finish, check });
-      try { void session.push({ id, tool, input }).catch(() => finish(lost)); }
-      catch { finish(lost); }
+      const sent: Call = { id, tool, input }, pending: Pending = { finish, check, call: sent, again: false };
+      session.pending.set(id, pending);
+      // a failed push is held like a call over a cut link: home's next dial gets it, or its timer ends it unknown.
+      // The push may fail long before the drop is seen, so no shorter wait is safe.
+      try { void session.push!(sent).catch(() => {}); }
+      catch { /* held */ }
     });
   }
   function reply(agent: string, id: string, result: Result) {
@@ -89,7 +104,7 @@ export function missionLink(timeoutMs = 120_000) {
     delete pending.check;
     return check(seconds, sha);
   }
-  return { attach, call, reply, run, connected: (agent: string) => sessions.has(agent) };
+  return { attach, call, reply, run, connected: (agent: string) => !!sessions.get(agent)?.push };
 }
 
 export function registerLink(server: Pick<PluginServerContext, "handle">) {
