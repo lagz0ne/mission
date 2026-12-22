@@ -45,6 +45,14 @@ the original separate terminal and are never retried automatically.
 - Code: `server/plugin.ts` (withMission, all four lead paths). Isolated leads get it through `isolatedOpen(..., extra)` in `server/isolated.ts`, so it is in the `env -i` wrapper too.
 - A lead running now gets it at its next open. Old requests still say `create`.
 
+## Queue look (queue-look)
+
+- The human, 2026-12-22: the queue is slow, unresponsive, and does not look like the app; use the mission list pattern. Then: open the runner of a running request; show a request's details (content rendered, who listens and waits).
+- The queue is a PlacePanes place now (`app/src/paseo/queue-screen.tsx`): a menu by state (Blocked first, then Running, Waiting, Done folded) beside the page of `/queue?request=hq-…`. Old links still work.
+- The page (`app/src/paseo/queue-detail.tsx`) shows who filed it, who joined by a note, what it waits on, the runner, the text and the thread as Markdown, and files. Only the picked request's page crosses the terminal (`page` in `queue.server.ts`, `selected` in `server/term-read.ts`).
+- Runner: the Hub keeps no runner for a running request (every worker claims as "hub"). A blocked one keeps `blocked_by_agent`; the page links it to `/hosts/<server>/a/<agent>`. The ask leg ask-runner holds the Hub change (record the agent at claim).
+- Screenshots: `VITE_SHOT=1` on the browser test "Queue page shows who is on a request" writes `app/.shots/queue-*.png`.
+
 ## Resume tells the filer (route-resume)
 
 - Duke's yes, 2026-12-22: build it now.
