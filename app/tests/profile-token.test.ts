@@ -76,6 +76,13 @@ test("a Claude token goes in its folder's settings, 0600, beside what was there;
   });
   expect(statSync(file).mode & 0o777).toBe(0o600);
 
+  // an API-key account: Replace key keeps it an API key, not a token beside the old key
+  writeFileSync(file, JSON.stringify({ env: { ANTHROPIC_API_KEY: "key-test-old" } }));
+  expect(await save("claude-work", "key-test-new-1")).toEqual({ kind: "saved" });
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+    env: { ANTHROPIC_API_KEY: "key-test-new-1" },
+  });
+
   expect(await save("codex-gpt", "sk-test-only-key")).toEqual({ kind: "saved" });
   expect(fed).toEqual([`codex login --with-api-key {"CODEX_HOME":"${dir}"} sk-test-only-key`]);
 

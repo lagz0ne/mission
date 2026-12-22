@@ -473,12 +473,12 @@ export const claudeToken = operation({
   run: async (
     { fs, jsonOf, textOf },
     {
-      input: { folder, token, name = "CLAUDE_CODE_OAUTH_TOKEN" },
+      input: { folder, token, name },
     }: {
       input: {
         folder: string;
         token: string;
-        /** the env key: a long-term token, or an API key (Accounts > Add an account) */
+        /** the env key: a long-term token, or an API key (Accounts > Add an account); none: the one the file holds */
         name?: "CLAUDE_CODE_OAUTH_TOKEN" | "ANTHROPIC_API_KEY";
       };
     },
@@ -493,7 +493,11 @@ export const claudeToken = operation({
       } as const;
     }
 
-    const env = { ...read.data.env, [name]: token };
+    // a replace keeps the kind: an API key stays an API key (codex on the ship review)
+    const was = read.data.env ?? {};
+    const apiKey = Boolean(was.ANTHROPIC_API_KEY) && !was.CLAUDE_CODE_OAUTH_TOKEN;
+    const key = name ?? (apiKey ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN");
+    const env = { ...was, [key]: token };
     await fs.writeFile(file, `${JSON.stringify({ ...read.data, env }, null, 2)}\n`, {
       mode: 0o600,
     });
