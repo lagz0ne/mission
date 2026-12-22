@@ -125,16 +125,13 @@ test("a far mission's doer (its host linked, as farMirror keeps it) is its doer 
   await scope.close();
 });
 
-test("live: a closed doer is left out, as the command line's liveDoers, so an older live one is the one to set or end", async () => {
+test("a doer at rest is still the doer, as the command line's liveDoers counts it (doer-rest): only archived is none", async () => {
   const scope = await createScope({ capsules: [] }).ready;
   const pick = scope.resolve(doerOf);
-  const agents = [
-    agent("old", "running", "2026-12-11T10:00:00Z"),
-    agent("new", "closed", "2026-12-11T11:00:00Z"),
-  ];
+  const resting = [agent("new", "closed", "2026-12-11T11:00:00Z")];
 
-  expect(pick.agentOf(pick.of({ ...base, agents }))?.id).toBe("new");
-  expect(pick.agentOf(pick.of({ ...base, agents, live: true }))?.id).toBe("old");
-  // all closed: none live
-  expect(pick.of({ ...base, agents: agents.slice(1), live: true })).toEqual({ kind: "none" });
+  // Paseo lists no archived agent: a closed one is at rest, there to set, end or wake
+  expect(pick.agentOf(pick.of({ ...base, agents: resting }))?.id).toBe("new");
+  expect(pick.of({ ...base, agents: [] })).toEqual({ kind: "none" });
+  await scope.close();
 });

@@ -164,6 +164,69 @@ test("End the doer asks first, Keep in focus; Keep runs nothing, End runs missio
   await expect.poll(asking).toBeNull();
 });
 
+// B3 (the lead, 12-22; the command line's doer-rest): a doer at rest (closed: its turn ended, Paseo let it go) is the doer
+// until it is archived. Actions offer its items, not Start
+test("a doer at rest is the doer: Actions offer open, mode, model, effort and End, not Start; a set goes to it", async () => {
+  await browser.viewport(1440, 900);
+  const { element, doerRan, close } = await open({ status: "closed", mode: "auto" });
+  onTestFinished(close);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  const doerItems = () => [
+    ...(menu().querySelector("[data-doer-items]")?.querySelectorAll("[role='menuitem']") ?? []),
+  ];
+  await expect
+    .poll(() => doerItems().map((one) => one.textContent?.trim() ?? ""), { timeout: 10_000 })
+    .toEqual([
+      "Open the doer's chat",
+      "Modeauto",
+      "Modelunknown",
+      "Effortunknown",
+      "Stop its turn",
+      "End the doer",
+    ]);
+  const item = (name: string) => doerItems().find((one) => one.textContent?.trim() === name);
+  expect(item("Open the doer's chat")?.hasAttribute("data-disabled")).toBe(false);
+  expect(item("Open the doer's chat")?.getAttribute("title")).toBeNull();
+  // no turn to stop
+  expect(item("Stop its turn")?.hasAttribute("data-disabled")).toBe(true);
+  expect(named(menu(), "Start a doer")).toBeUndefined();
+
+  const mode = () => menu().querySelector<HTMLElement>("[data-doer-choice='Mode']");
+  await click(mode());
+  await expect
+    .poll(() => [...document.querySelectorAll("[role='menuitemradio']")].length)
+    .toBeGreaterThan(0);
+  await click(
+    [...document.querySelectorAll<HTMLElement>("[role='menuitemradio']")].find(
+      (one) => one.textContent?.trim() === "acceptEdits",
+    ),
+  );
+  await expect
+    .poll(() => doerRan)
+    .toEqual([
+      { command: "set", project: "mission", slug: "pair", id: "doer-pair", mode: "acceptEdits" },
+    ]);
+});
+
+test("End on a doer at rest asks, then runs mission doer stop with its id", async () => {
+  await browser.viewport(1440, 900);
+  const { element, doerRan, close } = await open({ status: "closed", mode: "auto" });
+  onTestFinished(close);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  await expect.poll(() => named(menu(), "End the doer"), { timeout: 10_000 }).toBeDefined();
+  await click(named(menu(), "End the doer"));
+  const asking = () => document.querySelector<HTMLElement>("[data-doer-end]");
+  await expect.poll(asking).not.toBeNull();
+  await click(named(asking() ?? document.body, "End the doer"));
+  await expect
+    .poll(() => doerRan)
+    .toEqual([{ command: "stop", project: "mission", slug: "pair", id: "doer-pair" }]);
+});
+
 /** Opens Actions, then Start a doer: its form, once it shows. */
 const startForm = async (element: HTMLElement) => {
   await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();

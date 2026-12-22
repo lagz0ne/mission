@@ -24,20 +24,17 @@ export type DoerOfInput = {
   /** the doers on linked hosts (farDoers): server "" is here; stale: its host is out of reach, its row the last seen */
   far?: Iterable<FarLead>;
   reach: "unknown" | "on" | "out";
-  /** live doers only, as the command line's liveDoers (src/mission/doer-cmds.ts): a closed one is left out */
-  live?: boolean;
 };
 
 /** The one picker of a mission's doer: `useResource(doerOf).of({ project, slug, agents, reach })`. */
 export const doerOf = resource({
   label: "paseo.doerOf",
   factory: () => ({
-    of: ({ project, slug, agents, far = [], reach, live = false }: DoerOfInput): DoerPick => {
+    of: ({ project, slug, agents, far = [], reach }: DoerOfInput): DoerPick => {
       const ours = (agent: Agent) =>
         agent.labels.role === "doer" &&
         agent.labels.project === project &&
-        agent.labels.mission === slug &&
-        !(live && agent.status === "closed");
+        agent.labels.mission === slug;
       const rows = [
         ...agents.filter(ours).map((agent) => ({ agent, server: "", stale: false })),
         ...[...far].filter((one) => ours(one.agent)),

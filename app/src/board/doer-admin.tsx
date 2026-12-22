@@ -63,19 +63,16 @@ export type DoerAsk = {
 };
 
 /**
- * A mission's doer (doerOf: the newest live one), once its chat can be read: here, or on its linked host once homes
+ * A mission's doer (doerOf: the newest not archived, at rest or not, as the command line counts them), once its chat can be read: here, or on its linked host once homes
  * routes it there (far-homes.ts). None: a solo mission.
  */
 export function DoerOf({
   project,
   slug,
-  live,
   children,
 }: {
   project: string;
   slug: string;
-  /** live doers only, as the command line counts them (liveDoers): a closed one is none, and an older live one shows */
-  live?: boolean;
   /** known: the doers are read (false: none is not known yet) */
   children: (doer: Agent | undefined, server: string | undefined, known: boolean) => ReactNode;
 }) {
@@ -84,7 +81,7 @@ export function DoerOf({
   const farDoers = useData(bridge.live.farDoers.where({}));
   const pick = useData(
     agents,
-    (list) => doers.of({ project, slug, agents: list, far: farDoers, reach, live }),
+    (list) => doers.of({ project, slug, agents: list, far: farDoers, reach }),
     doers.same,
   );
 
@@ -113,7 +110,7 @@ export function DoerItems(props: {
   onHalt: (agent: string) => void;
 }) {
   return (
-    <DoerOf project={props.project} slug={props.slug} live>
+    <DoerOf project={props.project} slug={props.slug}>
       {(doer, server, known) => {
         // the command line runs a doer at home only (src/mission/doer-cmds.ts): off, with why
         const away =
@@ -174,7 +171,7 @@ function DoerMenu(props: {
   );
 }
 
-/** The items for a live doer: open, its mode, model and effort, stop its turn, end it. */
+/** The items for the doer, at work or at rest (closed: a message wakes it): open, its mode, model and effort, stop its turn, end it. */
 function DoerHeld(props: {
   project: string;
   slug: string;
@@ -194,29 +191,23 @@ function DoerHeld(props: {
 
   return (
     <>
-      {/* the chat shows the newest doer, closed or not: an older live one's chat is not there to open */}
-      <DoerOf project={props.project} slug={props.slug}>
-        {(shown) => (
-          <DropdownMenuItem
-            disabled={shown?.id !== doer.id}
-            title={shown?.id === doer.id ? undefined : "Its chat shows a newer doer, closed now."}
-            onClick={() => {
-              // as its row: docked in the brief when the chat has room beside it, else full screen
-              const pane = document.querySelector("[data-chat-pane]");
-              const narrow =
-                pane instanceof HTMLElement && getComputedStyle(pane).position === "relative";
-              show.run({
-                input: { key: `${props.project}/${props.slug}`, how: narrow ? "full" : "dock" },
-              });
-              // a phone with the brief up: the full-screen doer lies in the chat pane, so that pane comes back
-              if (narrow) toChat.run({ input: true });
-              else fold.run({ input: true });
-            }}
-          >
-            Open the doer's chat
-          </DropdownMenuItem>
-        )}
-      </DoerOf>
+      {/* the chat shows this same doer (DoerOf): the newest not archived */}
+      <DropdownMenuItem
+        onClick={() => {
+          // as its row: docked in the brief when the chat has room beside it, else full screen
+          const pane = document.querySelector("[data-chat-pane]");
+          const narrow =
+            pane instanceof HTMLElement && getComputedStyle(pane).position === "relative";
+          show.run({
+            input: { key: `${props.project}/${props.slug}`, how: narrow ? "full" : "dock" },
+          });
+          // a phone with the brief up: the full-screen doer lies in the chat pane, so that pane comes back
+          if (narrow) toChat.run({ input: true });
+          else fold.run({ input: true });
+        }}
+      >
+        Open the doer's chat
+      </DropdownMenuItem>
       <ModeChoice doer={doer} busy={props.busy} onPick={(mode) => set({ mode })} />
       <ModelChoice doer={doer} busy={props.busy} onPick={(model) => set({ model })} />
       <EffortChoice doer={doer} busy={props.busy} onPick={(effort) => set({ effort })} />
@@ -422,7 +413,7 @@ export function DoerAsks(props: {
   const starting = asked?.ask === "doer-start";
 
   return (
-    <DoerOf project={props.project} slug={props.slug} live>
+    <DoerOf project={props.project} slug={props.slug}>
       {(doer, _server, known) => (
         <DoerQuestions
           {...props}
@@ -440,8 +431,8 @@ export function DoerAsks(props: {
 }
 
 /**
- * The doer's two questions (DoerAsks): End, for the doer it was asked about; Start, while no doer is live. A question
- * whose doer is gone, or a Start once another doer is live, is put away, so it does not come back by itself later.
+ * The doer's two questions (DoerAsks): End, for the doer it was asked about; Start, while no doer is there (at rest
+ * counts; an archived one is gone). A question whose doer is gone, or a Start once another doer is there, is put away, so it does not come back by itself later.
  */
 function DoerQuestions(props: {
   mission: string;
@@ -449,9 +440,9 @@ function DoerQuestions(props: {
   known: boolean;
   endId: string | undefined;
   starting: boolean;
-  /** End is open: asked for the live doer */
+  /** End is open: asked for the doer there */
   ending: boolean;
-  /** Start is open: asked, and no doer is live */
+  /** Start is open: asked, and no doer is there */
   startOpen: boolean;
   onRun: (ask: DoerAsk) => void;
   onShut: () => void;
