@@ -41,7 +41,7 @@ try {
         async startSession(input: { mcpConfigPath?: string; session?: string }) {
           if (!input.mcpConfigPath) {
             ++probes;
-            return { getCommands: async () => [{ source: "extension", name: "mcp" }], close: async () => {} };
+            return { getState: async () => ({}), getCommands: async () => [{ source: "extension", name: "mcp" }], close: async () => {} };
           }
           assert.equal(input.session, phase === "resume" ? handle.nativeHandle : undefined);
           const { mcpServers } = JSON.parse(readFileSync(input.mcpConfigPath, "utf8"));
