@@ -209,13 +209,16 @@ const readingOf = tag<string>({ label: "paseo.chat.reading.agent" });
  * places are taken again. A scroll of the human's marks them once a frame. One callback for the page's life, so a draw
  * of the chat never lets go of the line.
  */
+/** A line the hold keeps: its place from the scroller's top, and its height to see it grow. */
+type Held = { line: Element; top: number; height: number };
+
 const reading = resource({
   label: "paseo.chat.reading",
   config: { agent: readingOf.required },
   factory: () => {
     const held: {
       scroller: HTMLElement | null;
-      lines: { line: Element; top: number; height: number }[];
+      lines: Held[];
       own: number;
       at: number;
       frame: number;
@@ -232,24 +235,43 @@ const reading = resource({
         height: line.getBoundingClientRect().height,
       }),
 
-      // the held line to keep in its place: the first one still in the page that kept its height since the last look (a
-      // part of a pixel apart is the same). A held line that grew itself (one the browser draws at last, content-visibility,
-      // at its real size) goes up, and the line under it holds: so the lines under it do not move (b-find-hold-52). A
-      // line that grew is taken again where the hold leaves it, so the next look does not scroll its growth back.
+      // the held line to keep in its place: the middle one by its top, while it keeps its height (a part of a pixel apart is
+      // the same), so a jump lands where it was sent (b-jump-shift). Once it grows (the browser draws it at last,
+      // content-visibility, at its real size; after a jump, the lines on each side too, in one frame), the lowest held line
+      // by its foot: they grow up, and the lines under them do not move (b-find-hold-52; live, keep held the top of a line
+      // that grew and pushed the lines under it 2.7k-3.2k px down). The newest line has none under it: it grows at its
+      // foot as its reply streams, so the top of a line that kept its height holds. A line that grew is taken again where
+      // the hold leaves it, so the next look does not scroll its growth back.
       anchor: () => {
-        const live = held.lines
-          .filter((one) => one.line.isConnected)
-          .map((one) => ({ one, now: one.line.getBoundingClientRect().height }));
-        const kept = (live.find(({ one, now }) => Math.abs(now - one.height) < 0.5) ?? live[0])
-          ?.one;
+        const live = held.lines.filter((one) => one.line.isConnected);
+        // a part of a pixel apart is the same height
+        const grown = live.filter(
+          (one) => Math.abs(one.line.getBoundingClientRect().height - one.height) >= 0.5,
+        );
+        const same = live.find((one) => !grown.includes(one));
+        const kept = (same === live[0] ? undefined : self.foot()) ?? same ?? live[0];
         const moved = kept ? self.place(kept.line) - kept.top : 0;
 
-        for (const { one, now } of live) {
-          if (Math.abs(now - one.height) < 0.5) continue;
-          one.height = now;
+        for (const one of grown) {
+          one.height = one.line.getBoundingClientRect().height;
           one.top = self.place(one.line) - moved;
         }
         return kept;
+      },
+
+      // the lowest held line, with its place moved to where its foot holds; none when no chat row is under it (the
+      // newest line)
+      foot: () => {
+        const low = held.lines.reduce<Held | undefined>(
+          (best, each) =>
+            each.line.isConnected && !(best && self.place(best.line) > self.place(each.line)) ? each : best,
+          undefined,
+        );
+        if (!low?.line.nextElementSibling?.matches("[data-at], [data-steps]")) return undefined;
+
+        const now = low.line.getBoundingClientRect().height;
+        if (Math.abs(now - low.height) >= 0.5) low.top += low.height - now;
+        return low;
       },
 
       // the chat's line in the middle of the held scroller, when it is scrolled up at all; a middle that falls in a gap

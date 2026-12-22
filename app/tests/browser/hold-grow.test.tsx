@@ -144,3 +144,71 @@ test("scrolled up, a line in the middle drawn 130 px taller than it was held mov
 
   expect(under.getBoundingClientRect().top - before).toBe(0);
 });
+
+test("scrolled up, the middle line and the lines on both sides of it all drawn taller at once move no line under them", async () => {
+  const scroller = await mount();
+  scroller.scrollTop = -1500;
+  await frames();
+  await frames();
+
+  // after a jump, each line the hold took was still skipped (content-visibility): the browser draws all three at last,
+  // in one frame, each at its real height (live: keep scrolled 2.7k-3.2k px, and the lines in the view left it)
+  const line = middleLine(scroller);
+  const lines = [line?.previousElementSibling, line, line?.nextElementSibling].filter(
+    (one): one is HTMLElement => one instanceof HTMLElement,
+  );
+  const under = line?.nextElementSibling?.nextElementSibling;
+  if (lines.length < 3 || !under) throw new Error("no lines in the middle");
+  const before = under.getBoundingClientRect().top;
+
+  for (const one of lines) one.style.paddingBottom = "300px";
+  await frames();
+
+  expect(lines.map((one) => one.getBoundingClientRect().height > 300)).toEqual([true, true, true]);
+  expect(under.getBoundingClientRect().top - before).toBe(0);
+});
+
+test("scrolled up, the middle line and the line under it drawn taller at once move no line under them", async () => {
+  const scroller = await mount();
+  scroller.scrollTop = -1500;
+  await frames();
+  await frames();
+
+  // only some of the held lines drawn at last: the line over them kept its height
+  const line = middleLine(scroller);
+  const lower = line?.nextElementSibling;
+  if (!(line instanceof HTMLElement) || !(lower instanceof HTMLElement)) throw new Error("no lines in the middle");
+  const under = lower.nextElementSibling;
+  if (!under) throw new Error("no line under them");
+  const before = under.getBoundingClientRect().top;
+
+  line.style.paddingBottom = "300px";
+  lower.style.paddingBottom = "300px";
+  await frames();
+
+  expect(lower.getBoundingClientRect().height).toBeGreaterThan(300);
+  expect(under.getBoundingClientRect().top - before).toBe(0);
+});
+
+test("scrolled up a little, the newest line in the middle grows as its reply streams: the line over it does not move", async () => {
+  const scroller = await mount();
+  const lines = scroller.querySelectorAll("[data-at]");
+  const newest = lines[lines.length - 1];
+  const over = newest?.previousElementSibling;
+  if (!(newest instanceof HTMLElement) || !over) throw new Error("no newest line");
+
+  // a long reply, the reader a little up into it: the newest line is the one at the middle of the view
+  newest.style.paddingBottom = "700px";
+  await frames();
+  scroller.scrollTop = -60;
+  await frames();
+  await frames();
+  expect(middleLine(scroller)).toBe(newest);
+  const before = over.getBoundingClientRect().top;
+
+  // more of the reply comes: it goes in at the foot, and what the reader reads stays
+  newest.style.paddingBottom = "900px";
+  await frames();
+
+  expect(over.getBoundingClientRect().top - before).toBe(0);
+});
