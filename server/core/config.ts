@@ -54,8 +54,8 @@ export interface Config {
   mediator?: "off" | "shadow" | "on";
   /** on: the minutes of a receiver's window (mediatorWindow; 15) */
   mediatorWindow?: number;
-  /** "workTools": the tools a project's lead needs on its host, each checked there before a start or a move (the
-   *  human's 12-22 design through mission/app); none: no tool rows */
+  /** "workTools": the tools a project's lead needs on its host, each checked there before a move (mission migrate; the
+   *  human's 12-22 design through mission/app). The check runs under sh, with 30 s to answer; none: no tool rows */
   workTools?: Record<string, WorkTool[]>;
   /** "logins": for each provider id, share (Mission's app may copy its login to the hosts named) or own (each host signs
    *  in itself); a provider not named is own. Mission only reads this; the app writes it */
