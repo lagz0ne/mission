@@ -352,3 +352,25 @@ test("after the doer's plain line, an item with no words, or a message to it, is
     /task_notification|agent_message|reasoning|todo|From the lead/,
   );
 });
+
+test("wide, on a first visit the brief is folded (slice 3): the doer row opens it, with the doer docked", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await openMission("/m/mission/pair", {
+    missions: [{ ...mission("pair", legs), open: holding }],
+    leads: { pair: "idle" },
+    doers: { pair: { status: "running" } },
+    timelines: { "lead-pair": chatOf("Lead"), "doer-pair": chatOf("Doer") },
+    store: memoryStore(),
+    brief: "first",
+    fill: true,
+  });
+  onTestFinished(close);
+
+  await expect.poll(() => row(element, "doer"), { timeout: 10_000 }).not.toBeNull();
+  expect(element.querySelector("[data-brief-pane]")?.hasAttribute("data-folded")).toBe(true);
+  await click(row(element, "doer"));
+  await expect
+    .poll(() => text(element, "[data-brief-pane] [data-doer-dock]"), { timeout: 10_000 })
+    .toContain("Doer line 12.");
+  expect(element.querySelector("[data-brief-pane]")?.hasAttribute("data-folded")).toBe(false);
+});

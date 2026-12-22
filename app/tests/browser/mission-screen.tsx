@@ -26,6 +26,7 @@ import type { Daemon } from "@/paseo/daemon";
 import { farLeads, farReach } from "@/paseo/far";
 import { missionChat } from "@/routes";
 import { shell } from "@/shell";
+import { briefKey } from "@/shell/state";
 import { terms } from "@/terms/contract";
 
 import "@/style.css";
@@ -209,6 +210,11 @@ export async function openMission(
      * desktop.
      */
     store?: Pick<Storage, "getItem" | "setItem">;
+    /**
+     * The lead's brief, wide: open, as the tab keeps it once the human opened it (none given; a store that keeps
+     * "folded" stays folded), or "first": as a first visit finds it, folded (slice 3).
+     */
+    brief?: "first";
     /** The screen fills the view, as the app's does (fixed, a column): its foot stays at the bottom as it draws. */
     fill?: boolean;
     /**
@@ -398,6 +404,7 @@ export async function openMission(
   const { slow, paseoTab } = await linkOf(server, given);
 
   const store = given.store ?? localStorage;
+  keepBrief(store, given.brief);
   const answering = given.daemon ?? daemon;
   const backend = paseo({ store, go: () => undefined });
   const starting = createScope({
@@ -561,6 +568,11 @@ const fadeOf = (on: boolean, types: (move: { from: string; to: string }) => stri
         },
       }
     : {};
+
+/** The brief a test starts with, wide: open as the tab keeps it (unless it keeps one), or as a first visit finds it. */
+const keepBrief = (store: Pick<Storage, "getItem" | "setItem">, brief?: "first") => {
+  if (brief !== "first" && store.getItem(briefKey) === null) store.setItem(briefKey, "open");
+};
 
 /**
  * A per-test store: what the tab keeps, in memory, so no other test's kept state (a pane's width, the brief folded,

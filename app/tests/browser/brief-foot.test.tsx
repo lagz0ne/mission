@@ -4,7 +4,7 @@ import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { askFoot, forgetFoot } from "@/board/admin";
 
-import { click, leg, mission, named, openMission } from "./mission-screen";
+import { click, leg, memoryStore, mission, named, openMission } from "./mission-screen";
 
 // The mission's lead line, in its header since pair-phone (the human 12-22: "kill that footer ... administrative button
 // to header area"); before, the brief's foot (b-foot-squeeze, the human 12-15: "the footer is very squeezed. Those buttons should be combined to
@@ -232,6 +232,22 @@ test("a lead gone while Stop's question is open: it says No lead to stop, with o
   await expect.poll(asking).toBeNull();
   expect(stopped).toEqual([]);
 
+  await close();
+  await browser.viewport(414, 896);
+});
+
+test("wide, a mission with no lead on a first visit (the brief folded, slice 3) still has its way to start one", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await openMission("/m/mission/alone", {
+    missions: [mission("alone", [leg("plan", "done")])],
+    // its own store: the tests before it keep "open" in the page's localStorage
+    store: memoryStore(),
+    brief: "first",
+  });
+
+  await click(await oneLine(element, "No lead"));
+  await expect.poll(items).toEqual(["Start a lead", "Retire"]);
+  await userEvent.keyboard("{Escape}");
   await close();
   await browser.viewport(414, 896);
 });

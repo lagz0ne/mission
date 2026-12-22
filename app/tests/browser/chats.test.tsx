@@ -142,7 +142,9 @@ const api = board.api({
 });
 
 /** A tab on a server with three missions and two agents, on `path`; `framed`, the Rail beside, as the app's Frame. */
-const open = async (path: string, framed = false) => {
+/** first: the brief as a first visit finds it, folded (slice 3); else open, as the tab keeps it once opened by hand. */
+const open = async (path: string, framed = false, first = false) => {
+  if (!first && localStorage.getItem(briefKey) === null) localStorage.setItem(briefKey, "open");
   const paseoSide = serverSide(link.link);
   const server = await createScope({
     capsules: [
@@ -1126,24 +1128,18 @@ test("the brief draws legs under a leg on a branch under it: their parent's tall
   await close();
 });
 
-test("wide, a lead's brief folds to the right: a strip at the edge, its progress upright, faintly in the primary; a tap opens it", async () => {
+test("wide, a lead's brief starts folded to the right (slice 3): a strip at the edge, its progress upright, faintly in the primary; a tap opens it, Fold folds it", async () => {
   localStorage.removeItem(briefKey);
   await browser.viewport(1440, 900);
-  const { element, close } = await open("/m/mission/app", true);
+  const { element, close } = await open("/m/mission/app", true, true);
   const pane = () => element.querySelector("[data-brief-pane]");
   const strip = () => element.querySelector<HTMLElement>("[data-brief-strip]");
   const width = (node: Element | null | undefined) => node?.getBoundingClientRect().width ?? 0;
   const shows = (node: Element | null | undefined) =>
     node ? getComputedStyle(node).display !== "none" : false;
 
-  await expect.poll(() => width(pane())).toBe(448);
-  expect(strip()).toBeNull();
-  await act(async () =>
-    element.querySelector<HTMLElement>("[data-head] [aria-label='Fold the brief']")?.click(),
-  );
-
-  // folded: a strip at the right edge, the chat takes the rest; its progress reads upright
-  expect(width(pane())).toBe(40);
+  // a first visit: folded, a strip at the right edge, the chat takes the rest; its progress reads upright
+  await expect.poll(() => width(pane())).toBe(40);
   expect(shows(strip())).toBe(true);
   expect(shows(element.querySelector("[data-head]"))).toBe(false);
   expect(width(element.querySelector("[data-chat-pane]"))).toBe(1440 - 48 - 40);
@@ -1153,12 +1149,22 @@ test("wide, a lead's brief folds to the right: a strip at the edge, its progress
     getComputedStyle(strip()?.querySelector("[data-strip-done]") ?? document.body).writingMode,
   ).toBe("vertical-rl");
   expect(getComputedStyle(strip() ?? document.body).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
-  expect(localStorage.getItem(briefKey)).toBe("folded");
+  // nothing kept yet: the human has not opened or folded it
+  expect(localStorage.getItem(briefKey)).toBeNull();
 
-  // a tap on the strip opens it again
+  // a tap on the strip opens it, and the tab keeps it open
   await act(async () => strip()?.click());
   expect(width(pane())).toBe(448);
   expect(strip()).toBeNull();
+  expect(localStorage.getItem(briefKey)).toBe("open");
+
+  // Fold folds it again, and the tab keeps it folded
+  await act(async () =>
+    element.querySelector<HTMLElement>("[data-head] [aria-label='Fold the brief']")?.click(),
+  );
+  expect(width(pane())).toBe(40);
+  expect(shows(strip())).toBe(true);
+  expect(localStorage.getItem(briefKey)).toBe("folded");
 
   localStorage.removeItem(briefKey);
   await close();

@@ -147,8 +147,9 @@ export const keptMenu = operation({
   },
 });
 
-/** A lead's brief, wide: open beside its chat, or folded to a strip at the right edge (false); the tab keeps it. */
-export const briefOpen = data({ label: "shell.briefOpen", initial: true });
+/** A lead's brief, wide: open beside its chat, or folded to a strip at the right edge (false); the tab keeps it. Folded
+ *  at first (slice 3, the mockup 12-22): the chat has the width; the Doer row or the toggle opens it. */
+export const briefOpen = data({ label: "shell.briefOpen", initial: false });
 
 /** Where the tab keeps the brief folded or open. */
 export const briefKey = "mission.brief";
@@ -165,12 +166,12 @@ export const setBrief = operation({
   },
 });
 
-/** The brief the tab kept, read at the start: folded, or open. */
+/** The brief the tab kept, read at the start: open only when the tab kept it open; else folded. */
 export const keptBrief = operation({
   label: "shell.keptBrief",
   depends: { open: briefOpen.controller, store: store.optional },
   run: ({ open, store }) => {
-    const value = !(store.present && store.value.getItem(briefKey) === "folded");
+    const value = store.present && store.value.getItem(briefKey) === "open";
     open.set(value);
     return value;
   },

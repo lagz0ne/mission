@@ -23,7 +23,7 @@ import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 import { Desk } from "@/shell/keys";
 import { Rail } from "@/shell/rail";
-import { menuKey } from "@/shell/state";
+import { briefKey, menuKey } from "@/shell/state";
 
 import "@/style.css";
 
@@ -123,6 +123,8 @@ const api = board.api({
 
 /** A tab on a server with missions app and web, each with a lead, on `path`; the Rail beside, as the app's Frame. */
 const open = async (path: string) => {
+  // the brief open, as the tab keeps it once opened by hand (slice 3: a first visit finds it folded)
+  if (localStorage.getItem(briefKey) === null) localStorage.setItem(briefKey, "open");
   const paseoSide = serverSide(link.link);
   const server = await createScope({
     capsules: [
