@@ -17,7 +17,15 @@ import { Frame } from "@/shell/frame";
 import { PlaceTitle } from "@/shell/top-bar";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
-const EnginesScreen = lazyRouteComponent(() => import("@/paseo/profiles-screen"), "EnginesScreen");
+const AccountsScreen = lazyRouteComponent(
+  () => import("@/paseo/profiles-screen"),
+  "AccountsScreen",
+);
+
+const HarnessesScreen = lazyRouteComponent(
+  () => import("@/paseo/profiles-screen"),
+  "HarnessesScreen",
+);
 
 const SettingsScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.SettingsScreen })),
@@ -271,10 +279,10 @@ const spaceFile = createRoute({
 const QueueScreen = lazyRouteComponent(() => import("@/paseo/queue-screen"), "QueueScreen");
 
 /** The pending title matches the destination, including the phone layout. */
-function LoadingPlace({ name }: { name: "Queue" | "Terminals" | "Engines" }) {
+function LoadingPlace({ name }: { name: "Queue" | "Terminals" | "Accounts" | "Harnesses" }) {
   return (
     <>
-      {name === "Terminals" ? (
+      {name !== "Queue" ? (
         <h1 className="border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only">{name}</h1>
       ) : (
         <PlaceTitle>
@@ -437,10 +445,11 @@ const hostChat = createRoute({
   component: () => <HostChat {...hostChat.useParams()} />,
 });
 
-// Engines (the human, 12-19): accounts, models, defaults, rolling and fallbacks in one place. It was Accounts.
-const engines = createRoute({
+// Accounts and Harnesses (the human, 12-22): each a menu beside the one in the address, as Chats. They read the
+// profiles, the defaults and the harnesses as Engines did.
+const accounts = createRoute({
   getParentRoute: () => root,
-  path: "/engines",
+  path: "/accounts",
   loader: ({ context }) => {
     void import("@/paseo/profiles")
       .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
@@ -454,18 +463,54 @@ const engines = createRoute({
       )
       .catch(() => undefined);
   },
-  component: EnginesScreen,
+  component: AccountsScreen,
   pendingMs: 0,
   pendingMinMs: 0,
-  pendingComponent: () => <LoadingPlace name="Engines" />,
+  pendingComponent: () => <LoadingPlace name="Accounts" />,
 });
 
-// The old address, kept for bookmarks and the home-screen app: it opens Engines.
-const accounts = createRoute({
+// the one in the address: AccountsScreen reads $login and draws it beside the menu
+const accountsLogin = createRoute({
+  getParentRoute: () => accounts,
+  path: "$login",
+  component: () => null,
+});
+
+const harnesses = createRoute({
   getParentRoute: () => root,
-  path: "/accounts",
+  path: "/harnesses",
+  loader: ({ context }) => {
+    void import("@/paseo/profiles")
+      .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
+      .catch(() => undefined);
+    void Promise.all([import("@/paseo/engines"), import("@/paseo/harness")])
+      .then(([{ readEngines }, { readHarnesses }]) =>
+        Promise.all([
+          context.scope.run(readEngines, { input: { automatic: true } }),
+          context.scope.run(readHarnesses, { input: {} }),
+        ]),
+      )
+      .catch(() => undefined);
+  },
+  component: HarnessesScreen,
+  pendingMs: 0,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Harnesses" />,
+});
+
+// the one in the address: HarnessesScreen reads $id and draws it beside the menu
+const harnessesOne = createRoute({
+  getParentRoute: () => harnesses,
+  path: "$id",
+  component: () => null,
+});
+
+// The old address, kept for bookmarks and the home-screen app: it opens Accounts.
+const engines = createRoute({
+  getParentRoute: () => root,
+  path: "/engines",
   beforeLoad: () => {
-    throw redirect({ to: "/engines", replace: true });
+    throw redirect({ to: "/accounts", replace: true });
   },
 });
 
@@ -528,7 +573,8 @@ export const routeTree = root.addChildren([
   chats,
   chatsChat,
   engines,
-  accounts,
+  accounts.addChildren([accountsLogin]),
+  harnesses.addChildren([harnessesOne]),
   settings,
   pluginSettings,
   pluginScreen,

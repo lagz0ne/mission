@@ -1,9 +1,9 @@
+import { Link, useParams } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import {
   ArrowDown,
   ArrowUp,
   Check,
-  ChevronLeft,
   ChevronRight,
   Clock,
   GripVertical,
@@ -13,11 +13,13 @@ import {
   X,
 } from "lucide-react";
 
+import { PlacePanes, placeRow } from "@/chats/place-panes";
 import { Button } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Harness, HarnessRead, HarnessSaved } from "./account-contract";
-import { harnessError, harnessRows, openHarness, pickHarness, turned } from "./harness";
+import { harnessError, harnessRows, turned } from "./harness";
 import { saveHarness } from "./profiles";
 
 // Engines > Harnesses (docs/research/horrible-account/ux.md 5.7): the harnesses with an account, each with its pins,
@@ -25,31 +27,67 @@ import { saveHarness } from "./profiles";
 // and the open harness sit side by side; on a phone the list shows, then the harness on a page of its own.
 
 const field = "h-9 w-full min-w-0 rounded-md border bg-transparent px-2 text-sm";
-const section = "flex flex-col gap-2";
+// the mission page's sections (src/chats/mission-chat.tsx): a small grey head, rows between two lines
+const section = "flex flex-col pt-5";
+const sub = "px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4";
+const pad = "px-6 max-sm:px-4";
+
+/** A group's name in the menu: as the chats menu's project head (src/chats/chats-screen.tsx). */
+const head =
+  "flex h-8 items-center gap-2 border-b bg-primary/5 px-4 pt-1 font-mono text-xs font-medium text-primary shadow-[inset_2px_0_0_var(--color-primary)] select-none";
+
 const why = "text-xs text-muted-foreground";
 
-/** The tab: loading, a read that failed, or the harnesses. */
+/**
+ * The place, as Mission's other places (src/chats/place-panes.tsx): the harnesses as a menu, the one in the address
+ * (/harnesses/$id) beside it; on a phone the menu is the page and the harness opens as its own.
+ */
 export function HarnessesSection() {
+  const id = useParams({ strict: false }).id;
+  return (
+    <PlacePanes title="Harnesses" action={null} list={<HarnessesRead />}>
+      {id ? <HarnessPage key={id} id={id} /> : null}
+    </PlacePanes>
+  );
+}
+
+/** Loading, a read that failed, or the harnesses. */
+function HarnessesRead() {
   const got = useData(harnessRows);
+  const open = useParams({ strict: false }).id;
   switch (got.kind) {
     case "loading":
       return (
-        <p role="status" className="mx-auto max-w-2xl px-1 text-xs text-muted-foreground">
+        <p role="status" className="px-4 py-3 text-xs text-muted-foreground">
           Loading harnesses…
         </p>
       );
     case "failed":
       return (
-        <p role="alert" className="mx-auto max-w-2xl px-1 text-xs text-destructive">
+        <p role="alert" className="px-4 py-3 text-xs text-destructive">
           Could not read the harnesses: {got.error}
         </p>
       );
     case "read":
       return (
-        <>
+        <div data-harnesses className="min-h-0 flex-1 overflow-y-auto">
           <ReadFailed />
-          <Harnesses got={got} />
-        </>
+          {/* what the last turn on or off said: here, unless the harness it was for is open beside it */}
+          <Turned harnesses={got.harnesses} not={open} />
+          <HarnessList
+            used={got.harnesses.filter((one) => one.inUse)}
+            unused={got.harnesses.filter((one) => !one.inUse)}
+          />
+          {got.offline.map((one) => (
+            <p
+              key={one.server}
+              data-harness-offline={one.server}
+              className="px-4 py-2 text-xs text-destructive"
+            >
+              {one.name}: offline. Its settings wait until it is back.
+            </p>
+          ))}
+        </div>
       );
   }
 }
@@ -58,51 +96,33 @@ export function HarnessesSection() {
 function ReadFailed() {
   const error = useData(harnessError);
   return error ? (
-    <p
-      role="alert"
-      data-read-failed
-      className="mx-auto mb-2 max-w-6xl px-1 text-xs text-destructive"
-    >
+    <p role="alert" data-read-failed className="px-4 py-2 text-xs text-destructive">
       Could not read the harnesses again: {error}. These are from the last read.
     </p>
   ) : null;
 }
 
-/** The list, and the harness open (on a desktop, the first in use when none is picked). */
-function Harnesses({ got }: { got: Extract<HarnessRead, { kind: "read" }> }) {
-  const open = useData(openHarness);
-  const used = got.harnesses.filter((one) => one.inUse);
-  const shown = got.harnesses.find((one) => one.id === open) ?? used[0];
+/** The harness in the address; one not (or not yet) read says so. */
+function HarnessPage({ id }: { id: string }) {
+  const got = useData(harnessRows);
+  const found = got.kind === "read" ? got.harnesses.find((one) => one.id === id) : undefined;
   return (
-    <div
-      data-harnesses
-      className="mx-auto grid w-full max-w-6xl items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]"
-    >
-      <Turned harnesses={got.harnesses} />
-      <div className={"flex min-w-0 flex-col gap-4" + (open ? " max-lg:hidden" : "")}>
-        <HarnessList
-          used={used}
-          unused={got.harnesses.filter((one) => !one.inUse)}
-          open={shown?.id}
-        />
-        {got.offline.map((one) => (
-          <p
-            key={one.server}
-            data-harness-offline={one.server}
-            className="px-1 text-xs text-destructive"
-          >
-            {one.name}: offline. Its settings wait until it is back.
-          </p>
-        ))}
-      </div>
-      {shown ? (
-        <div className={"min-w-0" + (open ? "" : " max-lg:hidden")}>
-          <HarnessDetail key={shown.id} harness={shown} offline={got.offline} />
-        </div>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      {found && got.kind === "read" ? (
+        <HarnessDetail harness={found} offline={got.offline} />
       ) : (
-        <p className="px-1 text-sm text-muted-foreground max-lg:hidden">
-          No harness has an account yet. Add one in Accounts.
-        </p>
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>Harnesses</EmptyTitle>
+            <EmptyDescription>
+              {got.kind === "read"
+                ? "No harness shows here."
+                : got.kind === "failed"
+                  ? "Could not read the harnesses: " + got.error
+                  : "Loading harnesses…"}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       )}
     </div>
   );
@@ -136,65 +156,54 @@ function CompactWords({ harness }: { harness: Harness }) {
   return <span className="text-xs text-muted-foreground">{words}</span>;
 }
 
-/** The harnesses in use, one card each; the rest in a closed fold, off on every server. */
-function HarnessList({
-  used,
-  unused,
-  open,
-}: {
-  used: readonly Harness[];
-  unused: readonly Harness[];
-  open: string | undefined;
-}) {
-  const pick = useRun(pickHarness);
+/** The harnesses in use, one row each; the rest in a closed fold, off on every server. */
+function HarnessList({ used, unused }: { used: readonly Harness[]; unused: readonly Harness[] }) {
   return (
     <>
-      <section className={section}>
-        <div className="flex items-baseline justify-between gap-2 px-1">
-          <h2 className="text-sm font-medium">In use</h2>
-          <span className={why}>a harness shows here once it has an account</span>
-        </div>
-        <div className="divide-y rounded-md border bg-card">
+      <section>
+        <h3 className={head}>
+          In use
+          <span className="ml-auto truncate font-sans font-normal text-muted-foreground">
+            once it has an account
+          </span>
+        </h3>
+        <ul>
           {used.map((harness) => {
             const accounts = new Set(
               harness.servers.flatMap((at) => at.accounts.map((one) => one.id)),
             );
             const unknown = harness.servers.flatMap((at) => at.unknown).length;
             return (
-              <button
-                key={harness.id}
-                type="button"
-                data-harness={harness.id}
-                aria-current={harness.id === open}
-                onClick={() => pick.run({ input: { id: harness.id } })}
-                className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent/60 aria-current:bg-primary/5"
-              >
-                <Glyph harness={harness} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-sm font-medium">{harness.label}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {accounts.size} account{accounts.size === 1 ? "" : "s"}
-                    {unknown
-                      ? ` · ${unknown} login${unknown === 1 ? "" : "s"} not checked`
-                      : ""} ·{" "}
-                    {harness.pins.length} model
-                    {harness.pins.length === 1 ? "" : "s"} pinned
+              <li key={harness.id} className={placeRow}>
+                <Link
+                  to="/harnesses/$id"
+                  params={{ id: harness.id }}
+                  data-harness={harness.id}
+                  className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-sm"
+                >
+                  <Glyph harness={harness} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="font-medium">{harness.label}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {accounts.size} account{accounts.size === 1 ? "" : "s"}
+                      {unknown
+                        ? ` · ${unknown} login${unknown === 1 ? "" : "s"} not checked`
+                        : ""}{" "}
+                      · {harness.pins.length} model
+                      {harness.pins.length === 1 ? "" : "s"} pinned
+                    </span>
+                    <CompactWords harness={harness} />
                   </span>
-                  <CompactWords harness={harness} />
-                </span>
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-              </button>
+                </Link>
+              </li>
             );
           })}
-          {used.length ? null : (
-            <p className="px-3 py-3 text-sm text-muted-foreground">
-              No harness has an account yet.
-            </p>
-          )}
-        </div>
+        </ul>
+        {used.length ? null : (
+          <p className="border-b px-4 py-3 text-sm text-muted-foreground">
+            No harness has an account yet. Add one in Accounts.
+          </p>
+        )}
       </section>
       {unused.length ? <Unused unused={unused} /> : null}
     </>
@@ -205,12 +214,12 @@ function HarnessList({
 function Unused({ unused }: { unused: readonly Harness[] }) {
   const save = useRun(saveHarness);
   return (
-    <details data-unused className="group/unused rounded-md border bg-card">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
+    <details data-unused className="group/unused border-b">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm text-muted-foreground hover:bg-muted/60 [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden="true" className="size-4 group-open/unused:rotate-90" />
         Not used ({unused.length}) · off on every server
       </summary>
-      <p className={"px-3 pb-2 " + why}>
+      <p className={"px-4 pb-2 " + why}>
         They do not show in model pickers or new chats. Adding an account turns one on.
       </p>
       <div className="divide-y border-t">
@@ -220,7 +229,7 @@ function Unused({ unused }: { unused: readonly Harness[] }) {
             <div
               key={harness.id}
               data-unused-harness={harness.id}
-              className="flex min-h-12 items-center gap-3 px-3 py-2"
+              className="flex min-h-12 items-center gap-3 px-4 py-2"
             >
               <Glyph harness={harness} />
               <span className="flex min-w-0 flex-1 flex-col">
@@ -257,7 +266,6 @@ function HarnessDetail({
   harness: Harness;
   offline: readonly { server: string; name: string }[];
 }) {
-  const pick = useRun(pickHarness);
   const accounts = harness.servers.flatMap((at) =>
     at.accounts.map((one) => ({ ...one, server: at.server, where: at.name })),
   );
@@ -271,16 +279,8 @@ function HarnessDetail({
   );
   const servers = harness.servers.filter((at) => at.accounts.length).length;
   return (
-    <div data-harness-detail={harness.id} className="flex flex-col gap-6">
-      <button
-        type="button"
-        onClick={() => pick.run({ input: { id: null } })}
-        className="sticky top-0 z-10 flex min-h-11 items-center gap-1 border-b bg-background text-sm lg:hidden"
-      >
-        <ChevronLeft aria-hidden="true" className="size-4" />
-        Harnesses
-      </button>
-      <div className="flex items-center gap-3">
+    <div data-harness-detail={harness.id} className="mx-auto flex w-full max-w-2xl flex-col pb-6">
+      <div className="flex items-center gap-3 px-6 pt-5 max-sm:px-4">
         <Glyph harness={harness} large />
         <div className="flex min-w-0 flex-col">
           <h2 className="text-base font-medium">{harness.label}</h2>
@@ -290,23 +290,24 @@ function HarnessDetail({
           </span>
         </div>
       </div>
+      <Turned harnesses={[harness]} only={harness.id} />
       <MyModels harness={harness} offline={offline} />
       <AutoCompact harness={harness} offline={offline} />
       <Nature harness={harness} />
       <section className={section}>
-        <h3 className="text-sm font-medium">Accounts on it</h3>
-        <div className="divide-y rounded-md border bg-card">
+        <h3 className={sub}>Accounts on it</h3>
+        <div className="divide-y border-y bg-card">
           {[...accounts, ...unknown].map((one) => (
             <div
               key={one.server + "/" + one.id}
-              className="flex min-h-11 items-center justify-between gap-2 px-3 text-sm"
+              className={"flex min-h-11 items-center justify-between gap-2 text-sm " + pad}
             >
               <span>{one.label}</span>
               <span className="text-xs text-muted-foreground">{one.where}</span>
             </div>
           ))}
           {accounts.length + unknown.length ? null : (
-            <p className="px-3 py-3 text-sm text-muted-foreground">No account.</p>
+            <p className={"py-3 text-sm text-muted-foreground " + pad}>No account.</p>
           )}
         </div>
         {accounts.length === 0 && unknown.length ? <CheckOff harness={harness} /> : null}
@@ -322,7 +323,7 @@ function HarnessDetail({
 function CheckOff({ harness }: { harness: Harness }) {
   const save = useRun(saveHarness);
   return (
-    <div data-check-off className="flex flex-col gap-2">
+    <div data-check-off className={"flex flex-col gap-2 pt-2 " + pad}>
       <div className="flex items-center justify-between gap-2">
         <p className={why}>No login is sure. Turn off checks each one first.</p>
         <Button
@@ -339,13 +340,23 @@ function CheckOff({ harness }: { harness: Harness }) {
 }
 
 /** What the last turn on or off said on each server, with the harness it was for: it stays when that harness moves. */
-function Turned({ harnesses }: { harnesses: readonly Harness[] }) {
+function Turned({
+  harnesses,
+  only,
+  not,
+}: {
+  harnesses: readonly Harness[];
+  /** shown only when it was for this harness (its detail) */
+  only?: string;
+  /** not shown when it was for this harness (the menu, with that harness open) */
+  not?: string;
+}) {
   const last = useData(turned);
-  if (!last) return null;
+  if (!last || (only !== undefined && last.harness !== only) || last.harness === not) return null;
 
   const label = harnesses.find((one) => one.id === last.harness)?.label ?? last.harness;
   return (
-    <div data-turned className="flex flex-col gap-1 px-1 lg:col-span-2">
+    <div data-turned className="flex flex-col gap-1 border-b px-4 py-2">
       <span className="text-xs font-medium">{label}</span>
       <Said said={last.said} what="Turned" />
     </div>
@@ -375,18 +386,15 @@ function MyModels({
 
   return (
     <section data-my-models className={section}>
-      <div className="flex items-center gap-2">
-        <h3 className="text-sm font-medium">My models</h3>
+      <div className={"flex items-center gap-2 " + sub}>
+        <h3>My models</h3>
         {busy ? <Spinner /> : null}
       </div>
-      <p className={why}>
+      <p className={sub}>
         Pinned models come first in every model picker. Drag to order. The first pin is the default:
         the star moves a model to the top.
       </p>
-      <div
-        className="divide-y rounded-md border bg-card"
-        onDragOver={(event) => event.preventDefault()}
-      >
+      <div className="divide-y border-y bg-card" onDragOver={(event) => event.preventDefault()}>
         {pins.map((id, index) => (
           <div
             key={id}
@@ -398,7 +406,7 @@ function MyModels({
               const from = event.dataTransfer.getData("text/plain");
               if (pins.includes(from) && from !== id) write(moved(from, index));
             }}
-            className="flex min-h-11 items-center gap-2 px-2"
+            className="flex min-h-11 items-center gap-2 px-5 max-sm:px-3"
           >
             <GripVertical
               aria-hidden="true"
@@ -452,13 +460,13 @@ function MyModels({
           </div>
         ))}
         {pins.length ? null : (
-          <p className="px-3 py-3 text-sm text-muted-foreground">
+          <p className={"py-3 text-sm text-muted-foreground " + pad}>
             No model pinned: pickers list every model.
           </p>
         )}
       </div>
-      <details data-all-models className="group/all rounded-md border bg-card">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
+      <details data-all-models className="group/all border-b bg-card">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-6 max-sm:px-4 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
           <ChevronRight aria-hidden="true" className="size-4 group-open/all:rotate-90" />
           All models ({rest.length} more)
         </summary>
@@ -467,7 +475,7 @@ function MyModels({
             <div
               key={one.id}
               data-unpinned={one.id}
-              className="flex min-h-11 items-center gap-2 px-3"
+              className={"flex min-h-11 items-center gap-2 " + pad}
             >
               <span className="min-w-0 flex-1 truncate text-sm">{one.label}</span>
               <Button
@@ -483,23 +491,25 @@ function MyModels({
           ))}
         </div>
       </details>
-      {save.data ? (
-        <Said said={save.data} what="Pinned" />
-      ) : (
-        <ServerChips
-          servers={harness.servers
-            // a stale row is an earlier read's: its server shows once, as waiting offline
-            .filter((at) => !at.stale && at.accounts.length + at.unknown.length)
-            .map((at) => ({
-              server: at.server,
-              name: at.name,
-              same: JSON.stringify(at.pins) === JSON.stringify(pins),
-            }))}
-          offline={offline}
-          differs="pins differ"
-          kind="pins"
-        />
-      )}
+      <div className={"pt-2 " + pad}>
+        {save.data ? (
+          <Said said={save.data} what="Pinned" />
+        ) : (
+          <ServerChips
+            servers={harness.servers
+              // a stale row is an earlier read's: its server shows once, as waiting offline
+              .filter((at) => !at.stale && at.accounts.length + at.unknown.length)
+              .map((at) => ({
+                server: at.server,
+                name: at.name,
+                same: JSON.stringify(at.pins) === JSON.stringify(pins),
+              }))}
+            offline={offline}
+            differs="pins differ"
+            kind="pins"
+          />
+        )}
+      </div>
     </section>
   );
 }
@@ -516,8 +526,8 @@ function AutoCompact({
   if (!harness.compacts) {
     return (
       <section className={section}>
-        <h3 className="text-sm font-medium">Auto compact</h3>
-        <p className={why}>
+        <h3 className={sub}>Auto compact</h3>
+        <p className={sub}>
           {harness.label} compacts by its own settings. Mission sets Claude Code's only.
         </p>
       </section>
@@ -529,13 +539,13 @@ function AutoCompact({
     JSON.stringify(at.compact) === JSON.stringify(compact);
   return (
     <section data-auto-compact className={section}>
-      <h3 className="text-sm font-medium">Auto compact</h3>
-      <p className={why}>
+      <h3 className={sub}>Auto compact</h3>
+      <p className={sub}>
         When a session compacts. One setting for every {harness.label} account, on every server.
       </p>
       <form
         aria-label={"Auto compact of " + harness.id}
-        className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 rounded-md border bg-card px-3 py-3 sm:grid-cols-[8rem_10rem_1fr]"
+        className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 border-y bg-card px-6 py-3 max-sm:px-4 sm:grid-cols-[8rem_10rem_1fr]"
         onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
@@ -682,7 +692,10 @@ function ServerChips({
 }
 
 /** How each kind of account signs in and reports room (ux.md section 4), by harness. */
-export const natures: Record<string, readonly (readonly [string, string, string, string, string])[]> = {
+export const natures: Record<
+  string,
+  readonly (readonly [string, string, string, string, string])[]
+> = {
   claude: [
     [
       "Subscription",
@@ -720,12 +733,12 @@ function Nature({ harness }: { harness: Harness }) {
   ];
   return (
     <section data-nature className={section}>
-      <h3 className="text-sm font-medium">How its accounts work</h3>
-      <p className={why}>Each kind signs in and reports room in its own way.</p>
+      <h3 className={sub}>How its accounts work</h3>
+      <p className={sub}>Each kind signs in and reports room in its own way.</p>
       {/* a phone stacks each kind: the kind, then a line for each part, as the mockup has it */}
-      <div data-nature-stack className="divide-y rounded-md border bg-card sm:hidden">
+      <div data-nature-stack className="divide-y border-y bg-card sm:hidden">
         {rows.map((row) => (
-          <div key={row[0]} className="flex flex-col gap-0.5 px-3 py-2 text-sm">
+          <div key={row[0]} className="flex flex-col gap-0.5 px-4 py-2 text-sm">
             <span className="font-medium">{row[0]}</span>
             {["Signs in", "Usage", "Servers", "Ends"].map((head, index) => (
               <span key={head}>
@@ -735,12 +748,12 @@ function Nature({ harness }: { harness: Harness }) {
           </div>
         ))}
       </div>
-      <div className="overflow-x-auto rounded-md border bg-card max-sm:hidden">
+      <div className="overflow-x-auto border-y bg-card max-sm:hidden">
         <table className="w-full text-left text-sm">
           <thead className="text-xs text-muted-foreground">
             <tr>
               {["Kind", "Signs in", "Usage", "Servers", "Ends"].map((head) => (
-                <th key={head} className="px-3 py-2 font-normal">
+                <th key={head} className="px-6 py-2 font-normal">
                   {head}
                 </th>
               ))}
@@ -752,7 +765,7 @@ function Nature({ harness }: { harness: Harness }) {
                 {row.map((cell, index) => (
                   <td
                     key={index}
-                    className={"px-3 py-2 align-top" + (index === 0 ? " font-medium" : "")}
+                    className={"px-6 py-2 align-top" + (index === 0 ? " font-medium" : "")}
                   >
                     {cell}
                   </td>

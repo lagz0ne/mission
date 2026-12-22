@@ -10,6 +10,8 @@ const parents = [
   { prefix: "/agents/", to: "/agents", name: "agents" },
   { prefix: "/terminals/", to: "/terminals", name: "terminals" },
   { prefix: "/chats/", to: "/chats", name: "chats" },
+  { prefix: "/accounts/", to: "/accounts", name: "accounts" },
+  { prefix: "/harnesses/", to: "/harnesses", name: "harnesses" },
   { prefix: "/", to: "/", name: "missions" },
 ] as const;
 

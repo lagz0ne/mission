@@ -23,7 +23,7 @@ import "@/style.css";
 import { fakeLink, joined } from "./paseo-side";
 
 // Hold the screen and its first read separately. Neither the Hub nor a terminal is contacted.
-const open = async (path: "/queue" | "/terminals" | "/engines") => {
+const open = async (path: "/queue" | "/terminals" | "/accounts") => {
   const chunk = Promise.withResolvers<void>();
   const read = Promise.withResolvers<void>();
   const link = fakeLink([], false, {
@@ -97,16 +97,16 @@ const open = async (path: "/queue" | "/terminals" | "/engines") => {
   };
 };
 
-for (const path of ["/queue", "/terminals", "/engines"] as const) {
+for (const path of ["/queue", "/terminals", "/accounts"] as const) {
   test(
     path + " on a phone keeps navigation consistent while loading the screen and list",
     async () => {
       await page.viewport(390, 844);
       const { host, chunk, read, close } = await open(path);
-      const name = { "/queue": "Queue", "/terminals": "Terminals", "/engines": "Engines" }[path];
+      const name = { "/queue": "Queue", "/terminals": "Terminals", "/accounts": "Accounts" }[path];
       const checkHeader = () => {
         expect(host.querySelector("[aria-label^=Back]")).toBeNull();
-        if (path === "/terminals") return;
+        if (path !== "/queue") return;
         const title = host.querySelector("header h1");
         if (!title) throw new Error("Missing place title");
 
@@ -121,7 +121,7 @@ for (const path of ["/queue", "/terminals", "/engines"] as const) {
 
         chunk.resolve();
         const action =
-          path === "/engines"
+          path === "/accounts"
             ? '[aria-label="Read the accounts again"]'
             : path === "/queue"
               ? "[aria-label='Refresh queue']"
@@ -131,16 +131,19 @@ for (const path of ["/queue", "/terminals", "/engines"] as const) {
           .poll(() => Boolean(host.querySelector(action)), { timeout: 15_000 })
           .toBe(true);
         checkHeader();
-        expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
+        // Accounts reads its logins apart from the held read: its menu may be drawn already
+        if (path !== "/accounts") {
+          expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
+        }
 
         read.resolve();
         const empty =
-          path === "/engines"
-            ? "0 accounts"
+          path === "/accounts"
+            ? "No account here."
             : path === "/queue"
               ? "Nothing waiting."
               : "No terminals.";
-        // the read draws the whole screen (Engines: all three tabs stay mounted); a busy box needs more than 1 s
+        // the read draws the whole screen; a busy box needs more than 1 s
         await expect.poll(() => host.innerText, { timeout: 5_000 }).toContain(empty);
         expect(host.innerText).not.toContain("Loading");
       } finally {

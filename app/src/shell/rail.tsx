@@ -1,7 +1,15 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { Cpu, ListClock, MessageCircleMore, Rocket, Settings, Terminal } from "lucide-react";
+import {
+  Cpu,
+  KeyRound,
+  ListClock,
+  MessageCircleMore,
+  Rocket,
+  Settings,
+  Terminal,
+} from "lucide-react";
 import type { MouseEvent } from "react";
 
 import { Logo } from "@/brand/logo";
@@ -17,7 +25,8 @@ const places = [
   { to: "/chats", label: "Chats", Icon: MessageCircleMore },
   { to: "/queue", label: "Queue", Icon: ListClock },
   { to: "/terminals", label: "Terminals", Icon: Terminal },
-  { to: "/engines", label: "Engines", Icon: Cpu },
+  { to: "/accounts", label: "Accounts", Icon: KeyRound },
+  { to: "/harnesses", label: "Harnesses", Icon: Cpu },
 ] as const;
 
 const settings = {
@@ -100,7 +109,7 @@ export function PhonePlaces() {
       data-phone-dock
       className="shrink-0 overflow-clip bg-card sm:hidden"
     >
-      <div className="grid h-14 grid-cols-6 border-t">
+      <div className="grid h-14 grid-cols-7 border-t">
         {destinations.map(({ to, label, Icon }) => (
           <Link
             key={to}

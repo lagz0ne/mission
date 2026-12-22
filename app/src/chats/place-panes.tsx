@@ -12,6 +12,16 @@ import { swipe } from "./swipe";
 export const placeRow =
   "flex min-w-0 items-center border-b hover:bg-muted/60 " + selectedRow;
 
+/** The places with a menu and a detail, each with the word for one of its items. */
+const nouns = {
+  Chats: "a chat",
+  Terminals: "a terminal",
+  Accounts: "an account",
+  Harnesses: "a harness",
+} as const;
+
+type PaneTitle = keyof typeof nouns;
+
 export function PlaceFrame({ children }: { children: ReactNode }) {
   const widths = useData(panes);
 
@@ -54,7 +64,7 @@ export function PlaceMenu({
   shape,
   selected = true,
 }: {
-  title: "Missions" | "Chats" | "Terminals";
+  title: "Missions" | PaneTitle;
   action: ReactNode;
   children: ReactNode;
   back?: ReactNode;
@@ -150,12 +160,12 @@ export function PlacePanes({
   list,
   children,
 }: {
-  title: "Chats" | "Terminals";
+  title: PaneTitle;
   action: ReactNode;
   list: ReactNode;
   children?: ReactNode;
 }) {
-  const noun = title === "Chats" ? "chat" : "terminal";
+  const noun = nouns[title];
   return (
     <PlaceFrame>
       <PlaceMenu title={title} action={action} selected={Boolean(children)}>
@@ -168,7 +178,7 @@ export function PlacePanes({
           <Empty>
             <EmptyHeader>
               <EmptyTitle>{title}</EmptyTitle>
-              <EmptyDescription>Pick a {noun} from the menu, or start a new one.</EmptyDescription>
+              <EmptyDescription>Pick {noun} from the menu, or start a new one.</EmptyDescription>
             </EmptyHeader>
           </Empty>
         </div>

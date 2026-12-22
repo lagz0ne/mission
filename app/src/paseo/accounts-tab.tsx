@@ -1,31 +1,21 @@
 import { useData, useResource, useRun } from "@tinkered/react";
-import {
-  Activity,
-  ChevronLeft,
-  Ellipsis,
-  ChevronRight,
-  CircleAlert,
-  RotateCw,
-  Rocket,
-} from "lucide-react";
+import { Activity, Ellipsis, ChevronRight, CircleAlert, RotateCw, Rocket } from "lucide-react";
+import { Link, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
+import { PlacePanes, placeRow } from "@/chats/place-panes";
 
 import { AddAccountButton, AddAccountDialog } from "./account-add-dialog";
 import {
   accountsKit,
-  filterLogins,
-  loginFilter,
-  openLogin,
   openPlace,
   placeOpen,
   type PlaceAction,
   openRolling,
-  pickLogin,
-  showLogin,
   probeLogin,
   rollingOpen,
   useInRolling,
@@ -56,9 +46,19 @@ import { SignIn, TokenFields } from "./sign-in";
 // row. At 1024 px and up the list and the open login sit side by side; on a phone the list shows, then the login on a
 // page of its own, with its main action at the bottom.
 
-const section = "flex flex-col gap-2";
+// the mission page's sections (src/chats/mission-chat.tsx): a small grey head, rows between two lines
+const section = "flex flex-col pt-5";
 const why = "text-xs text-muted-foreground";
-const card = "divide-y rounded-md border bg-card";
+const sub = "px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4";
+const card = "divide-y border-y bg-card";
+const pad = "px-6 max-sm:px-4";
+
+/** A harness's name over its logins: as the chats menu's project head (src/chats/chats-screen.tsx). */
+const head =
+  "flex h-8 items-center gap-2 border-b bg-primary/5 px-4 pt-1 font-mono text-xs font-medium text-primary shadow-[inset_2px_0_0_var(--color-primary)] select-none";
+
+const needsHead =
+  "flex h-8 items-center gap-2 border-b bg-muted/60 px-4 pt-1 font-mono text-xs font-medium text-signal-text shadow-[inset_2px_0_0_var(--color-signal-text)] select-none";
 
 const words: Record<LoginStatus, string> = {
   ready: "Ready",
@@ -87,13 +87,33 @@ const kinds: Record<Login["kind"], string> = {
 /** Paseo's own names for the harnesses a read has not named yet. */
 const known: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 
-/** The tab: it reads the logins once it shows. */
+/**
+ * The place, as Mission's other places (src/chats/place-panes.tsx): the logins as a menu, the one in the address
+ * (/accounts/$login) beside it; on a phone the menu is the page and the login opens as its own.
+ */
 export function AccountsSection() {
   const kit = useResource(accountsKit);
+  const key = useParams({ strict: false }).login;
   return (
     <div ref={kit.shows} data-accounts-tab className="contents">
-      <AccountsRead />
+      <PlacePanes title="Accounts" action={<AccountsAction />} list={<AccountsRead />}>
+        {key ? <LoginPage key={key} login={key} /> : null}
+      </PlacePanes>
+      <RollingSheet />
+      <AddAccountDialog />
+      <MoveWorkDialog />
+      <RetireDialog />
     </div>
+  );
+}
+
+/** The menu's actions: read again, and add an account. */
+function AccountsAction() {
+  return (
+    <span className="flex items-center justify-end gap-1 max-sm:px-2 max-sm:py-1.5">
+      <ReadAgain />
+      <AddAccountButton />
+    </span>
   );
 }
 
@@ -103,24 +123,18 @@ function AccountsRead() {
   switch (got.kind) {
     case "loading":
       return (
-        <div className="mx-auto flex max-w-2xl items-center gap-2 px-1">
-          <p role="status" className="text-xs text-muted-foreground">
-            Loading accounts…
-          </p>
-          <ReadAgain />
-        </div>
+        <p role="status" className="px-4 py-3 text-xs text-muted-foreground">
+          Loading accounts…
+        </p>
       );
     case "failed":
       return (
-        <div className="mx-auto flex max-w-2xl items-center gap-2 px-1">
-          <p role="alert" className="text-xs text-destructive">
-            Could not read the accounts: {got.error}
-          </p>
-          <ReadAgain />
-        </div>
+        <p role="alert" className="px-4 py-3 text-xs text-destructive">
+          Could not read the accounts: {got.error}
+        </p>
       );
     case "read":
-      return <Accounts book={got} />;
+      return <LoginMenu book={got} />;
   }
 }
 
@@ -149,76 +163,63 @@ function ReadAgain() {
   );
 }
 
-/** The list, and the login open (on a desktop, the first shown when none is picked). */
-function Accounts({ book }: { book: LoginBook }) {
-  const open = useData(openLogin);
-  const filter = useData(loginFilter);
-
-  const shown = book.logins.filter(
-    (one) =>
-      filter === "all" ||
-      filter === "h:" + one.harness ||
-      one.places.some((place) => filter === "s:" + place.server),
-  );
-  // the login open, while the filter shows it
-  const picked = shown.find((one) => one.key === open);
-  const current = picked ?? shown[0];
-
+/** The menu: what needs you on top, where new leads go, then the logins by harness. */
+function LoginMenu({ book }: { book: LoginBook }) {
   return (
-    <div
-      data-accounts
-      className="mx-auto grid w-full max-w-6xl items-start gap-6 lg:grid-cols-[26rem_minmax(0,1fr)]"
-    >
-      <div className={"flex min-w-0 flex-col gap-4" + (picked ? " max-lg:hidden" : "")}>
-        <div className="flex items-center justify-between gap-2 px-1">
-          <h2 className="text-sm font-medium">
-            {book.logins.length} account{book.logins.length === 1 ? "" : "s"}
-          </h2>
-          <span className="flex items-center gap-1">
-            <ReadAgain />
-            <AddAccountButton />
-          </span>
-        </div>
-        <NeedsYou logins={book.logins} />
+    <div data-accounts className="min-h-0 flex-1 overflow-y-auto">
+      <NeedsYou logins={book.logins} />
+      <ul>
         <RollingLine logins={book.logins} />
-        <Filters book={book} />
-        <LoginList logins={shown} current={current?.key} />
-        {book.servers
-          .filter((one) => one.note)
-          .map((one) => (
-            <p
-              key={one.server}
-              data-server-note={one.server}
-              className="px-1 text-xs text-destructive"
-            >
-              {one.name}: {one.note}. Its logins do not show.
-            </p>
-          ))}
-        {book.note ? (
-          <p className="px-1 text-xs text-muted-foreground">
-            The logins seen could not be kept: {book.note}
+      </ul>
+      <LoginList logins={book.logins} />
+      {book.servers
+        .filter((one) => one.note)
+        .map((one) => (
+          <p
+            key={one.server}
+            data-server-note={one.server}
+            className="px-4 py-2 text-xs text-destructive"
+          >
+            {one.name}: {one.note}. Its logins do not show.
           </p>
-        ) : null}
-      </div>
-      {current ? (
-        <div className={"min-w-0" + (picked ? "" : " max-lg:hidden")}>
-          <LoginDetail key={current.key} login={current} />
-        </div>
-      ) : (
-        <p className="px-1 text-sm text-muted-foreground max-lg:hidden">No account shows here.</p>
-      )}
-      <RollingSheet />
-      <AddAccountDialog />
-      <MoveWorkDialog />
-      <RetireDialog />
+        ))}
+      {book.note ? (
+        <p className="px-4 py-2 text-xs text-muted-foreground">
+          The logins seen could not be kept: {book.note}
+        </p>
+      ) : null}
     </div>
   );
 }
 
-/** The logins that need the human: signed out, not checked, or a failed probe; each with its fix. */
+/** The login in the address; one not (or not yet) read says so. */
+function LoginPage({ login }: { login: string }) {
+  const got = useData(loginBook);
+  const found = got.kind === "read" ? got.logins.find((one) => one.key === login) : undefined;
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      {found ? (
+        <LoginDetail login={found} />
+      ) : (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>Accounts</EmptyTitle>
+            <EmptyDescription>
+              {got.kind === "read"
+                ? "No account shows here."
+                : got.kind === "failed"
+                  ? "Could not read the accounts: " + got.error
+                  : "Loading accounts…"}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+    </div>
+  );
+}
+
+/** The logins that need the human: signed out, not checked, or a failed probe; each a row with its fix, on top. */
 function NeedsYou({ logins }: { logins: readonly Login[] }) {
-  // a login the filter hides: the filter is cleared, so it opens
-  const pick = useRun(showLogin);
   const fixes = useData(loginFixes);
   const needs = fixes.flatMap(({ key, fix }) => {
     const login = logins.find((one) => one.key === key);
@@ -227,24 +228,20 @@ function NeedsYou({ logins }: { logins: readonly Login[] }) {
   if (!needs.length) return null;
 
   return (
-    <section data-needs-you className={section}>
-      <h2 className="flex items-center gap-1.5 px-1 text-sm font-medium text-signal-text">
-        <CircleAlert aria-hidden="true" className="size-4" />
+    <section data-needs-you>
+      <h3 className={needsHead}>
+        <CircleAlert aria-hidden="true" className="size-3.5" />
         Needs you · {needs.length}
-      </h2>
-      <div className={card}>
+      </h3>
+      <ul>
         {needs.map(({ login, fix }) => (
-          <div
-            key={login.key}
-            data-needs={login.key}
-            className="flex min-h-14 items-center gap-3 px-3 py-2"
-          >
-            <button
-              type="button"
-              onClick={() => pick.run({ input: { key: login.key } })}
-              className="flex min-w-0 flex-1 flex-col text-left"
+          <li key={login.key} data-needs={login.key} className={placeRow}>
+            <Link
+              to="/accounts/$login"
+              params={{ login: login.key }}
+              className="flex min-w-0 flex-1 flex-col gap-0.5 py-2.5 pr-2 pl-4 text-sm"
             >
-              <span className="truncate text-sm font-medium">
+              <span className="truncate font-medium">
                 <HarnessName id={login.harness} first /> · {login.name}
               </span>
               <span
@@ -257,23 +254,32 @@ function NeedsYou({ logins }: { logins: readonly Login[] }) {
               >
                 {fix.why}
               </span>
-            </button>
-            {fix.kind === "probe" ? (
-              <ProbeButton login={login} place={fix.place} label="Probe now" />
-            ) : (
-              <Button
-                size="sm"
-                variant="primary"
-                data-fix={fix.kind}
-                onClick={() => pick.run({ input: { key: login.key } })}
-              >
-                {fix.label}
-              </Button>
-            )}
-          </div>
+            </Link>
+            <span className="shrink-0 pr-3">
+              {fix.kind === "probe" ? (
+                <ProbeButton login={login} place={fix.place} label="Probe now" />
+              ) : (
+                <FixButton login={login} kind={fix.kind} label={fix.label} />
+              )}
+            </span>
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
+  );
+}
+
+/** A fix that is done on the login's page: a link to that page, drawn as a button (a link shuts the phone's drawer). */
+function FixButton({ login, kind, label }: { login: Login; kind: string; label: string }) {
+  return (
+    <Link
+      to="/accounts/$login"
+      params={{ login: login.key }}
+      data-fix={kind}
+      className={buttonVariants({ size: "sm", variant: "primary" })}
+    >
+      {label}
+    </Link>
   );
 }
 
@@ -305,16 +311,18 @@ function RollingLine({ logins }: { logins: readonly Login[] }) {
       </>
     );
   return (
-    <button
-      type="button"
-      data-rolling-line
-      onClick={() => sheet.run({ input: { open: true } })}
-      className="flex min-h-12 w-full items-center gap-3 rounded-md border bg-card px-3 py-2 text-left text-sm hover:bg-accent/60"
-    >
-      <Rocket aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1">{said}</span>
-      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-    </button>
+    <li className={placeRow}>
+      <button
+        type="button"
+        data-rolling-line
+        onClick={() => sheet.run({ input: { open: true } })}
+        className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-left text-sm"
+      >
+        <Rocket aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">{said}</span>
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      </button>
+    </li>
   );
 }
 
@@ -340,49 +348,11 @@ function RollingSheet() {
   );
 }
 
-/** One chip row: all, each harness, each server. */
-function Filters({ book }: { book: LoginBook }) {
-  const filter = useData(loginFilter);
-  const set = useRun(filterLogins);
-  const rows = useData(harnessRows);
-  const harnesses = [...new Set(book.logins.map((one) => one.harness))];
-  const label = (id: string) =>
-    (rows.kind === "read" ? rows.harnesses.find((one) => one.id === id)?.label : undefined) ??
-    known[id] ??
-    id;
-
-  const chips = [
-    { id: "all", text: "All" },
-    ...harnesses.map((id) => ({ id: "h:" + id, text: label(id) })),
-    ...book.servers.map((one) => ({ id: "s:" + one.server, text: one.name })),
-  ];
-  return (
-    <div
-      role="group"
-      aria-label="Show"
-      className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] max-lg:-mx-4 max-lg:px-4"
-    >
-      {chips.map((chip) => (
-        <button
-          key={chip.id}
-          type="button"
-          data-filter={chip.id}
-          aria-pressed={filter === chip.id}
-          onClick={() => set.run({ input: { filter: chip.id } })}
-          className="h-8 shrink-0 rounded-full border bg-card px-3 text-sm text-muted-foreground hover:bg-accent aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-        >
-          {chip.text}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** The logins shown, by harness. */
-function LoginList({ logins, current }: { logins: readonly Login[]; current: string | undefined }) {
+/** The logins, by harness: each harness a head, each login a row. */
+function LoginList({ logins }: { logins: readonly Login[] }) {
   const harnesses = [...new Set(logins.map((one) => one.harness))];
   if (!logins.length) {
-    return <p className="px-1 text-sm text-muted-foreground">No account here.</p>;
+    return <p className="px-4 py-3 text-sm text-muted-foreground">No account here.</p>;
   }
 
   return (
@@ -390,18 +360,18 @@ function LoginList({ logins, current }: { logins: readonly Login[]; current: str
       {harnesses.map((harness) => {
         const rows = logins.filter((one) => one.harness === harness);
         return (
-          <section key={harness} data-harness-group={harness} className={section}>
-            <h2 className="flex items-baseline gap-2 px-1 text-sm font-medium">
+          <section key={harness} data-harness-group={harness}>
+            <h3 className={head}>
               <HarnessName id={harness} />
-              <span className={why}>
+              <span className="ml-auto font-sans font-normal text-muted-foreground">
                 {rows.length} account{rows.length === 1 ? "" : "s"}
               </span>
-            </h2>
-            <div className={card}>
+            </h3>
+            <ul>
               {rows.map((login) => (
-                <LoginRow key={login.key} login={login} current={login.key === current} />
+                <LoginRow key={login.key} login={login} />
               ))}
-            </div>
+            </ul>
           </section>
         );
       })}
@@ -423,47 +393,40 @@ function RollingTag({ login }: { login: Login }) {
 }
 
 /** One login: name, kind, rolling place, status and room; its servers, reset and work; the room bar as its edge. */
-function LoginRow({ login, current }: { login: Login; current: boolean }) {
-  const pick = useRun(pickLogin);
+function LoginRow({ login }: { login: Login }) {
   const { left } = login.room;
   return (
-    <button
-      type="button"
-      data-login={login.key}
-      aria-current={current}
-      onClick={() => pick.run({ input: { key: login.key } })}
-      className={
-        "relative flex min-h-14 w-full flex-col gap-1 px-3 pt-2.5 pb-4 text-left hover:bg-accent/60 aria-current:bg-accent" +
-        (login.status === "off" ? " opacity-60" : "")
-      }
-    >
-      <span className="flex min-w-0 items-center gap-2">
-        <span className="truncate text-sm font-medium">{login.name}</span>
-        <Tag>{kinds[login.kind]}</Tag>
-        <RollingTag login={login} />
-        <CheckTag login={login} />
-        <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs">
-          <Word status={login.status} />
-          {left === null || login.status === "signedout" ? null : (
-            <span className="tabular-nums text-muted-foreground">{Math.round(left)} %</span>
-          )}
+    <li className={placeRow + (login.status === "off" ? " opacity-60" : "")}>
+      <Link
+        to="/accounts/$login"
+        params={{ login: login.key }}
+        data-login={login.key}
+        className="relative flex min-w-0 flex-1 flex-col gap-1 px-4 pt-2.5 pb-4 text-sm"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium">{login.name}</span>
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs">
+            <Word status={login.status} />
+            {left === null || login.status === "signedout" ? null : (
+              <span className="tabular-nums text-muted-foreground">{Math.round(left)} %</span>
+            )}
+          </span>
         </span>
-        <ChevronRight
-          aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground lg:hidden"
-        />
-      </span>
-      <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-        {login.places.map((place) => (
-          <ServerChip key={place.server + "/" + place.provider} place={place} />
-        ))}
-        <Reset at={login.room.resetsAt} />
-        <span>
-          <WorkWords places={login.places} />
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <Tag>{kinds[login.kind]}</Tag>
+          <RollingTag login={login} />
+          <CheckTag login={login} />
+          {login.places.map((place) => (
+            <ServerChip key={place.server + "/" + place.provider} place={place} />
+          ))}
+          <Reset at={login.room.resetsAt} />
+          <span>
+            <WorkWords places={login.places} />
+          </span>
         </span>
-      </span>
-      <RoomBar login={login} className="absolute inset-x-3 bottom-1.5 h-[3px]" />
-    </button>
+        <RoomBar login={login} className="absolute inset-x-4 bottom-1.5 h-[3px]" />
+      </Link>
+    </li>
   );
 }
 
@@ -652,19 +615,10 @@ function ProbeButton({
 
 /** One login: its room, its servers, its work and its settings. */
 function LoginDetail({ login }: { login: Login }) {
-  const pick = useRun(pickLogin);
   const fix = useData(loginFixes, (all) => all.find((one) => one.key === login.key)?.fix);
   return (
-    <div data-login-detail={login.key} className="flex flex-col gap-6">
-      <button
-        type="button"
-        onClick={() => pick.run({ input: { key: null } })}
-        className="sticky top-0 z-10 flex min-h-11 items-center gap-1 border-b bg-background text-sm lg:hidden"
-      >
-        <ChevronLeft aria-hidden="true" className="size-4" />
-        Accounts
-      </button>
-      <div className="flex items-start gap-3">
+    <div data-login-detail={login.key} className="mx-auto flex w-full max-w-2xl flex-col pb-6">
+      <div className="flex items-start gap-3 px-6 pt-5 max-sm:px-4">
         <span
           aria-hidden="true"
           className="flex size-10 shrink-0 items-center justify-center rounded-md border bg-muted text-base font-medium"
@@ -700,8 +654,8 @@ function Room({ login }: { login: Login }) {
   const place = login.places.find((one) => one.enabled) ?? login.places[0];
   return (
     <section data-room className={section}>
-      <h3 className="text-sm font-medium">Room</h3>
-      <div className="flex flex-col gap-3 rounded-md border bg-card p-3">
+      <h3 className={sub}>Room</h3>
+      <div className={"flex flex-col gap-3 border-y bg-card py-3 " + pad}>
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-4 gap-y-3 max-sm:grid-cols-[minmax(0,1fr)_auto]">
           <span className="flex flex-col">
             <span data-room-left className="text-2xl font-medium tabular-nums">
@@ -771,8 +725,8 @@ function Servers({ login }: { login: Login }) {
   );
   return (
     <section data-servers className={section}>
-      <h3 className="text-sm font-medium">Servers</h3>
-      <p className={why}>Where this login is signed in. Each server runs its own work.</p>
+      <h3 className={sub}>Servers</h3>
+      <p className={sub}>Where this login is signed in. Each server runs its own work.</p>
       <div className={card}>
         {login.places.map((place) => (
           <PlaceRow
@@ -789,7 +743,9 @@ function Servers({ login }: { login: Login }) {
           />
         ))}
       </div>
-      {login.kind === "token" ? <p className={why}>A token runs on one server.</p> : null}
+      {login.kind === "token" ? (
+        <p className={sub + " pt-1.5"}>A token runs on one server.</p>
+      ) : null}
       <PlaceSheet login={login} names={names} />
     </section>
   );
@@ -812,7 +768,7 @@ function PlaceRow({
   const open = useData(placeOpen, (now) => (now?.key === key ? now : null));
   const menu = useRun(openPlace);
   return (
-    <div data-place={place.server} className="flex flex-col gap-2 px-3 py-2.5">
+    <div data-place={place.server} className={"flex flex-col gap-2 py-2.5 " + pad}>
       <div className="flex min-h-8 items-center justify-between gap-3">
         <span className="flex min-w-0 flex-col">
           <span data-place-name className="text-sm font-medium">
@@ -1095,7 +1051,7 @@ function Work({ login }: { login: Login }) {
     <div
       key={lead.where + "/" + lead.id}
       data-lead
-      className="flex min-h-10 items-center gap-2 px-3 text-sm"
+      className={"flex min-h-10 items-center gap-2 text-sm " + pad}
     >
       <span className="min-w-0 flex-1 truncate">{lead.name}</span>
       {many ? <span className={why}>on {lead.where}</span> : null}
@@ -1103,13 +1059,13 @@ function Work({ login }: { login: Login }) {
   );
   return (
     <section data-work className={section}>
-      <h3 className="flex items-baseline justify-between gap-2 text-sm font-medium">
+      <h3 className={"flex items-baseline justify-between gap-2 " + sub}>
         Work on it{" "}
         <span className={why}>
           <WorkWords places={login.places} />
         </span>
       </h3>
-      <span>
+      <span className={"pb-2 " + pad}>
         <MoveWorkButton login={login} />
       </span>
       {leads.length ? (
@@ -1117,7 +1073,7 @@ function Work({ login }: { login: Login }) {
           {leads.slice(0, 3).map(row)}
           {leads.length > 3 ? (
             <details data-all-work className="group/work">
-              <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 px-6 max-sm:px-4 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
                 <ChevronRight aria-hidden="true" className="size-4 group-open/work:rotate-90" />
                 All {leads.length}
               </summary>
@@ -1126,7 +1082,7 @@ function Work({ login }: { login: Login }) {
           ) : null}
         </div>
       ) : (
-        <p className={why}>No lead runs on it.</p>
+        <p className={sub}>No lead runs on it.</p>
       )}
     </section>
   );
@@ -1147,13 +1103,13 @@ function Settings({ login }: { login: Login }) {
     : ["Unknown: check when the first account is added", "Unknown", "Unknown", "Unknown"];
   return (
     <section data-settings className={section}>
-      <h3 className="text-sm font-medium">Settings</h3>
+      <h3 className={sub}>Settings</h3>
       <div className={card}>
-        <div className="flex flex-col gap-2 px-3 py-3">
+        <div className={"flex flex-col gap-2 py-3 " + pad}>
           <span className="text-sm font-medium">Use for</span>
           <UseFor login={login} />
         </div>
-        <div data-defaults-of={login.key} className="flex flex-col gap-3 px-3 py-3">
+        <div data-defaults-of={login.key} className={"flex flex-col gap-3 py-3 " + pad}>
           <span className="text-sm font-medium">Defaults</span>
           {login.places.map((place) => {
             const book = books.find((one) => one?.server === place.server);
@@ -1174,7 +1130,7 @@ function Settings({ login }: { login: Login }) {
             );
           })}
         </div>
-        <div data-how className="flex flex-col gap-1 px-3 py-3 text-sm">
+        <div data-how className={"flex flex-col gap-1 py-3 text-sm " + pad}>
           <span className="font-medium">How it works</span>
           {(["Signs in", "Usage", "Servers", "Ends"] as const).map((head, index) => (
             <span key={head}>
@@ -1263,7 +1219,7 @@ function RollingSwitch({
 /** On a phone, the fix as one full-width button at the bottom: a probe runs; a sign-in or a token scrolls to its form. */
 function MainAction({ login, fix }: { login: Login; fix: LoginFix }) {
   return (
-    <div data-main-action className="sticky bottom-0 z-10 bg-background py-3 lg:hidden">
+    <div data-main-action className="sticky bottom-0 z-10 bg-background px-4 py-3 lg:hidden">
       {fix.kind === "probe" ? (
         <ProbeButton login={login} place={fix.place} label={fix.label} wide />
       ) : (

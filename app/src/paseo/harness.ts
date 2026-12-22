@@ -28,9 +28,6 @@ export const harnessTurn = data<number>({ label: "harness.turn", initial: 0 });
 /** Why the last harness read failed ("" when it did not): the rows keep the last good read beside it. */
 export const harnessError = data<string>({ label: "harness.error", initial: "" });
 
-/** The harness open in the detail; null: the list alone (on a phone, the list shows). */
-export const openHarness = data<string | null>({ label: "harness.open", initial: null });
-
 /**
  * The last turn on or off and what each server said, by harness: kept apart from the harness it was for, which can
  * leave the list it was turned in when the harnesses are read again.
@@ -146,17 +143,6 @@ export const defaultProvider = operation({
 
     picked.set({ ...picked.get(), [form]: first });
     return { kind: "set" } as const;
-  },
-});
-
-/** Opens a harness in the detail, or goes back to the list (null). */
-export const pickHarness = operation({
-  label: "harness.pick",
-  input: z.object({ id: z.nullable(z.string()) }),
-  depends: { open: openHarness.controller },
-  run: ({ open }, { input }) => {
-    open.set(input.id);
-    return input.id === null ? ({ kind: "list" } as const) : ({ kind: "detail" } as const);
   },
 });
 

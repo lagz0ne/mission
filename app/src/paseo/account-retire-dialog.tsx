@@ -69,10 +69,12 @@ export function RetireButtons({ login }: { login: Login }) {
   // the harness's own login can only pause
   const own = login.places.some((one) => one.provider === login.harness);
   return (
-    <section data-retire-section className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">Retire</h3>
-      <p className={why}>Its leads and chats move first, each to an account on its own server.</p>
-      <span className="flex flex-wrap gap-2">
+    <section data-retire-section className="flex flex-col pt-5">
+      <h3 className="px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4">Retire</h3>
+      <p className="px-6 pb-2 text-xs text-muted-foreground max-sm:px-4">
+        Its leads and chats move first, each to an account on its own server.
+      </p>
+      <span className="flex flex-wrap gap-2 px-6 max-sm:px-4">
         {on ? (
           <Button
             size="sm"

@@ -646,7 +646,15 @@ test("the missions menu: a new mission at its foot, the dock outside; the Missio
   const foot = [
     ...element.querySelectorAll<HTMLAnchorElement>("footer[aria-label='Places'] a"),
   ].map((one) => one.pathname);
-  expect(foot).toEqual(["/", "/chats", "/queue", "/terminals", "/engines", "/settings"]);
+  expect(foot).toEqual([
+    "/",
+    "/chats",
+    "/queue",
+    "/terminals",
+    "/accounts",
+    "/harnesses",
+    "/settings",
+  ]);
 
   // no Home: the Missions dock icon opens the menu, the chat kept at the right edge; a tap on the chat shuts it
   const strip = element.querySelector("[data-swipe]");
@@ -928,7 +936,16 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
     [...element.querySelectorAll("nav[aria-label='Places'] [aria-label]")]
       .filter((one) => shows(one))
       .map((one) => one.getAttribute("aria-label")),
-  ).toEqual(["Mission", "Missions", "Chats", "Queue", "Terminals", "Engines", "Settings"]);
+  ).toEqual([
+    "Mission",
+    "Missions",
+    "Chats",
+    "Queue",
+    "Terminals",
+    "Accounts",
+    "Harnesses",
+    "Settings",
+  ]);
 
   // the toggle opens them; again, it shuts them, and the tab keeps that
   await act(async () => toggle()?.click());

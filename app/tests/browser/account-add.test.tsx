@@ -174,18 +174,24 @@ async function mount() {
   });
 
   const root = createRootRoute();
+  // the place as the app has it: /accounts, and /accounts/$login beside its menu
   const accounts = createRoute({
     getParentRoute: () => root,
-    path: "/",
+    path: "/accounts",
     component: () => (
-      <div className="px-4 py-2 sm:px-6">
+      <div className="flex h-dvh flex-col">
         <AccountsSection />
       </div>
     ),
   });
+  const picked = createRoute({
+    getParentRoute: () => accounts,
+    path: "$login",
+    component: () => null,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([accounts]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root.addChildren([accounts.addChildren([picked])]),
+    history: createMemoryHistory({ initialEntries: ["/accounts"] }),
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -705,7 +711,9 @@ test("after adrift a retry that fails keeps both choices; a save not known says 
     // Try again here fails again: still adrift, with the new why and both choices
     const on = (state: "failed" | "unknown", why: string) => ({
       kind: "added" as const,
-      servers: [{ server: "home", name: "This server", id: "claude-moved", key: "tok-moved", state, why }],
+      servers: [
+        { server: "home", name: "This server", id: "claude-moved", key: "tok-moved", state, why },
+      ],
     });
     addNow.answer = () => on("failed", "disk still full");
     await click(inDialog("[data-adrift-retry]"));

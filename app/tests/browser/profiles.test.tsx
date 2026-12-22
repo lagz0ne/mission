@@ -25,13 +25,18 @@ import "@/style.css";
 
 import { fakeLink, joined, loginsNow } from "./paseo-side";
 
-/** Engines > Accounts at "/", and a terminal's page that says which terminal it opened. */
+/** Accounts at /accounts (a login at /accounts/$login), and a terminal's page that says which terminal it opened. */
 function routed() {
   const root = createRootRoute();
   const settings = createRoute({
     getParentRoute: () => root,
-    path: "/",
+    path: "/accounts",
     component: AccountsSection,
+  });
+  const picked = createRoute({
+    getParentRoute: () => settings,
+    path: "$login",
+    component: () => null,
   });
   const terminal = createRoute({
     getParentRoute: () => root,
@@ -39,8 +44,8 @@ function routed() {
     component: () => <p data-opened>{terminal.useParams().terminal}</p>,
   });
   return createRouter({
-    routeTree: root.addChildren([settings, terminal]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root.addChildren([settings.addChildren([picked]), terminal]),
+    history: createMemoryHistory({ initialEntries: ["/accounts"] }),
   });
 }
 
@@ -171,7 +176,9 @@ test("a signed-out Claude or Codex profile signs in from its account: the termin
     .not.toBeNull();
   await expect.poll(() => host.querySelector("[data-login='k-work']")).not.toBeNull();
   required(host, "[data-login='k-work']").click();
-  await expect.poll(() => host.querySelector("[data-fix-for='home']")).not.toBeNull();
+  await expect
+    .poll(() => host.querySelector("[data-login-detail='k-work'] [data-fix-for='home']"))
+    .not.toBeNull();
   const button = () => host.querySelector("[aria-label='Sign in to Work']");
   const tap = async () => {
     const one = button();

@@ -114,7 +114,7 @@ const checkSelectors = (host: HTMLElement) => {
   }
 };
 
-test("Engines in the Settings header links to its own page", async () => {
+test("Accounts in the Settings header links to its own page", async () => {
   await page.viewport(320, 640);
   const { host, router, close } = await mount(SettingsScreen);
   try {
@@ -136,14 +136,14 @@ test("Engines in the Settings header links to its own page", async () => {
     expect(update.getBoundingClientRect().height).toBe(28);
     expect(getComputedStyle(update, "::after").height).toBe("40px");
 
-    const action = host.querySelector<HTMLAnchorElement>("header a[href='/engines']");
-    if (!action) throw new Error("Missing Engines shortcut");
-    expect(action.textContent).toContain("Engines");
+    const action = host.querySelector<HTMLAnchorElement>("header a[href='/accounts']");
+    if (!action) throw new Error("Missing Accounts shortcut");
+    expect(action.textContent).toContain("Accounts");
     expect(getComputedStyle(action).fontSize).toBe("12px");
 
     action.focus();
     await userEvent.keyboard("{Enter}");
-    await expect.poll(() => router.state.location.pathname).toBe("/engines");
+    await expect.poll(() => router.state.location.pathname).toBe("/accounts");
   } finally {
     await close();
   }

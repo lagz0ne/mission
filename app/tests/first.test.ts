@@ -214,6 +214,20 @@ test("the Archived page is no chat: the server reads no timeline for an agent na
 });
 
 test("a reload of Engines, or of the old Accounts link, gets the first page", () => {
-  expect(screenPaths).toEqual(expect.arrayContaining(["/engines", "/accounts"]));
-  expect([screens["GET /engines"], screens["GET /accounts"]]).toEqual([firstPage, firstPage]);
+  expect(screenPaths).toEqual(
+    expect.arrayContaining([
+      "/engines",
+      "/accounts",
+      "/accounts/:login",
+      "/harnesses",
+      "/harnesses/:id",
+    ]),
+  );
+  expect([
+    screens["GET /engines"],
+    screens["GET /accounts"],
+    screens["GET /accounts/{login}"],
+    screens["GET /harnesses"],
+    screens["GET /harnesses/{id}"],
+  ]).toEqual([firstPage, firstPage, firstPage, firstPage, firstPage]);
 });

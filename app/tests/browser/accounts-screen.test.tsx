@@ -206,19 +206,24 @@ async function mount() {
   });
 
   const root = createRootRoute();
+  // the place as the app has it: /accounts, and /accounts/$login beside its menu
   const accounts = createRoute({
     getParentRoute: () => root,
-    path: "/",
+    path: "/accounts",
     component: () => (
-      // the Engines tab's own padding
-      <div className="px-4 py-2 sm:px-6">
+      <div className="flex h-dvh flex-col">
         <AccountsSection />
       </div>
     ),
   });
+  const picked = createRoute({
+    getParentRoute: () => accounts,
+    path: "$login",
+    component: () => null,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([accounts]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root.addChildren([accounts.addChildren([picked])]),
+    history: createMemoryHistory({ initialEntries: ["/accounts"] }),
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -241,8 +246,14 @@ async function mount() {
     host.remove();
     await live.close();
   };
-  return { live, host, close, patched };
+  return { live, host, close, patched, router };
 }
+
+/** A tap on a row of the menu: a link to the login's own address. */
+const follow = async (link: Element | null | undefined) => {
+  if (!(link instanceof HTMLAnchorElement)) throw new Error("Missing the link");
+  await act(async () => link.click());
+};
 
 const click = async (button: Element | null | undefined) => {
   if (!(button instanceof HTMLButtonElement)) throw new Error("Missing the button");
@@ -260,6 +271,16 @@ const seen = (element: Element | null | undefined) => {
   return true;
 };
 
+/** A part's computed style, one property; "" when the part is missing. */
+const styleOf = (element: Element | null, key: "paddingLeft" | "visibility") =>
+  element instanceof HTMLElement ? getComputedStyle(element)[key] : "";
+
+/** A part's room to the left and right edges of a 390 px phone. */
+const edges = (element: Element | null) => {
+  const box = element?.getBoundingClientRect();
+  return box ? [box.left, 390 - box.right] : [];
+};
+
 const text = (host: HTMLElement, selector: string) =>
   host.querySelector(selector)?.textContent ?? "";
 
@@ -270,7 +291,7 @@ const shot = async (name: string) => {
 
 test("one row per login, however many servers share it; Needs you lists each fix; desktop sits side by side", async () => {
   await page.viewport(1440, 900);
-  const { host, close } = await mount();
+  const { host, close, router } = await mount();
 
   try {
     await expect.poll(() => host.querySelectorAll("[data-login]").length).toBe(5);
@@ -308,13 +329,17 @@ test("one row per login, however many servers share it; Needs you lists each fix
     expect(text(host, "[data-rolling-line]")).toBe("New leads go to longterm · rolling 2");
     expect(text(host, "[data-login='tok-long']")).toContain("rolling 2");
 
-    // desktop: the first login is open beside the list
+    // desktop: none is open until one is picked; then it sits beside the menu, its row marked, at its own address
+    expect(host.querySelector("[data-login-detail]")).toBeNull();
+    await follow(host.querySelector("[data-login='sub-max']"));
+    await expect.poll(() => router.state.location.pathname).toBe("/accounts/sub-max");
     const list = host.querySelector("[data-login='sub-max']");
     const detail = host.querySelector("[data-login-detail='sub-max']");
     expect(seen(list) && seen(detail)).toBe(true);
     const [left, right] = [list, detail].map((one) => one?.getBoundingClientRect().left ?? 0);
     expect(right).toBeGreaterThan((left ?? 0) + 300);
-    expect(seen(host.querySelector("[data-login-detail] > button"))).toBe(false);
+    expect(list?.getAttribute("aria-current")).toBe("page");
+    expect(host.querySelector("[data-login-detail] > button")).toBeNull();
 
     // the detail: its servers, its work (the first 3, then All 5), how it works; no email, token or key shows
     expect(
@@ -334,7 +359,7 @@ test("one row per login, however many servers share it; Needs you lists each fix
     expect(host.textContent).not.toMatch(/sub-max|tok-|@/);
 
     // the signed-out token on a linked server offers its sign-in there
-    await click(host.querySelector("[data-needs='tok-out'] [data-fix]"));
+    await follow(host.querySelector("[data-needs='tok-out'] [data-fix]"));
     await expect
       .poll(() => host.querySelector("[data-login-detail='tok-out'] [data-fix-for='lab'] button"))
       .not.toBeNull();
@@ -350,11 +375,37 @@ test("one row per login, however many servers share it; Needs you lists each fix
     if (import.meta.env.VITE_SHOT) {
       await click(document.querySelector("[data-rolling-sheet] [data-slot=sheet-close]"));
       await expect.poll(() => document.querySelector("[data-rolling-sheet]")).toBeNull();
-      await click(host.querySelector("[data-login='tok-trip']"));
+      await follow(host.querySelector("[data-login='tok-trip']"));
       await shot("accounts-desktop");
     }
   } finally {
     await close();
+  }
+});
+
+test("as the mission page: rows between lines in the menu, small grey section heads in the detail; at 1440 and 390", async () => {
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    await page.viewport(width, height);
+    const { host, close } = await mount();
+    try {
+      await expect.poll(() => host.querySelectorAll("[data-login]").length).toBe(5);
+      const row = host.querySelector("[data-login='sub-max']")?.closest("li");
+      expect(row instanceof HTMLElement ? getComputedStyle(row).borderBottomWidth : "").toBe("1px");
+      await shot("md-accounts-" + width);
+
+      await follow(host.querySelector("[data-login='tok-trip']"));
+      await expect
+        .poll(() => host.querySelector("[data-login-detail='tok-trip'] [data-room] h3"))
+        .not.toBeNull();
+      const head = host.querySelector("[data-login-detail='tok-trip'] [data-room] h3");
+      expect(head instanceof HTMLElement ? getComputedStyle(head).fontSize : "").toBe("12px");
+      await shot("md-account-" + width);
+    } finally {
+      await close();
+    }
   }
 });
 
@@ -383,7 +434,7 @@ test("Probe now updates the room and its age; a failed probe shows its reason", 
     // it leaves Needs you, and its row and detail show the room from the probe, just now
     await expect.poll(() => host.querySelector("[data-needs='tok-long']")).toBeNull();
     expect(text(host, "[data-login='tok-long']")).toContain("71 %");
-    await click(host.querySelector("[data-login='tok-long']"));
+    await follow(host.querySelector("[data-login='tok-long']"));
     await expect
       .poll(() => text(host, "[data-login-detail='tok-long'] [data-room-left]"))
       .toBe("71 %");
@@ -393,7 +444,7 @@ test("Probe now updates the room and its age; a failed probe shows its reason", 
 
     // a failed probe says why under its room; a probe refused now says why by its button
     probeNow.answer = () => ({ kind: "refused", why: "the token does not read" });
-    await click(host.querySelector("[data-login='tok-trip']"));
+    await follow(host.querySelector("[data-login='tok-trip']"));
     await expect
       .poll(() => text(host, "[data-login-detail='tok-trip'] [data-probe-failed]"))
       .toBe("Probe failed just now: the provider said 401");
@@ -411,7 +462,7 @@ test("Probe now updates the room and its age; a failed probe shows its reason", 
   }
 });
 
-test("the chips show one harness or one server; Use for puts an account in the rolling", async () => {
+test("the menu has no chips; Use for puts an account in the rolling", async () => {
   await page.viewport(1440, 900);
   const { live, host, close } = await mount();
   const rows = () =>
@@ -419,22 +470,13 @@ test("the chips show one harness or one server; Use for puts an account in the r
 
   try {
     await expect.poll(rows).toHaveLength(5);
-    expect([...host.querySelectorAll("[data-filter]")].map((one) => one.textContent)).toEqual([
-      "All",
-      "Claude Code",
-      "Codex",
-      "This server",
-      "lab",
-    ]);
-    await click(host.querySelector("[data-filter='h:codex']"));
-    await expect.poll(rows).toEqual(["sub-pro"]);
-    expect(host.querySelector("[data-filter='h:codex']")?.getAttribute("aria-pressed")).toBe(
-      "true",
-    );
-    await click(host.querySelector("[data-filter='s:lab']"));
-    await expect.poll(rows).toEqual(["sub-max", "tok-out"]);
-    await click(host.querySelector("[data-filter='all']"));
-    await expect.poll(rows).toHaveLength(5);
+    // as the other menus, no chip row: every login shows, by harness
+    expect(host.querySelector("[data-filter]")).toBeNull();
+    expect(
+      [...host.querySelectorAll("[data-harness-group]")].map((one) =>
+        one.getAttribute("data-harness-group"),
+      ),
+    ).toEqual(["claude", "codex"]);
 
     // Codex is a fallback now
     await live.run(saveEngines, {
@@ -448,7 +490,7 @@ test("the chips show one harness or one server; Use for puts an account in the r
     await live.run(readEngines, { input: {} });
 
     // Pro is not in the rolling: Put in rolling writes it last, and takes it out of the fallback
-    await click(host.querySelector("[data-login='sub-pro']"));
+    await follow(host.querySelector("[data-login='sub-pro']"));
     await expect
       .poll(() => text(host, "[data-login-detail='sub-pro'] [data-use-for]"))
       .toBe("Not in rolling");
@@ -461,12 +503,6 @@ test("the chips show one harness or one server; Use for puts an account in the r
       mode: "auto",
       rotation: { fallback: [] },
     });
-
-    // a filter that hides the open login hides its detail too
-    await click(host.querySelector("[data-filter='h:claude']"));
-    await expect.poll(() => host.querySelector("[data-login-detail='sub-pro']")).toBeNull();
-    expect(host.querySelector("[data-login-detail='sub-max']")).not.toBeNull();
-    await click(host.querySelector("[data-filter='all']"));
 
     // one login on two profiles here: its place is the one in the rolling, and it comes out whole
     loginsNow.book = {
@@ -486,7 +522,7 @@ test("the chips show one harness or one server; Use for puts an account in the r
     };
     await live.run(readLogins, { input: {} });
     await expect.poll(() => text(host, "[data-login='sub-twin']")).toContain("rolling 2");
-    await click(host.querySelector("[data-login='sub-twin']"));
+    await follow(host.querySelector("[data-login='sub-twin']"));
     await expect
       .poll(() => text(host, "[data-login-detail='sub-twin'] [data-use-for]"))
       .toBe("In rolling, place 2");
@@ -515,24 +551,29 @@ test("the chips show one harness or one server; Use for puts an account in the r
   }
 });
 
-test("on a phone: the list, then the detail with a back bar and its fix at the bottom", async () => {
+test("on a phone: the list, then the detail as its own page with its fix at the bottom", async () => {
   await page.viewport(390, 844);
-  const { live, host, close } = await mount();
+  const { live, host, close, router } = await mount();
 
   try {
     await expect.poll(() => host.querySelectorAll("[data-login]").length).toBe(5);
     // the list shows; the detail waits until a login is picked
     expect(seen(host.querySelector("[data-login='sub-max']"))).toBe(true);
     expect(seen(host.querySelector("[data-login-detail]"))).toBe(false);
-    // 16 px at each side
-    const box = host.querySelector("[data-accounts]")?.getBoundingClientRect();
-    expect([box?.left, 390 - (box?.right ?? 0)]).toEqual([16, 16]);
+    // the menu is the page: rows edge to edge, their words 16 px in
+    const row = host.querySelector("[data-login='sub-max']");
+    // the menu's own right line is the 1 px left
+    expect(edges(row)).toEqual([0, 1]);
+    expect(styleOf(row, "paddingLeft")).toBe("16px");
     await shot("accounts-phone-list");
 
-    await click(host.querySelector("[data-login='tok-long']"));
+    await follow(host.querySelector("[data-login='tok-long']"));
     await expect.poll(() => seen(host.querySelector("[data-login-detail='tok-long']"))).toBe(true);
-    expect(seen(host.querySelector("[data-login='sub-max']"))).toBe(false);
-    expect(text(host, "[data-login-detail='tok-long'] > button")).toBe("Accounts");
+    // the menu waits under it, hidden, for a swipe back
+    expect(styleOf(host.querySelector("nav[aria-label='Accounts menu']"), "visibility")).toBe(
+      "hidden",
+    );
+    expect(router.state.location.pathname).toBe("/accounts/tok-long");
     // its fix is the one main action, full width at the bottom
     const main = host.querySelector("[data-login-detail='tok-long'] [data-main-action] button");
     expect(main?.textContent).toBe("Probe now");
@@ -561,7 +602,8 @@ test("on a phone: the list, then the detail with a back bar and its fix at the b
     await click(document.querySelector("[data-place-sheet] [data-slot=sheet-close]"));
     await expect.poll(() => document.querySelector("[data-place-sheet]")).toBeNull();
 
-    await click(host.querySelector("[data-login-detail='tok-long'] > button"));
+    // back (a swipe, src/shell/back-swipe.tsx) goes to the list
+    await act(async () => router.history.back());
     await expect.poll(() => seen(host.querySelector("[data-login='sub-max']"))).toBe(true);
     expect(seen(host.querySelector("[data-login-detail]"))).toBe(false);
     expect(await live.run(pickLogin, { input: { key: "sub-pro" } })).toEqual({ kind: "detail" });
@@ -578,7 +620,7 @@ test("each server row has its actions: sign in, a token, turn off; a profile rea
 
   try {
     await expect.poll(() => host.querySelector("[data-login='tok-long']")).not.toBeNull();
-    await click(host.querySelector("[data-login='tok-long']"));
+    await follow(host.querySelector("[data-login='tok-long']"));
     const row = "[data-login-detail='tok-long'] [data-place='home']";
     await click(host.querySelector(row + " [data-place-menu]"));
     await expect
@@ -635,18 +677,21 @@ test("each server row has its actions: sign in, a token, turn off; a profile rea
   }
 });
 
-test("a Needs you fix for a login the filter hides clears the filter and opens it", async () => {
+test("a Needs you fix opens its login at its own address; Needs you rows sit on top of the menu", async () => {
   await page.viewport(1440, 900);
-  const { live, host, close } = await mount();
+  const { live, host, close, router } = await mount();
 
   try {
     await expect.poll(() => host.querySelector("[data-needs='tok-out'] [data-fix]")).not.toBeNull();
-    await click(host.querySelector("[data-filter='h:codex']"));
-    await expect.poll(() => host.querySelector("[data-login='tok-out']")).toBeNull();
+    // the marked rows come first, before the rolling and the logins
+    const order = [
+      ...host.querySelectorAll("[data-needs-you], [data-rolling-line], [data-harness-group]"),
+    ];
+    expect(order[0]?.hasAttribute("data-needs-you")).toBe(true);
 
-    await click(host.querySelector("[data-needs='tok-out'] [data-fix]"));
+    await follow(host.querySelector("[data-needs='tok-out'] [data-fix]"));
     await expect.poll(() => host.querySelector("[data-login-detail='tok-out']")).not.toBeNull();
-    expect(host.querySelector("[data-filter='all']")?.getAttribute("aria-pressed")).toBe("true");
+    expect(router.state.location.pathname).toBe("/accounts/tok-out");
 
     // the operation's own word: the filter showed it, or it was cleared
     expect(await live.run(showLogin, { input: { key: "tok-long" } })).toEqual({ kind: "shown" });
@@ -680,7 +725,7 @@ test("a login on one server twice: each server row and its actions name the prof
     };
     await live.run(readLogins, { input: {} });
     await expect.poll(() => host.querySelector("[data-login='sub-twin']")).not.toBeNull();
-    await click(host.querySelector("[data-login='sub-twin']"));
+    await follow(host.querySelector("[data-login='sub-twin']"));
     const detail = "[data-login-detail='sub-twin']";
     await expect
       .poll(() =>

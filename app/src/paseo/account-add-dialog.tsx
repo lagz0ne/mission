@@ -1,3 +1,4 @@
+import { useNavigate } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { Check, CircleAlert, KeyRound, Plus, User } from "lucide-react";
 
@@ -703,6 +704,7 @@ function RetryButton() {
 /** A move refused while leads run on the token there: their server row, on Turn off (it moves them). */
 function LeadsFirst({ server, provider }: { server: string; provider: string }) {
   const first = useRun(leadsFirst);
+  const navigate = useNavigate();
   return (
     <Button
       type="button"
@@ -710,9 +712,15 @@ function LeadsFirst({ server, provider }: { server: string; provider: string }) 
       variant="plain"
       data-leads-first
       onClick={() =>
-        first.run({
-          input: { server, provider, sheet: matchMedia("(max-width: 1023px)").matches },
-        })
+        void first
+          .runAsync({
+            input: { server, provider, sheet: matchMedia("(max-width: 1023px)").matches },
+          })
+          .then((done) =>
+            done.kind === "opened"
+              ? navigate({ to: "/accounts/$login", params: { login: done.key } })
+              : undefined,
+          )
       }
     >
       Move leads first
@@ -794,13 +802,26 @@ function CheckStep() {
 /** Step 6: put work on it (the next slice fills this); for now it opens the new account. */
 function WorkStep() {
   const finish = useRun(finishAdd);
+  const navigate = useNavigate();
   return (
     <div className="flex max-w-lg flex-col gap-3">
       <p className="text-sm text-muted-foreground">
         The account is ready. Move leads and chats onto it from its page.
       </p>
       <span>
-        <Button variant="link" data-put-work onClick={() => finish.run({ input: {} })}>
+        <Button
+          variant="link"
+          data-put-work
+          onClick={() =>
+            void finish
+              .runAsync({ input: {} })
+              .then((done) =>
+                done.kind === "opened"
+                  ? navigate({ to: "/accounts/$login", params: { login: done.key } })
+                  : undefined,
+              )
+          }
+        >
           Put work on it
         </Button>
       </span>

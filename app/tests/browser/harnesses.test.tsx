@@ -1,3 +1,10 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
 import { operation } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
@@ -39,7 +46,11 @@ const models = [
 ];
 
 /** One daemon with a Claude profile, Codex off and Gemini not installed; patches merge as Paseo's do in memory. */
-async function mount({ login = { said: '{"loggedIn":true}' }, profile = true } = {}) {
+async function mount({
+  login = { said: '{"loggedIn":true}' },
+  profile = true,
+  at = "/harnesses/claude",
+} = {}) {
   const providers: Record<string, Provider> = {
     claude: { env: { OTHER: "x" }, shownModels: ["opus"] },
     ...(profile ? { work: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/c" } } } : {}),
@@ -95,14 +106,27 @@ async function mount({ login = { said: '{"loggedIn":true}' }, profile = true } =
   const host = document.createElement("div");
   document.body.append(host);
 
+  // the place as the app has it: /harnesses, and /harnesses/$id beside its menu
+  const top = createRootRoute();
+  const harnesses = createRoute({
+    getParentRoute: () => top,
+    path: "/harnesses",
+    component: () => (
+      <div className="flex h-dvh flex-col">
+        <HarnessesSection />
+      </div>
+    ),
+  });
+  const one = createRoute({ getParentRoute: () => harnesses, path: "$id", component: () => null });
+  const router = createRouter({
+    routeTree: top.addChildren([harnesses.addChildren([one])]),
+    history: createMemoryHistory({ initialEntries: [at] }),
+  });
   const root = createRoot(host);
   await act(async () =>
     root.render(
       <ScopeProvider scope={live}>
-        {/* the Engines tab's own padding */}
-        <div className="px-4 py-2 sm:px-6">
-          <HarnessesSection />
-        </div>
+        <RouterProvider router={router} />
         <ModelPicker id="new" onChoose={() => undefined} />
       </ScopeProvider>,
     ),
@@ -112,7 +136,7 @@ async function mount({ login = { said: '{"loggedIn":true}' }, profile = true } =
     await act(async () => root.unmount());
     host.remove();
   };
-  return { live, host, providers, close };
+  return { live, host, providers, close, router };
 }
 
 /** What a tab holds: the accounts as last read, and the providers a new agent can start on. */
@@ -135,6 +159,12 @@ const compactForm = (host: HTMLElement, id: string) => {
   const pct = form?.querySelector<HTMLInputElement>("input[name=pct]");
   if (!form || !window || !pct) throw new Error("Missing the form");
   return { form, window, pct };
+};
+
+/** A tap on a row of the menu: a link to the harness's own address. */
+const follow = async (link: Element | null | undefined) => {
+  if (!(link instanceof HTMLAnchorElement)) throw new Error("Missing the link");
+  await act(async () => link.click());
 };
 
 const click = async (button: Element | null | undefined) => {
@@ -288,26 +318,26 @@ test("a harness with only logins a read cannot check shows Turn off; the server 
     login.said = '{"loggedIn":false}';
     await click(host.querySelector("[data-harness-detail=claude] [data-check-off] button"));
     await expect.poll(() => providers.claude?.enabled).toBe(false);
-    await expect.poll(() => host.querySelector("[data-harness-detail=claude]")).toBeNull();
+    // it leaves the list for the fold; its page stays open, its address unchanged
+    await expect.poll(() => host.querySelector("[data-unused-harness=claude]")).not.toBeNull();
+    expect(host.querySelector("[data-harness=claude]")).toBeNull();
     expect(host.querySelector("[data-turned]")?.textContent).toBe("Claude CodeThis server: set");
   } finally {
     await close();
   }
 });
 
-test("the compact form saves once for the harness; the profile keeps its folder; on a phone the detail has a back bar", async () => {
+test("the compact form saves once for the harness; the profile keeps its folder; on a phone the detail is its own page", async () => {
   await page.viewport(390, 844);
-  const { host, providers, close } = await mount();
+  const { host, providers, close, router } = await mount({ at: "/harnesses" });
 
   try {
     // a phone shows the list first: the detail waits until a harness is picked
     await expect.poll(() => host.querySelector("[data-harness=claude]")).not.toBeNull();
     expect(shows(host, "claude")).toBe(false);
-    await click(host.querySelector("[data-harness=claude]"));
+    await follow(host.querySelector("[data-harness=claude]"));
     await expect.poll(() => shows(host, "claude")).toBe(true);
-    expect(host.querySelector("[data-harness-detail=claude] button")?.textContent).toBe(
-      "Harnesses",
-    );
+    expect(router.state.location.pathname).toBe("/harnesses/claude");
 
     const { form, window, pct } = compactForm(host, "claude");
     // Claude Code's own window shows as the hint, the field left empty
@@ -346,12 +376,40 @@ test("the compact form saves once for the harness; the profile keeps its folder;
       await page.screenshot({ path: "../../.shots/harnesses-phone.png" });
     }
 
-    // the back bar goes back to the list
-    await click(host.querySelector("[data-harness-detail=claude] button"));
+    // back (a swipe, src/shell/back-swipe.tsx) goes to the list, the page of its own
+    await act(async () => router.history.back());
     await expect.poll(() => shows(host, "claude")).toBe(false);
-    expect(host.querySelector("[data-harness=claude]")?.closest(".max-lg\\:hidden")).toBeNull();
+    expect(router.state.location.pathname).toBe("/harnesses");
   } finally {
     await close();
+  }
+});
+
+test("as the mission page: the menu's rows and the detail's section heads; at 1440 and 390", async () => {
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    await page.viewport(width, height);
+    const { host, close } = await mount({ at: "/harnesses" });
+    try {
+      await expect.poll(() => host.querySelector("[data-harness=claude]")).not.toBeNull();
+      const row = host.querySelector("[data-harness=claude]")?.closest("li");
+      expect(row instanceof HTMLElement ? getComputedStyle(row).borderBottomWidth : "").toBe("1px");
+      if (import.meta.env.VITE_SHOT) {
+        await page.screenshot({ path: `../../.shots/md-harnesses-${width}.png` });
+      }
+
+      await follow(host.querySelector("[data-harness=claude]"));
+      await expect.poll(() => host.querySelector("[data-harness-detail=claude] h3")).not.toBeNull();
+      const head = host.querySelector("[data-harness-detail=claude] h3");
+      expect(head instanceof HTMLElement ? getComputedStyle(head).fontSize : "").toBe("12px");
+      if (import.meta.env.VITE_SHOT) {
+        await page.screenshot({ path: `../../.shots/md-harness-${width}.png` });
+      }
+    } finally {
+      await close();
+    }
   }
 });
 

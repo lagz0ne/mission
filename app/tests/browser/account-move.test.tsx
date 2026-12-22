@@ -14,7 +14,6 @@ import { expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 import { page } from "vite-plus/test/browser/context";
 
-import { pickLogin } from "@/paseo/account-book";
 import type { Login } from "@/paseo/account-contract";
 import { readLogins } from "@/paseo/account-logins";
 import { followMove, moveDraft, openMove, runMove, setMove, tickMove } from "@/paseo/account-move";
@@ -176,18 +175,24 @@ async function mount() {
   });
 
   const root = createRootRoute();
+  // the place as the app has it: /accounts, and /accounts/$login beside its menu
   const accounts = createRoute({
     getParentRoute: () => root,
-    path: "/",
+    path: "/accounts",
     component: () => (
-      <div className="px-4 py-2 sm:px-6">
+      <div className="flex h-dvh flex-col">
         <AccountsSection />
       </div>
     ),
   });
+  const picked = createRoute({
+    getParentRoute: () => accounts,
+    path: "$login",
+    component: () => null,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([accounts]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root.addChildren([accounts.addChildren([picked])]),
+    history: createMemoryHistory({ initialEntries: ["/accounts"] }),
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -230,6 +235,14 @@ const states = () =>
   );
 
 /** A picture for the human, only when VITE_SHOT is set: app/.shots/<name>.png. */
+/** A tap on a login's row in the menu: its page opens at /accounts/<key>. */
+const pick = async (host: HTMLElement, key: string) => {
+  await expect.poll(() => host.querySelector(`[data-login='${key}']`)).not.toBeNull();
+  const link = host.querySelector(`[data-login='${key}']`);
+  if (!(link instanceof HTMLAnchorElement)) throw new Error("Missing the link");
+  await act(async () => link.click());
+};
+
 const shot = async (name: string) => {
   if (import.meta.env.VITE_SHOT) await page.screenshot({ path: `../../.shots/${name}.png` });
 };
@@ -239,13 +252,13 @@ test("desktop: Move work here picks the work on out accounts, moves it, and a le
   const { live, host, close, agents } = await mount();
 
   try {
-    await live.run(pickLogin, { input: { key: "sub-max" } });
+    await pick(host, "sub-max");
     await expect.poll(() => host.querySelector("[data-move-work='sub-max']")).not.toBeNull();
     // an out account offers no Move work here
-    await live.run(pickLogin, { input: { key: "sub-pro" } });
+    await pick(host, "sub-pro");
     await expect.poll(() => host.querySelector("[data-login-detail='sub-pro']")).not.toBeNull();
     expect(host.querySelector("[data-move-work='sub-pro']")).toBeNull();
-    await live.run(pickLogin, { input: { key: "sub-max" } });
+    await pick(host, "sub-max");
     await expect.poll(() => host.querySelector("[data-move-work='sub-max']")).not.toBeNull();
 
     await click(host.querySelector("[data-move-work='sub-max']"));

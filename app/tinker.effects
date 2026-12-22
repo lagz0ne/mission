@@ -18,6 +18,7 @@ accounts.add.id value writes{}
 accounts.add.keep value writes{}
 accounts.add.kept value writes{}
 accounts.add.kept.print value writes{}
+accounts.add.keyprint value writes{}
 accounts.add.leads value writes{}
 accounts.add.mkdir value writes{}
 accounts.add.move failed writes{}
@@ -36,6 +37,7 @@ accounts.add.placed value writes{}
 accounts.add.replace failed writes{}
 accounts.add.replace refused writes{}
 accounts.add.replace saved writes{}
+accounts.add.replace.key value writes{}
 accounts.add.replace.why refused writes{}
 accounts.add.route value writes{}
 accounts.add.saved value writes{}
@@ -161,6 +163,7 @@ harness.base value writes{}
 harness.bases value writes{}
 harness.compact value writes{}
 harness.compact.env value writes{}
+harness.compact.keys value writes{}
 harness.compact.own value writes{}
 harness.compact.patch value writes{}
 harness.count value writes{}
@@ -229,6 +232,7 @@ page.stepText value writes{}
 page.where value writes{}
 page.worktree value writes{}
 paseo.accounts.book read writes{}
+paseo.accounts.book.checks value writes{}
 paseo.accounts.book.kept value writes{}
 paseo.accounts.book.kept.claude value writes{}
 paseo.accounts.book.kept.codex value writes{}
