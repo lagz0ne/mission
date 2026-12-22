@@ -435,29 +435,8 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   on the menu. The bar keeps its way back to /chats.
 
 ## Queue
-
-Mission maintains one in-memory view of active Hub requests in `app/src/paseo/queue.server.ts`.
-Warmup opens a bounded watch. A visible Queue subscribes through `queue.follow` with
-`snapshots: true`. It receives validated rows in priority order. Older tabs still receive
-ready and changed signals. The Live indicator waits for the first synchronized list.
-The last visible subscriber releases the watch. A watch primed without any viewers
-expires after 75 seconds.
-
-Refresh reads the Mission view while synchronized. A change, any write attempt that
-reaches the Hub, reconnect, or the 60-second repair timer triggers a source read.
-A slow result overtaken by a change is discarded. A failed sync ends the stream
-so the client can reconnect and show stale rows on read failure.
-
-Include both `server/term-watch.ts` and `server/term-read.ts` in app-only releases.
-The Hub reader holds descriptions in process memory. Only the selected ID and version
-can return a description. If the index is unavailable the Hub checks the selection
-directly. Notes and Unblock still go through the Hub's locked version check and run once.
-No Hub records move. Reverting the app leaves requests and workers intact.
-
-For a read-only comparison use `bun scripts/sweep.ts --queue-bench` from `app` with
-the guarded relay. Compare medians across the same viewport sequence. The warm
-navigation benchmark excludes the initial synchronization. Check that the report
-has no dropped calls or failed steps.
+Retired 12-22 by the human's word (mission/work-hub ask-queue): the Queue screen, its server, term-watch and term-read are
+gone since 5743704d. Approvals are ask legs, shown on /asks; work between missions goes by mission send.
 
 ## In flight
 In the ledger: `mission ledger mission/app --verify`.
