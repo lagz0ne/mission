@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // mission: the command line of the mission tools. This file is the seam: it reads the environment, the arguments and
 // the config file, gives the app its host and its way to Paseo, runs one command and exits with its code.
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
@@ -251,7 +251,7 @@ else {
   // tool path, as the plugin's tools (server/provider-call.ts); one under a shell stays a shell (roles-build.3)
   const viaTool = remote === undefined && env.MISSION_VIA === "mcp" && providerCalls({ self: process.pid, agentId: env.PASEO_AGENT_ID ?? "", daemons: daemonPids([...new Set([cfg.paseoHome, cfg.otherHome ?? "", daemonHome])]), proc: procFs,
     // this program: the server spawned this call with its own binary (and script), so it must be the same (codex round 2)
-    me: { exe: procFs.exe(process.pid), script: a1 !== "" && !a1.startsWith("/$bunfs/") && /\.[cm]?[jt]s$/.test(a1) ? ((): string => { try { return realpathSync(resolve(a1)); } catch { return ""; } })() : "" } });
+    me: { exe: procFs.exe(process.pid), script: a1 !== "" && !a1.startsWith("/$bunfs/") && /\.[cm]?[jt]s$/.test(a1) ? procFs.script(process.pid) : "" } });
   try {
     code = await live.run(app.main, { input: { argv, agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(viaTool ? { tool: true } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues
