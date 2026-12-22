@@ -11,7 +11,8 @@ Agreed by the human, 2026-12-14: "yes to all asks" (the page, the round 1 picks,
 State: a long run (the human, 2026-12-16: "never end, long run. We will not stop just because we don't have bugs").
 The ledger says `run: long`; the road ends in its rounds. Round 1 was 2026-12-14; see the road for the round on now.
 
-Mode: mediator (2026-12-21, the human's word through mission/mediator-2). Doer: cdca835b (2026-12-21).
+Mode: mediator (2026-12-21, the human's word through mission/mediator-2).
+Doer: cdca835b-2ddf-43f0-bedc-b04b99187e0b (2026-12-21)
 
 ## Where bugs come from
 1. The human: a "From the reporter" message or the chat. Goes first.
