@@ -8,7 +8,7 @@ import { cmdDoer } from "./doer-cmds.ts";
 import { cmdDoctor } from "./doctor.ts";
 import { cmdInbox } from "./inbox.ts";
 import { Die, PaseoFail } from "./fail.ts";
-import { cmdAdopt, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdWorktree } from "./lead-cmds.ts";
+import { cmdAdopt, cmdMigrate, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdWorktree } from "./lead-cmds.ts";
 import { cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, ladd } from "./ledger-cmds.ts";
 import { cmdCard, cmdNews } from "./news-card.ts";
 import { cmdRules } from "./rules.ts";
@@ -26,7 +26,7 @@ const main = operation({
   label: "mission.main",
   depends: {
     caller: caller.controller, names: namesData.controller, host: host.required, cfg, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
-    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer,
+    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
     d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}), ...(input.tool ? { tool: true } : {}) });
@@ -69,6 +69,7 @@ const main = operation({
         case "list": code = await d.cmdList.run({ input: a }); break;
         case "doctor": code = await d.cmdDoctor.run({ input: a }); break;
         case "start": code = await d.cmdStart.run({ input: a }); break;
+        case "migrate": code = await d.cmdMigrate.run({ input: a }); break;
         case "worktree": code = await d.cmdWorktree.run({ input: a }); break;
         case "new": code = await d.cmdNew.run({ input: a }); break;
         case "send": code = await d.cmdSend.run({ input: a }); break;
