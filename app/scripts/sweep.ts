@@ -134,6 +134,11 @@ const reads = new Set([
   // the socket's ping (src/shell/wake.ts): the server answers "pong" and does nothing else; dropped, the tab resets
   // its socket every 20 s, which is not what a human's tab sees
   "link.ping",
+  // Accounts as logins and the harness list (account-book.server.ts, harness.server.ts; mission/horrible-account, live
+  // 12-22 0543): no token spend, no account change. accounts.book writes only the seen-logins cache (hashed keys, the
+  // same on repeat); accounts.probe, add, retire, move and harness.set stay out
+  "accounts.book",
+  "harness.read",
 ]);
 
 /** What "daemon.observe" may watch: the daemon's lists and events, never a plugin's own calls (observePluginRpc). */
@@ -149,6 +154,8 @@ const daemonWatches = new Set([
 const daemonReads = new Set([
   "listAgents",
   "listHosts",
+  // the daemon's config, read (account-add.server.ts configAt; Settings' profiles read it too): nothing written
+  "getDaemonConfig",
   "listCommands",
   "listAvailableProviders",
   "listProviderSubagents",

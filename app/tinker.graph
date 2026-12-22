@@ -955,5 +955,5 @@ copy .map(?:(accounts.move.follow.one ??)) accounts.move.follow accounts.retire.
 copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.keep paseo.profiles.token
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{177}
-outside scripts files{17} lines{3327}
+outside scripts files{17} lines{3330}
 outside tests files{218} lines{45533}
