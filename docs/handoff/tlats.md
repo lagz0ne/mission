@@ -28,6 +28,14 @@ Each model is a `<name>.tla.ts` file that imports the real code (no copy) and st
 - An async export runs as one step. To find a race, split it into one action per await.
 - A Tinker op body checks when the model calls `op.run(deps, { input })` itself (exit 12 on a planted bug).
   Through `createScope().ready` and `live.run` it fails (TypeError, exit 14): no scope, capsules or exits in a model.
+- Experiments (the human, 2026-12-22: "Let's experiment"; outside the repo, on shipped ops, each trace replayed in bun):
+  - Parity: `doerCap` and `doerCapSays` agree on all 2,268 bounded inputs; a planted date bug fails.
+  - Race: `paseo.hosts.load` can put a removed host back when its older answer lands after the remove's. Answers in
+    order pass (97 states). Not confirmed on the live wire. The op ran unmodified: a promise that another action settles
+    splits it at its await.
+  - Exit witnesses: an input for each of the 5 exits of `push.device.enable`, and its throw path.
+- tla-ts does not run `URL` (zod's url check needs a stand-in) nor `Date.parse` of a string that is no date.
+- A stateless question: one ask a run (`if (last !== "") return;`), else tla-ts 0.0.24 can end in an internal error.
 - Unknown: whether vibea2 has Node for offload runs. Check in leg t0.
 
 ## Next steps
