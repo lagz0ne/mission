@@ -1,11 +1,12 @@
 // The stdio mission tools as the tool path (roles-build.3; the lead, 12-22 06:2x): a tool call of a `mission mcp` that
 // the agent's provider process started, under the Paseo daemon, may steer; one under a shell may not.
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { canWrite, daemonPids, isMissionMcp, peerOf, type Proc, procFs, providerCalls, statPpid, toolPath } from "../server/provider-call.ts";
+import { canWrite, daemonPids, isMissionMcp, judgeServers, peerOf, type Proc, procFs, providerCalls, statPpid, toolPath } from "../server/provider-call.ts";
 
 /** pid -> parent, name, arguments, PASEO_AGENT_ID, the other end of its stdin, the open files it can write to. */
 type Row = [number, string, string[], string, string, string[]];
@@ -13,8 +14,8 @@ type Row = [number, string, string[], string, string, string[]];
 const tree = (rows: Record<number, Row>): Proc => ({
   ppid: (p) => rows[p]?.[0] ?? null, comm: (p) => rows[p]?.[1] ?? "", cmdline: (p) => rows[p]?.[2] ?? [], agentId: (p) => rows[p]?.[3] ?? "",
   stdinPeer: (p) => rows[p]?.[4] ?? "", writes: (p) => rows[p]?.[5] ?? [],
-  // the program: its first word; the working folder: /w
-  exe: (p) => rows[p]?.[2]?.[0] ?? "", cwd: () => "/w",
+  // the program: its first word; the script: its second word, in /w unless it is a full path
+  exe: (p) => rows[p]?.[2]?.[0] ?? "", script: (p) => { const a = rows[p]?.[2]?.[1] ?? ""; return a === "" ? "" : a.startsWith("/") ? a : `/w/${a}`; },
 });
 const ID = "64d5b05a-51e7-4a76-954b-7ac6b06e4d86";
 // supervisor 10 (paseo.pid) -> worker 11 "Paseo Daemon" -> claude 20 -> mission mcp 30 -> the tool call 40
@@ -67,7 +68,7 @@ test("toolPath gives the chain it read, or the step that fails (scripts/tool-pat
 test("codex round 2: the server is this program; the worker and the daemon are Paseo's", () => {
   const srv = (argv: string[]) => tree({ ...launched, 30: [20, argv[0] ?? "", argv, ID, "socket:[901]", []] });
   // another MCP server under the same provider (same id, same stdin peer, same ancestors): by name, it is no mission mcp
-  for (const a of [["/x/paseo", "mcp"], ["/x/missionary", "mcp"], ["bun", "/x/other.ts", "mcp"]]) expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: srv(a) }).why).toBe("30 is no mission mcp");
+  for (const a of [["/x/paseo", "mcp"], ["/x/missionary", "mcp"], ["bun", "/x/other.ts", "mcp"], ["/x/mission-helper", "mcp"], ["/x/mission.x", "mcp"]]) expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: srv(a) }).why).toBe("30 is no mission mcp");
   for (const a of [["/x/mission", "mcp"], ["/x/mission.0.22.3-c515f51", "mcp"], ["bun", "/w/cmds/mission.ts", "mcp"], ["bun", "cmds/mission.ts", "mcp"]]) expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: srv(a) }).why).toBe("");
   // a tool call: the server must be the same program as the call (its binary, and its script under a runtime)
   expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: srv(["/x/mission", "mcp"]), me: { exe: "/x/mission", script: "" } })).toBe(true);
@@ -85,6 +86,38 @@ test("codex round 2: the server is this program; the worker and the daemon are P
   expect(providerCalls({ self: 40, agentId: ID, daemons: [20], proc: tree({ ...live, 20: [11, "claude", ["claude"], ID, "", ["socket:[900]", "socket:[901]"]] }) })).toBe(false);
   // the supervisor's name as /proc has it on the box (cut to 15 signs)
   expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 10: [1, "Paseo Superviso", ["node"], "", "", []] }) })).toBe(true);
+});
+
+test("procFs reads a real server's script with links followed, and its arguments as UTF-8 (codex round 3)", async () => {
+  const d = mkdtempSync(join(tmpdir(), "pc-")), real = join(d, "café"), via = join(d, "link");
+  try {
+    mkdirSync(real);
+    symlinkSync(real, via);
+    writeFileSync(join(real, "mission.ts"), "setTimeout(() => {}, 5000);\n");
+    const p = spawn(process.execPath, ["link/mission.ts", "mcp"], { cwd: d, stdio: "ignore" });
+    await new Promise((r) => setTimeout(r, 300));
+    const pid = p.pid ?? 0;
+    expect(procFs.cmdline(pid)).toEqual([process.execPath, "link/mission.ts", "mcp"]);
+    expect(procFs.script(pid)).toBe(realpathSync(join(via, "mission.ts")));
+    expect(procFs.script(pid)).toContain("café");
+    expect(procFs.exe(pid)).toBe(realpathSync(process.execPath));
+    p.kill();
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("the probe's verdict on an agent's servers: another product's server is not judged; a broken Mission server is", () => {
+  const two = (a: string[], b: string[], bChain: Row = [20, b[0] ?? "", b, ID, "socket:[902]", []]) => tree({ ...launched, 20: [15, "claude", ["claude"], ID, "", ["socket:[900]", "socket:[901]", "socket:[902]"]], 30: [20, a[0] ?? "", a, ID, "socket:[901]", []], 31: bChain });
+  const kinds = (proc: Proc, servers: number[], sameExe?: (p: number) => boolean) => judgeServers({ proc, servers, agentId: ID, daemons: [10], ...(sameExe ? { sameExe } : {}) }).map((j) => j.kind);
+  // one Mission server beside another product's MCP: yes and other, no veto
+  expect(kinds(two(["/x/mission", "mcp"], ["/x/paseo", "mcp"]), [30, 31])).toEqual(["yes", "other"]);
+  // another product alone: other (the probe says "no mission tool"), never a no
+  expect(kinds(two(["/x/paseo", "mcp"], ["/x/term", "mcp"]), [30, 31])).toEqual(["other", "other"]);
+  // a good Mission server and a broken one (its provider holds no end of its stdin): yes and no
+  expect(kinds(two(["/x/mission", "mcp"], ["/x/mission", "mcp"], [20, "mission", ["/x/mission", "mcp"], ID, "pipe:[77]", []]), [30, 31])).toEqual(["yes", "no"]);
+  // a renamed bin the probe was given (--exe): Mission by its file, not its name
+  expect(kinds(two(["/x/msn", "mcp"], ["/x/paseo", "mcp"]), [30, 31], (p) => p === 30)).toEqual(["yes", "other"]);
+  // a process that is no MCP server is left out
+  expect(kinds(tree(launched), [20, 40])).toEqual([]);
 });
 
 test("a shell is a shell: mission mcp under a shell, a command under the provider's shell, another agent's id, no daemon", () => {

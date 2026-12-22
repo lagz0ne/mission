@@ -9,7 +9,7 @@
 //   worker, or (Paseo 0.22.3) through a node -e launcher helper and the worker; each one no agent and no shell.
 // All agents run as one Unix user, so this is a guard rail against drift, not a wall (roles.md).
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 /** What the check reads of a process. */
@@ -25,8 +25,8 @@ export interface Proc {
   writes(pid: number): string[];
   /** the path of its program (a file replaced since it started: the path, without " (deleted)"), "" when unreadable */
   exe(pid: number): string;
-  /** its working folder, "" when unreadable */
-  cwd(pid: number): string;
+  /** the script a runtime server runs (its argv[1] against its working folder, links followed), "" when unreadable */
+  script(pid: number): string;
 }
 const read = (pid: number, f: string): string | null => { try { return readFileSync(`/proc/${pid}/${f}`, "latin1"); } catch { return null; } };
 const NUL = String.fromCharCode(0);
@@ -54,7 +54,8 @@ export const canWrite = (fdinfo: string): boolean => { const m = /^flags:\s*([0-
 export const procFs: Proc = {
   ppid: (pid) => { const s = read(pid, "stat"); return s === null ? null : statPpid(s); },
   comm: (pid) => (read(pid, "comm") ?? "").trim(),
-  cmdline: (pid) => (read(pid, "cmdline") ?? "").split(NUL).filter((x) => x !== ""),
+  // the arguments are UTF-8 (a path with "café" in it)
+  cmdline: (pid) => { try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").split(NUL).filter((x) => x !== ""); } catch { return []; } },
   // unreadable: "?", which is no agent's id and not "no agent" either, so the check fails closed
   agentId: (pid) => { const e = read(pid, "environ"); return e === null ? "?" : e.split(NUL).find((x) => x.startsWith("PASEO_AGENT_ID="))?.slice(15) ?? ""; },
   stdinPeer: (pid) => {
@@ -72,7 +73,7 @@ export const procFs: Proc = {
     return [...out];
   },
   exe: (pid) => link(`/proc/${pid}/exe`).replace(/ \(deleted\)$/, ""),
-  cwd: (pid) => link(`/proc/${pid}/cwd`),
+  script: (pid) => { const a = procFs.cmdline(pid)[1] ?? "", cwd = link(`/proc/${pid}/cwd`); if (a === "" || cwd === "") return ""; try { return realpathSync(resolve(cwd, a)); } catch { return ""; } },
 };
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "fish", "ksh", "mksh", "tcsh", "csh", "busybox", "nu", "elvish", "xonsh"]);
 
@@ -92,12 +93,13 @@ export function isMissionMcp(argv: readonly string[]): boolean {
 /** The program a tool call runs as: its binary, and the script when a runtime runs one ("" for the compiled bin). */
 export interface Me { exe: string; script: string }
 /** Is this server Mission? Given me (a tool call: the server spawned it with its own binary and script), the server runs
- *  the same program; else (the probe) by name: a mission bin (any version) or a runtime on cmds/mission.ts. */
-function isMission(proc: Proc, mcp: number, me?: Me): boolean {
+ *  the same program: its binary's path, and its script with links followed. Else (the probe) by name: the bin "mission"
+ *  or a versioned one (mission.<paseo version>-<sha>), or a runtime on cmds/mission.ts. */
+export function isMission(proc: Proc, mcp: number, me?: Me): boolean {
   const argv = proc.cmdline(mcp);
   if (!isMissionMcp(argv)) return false;
-  if (me !== undefined) return me.exe !== "" && proc.exe(mcp) === me.exe && (argv.length === 2 ? me.script === "" : me.script !== "" && resolve(proc.cwd(mcp), argv[1] ?? "") === me.script);
-  return argv.length === 2 ? /(^|\/)mission([.-][^/]*)?$/.test(proc.exe(mcp)) : /(^|\/)cmds\/mission\.ts$/.test(argv[1] ?? "");
+  if (me !== undefined) return me.exe !== "" && proc.exe(mcp) === me.exe && (argv.length === 2 ? me.script === "" : me.script !== "" && proc.script(mcp) === me.script);
+  return argv.length === 2 ? /(^|\/)mission(\.\d+\.\d+\.\d+-[0-9a-f]{7,40})?$/.test(proc.exe(mcp)) : /(^|\/)cmds\/mission\.ts$/.test(argv[1] ?? "");
 }
 /** Paseo 0.22.3's launcher helper: node -e with its script. */
 const isLauncher = (argv: readonly string[]): boolean => /(^|\/)node[^/]*$/.test(argv[0] ?? "") && argv[1] === "-e";
@@ -141,6 +143,20 @@ export function toolPath(o: { mcp: number; agentId: string; daemons: readonly nu
   chain.push(up3);
   if (!daemon(up3)) return { why: "no daemon above the provider in a shape Paseo runs it", chain };
   return isPaseo(proc, up2) ? { why: "", chain } : { why: `${up2} (${proc.comm(up2) || "no name"}) between the launcher and the daemon is no Paseo worker`, chain };
+}
+
+/** The probe's verdict on an agent's servers (scripts/tool-path-probe.ts): the ones with `mission mcp`'s shape, each
+ *  "other" (another product's MCP server: listed, not judged), "yes" or "no" with the step that fails. A server is
+ *  Mission by name (isMission), or when sameExe says it loaded the very file the probe was given. */
+export function judgeServers(o: { proc: Proc; servers: readonly number[]; agentId: string; daemons: readonly number[]; sameExe?: (pid: number) => boolean }): { mcp: number; kind: "other" | "yes" | "no"; why: string; chain: number[] }[] {
+  const { proc } = o;
+  return o.servers.filter((p) => isMissionMcp(proc.cmdline(p))).map((mcp) => {
+    if (!isMission(proc, mcp) && o.sameExe?.(mcp) !== true) return { mcp, kind: "other" as const, why: "not Mission", chain: [mcp] };
+    // Mission (above): its own program, so the walk judges only its chain
+    const me = { exe: proc.exe(mcp), script: proc.cmdline(mcp).length === 3 ? proc.script(mcp) : "" };
+    const r = toolPath({ mcp, agentId: o.agentId, daemons: o.daemons, proc, me });
+    return { mcp, kind: r.why === "" ? "yes" as const : "no" as const, ...r };
+  });
 }
 
 /** Does this process run for the stdio mission tools of the agent's own provider process, that the daemon started.

@@ -14,7 +14,7 @@
 import { readdirSync, statSync } from "node:fs";
 
 import { daemonHomes } from "../server/daemon-port.ts";
-import { daemonPids, isMissionMcp, procFs, toolPath } from "../server/provider-call.ts";
+import { daemonPids, judgeServers, procFs } from "../server/provider-call.ts";
 
 const args = process.argv.slice(2), need = new Set<string>(), ids: string[] = [];
 let exe = "";
@@ -43,16 +43,20 @@ for (const id of ids) {
   const short = id.slice(0, 8), needed = need.has(id), full = [...new Set([...agentOf.values()].filter((a) => a !== "" && a !== "?" && a.startsWith(id)))];
   const say = (s: string): void => { process.stdout.write(`${short}${needed ? " (needed)" : ""}: ${s}\n`); };
   if (full.length !== 1) { say(full.length === 0 ? "no process of this agent on this machine" : `names ${full.length} agents: give more of the id`); if (full.length > 1 || needed) bad++; continue; }
-  const servers = pids.filter((p) => agentOf.get(p) === full[0] && isMissionMcp(procFs.cmdline(p)));
-  if (servers.length === 0) { say("no mission tool in this session (no mission mcp under its provider)"); if (needed) bad++; continue; }
+  // Mission's servers: a mission bin by name (any version), cmds/mission.ts, or (with --exe) the very file at that path;
+  // another product's MCP server of the same shape is listed, not judged
+  const all = pids.filter((p) => agentOf.get(p) === full[0]);
+  const judged = judgeServers({ proc: procFs, servers: all, agentId: full[0] ?? "", daemons, sameExe: (p) => exe !== "" && build(p).same(exe) });
+  for (const j of judged.filter((x) => x.kind === "other")) say(`another MCP server, not Mission: ${procFs.exe(j.mcp) || "?"} (pid ${j.mcp}), not judged`);
+  const mine = judged.filter((x) => x.kind !== "other");
+  if (mine.length === 0) { say("no mission tool in this session (no mission mcp under its provider)"); if (needed) bad++; continue; }
   let yes = 0;
-  for (const mcp of servers) {
-    const r = toolPath({ mcp, agentId: full[0] ?? "", daemons, proc: procFs }), chain = r.chain.map(name).join(" > "), b = build(mcp);
-    const home = homeOf(r.chain[r.chain.length - 1] ?? 0);
-    if (r.why !== "") { bad++; say(`tool path: NO: ${r.why} (${chain}); its build: ${b.text}`); continue; }
-    say(`tool path: yes, under ${home} daemon (${chain}); its build: ${b.text}`);
+  for (const r of mine) {
+    const chain = r.chain.map(name).join(" > "), b = build(r.mcp), end = r.chain[r.chain.length - 1] ?? 0;
+    if (r.kind === "no") { bad++; say(`tool path: NO: ${r.why} (${chain}); its build: ${b.text}`); continue; }
+    say(`tool path: yes, under ${homeOf(end)} daemon (${chain}); its build: ${b.text}`);
     if (!needed) continue;
-    if (!ownPids.has(r.chain[r.chain.length - 1] ?? 0)) say("  not under Mission's own daemon: no yes for a needed agent");
+    if (!ownPids.has(end)) say("  not under Mission's own daemon: no yes for a needed agent");
     else if (exe !== "" && !b.same(exe)) say(`  not the file at ${exe} now: no yes for a needed agent (start its session again after the swap)`);
     else yes++;
   }
