@@ -236,8 +236,14 @@ function writeScript(config: string, name: string, text: string) {
 // instruction files in each ancestor, leaving the checkout's own rules intact.
 function claudeSettings(cwd: string, home: string, guard?: string[]) {
   if (!isAbsolute(cwd)) throw new Error("Claude isolation requires an absolute checkout");
-  const excludes: string[] = [];
+  const excludes: string[] = [], mcp: string[] = [];
   for (let p = dirname(realpathSync(cwd)); ; p = dirname(p)) {
+    mcp.push(join(p, ".mcp.json"));
+    // Claude loads a .mcp.json from each folder above the checkout too, and starts its servers with no approval in a
+    // session Paseo runs (canary, 12-21). No setting outside managed policy turns that off: refuse the open.
+    if (lstatSync(join(p, ".mcp.json"), { throwIfNoEntry: false })) {
+      throw new Error("Mission isolation refuses " + join(p, ".mcp.json") + ": Claude loads a .mcp.json above the checkout. Move it into the checkout, or grant its servers with Mission.");
+    }
     // Claude takes globs. A literal bracket can silently disable a rules glob.
     const parent = p.replace(/[\\*?[\]{}()!+@|]/g, "?");
     for (const file of ["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/rules/**"]) {
@@ -256,7 +262,7 @@ function claudeSettings(cwd: string, home: string, guard?: string[]) {
   const hooks = guard ? { hooks: leadHookSettings(guard.map(quoteArg).join(" "), home) } : {};
   if (!existing) {
     writeFileSync(file, JSON.stringify({ claudeMdExcludes: excludes, ...hooks }) + "\n", { flag: "wx", mode: 0o600 });
-    return;
+    return mcp;
   }
   // Never resume with stale exclusions when a lead moves to a different checkout.
   const have = privateInput(existing) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
@@ -267,9 +273,13 @@ function claudeSettings(cwd: string, home: string, guard?: string[]) {
   // Set only Mission's hooks: a lead from before them gets them, an upgrade gets the new path.
   const next = { ...have, ...hooks };
   if (!guard) delete next.hooks;
-  if (JSON.stringify(next) === JSON.stringify(have)) return;
-  replaceFile(config, "settings.json", JSON.stringify(next) + "\n");
+  if (JSON.stringify(next) !== JSON.stringify(have)) replaceFile(config, "settings.json", JSON.stringify(next) + "\n");
+  return mcp;
 }
+
+// Claude can start again inside a session (a changed setting): each launch checks the folders above the checkout
+// for a .mcp.json once more, then runs the provider. The paths are this checkout's, fixed at open.
+const MCP_GUARD = 'while [ "$1" != -- ]; do if [ -e "$1" ] || [ -L "$1" ]; then echo "Mission isolation refuses $1: Claude loads a .mcp.json above the checkout." >&2; exit 78; fi; shift; done; shift; exec "$@"';
 
 // The hook carries the provider id, not the adapter behind it. Read the
 // launching daemon's current declaration on each custom open, including history.
@@ -307,7 +317,7 @@ export function isolatedOpen(request: PluginSessionOpenRequest, root: string, sh
     checkDirectory(join(home, path), "state", path);
   }
   checkInputs(home);
-  if (claude) claudeSettings(request.cwd, home, guard);
+  const mcp = claude ? claudeSettings(request.cwd, home, guard) : [];
   // Codex refuses an explicit CODEX_HOME that does not exist yet.
   const codexHome = join(home, ".codex");
   mkdirSync(codexHome, { recursive: true, mode: 0o700 });
@@ -326,6 +336,7 @@ export function isolatedOpen(request: PluginSessionOpenRequest, root: string, sh
   // Repeat the allowlist at exec. Never put credentials in wrapper arguments.
   return {
     ...request, env, tools: [], appendSystemPrompt: [], mcpServers: {},
-    wrap: ["/usr/bin/env", "-i", ...Object.entries(env).map(([key, value]) => key + "=" + value)],
+    wrap: ["/usr/bin/env", "-i", ...Object.entries(env).map(([key, value]) => key + "=" + value),
+      ...(claude ? ["/bin/sh", "-c", MCP_GUARD, "mission-mcp-guard", ...mcp, "--"] : [])],
   };
 }
