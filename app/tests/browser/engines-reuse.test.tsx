@@ -15,6 +15,7 @@ const engines = (model: string) => ({
   mode: "",
   thinking: "",
   ctxMax: 400_000,
+  doerModes: ["auto"],
   rotation: null,
 });
 

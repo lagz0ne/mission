@@ -223,6 +223,7 @@ export const enginesSaid = operation({
           mode: "auto",
           thinking: "high",
           ctxMax: 400_000,
+          doerModes: ["auto", "acceptEdits", "auto-review"],
           rotation: {
             switchAt: 95,
             fallback: enginesChanges.at(-1)?.rotation?.fallback ?? [],

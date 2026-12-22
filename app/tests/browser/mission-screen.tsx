@@ -109,7 +109,14 @@ const doer = (
 };
 
 /** A doer given in full: its status, the leg it works on (its label), and whether it waits on a permission. */
-export type DoerGiven = { status: string; leg?: string; waits?: boolean };
+export type DoerGiven = {
+  status: string;
+  leg?: string;
+  waits?: boolean;
+  mode?: string;
+  /** the modes its provider takes, as the daemon lists them (availableModes) */
+  modes?: { id: string; label: string }[];
+};
 
 /** The doers given (`<slug>: <status>`, or in full), as the daemon lists them; none given: none. */
 const doersListed = (doers: Record<string, string | DoerGiven> = {}) =>
@@ -123,6 +130,8 @@ const doersListed = (doers: Record<string, string | DoerGiven> = {}) =>
           agent: {
             ...one.agent,
             labels: { ...one.agent.labels, ...(full.leg ? { leg: full.leg } : {}) },
+            ...(full.mode ? { currentModeId: full.mode } : {}),
+            ...(full.modes ? { availableModes: full.modes } : {}),
             pendingPermissions: full.waits
               ? [
                   {
@@ -192,6 +201,10 @@ export async function openMission(
     farLeads?: Record<string, string>;
     /** A retire (mission.run) answers only once this holds no more: a test sees the page while it runs. */
     runHold?: { held: Promise<void> };
+    /** The modes the leads' provider takes, as the daemon lists them (availableModes); none given: not said. */
+    leadModes?: { id: string; label: string }[];
+    /** The doer commands (doer.run, a stub) end refused with these words, as the command line says them. */
+    doerRefuses?: string;
     /** The permissions a far lead waits on, by slug, as its host's daemon lists them (none: it waits on none). */
     farAsks?: Record<string, readonly object[]>;
     /** The leads' sub-agents, as the daemon lists them (listProviderSubagents). */
@@ -239,6 +252,8 @@ export async function openMission(
 ) {
   const pageFails = { left: given.pageFails ?? 0 };
   const asked: string[] = [];
+  // what the doer commands were asked (a stub: no real doer)
+  const doerRan: object[] = [];
   const stopped: string[] = [];
   // each daemon call as `<method> <server>`: the host its route went to, "home" for none
   const routed: string[] = [];
@@ -253,7 +268,13 @@ export async function openMission(
   const listed = (leads: Record<string, string>) =>
     JSON.parse(
       JSON.stringify(
-        Object.entries(leads).map(([slug, status]) => lead(`lead-${slug}`, slug, status)),
+        Object.entries(leads).map(([slug, status]) => {
+          const one = lead(`lead-${slug}`, slug, status);
+          // the modes its provider takes, when a test gives them
+          return given.leadModes
+            ? { ...one, agent: { ...one.agent, availableModes: given.leadModes } }
+            : one;
+        }),
       ),
     );
   const fake = fakeLink(
@@ -353,6 +374,17 @@ export async function openMission(
           }
 
           return { kind: "ran", code: 0, out: `${input.command} done\n`, err: "" } as const;
+        },
+      }),
+      // a stub: no test starts, ends or sets a real doer
+      "doer.run": operation({
+        label: "test.screen.doer",
+        input: boardApi["doer.run"].input,
+        run: (_, { input }) => {
+          doerRan.push(input);
+          const refused = given.doerRefuses;
+          if (refused) return { kind: "ran", code: 1, out: "", err: `mission: ${refused}\n` } as const;
+          return { kind: "ran", code: 0, out: `doer ${input.command} done\n`, err: "" } as const;
         },
       }),
       "projects.read": operation({
@@ -471,6 +503,7 @@ export async function openMission(
     server,
     write,
     asked,
+    doerRan,
     stopped,
     routed,
     sends,

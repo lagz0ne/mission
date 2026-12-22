@@ -100,6 +100,11 @@ const api = board.api({
       input: boardApi["ask.answer"].input,
       run: () => ({ kind: "noted" }) as const,
     }),
+    "doer.run": operation({
+      label: "test.menuback.doer",
+      input: boardApi["doer.run"].input,
+      run: () => ({ kind: "failed", why: "not here" }) as const,
+    }),
     "mission.run": operation({
       label: "test.menuBack.run",
       input: boardApi["mission.run"].input,

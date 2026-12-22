@@ -240,6 +240,8 @@ test("no file: the values mission uses, and no rolling", async () => {
     mode: "auto",
     thinking: "high",
     ctxMax: 400000,
+    // the doer cap: the command line's default, as the config loader fills it
+    doerModes: ["auto", "acceptEdits", "auto-review"],
     rotation: null,
   });
 });

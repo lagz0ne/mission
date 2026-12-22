@@ -219,6 +219,11 @@ const api = board.api({
       },
     }),
     // as the command line answers: a start names the lead, a retire with a running lead says why, a slug taken fails
+    "doer.run": operation({
+      label: "test.lifecycle.doer",
+      input: boardApi["doer.run"].input,
+      run: () => ({ kind: "failed", why: "not here" }) as const,
+    }),
     "mission.run": operation({
       label: "test.life.run",
       input: boardApi["mission.run"].input,

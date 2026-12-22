@@ -120,6 +120,11 @@ const api = board.api({
       run: () => ({ kind: "failed", why: "not here" }) as const,
     }),
     // as `mission new` answers: the lead's id, and where it started
+    "doer.run": operation({
+      label: "test.create.doer",
+      input: boardApi["doer.run"].input,
+      run: () => ({ kind: "failed", why: "not here" }) as const,
+    }),
     "mission.run": operation({
       label: "test.create.run",
       input: boardApi["mission.run"].input,

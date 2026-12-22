@@ -200,6 +200,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "mission.read": store.detail,
           "ask.answer": store.answer,
           "mission.run": life.run,
+          "doer.run": life.doer,
           "mission.page": page.read,
           "projects.read": page.projects,
           "project.add": page.add,

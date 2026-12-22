@@ -58,6 +58,11 @@ async function joined(root: string, env: Record<string, string>) {
             input: boardApi["mission.run"].input,
             run: () => ({ kind: "failed", why: "not here" }) as const,
           }),
+          "doer.run": operation({
+            label: "test.page.doer",
+            input: boardApi["doer.run"].input,
+            run: () => ({ kind: "failed", why: "not here" }) as const,
+          }),
           "mission.page": page.read,
           "projects.read": page.projects,
           "project.add": page.add,

@@ -26,10 +26,10 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
-import { doerOf } from "@/paseo/doer-of";
 import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
 import { leadOf } from "@/paseo/lead-of";
+import { DoerOf } from "@/board/doer-admin";
 import { peerCalls } from "@/paseo/peer";
 import { Subject } from "@/paseo/permits";
 import { MissionSpace } from "@/paseo/spaces-screen";
@@ -444,29 +444,6 @@ function AdminSpot({ project, slug }: Key) {
   );
 }
 
-/**
- * A mission's doer (doerOf), once its chat can be read: here, or on its linked host once homes routes it there
- * (far-homes.ts). None: a solo mission.
- */
-function DoerOf({
-  project,
-  slug,
-  children,
-}: Key & { children: (doer: Agent | undefined, server: string | undefined) => ReactNode }) {
-  const doers = useResource(doerOf);
-  const reach = useData(bridge.live.reach);
-  const farDoers = useData(bridge.live.farDoers.where({}));
-  const pick = useData(
-    agents,
-    (list) => doers.of({ project, slug, agents: list, far: farDoers, reach }),
-    doers.same,
-  );
-
-  const routed = useData(homes);
-  const shown = pick.kind === "one" && (pick.server === "" || routed[pick.doer.id] === pick.server);
-  // its host, as the terminals' list keys it: none for Mission's own daemon
-  return <>{children(shown ? pick.doer : undefined, shown && pick.server ? pick.server : undefined)}</>;
-}
 
 /**
  * The lead's chat, the screen a mission with a lead opens on; on a phone, the brief is a swipe away beside it. One

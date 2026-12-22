@@ -130,31 +130,17 @@ export const watchRun = operation({
   },
 });
 
+/** A command line to run as the human, and its name as its words say it (`mission <command> ...`). */
+type Argv = { argv: readonly string[]; command: string };
+
 /**
- * Runs `mission <command> <project>/<slug> [goal] [--long] [--main]` as the human: with no agent id, so the ledger says `by: human`,
- * and MISSION_HUMAN=1, so its role check (src/mission/who.ts) lets the human retire.
- * It reads what the command says as it says it: each line is an item done, so a command that works through long items
- * (a worktree's setup) runs on, and one that goes quiet for the item time is stopped (goesOn). It ran (any exit code,
- * with what it said), or it could not run, or it was stopped, with the line it said last.
+ * Runs a mission command as the human (runMission, runDoer): it reads what the command says as it says it, watches it
+ * (watchRun), and says it ran (any exit code, with what it said), could not run, or was stopped.
  */
-export const runMission = operation({
-  label: "lifecycle.run",
-  input: boardApi["mission.run"].input,
-  depends: { cli, programOf, watchRun },
-  run: async ({ cli, programOf, watchRun }, { input, clock }) => {
-    const flags = (
-      [
-        ["--long", input.long],
-        ["--main", input.main],
-      ] as const
-    )
-      .filter(([, on]) => on === true)
-      .map(([flag]) => flag);
-    const words =
-      input.command === "new"
-        ? [input.goal, ...flags, ...(input.host ? ["--host", input.host] : [])]
-        : [];
-    const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
+export const runArgv = operation({
+  label: "lifecycle.argv",
+  depends: { cli, watchRun },
+  run: async ({ cli, watchRun }, { input: { argv, command }, clock }: Operation.Ctx<Argv>) => {
 
     // the command once it runs, so a throw on the way stops it; ended when it ended, or the run let go of it
     const held: { kill: (signal?: "SIGKILL") => void }[] = [];
@@ -163,7 +149,7 @@ export const runMission = operation({
     const drained = new AbortController();
 
     try {
-      const run = Bun.spawn(argv, {
+      const run = Bun.spawn([...argv], {
         // a person clicked it: the command line takes no terminal and no agent id as the human only with this
         env: { ...cli.env, PASEO_AGENT_ID: undefined, MISSION_HUMAN: "1" },
         stdin: "ignore",
@@ -192,7 +178,7 @@ export const runMission = operation({
       );
 
       const watching = watchRun.run({
-        input: { command: input.command, begun, heard, run, ended: ended.signal },
+        input: { command, begun, heard, run, ended: ended.signal },
       });
 
       const code = await run.exited;
@@ -226,11 +212,71 @@ export const runMission = operation({
 });
 
 /**
+ * Runs `mission <command> <project>/<slug> [goal] [--long] [--main]` as the human: with no agent id, so the ledger says `by: human`,
+ * and MISSION_HUMAN=1, so its role check (src/mission/who.ts) lets the human retire.
+ * It reads what the command says as it says it: each line is an item done, so a command that works through long items
+ * (a worktree's setup) runs on, and one that goes quiet for the item time is stopped (goesOn). It ran (any exit code,
+ * with what it said), or it could not run, or it was stopped, with the line it said last.
+ */
+export const runMission = operation({
+  label: "lifecycle.run",
+  input: boardApi["mission.run"].input,
+  depends: { programOf, runArgv },
+  run: ({ programOf, runArgv }, { input }) => {
+    const flags = (
+      [
+        ["--long", input.long],
+        ["--main", input.main],
+      ] as const
+    )
+      .filter(([, on]) => on === true)
+      .map(([flag]) => flag);
+    const words =
+      input.command === "new"
+        ? [input.goal, ...flags, ...(input.host ? ["--host", input.host] : [])]
+        : [];
+    const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
+    return runArgv.run({ input: { argv, command: input.command } });
+  },
+});
+
+/** The words the app's doer commands carry as their why: the ledger says the human did it, from the app. */
+export const doerWhy = "by the human, in the app";
+
+/**
+ * Runs `mission doer start|stop|set <project>/<slug>` as the human, as runMission runs the lifecycle (runArgv): start with
+ * its brief and --why; stop with its why as its text; set with --why; each with the flags given (--model, --effort,
+ * --mode, --id). The command line checks the rest (the doer cap, a far lead, a second doer).
+ */
+export const runDoer = operation({
+  label: "lifecycle.doer",
+  input: boardApi["doer.run"].input,
+  depends: { programOf, runArgv },
+  run: ({ programOf, runArgv }, { input }) => {
+    const flags = (
+      [
+        ["--model", input.model],
+        ["--effort", input.effort],
+        ["--mode", input.mode],
+        ["--id", input.id],
+      ] as const
+    ).flatMap(([flag, value]) => (value === undefined ? [] : [flag, value]));
+    const said = {
+      start: [input.brief ?? "", ...flags, "--why", doerWhy],
+      stop: [doerWhy, ...flags],
+      set: [...flags, "--why", doerWhy],
+    }[input.command];
+    const argv = [...programOf.run(), "doer", input.command, `${input.project}/${input.slug}`, ...said];
+    return runArgv.run({ input: { argv, command: `doer ${input.command}` } });
+  },
+});
+
+/**
  * The lifecycle on the server. The cmd gives the command line, and fills the board's call:
  * `board.api({ implement: { "mission.run": lifecycle.run } })`.
  */
 export const missionLife = capsule({
   label: "lifecycle",
   config: { cli: cli.required },
-  exports: { run: runMission },
+  exports: { run: runMission, doer: runDoer },
 });

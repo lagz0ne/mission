@@ -72,7 +72,9 @@ export const mission = z.object({
   host: z.optional(z.string()),
   /** Its open streams: each one's leg, who opened it (the ledger's `by`, `paseo-<first 7 of the agent id>`) and when.
    *  A doer's row names the leg it holds by them (pair-phone). Left out when none is open. */
-  open: z.optional(z.array(z.object({ stream: z.string(), leg: z.string(), by: z.string(), at: z.string() }))),
+  open: z.optional(
+    z.array(z.object({ stream: z.string(), leg: z.string(), by: z.string(), at: z.string() })),
+  ),
 });
 
 export type Mission = z.infer<typeof mission>;
@@ -165,8 +167,47 @@ export const lifecycle = ["new", "start", "retire", "worktree"] as const;
 
 export type Lifecycle = (typeof lifecycle)[number];
 
+/** A mission's doer, as the command line runs it (mission doer): start one with a brief, stop (end) it, set its model,
+ *  effort or mode. */
+
 /** A project or a slug as the command line takes it: no slash, and no dash first (it would read as an option). */
 const word = z.string().check(z.regex(/^[a-z0-9][a-z0-9._-]{0,63}$/));
+
+export const doerCommands = ["start", "stop", "set"] as const;
+
+export type DoerCommand = (typeof doerCommands)[number];
+
+/** A doer's brief: needed to start one; long enough for a goal and a first word, short enough for one command line. */
+export const briefMax = 4000;
+
+/** An agent's id, as Paseo makes it (a doer named with --id). */
+const agentWord = z.string().check(z.regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/));
+
+/** A model, an effort or a mode as the command line takes it: one word, no dash first (it would read as an option). */
+const choiceWord = z.string().check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,127}$/));
+
+/** What a doer command takes (doer.run): its words go to mission doer as they are, so each is checked here. */
+export const doerRun = z.object({
+  command: z.enum(doerCommands),
+  project: word,
+  slug: word,
+  // a second live doer named (stop, set); none: the CLI's one
+  id: z.optional(agentWord),
+  // start only: needed there
+  brief: z.optional(
+    z.string().check(
+      z.trim(),
+      z.minLength(1),
+      z.maxLength(briefMax),
+      // mission doer reads each word that starts with -- as an option: such a brief would not start the doer
+      z.refine((text) => !text.startsWith("--"), "A brief cannot start with --."),
+    ),
+  ),
+  // start: provider/model; set: the model alone, of the doer's own provider
+  model: z.optional(choiceWord),
+  effort: z.optional(choiceWord),
+  mode: z.optional(choiceWord),
+});
 
 /**
  * The projects of the mission config file, each with its folder, and the folder most of them sit in: where a new one
@@ -249,6 +290,11 @@ export const boardApi = rpc({
       main: z.optional(z.boolean()),
       host: z.optional(z.string().check(z.regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/))),
     }),
+    output: ran,
+  },
+  /** mission doer start|stop|set, as the human (lifecycle.doer): a click of the signed-in human, never a test's. */
+  "doer.run": {
+    input: doerRun,
     output: ran,
   },
   "mission.page": { input: z.object({ project: word, slug: word }), output: page },

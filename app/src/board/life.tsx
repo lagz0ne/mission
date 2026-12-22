@@ -50,6 +50,7 @@ import {
   stopFromMenu,
 } from "./admin";
 import { goalMax, type Page, type Ran } from "./contract";
+import { DoerAsks, DoerItems, type DoerAsk } from "./doer-admin";
 import { board } from "./index";
 import { order } from "./list";
 import { newFor, newFrom } from "./new-for";
@@ -614,22 +615,25 @@ function FootMenu({ busy, children }: { busy: boolean; children: ReactNode }) {
  * × puts it away, so it covers nothing for long.
  */
 function SaidBoxes(props: {
-  stopped: { kind: string; error?: string } | undefined;
+  /** the stops of a turn (the lead's, the doer's): each that failed says so, in its own box */
+  stopped: readonly ({ kind: string; error?: string } | undefined)[];
   /** each command's last word (retire, start): one box each, so one put away hides no other */
   ran: readonly (Ran | undefined)[];
-  /** what each box's × runs: it clears that command's word (stop, retire, start), so a retry's word shows again */
+  /** what each box's × runs, the stops' first: it clears that word only, so a retry's word shows again */
   onPut: readonly (() => void)[];
 }) {
   return (
     <div className="absolute top-full right-0 z-30 mt-1 flex max-h-[calc(100dvh-4rem)] flex-col items-end gap-1 overflow-y-auto empty:hidden">
-      {props.stopped?.kind === "failed" ? (
-        <SaidBox onPut={props.onPut[0]}>
-          <FootSaid stopped={props.stopped} ran={undefined} />
-        </SaidBox>
-      ) : null}
+      {props.stopped.map((one, at) =>
+        one?.kind === "failed" ? (
+          <SaidBox key={`stop ${at}`} onPut={props.onPut[at]}>
+            <FootSaid stopped={one} ran={undefined} />
+          </SaidBox>
+        ) : null,
+      )}
       {props.ran.map((one, at) =>
         one ? (
-          <SaidBox key={at} onPut={props.onPut[at + 1]}>
+          <SaidBox key={at} onPut={props.onPut[props.stopped.length + at]}>
             <FootSaid stopped={undefined} ran={one} />
           </SaidBox>
         ) : null,
@@ -702,6 +706,8 @@ function FootLine(props: {
   onRetire: () => void;
   /** an asleep lead's word, at the top of the menu (the header has no room for a second line) */
   asleep?: ReactNode;
+  /** the Doer group, under the lead's commands (doer-controls) */
+  doer?: ReactNode;
 }) {
   const status = props.unknown ? "unknown" : (props.lead?.status ?? "");
 
@@ -725,6 +731,7 @@ function FootLine(props: {
           </div>
           {props.asleep}
           <Commands look={{ kind: "foot" }} {...props} far={props.far !== undefined || props.unknown} />
+          {props.doer}
         </FootMenu>
       )}
     </div>
@@ -791,10 +798,15 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const retire = useRun(retireMission);
   const halt = useRun(stop);
   const hold = useResource(footHold);
+  // the doer's commands (doer-controls): mission doer as the human, and a stop of its turn
+  const doerRun = useRun(board.api["doer.run"]);
+  const doerHalt = useRun(stop);
+  const runDoer = (ask: DoerAsk) => doerRun.run({ input: { project, slug, ...ask } });
 
   const working = lead?.status === "running";
   // a host out of reach: its lead cannot be told anything now
-  const busy = [life.status, retire.status].includes("pending") || Boolean(far?.stale);
+  const busy =
+    [life.status, retire.status, doerRun.status].includes("pending") || Boolean(far?.stale);
   // in the mission's header (pair-phone, the human 12-22: "kill that footer ... administrative button to header area"):
   // the lead's word and Actions on the header's line; what a command said drops under it, over the page
   return (
@@ -816,13 +828,31 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
             <SleepHint lead={lead} look={{ kind: "foot" }} />
           </div>
         }
+        doer={
+          <DoerItems
+            project={project}
+            slug={slug}
+            // the lead found on a linked host counts too, before its ledger names that host
+            host={far ? far.host : host}
+            busy={busy}
+            onRun={runDoer}
+            onHalt={(agent) => doerHalt.run({ input: { agent } })}
+          />
+        }
       />
       {/* each result its own box, keyed by it: one put away stays away, and a new one shows */}
       <SaidBoxes
-        stopped={halt.data}
-        ran={[retire.data, life.data]}
-        onPut={[halt.reset, retire.reset, life.reset]}
+        stopped={[halt.data, doerHalt.data]}
+        ran={[retire.data, life.data, doerRun.data]}
+        onPut={[
+          halt.reset,
+          doerHalt.reset,
+          retire.reset,
+          life.reset,
+          doerRun.reset,
+        ]}
       />
+      <DoerAsks project={project} slug={slug} lead={lead} onRun={runDoer} />
       <FootAsks
         project={project}
         slug={slug}

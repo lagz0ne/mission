@@ -20,8 +20,11 @@ const foot = (element: HTMLElement) =>
 const menu = () =>
   document.querySelector<HTMLElement>("[role='menu']:not([data-closed])") ?? document.body;
 
+/** The lead's items (the Doer group under them has its own tests: doer-controls). */
 const items = () =>
-  [...menu().querySelectorAll("[role='menuitem']")].map((one) => one.textContent?.trim());
+  [...menu().querySelectorAll("[role='menuitem']")]
+    .filter((one) => !one.closest("[data-doer-items]"))
+    .map((one) => one.textContent?.trim());
 
 /** The open question; none, an empty box (so a word is not found in the menu still shutting). */
 const sure = () =>

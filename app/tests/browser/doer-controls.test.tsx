@@ -1,0 +1,395 @@
+import { expect, onTestFinished, test } from "vite-plus/test";
+import { page as browser, userEvent } from "vite-plus/test/browser/context";
+
+import {
+  click,
+  leg,
+  memoryStore,
+  mission,
+  named,
+  openMission,
+  type DoerGiven,
+} from "./mission-screen";
+
+// doer-controls (the human, 12-22 15:20: "Options for doer are not on the new dialog"): the Actions menu has a Doer
+// group under the lead's items. With a doer: open its chat, its mode, model and effort, stop its turn, end it (asks
+// first). With none: start one from a small form. A mission whose lead runs on another host: the items are off, with
+// why. Each runs `mission doer` through the board's doer.run: a stub here, never a real doer.
+
+/** The open menu (one shutting may still be on its way out). */
+const menu = () =>
+  document.querySelector<HTMLElement>("[role='menu']:not([data-closed])") ?? document.body;
+
+const items = () =>
+  [...menu().querySelectorAll("[role='menuitem']")].map((one) => one.textContent?.trim() ?? "");
+
+const actions = (element: HTMLElement) =>
+  [...element.querySelectorAll<HTMLElement>("[data-admin-spot] button")].find((one) =>
+    one.textContent?.includes("Actions"),
+  );
+
+const open = (
+  doer?: DoerGiven,
+  more: {
+    host?: string;
+    refuses?: string;
+    calls?: Record<string, () => unknown>;
+    farLeads?: Record<string, string>;
+    leadModes?: { id: string; label: string }[];
+  } = {},
+) =>
+  openMission("/m/mission/pair", {
+    missions: [
+      {
+        ...mission("pair", [leg("build", "now", "Build the text.")]),
+        ...(more.host ? { host: more.host } : {}),
+      },
+    ],
+    ...(more.farLeads ? { farLeads: more.farLeads } : { leads: { pair: "idle" } }),
+    ...(doer ? { doers: { pair: doer } } : {}),
+    ...(more.refuses ? { doerRefuses: more.refuses } : {}),
+    ...(more.calls ? { calls: more.calls } : {}),
+    ...(more.leadModes ? { leadModes: more.leadModes } : {}),
+    store: memoryStore(),
+  });
+
+test("with a doer, Actions has a Doer group: open its chat, mode, model, effort, stop its turn, end it", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await open({ status: "running", mode: "auto" });
+  onTestFinished(close);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  await expect
+    .poll(() => menu().querySelector("[data-doer-items]")?.textContent ?? "")
+    .toContain("Doer");
+  const doerItems = () =>
+    [
+      ...(menu().querySelector("[data-doer-items]")?.querySelectorAll("[role='menuitem']") ?? []),
+    ].map((one) => one.textContent?.trim() ?? "");
+  await expect
+    .poll(doerItems)
+    .toEqual([
+      "Open the doer's chat",
+      "Modeauto",
+      "Modelunknown",
+      "Effortunknown",
+      "Stop its turn",
+      "End the doer",
+    ]);
+  // two names, never one "Stop": the lead's items keep theirs
+  expect(items().filter((one) => one === "Stop")).toHaveLength(1);
+});
+
+test("a mode pick runs `mission doer set` with the doer's id: only the modes of the doer cap", async () => {
+  await browser.viewport(1440, 900);
+  const { element, doerRan, close } = await open({ status: "running", mode: "auto" });
+  onTestFinished(close);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  const mode = () => menu().querySelector<HTMLElement>("[data-doer-choice='Mode']");
+  await expect.poll(mode, { timeout: 10_000 }).not.toBeNull();
+  await click(mode());
+  const radios = () =>
+    [...document.querySelectorAll("[role='menuitemradio']")].map((one) => one.textContent?.trim());
+  await expect.poll(radios).toEqual(["auto", "acceptEdits", "auto-review"]);
+  await click(
+    [...document.querySelectorAll<HTMLElement>("[role='menuitemradio']")].find(
+      (one) => one.textContent?.trim() === "acceptEdits",
+    ),
+  );
+  await expect
+    .poll(() => doerRan)
+    .toEqual([
+      { command: "set", project: "mission", slug: "pair", id: "doer-pair", mode: "acceptEdits" },
+    ]);
+});
+
+test("a doer whose provider says its modes: only the cap's modes it takes are offered", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await open({
+    status: "idle",
+    mode: "auto",
+    modes: [
+      { id: "default", label: "Default" },
+      { id: "auto", label: "Auto" },
+      { id: "acceptEdits", label: "Accept edits" },
+    ],
+  });
+  onTestFinished(close);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  const mode = () => menu().querySelector<HTMLElement>("[data-doer-choice='Mode']");
+  await expect.poll(mode, { timeout: 10_000 }).not.toBeNull();
+  await click(mode());
+  // auto-review is a codex mode: not this doer's; default is not in the cap
+  await expect
+    .poll(() =>
+      [...document.querySelectorAll("[role='menuitemradio']")].map((one) =>
+        one.textContent?.trim(),
+      ),
+    )
+    .toEqual(["Auto", "Accept edits"]);
+});
+
+test("End the doer asks first, Keep in focus; Keep runs nothing, End runs mission doer stop", async () => {
+  await browser.viewport(1440, 900);
+  const { element, doerRan, close } = await open({ status: "running" });
+  onTestFinished(close);
+
+  const end = async () => {
+    await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+    await click(actions(element));
+    await expect.poll(() => named(menu(), "End the doer"), { timeout: 10_000 }).toBeDefined();
+    await click(named(menu(), "End the doer"));
+  };
+  const asking = () => document.querySelector<HTMLElement>("[data-doer-end]");
+
+  await end();
+  await expect.poll(() => asking()?.textContent ?? "").toContain("End the doer of mission/pair?");
+  await expect.poll(() => document.activeElement?.textContent?.trim()).toBe("Keep");
+  await click(named(asking() ?? document.body, "Keep"));
+  await expect.poll(asking).toBeNull();
+  expect(doerRan).toEqual([]);
+
+  await end();
+  await expect.poll(asking).not.toBeNull();
+  await click(named(asking() ?? document.body, "End the doer"));
+  await expect
+    .poll(() => doerRan)
+    .toEqual([{ command: "stop", project: "mission", slug: "pair", id: "doer-pair" }]);
+  // the yes shuts the question, though the doer is still there
+  await expect.poll(asking).toBeNull();
+});
+
+/** Opens Actions, then Start a doer: its form, once it shows. */
+const startForm = async (element: HTMLElement) => {
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  await expect.poll(() => named(menu(), "Start a doer"), { timeout: 10_000 }).toBeDefined();
+  await click(named(menu(), "Start a doer"));
+  await expect.poll(startShown).not.toBeNull();
+};
+
+const startShown = () => document.querySelector<HTMLElement>("[data-doer-start]");
+
+/** Clicks the start form's Start. */
+const startGo = () => click(named(startShown() ?? document.body, "Start"));
+
+test("with no doer, Start a doer opens a form: Start runs mission doer start, with the cap's first mode", async () => {
+  await browser.viewport(1440, 900);
+  const { element, doerRan, close } = await open();
+  onTestFinished(close);
+
+  await startForm(element);
+  const modes = [...(startShown()?.querySelectorAll("select[name='mode'] option") ?? [])].map(
+    (one) => one.textContent,
+  );
+  // the command line's default first: the doer's provider is the config's while no model is picked
+  expect(modes).toEqual(["The default", "auto", "acceptEdits", "auto-review"]);
+
+  startShown()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']")?.focus();
+  await userEvent.keyboard("Build the text.");
+  await startGo();
+  await expect
+    .poll(() => doerRan)
+    .toEqual([
+      {
+        command: "start",
+        project: "mission",
+        slug: "pair",
+        brief: "Build the text.",
+      },
+    ]);
+  await expect.poll(startShown).toBeNull();
+});
+
+test("the start form does not go with no brief, spaces alone, or a brief that starts with --", async () => {
+  await browser.viewport(1440, 900);
+  const { element, doerRan, close } = await open();
+  onTestFinished(close);
+
+  await startForm(element);
+  await startGo();
+  expect(doerRan).toEqual([]);
+  const brief = startShown()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']");
+  brief?.focus();
+  await userEvent.keyboard("   ");
+  await startGo();
+  expect(doerRan).toEqual([]);
+  expect(startShown()).not.toBeNull();
+  // mission doer would read it as an option
+  await userEvent.keyboard("{Control>}a{/Control}--- a rule");
+  await startGo();
+  expect(doerRan).toEqual([]);
+  expect(brief?.validationMessage).toContain("cannot start with --");
+});
+
+test("the start form's efforts are the chosen model's: another model starts on the default effort", async () => {
+  await browser.viewport(1440, 900);
+  const listed = {
+    provider: "claude",
+    models: [
+      {
+        provider: "claude",
+        id: "m1",
+        label: "Model One",
+        thinkingOptions: [
+          { id: "low", label: "Low" },
+          { id: "high", label: "High" },
+        ],
+      },
+      { provider: "claude", id: "m2", label: "Model Two" },
+    ],
+    fetchedAt: "t1",
+    requestId: "r1",
+  };
+  const { element, doerRan, close } = await open(undefined, {
+    calls: { listProviderModels: () => listed },
+    // the lead's provider takes auto and acceptEdits, not codex's auto-review
+    leadModes: [
+      { id: "auto", label: "Auto" },
+      { id: "acceptEdits", label: "Accept edits" },
+    ],
+  });
+  onTestFinished(close);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  await expect.poll(() => named(menu(), "Start a doer"), { timeout: 10_000 }).toBeDefined();
+  await click(named(menu(), "Start a doer"));
+  const form = () => document.querySelector<HTMLElement>("[data-doer-start]");
+  const options = (name: string) =>
+    [...(form()?.querySelectorAll(`select[name='${name}'] option`) ?? [])].map(
+      (one) => one.textContent,
+    );
+  const select = (name: string) =>
+    form()?.querySelector<HTMLSelectElement>(`select[name='${name}']`) ?? undefined;
+  await expect.poll(() => options("model")).toEqual(["The default", "Model One", "Model Two"]);
+  // the default model: only the default effort, never another model's
+  expect(options("effort")).toEqual(["The default"]);
+
+  expect(options("mode")).toEqual(["The default", "auto", "acceptEdits", "auto-review"]);
+  await userEvent.selectOptions(select("model") ?? document.body, "m1");
+  await expect.poll(() => options("effort")).toEqual(["The default", "Low", "High"]);
+  // a model picked: only the modes its provider takes, the first of them picked
+  expect(options("mode")).toEqual(["auto", "acceptEdits"]);
+  await userEvent.selectOptions(select("mode") ?? document.body, "acceptEdits");
+  await userEvent.selectOptions(select("effort") ?? document.body, "high");
+  await userEvent.selectOptions(select("model") ?? document.body, "m2");
+  await expect.poll(() => options("effort")).toEqual(["The default"]);
+
+  form()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']")?.focus();
+  await userEvent.keyboard("Build it.");
+  await click(named(form() ?? document.body, "Start"));
+  await expect
+    .poll(() => doerRan)
+    .toEqual([
+      {
+        command: "start",
+        project: "mission",
+        slug: "pair",
+        brief: "Build it.",
+        model: "claude/m2",
+        // the mode chosen stays over the change of model: the modes are the provider's
+        mode: "acceptEdits",
+      },
+    ]);
+});
+
+test("a refusal says the command's words in the said box", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await open(undefined, { refuses: "the doer cap says no" });
+  onTestFinished(close);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  await expect.poll(() => named(menu(), "Start a doer"), { timeout: 10_000 }).toBeDefined();
+  await click(named(menu(), "Start a doer"));
+  const form = () => document.querySelector<HTMLElement>("[data-doer-start]");
+  await expect.poll(form).not.toBeNull();
+  form()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']")?.focus();
+  await userEvent.keyboard("Build it.");
+  await click(named(form() ?? document.body, "Start"));
+  await expect
+    .poll(() => element.querySelector("[data-admin-said]")?.textContent ?? "")
+    .toContain("the doer cap says no");
+});
+
+test("a mission whose lead runs on another host: the doer items are off, and say why", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await open(undefined, { host: "far" });
+  onTestFinished(close);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  const off = () => menu().querySelector<HTMLElement>("[data-doer-off]");
+  await expect.poll(() => off()?.textContent ?? "").toContain("The lead runs on far");
+  expect(
+    off()?.getAttribute("aria-disabled") ?? off()?.getAttribute("data-disabled"),
+  ).not.toBeNull();
+  expect(named(menu(), "Start a doer")).toBeUndefined();
+});
+
+test("on a phone, Actions has the Doer group too", async () => {
+  await browser.viewport(393, 852);
+  const { element, close } = await open({ status: "running" });
+  onTestFinished(close);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  await expect.poll(() => named(menu(), "Open the doer's chat"), { timeout: 10_000 }).toBeDefined();
+  expect(named(menu(), "End the doer")).toBeDefined();
+});
+
+test("narrow, with the brief over the chat: Open the doer's chat brings the chat pane back, the doer full screen in it", async () => {
+  // below 58rem of mission the chat lies over its brief; the top bar's toggle shows the brief
+  await browser.viewport(820, 900);
+  const { element, close } = await open({ status: "running" });
+  onTestFinished(close);
+
+  const pane = () => element.querySelector<HTMLElement>("[data-chat-pane]");
+  await expect
+    .poll(() => element.querySelector<HTMLElement>("button[aria-label='The brief']"), {
+      timeout: 10_000,
+    })
+    .not.toBeNull();
+  await click(element.querySelector<HTMLElement>("button[aria-label='The brief']"));
+  await expect.poll(() => pane()?.hasAttribute("data-aside")).toBe(true);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  await expect.poll(() => named(menu(), "Open the doer's chat"), { timeout: 10_000 }).toBeDefined();
+  await click(named(menu(), "Open the doer's chat"));
+  await expect.poll(() => pane()?.hasAttribute("data-aside")).toBe(false);
+  await expect
+    .poll(() => element.querySelector("[data-chat-pane] [data-doer-full]"))
+    .not.toBeNull();
+});
+
+test("on a short screen the start form scrolls inside the window, so Start stays in reach", async () => {
+  // a phone on its side
+  await browser.viewport(844, 390);
+  const { element, close } = await open();
+  onTestFinished(close);
+
+  await startForm(element);
+  const box = startShown()?.getBoundingClientRect();
+  expect(box?.height ?? Infinity).toBeLessThanOrEqual(390);
+  expect(getComputedStyle(startShown() ?? document.body).overflowY).toBe("auto");
+});
+
+test("a lead found on a linked host before its ledger names one: the doer items are off, with why", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await open(undefined, { farLeads: { pair: "idle" } });
+  onTestFinished(close);
+
+  await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
+  await click(actions(element));
+  await expect
+    .poll(() => menu().querySelector("[data-doer-off]")?.textContent ?? "", { timeout: 10_000 })
+    .toContain("The lead runs on");
+  expect(named(menu(), "Start a doer")).toBeUndefined();
+});

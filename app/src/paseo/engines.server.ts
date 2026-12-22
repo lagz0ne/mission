@@ -169,6 +169,8 @@ export const enginesRead = operation({
       mode: config.mode,
       thinking: config.thinking,
       ctxMax: config.ctxMax,
+      // the config's doer cap; the loader fills the command line's default when the file names none
+      doerModes: [config.doerModes].flat().filter((one) => typeof one === "string"),
     } as const;
     if (!config.rotation) return { ...base, rotation: null };
 

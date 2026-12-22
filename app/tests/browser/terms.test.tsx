@@ -201,6 +201,11 @@ async function setUp(first: string, fails: string[] = []) {
         input: boardApi["mission.run"].input,
         run: () => ({ kind: "failed", why: "not here" }) as const,
       }),
+      "doer.run": operation({
+        label: "test.terms.doer",
+        input: boardApi["doer.run"].input,
+        run: () => ({ kind: "failed", why: "not here" }) as const,
+      }),
       "projects.read": operation({
         label: "test.terms.projects",
         input: boardApi["projects.read"].input,

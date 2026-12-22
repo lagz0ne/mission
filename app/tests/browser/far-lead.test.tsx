@@ -214,7 +214,9 @@ const menu = () =>
   document.querySelector<HTMLElement>("[role='menu']:not([data-closed])") ?? document.body;
 
 const items = () =>
-  [...menu().querySelectorAll("[role='menuitem']")].map((one) => one.textContent?.trim());
+  [...menu().querySelectorAll("[role='menuitem']")]
+    .filter((one) => !one.closest("[data-doer-items]"))
+    .map((one) => one.textContent?.trim());
 
 /** The open question; none, an empty box. */
 const sure = () =>

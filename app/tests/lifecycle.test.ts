@@ -5,10 +5,13 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, operation } from "@tinkered/core";
 import { memory } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
+import type { z } from "zod/mini";
 
 import { board } from "@/board";
-import { boardApi } from "@/board/contract";
+import { boardApi, doerRun } from "@/board/contract";
 import { type Cli, missionLife } from "@/board/lifecycle.server";
+
+type DoerInput = z.infer<typeof doerRun>;
 
 // The lifecycle runs the command line itself; here a stand-in for it says its words and who ran it.
 
@@ -63,6 +66,7 @@ async function joined(cli: Partial<Cli>) {
             run: () => ({ page: "", path: "", worktree: "off", branch: "" }) as const,
           }),
           "mission.run": life.run,
+          "doer.run": life.doer,
         },
       }),
       memory.server({ services: [board.api] }),
@@ -101,6 +105,72 @@ test("a new mission runs `mission new` with its goal, as the human, and says wha
 
   await tab.close();
   await server.close();
+});
+
+test("the doer commands run `mission doer` as the human, with the app's own why, and the flags given", async () => {
+  const { server, tab } = await joined({});
+  const doer = (input: Omit<DoerInput, "project" | "slug">) =>
+    tab.run(board.api["doer.run"], {
+      input: { project: "mission", slug: "app", ...input },
+    });
+
+  // start: the brief, the flags, and --why "by the human, in the app" (left out, the command line says "by the lead")
+  expect(
+    await doer({
+      command: "start",
+      brief: "  Build it.  ",
+      model: "claude/opus",
+      effort: "high",
+      mode: "auto",
+    }),
+  ).toMatchObject({
+    kind: "ran",
+    code: 0,
+    out: 'doer start ["mission/app","Build it.","--model","claude/opus","--effort","high","--mode","auto","--why","by the human, in the app"] by human\n',
+  });
+  // stop: its why is its text; a second doer named with --id
+  expect(await doer({ command: "stop", id: "doer-2" })).toMatchObject({
+    out: 'doer stop ["mission/app","by the human, in the app","--id","doer-2"] by human\n',
+  });
+  // set: only what changes, and --why
+  expect(await doer({ command: "set", mode: "acceptEdits" })).toMatchObject({
+    out: 'doer set ["mission/app","--mode","acceptEdits","--why","by the human, in the app"] by human\n',
+  });
+
+  await tab.close();
+  await server.close();
+});
+
+test("a doer command that cannot run says why: failed, not ran", async () => {
+  const { server, tab } = await joined({ argv: ["/nonexistent/mission-bin"] });
+
+  const failed = await tab.run(board.api["doer.run"], {
+    input: { project: "mission", slug: "app", command: "stop" },
+  });
+  expect(failed).toMatchObject({ kind: "failed" });
+  expect(failed.kind === "failed" ? failed.why : "").toContain("cannot run mission");
+
+  await tab.close();
+  await server.close();
+});
+
+test("a doer command's input is checked: no empty brief, no word that reads as an option, no slash in a key", () => {
+  const input = doerRun;
+  const call = { project: "mission", slug: "app" };
+
+  expect(input.safeParse({ ...call, command: "start", brief: "Build it." }).success).toBe(true);
+  for (const bad of [
+    { ...call, command: "start", brief: "   " },
+    // mission doer would read it as an option
+    { ...call, command: "start", brief: "--- a rule first" },
+    { ...call, command: "set", model: "--why" },
+    { ...call, command: "set", mode: "auto now" },
+    { ...call, command: "stop", id: "-x" },
+    { ...call, command: "retire" },
+    { command: "stop", project: "a/b", slug: "app" },
+  ]) {
+    expect(input.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+  }
 });
 
 test("the chosen Paseo server goes to mission new with the goal and flags", async () => {

@@ -50,6 +50,11 @@ async function joined(dir: string) {
             input: boardApi["mission.page"].input,
             run: () => ({ page: "", path: "", worktree: "off", branch: "" }) as const,
           }),
+          "doer.run": operation({
+            label: "test.board.doer",
+            input: boardApi["doer.run"].input,
+            run: () => ({ kind: "failed", why: "not here" }) as const,
+          }),
           "mission.run": operation({
             label: "test.board.run",
             input: boardApi["mission.run"].input,

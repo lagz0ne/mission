@@ -124,3 +124,17 @@ test("a far mission's doer (its host linked, as farMirror keeps it) is its doer 
   expect(none).toEqual({ kind: "none" });
   await scope.close();
 });
+
+test("live: a closed doer is left out, as the command line's liveDoers, so an older live one is the one to set or end", async () => {
+  const scope = await createScope({ capsules: [] }).ready;
+  const pick = scope.resolve(doerOf);
+  const agents = [
+    agent("old", "running", "2026-12-11T10:00:00Z"),
+    agent("new", "closed", "2026-12-11T11:00:00Z"),
+  ];
+
+  expect(pick.agentOf(pick.of({ ...base, agents }))?.id).toBe("new");
+  expect(pick.agentOf(pick.of({ ...base, agents, live: true }))?.id).toBe("old");
+  // all closed: none live
+  expect(pick.of({ ...base, agents: agents.slice(1), live: true })).toEqual({ kind: "none" });
+});

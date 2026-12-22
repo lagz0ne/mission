@@ -212,6 +212,7 @@ test("a lead model or rolling account the server does not offer now stays in the
     mode: "auto",
     thinking: "high",
     ctxMax: 400_000,
+    doerModes: ["auto"],
     rotation: {
       switchAt: 95,
       fallback: [],

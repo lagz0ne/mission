@@ -1,0 +1,680 @@
+import { data, operation } from "@tinkered/core";
+import { useData, useResource, useRun } from "@tinkered/react";
+import { type FormEvent, type ReactNode, useCallback } from "react";
+import { z } from "zod/mini";
+
+import { showDoer } from "@/chats/pair";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "@/components/ui/dropdown-menu";
+import { bridge } from "@/paseo/bridge";
+import { agents } from "@/paseo/chat";
+import type { Agent } from "@/paseo/contract";
+import { doerOf } from "@/paseo/doer-of";
+import { enginesDefaults, readEngines } from "@/paseo/engines";
+import { homes } from "@/paseo/homes";
+import { loadModels, models } from "@/paseo/tune";
+import { setBrief, setChat } from "@/shell/state";
+
+import { askFoot, footAsked } from "./admin";
+import { briefMax, type DoerCommand } from "./contract";
+
+// doer-controls (the human, 12-22 15:20: "Options for doer are not on the new dialog"): a mission's doer from its
+// Actions menu, as the human. With a doer: open its chat, its mode, model and effort (each with its value now), stop its
+// turn, end it (mission doer stop: ask first). With none: start one, from a small form. The command line refuses a
+// mission whose lead runs on another host: the items say so, off. The modes are the doer cap's (config doerModes, read
+// through Engines); the models and efforts, the composer's list for the doer's own provider.
+
+/** What a doer command takes from the menu: the command line checks the rest (lifecycle.doer). */
+export type DoerAsk = {
+  command: DoerCommand;
+  id?: string;
+  brief?: string;
+  model?: string;
+  effort?: string;
+  mode?: string;
+};
+
+/**
+ * A mission's doer (doerOf: the newest live one), once its chat can be read: here, or on its linked host once homes
+ * routes it there (far-homes.ts). None: a solo mission.
+ */
+export function DoerOf({
+  project,
+  slug,
+  live,
+  children,
+}: {
+  project: string;
+  slug: string;
+  /** live doers only, as the command line counts them (liveDoers): a closed one is none, and an older live one shows */
+  live?: boolean;
+  /** known: the doers are read (false: none is not known yet) */
+  children: (doer: Agent | undefined, server: string | undefined, known: boolean) => ReactNode;
+}) {
+  const doers = useResource(doerOf);
+  const reach = useData(bridge.live.reach);
+  const farDoers = useData(bridge.live.farDoers.where({}));
+  const pick = useData(
+    agents,
+    (list) => doers.of({ project, slug, agents: list, far: farDoers, reach, live }),
+    doers.same,
+  );
+
+  const routed = useData(homes);
+  const shown = pick.kind === "one" && (pick.server === "" || routed[pick.doer.id] === pick.server);
+  // its host, as the terminals' list keys it: none for Mission's own daemon
+  return (
+    <>
+      {children(
+        shown ? pick.doer : undefined,
+        shown && pick.server ? pick.server : undefined,
+        pick.kind !== "unknown",
+      )}
+    </>
+  );
+}
+
+/** The Doer group of the Actions menu (DoerMenu, with the doer). */
+export function DoerItems(props: {
+  project: string;
+  slug: string;
+  /** the lead's host: its ledger's, or the linked host its lead is found on; "here" or none: here; null: not read */
+  host?: string | null;
+  busy: boolean;
+  onRun: (ask: DoerAsk) => void;
+  onHalt: (agent: string) => void;
+}) {
+  return (
+    <DoerOf project={props.project} slug={props.slug} live>
+      {(doer, server, known) => {
+        // the command line runs a doer at home only (src/mission/doer-cmds.ts): off, with why
+        const away =
+          (props.host ?? "here") !== "here"
+            ? `The lead runs on ${props.host}`
+            : server
+              ? `The doer runs on ${server}`
+              : "";
+        // not read yet (the mission, or the doers): where it runs is not known, so nothing is offered on a guess
+        const unread =
+          props.host === null ? "The mission is not read yet." : "The doers are not read yet.";
+        const off = away ? `${away}: mission doer runs a doer at home only for now.` : "";
+        return (
+          <DoerMenu {...props} doer={doer} off={known && props.host !== null ? off : unread} />
+        );
+      }}
+    </DoerOf>
+  );
+}
+
+function DoerMenu(props: {
+  project: string;
+  slug: string;
+  doer: Agent | undefined;
+  off: string;
+  busy: boolean;
+  onRun: (ask: DoerAsk) => void;
+  onHalt: (agent: string) => void;
+}) {
+  const key = `${props.project}/${props.slug}`;
+  const ask = useRun(askFoot);
+
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup data-doer-items>
+        <DropdownMenuLabel>Doer</DropdownMenuLabel>
+        {props.off ? (
+          <DropdownMenuItem disabled data-doer-off className="max-w-64 whitespace-normal">
+            {props.off}
+          </DropdownMenuItem>
+        ) : props.doer ? (
+          <DoerHeld
+            {...props}
+            doer={props.doer}
+            onEnd={(id) => ask.run({ input: { ask: "doer-end", key, id } })}
+          />
+        ) : (
+          <DropdownMenuItem
+            disabled={props.busy}
+            onClick={() => ask.run({ input: { ask: "doer-start", key } })}
+          >
+            Start a doer
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuGroup>
+    </>
+  );
+}
+
+/** The items for a live doer: open, its mode, model and effort, stop its turn, end it. */
+function DoerHeld(props: {
+  project: string;
+  slug: string;
+  doer: Agent;
+  busy: boolean;
+  onRun: (ask: DoerAsk) => void;
+  onHalt: (agent: string) => void;
+  /** asks first, for this doer: its id goes with the question */
+  onEnd: (id: string) => void;
+}) {
+  const { doer } = props;
+  const show = useRun(showDoer);
+  const fold = useRun(setBrief);
+  const toChat = useRun(setChat);
+  const set = (change: Omit<DoerAsk, "command">) =>
+    props.onRun({ command: "set", id: doer.id, ...change });
+
+  return (
+    <>
+      {/* the chat shows the newest doer, closed or not: an older live one's chat is not there to open */}
+      <DoerOf project={props.project} slug={props.slug}>
+        {(shown) => (
+          <DropdownMenuItem
+            disabled={shown?.id !== doer.id}
+            title={shown?.id === doer.id ? undefined : "Its chat shows a newer doer, closed now."}
+            onClick={() => {
+              // as its row: docked in the brief when the chat has room beside it, else full screen
+              const pane = document.querySelector("[data-chat-pane]");
+              const narrow =
+                pane instanceof HTMLElement && getComputedStyle(pane).position === "relative";
+              show.run({
+                input: { key: `${props.project}/${props.slug}`, how: narrow ? "full" : "dock" },
+              });
+              // a phone with the brief up: the full-screen doer lies in the chat pane, so that pane comes back
+              if (narrow) toChat.run({ input: true });
+              else fold.run({ input: true });
+            }}
+          >
+            Open the doer's chat
+          </DropdownMenuItem>
+        )}
+      </DoerOf>
+      <ModeChoice doer={doer} busy={props.busy} onPick={(mode) => set({ mode })} />
+      <ModelChoice doer={doer} busy={props.busy} onPick={(model) => set({ model })} />
+      <EffortChoice doer={doer} busy={props.busy} onPick={(effort) => set({ effort })} />
+      <DropdownMenuItem disabled={doer.status !== "running"} onClick={() => props.onHalt(doer.id)}>
+        Stop its turn
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        variant="destructive"
+        disabled={props.busy}
+        onClick={() => props.onEnd(doer.id)}
+      >
+        End the doer
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+/** One of a doer's settings, with its value now; a pick of another runs `mission doer set`. */
+function Choice(props: {
+  title: string;
+  value: string;
+  shown: string;
+  options: readonly { id: string; label: string }[];
+  busy: boolean;
+  onPick: (id: string) => void;
+  /** read what the options need as the item shows (the models of its provider) */
+  onSeen?: () => void;
+}) {
+  const { onSeen } = props;
+  // once as it shows: a new callback each draw would read again on each, and a read that keeps failing would loop
+  const seen = useCallback(
+    (node: HTMLElement | null) => {
+      if (node) onSeen?.();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once a mount
+    [],
+  );
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger
+        data-doer-choice={props.title}
+        disabled={props.busy || props.options.length === 0}
+        ref={seen}
+      >
+        <span className="flex-1">{props.title}</span>
+        <span className="ml-3 max-w-32 truncate text-muted-foreground">
+          {props.shown || "unknown"}
+        </span>
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+        <DropdownMenuRadioGroup
+          value={props.value}
+          onValueChange={(next: string) => (next === props.value ? undefined : props.onPick(next))}
+        >
+          {props.options.map((one) => (
+            <DropdownMenuRadioItem key={one.id} value={one.id}>
+              {one.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+/** The doer's mode: only those of the doer cap (config doerModes, read through Engines). */
+function ModeChoice({
+  doer,
+  busy,
+  onPick,
+}: {
+  doer: Agent;
+  busy: boolean;
+  onPick: (id: string) => void;
+}) {
+  const cap = useData(enginesDefaults, (read) => (read.kind === "read" ? read.doerModes : noModes));
+  const read = useRun(readEngines);
+  const mode = doer.mode ?? "";
+  const known = doer.modes ?? [];
+  const label = known.find((one) => one.id === mode)?.label ?? mode;
+  // the cap holds modes of more than one provider (auto, auto-review): only those this doer's provider takes, when known
+  const offered = cap.flatMap((id) => {
+    const its = known.find((one) => one.id === id);
+    if (its) return [{ id, label: its.label }];
+    return known.length === 0 ? [{ id, label: id }] : [];
+  });
+
+  return (
+    <Choice
+      title="Mode"
+      value={mode}
+      shown={label}
+      options={offered}
+      busy={busy}
+      onPick={onPick}
+      onSeen={() => read.run({ input: { automatic: true } })}
+    />
+  );
+}
+
+const noModes: readonly string[] = [];
+
+/** The model picked in a mission's start form, by mission (""): its efforts are the ones offered. */
+const startModel = data<Readonly<Record<string, string>>>({
+  label: "board.doerStartModel",
+  initial: {},
+});
+
+/** Notes the model picked in a start form. */
+const pickStartModel = operation({
+  label: "board.pickDoerStartModel",
+  input: z.object({ mission: z.string(), model: z.string() }),
+  depends: { picked: startModel.controller },
+  run: ({ picked }, { input }) => {
+    picked.update((all) => ({ ...all, [input.mission]: input.model }));
+    return input.model;
+  },
+});
+
+const noRows: readonly {
+  id: string;
+  label: string;
+  thinkingOptions?: readonly { id: string; label: string }[];
+}[] = [];
+
+/** The doer's model: only its own provider's (mission doer set takes a model of the doer's provider, no provider/). */
+function ModelChoice({
+  doer,
+  busy,
+  onPick,
+}: {
+  doer: Agent;
+  busy: boolean;
+  onPick: (id: string) => void;
+}) {
+  const rows = useData(models, (all) => all[doer.provider] ?? noRows);
+  const load = useRun(loadModels);
+  const model = doer.model ?? "";
+
+  return (
+    <Choice
+      title="Model"
+      value={model}
+      shown={rows.find((one) => one.id === model)?.label ?? model}
+      options={rows.map((one) => ({ id: one.id, label: one.label }))}
+      busy={busy}
+      onPick={onPick}
+      onSeen={() => load.run({ input: { provider: doer.provider, cwd: doer.cwd, again: true } })}
+    />
+  );
+}
+
+/** How hard the doer thinks: its model's options, as the composer lists them. */
+function EffortChoice({
+  doer,
+  busy,
+  onPick,
+}: {
+  doer: Agent;
+  busy: boolean;
+  onPick: (id: string) => void;
+}) {
+  const options = useData(
+    models,
+    (all) =>
+      (all[doer.provider] ?? noRows).find((one) => one.id === doer.model)?.thinkingOptions ??
+      noRows,
+  );
+  const effort = doer.thinking ?? "";
+
+  return (
+    <Choice
+      title="Effort"
+      value={effort}
+      shown={options.find((one) => one.id === effort)?.label ?? effort}
+      options={options}
+      busy={busy}
+      onPick={onPick}
+    />
+  );
+}
+
+/**
+ * The questions of the doer items, over the page: End the doer asks first, Keep in focus, as Retire; Start a doer opens
+ * its form.
+ */
+export function DoerAsks(props: {
+  project: string;
+  slug: string;
+  /** the lead: its provider's models are offered for a new doer, and its folder reads them */
+  lead: Agent | undefined;
+  onRun: (ask: DoerAsk) => void;
+}) {
+  const key = `${props.project}/${props.slug}`;
+  const asked = useData(footAsked, (now) => (now.key === key ? now : undefined));
+  const ask = useRun(askFoot);
+  const shut = (open: boolean) => (open ? undefined : ask.run({ input: { ask: "", key: "" } }));
+  const endId = asked?.ask === "doer-end" ? asked.id : undefined;
+  const starting = asked?.ask === "doer-start";
+
+  return (
+    <DoerOf project={props.project} slug={props.slug} live>
+      {(doer, _server, known) => (
+        <DoerQuestions
+          {...props}
+          mission={key}
+          known={known}
+          endId={endId}
+          starting={starting}
+          ending={endId !== undefined && endId === doer?.id}
+          startOpen={starting && known && doer === undefined}
+          onShut={() => shut(false)}
+        />
+      )}
+    </DoerOf>
+  );
+}
+
+/**
+ * The doer's two questions (DoerAsks): End, for the doer it was asked about; Start, while no doer is live. A question
+ * whose doer is gone, or a Start once another doer is live, is put away, so it does not come back by itself later.
+ */
+function DoerQuestions(props: {
+  mission: string;
+  lead: Agent | undefined;
+  known: boolean;
+  endId: string | undefined;
+  starting: boolean;
+  /** End is open: asked for the live doer */
+  ending: boolean;
+  /** Start is open: asked, and no doer is live */
+  startOpen: boolean;
+  onRun: (ask: DoerAsk) => void;
+  onShut: () => void;
+}) {
+  const { endId, ending, startOpen } = props;
+  const stale = (endId !== undefined || props.starting) && props.known && !ending && !startOpen;
+  const shut = (open: boolean) => (open ? undefined : props.onShut());
+  const key = props.mission;
+
+  return (
+    <>
+      {stale ? <PutAway onPut={props.onShut} /> : null}
+      <AlertDialog open={ending} onOpenChange={shut}>
+        <EndQuestion
+          mission={key}
+          onYes={() => {
+            // the yes shuts the question: a second click runs no second stop, and a failure shows in its box
+            shut(false);
+            props.onRun({ command: "stop", id: endId });
+          }}
+        />
+      </AlertDialog>
+      <Dialog open={startOpen} onOpenChange={shut}>
+        <StartForm
+          mission={key}
+          lead={props.lead}
+          onStart={(start) => {
+            shut(false);
+            props.onRun({ command: "start", ...start });
+          }}
+        />
+      </Dialog>
+    </>
+  );
+}
+
+/** Puts a question away as it shows (DoerQuestions): once, as it mounts. */
+function PutAway({ onPut }: { onPut: () => void }) {
+  const put = useCallback(
+    (node: HTMLElement | null) => {
+      if (node) onPut();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once a mount
+    [],
+  );
+  return <span hidden ref={put} />;
+}
+
+/** End the doer? It archives it (mission doer stop); Keep in focus, so a slip runs nothing. */
+function EndQuestion({ mission, onYes }: { mission: string; onYes: () => void }) {
+  return (
+    <AlertDialogContent data-doer-end>
+      <AlertDialogHeader>
+        <AlertDialogTitle>End the doer of {mission}?</AlertDialogTitle>
+        <AlertDialogDescription>
+          mission doer stop ends it: each open stream of its legs gets a line, and its agent is
+          archived. Its chat stays to read. A new one starts from Actions.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel autoFocus>Keep</AlertDialogCancel>
+        <AlertDialogAction variant="danger" onClick={onYes}>
+          End the doer
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  );
+}
+
+/** A new doer: its brief (needed), and its model, effort and mode (each its default when left). */
+function StartForm(props: {
+  mission: string;
+  lead: Agent | undefined;
+  onStart: (start: Omit<DoerAsk, "command">) => void;
+}) {
+  const provider = props.lead?.provider ?? "";
+  const rows = useData(models, (all) => all[provider] ?? noRows);
+  const load = useRun(loadModels);
+  const read = useRun(readEngines);
+  // the efforts of the model picked (none picked: the default model's, so only the default effort)
+  const picked = useData(startModel, (all) => all[props.mission] ?? "");
+  const pick = useRun(pickStartModel);
+  const efforts = rows.find((one) => one.id === picked)?.thinkingOptions ?? noRows;
+
+  const cwd = props.lead?.cwd ?? "";
+  // as it opens (its content mounts then), and again for a new lead: the cap and the lead's provider's models (asked
+  // again, as a picker opened by hand: a read that failed once is not kept failed); each
+  // opening starts on the default model, as its select does
+  const seen = useCallback(
+    (node: HTMLElement | null) => {
+      if (!node) return;
+      pick.run({ input: { mission: props.mission, model: "" } });
+      read.run({ input: { automatic: true } });
+      if (provider) load.run({ input: { provider, cwd, again: true } });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once an opening, or a new lead's provider
+    [provider, cwd],
+  );
+  return (
+    <DialogContent
+      data-doer-start
+      ref={seen}
+      // a short screen (a phone on its side): the form scrolls, so Start stays in reach
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+    >
+      <DialogHeader>
+        <DialogTitle>Start a doer</DialogTitle>
+        <DialogDescription>For {props.mission}. Its lead sends it its legs.</DialogDescription>
+      </DialogHeader>
+      <form
+        id="doer-start"
+        className="flex flex-col gap-3"
+        onChange={(event) => {
+          const field = event.target;
+          if (field instanceof HTMLSelectElement && field.name === "model") {
+            pick.run({ input: { mission: props.mission, model: field.value } });
+          }
+          // spaces alone are no brief: the form does not go, and says so
+          if (field instanceof HTMLTextAreaElement) {
+            const text = field.value.trim();
+            field.setCustomValidity(
+              !text
+                ? "Write the doer's brief."
+                : text.startsWith("--")
+                  ? "A brief cannot start with --: mission doer reads it as an option."
+                  : "",
+            );
+          }
+        }}
+        onSubmit={(event: FormEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const [brief = "", model = "", effort = "", mode = ""] = [
+            "brief",
+            "model",
+            "effort",
+            "mode",
+          ].map((name) => {
+            const value = form.get(name);
+            return typeof value === "string" ? value.trim() : "";
+          });
+          props.onStart({
+            brief,
+            ...(model ? { model: `${provider}/${model}` } : {}),
+            ...(effort ? { effort } : {}),
+            ...(mode ? { mode } : {}),
+          });
+        }}
+      >
+        <label className="flex flex-col gap-1 text-sm">
+          Brief
+          <textarea
+            name="brief"
+            required
+            maxLength={briefMax}
+            rows={4}
+            className="rounded-md border bg-background px-2 py-1.5"
+          />
+        </label>
+        <Pick
+          name="model"
+          label="Model"
+          options={rows.map((one) => ({ id: one.id, label: one.label }))}
+          first="The default"
+        />
+        {/* keyed by the model: a new model starts on the default effort, so no effort of another model is sent */}
+        <Pick key={picked} name="effort" label="Effort" options={efforts} first="The default" />
+        {/* the modes are the provider's, not the model's: a choice stays over a change of model, and resets only as one is first picked */}
+        <ModePick key={picked ? "picked" : "default"} picked={picked} lead={props.lead} />
+      </form>
+      <DialogFooter>
+        <Button type="submit" form="doer-start">
+          Start
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  );
+}
+
+/** One pick of the start form: a native select, its first option the default when there is one. */
+/**
+ * The start form's modes, of the doer cap: a model picked is of the lead's provider, so only the cap's modes that
+ * provider takes, when it says them; none picked, the doer's provider is the config's: the cap whole, and the command
+ * line's own default first.
+ */
+function ModePick({ picked, lead }: { picked: string; lead: Agent | undefined }) {
+  const cap = useData(enginesDefaults, (got) => (got.kind === "read" ? got.doerModes : noModes));
+  const takes = picked ? (lead?.modes ?? []) : [];
+  const modes = cap.filter((id) => takes.length === 0 || takes.some((one) => one.id === id));
+  return (
+    <Pick
+      name="mode"
+      label="Mode"
+      options={modes.map((id) => ({ id, label: id }))}
+      // the provider says its modes: the first it takes is picked, never the command line's cap[0] it may not take;
+      // it takes none of the cap: the form does not go, and says why
+      first={
+        takes.length === 0 ? "The default" : modes.length === 0 ? "None of the doer cap" : undefined
+      }
+      required={takes.length > 0}
+    />
+  );
+}
+
+function Pick(props: {
+  name: string;
+  label: string;
+  options: readonly { id: string; label: string }[];
+  first?: string;
+  /** a choice is needed: the first, with no value, does not go */
+  required?: boolean;
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-sm">
+      {props.label}
+      <select
+        name={props.name}
+        required={props.required}
+        className="h-9 rounded-md border bg-background px-2"
+      >
+        {props.first ? <option value="">{props.first}</option> : null}
+        {props.options.map((one) => (
+          <option key={one.id} value={one.id}>
+            {one.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

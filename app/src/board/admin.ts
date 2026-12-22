@@ -87,7 +87,12 @@ export const askStop = operation({
  * The question the brief's foot has open, and its mission (`<project>/<slug>`): stop the lead's turn, or retire. Its
  * menu shuts as an item runs, so the question stands outside it, as retire's does from a held menu; none, ask "".
  */
-export const footAsked = data<{ ask: "" | "stop" | "retire"; key: string }>({
+export const footAsked = data<{
+  ask: "" | "stop" | "retire" | "doer-end" | "doer-start";
+  key: string;
+  /** the agent asked about (doer-end: the doer to end, so another one is never ended by the same yes) */
+  id?: string;
+}>({
   label: "board.footAsked",
   initial: { ask: "", key: "" },
 });
@@ -95,7 +100,11 @@ export const footAsked = data<{ ask: "" | "stop" | "retire"; key: string }>({
 /** Opens a question of the brief's foot (stop or retire, of a mission), or shuts it (ask ""). */
 export const askFoot = operation({
   label: "board.askFoot",
-  input: z.object({ ask: z.enum(["", "stop", "retire"]), key: z.string() }),
+  input: z.object({
+    ask: z.enum(["", "stop", "retire", "doer-end", "doer-start"]),
+    key: z.string(),
+    id: z.optional(z.string()),
+  }),
   depends: { asked: footAsked.controller },
   run: ({ asked }, { input }) => {
     asked.set(input);

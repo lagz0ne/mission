@@ -217,6 +217,10 @@ ledgers.project value writes{}
 ledgers.read value writes{}
 ledgers.retired value writes{}
 ledgers.stateOf value writes{}
+lifecycle.argv failed writes{}
+lifecycle.argv ran writes{}
+lifecycle.doer failed writes{}
+lifecycle.doer ran writes{}
 lifecycle.goesOn stop writes{}
 lifecycle.goesOn wait writes{}
 lifecycle.program value writes{}
