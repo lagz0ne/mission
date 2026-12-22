@@ -2,6 +2,7 @@ import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { book } from "./book";
+import { acts } from "./contract";
 import { errorKeeper } from "./errors";
 import { inspect } from "./index";
 
@@ -377,7 +378,10 @@ export const ownTextOf = operation({
       .map((one) => one.textContent ?? "")
       .join(" ");
     const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
-    return own.trim() !== "" || !field ? own : element.value;
+    if (own.trim() !== "" || !field) return own;
+
+    // a password stays hidden, as on the screen
+    return element instanceof HTMLInputElement && element.type === "password" ? "•".repeat(element.value.length) : element.value;
   },
 });
 
@@ -640,8 +644,10 @@ export const keyOn = operation({
   input: actInput,
   depends: { describe, targetOf },
   run: async ({ describe, targetOf }, { input }) => {
-    const element = (await targetOf.run({ input: { filter: input.filter } })) ?? document.body;
     if (input.text === "") return { error: "no key: give it as text (Enter, Escape, a)" };
+
+    const element = (await targetOf.run({ input: { filter: input.filter } })) ?? (input.filter === "" ? document.body : null);
+    if (!element) return { error: "no element for " + input.filter };
 
     const at = { key: input.text, bubbles: true, cancelable: true, composed: true };
     element.dispatchEvent(new KeyboardEvent("keydown", at));
@@ -732,7 +738,9 @@ export const answerer = resource({
 
     const reply = () => {
       for (const one of asks.get()) {
-        if (done.has(one.id) || (one.tab !== tab && one.tab !== "*")) continue;
+        // an act comes to one named tab only, never to every tab
+        const mine = one.tab === tab || (one.tab === "*" && !acts.has(one.what));
+        if (done.has(one.id) || !mine) continue;
 
         done.add(one.id);
         // an ask this tab's build does not know (a newer server): said so, not thrown

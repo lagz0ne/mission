@@ -161,6 +161,9 @@ export const listener = resource({
         if (said.kind !== "answered") {
           return Response.json(said, { status: said.kind === "refused" ? 400 : 200 });
         }
+        if (read.data.what !== "picture") return Response.json(said);
+
+        // only a picture ask's answers become files
         return Response.json({
           ...said,
           answers: await keepPictures.run({

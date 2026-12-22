@@ -176,6 +176,8 @@ test("the answerer answers each ask for this tab or every tab once, and leaves t
   list.set({ tab: "someone-else", id: "a2", what: "where", filter: "", text: "" });
   list.set({ tab: me.tab, id: "a3", what: "storage", filter: "nothing-here", text: "" });
   list.set({ tab: me.tab, id: "a4", what: "memory", filter: "", text: "" });
+  // an act to every tab: no tab takes it
+  list.set({ tab: "*", id: "a5", what: "reload", filter: "", text: "" });
   await expect.poll(() => took.map((one) => one.id).sort()).toEqual(["a1", "a3", "a4"]);
   expect(took.find((one) => one.id === "a4")?.body).toMatchObject({ rows: 0, measured: null });
   expect(took.find((one) => one.id === "a3")).toEqual({
@@ -210,6 +212,7 @@ function Page() {
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
+      <input id="secret" type="password" placeholder="Token" defaultValue="hush" />
       <p id="said">{name}</p>
       <p id="key">{key}</p>
       <div style={{ position: "relative", width: 100, height: 40 }}>
@@ -239,8 +242,10 @@ test("screen, look, errors and a picture read what the tab shows", async () => {
       expect.objectContaining({ tag: "h1", role: "heading", text: "Inspect page" }),
       expect.objectContaining({ tag: "button", role: "button", name: "Count", text: "clicked 0" }),
       expect.objectContaining({ tag: "input", at: "#who", name: "Name" }),
+      expect.objectContaining({ tag: "input", at: "#secret", text: "••••" }),
     ]),
   );
+  expect(JSON.stringify(screen)).not.toContain("hush");
   expect(screen.elements.some((one) => JSON.stringify(one).includes("far below"))).toBe(false);
   expect(screen).toMatchObject({ url: location.href, view: [innerWidth, innerHeight], open: [] });
   const narrowed = await tab.run(screenOf, { input: { filter: "count" } });
@@ -265,7 +270,7 @@ test("screen, look, errors and a picture read what the tab shows", async () => {
 
   const keeper = await tab.resolve(errorKeeper);
   console.error("inspect-test boom");
-  keeper.keep("rejection", new Error("inspect-test gone"));
+  keeper.keep("rejection", [new Error("inspect-test gone")]);
   const errors = await tab.run(errorsOf, { input: { filter: "inspect-test" } });
   expect(errors.errors).toEqual([
     expect.objectContaining({ kind: "console.error", message: "inspect-test boom", stack: "" }),
@@ -276,6 +281,10 @@ test("screen, look, errors and a picture read what the tab shows", async () => {
     }),
   ]);
   console.warn("inspect-test", { a: 1 });
+  const loop: Record<string, unknown> = {};
+  loop.self = loop;
+  console.error("inspect-test loop", loop, 1n);
+  expect(keeper.kept.at(-1)).toMatchObject({ message: "inspect-test loop [object Object] [object BigInt]" });
   window.dispatchEvent(new ErrorEvent("error", { error: new Error("inspect-test thrown") }));
   window.dispatchEvent(
     new PromiseRejectionEvent("unhandledrejection", {
@@ -285,10 +294,17 @@ test("screen, look, errors and a picture read what the tab shows", async () => {
   );
   expect(
     (await tab.run(errorsOf, { input: { filter: "inspect-test" } })).errors.map((one) => one.kind),
-  ).toEqual(["console.error", "rejection", "console.warn", "error", "rejection"]);
-  for (let one = 0; one < 60; one++) keeper.keep("console.error", { n: one });
+  ).toEqual([
+    "console.error",
+    "rejection",
+    "console.warn",
+    "console.error",
+    "error",
+    "rejection",
+  ]);
+  for (let one = 0; one < 60; one++) keeper.keep("console.error", ["n " + one]);
   expect(keeper.kept).toHaveLength(50);
-  expect(keeper.kept.at(-1)).toMatchObject({ message: '{"n":59}' });
+  expect(keeper.kept.at(-1)).toMatchObject({ message: "n 59" });
 
   const whole = await tab.run(pictureOf, { input: { filter: "" } });
   expect(whole).toMatchObject({
@@ -348,6 +364,7 @@ test("acts: click, type, a key, scroll, go and reload change the tab as a person
     done: "key",
   });
   await expect.poll(() => document.getElementById("key")?.textContent).toBe("Escape");
+  expect(await tab.run(keyOn, { input: { filter: "#none", text: "Enter" } })).toEqual({ error: "no element for #none" });
   expect(await tab.run(keyOn, { input: { filter: "", text: "" } })).toEqual({
     error: "no key: give it as text (Enter, Escape, a)",
   });

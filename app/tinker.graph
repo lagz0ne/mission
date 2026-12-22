@@ -255,11 +255,11 @@ inspect.describe exits{value} faults{} reads{} writes{} calls{inspect.at,inspect
 inspect.errors exits{value} faults{} reads{} writes{} calls{} uses{inspect.errors.keeper} tree{.filter} own{0} depth{1} reach{0} weight{0}
 inspect.go exits{value} faults{} reads{} writes{} calls{} uses{} tree{|| if} own{2} depth{1} reach{0} weight{2}
 inspect.in-view exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& &&} own{2} depth{0} reach{0} weight{2}
-inspect.key exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.target} uses{} tree{??(inspect.target) if inspect.describe} own{1} depth{1} reach{4} weight{8}
+inspect.key exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.target} uses{} tree{if ??(inspect.target ?:) if inspect.describe} own{3} depth{1} reach{4} weight{10}
 inspect.look exits{value} faults{} reads{} writes{} calls{inspect.cut,inspect.describe,inspect.shows} uses{} tree{|| catch(?:) .map(inspect.describe && ?:(inspect.describe) inspect.shows inspect.cut ?? .map)} own{7} depth{2} reach{5} weight{27}
 inspect.memory exits{value} faults{} reads{} writes{} calls{inspect.memory.measure} uses{} tree{inspect.memory.measure ?:} own{1} depth{2} reach{1} weight{7}
 inspect.memory.measure exits{value} faults{} reads{} writes{} calls{} uses{} tree{if if Promise(setTimeout) .then .then(?:) if if} own{6} depth{2} reach{0} weight{6}
-inspect.own-text exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .map(??) || || ?:} own{3} depth{1} reach{0} weight{3}
+inspect.own-text exits{value} faults{} reads{} writes{} calls{} uses{} tree{.filter .map(??) || || if && ?:} own{5} depth{1} reach{0} weight{5}
 inspect.picture exits{value} faults{} reads{} writes{} calls{inspect.target} uses{module:modern-screenshot} tree{?:(inspect.target) if Promise(setTimeout) ?: .catch(?:) if if ?:} own{8} depth{2} reach{1} weight{13}
 inspect.pictures exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map(if)} own{2} depth{2} reach{0} weight{2}
 inspect.react exits{value} faults{} reads{} writes{} calls{inspect.react.fiber,inspect.summary} uses{} tree{??(.find) && while(?? if inspect.react.fiber if) inspect.summary ?:} own{7} depth{4} reach{4} weight{51}
@@ -268,8 +268,8 @@ inspect.react.hooks exits{value} faults{} reads{} writes{} calls{} uses{} tree{&
 inspect.react.name exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& for(??) ?:(??)} own{3} depth{1} reach{0} weight{3}
 inspect.reload exits{value} faults{} reads{} writes{} calls{} uses{inspect.reloader} tree{} own{0} depth{0} reach{0} weight{0}
 inspect.scope exits{value} faults{} reads{inspect.book.get} writes{} calls{inspect.summary} uses{} tree{?? .filter .map ?? .filter inspect.summary ?:} own{1} depth{4} reach{1} weight{24}
-inspect.screen exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.screen.row,inspect.shows} uses{} tree{for(if inspect.screen.row if) .map(inspect.shows ?:(inspect.describe)) inspect.describe .filter} own{7} depth{2} reach{7} weight{33}
-inspect.screen.row exits{value} faults{} reads{} writes{} calls{inspect.cut,inspect.describe,inspect.own-text,inspect.shows} uses{} tree{inspect.cut inspect.own-text || &&(inspect.shows) ?:(inspect.describe) && || ?:} own{6} depth{2} reach{6} weight{24}
+inspect.screen exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.screen.row,inspect.shows} uses{} tree{for(if inspect.screen.row if) .map(inspect.shows ?:(inspect.describe)) inspect.describe .filter} own{7} depth{2} reach{7} weight{36}
+inspect.screen.row exits{value} faults{} reads{} writes{} calls{inspect.cut,inspect.describe,inspect.own-text,inspect.shows} uses{} tree{inspect.cut inspect.own-text || &&(inspect.shows) ?:(inspect.describe) && || ?:} own{6} depth{2} reach{6} weight{26}
 inspect.scroll exits{value} faults{} reads{} writes{} calls{inspect.target} uses{} tree{if inspect.target if} own{2} depth{1} reach{1} weight{4}
 inspect.shows exits{value} faults{} reads{} writes{} calls{inspect.in-view} uses{} tree{inspect.in-view if &&} own{2} depth{1} reach{1} weight{4}
 inspect.storage exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map(.filter)} own{0} depth{2} reach{0} weight{0}
@@ -975,6 +975,6 @@ hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 copy .map(?:(accounts.move.follow.one ??)) accounts.move.follow accounts.retire.follow
 copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.keep paseo.profiles.token
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
-outside . files{1} lines{177}
-outside scripts files{17} lines{3331}
-outside tests files{219} lines{45690}
+outside . files{1} lines{178}
+outside scripts files{17} lines{3338}
+outside tests files{219} lines{45947}

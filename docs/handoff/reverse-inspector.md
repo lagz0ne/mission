@@ -1,7 +1,8 @@
 # Mission: reverse-inspector
 
-Lead: 4669db5 (generation 1). Accepted: not yet. The human's words (12-22): "send reverse command to client, ask
-client to answer ... we don't even need to wait for metrics to get moved on".
+Lead: 4669db5 (generation 1). Accepted: 2026-12-22 05:1x, the human: "those not in needed. move fast" (the three Not in
+items are in). The ask (12-22): "send reverse command to client, ask client to answer ... we don't even need to wait for
+metrics to get moved on".
 Mode: solo (2026-12-22).
 
 ## Mission
@@ -11,18 +12,24 @@ A lead asks a live Mission tab what is on its screen now, over the socket the ta
 - `screen` ask: a live tab answers with the elements in its view: role, name, text, box, plus focus, open dialogs, scroll.
 - `look` ask with a CSS selector: a live tab answers with each match's box, key styles, and what covers its centre.
 - `errors` ask: a live tab answers with its last 50 errors (window error, unhandled rejection, console.error/warn) since load.
+- `picture` ask: a live tab answers with a PNG of its view (or of one selector); the server keeps it as a file.
+- Acts to one tab: click, type, key, scroll, go, reload change the live tab as a person would. An act to every tab is refused.
+- The Paseo plugin panel (client/panel.tsx) answers the same reads.
 - `cd app && bun run check:plain` says `tinker check: OK`, with a test that reaches each new ask's exits.
 
 ## Not in
-- A picture of the screen (pixels). Back when the human asks for one.
-- Acts on the tab (click, type, go to a page, reload). Back when the human asks for one.
-- The Paseo plugin panel (client/panel.tsx). Back when a bug there needs it.
+- An exact paint of the screen: the picture is the page drawn again (modern-screenshot), not the browser's pixels.
+  Back when a bug needs real pixels (then: getDisplayMedia, with the human's yes in the tab).
+- Code sent to the tab. See Must not.
 
 ## Must not
-- The tab runs no code the server sends (no eval). Asks stay a fixed list. Only the human lifts it.
+- The tab runs no code the server sends (no eval). Asks and acts stay a fixed list. Only the human lifts it.
+- An act never goes to every tab ("*"): the server refuses it and the tab skips it.
+- A password field's value never leaves the tab (screen shows dots).
 - The ask stays on this machine: the 0600 unix socket only, nothing on the public origin.
-- The start budget stays: the new collectors load with tab.ts, 2 s after the start. The error catch is the one
-  exception: a tiny hook at start, so early errors are kept.
+- The start budget stays: the new collectors load with tab.ts, 2 s after the start. The error keeper is the one
+  exception: a small capsule at start (src/inspect/errors.ts), so early errors are kept. modern-screenshot loads at the
+  first picture only.
 - The old asks (where, storage, worker, scope, react, memory) answer as now.
 
 ## Verify
@@ -37,31 +44,40 @@ Written 2026-12-22 by 4669db5. Repo: this repo. Mission page: the top of this fi
 Leads so far: 4669db5. Do not resume it.
 
 ## Goal
-Add three read-only asks (screen, look, errors) to the app's existing reverse inspection, ship them live.
+Read and drive a live Mission tab over the socket it holds: screen, look, errors, picture, acts; then the Paseo panel.
 
 ## Done
-- Found 12-22: reverse inspection is live since 12-13 (e32628c, app/src/inspect). Asks today: where, storage, worker,
+- Found 12-22: reverse inspection is live since 12-13 (e32628c, app/src/inspect). Asks then: where, storage, worker,
   scope, react, memory. A curl `where` on the live socket answered from the human's tab at 05:03 UTC.
+- 876a5079 + a fix commit: screen, look, errors, picture, click, type, key, scroll, go, reload (app/src/inspect/tab.ts,
+  errors.ts, inspect.server.ts). Codex cross-review: 10 found; fixed password values, "*" acts in the tab, a throwing
+  console wrapper, key on a missed selector, pictures from non-picture asks. Kept as risks below.
 
 ## In flight
 In the ledger: `mission ledger mission/reverse-inspector --verify`. Nothing builds before the human's yes (leg ask-yes).
 
 ## Next steps
-1. Get the human's yes on this page (leg ask-yes).
-2. Build screen, look, errors in app/src/inspect/tab.ts; the error hook in cmds/browser.tsx. Tests in app/tests.
-3. Ship to main; tell mission/app (it owns the live release) and get the release out.
-4. Run the live curl checks; close the streams.
+1. Ship to main; ask mission/app for a release (it owns the live app); the human reloads the tab.
+2. Run the live checks: `mission ledger mission/reverse-inspector --verify`; close screen.x, look.x, errors.x.
+3. The panel leg: Paseo plugin panel reads. Settle the files with mission/plugin-paseo first (it changes the plugin).
 
 ## Waiting on the human
-- ask-yes: build as this page says? Pick: yes, text only, no pixels, no acts.
+- none
 
 ## Traps
+- `vp fmt` wraps at 100, the repo is at 120: do not run it on whole files (it rewraps old code).
+- Browser tests need test.sh's own loopback: `unshare --user --map-current-user --net --keep-caps sh -ec 'ip link set lo
+  up; exec node node_modules/.bin/vp test run --project browser <file>'`. Plain runs fail to reach Chromium.
+- A full `bunx tinker check --write` takes 18-22 min on this box; hold-grow can flake under load (passes alone).
+- Risks kept (all tabs are the human's own, signed in): every tab sees every ask (a typed text too); an answer is
+  matched by id only; screen selectors can repeat (tag.class); acts carry no expiry.
 - `bun scripts/inspect.ts` needs `bun install` at the repo root and in app/ (one-core.ts reads root node_modules).
   curl on the socket needs nothing.
 - A tab on an old build answers `unknown` for a new ask. Reload the tab after the release.
 
 ## How
-- Ask: `curl -s --unix-socket $XDG_RUNTIME_DIR/mission-app/inspect.sock -H 'content-type: application/json'
+- Ask (`bun scripts/inspect.ts <what> [filter] [--tab id] [--text t]` in app/ does the same; a picture waits 10 s):
+  `curl -s --unix-socket $XDG_RUNTIME_DIR/mission-app/inspect.sock -H 'content-type: application/json'
   -d '{"what":"<ask>","filter":"<f>","tab":"<id>"}' http://inspect/ask`
 
 ## Start here

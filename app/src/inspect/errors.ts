@@ -20,31 +20,39 @@ export const errorKeeper = resource({
   label: "inspect.errors.keeper",
   factory: (_, { defer }) => {
     const kept: Kept[] = [];
-    const keep = (kind: Kept["kind"], value: unknown) => {
-      const told =
-        value instanceof Error
-          ? { message: value.message, stack: value.stack ?? "" }
-          : {
-              message: typeof value === "string" ? value : String(JSON.stringify(value) ?? value),
-              stack: "",
-            };
-      kept.push({ at: new Date().toISOString(), kind, ...told });
+    // one value or a console line's values; a value that cannot be written as text (a loop, a BigInt) is kept as its
+    // type, so the app's own logging never throws here
+    const keep = (kind: Kept["kind"], values: unknown[]) => {
+      const [first] = values;
+      const message = values
+        .map((one) => {
+          try {
+            if (one instanceof Error) return one.message;
+            return typeof one === "string" ? one : (JSON.stringify(one) ?? String(one));
+          } catch {
+            return Object.prototype.toString.call(one);
+          }
+        })
+        .join(" ");
+      const stack = values.length === 1 && first instanceof Error ? (first.stack ?? "") : "";
+      kept.push({ at: new Date().toISOString(), kind, message, stack });
       if (kept.length > most) kept.splice(0, kept.length - most);
     };
 
-    const thrown = (event: ErrorEvent) => keep("error", event.error ?? event.message);
-    const rejected = (event: PromiseRejectionEvent) => keep("rejection", event.reason);
+    const thrown = (event: ErrorEvent) => keep("error", [event.error ?? event.message]);
+    const rejected = (event: PromiseRejectionEvent) => keep("rejection", [event.reason]);
     window.addEventListener("error", thrown);
     window.addEventListener("unhandledrejection", rejected);
 
+    // the app's own line first, then the kept one
     const { error, warn } = console;
     console.error = (...args: unknown[]) => {
-      keep("console.error", args.length === 1 ? args[0] : args.map(String).join(" "));
       error(...args);
+      keep("console.error", args);
     };
     console.warn = (...args: unknown[]) => {
-      keep("console.warn", args.length === 1 ? args[0] : args.map(String).join(" "));
       warn(...args);
+      keep("console.warn", args);
     };
 
     defer(() => {
