@@ -102,6 +102,8 @@ const cells = new Set([
   "termOwners",
   // the leads on linked hosts (src/paseo/far.ts), watched by the server through each host's route: a07eb0c, 12-16
   "farLeads",
+  // each linked host's reach, by its names (src/paseo/far.ts farReach), watched like farLeads: xr-s8, live 12-22 0013
+  "farReach",
 ]);
 
 /** The calls that only read. */
