@@ -2,6 +2,7 @@
 // life inside the grants, through its mission tool. Both cores say the same: the mission command (src/mission) on
 // proj/one, the plugin's core (server/core) on proj/two, each step in both, against one made-up Paseo that keeps a log.
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,14 +28,22 @@ const cfg = () => loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json
 const agents: PortAgent[] = [], log: string[] = [];
 const made: Record<string, number> = {};
 let canSet = true, canCancel = true, canAnswer = true;
+/** git in a folder of the test; it throws on a failure. */
+const git = (cwd: string, ...args: string[]): string => {
+  const g = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" });
+  if (g.status !== 0) throw new Error(`git ${args.join(" ")}: ${g.stderr}`);
+  return g.stdout;
+};
+type Space = Awaited<ReturnType<PaseoPort["workspaces"]>>[number];
+const spaces: (Space & { gone?: boolean })[] = ["one", "two"].map((s) => ({ id: `ws-${s}`, name: `m: proj/${s}`, dir: proj, createdAt: "2026-12-01T00:00:00Z", metadata: { mission: { key: `proj/${s}`, project: "proj", slug: s } }, background: false }));
 const ag = (id: string, labels: Record<string, string>, metadata: Record<string, unknown> = {}, createdAt = "2026-12-22T00:00:00Z"): PortAgent =>
   ({ id, title: null, status: "idle", labels, metadata, workspaceId: null, cwd: proj, createdAt, background: false, model: "m0", mode: "auto", thinking: "high" });
 const fake = (): PaseoPort => ({
   agents: async () => agents.filter((a) => a.status !== "archived"),
-  workspaces: async () => ["one", "two"].map((s) => ({ id: `ws-${s}`, name: `m: proj/${s}`, dir: proj, createdAt: "2026-12-01T00:00:00Z", metadata: { mission: { key: `proj/${s}`, project: "proj", slug: s } }, background: false })),
+  workspaces: async () => spaces.filter((w) => w.gone !== true),
   run: async (r) => {
     const n = (made[r.labels.mission ?? ""] = (made[r.labels.mission ?? ""] ?? 0) + 1), id = `${r.labels.mission}-${n}doer-aaaa`;
-    agents.push(ag(id, r.labels, {}, `2026-12-22T00:00:0${n}Z`));
+    agents.push({ ...ag(id, r.labels, {}, `2026-12-22T00:00:${String(n).padStart(2, "0")}Z`), workspaceId: r.workspace, cwd: spaces.find((w) => w.id === r.workspace)?.dir ?? proj });
     log.push(`run ${r.workspace} ${r.provider} ${r.mode} ${r.thinking} ${r.title} ${JSON.stringify(r.labels)} ${r.prompt}`);
     return id;
   },
@@ -45,8 +54,17 @@ const fake = (): PaseoPort => ({
   ...(canCancel ? { cancelAgent: async (id: string) => { log.push(`cancel ${id}`); } } : {}),
   ...(canSet ? { setAgent: async (id: string, ch: object) => { log.push(`set ${id} ${JSON.stringify(ch)}`); } } : {}),
   ...(canAnswer ? { answerAgent: async (id: string, rid: string, x: object) => { log.push(`answer ${id} ${rid} ${JSON.stringify(x)}`); } } : {}),
-  createWorkspace: async () => "ws-new", setWorkspaceMetadata: async () => {}, setWorkspaceTitle: async () => {}, archiveWorkspace: async () => "",
-  createWorktree: async () => ({ id: "", dir: "" }), schedules: async () => [], pauseSchedule: async () => ({ id: "", name: null, cadence: "", target: "", status: "", nextRunAt: null }),
+  createWorkspace: async (at, name) => { const id = `ws-${at.split("/").pop() ?? ""}`; spaces.push({ id, name, dir: at, createdAt: "2026-12-22T00:00:00Z", metadata: {}, background: false }); log.push(`workspace ${at} ${name}`); return id; },
+  setWorkspaceMetadata: async (id, md) => { log.push(`meta ${id} ${JSON.stringify(md)}`); for (const w of spaces) if (w.id === id) w.metadata = md; }, setWorkspaceTitle: async (id, name) => { log.push(`title ${id} ${name}`); },
+  archiveWorkspace: async (id) => { log.push(`archive-ws ${id}`); for (const w of spaces) if (w.id === id) w.gone = true; return "2026-12-22T01:00:00Z"; },
+  // a worktree as Paseo makes it: a new branch off the base, or the branch there is
+  createWorktree: async (r) => {
+    const to = join(dir, r.branch), id = `ws-${r.branch}`;
+    git(r.repo, "worktree", "add", "-q", ...(r.fresh ? ["-b", r.branch, to, r.base] : [to, r.branch]));
+    spaces.push({ id, name: r.branch, dir: to, createdAt: "2026-12-22T00:00:00Z", metadata: {}, background: false });
+    log.push(`worktree ${r.repo} ${r.branch} from ${r.base} ${r.fresh ? "fresh" : "checkout"}`);
+    return { id, dir: to };
+  }, schedules: async () => [], pauseSchedule: async () => ({ id: "", name: null, cadence: "", target: "", status: "", nextRunAt: null }),
 });
 
 /** The mission command as cmds/mission.ts runs it, in this process so its exits count. */
@@ -92,7 +110,14 @@ beforeAll(() => {
     agents.push(ag(`${s}-lead`, { project: "proj", mission: s, role: "lead" }, { mission: { key: `proj/${s}` } }));
     // labels say a doer of this mission, its birth tag says the other one: not this mission's doer
     agents.push(ag(`${s}-0stray`, { project: "proj", mission: s, role: "doer" }, { mission: { key: `proj/${s === "one" ? "two" : "one"}`, role: "doer" } }));
-    writeFileSync(join(ledgers, "proj", s + ".jsonl"), "");
+  }
+  // the project is a git repo; each mission works in its own worktree, on its own branch (roles.md Worktrees)
+  git(proj, "init", "-q", "-b", "main");
+  git(proj, "add", "-A");
+  git(proj, "commit", "-q", "-m", "base");
+  for (const s of ["one", "two"]) {
+    git(proj, "worktree", "add", "-q", "-b", `${s}-br`, join(dir, `${s}-wt`));
+    writeFileSync(join(ledgers, "proj", s + ".jsonl"), JSON.stringify({ t: "2026-12-22T00:00:00Z", by: "human", stream: "-", kind: "step", text: `worktree: ${join(dir, `${s}-wt`)} on ${s}-br` }) + "\n");
   }
 });
 
@@ -129,8 +154,19 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
   ]);
   for (const bad of ["  ", "<why>", "x", "123"]) await said("one-lead", ["doer", "start", "proj/one", "more", "--second", bad], "give the reason of the second: mission doer start proj/one \"<brief>\" --second \"<why>\"");
   await said("one-lead", ["doer", "start", "proj/one", "more"], "proj/one has a doer (one-1do): stop it first: mission doer stop proj/one, or start a second with --second \"<why>\"");
+  // a second doer works on a branch of its own beside the mission's: a mission with no worktree has no branch to start it from
+  const gone = (s: string, text: string) => appendFileSync(join(ledgers, "proj", s + ".jsonl"), JSON.stringify({ t: "2026-12-22T00:01:00Z", by: "human", stream: "-", kind: "step", text }) + "\n");
+  for (const s of ["one", "two"]) gone(s, `worktree gone: ${join(dir, `${s}-wt`)}`);
+  await said("one-lead", ["doer", "start", "proj/one", "more", "--second", "a leg of its own"], "proj/one has no worktree of its own: a second doer works on a branch beside the mission's branch (roles.md Worktrees). Go on with one doer");
+  for (const s of ["one", "two"]) gone(s, `worktree: ${join(dir, `${s}-wt`)} on ${s}-br`);
   const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg", "--model", "codex/gpt-5", "--effort", "medium", "--mode", "auto-review", "--why", "two legs at once"]);
-  expect(two.out.split("\n")[1]).toBe(`Put on the page: Doer: one-1doer-aaaa (2026-12-22); second: one-2doer-aaaa (${day}) the phone app is its own leg`);
+  expect(two.out.split("\n").slice(0, 2)).toEqual([`doer one-2doer-aaaa of proj/one: model codex/gpt-5, effort medium, mode auto-review; its worktree: ${join(dir, "one-br-d2")} on one-br-d2 (new, from one-br)`,
+    `Put on the page: Doer: one-1doer-aaaa (2026-12-22); second: one-2doer-aaaa (${day}) the phone app is its own leg`]);
+  expect(two.calls).toEqual([`worktree ${join(dir, "one-wt")} one-br-d2 from refs/heads/one-br fresh`, 'meta ws-one-br-d2 {"doerTree":{"key":"proj/one","branch":"one-br-d2"}}', "title ws-one-br-d2 d2: proj/one",
+    'run ws-one-br-d2 codex/gpt-5 auto-review medium d: proj/one {"project":"proj","mission":"one","role":"doer"} the phone app',
+    'tag one-2doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one-br-d2"}}']);
+  expect(git(join(dir, "one-br-d2"), "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe("one-br-d2");
+  expect(lines("one").at(-2)?.text).toBe(`doer worktree: ${join(dir, "one-br-d2")} on one-br-d2 for one-2doer-aaaa`);
   await said("one-lead", ["doer", "start", "proj/one", "a third", "--second", "x"], "proj/one has 2 doers (one-1do, one-2do): at most 2. Stop one first: mission doer stop proj/one --id <id>");
   expect(decided("one")).toEqual([
     "decided: doer one-1doer-aaaa start: model claude/claude-opus-5-5, effort high, mode auto: by the lead",
@@ -167,9 +203,13 @@ test("stop: each open stream of the doer's legs gets a line, then its turn ends,
   expect(lines("one").filter((l) => l.stream === "a.1").map((l) => l.text)).toEqual(["build a", "stopped by the lead: the leg moved"]);
   expect(lines("one").filter((l) => l.stream === "l.1").length).toBe(1);
   expect(lines("one").filter((l) => l.stream === "x.1").map((l) => l.text)).toEqual(["a probe", "the lead looked", "stopped by the lead: the leg moved"]);
-  // the one left: no --id needed
+  // the one left: no --id needed. Its worktree holds a change not committed: it stays, for a next second doer
+  for (const s of ["one", "two"]) writeFileSync(join(dir, `${s}-br-d2`, "notes.txt"), "half done\n");
   const r2 = await both("one-lead", ["doer", "stop", "proj/one"]);
-  expect(r2.out.split("\n")[0]).toBe("doer one-2doer-aaaa of proj/one stopped: 0 open streams logged, revoked, archived");
+  expect(r2.out.split("\n").slice(0, 2)).toEqual(["doer one-2doer-aaaa of proj/one stopped: 0 open streams logged, revoked, archived",
+    `doer worktree kept: ${join(dir, "one-br-d2")} on one-br-d2 (1 uncommitted change): a next second doer goes on there`]);
+  expect(r2.calls.filter((x) => x.startsWith("archive-ws"))).toEqual([]);
+  expect(existsSync(join(dir, "one-br-d2", "notes.txt"))).toBe(true);
   expect(decided("one").slice(-2)).toEqual(["decided: doer one-1doer-aaaa stop: the leg moved", "decided: doer one-2doer-aaaa stop: by the lead"]);
 });
 
@@ -233,4 +273,93 @@ test("answer: the doer's open prompt, allowed or denied with a reason; a mode ch
   // the plugin's tool: the verdict and the why go as words
   const spec = TOOLS.find((t) => t.name === "mission_doer");
   expect(spec?.argv({ mission: "proj/one", action: "answer", answer: "deny", why: "not on main", ask: "perm-a1", id: "", model: "m" })).toEqual(["answer", "proj/one", "deny", "not on main", "--ask", "perm-a1"]);
+});
+
+test("a second doer's worktree: one doer at a time in it; kept while its branch is not merged; removed when it holds nothing of its own", async () => {
+  for (const a of agents) if (a.id.endsWith("-3doer-aaaa")) a.status = "archived";
+  made.one = made.two = 5;
+  const d2 = join(dir, "one-br-d2");
+  await both("one-lead", ["doer", "start", "proj/one", "lead work"]);
+  // the worktree a stop kept: the next second doer goes on there
+  const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg"]);
+  expect(two.out.split("\n")[0]).toBe(`doer one-7doer-aaaa of proj/one: model claude/claude-opus-5-5, effort high, mode auto; its worktree: ${d2} on one-br-d2 (there already)`);
+  expect(two.calls[0]).toBe('run ws-one-br-d2 claude/claude-opus-5-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} the phone app');
+  // the first stops; the one left works in the second's worktree: no new second goes there while it works
+  await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-6"]);
+  // (a first doer again would be refused as the one left counts: the cap says one more only with --second)
+  await said("one-lead", ["doer", "start", "proj/one", "x", "--second", "a leg of its own"], `doer one-7do works in ${d2} on one-br-d2: a second doer goes there only after it stops: mission doer stop proj/one --id one-7do`);
+  // its work committed, not merged into the mission's branch: kept
+  for (const s of ["one", "two"]) { git(join(dir, `${s}-br-d2`), "add", "-A"); git(join(dir, `${s}-br-d2`), "commit", "-q", "-m", "notes"); }
+  const kept = await both("one-lead", ["doer", "stop", "proj/one"]);
+  expect(kept.out.split("\n")[1]).toBe(`doer worktree kept: ${d2} on one-br-d2 (its branch is not merged into one-br or origin/main): merge it, or a next second doer goes on there`);
+  // merged: a stop removes it, and its branch, when it holds nothing of its own and nothing else uses it
+  for (const s of ["one", "two"]) git(join(dir, `${s}-wt`), "merge", "-q", "--ff-only", `${s}-br-d2`);
+  await both("one-lead", ["doer", "start", "proj/one", "lead work"]);
+  const second = async (): Promise<void> => { await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg"]); };
+  const stop = async (id: string): Promise<string> => (await both("one-lead", ["doer", "stop", "proj/one", "--id", id])).out.split("\n")[1] ?? "";
+  // another agent works in a folder inside it
+  await second();
+  for (const s of ["one", "two"]) { mkdirSync(join(dir, `${s}-br-d2`, "pkg")); agents.push(ag(`${s}-5nest-aaaa`, {}, {}, "2026-12-22T00:00:00Z")); }
+  for (const a of agents) if (a.id.endsWith("-5nest-aaaa")) a.cwd = join(dir, `${a.id.slice(0, 3)}-br-d2`, "pkg");
+  expect(await stop("one-9")).toBe(`doer worktree kept: ${d2} on one-br-d2 (agent one-5ne works there)`);
+  for (const a of agents) if (a.id.endsWith("-5nest-aaaa")) a.status = "archived";
+  // an .env file: git ignores it, so no copy of it is kept anywhere
+  await second();
+  writeFileSync(join(proj, ".git", "info", "exclude"), ".env*\n");
+  for (const s of ["one", "two"]) writeFileSync(join(dir, `${s}-br-d2`, ".env.local"), "KEY=1\n");
+  expect(await stop("one-10")).toBe(`doer worktree kept: ${d2} on one-br-d2 (it holds .env files, which git does not keep): a next second doer goes on there`);
+  for (const s of ["one", "two"]) rmSync(join(dir, `${s}-br-d2`, ".env.local"));
+  // a HEAD off its branch: a commit there is on no branch, and no next second doer starts elsewhere while it is so
+  await second();
+  for (const s of ["one", "two"]) git(join(dir, `${s}-br-d2`), "checkout", "-q", "--detach");
+  expect(await stop("one-11")).toBe(`doer worktree kept: ${d2} on one-br-d2 (its HEAD is not on one-br-d2): save its commits on a branch, put it back on one-br-d2, then a next second doer goes on there`);
+  await said("one-lead", ["doer", "start", "proj/one", "x", "--second", "a leg of its own"], `the worktree ${d2} that a doer of proj/one left is not on one-br-d2: save its commits on a branch (git -C ${d2} branch <name>), then put it back (git -C ${d2} switch one-br-d2), or remove it when nothing in it is needed; then start again`);
+  for (const s of ["one", "two"]) git(join(dir, `${s}-br-d2`), "checkout", "-q", `${s}-br-d2`);
+  await second();
+  const gone = await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-12"]);
+  expect(gone.out.split("\n")[1]).toBe(`doer worktree removed: ${d2} and its branch one-br-d2`);
+  expect(gone.calls).toContain("archive-ws ws-one-br-d2");
+  expect(existsSync(d2)).toBe(false);
+  expect(git(proj, "branch", "--list", "one-br-d2")).toBe("");
+  // a checkout on that branch that no doer of the mission left is not taken, even when a ledger note names it (its
+  // workspace has no doerTree tag); nor a branch of that name with no worktree
+  for (const s of ["one", "two"]) {
+    git(proj, "worktree", "add", "-q", "-b", `${s}-br-d2`, join(dir, `${s}-own`), `${s}-br`);
+    appendFileSync(join(ledgers, "proj", s + ".jsonl"), JSON.stringify({ t: "2026-12-22T01:30:00Z", by: `paseo-${s}-8do`, stream: "-", kind: "step", text: `doer worktree: ${join(dir, `${s}-own`)} on ${s}-br-d2 for ${s}-0stray` }) + "\n");
+  }
+  await said("one-lead", ["doer", "start", "proj/one", "x", "--second", "a leg of its own"], `the worktree ${join(dir, "one-own")} on one-br-d2 is not one a doer of proj/one left: a second doer does not go there. Move it, or remove it when nothing in it is needed`);
+  for (const s of ["one", "two"]) git(proj, "worktree", "remove", join(dir, `${s}-own`));
+  await said("one-lead", ["doer", "start", "proj/one", "x", "--second", "a leg of its own"], "branch one-br-d2 is there with no worktree: a second doer does not take a branch it did not make. Rename it, or delete it when nothing on it is needed");
+  for (const s of ["one", "two"]) git(proj, "branch", "-D", `${s}-br-d2`);
+  const note = (s: string, n: string, text: string) => appendFileSync(join(ledgers, "proj", s + ".jsonl"), JSON.stringify({ t: "2026-12-22T02:00:00Z", by: `paseo-${s}-${n}do`, stream: "-", kind: "step", text }) + "\n");
+  // merged only into origin/main: the folder and the branch go (git branch -d would ask the mission's branch, and refuse)
+  await second();
+  for (const s of ["one", "two"]) { writeFileSync(join(dir, `${s}-br-d2`, `${s}.txt`), "x\n"); git(join(dir, `${s}-br-d2`), "add", "-A"); git(join(dir, `${s}-br-d2`), "commit", "-q", "-m", "x"); }
+  git(proj, "merge", "-q", "--no-edit", "one-br-d2", "two-br-d2");
+  git(proj, "update-ref", "refs/remotes/origin/main", "HEAD");
+  expect(await stop("one-13")).toBe(`doer worktree removed: ${d2} and its branch one-br-d2`);
+  // the tag names its branch: a note that names another branch for the same folder and doer moves nothing
+  await second();
+  for (const s of ["one", "two"]) { git(join(dir, `${s}-br-d2`), "switch", "-q", "-c", `${s}-other`); note(s, "14", `doer worktree: ${join(dir, `${s}-br-d2`)} on ${s}-other for ${s}-14doer-aaaa`); }
+  expect(await stop("one-14")).toBe(`doer worktree kept: ${d2} on one-other (no workspace of a second doer of the mission holds it)`);
+  expect(git(proj, "branch", "--list", "one-other").trim()).not.toBe("");
+  // back on its branch, the last ledger line still names the other: not taken again
+  for (const s of ["one", "two"]) git(join(dir, `${s}-br-d2`), "switch", "-q", `${s}-br-d2`);
+  await said("one-lead", ["doer", "start", "proj/one", "x", "--second", "a leg of its own"], `the worktree ${d2} on one-br-d2 is not one a doer of proj/one left: a second doer does not go there. Move it, or remove it when nothing in it is needed`);
+  // a ledger note is free text: one for the first doer that names a folder not there touches no branch
+  for (const s of ["one", "two"]) note(s, "8", `doer worktree: ${join(dir, "nowhere")} on ${s}-br for ${s}-8doer-aaaa`);
+  expect(await stop("one-8")).toBe(`doer worktree gone already: ${join(dir, "nowhere")} (its branch one-br is left as it is)`);
+  expect(git(proj, "branch", "--list", "one-br").trim()).not.toBe("");
+  // nor one that names the mission's own worktree
+  await both("one-lead", ["doer", "start", "proj/one", "lead work"]);
+  for (const s of ["one", "two"]) note(s, "15", `doer worktree: ${join(dir, `${s}-wt`)} on ${s}-br for ${s}-15doer-aaaa`);
+  const own = await both("one-lead", ["doer", "stop", "proj/one"]);
+  expect(own.out.split("\n")[1]).toBe(`doer worktree kept: ${join(dir, "one-wt")} on one-br (it is the mission's own worktree)`);
+  expect(own.calls.filter((x) => x.startsWith("archive-ws"))).toEqual([]);
+  expect(existsSync(join(dir, "one-wt"))).toBe(true);
+  expect(lines("one").filter((l) => String(l.text).startsWith("doer worktree")).map((l) => String(l.text))).toEqual([
+    ...["2", "7", "9", "10", "11", "12"].map((n) => `doer worktree: ${d2} on one-br-d2 for one-${n}doer-aaaa`), `doer worktree gone: ${d2}`, `doer worktree: ${join(dir, "one-own")} on one-br-d2 for one-0stray`,
+    `doer worktree: ${d2} on one-br-d2 for one-13doer-aaaa`, `doer worktree gone: ${d2}`, `doer worktree: ${d2} on one-br-d2 for one-14doer-aaaa`, `doer worktree: ${d2} on one-other for one-14doer-aaaa`,
+    `doer worktree: ${join(dir, "nowhere")} on one-br for one-8doer-aaaa`, `doer worktree gone: ${join(dir, "nowhere")}`,
+    `doer worktree: ${join(dir, "one-wt")} on one-br for one-15doer-aaaa`]);
 });

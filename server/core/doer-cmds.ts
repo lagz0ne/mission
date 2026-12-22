@@ -7,14 +7,14 @@
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
 // src/mission/doer-cmds.ts.
 import { canon } from "./claims.ts";
-import { readdirSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { DOER_MODES } from "./config.ts";
 import { type Ctx, type Mission, actor, die, lfile, scope, split } from "./ctx.ts";
 import { iso } from "./jq.ts";
-import { legs, lstate, mine as legHas, readLedger } from "./ledger.ts";
+import { type Line, legs, lstate, mine as legHas, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
-import { meta, short, ws } from "./lead-cmds.ts";
-import type { PortAgent } from "./port.ts";
+import { gitOut, gitWorktrees, keyOf, meta, short, ws } from "./lead-cmds.ts";
+import type { PaseoPort, PortAgent } from "./port.ts";
 import { gate, ownerOf, whoIs } from "./who.ts";
 
 export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
@@ -130,14 +130,16 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   if (first === undefined && second !== "") die(`${key} has no doer: start the first without --second`);
   if (second !== "" && (second.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length < 2) die(`give the reason of the second: mission doer start ${key} "<brief>" --second "<why>"`);
   const mode = f.mode ?? firstMode, provider = f.model ?? c.cfg.doer ?? c.cfg.lead, thinking = f.effort ?? c.cfg.thinking;
-  const w = await ws(c, P, m);
+  // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
+  const tree = second !== "" ? await secondTree(c, P, m, live) : undefined, w = tree?.id ?? await ws(c, P, m);
   let id = "";
   try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels: { project: m.p, mission: m.s, role: "doer" }, prompt: brief }); }
   catch (err) { c.e(`Error: ${err instanceof Error ? err.message : String(err)}`); die(`paseo run failed for the doer of ${key}`); }
   // its birth: who.ts knows it by this tag (roles.md)
   if (!await meta(c, () => P.setAgentMetadata(id, { mission: { key, project: m.p, slug: m.s, role: "doer", by: c.agentId, workspace: w } }))) c.e(`mission: could not tag ${id} as a doer of ${key}`);
+  if (tree !== undefined) append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `doer worktree: ${tree.dir} on ${tree.br} for ${id}` });
   decided(c, m, `doer ${id} start: model ${provider}, effort ${thinking}, mode ${mode}${second !== "" ? `; second: ${second}` : ""}: ${why}`);
-  c.w(`doer ${id} of ${key}: model ${provider}, effort ${thinking}, mode ${mode}`);
+  c.w(`doer ${id} of ${key}: model ${provider}, effort ${thinking}, mode ${mode}${tree !== undefined ? `; its worktree: ${tree.dir} on ${tree.br} (${tree.how})` : ""}`);
   c.w(first === undefined ? `Put on the page: Doer: ${id} (${day(c.now())})` : `Put on the page: Doer: ${first.id} (${day(Date.parse(first.createdAt) || c.now())}); second: ${id} (${day(c.now())}) ${second}`);
   // Paseo's client makes no subscription for an agent it starts (only its create_agent tool subscribes the caller)
   c.w(`Hear each turn end: subscribe with Paseo's subscribe_agent (agentId ${id}).`);
@@ -163,7 +165,121 @@ async function doerStop(c: Ctx, m: Mission, idArg: string, why: string): Promise
   for (const x of open) append(f, { t: iso(c.now()), by: actor(c), stream: x.stream, kind: "step", text: `stopped by the lead: ${why}` });
   decided(c, m, `doer ${d.id} stop: ${why}`);
   c.w(`doer ${d.id} of ${key} stopped: ${open.length} open ${open.length === 1 ? "stream" : "streams"} logged, revoked, archived`);
+  await treeEnd(c, P, m, d);
   c.w(`Take it off the page's Doer: line: ${d.id}`);
+}
+
+/** The worktrees of second doers that the ledger names: each folder, its branch and the doer that went there last; a
+ *  "doer worktree gone:" step ends one. */
+function doerTrees(lines: Line[]): Map<string, { br: string; id: string }> {
+  const t = new Map<string, { br: string; id: string }>();
+  for (const l of lines) {
+    if (l.kind !== "step" || l.stream !== "-" || typeof l.text !== "string") continue;
+    const hit = /^doer worktree: (.+) on (\S+) for (\S+)$/.exec(l.text), gone = /^doer worktree gone: (.+)$/.exec(l.text);
+    if (hit) t.set(hit[1] ?? "", { br: hit[2] ?? "", id: hit[3] ?? "" });
+    else if (gone) t.delete(gone[1] ?? "");
+  }
+  return t;
+}
+
+/** The tag Paseo keeps on a second doer's workspace from its birth, "<key> on <branch>": the proof it is that mission's
+ *  (a ledger note is free text). "" for none. */
+const treeKey = (w: { metadata?: Record<string, any> } | undefined): string => {
+  const t = w?.metadata?.doerTree;
+  return typeof t?.key === "string" && typeof t?.branch === "string" ? `${t.key} on ${t.branch}` : "";
+};
+
+/** The worktree of a second doer: on <mission branch>-d2, beside the mission's worktree (roles.md Worktrees). Only one
+ *  a stop of this mission kept is taken again (the ledger names it, its workspace carries the mission's doerTree tag),
+ *  and only while it is on that branch and no agent works there; else Paseo makes it, off the local mission branch (a
+ *  bare name would resolve to its remote first). A branch of that name that it did not make is not taken. */
+async function secondTree(c: Ctx, P: PaseoPort, m: Mission, live: PortAgent[]): Promise<{ id: string; dir: string; br: string; how: string }> {
+  const key = `${m.p}/${m.s}`;
+  if (!m.wt || !m.br) return die(`${key} has no worktree of its own: a second doer works on a branch beside the mission's branch (roles.md Worktrees). Go on with one doer`);
+  const br0 = `${m.br}-d2`;
+  gitOut(m.dir, ["worktree", "prune"]);
+  const on = gitWorktrees(m.dir).find((x) => x.branch === br0 && existsSync(x.dir))?.dir, onW = on !== undefined ? (await P.workspaces("all")).find((y) => y.dir === on) : undefined;
+  const trees = doerTrees(readLedger(lfile(c, m))), kept = [...trees.keys()].filter((d) => d !== m.dir && existsSync(d)), off = kept.find((d) => d !== on);
+  if (on !== undefined && (trees.get(on)?.br !== br0 || onW === undefined || treeKey(onW) !== `${key} on ${br0}`)) die(`the worktree ${on} on ${br0} is not one a doer of ${key} left: a second doer does not go there. Move it, or remove it when nothing in it is needed`);
+  if (off !== undefined) die(`the worktree ${off} that a doer of ${key} left is not on ${br0}: save its commits on a branch (git -C ${off} branch <name>), then put it back (git -C ${off} switch ${br0}), or remove it when nothing in it is needed; then start again`);
+  if (onW !== undefined) return { id: await treeAgain(P, m, onW.id, onW.dir, br0, live), dir: onW.dir, br: br0, how: "there already" };
+  if ((gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${br0}`]) ?? "").trim() !== "") die(`branch ${br0} is there with no worktree: a second doer does not take a branch it did not make. Rename it, or delete it when nothing on it is needed`);
+  let r = { id: "", dir: "" };
+  try { r = await P.createWorktree({ repo: m.dir, branch: br0, base: `refs/heads/${m.br}`, fresh: true }); }
+  catch (err) { c.e(`Error: ${err instanceof Error ? err.message : String(err)}`); die(`could not make the worktree of the second doer of ${key}`); }
+  const w = r.id, head = (gitOut(r.dir, ["symbolic-ref", "-q", "HEAD"]) ?? "").trim();
+  if (head !== `refs/heads/${br0}`) die(`Paseo made ${r.dir} on ${head || "no branch"}, not ${br0}: remove it when nothing in it is needed, then start again`);
+  if (!await meta(c, async () => { await P.setWorkspaceMetadata(w, { doerTree: { key, branch: br0 } }); await P.setWorkspaceTitle(w, `d2: ${key}`); }))
+    die(`could not tag workspace ${w} of ${r.dir} as the second doer's of ${key}. Remove it when nothing in it is needed, then start again`);
+  return { id: r.id, dir: r.dir, br: br0, how: `new, from ${m.br}` };
+}
+
+/** Who else uses a worktree, by its real path (a nested folder or a link to it counts): a mission's tag on a workspace
+ *  there; an open agent working there (not skip.agent); another workspace there (not skip.ws). */
+async function treeUsers(P: PaseoPort, dir: string, skip: { agent: string; ws: string }): Promise<{ tag: string; agent?: PortAgent; ws: string }> {
+  const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } }, root = real(dir), under = (p: string): boolean => { const x = real(p); return x === root || x.startsWith(root + "/"); };
+  const W = (await P.workspaces("all")).filter((y) => under(y.dir)), ids = new Set(W.map((y) => y.id));
+  const agent = (await P.agents("all")).find((a) => a.status !== "closed" && a.id !== skip.agent && ((a.workspaceId != null && ids.has(a.workspaceId)) || under(a.cwd)));
+  return { tag: W.map((y) => keyOf(y.metadata?.mission)).find((t) => t !== "") ?? "", agent, ws: W.find((y) => y.id !== skip.ws)?.id ?? "" };
+}
+
+/** A second doer's worktree that a stop kept, taken again, with its workspace. Refused while an agent works there (a
+ *  live doer by its id) or when a workspace there is a mission's. */
+async function treeAgain(P: PaseoPort, m: Mission, id: string, dir: string, br: string, live: PortAgent[]): Promise<string> {
+  const key = `${m.p}/${m.s}`, u = await treeUsers(P, dir, { agent: "", ws: "" }), x = u.agent;
+  if (u.tag !== "") die(`the worktree ${dir} on ${br} is the workspace of ${u.tag}: a second doer of ${key} does not go there`);
+  if (x !== undefined && live.some((a) => a.id === x.id)) die(`doer ${short(x.id)} works in ${dir} on ${br}: a second doer goes there only after it stops: mission doer stop ${key} --id ${short(x.id)}`);
+  if (x !== undefined) die(`agent ${short(x.id)} works in ${dir} on ${br}: a second doer goes there only after it ends`);
+  return id;
+}
+
+/** Why a stop may not touch the worktree the ledger names for a doer: the mission's own; no workspace there; not the
+ *  one the doer worked in; a mission's workspace, another agent or another workspace there. "" when it is the doer's
+ *  own alone. A ledger note is free text: the workspace is what proves it. */
+async function treeWhose(P: PaseoPort, m: Mission, dir: string, br: string, w: { id: string; metadata?: Record<string, any> } | undefined, doer: PortAgent): Promise<string> {
+  if (dir === m.dir || dir === m.wt) return "(it is the mission's own worktree)";
+  if (w === undefined || treeKey(w) !== `${m.p}/${m.s} on ${br}`) return "(no workspace of a second doer of the mission holds it)";
+  if (doer.workspaceId !== w.id) return "(the doer did not work in its workspace)";
+  const u = await treeUsers(P, dir, { agent: doer.id, ws: w.id });
+  if (u.tag !== "") return `(it is the workspace of ${u.tag})`;
+  if (u.agent !== undefined) return `(agent ${short(u.agent.id)} works there)`;
+  return u.ws !== "" ? `(workspace ${u.ws} is there too)` : "";
+}
+
+/** Why a second doer's worktree stays after it stops, and what then: its HEAD off its branch; changes not committed
+ *  (untracked ones too); .env files, which git ignores and so keeps no copy of; commits merged into neither the
+ *  mission's branch nor origin/main. "" when it holds nothing of its own. */
+function treeKeep(m: Mission, dir: string, br: string, tip: string): string {
+  const head = (gitOut(dir, ["symbolic-ref", "-q", "HEAD"]) ?? "").trim(), st = gitOut(dir, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"]);
+  const env = gitOut(dir, ["ls-files", "--others", "--ignored", "--exclude-standard", "--", ":(glob)**/.env*"]), n = (st ?? "").split("\n").filter((l) => l !== "").length;
+  const into = [m.br ? `refs/heads/${m.br}` : "", "refs/remotes/origin/main"].filter((b) => b !== "");
+  if (head !== `refs/heads/${br}`) return `(its HEAD is not on ${br}): save its commits on a branch, put it back on ${br}, then a next second doer goes on there`;
+  if (st === null || env === null) return "(git cannot read its status)";
+  if (n > 0) return `(${n} uncommitted ${n === 1 ? "change" : "changes"}): a next second doer goes on there`;
+  if (env.trim() !== "") return "(it holds .env files, which git does not keep): a next second doer goes on there";
+  if (tip === "" || !into.some((b) => gitOut(dir, ["merge-base", "--is-ancestor", tip, b]) !== null)) return `(its branch is not merged into ${m.br ? `${m.br} or ` : ""}origin/main): merge it, or a next second doer goes on there`;
+  return "";
+}
+
+/** After a stop: the stopped doer's worktree, when it had one of its own, goes when it holds nothing of its own and
+ *  nothing else uses it (its workspace archived, git removes the folder and the branch); else it stays, and the lead
+ *  hears why. A folder gone already: the ledger says so; its branch is left as it is. */
+async function treeEnd(c: Ctx, P: PaseoPort, m: Mission, doer: PortAgent): Promise<void> {
+  const f = lfile(c, m), hit = [...doerTrees(readLedger(f))].find(([, x]) => x.id === doer.id);
+  if (hit === undefined) return;
+  const [dir, { br }] = hit, gone = () => append(f, { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `doer worktree gone: ${dir}` });
+  if (!existsSync(dir)) { gone(); return c.w(`doer worktree gone already: ${dir} (its branch ${br} is left as it is)`); }
+  // one commit for the merge check and for the delete: a commit after it moves the branch, and update-ref then leaves it
+  const tip = (gitOut(dir, ["rev-parse", "--verify", "HEAD"]) ?? "").trim();
+  const w = (await P.workspaces("all")).find((y) => y.dir === dir), keep = await treeWhose(P, m, dir, br, w, doer) || treeKeep(m, dir, br, tip);
+  if (keep !== "" || w === undefined) return c.w(`doer worktree kept: ${dir} on ${br} ${keep}`);
+  // the branch goes only while it still points at that commit (git branch -d would ask the mission's HEAD, and refuse a
+  // branch merged only into origin/main)
+  // Paseo's archive removes the folder of a worktree it made; a refusal keeps it. Then git removes what is left (never by force)
+  if (!await meta(c, () => P.archiveWorkspace(w.id))) return c.w(`doer worktree kept: ${dir} on ${br} (Paseo did not archive its workspace)`);
+  if (existsSync(dir) && gitOut(m.dir, ["worktree", "remove", dir]) === null) return c.w(`doer worktree kept: ${dir} on ${br} (git cannot remove it: git worktree remove ${dir} says why)`);
+  gone();
+  c.w(`doer worktree removed: ${dir}${tip !== "" && gitOut(m.dir, ["update-ref", "-d", `refs/heads/${br}`, tip]) !== null ? ` and its branch ${br}` : ""}`);
 }
 
 async function doerSet(c: Ctx, m: Mission, f: Record<string, string>, why: string): Promise<void> {

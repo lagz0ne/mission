@@ -109,7 +109,7 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
 
 
 /** git -C dir <args>: its stdout, or null when git fails or takes longer than ms (no prompt for a password). */
-const gitOut = (dir: string, args: string[], ms = 60_000): string | null => {
+export const gitOut = (dir: string, args: string[], ms = 60_000): string | null => {
   const g = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout: ms, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   return g.status === 0 ? g.stdout : null;
 };
@@ -129,7 +129,7 @@ const ownRepo = (dir: string): boolean => {
   return top !== "" && real(top) === real(dir) && gitOut(dir, ["rev-parse", "--verify", "--quiet", "origin/main"]) !== null;
 };
 /** The worktrees git knows of a repo, with their branch; not the repo's own folder (git lists it first). */
-const gitWorktrees = (repo: string): { dir: string; branch: string }[] =>
+export const gitWorktrees = (repo: string): { dir: string; branch: string }[] =>
   (gitOut(repo, ["worktree", "list", "--porcelain"]) ?? "").split("\n\n").map((b) => ({ dir: /^worktree (.+)$/m.exec(b)?.[1] ?? "", branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" }))
     .filter((x) => x.dir !== "").slice(1);
 /** origin/main as the remote has it now (a fetch of at most 20 s; offline: the copy from before, said once); "" when it
