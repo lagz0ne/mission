@@ -7,6 +7,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { z } from "zod";
 import { missionView, type MissionView } from "../shared/contracts.ts";
 import { keepOrder } from "./order.ts";
+import { usePanelInspect } from "./inspect.ts";
 
 /** What the tab keeps when the app loads again. project null: the project of the folder; "": all projects. */
 const pickSchema = z.object({ project: z.string().nullable(), mission: z.string().nullable() });
@@ -28,6 +29,9 @@ export function MissionPanel({ theme, layout, workspaceId, revision, tab }: Plug
   // turn: the number of the newest question; running: calls with no answer yet; shown, order: what the reader has
   // on the screen, which stays until the reader picks something else
   const turn = useRef(0), running = useRef(0), shown = useRef<string | null>(null), order = useRef<string[]>([]);
+  // the plugin's reverse inspection: where the panel is, what it holds, what it draws (client/inspect.ts)
+  const root = usePanelInspect({ workspaceId, cwd, platform: layout.platform, compact: layout.compact, revision },
+    () => ({ pick, all, fault, at, data }));
 
   const refresh = useCallback(async () => {
     const mine = ++turn.current;
@@ -89,7 +93,7 @@ export function MissionPanel({ theme, layout, workspaceId, revision, tab }: Plug
 
   if (data === null) {
     return (
-      <View style={[s.screen, s.body]}>
+      <View ref={root as never} style={[s.screen, s.body]}>
         <Text style={fault === null ? s.muted : s.bad}>{fault === null ? "Loading the board ..." : `The plugin gave no answer: ${fault}`}</Text>
       </View>
     );
@@ -99,7 +103,8 @@ export function MissionPanel({ theme, layout, workspaceId, revision, tab }: Plug
   const row = data.mission !== null && !list.includes(data.mission) ? [...list, data.mission] : list;
   const name = (key: string): string => (here === null ? key : key.slice(here.length + 1));
   return (
-    <ScrollView style={s.screen} contentContainerStyle={s.body}>
+    <ScrollView style={s.screen}>
+      <View ref={root as never} style={s.body}>
       <View style={s.row}>
         <Text style={s.head}>Board</Text>
         {data.projects.length > 1 ? data.projects.map((p) => chip(`p:${p}`, p, here === p, () => toProject(p))) : null}
@@ -121,6 +126,7 @@ export function MissionPanel({ theme, layout, workspaceId, revision, tab }: Plug
         {data.missions.length > FIRST ? chip("more", all ? "fewer" : `${data.missions.length - FIRST} more`, false, () => setAll(!all)) : null}
       </View>
       {data.mission === null ? <Text style={s.muted}>No mission with a ledger here yet.</Text> : block(data.road)}
+      </View>
     </ScrollView>
   );
 }

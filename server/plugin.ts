@@ -26,7 +26,8 @@ import { frames } from "./linked-mcp.ts";
 import { homeGrants, pluginMcp } from "./plugin-mcp.ts";
 import { callLog } from "./mcp-route.ts";
 import { readinessAt } from "./host-ready.ts";
-import { missionView } from "../shared/contracts.ts";
+import { missionView, panelAnswer, panelAsks } from "../shared/contracts.ts";
+import { panelInspect, panelSocketPath } from "./inspect.ts";
 
 type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean; double: boolean };
 /** How the plugin opens its link: server/daemon-port.ts bothDaemons (a test gives its own). */
@@ -317,13 +318,26 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     return { ...content, hosts };
   });
 
+  let gone = false, stopSocket = (): void => {};
+  // Reverse inspection of the panel: each open panel takes the asks for it and answers once (server/inspect.ts). The
+  // operator asks through a socket of this user only.
+  const inspect = panelInspect();
+  server.handle(panelAsks, (input, ctx) => inspect.subscribe(input.panel, (ask) => ctx.push(ask), ctx.signal));
+  server.handle(panelAnswer, (input) => inspect.answer(input));
+  let stopInspect = (): void => {};
+  const inspectAt = panelSocketPath(env);
+  if (inspectAt !== "") {
+    inspect.serve(inspectAt).then((stop) => { if (gone) stop(); else stopInspect = stop; },
+      (err) => console.error(`mission: no inspection socket: ${(err as Error).message}`));
+  }
+
   // The bin asks this process for its Paseo data, and passes it the commands that only read: here the code is loaded
   // and the connection is open. Such a command runs with the config that the bin read, and runs no check.
   const run: Runner = async (req, onOut, onErr) => (await runCli(req.argv, {
     cfg: req.cfg, agentId: req.agentId, taskActor: req.taskActor, paseo, onOut, onErr,
     check: async () => { throw new Error("a command that the plugin runs for the bin runs no check"); },
   })).code;
-  let gone = false, stopSocket = (): void => {};
+  stopSocket = (): void => {};
   try {
     const path = config().socket;
     if (path !== "off") serveSocket(path, paseo, (t) => console.warn(t), run).then((stop) => { if (gone) stop(); else stopSocket = stop; }, (err) => console.error(`mission: no socket for the bin: ${(err as Error).message}`));
@@ -334,5 +348,5 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     if (n === 0) console.warn(`mission: no project in the config file ${configPath(env)}: no agent gets the tools`);
     else console.log(`mission: ${TOOLS.length} tools for the agents of ${n} project${n === 1 ? "" : "s"}`);
   } catch (err) { console.error(`mission: ${(err as Error).message}`); }
-  return () => { gone = true; off(); offTurn(); offTerminal(); offArchive(); mcp.close(); shim.close(); stopSocket(); drop(); };
+  return () => { gone = true; off(); offTurn(); offTerminal(); offArchive(); mcp.close(); shim.close(); stopSocket(); stopInspect(); drop(); };
 }

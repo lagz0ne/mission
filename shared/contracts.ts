@@ -1,5 +1,5 @@
 // What the tab asks of the plugin: one call for all it shows.
-import { defineRpc } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 
 export const missionView = defineRpc({
@@ -30,3 +30,23 @@ export const missionView = defineRpc({
 });
 export type MissionView = z.infer<typeof missionView.output>;
 export type MissionViewInput = z.infer<typeof missionView.input>;
+
+// Reverse inspection of the panel (server/inspect.ts, client/inspect.ts): the plugin pushes an ask to each open panel,
+// the panel answers once by a call. Read only: the panel runs nothing it is sent.
+
+/** What a panel can be asked: where it is, what it holds, what it shows. */
+export const panelWhat = z.enum(["where", "state", "screen"]);
+
+/** The asks for one panel, pushed while it is open. */
+export const panelAsks = defineSubscription({
+  name: "mission.inspect.asks",
+  input: z.object({ panel: z.string().min(1).max(100) }),
+  event: z.object({ id: z.string().max(100), what: panelWhat, filter: z.string().max(400) }),
+});
+
+/** A panel's answer to an ask. late: the plugin stopped waiting for it. */
+export const panelAnswer = defineRpc({
+  name: "mission.inspect.answer",
+  input: z.object({ panel: z.string().max(100), id: z.string().max(100), body: z.unknown() }),
+  output: z.object({ kind: z.enum(["taken", "late"]) }),
+});

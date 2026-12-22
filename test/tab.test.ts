@@ -103,7 +103,7 @@ describe("the plugin", () => {
     const env = { HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: "off" };
     const stop = startPlugin({ addHook: (() => () => {}) as any, handle: ((c: { name: string }, fn: any) => { rpcs[c.name] = fn; }) as any }, env);
     try {
-      expect(Object.keys(rpcs).sort()).toEqual(["mission.check", "mission.link", "mission.mcp", "mission.peer", "mission.reply", "mission.tools", "mission.view"]);
+      expect(Object.keys(rpcs).sort()).toEqual(["mission.check", "mission.inspect.answer", "mission.inspect.asks", "mission.link", "mission.mcp", "mission.peer", "mission.reply", "mission.tools", "mission.view"]);
       expect(await rpcs["mission.peer"]({}, {})).toEqual({ version: 1, launch: "unmanaged", kit: expectedKit });
       const key = keys("alpha")[0], got = missionView.output.parse(await rpcs["mission.view"](missionView.input.parse({ cwd: folder("alpha"), mission: key }), {}));
       expect({ project: got.project, mission: got.mission }).toEqual({ project: "alpha", mission: key });
@@ -130,6 +130,7 @@ describe("the panel", () => {
   let fail: string | null = null, saved: unknown;
   /** holds a call back until the test lets it go */
   let hold: ((input: MissionViewInput) => Promise<void>) | null = null;
+  const asks: { input: { panel: string }; onEvent: (ask: unknown) => void }[] = [], answered: unknown[] = [];
   let rtr: typeof import("react-test-renderer"), Panel: any, contribute: any, FIRST = 0;
   const say = console.error;
   beforeAll(async () => {
@@ -139,7 +140,9 @@ describe("the panel", () => {
     // test may import these two.
     void mock.module("react-native", () => ({ View: "View", Text: "Text", Pressable: "Pressable", ScrollView: "ScrollView" }));
     void mock.module("@getpaseo/plugin/client", () => ({
-      useRpc: (contract: typeof missionView) => async (input: MissionViewInput) => {
+      // the panel's reverse inspection: each subscription it opens, and each answer it gives
+      useSubscription: (_contract: unknown, input: { panel: string }, onEvent: (ask: unknown) => void) => { asks.push({ input, onEvent }); return { status: "ready" }; },
+      useRpc: (contract: typeof missionView) => contract.name === "mission.inspect.answer" ? async (input: unknown) => { answered.push(input); return { kind: "taken" }; } : async (input: MissionViewInput) => {
         calls.push(input);
         if (hold !== null) await hold(input);
         if (fail !== null) throw new Error(fail);
@@ -170,6 +173,21 @@ describe("the panel", () => {
     expect({ label, found: hit.length }).toEqual({ label, found: 1 });
     await rtr.act(async () => { hit[0].props.onPress(); });
   };
+
+  test("the panel answers the plugin's inspection: where it is and what it holds; no DOM in this renderer", async () => {
+    const r = await draw({ project: "alpha", mission: null });
+    await rtr.act(async () => { await new Promise((ok) => setTimeout(ok, 50)); });
+    const sub = asks.at(-1);
+    expect(sub?.input.panel).toMatch(/^[0-9a-f-]{36}$/);
+    answered.length = 0;
+    await rtr.act(async () => { sub?.onEvent({ id: "i1", what: "where", filter: "" }); sub?.onEvent({ id: "i2", what: "state", filter: "" }); sub?.onEvent({ id: "i3", what: "screen", filter: "" }); });
+    expect(answered).toEqual([
+      { panel: sub?.input.panel, id: "i1", body: expect.objectContaining({ panel: sub?.input.panel, workspaceId: "wks_1", platform: "web", compact: false }) },
+      { panel: sub?.input.panel, id: "i2", body: expect.objectContaining({ pick: { project: "alpha", mission: null }, fault: null }) },
+      { panel: sub?.input.panel, id: "i3", body: { error: "no DOM here: only the web app draws elements; ask state instead" } },
+    ]);
+    r.unmount();
+  });
 
   test("the plugin adds one tab to a workspace", () => {
     const added: any[] = [];
