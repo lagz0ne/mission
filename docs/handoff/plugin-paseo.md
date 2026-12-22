@@ -538,6 +538,8 @@ The older terminal path still handles checks outside a linked call, including ma
 ## Waiting on the human
 - Pi MCP check on main at 707ef43 and the call log at 1d523e7. No deployment.
 - Keep live changes for ask-switch.
+- ship-home: push the local work (dd5b563 on) after full checks, no deploy.
+- Planned migrate: the human said yes on 12-22. It is on the page's Success. Leg b-move.migrate comes after b-cut.
 
 ## Traps
 - The GenUI web callback assumes a Paseo workspace URL. Recheck File and Snippet clicks
