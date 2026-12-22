@@ -1339,3 +1339,33 @@ test("Queue page shows who is on a request, opens the agent that blocked it, and
     await close();
   }
 });
+
+test("on a phone, a swipe right on a request page opens the queue menu and goes nowhere else", async () => {
+  await browser.viewport(390, 844);
+  const read = async () =>
+    JSON.stringify([blockedRequest, { ...blockedRequest, id: "hq-other", reason: "Other" }]);
+  const { element, close, router } = await open("/queue", link.link, read, QueueScreen);
+
+  try {
+    await expect.poll(() => element.querySelector("[data-request=hq-lock] a")).not.toBeNull();
+    await userEvent.click(requestSummary(element, "hq-lock"));
+    await expect.poll(() => element.querySelector("[data-request-page=hq-lock]")).not.toBeNull();
+    const strip = element.querySelector("[data-request-page=hq-lock]")?.closest("[data-swipe]");
+    if (!strip) throw new Error("Missing the request's strip");
+
+    await sweep(strip, 30, 330);
+    // the page slides aside and the menu shows: the screen around it stays where it is
+    await expect.poll(() => strip.hasAttribute("data-menu")).toBe(true);
+    expect(router.state.location.href).toBe("/queue?request=hq-lock");
+    const screen = element.querySelector<HTMLElement>("[data-back-swipe]");
+    expect(screen?.style.transform ?? "").toBe("");
+    expect(screen?.hasAttribute("data-moved")).toBe(false);
+
+    // a tap on another request in the menu opens its page
+    await userEvent.click(requestSummary(element, "hq-other"));
+    await expect.poll(() => router.state.location.href).toBe("/queue?request=hq-other");
+    await expect.poll(() => element.querySelector("[data-request-page=hq-other]")).not.toBeNull();
+  } finally {
+    await close();
+  }
+});

@@ -39,6 +39,10 @@ export function BackSwipe({ children }: { children: ReactNode }) {
   const swiper = useResource(swipe);
   const router = useRouter();
   const path = useLocation({ select: (location) => location.pathname });
+  // a queue request's page is a detail in the address's search, not its path (PlacePanes slides it over its menu)
+  const request = useLocation({
+    select: (location) => location.pathname === "/queue" && location.searchStr.includes("request="),
+  });
   const { server } = useParams({ strict: false });
   const { name: _name, ...target } = swiper.target(path, server);
 
@@ -48,6 +52,15 @@ export function BackSwipe({ children }: { children: ReactNode }) {
     /^\/(chats|terminals|accounts|harnesses)\/[^/]/.test(path)
   ) {
     return children;
+  }
+
+  if (request) {
+    // the same surface, still (no swipe, no touch): the page's own swipe opens the menu, and the queue stays mounted
+    return (
+      <div key={path} data-back-swipe className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+        {children}
+      </div>
+    );
   }
   return (
     <div
