@@ -50,7 +50,9 @@ const change = `bash -eo pipefail -c '
   case "$3" in
     unblock)
       [[ "$status" == blocked ]] || exit 42
-      ./bin/work-q unblock "$1" 9>&- ;;
+      ./bin/work-q unblock "$1" 9>&- >/dev/null
+      echo
+      jq -c "{created_by, title}" <<<"$current" || true ;;
     note)
       note=$(cat)
       ./bin/work-q note "$1" "$note" 9>&- ;;
@@ -305,11 +307,72 @@ export const queueRead = operation({
   run: ({ mirror }, { input }) => mirror.read(input.preview),
 });
 
+/** Who filed a request, as `hubq send` records it from the lead's HUBQ_FROM: `<project>/<slug>`. Any other word
+ * (a person, a tool) names no mission. */
+const missionKey = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** What the unblock script says last: the request as it was before the Resume. */
+const filed = z.object({ created_by: z.nullish(z.string()), title: z.nullish(z.string()) });
+
+/**
+ * Tells a mission's lead a line, as the human's `mission send <key> "<text>"`: the command line the human runs
+ * (APP_MISSION_BIN, else `mission` where the user has it). As an answer to an ask, it joins a running turn: a send
+ * with no agent goes as the human's. True when it took the message.
+ */
+export const missionTell = resource({
+  label: "queue.tell",
+  depends: { env: daemonEnv },
+  factory:
+    ({ env }) =>
+    async (key: string, text: string) => {
+      const path = `${env.PATH ?? ""}:${env.HOME ?? ""}/.local/bin`;
+      const bin = env.APP_MISSION_BIN || Bun.which("mission", { PATH: path }) || "mission";
+      const run = Bun.spawn([bin, "send", key, text], {
+        env: { ...env, PASEO_AGENT_ID: undefined },
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+        timeout: 30_000,
+      });
+      return (await run.exited) === 0;
+    },
+});
+
+/**
+ * On a Resume, the mission that filed the request hears of it (the human, 12-20: "the request should be enqueued
+ * onto the corresponding missions"). It never holds or changes the answer: the Hub took the Resume already.
+ */
+export const tellFiler = operation({
+  label: "queue.tellFiler",
+  input: z.object({ id: z.string(), out: z.string() }),
+  depends: { tell: missionTell, jsonOf },
+  run: async ({ tell, jsonOf }, { input }) => {
+    const last = input.out.trimEnd().split("\n").pop() ?? "";
+    let row;
+    try {
+      row = filed.safeParse(jsonOf.run({ input: last }));
+    } catch {
+      return { kind: "unknown" } as const;
+    }
+    const key = row.success ? (row.data.created_by ?? "") : "";
+    if (!missionKey.test(key)) return { kind: "unknown" } as const;
+
+    const title = row.success && row.data.title ? ` ("${row.data.title}")` : "";
+    const text = `Work Hub: the human resumed Hub request ${input.id}${title}, which this mission filed. The Hub works on it again; no reply is needed.`;
+    void tell(key, text).then(
+      (took) =>
+        took || console.warn(`queue: mission send ${key} did not take the Resume of ${input.id}`),
+      () => console.warn(`queue: mission send ${key} did not run for the Resume of ${input.id}`),
+    );
+    return { kind: "told", key } as const;
+  },
+});
+
 export const queueAction = operation({
   label: "queue.action",
   input: paseoApi["queue.action"].input,
-  depends: { terminal: queueTerminal, mirror: queueMirror },
-  run: async ({ terminal, mirror }, { input }) => {
+  depends: { terminal: queueTerminal, mirror: queueMirror, tellFiler },
+  run: async ({ terminal, mirror, tellFiler }, { input }) => {
     const note = input.note.trim();
     if (input.note.includes("\0") || (input.action === "note" ? !note : input.note !== "")) {
       return { kind: "invalid" } as const;
@@ -317,8 +380,11 @@ export const queueAction = operation({
     try {
       const answer = await terminal(change, [input.id, input.version, input.action], note);
       if (answer.code === 42) return { kind: "changed" } as const;
-      if (answer.code === 0) return { kind: "saved" } as const;
-      return { kind: "failed" } as const;
+      if (answer.code !== 0) return { kind: "failed" } as const;
+      if (input.action === "unblock") {
+        await tellFiler.run({ input: { id: input.id, out: answer.out } }).catch(() => undefined);
+      }
+      return { kind: "saved" } as const;
     } catch {
       return { kind: "failed" } as const;
     } finally {

@@ -485,6 +485,8 @@ queue.read failed writes{}
 queue.read read writes{}
 queue.refresh value writes{queue.list}
 queue.refresh value writes{}
+queue.tellFiler told writes{}
+queue.tellFiler unknown writes{}
 queue.warm value writes{queue.list}
 shell.flipPalette value writes{shell.palette}
 shell.keepChat kept writes{}
