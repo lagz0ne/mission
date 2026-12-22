@@ -63,9 +63,13 @@ export const leadOf = resource({
         agent.labels.role === "lead" &&
         agent.labels.project === project &&
         agent.labels.mission === slug;
+      // an agent here is not a far one too: a linked host that is the daemon beside home (Mission's own links the
+      // live one) lists the same agents; the here row stays (live 12-22: "2 leads run (here, smith)")
+      const here = agents.filter(ours);
+      const ids = new Set(here.map((agent) => agent.id));
       const all = [
-        ...agents.filter(ours).map((agent) => ({ agent, server: "", host: "", stale: false })),
-        ...[...far].filter((one) => ours(one.agent)),
+        ...here.map((agent) => ({ agent, server: "", host: "", stale: false })),
+        ...[...far].filter((one) => ours(one.agent) && !ids.has(one.agent.id)),
       ];
       const open = all.filter((one) => one.agent.status !== "closed");
       if (open.length > 1) return { kind: "many", leads: open };

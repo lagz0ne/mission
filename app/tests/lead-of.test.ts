@@ -152,3 +152,23 @@ test("a mission whose ledger names a host: its lead is not known while that host
   expect(pick.of({ ...base, host: undefined, hosts: {} })).toEqual({ kind: "none" });
   await scope.close();
 });
+
+test("the same agent here and as a far row (a linked host that is the daemon beside home): one lead, the here row, not many", async () => {
+  // live 12-22 02:09: Mission's own daemon links host smith, the daemon the server also lists here, so each smith lead
+  // came twice and its page said "2 leads run (here, smith)" and refused send, start and retire
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  const pick = scope.resolve(leadOf);
+  const lead = agent("a1", "idle");
+
+  const base = { project: "mission", slug: "app", agents: [lead], reach: "on" } as const;
+  const both = pick.of({ ...base, far: [far(lead)] });
+  expect(both.kind).toBe("one");
+  expect(pick.farOf(both)).toBeUndefined();
+  expect(pick.homeOf(both)?.id).toBe("a1");
+
+  // a far row of another agent still counts: two open leads are many
+  const other = agent("a2", "running");
+  const two = pick.of({ ...base, far: [far(lead), far(other)] });
+  expect(two.kind).toBe("many");
+  await scope.close();
+});
