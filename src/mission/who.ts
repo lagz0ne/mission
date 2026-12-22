@@ -71,7 +71,8 @@ export const roleOf = operation({
   },
 });
 
-/** An agent's record in this Paseo home only (as server/core reads it); not JSON, or not an object with keys, is none. */
+/** An agent's record in this Paseo home only (as server/core reads it); not JSON, not an object with keys, or archived
+ *  (mission doer stop archives a doer: its Doer: line no longer gives it writes), is none. */
 export const recordOf = operation({
   label: "who.recordOf",
   depends: { cfg, host: host.required, agentFiles, text },
@@ -80,7 +81,8 @@ export const recordOf = operation({
     const f = id === "" ? undefined : d.agentFiles.run({ input: { start: id + ".json", end: ".json" } }).find((x) => x.startsWith(home) && x.endsWith("/" + id + ".json"));
     let found: unknown = null;
     try { found = JSON.parse((f === undefined ? null : d.host.get().read(f)) ?? "null"); } catch { found = null; }
-    return Object.keys(d.text.obj(found)).length > 0 ? found : null;
+    const r = d.text.obj(found);
+    return Object.keys(r).length > 0 && (r.archivedAt === undefined || r.archivedAt === null) ? found : null;
   },
 });
 
@@ -125,6 +127,7 @@ export interface Act { cmd: string; state?: string; flags?: string[]; leg?: stri
 export const NEED: Readonly<Record<string, 0 | 1 | 2 | 3>> = {
   log: 0, "log --check": 1, "log --leg": 1, note: 1, open: 1, close: 1, claim: 1, free: 1, "leg now": 1, "leg done": 1,
   "leg next": 2, "leg ask": 2, "leg cut": 2, "leg --after": 2, "leg --waits": 2, "leg --under": 2, "leg add": 2, "ledger --verify": 2, inbox: 2,
+  "doer start": 2, "doer stop": 2, "doer set": 2,
   retire: 3,
 };
 const WHAT: Readonly<Record<string, string>> = {
@@ -132,6 +135,7 @@ const WHAT: Readonly<Record<string, string>> = {
   "leg done": "mark a leg done", "leg next": "move a leg to next", "leg ask": "make an ask leg", "leg cut": "cut a leg", "leg --after": "move a leg",
   "leg --waits": "set what a leg waits on", "leg --under": "put a leg under another", "leg add": "add a leg", "ledger --verify": "write check results",
   inbox: "read the inbox", retire: "retire",
+  doer: "run a doer", "doer start": "start a doer", "doer stop": "stop a doer", "doer set": "set a doer's model, effort or mode",
 };
 
 /** The key of the act that needs the most, and its level. */

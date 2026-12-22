@@ -6,6 +6,10 @@ export interface Config {
   projects: Record<string, string>;
   ledgerDir: string;
   lead: string;
+  /** provider/model of a new doer (mission doer start); none: the lead's */
+  doer?: string;
+  /** the modes a lead may give its doer (roles.md Grants: the mode cap); none: DOER_MODES of server/core/config.ts */
+  doerModes?: string[];
   mode: string;
   thinking: string;
   reporterThinking: string;
@@ -212,6 +216,10 @@ export interface PaseoPort {
   updateAgent(agentId: string, change: { name?: string; labels?: Record<string, string> }): Promise<void>;
   setAgentMetadata(agentId: string, metadata: Record<string, unknown>): Promise<void>;
   archiveAgent(agentId: string): Promise<string>;
+  /** ends the agent's running turn (Paseo's cancelAgent); only a port on a daemon has it (mission doer stop) */
+  cancelAgent?(agentId: string): Promise<void>;
+  /** sets the agent's model, thinking (effort) or mode, each one given (mission doer set) */
+  setAgent?(agentId: string, change: { model?: string; thinking?: string; mode?: string }): Promise<void>;
   createWorkspace(dir: string, title: string, metadata: Record<string, unknown>): Promise<string>;
   setWorkspaceMetadata(id: string, metadata: Record<string, unknown>): Promise<void>;
   setWorkspaceTitle(id: string, title: string): Promise<void>;

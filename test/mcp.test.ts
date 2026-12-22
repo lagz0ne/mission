@@ -51,7 +51,7 @@ describe("mission mcp: the messages", () => {
   });
   test("tools/list: the tools the human said yes to (the eight, then rules, free and send), each with a schema", async () => {
     const r: any = await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, fake().run, AGENT);
-    expect(r.result.tools.map((t: any) => t.name)).toEqual(["road", "leg", "open", "log", "close", "note", "claim", "free", "who", "rules", "send", "term", "terms"]);
+    expect(r.result.tools.map((t: any) => t.name)).toEqual(["road", "leg", "open", "log", "close", "note", "claim", "free", "who", "rules", "send", "doer", "term", "terms"]);
     for (const t of r.result.tools) { expect(t.inputSchema.type).toBe("object"); for (const k of t.inputSchema.required) expect(Object.keys(t.inputSchema.properties)).toContain(k); }
   });
   test("each tool is the words of its command", async () => {
@@ -74,6 +74,9 @@ describe("mission mcp: the messages", () => {
     await handle(call("rules", { mission: m }), f.run, AGENT);
     await handle(call("send", { mission: "p/t", text: "hi" }), f.run, AGENT);
     await handle(call("send", { mission: "p/t", text: "why?", ask: true }), f.run, AGENT);
+    await handle(call("doer", { mission: m, action: "start", brief: "build a", model: "codex/gpt-5", mode: "auto-review", second: "two legs", why: "w" }), f.run, AGENT);
+    await handle(call("doer", { mission: m, action: "stop", id: "abc", why: "moved" }), f.run, AGENT);
+    await handle(call("doer", { mission: m, action: "set", effort: "low" }), f.run, AGENT);
     await handle(call("term", { command: ["sudo", "true"] }), f.run, AGENT);
     await handle(call("term", { command: ["sudo", "dnf", "install", "jq"], name: "jq", wait: "5" }), f.run, AGENT);
     await handle(call("terms", {}), f.run, AGENT);
@@ -92,6 +95,8 @@ describe("mission mcp: the messages", () => {
       ["log", m, "-", "note: n"], ["close", m, "a.1", "done abc"], ["note", m, "a", "found: f"],
       ["claim", m, "a.ts", "b/"], ["who"], ["who", "a.ts"],
       ["free", m, "a.ts"], ["free", m, "--all"], ["rules", m], ["send", "p/t", "hi"], ["send", "p/t", "why?", "--ask"],
+      ["doer", "start", m, "build a", "--model", "codex/gpt-5", "--mode", "auto-review", "--second", "two legs", "--why", "w"],
+      ["doer", "stop", m, "--id", "abc", "--why", "moved"], ["doer", "set", m, "--effort", "low"],
     ]);
   });
   test("a tool's answer: out then err, isError on a failing exit; a missing argument runs nothing", async () => {
@@ -130,13 +135,13 @@ describe("mission mcp: the messages", () => {
     const w: any = await handle(call("note", { mission: "p/s", leg: "a", text: "found: x" }), f.run, {});
     expect(w.result.isError).toBe(true);
     expect(w.result.content[0].text).toContain("no PASEO_AGENT_ID");
-    for (const [n, a] of [["send", { mission: "p/t", text: "hi" }], ["free", { mission: "p/s", all: true }]] as const) expect(((await handle(call(n, a), f.run, {})) as any).result.isError).toBe(true);
+    for (const [n, a] of [["send", { mission: "p/t", text: "hi" }], ["free", { mission: "p/s", all: true }], ["doer", { mission: "p/s", action: "stop" }]] as const) expect(((await handle(call(n, a), f.run, {})) as any).result.isError).toBe(true);
     await handle(call("road", { mission: "p/s" }), f.run, {});
     await handle(call("who", {}), f.run, {});
     await handle(call("rules", { mission: "p/s" }), f.run, {});
     expect(f.calls).toEqual([["road", "p/s"], ["who"], ["rules", "p/s"]]);
   });
-  test("the tools are the ones in TOOLS, no more", () => { expect(TOOLS.length).toBe(13); });
+  test("the tools are the ones in TOOLS, no more", () => { expect(TOOLS.length).toBe(14); });
 });
 
 describe("mission mcp: the framing", () => {
@@ -240,7 +245,7 @@ describe("mission mcp: the real program over stdio", () => {
     expect(code).toBe(0);
     const out = got.trim().split("\n").map((l) => JSON.parse(l));
     expect(out.map((o) => o.id)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    expect(out[1].result.tools.length).toBe(13);
+    expect(out[1].result.tools.length).toBe(14);
     expect(out[2].result).toEqual({ content: [{ type: "text", text: "ledger demo/one: open s1 (check: proxy, fails first: yes)" }], isError: false });
     expect(out[3].result.isError).toBe(false);
     const road = spawnSync(process.execPath, [main, "road", "demo/one"], { env, cwd: proj, encoding: "utf8" });

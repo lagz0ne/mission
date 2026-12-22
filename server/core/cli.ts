@@ -5,6 +5,7 @@ import { type Ctx, Die } from "./ctx.ts";
 import { cmdBoard } from "./board.ts";
 import { cmdClaim, cmdFree, cmdWho } from "./claims.ts";
 import { cmdDoctor } from "./doctor.ts";
+import { cmdDoer } from "./doer-cmds.ts";
 import { cmdAdopt, cmdList, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdStatus, cmdWorktree } from "./lead-cmds.ts";
 import { cmdClose, cmdLedger, cmdLeg, cmdLog, cmdOpen, cmdRoad } from "./ledger-cmds.ts";
 import { cmdCard, cmdNews } from "./news-card.ts";
@@ -17,6 +18,8 @@ export interface Deps {
   agentId?: string;
   /** Trusted binding from home for a lead whose agent record lives on another host. */
   linkedMission?: string;
+  /** true when the lead of the mission runs on another host (server/lead-tokens.ts); unset: none */
+  farLeadOf?(mission: string): boolean;
   /** false: no real terminal (a caller with no agent id reads only); unset: code in this process */
   tty?: boolean;
   taskActor?: string;
@@ -36,13 +39,13 @@ export const COMMANDS: Record<string, Cmd> = {
   open: cmdOpen, log: cmdLog, close: cmdClose, ledger: cmdLedger, leg: cmdLeg, road: cmdRoad, news: cmdNews, card: cmdCard, rules: cmdRules,
   claim: cmdClaim, free: cmdFree, who: cmdWho,
   // these talk to Paseo
-  adopt: cmdAdopt, doctor: cmdDoctor, start: cmdStart, new: cmdNew, send: cmdSend, status: cmdStatus, list: cmdList, retire: cmdRetire, board: cmdBoard, reporter: cmdReporter, worktree: cmdWorktree,
+  adopt: cmdAdopt, doctor: cmdDoctor, start: cmdStart, new: cmdNew, send: cmdSend, status: cmdStatus, list: cmdList, retire: cmdRetire, board: cmdBoard, reporter: cmdReporter, worktree: cmdWorktree, doer: cmdDoer,
 };
 
 export async function runCli(argv: string[], deps: Deps): Promise<Result> {
   let stdout = "", stderr = "", port: PaseoPort | null = null;
   const c: Ctx = {
-    cfg: deps.cfg, linkedMission: deps.linkedMission, ...(deps.tty !== undefined ? { tty: deps.tty } : {}), cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
+    cfg: deps.cfg, linkedMission: deps.linkedMission, ...(deps.farLeadOf !== undefined ? { farLeadOf: deps.farLeadOf } : {}), ...(deps.tty !== undefined ? { tty: deps.tty } : {}), cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
     w: (text) => { stdout += text + "\n"; deps.onOut?.(text + "\n"); },
     e: (text) => { stderr += text + "\n"; deps.onErr?.(text + "\n"); },
     check: deps.check, paseo: async () => (port ??= remember(await connect(deps.paseo))),

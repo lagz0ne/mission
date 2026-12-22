@@ -45,6 +45,10 @@ for (const [k, v] of Object.entries(raw)) if (typeof v === "string" && v !== "")
 const projects: Record<string, string> = {};
 if (raw.projects !== null && typeof raw.projects === "object") for (const [k, v] of Object.entries(raw.projects)) if (typeof v === "string") projects[k] = v.replace(tilde, home);
 const ctxMax = Number(env.MISSION_CTX_MAX ?? raw.ctxMax ?? 400000);
+// "doer": the doer's provider/model (left out: lead); "doerModes": the doer cap, the modes a lead may give a doer (left
+// out: auto, acceptEdits, auto-review), as server/core/config.ts reads them
+let doerModes: string[] | null = Array.isArray(raw.doerModes) && raw.doerModes.length > 0 ? [] : null;
+if (Array.isArray(raw.doerModes)) for (const x of raw.doerModes) if (doerModes !== null) doerModes = typeof x === "string" && x !== "" ? [...doerModes, x] : null;
 // "worktrees": a list of project names, or { <project>: { "setup": "<command>" } } (as server/core/config.ts reads it)
 const worktrees: Record<string, { setup: string }> = {}, mainOnly: string[] = [];
 if (Array.isArray(raw.worktrees)) { for (const p of raw.worktrees) if (typeof p === "string" && p !== "") worktrees[p] = { setup: "" }; }
@@ -90,6 +94,8 @@ const base: Config = {
   lead: env.MISSION_LEAD || (words.lead ?? "claude/claude-opus-5-5"),
   mode: env.MISSION_MODE || (words.mode ?? "auto"),
   thinking: env.MISSION_THINKING || (words.thinking ?? "high"),
+  ...(words.doer !== undefined ? { doer: words.doer } : {}),
+  ...(doerModes !== null ? { doerModes } : {}),
   reporterThinking: env.MISSION_REPORTER_THINKING || (words.reporterThinking ?? "high"),
   ctxMax: Number.isFinite(ctxMax) ? ctxMax : 400000,
   checkTimeout: String(env.MISSION_CHECK_TIMEOUT || raw.checkTimeout || 30),

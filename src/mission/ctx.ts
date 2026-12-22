@@ -252,7 +252,9 @@ export const missionDoers = operation({
   run: ({ cfg, host, agentIndex, agentFiles, text: t }, { input: m }: { input: { p: string; s: string } }): { id: string; created: string }[] => {
     const ours = (r: unknown): boolean => {
       const l = t.get(r, "labels"), mine = t.get(l, "role") === "doer" && t.str(t.get(l, "project")) === m.p && t.str(t.get(l, "mission")) === m.s;
-      return mine && t.get(r, "archivedAt") == null && t.get(r, "lastStatus") !== "closed";
+      // a birth tag that names another mission wins over the labels (mission doer start's liveDoers reads it so)
+      const born = t.get(t.get(t.get(r, "metadata"), "mission"), "key") ?? `${m.p}/${m.s}`;
+      return mine && born === `${m.p}/${m.s}` && t.get(r, "archivedAt") == null && t.get(r, "lastStatus") !== "closed";
     };
     // this home's records only, as server/core reads them; a file that is no JSON is no doer and hides none
     const home = `${cfg.paseoHome}/agents/`, out = new Map<string, string>();

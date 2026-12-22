@@ -121,6 +121,13 @@ export function portOn(c: any): PaseoPort {
     updateAgent: (id, change) => as("Failed to update agent", async () => { await c.updateAgent(id, change); }),
     setAgentMetadata: async (id, metadata) => { await c.setAgentMetadata(id, metadata); },
     archiveAgent: (id) => as("Failed to archive agent", async () => (await c.archiveAgent(id)).archivedAt),
+    cancelAgent: (id) => as("Failed to cancel agent", async () => { await c.cancelAgent(id); }),
+    // one call for each thing given (mission doer set): the mode, the model, the thinking option
+    setAgent: (id, ch) => as("Failed to set agent", async () => {
+      if (ch.mode !== undefined) await c.setAgentMode(id, ch.mode);
+      if (ch.model !== undefined) await c.setAgentModel(id, ch.model);
+      if (ch.thinking !== undefined) await c.setAgentThinkingOption(id, ch.thinking);
+    }),
     createWorkspace: async (dir, title, metadata) => {
       const r = await c.createWorkspace({ source: { kind: "directory", path: dir }, title, metadata });
       if (!r.workspace?.id) throw new Error(r.error ?? "no workspace");

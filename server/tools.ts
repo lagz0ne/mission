@@ -71,6 +71,13 @@ export const TOOLS: ToolSpec[] = [
   tool("adopt", "This chat becomes the lead of the mission. The only way to take over a mission by hand.", { mission: M }, (i) => [i.mission]),
   tool("reporter", "Start the reporter of a project, or show its lead.", { project: P }, (i) => [i.project]),
   tool("inbox", "The messages that wait for the lead of your mission, the oldest first, and when the next delivery goes.", { mission: M }, (i) => [i.mission]),
+  tool("doer", "Run your mission's doer (the lead's, inside the grants): start one with a brief (a second only with second, its reason; never a third), stop it (each open stream of its legs gets a line first; it is revoked and archived), or set its model, effort or mode. A mode above the doer cap (config doerModes) is the human's: an ask leg. Each writes a decided: line.",
+    { mission: M, action: z.enum(["start", "stop", "set"]).describe("start, stop or set"), brief: z.string().optional().describe("start: the doer's brief, from the page, in five parts"),
+      model: z.string().optional().describe("start: <provider>/<model>; set: the model"), effort: z.string().optional().describe("The thinking option, such as high"), mode: z.string().optional().describe("The permission mode, inside the doer cap"),
+      second: z.string().optional().describe("start: a second doer while one runs, and why"), id: z.string().optional().describe("stop, set: which doer, when there are two (a start of its id)"),
+      why: z.string().optional().describe("Why, for the decided: line; left out: by the lead") },
+    // an empty value is left out, as the stdio tool leaves it out (cmds/mcp.ts opt)
+    (i) => [i.action, i.mission, ...(i.action === "start" ? [i.brief ?? ""] : []), ...["model", "effort", "mode", "second", "id", "why"].flatMap((k) => (typeof i[k] === "string" && i[k] !== "" ? [`--${k}`, i[k]] : []))]),
 ];
 
 /** Runs a tool for an agent. The text is what the command line prints: stdout, then stderr. */

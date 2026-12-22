@@ -3,6 +3,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+/** The doer cap when the config file names none: claude's auto and codex's auto-review are one level (the lead, 12-22 09:0x). */
+export const DOER_MODES: readonly string[] = ["auto", "acceptEdits", "auto-review"];
+
 export interface Config {
   /** project name -> its folder */
   projects: Record<string, string>;
@@ -10,6 +13,10 @@ export interface Config {
   ledgerDir: string;
   /** provider/model of a new lead */
   lead: string;
+  /** provider/model of a new doer (mission doer start); none: the lead's */
+  doer?: string;
+  /** the modes a lead may give its doer (roles.md Grants: the mode cap); a mode above it is the human's; none: DOER_MODES */
+  doerModes?: string[];
   mode: string;
   thinking: string;
   reporterThinking: string;
@@ -145,6 +152,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     projects,
     ledgerDir: tilde(env.MISSION_LEDGER_DIR || str("ledgerDir", "~/.local/share/mission"), home),
     lead: env.MISSION_LEAD || str("lead", "claude/claude-opus-5-5"),
+    ...(typeof raw.doer === "string" && raw.doer !== "" ? { doer: raw.doer } : {}),
+    doerModes: Array.isArray(raw.doerModes) && raw.doerModes.length > 0 && raw.doerModes.every((x: unknown) => typeof x === "string" && x !== "") ? raw.doerModes.map(String) : [...DOER_MODES],
     mode: env.MISSION_MODE || str("mode", "auto"),
     thinking: env.MISSION_THINKING || str("thinking", "high"),
     reporterThinking: env.MISSION_REPORTER_THINKING || str("reporterThinking", "high"),

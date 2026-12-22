@@ -145,7 +145,7 @@ your edits to it stay; when that file goes, the next start puts Mission's own ba
    and `daemonHome` too (`app/README.md`); restart it after you change them.
 
 On Mission's daemon a lead started by `mission start` or `new` gets its rules as its system prompt, and the
-`mission mcp` server in its session (tools road, leg, open, log, close, note, claim, free, who, rules, send, term, terms). A
+`mission mcp` server in its session (tools road, leg, open, log, close, note, claim, free, who, rules, send, doer, term, terms). A
 harness Paseo drives with no system prompt (the ACP ones) still gets the rules in its first prompt. `mission adopt`
 gives neither yet: the lead runs `mission rules`. Other machines are hosts of Mission's daemon, as Paseo's hosts
 are (`scripts/hosts-smoke.ts` shows it). `mission start <mission> --host <label>` starts its lead on one, by its Paseo

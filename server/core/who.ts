@@ -67,10 +67,12 @@ export function whoIs(c: Ctx, m: { p: string; s: string; hd?: string }, a: { id:
   const doers = record === null ? [] : pageDoers(pageText({ hd, s: m.s })).flatMap(one);
   return roleOf({ key, id: a.id, tty: a.tty, record, doers, ...(a.remote !== undefined ? { remote: a.remote } : {}), ...(a.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) });
 }
-/** An agent's record here; a record is a JSON object with keys: null, a number or {} is none (as src/mission/who.ts reads it). */
+/** An agent's record here; a record is a JSON object with keys: null, a number or {} is none, and so is an archived one
+ *  (mission doer stop archives a doer: its Doer: line no longer gives it writes). As src/mission/who.ts reads it. */
 export function recordOf(c: Ctx, id: string): Record<string, any> | null {
   const found: unknown = id === "" ? null : agentRecord(c.cfg, id);
-  return found !== null && typeof found === "object" && !Array.isArray(found) && Object.keys(found).length > 0 ? found : null;
+  const r: Record<string, any> | null = found !== null && typeof found === "object" && !Array.isArray(found) && Object.keys(found).length > 0 ? found : null;
+  return r !== null && r.archivedAt == null ? r : null;
 }
 
 // Levels (roles-build.2): one map from a command to the lowest level that may run it, and one compare. The commands
@@ -82,12 +84,14 @@ export interface Act { cmd: string; state?: string; flags?: string[]; leg?: stri
 export const NEED: Record<string, 0 | 1 | 2 | 3> = {
   log: 0, "log --check": 1, "log --leg": 1, open: 1, close: 1, claim: 1, free: 1, "leg now": 1, "leg done": 1,
   "leg next": 2, "leg ask": 2, "leg cut": 2, "leg --after": 2, "leg --waits": 2, "leg --under": 2, "leg add": 2, "ledger --verify": 2, inbox: 2,
+  "doer start": 2, "doer stop": 2, "doer set": 2,
   retire: 3,
 };
 const WHAT: Record<string, string> = {
   log: "write a note", "log --check": "change a stream's check", "log --leg": "move a stream to a leg", open: "open a stream", close: "close a stream", claim: "claim files", free: "free files", "leg now": "take a leg", "leg done": "mark a leg done",
   "leg next": "move a leg to next", "leg ask": "make an ask leg", "leg cut": "cut a leg", "leg --after": "move a leg", "leg --waits": "set what a leg waits on",
   "leg --under": "put a leg under another", "leg add": "add a leg", "ledger --verify": "write check results", inbox: "read the inbox", retire: "retire",
+  doer: "run a doer", "doer start": "start a doer", "doer stop": "stop a doer", "doer set": "set a doer's model, effort or mode",
 };
 /** The key of the act that needs the most, and its level. */
 export function needOf(a: Act): { key: string; need: 0 | 1 | 2 | 3 } {

@@ -81,6 +81,7 @@ const argv = operation({
       case "free": return ["free", str(a.mission), ...(a.all === true ? ["--all"] : list(a.paths)), ...opt("--leg", a.leg)];
       case "who": return ["who", ...list(a.paths)];
       case "rules": return ["rules", str(a.mission)];
+      case "doer": return ["doer", str(a.action), str(a.mission), ...(str(a.action) === "start" ? [str(a.brief)] : []), ...opt("--model", a.model), ...opt("--effort", a.effort), ...opt("--mode", a.mode), ...opt("--second", a.second), ...opt("--id", a.id), ...opt("--why", a.why)];
       case "send": return ["send", str(a.mission), str(a.text), ...(a.ask === true ? ["--ask"] : []), ...(a.fyi === true ? ["--fyi"] : []), ...(a.now === true ? ["--now"] : [])];
       case "term": return ["term", ...opt("--name", a.name), "--wait", str(a.wait) || "9", "--", ...list(a.command)];
       case "terms": return ["terms", ...(str(a.read) !== "" ? ["--read", str(a.read)] : str(a.keys) !== "" ? ["--keys", str(a.keys), str(a.text), ...(a.enter === true ? ["--enter"] : [])] : [])];

@@ -19,7 +19,7 @@ export const VERSION = 4;
 /** So many whole commands run in the plugin at one time. One more is refused, and the bin runs it itself. */
 export const MAX_RUNS = 4;
 const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "run", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
-  "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule"];
+  "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule", "cancelAgent", "setAgent"];
 
 /** A whole command for the plugin to run: its arguments, the config the bin read, and who asks. */
 export interface RunRequest { argv: string[]; cfg: Config; agentId: string; taskActor: string }
@@ -83,7 +83,7 @@ export async function serveSocket(path: string, port: () => Promise<PaseoPort>, 
       }
       const m = q.m as keyof PaseoPort;
       if (!METHODS.includes(m)) { say(sock, { id: q.id, e: `no such call: ${String(q.m)}` }); return; }
-      port().then((p) => (p[m] as (...a: unknown[]) => Promise<unknown>)(...(Array.isArray(q.a) ? q.a : [])))
+      port().then((p) => { const f = p[m]; if (typeof f !== "function") throw new Error(`no such call: ${String(m)}`); return Reflect.apply(f, p, Array.isArray(q.a) ? q.a : []) as Promise<unknown>; })
         .then((r) => say(sock, { id: q.id, r: r ?? null }), (err) => say(sock, { id: q.id, e: words(err) }));
     });
   });

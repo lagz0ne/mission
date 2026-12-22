@@ -84,6 +84,8 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     updateAgent: async (id, change) => (await agentAt(id)).updateAgent(id, change),
     setAgentMetadata: async (id, metadata) => (await agentAt(id)).setAgentMetadata(id, metadata),
     archiveAgent: async (id) => (await agentAt(id)).archiveAgent(id),
+    cancelAgent: async (id) => { const p = await agentAt(id); if (!p.cancelAgent) throw new Error("the daemon of this agent cannot end its turn"); await p.cancelAgent(id); },
+    setAgent: async (id, change) => { const p = await agentAt(id); if (!p.setAgent) throw new Error("the daemon of this agent cannot set its model, effort or mode"); await p.setAgent(id, change); },
     createWorkspace: async (dir, title, metadata) => { const p = hostAt(metadata?.[HOST_KEY]); return p.createWorkspace(dir, title, metadata).then(made(spacesAt, p, (id: string) => id)); },
     setWorkspaceMetadata: async (id, metadata) => (await spaceAt(id)).setWorkspaceMetadata(id, metadata),
     setWorkspaceTitle: async (id, title) => (await spaceAt(id)).setWorkspaceTitle(id, title),

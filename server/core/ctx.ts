@@ -29,6 +29,8 @@ export interface Ctx {
   tty?: boolean;
   /** a far doer's call on its lead's token (x-mission-doer): a doer, not the lead */
   farDoer?: boolean;
+  /** true when the lead of the mission runs on another host (its token is in the lead tokens file here); unset: none */
+  farLeadOf?(mission: string): boolean;
   /** TASK_ACTOR, or "" */
   taskActor: string;
   now(): number;
@@ -178,7 +180,8 @@ export function missionDoers(cfg: Config, m: { p: string; s: string }): { id: st
     let r: Record<string, any> | null = null;
     try { const raw = readFileSync(f, "utf8"); if (raw.includes('"doer"')) r = JSON.parse(raw); } catch { /* none */ }
     const l = r?.labels ?? {};
-    if (r && l.role === "doer" && l.project === m.p && l.mission === m.s && r.archivedAt == null && r.lastStatus !== "closed") out.set(String(r.id ?? ""), String(r.createdAt ?? ""));
+    // a birth tag that names another mission wins over the labels (mission doer start's liveDoers reads it so)
+    if (r && l.role === "doer" && l.project === m.p && l.mission === m.s && (r.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}` && r.archivedAt == null && r.lastStatus !== "closed") out.set(String(r.id ?? ""), String(r.createdAt ?? ""));
   }
   return [...out].map(([id, created]) => ({ id, created }));
 }

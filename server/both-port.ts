@@ -11,8 +11,9 @@ export const LEAD_POINTER = 'Your lead rules are in your system prompt; the miss
 
 /** The commands that make or end a lead. With the other daemon running but not in the port because it did not connect
  *  in time (a socket that refuses is a daemon that is gone: a stale paseo.pid, no leads to miss), the reads miss its leads: start would make a second lead, and retire would
- *  free the claims and write "retired" while that lead still runs (Fable 12-15). They wait until it answers. */
-export const LEAD_WORDS: readonly string[] = ["start", "new", "adopt", "retire", "reporter"];
+ *  free the claims and write "retired" while that lead still runs (Fable 12-15). doer: its reads would miss a doer there,
+ *  and start would pass the doer cap (codex 12-22). They wait until it answers. */
+export const LEAD_WORDS: readonly string[] = ["start", "new", "adopt", "retire", "reporter", "doer"];
 /** "" when word may run; else why not. otherHome: the other daemon's home when it runs and timed out, else ""; double:
  *  it is in. */
 export function halfWrite(word: string, otherHome: string, double: boolean): string {

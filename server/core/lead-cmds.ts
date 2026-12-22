@@ -56,12 +56,12 @@ async function wsOld(c: Ctx, P: PaseoPort, m: Mission): Promise<string> {
   return others.length === 0 ? own : "";
 }
 /** A change that the bash CLI makes through its helper mission-meta: a failure is one line of that helper. */
-async function meta(c: Ctx, change: () => Promise<unknown>): Promise<boolean> {
+export async function meta(c: Ctx, change: () => Promise<unknown>): Promise<boolean> {
   try { await change(); return true; } catch (err) { c.e(`mission-meta: ${(err as Error).message}`); return false; }
 }
 const tagOf = (m: Mission): Record<string, any> => ({ mission: { key: `${m.p}/${m.s}`, project: m.p, slug: m.s } });
 /** The workspace of the mission: the one with its metadata, an old one that gets the metadata now, or a new one. */
-async function ws(c: Ctx, P: PaseoPort, m: Mission): Promise<string> {
+export async function ws(c: Ctx, P: PaseoPort, m: Mission): Promise<string> {
   let id = await wsFind(P, m);
   if (id === "") {
     id = await wsOld(c, P, m);

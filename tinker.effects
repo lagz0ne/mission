@@ -38,6 +38,7 @@ cmd.board value writes{}
 cmd.card value writes{}
 cmd.claim value writes{}
 cmd.doctor value writes{}
+cmd.doer value writes{}
 cmd.free value writes{}
 cmd.inbox value writes{}
 cmd.ledger value writes{}
@@ -92,6 +93,14 @@ doctor.doerFix value writes{}
 doctor.doerRows value writes{}
 doctor.lines value writes{}
 doctor.wsName value writes{}
+doer.args value writes{}
+doer.decided value writes{}
+doer.live value writes{}
+doer.pick value writes{}
+doer.set value writes{}
+doer.start value writes{}
+doer.startSays value writes{}
+doer.stop value writes{}
 lead.dirtyOf value writes{}
 lead.hostNote value writes{}
 lead.hostStart value writes{}

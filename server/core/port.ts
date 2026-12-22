@@ -71,6 +71,10 @@ export interface PaseoPort {
   setAgentMetadata(agentId: string, metadata: Record<string, any>): Promise<void>;
   /** gives the time of the archive */
   archiveAgent(agentId: string): Promise<string>;
+  /** ends the agent's running turn (Paseo's cancelAgent); only a port on a daemon has it (mission doer stop) */
+  cancelAgent?(agentId: string): Promise<void>;
+  /** sets the agent's model, thinking (effort) or mode, each one given (mission doer set) */
+  setAgent?(agentId: string, change: { model?: string; thinking?: string; mode?: string }): Promise<void>;
   createWorkspace(dir: string, title: string, metadata: Record<string, any>): Promise<string>;
   setWorkspaceMetadata(id: string, metadata: Record<string, any>): Promise<void>;
   setWorkspaceTitle(id: string, title: string): Promise<void>;
@@ -138,11 +142,13 @@ export function remember(p: PaseoPort): PaseoPort {
   const kept = new Map<string, Promise<any>>();
   const read = <T>(k: string, f: () => Promise<T>): Promise<T> => { if (!kept.has(k)) kept.set(k, f()); return kept.get(k) as Promise<T>; };
   const change = <A extends unknown[], T>(f: (...a: A) => Promise<T>) => async (...a: A): Promise<T> => { try { return await f(...a); } finally { kept.clear(); } };
+  const cancel = p.cancelAgent, setA = p.setAgent;
   return {
     agents: (v) => read("a:" + v, () => p.agents(v)), workspaces: (v) => read("w:" + v, () => p.workspaces(v)), schedules: () => read("s", () => p.schedules()),
     run: change((r) => p.run(r)), send: change((a, t, h) => p.send(a, t, h)), updateAgent: change((a, ch) => p.updateAgent(a, ch)),
     setAgentMetadata: change((a, m) => p.setAgentMetadata(a, m)), archiveAgent: change((a) => p.archiveAgent(a)),
     createWorkspace: change((d, t, m) => p.createWorkspace(d, t, m)), setWorkspaceMetadata: change((i, m) => p.setWorkspaceMetadata(i, m)),
     setWorkspaceTitle: change((i, t) => p.setWorkspaceTitle(i, t)), archiveWorkspace: change((i) => p.archiveWorkspace(i)), createWorktree: change((r) => p.createWorktree(r)), pauseSchedule: change((i) => p.pauseSchedule(i)),
+    ...(cancel ? { cancelAgent: change((a: string) => cancel(a)) } : {}), ...(setA ? { setAgent: change((a: string, ch: { model?: string; thinking?: string; mode?: string }) => setA(a, ch)) } : {}),
   };
 }

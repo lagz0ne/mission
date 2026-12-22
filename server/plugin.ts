@@ -14,6 +14,7 @@ import { loginEnv } from "./shell-env.ts";
 import { isolatedOpen, needsClaudeExclusions } from "./isolated.ts";
 import { type Runner, serveSocket } from "./socket.ts";
 import { halfWrite, LEAD_WORDS } from "./both-port.ts";
+import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
 import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
 import { z } from "zod";
@@ -81,7 +82,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     };
     return {
       agents: w(p.agents), workspaces: w(p.workspaces), run: w(p.run), send: w(p.send), updateAgent: w(p.updateAgent), setAgentMetadata: w(p.setAgentMetadata),
-      archiveAgent: w(p.archiveAgent), createWorkspace: w(p.createWorkspace), setWorkspaceMetadata: w(p.setWorkspaceMetadata), setWorkspaceTitle: w(p.setWorkspaceTitle),
+      archiveAgent: w(p.archiveAgent), ...(p.cancelAgent ? { cancelAgent: w(p.cancelAgent) } : {}), ...(p.setAgent ? { setAgent: w(p.setAgent) } : {}), createWorkspace: w(p.createWorkspace), setWorkspaceMetadata: w(p.setWorkspaceMetadata), setWorkspaceTitle: w(p.setWorkspaceTitle),
       archiveWorkspace: w(p.archiveWorkspace), createWorktree: w(p.createWorktree), schedules: w(p.schedules), pauseSchedule: w(p.pauseSchedule),
       ...(p.openTerminal ? { openTerminal: w(p.openTerminal) } : {}), ...(p.followTerminal ? { followTerminal: w(p.followTerminal) } : {}), ...(p.killTerminal ? { killTerminal: w(p.killTerminal) } : {}), ...(p.listTerminals ? { listTerminals: w(p.listTerminals) } : {}), ...(p.captureTerminal ? { captureTerminal: w(p.captureTerminal) } : {}), ...(p.typeTerminal ? { typeTerminal: w(p.typeTerminal) } : {}),
     };
@@ -169,7 +170,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       });
       try {
         const cfg = config();
-        const result = await runTool(spec, input, agent.id, { cfg, check, paseo: LEAD_WORDS.includes(spec.command) ? guarded(spec.command) : paseo });
+        const result = await runTool(spec, input, agent.id, { cfg, check, paseo: LEAD_WORDS.includes(spec.command) ? guarded(spec.command) : paseo, farLeadOf: (k) => tokenStore(leadTokensFile(cfg.ledgerDir)).has((x) => x.mission === k) !== null });
         if (spec.command === "doctor") result.text += (await readinessAt(cfg, env)).join("\n") + "\n";
         return result;
       }
@@ -233,7 +234,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
         const argv = [spec.command, ...spec.argv(args.data)];
         if (spec.command === "road" && input.all) argv.push("--all");
         const result = await runCli(argv, {
-          cfg: current, agentId, cwd: request.cwd, paseo,
+          cfg: current, agentId, cwd: request.cwd, paseo, farLeadOf: (k) => tokenStore(leadTokensFile(current.ledgerDir)).has((x) => x.mission === k) !== null,
           check: (dir, cmd, seconds) => runCheckProcess(dir, cmd, seconds, { ...clean.env, MISSION_IN_CHECK: "1" }),
         });
         return { text: result.stdout + result.stderr, isError: result.code !== 0,

@@ -4,6 +4,7 @@ import { capsule, type Operation, operation } from "@tinkered/core";
 import { cmdBoard, cmdList, cmdStatus } from "./board.ts";
 import { cmdClaim, cmdFree, cmdWho } from "./claims.ts";
 import { type Caller, caller, cfg, host, paseo } from "./deps.ts";
+import { cmdDoer } from "./doer-cmds.ts";
 import { cmdDoctor } from "./doctor.ts";
 import { cmdInbox } from "./inbox.ts";
 import { Die, PaseoFail } from "./fail.ts";
@@ -22,7 +23,7 @@ const main = operation({
   label: "mission.main",
   depends: {
     caller: caller.controller, host: host.required, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
-    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox,
+    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
     d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}), ...(input.tool ? { tool: true } : {}) });
@@ -51,6 +52,7 @@ const main = operation({
         case "send": code = await d.cmdSend.run({ input: a }); break;
         case "inbox": d.cmdInbox.run({ input: a }); break;
         case "retire": code = await d.cmdRetire.run({ input: a }); break;
+        case "doer": await d.cmdDoer.run({ input: a }); break;
         case "adopt": code = await d.cmdAdopt.run({ input: a }); break;
         case "reporter": code = await d.cmdReporter.run({ input: a }); break;
         case "term": code = await d.cmdTerm.run({ input: a }); break;
