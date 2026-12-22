@@ -65,7 +65,7 @@ In the ledger: `mission ledger mission/reverse-inspector --verify`. Nothing buil
 3. Run `mission ledger mission/reverse-inspector --verify`; close screen.x, look.x, errors.x, picture.x, acts.x, panel.x.
 
 ## Waiting on the human
-- none
+- none. Panel live: the human chose (12-22) to wait for plugin-paseo's switch-over; mission-test stays disabled.
 
 ## Traps
 - `vp fmt` wraps at 100, the repo is at 120: do not run it on whole files (it rewraps old code).
