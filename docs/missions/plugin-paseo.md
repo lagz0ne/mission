@@ -1,7 +1,8 @@
 # Mission: plugin-paseo
 
 Lead: `mission status mission/plugin-paseo`.
-Mode: mediator (2026-12-21). Doer: d2673e9c-0aca-436a-88c2-cf3f49130e59 (2026-12-21).
+Mode: mediator (2026-12-21).
+Doer: d2673e9c-0aca-436a-88c2-cf3f49130e59 (2026-12-21).
 Accepted: 2026-12-17, the human: "yes" (to this page as shown inline, row 9's push included).
 
 The human, 2026-12-17: "mission -> paseo via paseo connections, and paseo -> mission via mission plugin". Then: "the
@@ -59,8 +60,14 @@ The [isolation acceptance criteria](isolated.md) remain part of this mission.
 - For the managed path, check both ends before starting or moving a lead. A missing
   Mission launch configuration or incompatible capabilities must give a concrete reason.
   No silent fallback to an unmanaged launch. Existing leads keep working through the transition.
-- Use one home for the ledger and grants. The receiving installation owns local execution,
-  including provider sign-in. Do not copy personal settings or credentials between machines.
+- Use one home for the ledger and grants. The receiving installation owns local execution.
+  Accounts (the human's design, 12-22, through mission/app): for each account the user picks share
+  (Mission copies the login to the hosts the user picks) or connect on its own (each host signs in itself).
+  Nothing is copied unless the user shares that account. Never copy personal settings.
+  A move carries a shared account's grant and leaves an own-sign-in account to the destination.
+- Work tools (the human, 12-22, through mission/app): before a start or a move, the preflight checks the
+  mission's work tools on the target host (for example its project's gh account). It names each missing
+  tool, so the app can offer carry over (shared account) or mint a new one. No lead starts without its tools.
 - Planned migrate test (human's yes, 2026-12-22): the human moves a running mission from B to C while both are up.
   C passes its checks before the move. The lead on C keeps the same mission key, ledger, claims and queued messages.
   Only one lead writes at the cutover. A late call from B is refused. If C's checks fail, B and its lead stay as they were.
