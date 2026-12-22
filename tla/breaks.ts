@@ -39,4 +39,5 @@ export const breaks: readonly Break[] = [
   { model: "mail", rule: "takenNotSentAgain", file: MAIL, old: "open: unfinished.filter((b) => !took.has(b.id)), finish: unfinished.filter((b) => took.has(b.id))", next: "open: unfinished, finish: []" },
   { model: "app/host-list", rule: "readEnds", file: HOSTS, old: 'list.set({ state: "done", self: read.self.label, hosts: read.hosts, error: "" });', next: "list.set({ ...list.get(), hosts: read.hosts });" },
   { model: "app/host-list", rule: "pageIsTrue", file: HOSTS, old: "hosts: now.hosts.map((one) => (one.registrationId === registration ? turned : one)),", next: "hosts: [...now.hosts, turned]," },
+  { model: "app/host-list", rule: "pageIsTrue", file: HOSTS, old: '{ method: "removeHost", args: [registration] }', next: '{ method: "removeHost", args: [list.get().hosts.at(-1)?.registrationId ?? registration] }' },
 ];

@@ -8,7 +8,13 @@ import { addHost, dropHost, loadHosts, turnHost } from "../../app/src/paseo/host
 import { wired } from "../op.ts";
 
 type Host = { registrationId: string; status: string };
-type Asked = { method: string; answer: unknown; served: boolean; settle: (answer: unknown) => void };
+/** A call as the app asked it: the daemon does what its arguments say, not what the model thinks was meant. */
+type Call =
+  | { method: "listHosts"; args: [] }
+  | { method: "addHost"; args: [{ connection: string }] }
+  | { method: "updateHost"; args: [string, { enabled: boolean }] }
+  | { method: "removeHost"; args: [string] };
+type Asked = { call: Call; answer: unknown; served: boolean; settle: (answer: unknown) => void };
 
 let daemon: Host[] = [{ registrationId: "h1", status: "online" }];
 let list = { state: "idle", self: "", hosts: [] as Host[], error: "" };
@@ -17,7 +23,7 @@ let did: string[] = [];
 
 const given = {
   list: { get: () => list, set: (next: typeof list): void => { list = next; } },
-  call: { run: ({ input }: { input: { method: string } }) => new Promise((settle) => { wire = [...wire, { method: input.method, answer: null, served: false, settle }]; }) },
+  call: { run: ({ input }: { input: Call }) => new Promise((settle) => { wire = [...wire, { call: input, answer: null, served: false, settle }]; }) },
 };
 const read = wired<object, unknown>(loadHosts, given), drop = wired<object, unknown>(dropHost, given);
 const connect = wired<object, unknown>(addHost, given), turn = wired<object, unknown>(turnHost, given);
@@ -32,16 +38,26 @@ export const turnOff = (): void => { if (once("turn") && daemon.some((h) => h.re
 export const serve = (): void => {
   const at = wire.findIndex((x) => !x.served), asked = wire[at];
   if (asked === undefined) return;
+  const { call } = asked;
   const answer = (): unknown => {
-    const off = { registrationId: "h1", status: "disabled" }, added = { registrationId: "h2", status: "online" };
-    switch (asked.method) {
+    switch (call.method) {
       case "listHosts": return { kind: "done", value: { self: { label: "me" }, hosts: daemon } };
-      case "removeHost": daemon = daemon.filter((h) => h.registrationId !== "h1"); return { kind: "done", value: null };
-      case "addHost": daemon = [...daemon, added]; return { kind: "done", value: added };
-      default:
-        if (!daemon.some((h) => h.registrationId === "h1")) return { kind: "failed", error: "gone" };
-        daemon = daemon.map((h) => (h.registrationId === "h1" ? off : h));
-        return { kind: "done", value: off };
+      case "removeHost": {
+        const [id] = call.args;
+        daemon = daemon.filter((h) => h.registrationId !== id);
+        return { kind: "done", value: null };
+      }
+      case "addHost": {
+        const added = { registrationId: call.args[0].connection.slice("ssh://".length), status: "online" };
+        daemon = [...daemon, added];
+        return { kind: "done", value: added };
+      }
+      case "updateHost": {
+        const [id, { enabled }] = call.args, turned = { registrationId: id, status: enabled ? "online" : "disabled" };
+        if (!daemon.some((h) => h.registrationId === id)) return { kind: "failed", error: "gone" };
+        daemon = daemon.map((h) => (h.registrationId === id ? turned : h));
+        return { kind: "done", value: turned };
+      }
     }
   };
   const said = answer();
@@ -59,7 +75,7 @@ export const land = (): void => {
 const shown = (hosts: readonly Host[]): string => hosts.map((h) => h.registrationId + h.status).sort().join();
 
 /** Rule: a read whose answer landed is over: the list does not stay loading. */
-export const readEnds = (): boolean => !did.includes("load") || wire.some((x) => x.method === "listHosts") || list.state === "done";
+export const readEnds = (): boolean => !did.includes("load") || wire.some((x) => x.call.method === "listHosts") || list.state === "done";
 
 /** Rule: once the list was read and no answer is out, it is the daemon's own. */
 export const pageIsTrue = (): boolean => list.state !== "done" || wire.length > 0 || shown(list.hosts) === shown(daemon);

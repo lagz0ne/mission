@@ -1,6 +1,7 @@
 // Notes to a lead, from the send to the lead, with a crash of the mediator at any write or send (src/mission/mail.ts, on
 // the steps of one look of server/mediator.ts).
-// Bounds: 2 notes, one change of lead (with a time of no lead between), a crash after any effect of a look (2 notes make 5
+// Bounds: 2 notes, one change of lead (with a time of no lead between; the old lead stays on its daemon's list until it is
+// archived, or for good), a crash after any effect of a look (2 notes make 5
 // at most), a lead idle or busy, a look before or after the window closes, one word of the human.
 // Leaves out: a lead or a note that changes in the middle of a look, fyi notes, hosts out of reach, how a delivery meets a
 // running turn (a hold only delays it), and a receipt Paseo keeps pending: the mediator voids that delivery after a minute,
@@ -17,6 +18,8 @@ const SOON = Date.parse("2026-12-22T00:01:00Z"), LATE = SOON + WINDOW;
 
 let lines: Line[] = [];
 let lead: "one" | "" | "two" = "one";
+/** The first lead is on its daemon's list: a delivery written for it still goes to it, though another agent leads now. */
+let oneListed = true;
 /** What Paseo took: the agent, the message id and its notes. */
 let taken: { agent: string; id: string; members: string[] }[] = [];
 let sentAgain = false;
@@ -30,6 +33,7 @@ export const send = (): void => {
 /** The human writes to the lead: it goes at once, and closes the window it falls in. */
 export const humanSpeaks = (): void => { if (lead !== "" && said("human").length === 0) lines = [...lines, msg("w", "human"), { kind: "delivered", id: "w" }]; };
 export const leadGoes = (): void => { if (lead === "one") lead = ""; };
+export const oneArchived = (): void => { if (lead !== "one") oneListed = false; };
 export const leadStarts = (): void => { if (lead === "") lead = "two"; };
 
 /** One look; it dies after `effects` writes and sends (5: it ends). An idle lead waits for no window, so soon is enough. */
@@ -43,7 +47,7 @@ export const look = (effects: 1 | 2 | 3 | 4 | 5, when: "soon, idle" | "soon, bus
   };
   const deliver = (b: Batch): boolean => {
     const agent = b.agent ?? "";
-    if (agent !== lead) { write({ kind: "void", id: b.id, agent }); return false; }
+    if (agent === "one" && !oneListed) { write({ kind: "void", id: b.id, agent }); return false; }
     if (dead()) return false;
     left -= 1;
     if (lines.some((l) => l.kind === "delivered" && l.batch === b.id)) sentAgain = true;
