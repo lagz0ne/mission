@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { allCases } from "../test/all-cases.ts";
 import { bashEnv, prepareBash } from "../test/bash-world.ts";
-import { buildWorld, changes, fixtures, GOLDEN, ROOT, settle, snapshot, STATE } from "../test/world.ts";
+import { buildWorld, changes, fixtures, GOLDEN, GOLDEN_ROOT, ROOT, settle, snapshot, STATE } from "../test/world.ts";
 
 const BIN = process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin");
 const only = process.argv[2];
@@ -30,7 +30,8 @@ for (const c of allCases(fixtures())) {
     return { ...st, stdout: r.stdout, stderr: r.stderr, code: r.status };
   });
   const out = { name: c.name, steps, wrote: changes(before, snapshot(ROOT + "/ledgers")), paseo: readCalls() };
-  writeFileSync(join(GOLDEN, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json"), JSON.stringify(out, null, 1) + "\n");
+  // the golden file holds the world's fixed path (GOLDEN_ROOT), not this run's
+  writeFileSync(join(GOLDEN, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json"), (JSON.stringify(out, null, 1) + "\n").split(ROOT).join(GOLDEN_ROOT));
   console.log(`${c.name}: ${steps.length} steps`);
 }
 function readCalls(): unknown[] { return JSON.parse(readFileSync(STATE, "utf8")).calls; }

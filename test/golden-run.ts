@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Case, Step } from "./cases.ts";
 import { loadState } from "./fake-paseo.ts";
 import { listed, noAge, questioned } from "./golden-delta.ts";
-import { buildWorld, changes, GOLDEN, NOW, ROOT, settle, snapshot, STATE } from "./world.ts";
+import { buildWorld, changes, GOLDEN, GOLDEN_ROOT, NOW, readGold, ROOT, settle, snapshot, STATE } from "./world.ts";
 
 export interface Ran { stdout: string; stderr: string; code: number }
 /** A golden file: each step as the bash CLI ran it, the ledger lines it wrote, the calls it made to Paseo. */
@@ -17,7 +17,7 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
   const delta = o.delta ?? ((s: string) => s), dir = o.dir ?? GOLDEN;
   const file = join(dir, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json");
   expect(existsSync(file), `no golden file for "${c.name}": run bun scripts/golden-record.ts`).toBe(true);
-  const read: Gold = JSON.parse(readFileSync(file, "utf8")), gold = o.fix ? o.fix(c.name, read) : read;
+  const read: Gold = readGold(file), gold = o.fix ? o.fix(c.name, read) : read;
   buildWorld();
   c.prep?.();
   if (c.setup) { const st = loadState(STATE); c.setup(st); writeFileSync(STATE, JSON.stringify(st, null, 1)); }
@@ -26,7 +26,8 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
   if (o.record) {
     const steps: Gold["steps"] = [];
     for (const st of c.steps) { const r = await exec(st, st.env?.FAKE_EPOCH ? Number(st.env.FAKE_EPOCH) * 1000 : NOW); settle(); steps.push({ argv: [...st.argv], stdout: r.stdout, stderr: r.stderr, code: r.code }); }
-    writeFileSync(o.record, JSON.stringify({ name: c.name, steps, wrote: changes(before, snapshot(ROOT + "/ledgers")), paseo: loadState(STATE).calls }, null, 1) + "\n");
+    // the golden file holds the world's fixed path (GOLDEN_ROOT), not this run's
+    writeFileSync(o.record, (JSON.stringify({ name: c.name, steps, wrote: changes(before, snapshot(ROOT + "/ledgers")), paseo: loadState(STATE).calls }, null, 1) + "\n").split(ROOT).join(GOLDEN_ROOT));
     return;
   }
   for (let i = 0; i < c.steps.length; i++) {

@@ -1,14 +1,36 @@
 // The test world: a fixed folder with scrubbed ledgers, made-up projects, agents and cards. The bash CLI (when the
 // golden files are recorded) and the new core (in the tests) both run in it, with the same fixed clock.
 import { Database } from "bun:sqlite";
-import { cpSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Config, loadConfig } from "../server/core/config.ts";
 import { collate } from "../server/core/jq.ts";
 import { legs, lstate, parseLedger } from "../server/core/ledger.ts";
 
-export const ROOT = "/tmp/mission-golden";
+/** The world's path as the golden files hold it. */
+export const GOLDEN_ROOT = "/tmp/mission-golden";
+/** The world of this run: a folder of its own, so runs in other checkouts never wait for it (they did, on the lock
+ *  below, for minutes). It has GOLDEN_ROOT's length, so output padded to a path's width stays the same. */
+export const ROOT = worldRoot();
+function worldRoot(): string {
+  // under bun test: inside the run's own temp dir (scripts/test-tmp.preload.ts), which goes when the run ends
+  const run = tmpdir();
+  if (/^\/tmp\/mt-[^/]+$/.test(run) && run.length + 2 <= GOLDEN_ROOT.length) return join(run, "w".repeat(GOLDEN_ROOT.length - run.length - 1));
+  const dir = mkdtempSync("/tmp/mg-");
+  process.on("exit", () => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } });
+  // a run cut short leaves its folder: one of this user untouched for 6 hours goes
+  for (const n of readdirSync("/tmp")) {
+    if (!n.startsWith("mg-") || join("/tmp", n) === dir) continue;
+    try { const s = lstatSync(join("/tmp", n)); if (s.isDirectory() && s.uid === process.getuid?.() && s.mtimeMs < Date.now() - 6 * 3_600_000) rmSync(join("/tmp", n), { recursive: true, force: true }); } catch { /* not ours */ }
+  }
+  return join(dir, "w".repeat(Math.max(1, GOLDEN_ROOT.length - dir.length - 1)));
+}
+/** A golden file's text with the world's path of this run in it. */
+export const goldText = (text: string): string => text.split(GOLDEN_ROOT).join(ROOT);
+/** A golden file, read for this run's world. */
+export const readGold = (file: string): any => JSON.parse(goldText(readFileSync(file, "utf8")));
 /** the state of the made-up Paseo */
 export const STATE = ROOT + "/paseo.json";
 export const NOW = Date.parse("2026-12-01T04:00:00Z");
