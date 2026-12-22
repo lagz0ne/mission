@@ -107,9 +107,38 @@ const doer = (
   };
 };
 
-/** The doers given (`<slug>: <status>`), as the daemon lists them; none given: none. */
-const doersListed = (doers: Record<string, string> = {}) =>
-  JSON.parse(JSON.stringify(Object.entries(doers).map(([slug, status]) => doer(slug, status))));
+/** A doer given in full: its status, the leg it works on (its label), and whether it waits on a permission. */
+export type DoerGiven = { status: string; leg?: string; waits?: boolean };
+
+/** The doers given (`<slug>: <status>`, or in full), as the daemon lists them; none given: none. */
+const doersListed = (doers: Record<string, string | DoerGiven> = {}) =>
+  JSON.parse(
+    JSON.stringify(
+      Object.entries(doers).map(([slug, given]) => {
+        const full = typeof given === "string" ? { status: given } : given;
+        const one = doer(slug, full.status);
+        return {
+          ...one,
+          agent: {
+            ...one.agent,
+            labels: { ...one.agent.labels, ...(full.leg ? { leg: full.leg } : {}) },
+            pendingPermissions: full.waits
+              ? [
+                  {
+                    id: "p1",
+                    provider: "claude",
+                    name: "Bash",
+                    kind: "tool",
+                    title: "Run a command",
+                    detail: { type: "shell", command: "bun run build" },
+                  },
+                ]
+              : [],
+          },
+        };
+      }),
+    ),
+  );
 
 /** The daemon's hosts when a test has far leads: one linked host, online. */
 const farHosts = {
@@ -148,7 +177,7 @@ export async function openMission(
     missions: Mission[];
     leads?: Record<string, string>;
     /** The missions' doers (the pair), by slug: their status; the doer's id `doer-<slug>`. */
-    doers?: Record<string, string>;
+    doers?: Record<string, string | DoerGiven>;
     hold?: Record<string, Promise<void>>;
     pageFails?: number;
     pageGate?: { held: Promise<void> };

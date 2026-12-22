@@ -1,36 +1,26 @@
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-// A pair mission's two chats (mission/mediator-2, pair.4; the human, 12-21 15:10): wide, the lead's and the doer's side
-// by side; narrow, one fills the chat area and a two-part toggle "Lead | Doer" over it picks which.
+// A mission's doer on the one mission screen (pair-phone; the human, 12-22 04:3x and 05:5x): the lead's chat fills the
+// screen, and the doer's row over its box opens the doer: wide, docked in the brief; on a phone, full screen with
+// "‹ Lead" back. None kept: the lead's chat alone.
 
-/** Which chat of a pair fills a narrow chat area, by mission ("<project>/<slug>"); none kept: the lead's. */
-export const pairSide = data<Readonly<Record<string, "lead" | "doer">>>({
-  label: "chats.pairSide",
+/** How a mission's doer shows, by mission ("<project>/<slug>"): docked in the brief, or full screen; none: not shown. */
+export const doerShown = data<Readonly<Record<string, "dock" | "full">>>({
+  label: "chats.doerShown",
   initial: {},
 });
 
-/**
- * What the human last saw of each chat of a pair, by agent id: its change time then. A side's agent changed since (a
- * new message, or a new state) while the other side filled the area: that side of the toggle is in medium weight.
- */
-export const pairSeen = data<Readonly<Record<string, string>>>({
-  label: "chats.pairSeen",
-  initial: {},
-});
-
-/** Shows one chat of a pair, and keeps what the human saw of each agent until now (by id: its change time). */
-export const seePair = operation({
-  label: "chats.seePair",
-  input: z.object({
-    key: z.string(),
-    side: z.enum(["lead", "doer"]),
-    seen: z.record(z.string(), z.string()),
-  }),
-  depends: { side: pairSide.controller, seen: pairSeen.controller },
-  run: ({ side, seen }, { input }) => {
-    side.update((all) => ({ ...all, [input.key]: input.side }));
-    seen.update((all) => ({ ...all, ...input.seen }));
-    return input.side;
+/** Shows a mission's doer docked or full screen, or shuts it (""). */
+export const showDoer = operation({
+  label: "chats.showDoer",
+  input: z.object({ key: z.string(), how: z.enum(["dock", "full", ""]) }),
+  depends: { shown: doerShown.controller },
+  run: ({ shown }, { input }) => {
+    shown.update((all) => {
+      const rest = Object.fromEntries(Object.entries(all).filter(([key]) => key !== input.key));
+      return input.how === "" ? rest : { ...rest, [input.key]: input.how };
+    });
+    return input.how;
   },
 });

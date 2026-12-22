@@ -32,6 +32,7 @@ import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
 import { leadOf } from "@/paseo/lead-of";
 import { MissionSpace } from "@/paseo/spaces-screen";
+import { listKit, terminalList } from "@/paseo/terminals";
 import { keys } from "@/shell/keys";
 import {
   activeDays,
@@ -50,7 +51,7 @@ import { Admin } from "./admin";
 import { Bar } from "./bar";
 import { BriefMore, HowItRuns } from "./brief-more";
 import { MenuGroups } from "./menu-groups";
-import { pairSeen, pairSide, seePair } from "./pair";
+import { doerShown, showDoer } from "./pair";
 import { PlaceFrame, PlaceMenu } from "./place-panes";
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
@@ -422,15 +423,15 @@ function AskLine(props: {
   );
 }
 
-/** A pair mission's lead and doer (the human, 12-21 14:40: "make this model first class ... both important"). */
-type Pair = { lead: Agent; doer: Agent };
-
 /**
- * The lead's chat, the screen a mission with a lead opens on; on a phone, the brief is a swipe away beside it. A pair
- * (its doer by doerOf, its lead here): the lead's chat and the doer's, each with its own box; side by side and equal
- * when wide, one at a time when narrow, here or on a linked host. No doer: the lead's chat alone, as before.
+ * A mission's doer (doerOf), once its chat can be read: here, or on its linked host once homes routes it there
+ * (far-homes.ts). None: a solo mission.
  */
-function ChatPane({ project, slug, lead }: Key & { lead: string }) {
+function DoerOf({
+  project,
+  slug,
+  children,
+}: Key & { children: (doer: Agent | undefined, server: string | undefined) => ReactNode }) {
   const doers = useResource(doerOf);
   const reach = useData(bridge.live.reach);
   const farDoers = useData(bridge.live.farDoers.where({}));
@@ -439,42 +440,63 @@ function ChatPane({ project, slug, lead }: Key & { lead: string }) {
     (list) => doers.of({ project, slug, agents: list, far: farDoers, reach }),
     doers.same,
   );
-  // the lead here, else on its linked host: a far pair shows its two chats, each through its host (farHomes)
+
+  const routed = useData(homes);
+  const shown = pick.kind === "one" && (pick.server === "" || routed[pick.doer.id] === pick.server);
+  // its host, as the terminals' list keys it: none for Mission's own daemon
+  return <>{children(shown ? pick.doer : undefined, shown && pick.server ? pick.server : undefined)}</>;
+}
+
+/**
+ * The lead's chat, the screen a mission with a lead opens on; on a phone, the brief is a swipe away beside it. One
+ * screen for every mission (pair-phone, the human, 12-22): over the lead's box, the agents at work (AtWork); a doer
+ * opens from its row, docked in the brief when wide (DoerDock), full screen over the lead's chat on a phone.
+ */
+function ChatPane({ project, slug, lead }: Key & { lead: string }) {
+  // the lead here, else on its linked host (farHomes)
   const farLead = useData(bridge.live.farLeads.of({ id: lead }))?.agent;
   const here = useData(agents, (list) => list.find((agent) => agent.id === lead)) ?? farLead;
-  // a far doer's chat once homes routes it to its host (far-homes.ts), as the lead's: its feed reads its home once
-  const routed = useData(homes);
-  const doer = pick.kind === "one" && (pick.server === "" || routed[pick.doer.id] === pick.server) ? pick.doer : undefined;
 
   return (
-    <Chats
-      project={project}
-      slug={slug}
-      lead={lead}
-      pair={here && doer ? { lead: here, doer } : undefined}
-    />
+    <DoerOf project={project} slug={slug}>
+      {(doer, server) => (
+        <Chats project={project} slug={slug} lead={lead} leadAgent={here} doer={doer} doerServer={server} />
+      )}
+    </DoerOf>
   );
 }
 
-/** The lead's chat, or a pair's two (ChatPane). */
-function Chats({ project, slug, lead, pair }: Key & { lead: string; pair?: Pair }) {
+/** The lead's chat, its agents at work over its box, and the doer full screen over it on a phone (ChatPane). */
+function Chats({
+  project,
+  slug,
+  lead,
+  leadAgent,
+  doer,
+  doerServer,
+}: Key & { lead: string; leadAgent?: Agent; doer?: Agent; doerServer?: string }) {
   const shown = useData(chat);
   const brief = useRun(setChat);
+  const fold = useRun(setBrief);
+  const show = useRun(showDoer);
   const mark = useResource(marks);
   const toggle = useRun(toggleFind);
   const all = useResource(keys);
-  const side = useData(pairSide, (sides) =>
-    pair ? (sides[`${project}/${slug}`] ?? "lead") : "lead",
-  );
-  // ⌘F finds in the chat with the cursor (wide, both show); else the one picked (narrow, it fills the area)
-  const targetOf = () => {
-    const focused = document.activeElement
-      ?.closest("[data-pair-side]")
-      ?.getAttribute("data-pair-side");
-    const at = focused === "lead" || focused === "doer" ? focused : side;
-    return pair
-      ? { agent: at === "doer" ? pair.doer.id : lead, within: `[data-pair-side="${at}"] ` }
-      : { agent: lead, within: "" };
+  const key = `${project}/${slug}`;
+  const how = useData(doerShown, (all) => all[key] ?? "");
+  const full = how === "full" && doer !== undefined;
+  // a doer row: on a phone (the chat pane lies over the brief), the doer full screen; wide, docked in the brief
+  const openDoer = (node: HTMLElement) => {
+    const pane = node.closest("[data-chat-pane]");
+    const narrow = pane instanceof HTMLElement && getComputedStyle(pane).position === "relative";
+    show.run({ input: { key, how: narrow ? "full" : "dock" } });
+    if (!narrow) fold.run({ input: true });
+  };
+  // ⌘F finds in the doer's chat when it is full screen, or docked with the cursor in it; else in the lead's
+  const findIn = (node: HTMLElement) => {
+    const docked = document.activeElement?.closest("[data-doer-dock]");
+    const within = node.querySelector("[data-doer-full]") ?? docked;
+    return doer && within ? { agent: doer.id, within } : { agent: lead, within: node };
   };
   const openBrief = (
     <Button
@@ -487,18 +509,6 @@ function Chats({ project, slug, lead, pair }: Key & { lead: string; pair?: Pair 
     >
       <ScrollText />
     </Button>
-  );
-  const leadChat = (
-    <ChatBody
-      agent={lead}
-      phoneAction={openBrief}
-      dock={
-        <>
-          <OwnedTerms project={project} slug={slug} />
-          <AskBar project={project} slug={slug} lead={lead} />
-        </>
-      }
-    />
   );
 
   return (
@@ -515,9 +525,8 @@ function Chats({ project, slug, lead, pair }: Key & { lead: string; pair?: Pair 
           event.preventDefault();
           if (event.repeat) return;
 
-          // a pair: the find of that chat (the other's may be open, out of sight)
-          const { agent, within } = targetOf();
-          const field = node.querySelector<HTMLInputElement>(`${within}[data-find] input`);
+          const { agent, within } = findIn(node);
+          const field = within.querySelector<HTMLInputElement>("[data-find] input");
           if (field) return field.select();
 
           mark.clear(agent);
@@ -531,9 +540,6 @@ function Chats({ project, slug, lead, pair }: Key & { lead: string; pair?: Pair 
       aria-label="Chat"
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col",
-        // a pair's two chats lie side by side when the chat area, not the mission, has room (48rem): the brief open
-        // beside it takes 28rem of the mission's width (PairSide, PairTabs)
-        "@container/chats",
         // on a phone the chat lies over its brief, and slides aside to rest at the left edge with the brief beside it,
         // as it slides off the menu to the right (swipe.ts slide): transform only, ease-out, 200 ms
         // (below 58rem of the mission's width: 30rem of chat and the brief's 28rem do not fit side by side)
@@ -551,76 +557,83 @@ function Chats({ project, slug, lead, pair }: Key & { lead: string; pair?: Pair 
     >
       <h1
         data-mission-name
-        title={`${project}/${slug}`}
+        title={key}
         className="flex shrink-0 justify-center px-3 py-1 text-xs font-medium sm:hidden"
       >
         <span className="max-w-2/5 truncate font-normal text-muted-foreground">{project}</span>
         <span className="font-normal text-muted-foreground">/</span>
         <span className="truncate">{slug}</span>
       </h1>
-      {pair ? <PairTabs project={project} slug={slug} pair={pair} side={side} /> : null}
       {/* the lead's chat keeps its place in the tree as a doer comes or goes: its scroll, its draft and its open
-          lines stay */}
-      <div data-pair={pair ? "" : undefined} className="relative flex min-h-0 flex-1">
-        <PairSide who="lead" status={pair?.lead.status} shown={!pair || side === "lead"}>
-          {leadChat}
-        </PairSide>
-        {pair ? (
-          <PairSide who="doer" status={pair.doer.status} shown={side === "doer"}>
+          lines stay; the doer full screen lies over it */}
+      <div
+        // the mission crosses 58rem with the doer open: docked when wide, full screen when narrow
+        ref={(node) => {
+          if (!node || how === "" || !doer) return;
+
+          const watch = new ResizeObserver(() => {
+            const narrow = getComputedStyle(node.parentElement ?? node).position === "relative";
+            if (narrow === (how === "full")) return;
+            show.run({ input: { key, how: narrow ? "full" : "dock" } });
+            if (!narrow) fold.run({ input: true });
+          });
+          watch.observe(node);
+          return () => watch.disconnect();
+        }}
+        className="relative flex min-h-0 flex-1 flex-col"
+      >
+        {/* covered by the doer full screen: out of reach of the keys and of a screen reader, still drawn */}
+        <div inert={full} className="flex min-h-0 flex-1 flex-col">
+          <ChatBody
+            agent={lead}
+            phoneAction={openBrief}
+            dock={
+              <>
+                <OwnedTerms project={project} slug={slug} />
+                <AtWork
+                  project={project}
+                  slug={slug}
+                  lead={leadAgent}
+                  doer={doer}
+                  server={doerServer}
+                  onDoer={openDoer}
+                />
+                <AskBar project={project} slug={slug} lead={lead} />
+              </>
+            }
+          />
+        </div>
+        {full ? (
+          <section
+            data-doer-full
+            aria-label="Doer's chat"
+            className="absolute inset-0 z-20 flex flex-col bg-background"
+          >
+            <header className="flex h-9 shrink-0 items-center gap-2 border-b px-2 text-xs">
+              <button
+                type="button"
+                data-back-lead
+                // the keys go on in the doer: off the row that opened it, now covered
+                autoFocus
+                onClick={() => show.run({ input: { key, how: "" } })}
+                className="rounded-md px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                ‹ Lead
+              </button>
+              <span className="min-w-0 truncate">
+                Doer · {stateWord.get(doer.status) ?? doer.status}
+              </span>
+            </header>
             {/* a newer doer that takes over gets a chat of its own: no scroll place or open line of the old one */}
-            <ChatBody key={pair.doer.id} agent={pair.doer.id} phoneAction={openBrief} />
-          </PairSide>
+            <ChatBody key={doer.id} agent={doer.id} />
+          </section>
         ) : null}
       </div>
     </section>
   );
 }
 
-/**
- * One chat of a pair: wide (48rem of the mission's width and more), half the area, the doer's right of the lead's;
- * narrow, the one picked fills it, and the other stays drawn out of sight, so its box and its scroll place are kept.
- */
-function PairSide({
-  who,
-  status,
-  shown,
-  children,
-}: {
-  who: "lead" | "doer";
-  /** its agent's state; none: no pair (the lead's chat alone, no head) */
-  status?: string;
-  shown: boolean;
-  children: ReactNode;
-}) {
-  const paired = status !== undefined;
-
-  return (
-    <section
-      data-pair-side={paired ? who : undefined}
-      data-shown={shown ? "" : undefined}
-      aria-label={paired ? (who === "lead" ? "Lead's chat" : "Doer's chat") : undefined}
-      className={cn(
-        "flex min-h-0 min-w-0 flex-1 basis-0 flex-col bg-background",
-        who === "doer" && "@min-[48rem]/chats:border-l",
-        !shown &&
-          "@max-[48rem]/chats:invisible @max-[48rem]/chats:absolute @max-[48rem]/chats:inset-0",
-      )}
-    >
-      {/* wide, a slim head says whose chat it is (narrow, the toggle says it) */}
-      {paired ? (
-        <h2
-          data-pair-head={who}
-          className="hidden h-8 shrink-0 items-center justify-center border-b text-xs @min-[48rem]/chats:flex"
-        >
-          <SideName who={who} status={status} strong />
-        </h2>
-      ) : null}
-      {children}
-    </section>
-  );
-}
-
-/** How a side of the toggle says its agent's state, as a mission's row says its lead's. */
+/** An agent's state in words, as a mission's row says its lead's. */
 const stateWord = new Map([
   ["running", "at work"],
   ["initializing", "starting"],
@@ -629,143 +642,181 @@ const stateWord = new Map([
   ["closed", "closed"],
 ]);
 
-/**
- * The toggle over a narrow pair's chat area (the human, 12-21 15:10): "Lead | Doer"; a tap shows that chat. Each side
- * says its agent's state as the row does (no dot; colour and weight): at work, semibold; failed, the red with its mark;
- * a side changed since the human last saw it, medium; else muted. Wide, both chats show: no toggle.
- */
-function PairTabs({ project, slug, pair, side }: Key & { pair: Pair; side: "lead" | "doer" }) {
-  const seen = useData(pairSeen);
-  const see = useRun(seePair);
-  const onChat = useData(chat);
-  const key = `${project}/${slug}`;
-  const now = { [pair.lead.id]: pair.lead.updatedAt, [pair.doer.id]: pair.doer.updatedAt };
+/** A lead that shows no row: at rest or gone. */
+const restful = new Set(["idle", "closed"]);
 
-  // what each chat in sight holds now is seen (wide, both; narrow, the one picked); a first look sees both
-  const seenNow = (node: HTMLElement) => {
-    const wide = getComputedStyle(node).display === "none";
-    // the brief over the chats (below 58rem of the mission, where the chat pane slides aside): neither is in sight; by
-    // the brief's state, not where the pane is as it slides
-    const pane = node.closest("[data-chat-pane]");
-    const aside =
-      !onChat && pane instanceof HTMLElement && getComputedStyle(pane).position === "relative";
-    const inSight = aside ? [] : wide ? [pair.lead.id, pair.doer.id] : [pair[side].id];
-    return Object.entries(now).filter(
-      ([id, at]) => seen[id] === undefined || (inSight.includes(id) && seen[id] !== at),
-    );
-  };
+/**
+ * The agents at work, over the lead's box (pair-phone, the human, 12-22): a pair's lead when it is not at rest, then
+ * its doer (DoerRow). A solo mission: none (its working line says the lead's turn).
+ */
+function AtWork({
+  project,
+  slug,
+  lead,
+  doer,
+  server,
+  onDoer,
+}: Key & { lead?: Agent; doer?: Agent; server?: string; onDoer: (node: HTMLElement) => void }) {
+  const asks = useData(board.live.missions.of({ project, slug }))?.legs.some((leg) => leg.state === "ask");
+  // solo, the working line over the box says the lead's turn already: a row would say it twice, and move the chat
+  if (!doer) return null;
+
+  const leadRow = lead !== undefined && !restful.has(lead.status);
 
   return (
-    <div
-      role="tablist"
-      aria-label="Lead or doer"
-      data-pair-tabs
-      ref={(node) => {
-        if (!node) return;
-
-        const look = () => {
-          const fresh = seenNow(node);
-          if (fresh.length) see.run({ input: { key, side, seen: Object.fromEntries(fresh) } });
-        };
-        look();
-        // a resize alone (no render) can bring both chats in sight: the toggle hides then, and its size goes to none
-        const watch = new ResizeObserver(look);
-        watch.observe(node);
-        // the chat pane too: beside the brief or under it, its chats come in or out of sight with no toggle to show it
-        const pane = node.closest("[data-chat-pane]");
-        if (pane) watch.observe(pane);
-        return () => watch.disconnect();
-      }}
-      className="flex shrink-0 border-b @min-[48rem]/chats:hidden"
+    <ol
+      data-at-work
+      aria-label="At work"
+      // no ask bar under the rows: they keep the working line's room under them, as the bar does (AskBar), so the
+      // line floating over it hides no row, and its coming and going moves nothing
+      className={cn("shrink-0 divide-y border-t text-xs", !asks && "pb-6")}
     >
-      {(["lead", "doer"] as const).map((who) => {
-        const agent = pair[who];
-        const on = side === who;
-        const last = seen[agent.id];
-        // by time, not text (an offset or a fraction of a second writes the same time another way)
-        const fresh = !on && last !== undefined && Date.parse(agent.updatedAt) > Date.parse(last);
-
-        return (
-          <button
-            key={who}
-            type="button"
-            role="tab"
-            aria-selected={on}
-            data-pair-tab={who}
-            data-fresh={fresh ? "" : undefined}
-            // picked already: nothing (a tap would mark the other side seen, unseen)
-            onClick={() => (on ? undefined : see.run({ input: { key, side: who, seen: now } }))}
-            className={cn(
-              "flex h-9 flex-1 items-center justify-center gap-1 border-b-2 px-3 text-xs",
-              on ? "border-foreground" : "border-transparent",
-            )}
-          >
-            <SideName who={who} status={agent.status} strong={on} fresh={fresh} />
-            {fresh ? <span className="sr-only">, new since you looked</span> : null}
-          </button>
-        );
-      })}
-    </div>
+      {leadRow ? (
+        <li data-work-row="lead" className="flex h-8 items-center gap-1 px-3 text-muted-foreground">
+          <span className="text-foreground">Lead</span>
+          <span> · {stateWord.get(lead.status) ?? lead.status}</span>
+          {lead.status === "error" ? (
+            <CircleAlert aria-hidden className="size-3 shrink-0 text-signal-text" />
+          ) : null}
+        </li>
+      ) : null}
+      <DoerRow project={project} slug={slug} doer={doer} server={server} onDoer={onDoer} />
+    </ol>
   );
 }
-
-/** An agent at work or starting: its side of the toggle in semibold. */
-const busySide = new Set(["running", "initializing"]);
-
-/** A side's tone by its agent's state, as a row's ink: failed, the red; at work or starting, the foreground. */
-const sideTone = new Map([
-  ["error", "text-signal-text"],
-  ["running", "text-foreground"],
-  ["initializing", "text-foreground"],
-]);
 
 /**
- * "Lead · at work": who, and its agent's state in words, in the row's ink: failed, the red with its mark; at work,
- * semibold; changed since the human saw it (fresh), medium; strong (picked, or a head), the foreground; else muted.
+ * The doer's row: "Doer · leg · state · its leg's last word · age ›", a red dot when it waits on the human (an ask or
+ * its terminal); a tap opens it.
  */
-function SideName({
-  who,
-  status,
-  strong,
-  fresh = false,
-}: {
-  who: "lead" | "doer";
-  status: string;
-  strong: boolean;
-  fresh?: boolean;
-}) {
+function DoerRow({
+  project,
+  slug,
+  doer,
+  server,
+  onDoer,
+}: Key & { doer: Agent; server?: string; onDoer: (node: HTMLElement) => void }) {
+  // the live list's asks and terminal: doerOf keeps an agent until its state or time moves, which a wait does not
+  const live = useData(agents, (list) => list.find((one) => one.id === doer.id)) ?? doer;
+
   return (
-    <Inked status={status} strong={strong} fresh={fresh}>
-      <span>{who === "lead" ? "Lead" : "Doer"}</span>
-      <span aria-hidden="true">·</span>
-      <span>{stateWord.get(status) ?? status}</span>
-      {status === "error" ? <CircleAlert aria-hidden className="size-3 shrink-0" /> : null}
-    </Inked>
+    <li>
+      <button
+        type="button"
+        data-work-row="doer"
+        onClick={(event) => onDoer(event.currentTarget)}
+        className="flex h-8 w-full items-center gap-1 px-3 text-left text-muted-foreground hover:bg-muted"
+      >
+        {live.asks.length > 0 ? (
+          <span data-waits aria-label="Waits on you" className="size-2 shrink-0 rounded-full bg-signal" />
+        ) : live.terminal ? (
+          <TermDot term={live.terminal} server={server} dir={server ? live.cwd : undefined} />
+        ) : null}
+        <span className="shrink-0 text-foreground">Doer</span>
+        <DoerWords project={project} slug={slug} doer={doer} />
+        <span className="shrink-0"> · </span>
+        <Age at={doer.updatedAt} />
+        <ChevronRight aria-hidden className="ml-auto size-3.5 shrink-0" />
+      </button>
+    </li>
   );
 }
 
-/** The row's ink for an agent's state (SideName). */
-function Inked({
-  status,
-  strong,
-  fresh,
-  children,
+/**
+ * The red dot of a doer that waits in a terminal: asked of the daemon that has it, as TermWaitAt (permits.tsx); none
+ * once that daemon says the terminal is gone.
+ */
+function TermDot({
+  term,
+  server,
+  dir: far,
 }: {
-  status: string;
-  strong: boolean;
-  fresh: boolean;
-  children: ReactNode;
+  term: { id: string; workspace: string };
+  server?: string;
+  /** a doer on a linked host: its own folder (Mission's daemon does not list that host's workspaces) */
+  dir?: string;
 }) {
-  const plain = strong || fresh ? "text-foreground" : "text-muted-foreground";
-  const weight = busySide.has(status) ? "font-semibold" : fresh ? "font-medium" : "font-normal";
+  const kit = useResource(listKit);
+  const spaces = useData(bridge.live.workspaces.where({}));
+  const dir = far ?? [...spaces].find((one) => one.id === term.workspace)?.dir ?? "";
+  const key = `${server === undefined ? "" : `${server} `}${term.workspace} ${term.id}`;
+  const gone = useData(terminalList, (list) => list.heard[key] === "gone");
 
   return (
     <span
-      data-ink
-      className={cn("inline-flex items-center gap-1", sideTone.get(status) ?? plain, weight)}
+      ref={kit.list(term.workspace, dir, term.id, server)}
+      data-waits={gone ? undefined : ""}
+      aria-label={gone ? undefined : "Waits on you"}
+      className={gone ? "hidden" : "size-2 shrink-0 rounded-full bg-signal"}
+    />
+  );
+}
+
+/** A doer row's words after "Doer": its leg (its label, else the mission's focus), its state, its leg's last word. */
+function DoerWords({ project, slug, doer }: Key & { doer: Agent }) {
+  const mission = useData(board.live.missions.of({ project, slug }));
+  // no leg label: the one leg moving now, if it is one; the mission's focus can be an ask that is not the doer's
+  const nows = (mission?.legs ?? []).filter((one) => one.state === "now").map((one) => one.leg);
+  const legName = doer.labels.leg ?? (nows.length === 1 ? nows.join("") : "");
+
+  // a long leg name shrinks, to a point; the state stays whole; the leg's last word takes what is left
+  return (
+    <>
+      {legName ? <span className="max-w-32 min-w-0 truncate">{` · ${legName}`}</span> : null}
+      <span className="shrink-0">{` · ${stateWord.get(doer.status) ?? doer.status}`}</span>
+      <LegText project={project} slug={slug} leg={legName} />
+    </>
+  );
+}
+
+/** A leg's last word, after its name and state on a doer's row (DoerWords): it takes what room is left. */
+function LegText({ project, slug, leg }: Key & { leg: string }) {
+  const text = useData(board.live.missions.of({ project, slug }))?.legs.find((one) => one.leg === leg)?.text;
+
+  return text ? <span className="min-w-0 flex-1 truncate">{` · ${text}`}</span> : null;
+}
+
+/**
+ * The doer docked in the brief, wide (pair-phone): its state, its chat and its own box under the brief, which keeps
+ * the top half. Its row over the lead's box opens it (AtWork); its close shuts it.
+ */
+function DoerDock({ project, slug }: Key) {
+  const key = `${project}/${slug}`;
+  const docked = useData(doerShown, (all) => all[key] === "dock");
+  if (!docked) return null;
+
+  return (
+    <DoerOf project={project} slug={slug}>
+      {(doer) => (doer ? <DockedDoer project={project} slug={slug} doer={doer} /> : null)}
+    </DoerOf>
+  );
+}
+
+/** The docked doer's state, its chat and its own box (DoerDock). */
+function DockedDoer({ project, slug, doer }: Key & { doer: Agent }) {
+  const show = useRun(showDoer);
+
+  return (
+    <section
+      data-doer-dock
+      aria-label="Doer's chat"
+      className="flex h-[55%] min-h-0 shrink-0 flex-col border-t bg-background max-sm:order-1"
     >
-      {children}
-    </span>
+      <header className="flex h-8 shrink-0 items-center gap-1 border-b px-3 text-xs text-muted-foreground">
+        <span className="text-foreground">Doer</span>
+        {doer.labels.leg ? <span className="min-w-0 truncate">· {doer.labels.leg}</span> : null}
+        <span className="shrink-0">· {stateWord.get(doer.status) ?? doer.status}</span>
+        <button
+          type="button"
+          aria-label="Close the doer"
+          onClick={() => show.run({ input: { key: `${project}/${slug}`, how: "" } })}
+          className="ml-auto grid size-6 place-items-center rounded-md hover:bg-muted hover:text-foreground"
+        >
+          <PanelRightClose className="size-3.5 rotate-90" />
+        </button>
+      </header>
+      <ChatBody key={doer.id} agent={doer.id} />
+    </section>
   );
 }
 
@@ -868,6 +919,7 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
           <BriefMore project={project} slug={slug} />
         </div>
       </div>
+      <DoerDock project={project} slug={slug} />
       <footer
         data-brief-foot
         className="shrink-0 border-t bg-card max-sm:order-2 sm:pb-[env(safe-area-inset-bottom)]"
