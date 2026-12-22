@@ -206,6 +206,9 @@ const parsed = (text: string): unknown => {
 
 const DaemonInput = z.looseObject({ method: z.string() });
 
+/** A plugin call's plugin and its RPC's name (only the two names, never its input), so a drop says which one. */
+const PluginNames = z.looseObject({ args: z.tuple([z.string(), z.string()], z.unknown()) });
+
 // Only the settings screen's empty preference read can go through the plugin bridge.
 const genuiSettings = z.strictObject({
   method: z.literal("invokePluginRpc"),
@@ -225,6 +228,14 @@ const writes = new Set([
   "profiles.add",
   "profiles.signin",
   "profiles.token",
+  // Accounts (mission/horrible-account): a probe runs a harness on a login; add, move and retire change logins; harness.set
+  // and engines.set keep a choice
+  "accounts.probe",
+  "accounts.add",
+  "accounts.move",
+  "accounts.retire",
+  "harness.set",
+  "engines.set",
 ]);
 
 /**
@@ -242,7 +253,14 @@ const daemonRefused = (name: keyof typeof daemonAllowed, input: string) => {
   if (!daemon.success) return name + " with no method";
   const method = daemon.data.method;
   if (name === "daemon.call" && genuiSettings.safeParse(daemon.data).success) return "";
-  return daemonAllowed[name].has(method) ? "" : writeMark(method) + name + " " + method;
+  const plugin =
+    method === "invokePluginRpc" ? PluginNames.safeParse(daemon.data).data?.args : undefined;
+
+  // the page's text: only name characters, and short
+  const which = plugin
+    ? " " + [plugin[0], plugin[1]].map((one) => one.replace(/[^\w.-]/g, "?").slice(0, 80)).join("/")
+    : "";
+  return daemonAllowed[name].has(method) ? "" : writeMark(method) + name + " " + method + which;
 };
 
 /** Why a call may not go to the server, or "" when it reads only. */
@@ -292,19 +310,30 @@ const allowed = (frame: string) => {
   // each kept message is made again from its known fields only: nothing else rides along to the server
   const kept = calls.data
     .filter((one) => {
-      if (sizeOnly(one)) {
-        count("held: a terminal's size");
-        return false;
-      }
+      if (held(one)) return false;
 
       const why = refused(one);
       if (!why && (one.a === "engines.read" || one.a === "compact.read")) count("read " + one.a);
-      if (why === "daemon.call invokePluginRpc" && heldWidget(one)) return false;
+      if (why.startsWith("daemon.call invokePluginRpc") && heldWidget(one)) return false;
       if (why) dropped.push(why);
       return !why;
     })
     .map(({ i, a, t, m, w, x }) => ({ i, a, t, m, w, x }));
   return kept.length ? JSON.stringify(kept) : null;
+};
+
+/** A message held back and counted, not a drop: a terminal's size, or a tab's answer to an inspect ask. */
+const held = (one: z.infer<typeof Message>) => {
+  if (sizeOnly(one)) {
+    count("held: a terminal's size");
+    return true;
+  }
+
+  // a tab's answer to an inspect ask (src/inspect; mission/reverse-inspector's asks reach every tab, the sweep's too):
+  // held and counted, never sent on, so no answer from a sweep tab reaches the asker
+  if (one.a !== "inspect.answer") return false;
+  count("held: inspect.answer (a sweep tab's answer to an inspect ask)");
+  return true;
 };
 
 type Relay = { path: string; upstream: WebSocket | null; held: string[] };
@@ -572,9 +601,17 @@ const slotsNow = () => {
 // a clean-up that fails says why and the sweep goes on
 try {
   const pruned = pruneSweeps(tmpdir(), process.getuid?.() ?? -1, Date.now());
-  console.error("removed " + pruned.removed + " old sweep dirs (" + Math.round(pruned.bytes / 1024 / 1024) + " MB)");
+  console.error(
+    "removed " +
+      pruned.removed +
+      " old sweep dirs (" +
+      Math.round(pruned.bytes / 1024 / 1024) +
+      " MB)",
+  );
 } catch (error) {
-  console.error("old sweep dirs not removed: " + (error instanceof Error ? error.message : String(error)));
+  console.error(
+    "old sweep dirs not removed: " + (error instanceof Error ? error.message : String(error)),
+  );
 }
 
 await mkdir(out, { recursive: true });
@@ -771,7 +808,16 @@ const empty = {
   sources: [],
   tasks: [],
   frames: [],
-  move: { scrolledUpPx: 0, row: "", pinnedPx: 0, pinnedRow: "", inputPx: 0, frames: 0, quiet: 0, skipped: 0 },
+  move: {
+    scrolledUpPx: 0,
+    row: "",
+    pinnedPx: 0,
+    pinnedRow: "",
+    inputPx: 0,
+    frames: 0,
+    quiet: 0,
+    skipped: 0,
+  },
 };
 
 type Event = { kind: string; text: string };
@@ -835,7 +881,9 @@ const listMissions = async (page: Page) =>
 /** The chat's scroller (column-reverse: 0 is the newest, up is negative), its height and place. */
 const Scroll = z.object({ height: z.number(), top: z.number(), client: z.number() });
 
-const scroller = "[data-chat-pane] [data-scroller]";
+// the lead's chat: not the doer's full screen over it (mission-chat.tsx data-doer-full). The pair's two chats side by side
+// (live 1007: the one not shown was invisible, so a click timed out) are gone since 3e28ebcf.
+const scroller = "[data-chat-pane] [data-scroller]:not([data-doer-full] [data-scroller])";
 
 const readScroll = async (page: Page, where = scroller) =>
   Scroll.parse(
@@ -1013,9 +1061,17 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   };
 
   // each frame of a switch (menu-switch only): the chat's rows, its GenUI blocks, the first row's text, the column's opacity
-  const PROBE = "(() => { const w = window; w.__fl = []; const t0 = performance.now(); const tick = () => { const rows = [...document.querySelectorAll('[data-at]')]; const col = document.querySelector('[data-chat-column]'); w.__fl.push({ t: Math.round(performance.now() - t0), p: location.pathname.split('/').slice(2, 4).join('/'), n: rows.length, g: document.querySelectorAll('[data-genui]').length, f: (rows[0]?.textContent || '').slice(0, 24), o: col ? getComputedStyle(col).opacity : '-' }); if (performance.now() - t0 < 2500) requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()";
+  const PROBE =
+    "(() => { const w = window; w.__fl = []; const t0 = performance.now(); const tick = () => { const rows = [...document.querySelectorAll('[data-at]')]; const col = document.querySelector('[data-chat-column]'); w.__fl.push({ t: Math.round(performance.now() - t0), p: location.pathname.split('/').slice(2, 4).join('/'), n: rows.length, g: document.querySelectorAll('[data-genui]').length, f: (rows[0]?.textContent || '').slice(0, 24), o: col ? getComputedStyle(col).opacity : '-' }); if (performance.now() - t0 < 2500) requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()";
   const Frames = z.array(
-    z.object({ t: z.number(), p: z.string(), n: z.number(), g: z.number(), f: z.string(), o: z.string() }),
+    z.object({
+      t: z.number(),
+      p: z.string(),
+      n: z.number(),
+      g: z.number(),
+      f: z.string(),
+      o: z.string(),
+    }),
   );
   const frames: string[] = [];
   // the missions whose own chat showed a frame with no row
@@ -1025,11 +1081,32 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const seen = Frames.catch([]).parse(await page.evaluate("window.__fl"));
     const states = seen.filter((one, at) => {
       const prev = seen[at - 1];
-      return !prev || prev.p !== one.p || prev.n !== one.n || prev.g !== one.g || prev.f !== one.f || prev.o !== one.o;
+      return (
+        !prev ||
+        prev.p !== one.p ||
+        prev.n !== one.n ||
+        prev.g !== one.g ||
+        prev.f !== one.f ||
+        prev.o !== one.o
+      );
     });
 
     if (states.some((one) => one.p === key && one.n === 0)) blanks.push(key);
-    const said = states.map((one) => one.t + "ms " + one.p + " rows " + one.n + " ui " + one.g + " o " + one.o + " '" + one.f + "'");
+    const said = states.map(
+      (one) =>
+        one.t +
+        "ms " +
+        one.p +
+        " rows " +
+        one.n +
+        " ui " +
+        one.g +
+        " o " +
+        one.o +
+        " '" +
+        one.f +
+        "'",
+    );
     frames.push(key + " @" + atVideo + "s: " + said.join(" | "));
   };
 
@@ -1125,7 +1202,13 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const blank = blanks.filter((key) => leads.has(key));
     const flash = blank.length ? "; EMPTY FRAME on " + blank.join(", ") : "";
 
-    return "switched " + order.map((one) => one.key).join(" -> ") + flash + "; frames: " + frames.join(" || ");
+    return (
+      "switched " +
+      order.map((one) => one.key).join(" -> ") +
+      flash +
+      "; frames: " +
+      frames.join(" || ")
+    );
   });
 
   await step("recents-switch", async () => {
@@ -1651,13 +1734,24 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const link = folderAt("").locator("li[data-entry=" + JSON.stringify(path) + "] a");
     await link.click();
     const whole = page.locator("[data-file=" + JSON.stringify(path) + "]");
-    await whole.locator("pre, p").first().waitFor({ state: "visible", timeout: 15000 });
+    // the view shown: a Markdown file mounts its Rendered and its Source, one hidden (407b75a3); others their lines
+    const shownView = whole
+      .locator("[data-file-doc], [data-file-lines], pre, p")
+      .filter({ visible: true })
+      .first();
+    await shownView.waitFor({ state: "visible", timeout: 15000 });
     await readIn(whole, path);
 
-    const text = whole.locator("pre");
-    const said = (await text.count())
-      ? (await text.innerText()).split("\n").length + " lines"
-      : (await whole.locator("p").first().innerText()).slice(0, 80);
+    const doc = whole.locator("[data-file-doc]").filter({ visible: true });
+    const text = whole.locator("[data-file-lines], pre").filter({ visible: true }).first();
+    if ((await doc.count()) && !(await doc.first().innerText()).trim()) {
+      throw new Error(path + ": the rendered view is empty");
+    }
+    const said = (await doc.count())
+      ? "rendered, " + (await doc.locator("h1, h2, h3").count()) + " headings"
+      : (await text.count())
+        ? (await text.innerText()).split("\n").length + " lines"
+        : (await whole.locator("p").first().innerText()).slice(0, 80);
     await page.goBack();
     await folderAt("").locator("ul").first().waitFor({ state: "visible", timeout: 10000 });
     return path + ": " + said;
@@ -2332,84 +2426,121 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     return fields.length + " token folds seen shut, each field an empty password field";
   };
 
-  /** A Profiles write tried on the live link (sent, or dropped by the relay): its call's name, or "". */
+  /** A Profiles or Accounts write tried on the live link (sent, or dropped by the relay): its call's name, or "". */
   const profileWrite = () => {
     const one = [...sent.keys(), ...dropped]
       .join("\n")
-      .match(/profiles\.(add|signin|token|change|pair)/);
+      .match(new RegExp([...writes].join("|").replaceAll(".", "\\.")));
     return one ? one[0] : "";
   };
 
-  await step("profiles", async () => {
-    await page.goto(app + "/accounts", { waitUntil: "load", timeout: 30000 });
-    const section = page.locator("[data-profiles]");
-    await section.scrollIntoViewIfNeeded({ timeout: 10000 });
-    const ready = "[data-profiles] [data-profile], [data-profiles] [role='alert']";
-    // a row may sit in a folded account group (hidden until opened): wait for it in the page, not on screen
-    await page.waitForSelector(ready, { state: "attached", timeout: 20000 });
+  // counts only: which logins there are is the machine's, not the report's
+  const loginStates = () =>
+    page
+      .locator("[data-accounts] [data-login] [data-status]")
+      .evaluateAll((all) => all.map((one) => one.getAttribute("data-status") ?? "-"));
 
-    const rows = () =>
-      page.locator("[data-profile]").evaluateAll((all) =>
-        all.map((one) => {
-          const text = one.textContent ?? "";
-          return /signed in/.test(text) ? "in" : /signed out/.test(text) ? "out" : "-";
-        }),
-      );
-    // counts only: which profiles there are is the machine's, not the report's
-    const tally = (states: string[]) =>
-      states.length +
-      " profiles: " +
-      states.filter((one) => one === "in").length +
-      " signed in, " +
-      states.filter((one) => one === "out").length +
-      " signed out, " +
-      states.filter((one) => one === "-").length +
-      " unknown";
-    const first = await rows();
-    const again = page.getByRole("button", { name: "Read the profiles again" });
+  const tally = (states: string[]) => {
+    const by = new Map<string, number>();
+    for (const one of states) by.set(one, (by.get(one) ?? 0) + 1);
+    return (
+      states.length + " logins (" + [...by].map(([state, n]) => n + " " + state).join(", ") + ")"
+    );
+  };
+
+  /** Read the accounts again with its button, and wait until the button is back (the read ended). */
+  const readAccountsAgain = async () => {
+    const again = page
+      .getByRole("button", { name: "Read the accounts again" })
+      .filter({ visible: true })
+      .first();
     await again.click();
     await page.waitForTimeout(500);
     await page.waitForFunction(
-      "(() => { const b = document.querySelector(\"[aria-label='Read the profiles again']\"); return b && !b.disabled; })()",
+      "(() => { const b = [...document.querySelectorAll(\"[aria-label='Read the accounts again']\")].find((one) => one.offsetParent); return Boolean(b) && !b.disabled; })()",
       undefined,
       { timeout: 30000 },
     );
+    return loginStates();
+  };
 
-    const second = await rows();
-    const said = await section.evaluate((one) => one.parentElement?.textContent ?? "");
+  /** The accounts read again: its login states, the alert it shows (or ""), and how many servers say no login shows. */
+  const accountsAgain = async () => {
+    const second = await readAccountsAgain();
+    const alert = page.locator("[data-accounts-tab] [role='alert']").filter({ visible: true });
+    const failed = (await alert.count()) ? await alert.first().innerText() : "";
+    if (!second.length) {
+      throw new Error("no login row after a read again" + (failed ? ": " + failed : ""));
+    }
+
+    const notes = await page.locator("[data-server-note]").count();
+    return { second, failed, notes };
+  };
+
+  /** No secret in clear, each token field an empty password field, and no write tried: what the token fields say. */
+  const nothingLeaked = async () => {
     const secret = await secretShown();
     if (secret) throw new Error("a secret shows in clear: " + secret);
-    // the Add profile form writes the daemon's config, a Sign in starts a login: seen, never typed in or tapped
-    const form = await page.getByRole("button", { name: "Add profile" }).count();
-    const signIns = await page.locator("[data-profiles] button[aria-label^='Sign in to ']").count();
+
     const tokens = await tokenFields();
     const wrote = profileWrite();
-    if (wrote) {
-      throw new Error("a write was tried: " + wrote);
-    }
+    if (wrote) throw new Error("a write was tried: " + wrote);
+    return tokens;
+  };
+
+  /** One login's page: on a phone it opens as its own page, wide beside the list; nothing in it pressed. */
+  const openLogin = async () => {
+    const login = page.locator("[data-accounts] a[data-login]").filter({ visible: true }).first();
+    if (!(await login.count())) return "no login to open";
+    await login.scrollIntoViewIfNeeded({ timeout: 10000 });
+    await login.click();
+
+    const detail = page.locator("[data-login-detail]").filter({ visible: true }).first();
+    await detail.waitFor({ state: "visible", timeout: 15000 });
+    await readIn(detail, "a login's page");
+    return (
+      "a login's page opened (" +
+      (await detail.locator("button").count()) +
+      " buttons seen, none tapped)"
+    );
+  };
+
+  // Accounts as a list of logins and the one opened beside it (mission/horrible-account, live 0543): the list read, read
+  // again, and one login's page opened; nothing pressed that signs in, adds, moves or probes
+  await step("profiles", async () => {
+    await page.goto(app + "/accounts", { waitUntil: "load", timeout: 30000 });
+    const ready = "[data-accounts] [data-login], [data-accounts-tab] [role='alert']";
+    await page.waitForSelector(ready, { state: "attached", timeout: 20000 });
+    const first = await loginStates();
+    const needs = await page
+      .locator("[data-needs-you] [data-needs], [data-needs-you] [data-needs-server]")
+      .count();
+
+    const { second, failed, notes } = await accountsAgain();
+
+    const opened = await openLogin();
+    const said = await page.evaluate(
+      "document.querySelector('[data-accounts-tab]')?.parentElement?.textContent ?? ''",
+    );
+    const tokens = await nothingLeaked();
+
     // an account's email is a personal fact: named, never kept
-    const email = /[\w.+-]+@[\w-]+\.[\w.-]+/.test(said)
+    const email = /[\w.+-]+@[\w-]+\.[\w.-]+/.test(String(said))
       ? "; an email shows in clear (not kept)"
       : "";
-    const alerts = await page.locator("[data-profiles] [role='alert']").count();
-    if (!second.length && !alerts) {
-      throw new Error("no profile row and no alert after a read again");
+    if (page.url().includes("/accounts/")) {
+      await page.goto(app + "/accounts", { waitUntil: "load", timeout: 30000 });
     }
-
-    const untouched =
-      (form ? "; the Add profile form seen, not touched" : "; no Add profile form") +
-      "; " +
-      signIns +
-      " Sign in buttons seen, none tapped; " +
-      tokens;
-    return (
-      tally(first) +
-      "; read again: " +
-      tally(second) +
-      (alerts ? "; an alert" : "") +
-      email +
-      untouched
-    );
+    return [
+      tally(first) + "; needs you " + needs,
+      "read again: " +
+        tally(second) +
+        (first.length === second.length ? "" : " (the count changed)"),
+      ...(failed ? ["an alert: " + failed.slice(0, 120)] : []),
+      ...(notes ? [notes + " servers say their logins do not show"] : []),
+      opened + email,
+      tokens,
+    ].join("; ");
   });
 
   await step("plugin-settings", async () => {
@@ -2768,7 +2899,14 @@ try {
     const context = await browser.newContext({
       ...viewports[view],
       // SWEEP_VIDEO=<dir>: a video of each view, to see a switch frame by frame (pick logs its second in the video)
-      ...(process.env.SWEEP_VIDEO ? { recordVideo: { dir: process.env.SWEEP_VIDEO + "/" + view, size: viewports[view].viewport } } : {}),
+      ...(process.env.SWEEP_VIDEO
+        ? {
+            recordVideo: {
+              dir: process.env.SWEEP_VIDEO + "/" + view,
+              size: viewports[view].viewport,
+            },
+          }
+        : {}),
     });
     videoStart = Date.now();
     if (proxy) {

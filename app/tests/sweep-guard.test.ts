@@ -17,6 +17,7 @@ test("GenUI's own reads are held by name, here and routed to a linked host", () 
     "genui.load_image",
     "genui.project_changes",
     "genui.project_patches",
+    "genui.project_commits",
   ]) {
     expect(widgetRead(call(name))).toBe(name);
     expect(widgetRead(call(name, { agentId: "a1", path: "x.png" }, "srv-b"))).toBe(name);

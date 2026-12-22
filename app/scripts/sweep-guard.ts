@@ -12,8 +12,8 @@ const json = (text: string): unknown => {
 };
 
 // Generative UI loads data, images and project diffs by itself when a chat opens. Keep them all local to the sweep:
-// load_data may create a storage directory, load_image reads the agent's files, and project_changes and
-// project_patches run git in the user's checkout. A read routed to a linked host names its `server`.
+// load_data may create a storage directory, load_image reads the agent's files, and project_changes,
+// project_patches and project_commits (a Commits() card) run git in the user's checkout. A read routed to a linked host names its `server`.
 const genuiWidget = z.strictObject({
   method: z.literal("invokePluginRpc"),
   args: z.tuple([
@@ -23,6 +23,7 @@ const genuiWidget = z.strictObject({
       "genui.load_image",
       "genui.project_changes",
       "genui.project_patches",
+      "genui.project_commits",
     ]),
     z.looseObject({ agentId: z.string().min(1) }),
   ]),
