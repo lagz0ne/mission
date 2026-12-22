@@ -170,5 +170,12 @@ test("the same agent here and as a far row (a linked host that is the daemon bes
   const other = agent("a2", "running");
   const two = pick.of({ ...base, far: [far(lead), far(other)] });
   expect(two.kind).toBe("many");
+
+  // a closed lead here and far, its ledger's host out of reach: the far row that host showed last is its lead (codex)
+  const slept = agent("a3", "closed");
+  const out = { b: { server: "srv_b", listed: true, reach: "out" } } as const;
+  const sleeping = pick.of({ ...base, agents: [slept], far: [far(slept, true)], host: "b", hosts: out });
+  expect(sleeping.kind).toBe("one");
+  expect(pick.farOf(sleeping)?.agent.id).toBe("a3");
   await scope.close();
 });
