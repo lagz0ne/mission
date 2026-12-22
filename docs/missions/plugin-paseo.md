@@ -61,6 +61,10 @@ The [isolation acceptance criteria](isolated.md) remain part of this mission.
   No silent fallback to an unmanaged launch. Existing leads keep working through the transition.
 - Use one home for the ledger and grants. The receiving installation owns local execution,
   including provider sign-in. Do not copy personal settings or credentials between machines.
+- Planned migrate test (human's yes, 2026-12-22): the human moves a running mission from B to C while both are up.
+  C passes its checks before the move. The lead on C keeps the same mission key, ledger, claims and queued messages.
+  Only one lead writes at the cutover. A late call from B is refused. If C's checks fail, B and its lead stay as they were.
+  The board shows a planned migrate apart from recovery after a host loss.
 - Seen by the human: one real mission moved from one real host to another, in Mission's app.
 
 ## Not in
