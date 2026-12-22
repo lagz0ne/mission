@@ -197,6 +197,10 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
    ship, a soak, the checks on main.
 
 ## Waiting on the human
+- 2026-12-22 06:1x UTC. The human said "mailbox content should also be formatted (and encouraging to send using
+  formatted text, at least md)" on b-mail-not-you. This is the yes for two new output lines: "Text is shown as
+  markdown." under a Mailbox block's head, and "Text is shown as markdown in the app. Use lists and code blocks." in a
+  lead's mail rules (mediator on). The send usage and its errors stay the same: the bash golden tests pin them.
 - 2026-12-21 08:2x UTC. Duke said "b-mail-size: A": `mission send` refuses text over 16 KB with a new error line
   (use a commit or a file), and the mailbox shows a note over 4096 characters as its head plus a [cut: ...] line.
   This is the yes for that output change (06c3b01).

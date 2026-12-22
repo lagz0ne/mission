@@ -9,12 +9,13 @@ import { agents, buildWorld, fixtures, NOW, ROOT } from "../world.ts";
 import { runApp } from "./run-app.ts";
 
 const TALK = 'Use only mission send <project>/<slug> "<text>". Never use a lead id from a file.\n';
-/** the four mail lines of docs/research/mediator-2/prompt-next.md ("Mail" through "Handle"), for mission key */
+/** the four mail lines of docs/research/mediator-2/prompt-next.md ("Mail" through "Handle") and the markdown line (12-22), for mission key */
 const block = (min: number, key: string): string => [
   `Mail goes once per ${min} min window. Do other legs until the answer comes. mission inbox ${key} lists what waits.`,
   "Use --now only to stop harm or for a blocker with no workaround. Answer --now asks with --now.",
   "Use --fyi for news needing no reply. It never wakes a lead.",
   "Handle a Mailbox block this turn. Reply with the line it gives.",
+  "Text is shown as markdown in the app. Use lists and code blocks.",
   "",
 ].join("\n");
 const withMail = (text: string, min: number, key: string): string => text.replace(TALK, () => TALK + block(min, key));
@@ -23,8 +24,8 @@ test("the mailbox lines say what the page agreed, in short lines", () => {
   const m = { p: "p", s: "m", dir: "/w", hd: "/w" } as Parameters<typeof coreRules>[0];
   const on = coreRules(m, { mediator: "on" });
   expect(on).toContain(TALK + block(15, "p/m"));
-  // the four lines, each on its own line, and nothing else added
-  expect(on.split("\n").length - coreRules(m).split("\n").length).toBe(4);
+  // the five lines, each on its own line, and nothing else added
+  expect(on.split("\n").length - coreRules(m).split("\n").length).toBe(5);
 });
 
 test("mission rules: off and shadow as before; on adds the mailbox lines to a lead's rules, with the window of the config", async () => {

@@ -115,6 +115,7 @@ test("the block: the count by class, then each note first in first out, with its
     const text = await s.run(probe.mailBlock, { input: { to: "p/m", now: at(140), members: [n("a", 0, "q/other", "fold", "I touch src/a.ts"), n("b", 125, "tick", "fold", "build done\nall green"), n("c", 139, "q/far", "fyi", "fyi only")] } });
     expect(text).toBe([
       "Mailbox: 3 notes (2 fold, 1 fyi)",
+      "Text is shown as markdown.",
       "q/other, 2 h 20 min ago: I touch src/a.ts",
       '  answer: mission send q/other "..."',
       "tick, 15 min ago: build done",
@@ -122,11 +123,12 @@ test("the block: the count by class, then each note first in first out, with its
       "q/far, 1 min ago, fyi: fyi only",
       '  answer: mission send q/far "..."',
     ].join("\n"));
-    expect(await s.run(probe.mailBlock, { input: { to: "p/m", now: at(1), members: [n("a", 0, "q/other", "fold", "x")] } })).toBe('Mailbox: 1 note (1 fold)\nq/other, 1 min ago: x\n  answer: mission send q/other "..."');
+    expect(await s.run(probe.mailBlock, { input: { to: "p/m", now: at(1), members: [n("a", 0, "q/other", "fold", "x")] } })).toBe('Mailbox: 1 note (1 fold)\nText is shown as markdown.\nq/other, 1 min ago: x\n  answer: mission send q/other "..."');
     // a long note (a patch sent as mail, 12-21): its head, then how much is cut and whom to ask; a note at the limit stays whole
     const long = "d".repeat(NOTE_MAX + 500), edge = "e".repeat(NOTE_MAX);
     expect(await s.run(probe.mailBlock, { input: { to: "p/m", now: at(1), members: [n("a", 0, "q/other", "fold", long), n("b", 0, "q/other", "fold", edge)] } })).toBe([
       "Mailbox: 2 notes (2 fold)",
+      "Text is shown as markdown.",
       `q/other, 1 min ago: ${"d".repeat(NOTE_MAX)}`,
       "  [cut: 500 more characters of this note; ask q/other for a commit or a file]",
       '  answer: mission send q/other "..."',
@@ -137,6 +139,7 @@ test("the block: the count by class, then each note first in first out, with its
     const smile = "😀", fits = "f".repeat(NOTE_MAX - 1) + smile, over = fits + smile;
     expect(await s.run(probe.mailBlock, { input: { to: "p/m", now: at(1), members: [n("a", 0, "tick", "fold", fits), n("b", 0, "tick", "fold", over)] } })).toBe([
       "Mailbox: 2 notes (2 fold)",
+      "Text is shown as markdown.",
       `tick, 1 min ago: ${fits}`,
       `tick, 1 min ago: ${fits}`,
       "  [cut: 1 more characters of this note; ask tick for a commit or a file]",
@@ -146,6 +149,7 @@ test("the block: the count by class, then each note first in first out, with its
     expect(await s.run(probe.mailBlock, { input: { to: "p/reporter", now: at(1), members: [n("a", 0, "q/other", "fold", "x"), n("b", 0, "tick", "fold", "y"), n("c", 0, "p/x", "fold", "z"), n("d", 0, "q/reporter", "fold", "w")] } }))
       .toBe([
         "Mailbox: 4 notes (4 fold)",
+      "Text is shown as markdown.",
         "q/other, 1 min ago: x", '  answer: mission send q/reporter "..." --ask',
         "tick, 1 min ago: y",
         "p/x, 1 min ago: z", '  answer: mission send p/x "..." --ask',

@@ -192,10 +192,10 @@ copy fn(|| if if(if) ?? ledger.read catch) cmd.claim cmd.who
 copy if(ledger.append ctx.actor) cmd.new cmd.new
 copy if(ledger.append ctx.lfile ctx.actor) cmd.start cmd.worktree lead.hostStart
 outside . files{3} lines{24}
-outside app files{523} lines{96463}
+outside app files{525} lines{96709}
 outside bin files{5} lines{367}
 outside client files{3} lines{160}
 outside scripts files{48} lines{5092}
-outside server files{73} lines{9018}
+outside server files{73} lines{9019}
 outside shared files{3} lines{88}
-outside test files{142} lines{17413}
+outside test files{142} lines{17418}

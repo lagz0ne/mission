@@ -65,7 +65,7 @@ test("on: nothing before the window closes; at its close one queued send with th
   expect(x.sent).toHaveLength(1);
   expect(x.sent[0]).toMatchObject({ to: "lead-m", text: b?.text, how: { steer: false, from: "", messageId: b?.id } });
   expect(x.sent[0]?.ledger).toContain(`"kind":"batch","id":"${String(b?.id)}"`);
-  expect(b?.text).toBe('Mailbox: 2 notes (2 fold)\nq/other, 15 min ago: note a\n  answer: mission send q/other "..."\nq/other, 10 min ago: note b\n  answer: mission send q/other "..."');
+  expect(b?.text).toBe('Mailbox: 2 notes (2 fold)\nText is shown as markdown.\nq/other, 15 min ago: note a\n  answer: mission send q/other "..."\nq/other, 10 min ago: note b\n  answer: mission send q/other "..."');
   const bid = String(b?.id);
   expect(x.lines().filter((l) => l.kind === "delivered").map((l) => [l.id, l.batch, l.paseo])).toEqual([["a", bid, bid], ["b", bid, bid]]);
   // nothing more to do

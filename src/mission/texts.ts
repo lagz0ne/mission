@@ -119,7 +119,8 @@ export const rulesLead = operation({
         ? "Mail goes once per " + String(v.mail) + " min window. Do other legs until the answer comes. mission inbox " + K + " lists what waits.\n" +
           "Use --now only to stop harm or for a blocker with no workaround. Answer --now asks with --now.\n" +
           "Use --fyi for news needing no reply. It never wakes a lead.\n" +
-          "Handle a Mailbox block this turn. Reply with the line it gives.\n"
+          "Handle a Mailbox block this turn. Reply with the line it gives.\n" +
+          "Text is shown as markdown in the app. Use lists and code blocks.\n"
         : "") +
       "\"From the reporter\" carries the human's words. Act on them and log them.\n" +
       "Answer \"Question from the reporter\" with mission send " + v.p + "/reporter" + " \"<answer>\".\n" +

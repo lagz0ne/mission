@@ -99,7 +99,8 @@ export const mailBlock = operation({
     };
     const by = ["fold", "fyi", "now", "human"].map((c) => [c, members.filter((x) => x.cls === c).length] as const).filter(([, k]) => k > 0).map(([c, k]) => `${k} ${c}`);
     const age = (at: number): string => { const m = Math.max(0, Math.floor((now - at) / 60_000)); return m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
-    const out = [`Mailbox: ${n} ${n === 1 ? "note" : "notes"} (${by.join(", ")})`];
+    // the app shows each note as markdown (the human, 12-22: "encouraging to send using formatted text, at least md")
+    const out = [`Mailbox: ${n} ${n === 1 ? "note" : "notes"} (${by.join(", ")})`, "Text is shown as markdown."];
     for (const x of members) {
       // a long note shows its head and says how much is cut, and whom to ask for the whole
       // characters as code points: an emoji at the edge is kept whole or cut whole (codex)
