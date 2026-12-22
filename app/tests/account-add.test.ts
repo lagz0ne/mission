@@ -881,13 +881,28 @@ test("Replace token: a token that runs on another server, or on another profile 
     // an API key here is not a token: a server that cannot be read does not stop its replace
     const keys = made.folder("claude-keys");
     mkdirSync(keys, { recursive: true });
-    writeFileSync(`${keys}/settings.json`, JSON.stringify({ env: { ANTHROPIC_API_KEY: "key-test-old" } }));
+    writeFileSync(
+      `${keys}/settings.json`,
+      JSON.stringify({ env: { ANTHROPIC_API_KEY: "key-test-old" } }),
+    );
     made.providers.home["claude-keys"] = { extends: "claude", env: { CLAUDE_CONFIG_DIR: keys } };
     made.broken.add("lab");
     expect(await replace("claude-keys", "key-test-new-abcdefgh")).toEqual({ kind: "saved" });
     expect(JSON.parse(readFileSync(`${keys}/settings.json`, "utf8")).env).toEqual({
       ANTHROPIC_API_KEY: "key-test-new-abcdefgh",
     });
+
+    // a key only in the provider's env: the writer reads the folder and writes a token there, so the guard holds
+    const envKey = made.folder("claude-envkey");
+    mkdirSync(envKey, { recursive: true });
+    made.providers.home["claude-envkey"] = {
+      extends: "claude",
+      env: { CLAUDE_CONFIG_DIR: envKey, ANTHROPIC_API_KEY: "key-test-env" },
+    };
+    expect(await replace("claude-envkey", "tok-test-4-abcdefgh")).toMatchObject({
+      kind: "refused",
+    });
+    expect(existsSync(`${envKey}/settings.json`)).toBe(false);
     made.broken.clear();
 
     // a Codex key has no fingerprint: it goes to codex login as it is

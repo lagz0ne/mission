@@ -951,8 +951,10 @@ const unguarded = operation({
   run: async ({ keptEnv }, { input: { id, set } }: { input: { id: string; set?: Provider } }) => {
     if ((set?.extends ?? id) !== "claude") return true;
 
+    // the folder's settings alone, as the writer reads them (claudeToken): a key only in the provider's env is not kept
+    // there, and the writer puts a token in its place (codex on the live.p2 review)
     const env = set?.env ?? {};
-    const kept = { ...(await keptEnv.run({ input: { home: true, base: "claude", env } })), ...env };
+    const kept = await keptEnv.run({ input: { home: true, base: "claude", env } });
     return Boolean(kept.ANTHROPIC_API_KEY) && !kept.CLAUDE_CODE_OAUTH_TOKEN;
   },
 });
