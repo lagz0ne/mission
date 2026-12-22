@@ -16,6 +16,7 @@ import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { REPORTER_README } from "./texts.ts";
 import { pageText } from "./doer-cap.ts";
+import { placeHost, TAKES_SYSTEM } from "./place.ts";
 import { doersToRetire } from "./pair.ts";
 import { gate } from "./who.ts";
 import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PortAgent } from "./types.ts";
@@ -426,7 +427,6 @@ export const noHandoff = operation({
  *  lookups of this machine leave it alone (its worktree there holds the lead's work); the next start there takes it. */
 const ON_HOST = "mission.onHost", HOST_KEY = "mission.host";
 /** the harnesses that take a system prompt, and so the rules there and the MCP servers of a session (docs/research/embed.md) */
-const TAKES_SYSTEM = ["claude", "codex", "opencode", "omp", "pi"];
 
 /** Use the checkout chosen for the new lead in its first message and system rules. */
 const newPrompt = operation({
@@ -583,21 +583,51 @@ export const hostStart = operation({
   },
 });
 
+/** Whether a start may place a mission (f-place): no lead before and no ledger line (start) or no ledger (new), no worktree or checkout
+ *  word in its ledger, not the reporter, and, when home has a clone, no branch m-<slug> there; a start's handoff is on
+ *  origin/main too, where a worktree on a host starts. Work at home stays at home. */
+export const startFresh = operation({
+  label: "lead.startFresh",
+  depends: { host: host.required, nextGen, checkoutOf, worktreeMade, lfile, git: worktreeGit },
+  run: async (d, { input: { m, isNew } }: Operation.Ctx<{ m: Mission; isNew: boolean }>): Promise<boolean> => {
+    const h = d.host.get();
+    if (m.wt || m.s === "reporter") return false;
+
+    // a ledger with any line has had a lead (or new's words) here: it stays
+    const file = d.lfile.run({ input: m }), lines = h.exists(file) && (h.read(file) ?? "").trim() !== "";
+    const before = isNew ? h.exists(file) : lines || (await d.nextGen.run({ input: m })).gen !== "1";
+    if (before || d.checkoutOf.run({ input: m }) !== "" || d.worktreeMade.run({ input: m }) !== "") return false;
+
+    if (!(h.exists(m.dir + "/.git") && (await d.git.ownRepo(m.dir)))) return true;
+
+    if (((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", "refs/heads/m-" + m.s])) ?? "").trim() !== "") return false;
+
+    return isNew || ((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", "origin/main:docs/handoff/" + m.s + ".md"])) ?? "").trim() !== "";
+  },
+});
+
 /** start <project/slug> [--host <name>|here]: a new lead from the handoff file; on the host its mission note names, or
  *  the one given (here: this machine again, and the note says so). */
 export const cmdStart = operation({
   label: "cmd.start",
-  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, hostStart, lfile, append, actor },
+  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, hostStart, lfile, append, actor, placeHost, startFresh },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const rest = a.slice(1), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
     if (given === "" || (at < 0 ? rest.length > 0 : rest.length !== 2)) throw new Die("start takes <project/slug> [--host <name>|here]");
-    const onHost = given === null ? d.hostNote.run({ input: m }).name : given === "here" ? "" : given;
+    // a pin (--host, else the ledger's host note) wins; else a mission with no lead before goes to the least-loaded host
+    const note = d.hostNote.run({ input: m });
+    const pin = given !== null ? (given === "here" ? "" : given) : note.noted ? note.name : null;
+    const fresh = pin === null && (await d.startFresh.run({ input: { m, isNew: false } }));
+    const place = await d.placeHost.run({ input: { m, pin, fresh } });
+    const onHost = place.name;
     const free0 = onHost !== "" ? await d.lock.run({ input: m }) : null;
     if (free0) {
       try {
         if (await d.taken.run({ input: { m, me: "" } })) return 1;
-        return await d.hostStart.run({ input: { m, name: onHost } });
+        // a host the pick chose that fails to start the lead (down since its load was read): the lead starts here
+        const far = await d.hostStart.run({ input: { m, name: onHost } }).catch((err: unknown) => { if (!place.picked) throw err; return null; });
+        if (far !== null) return far;
       } finally { await free0(); }
     }
     const no = await d.noHandoff.run({ input: m });
@@ -610,6 +640,8 @@ export const cmdStart = operation({
       m = await d.worktree.run({ input: m });
       const { gen, prev } = await d.nextGen.run({ input: m });
       await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }) } });
+      // home as the least loaded, once its lead is there: the note keeps the next start here too
+      if (place.picked) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
       return 0;
     } finally { await free(); }
   },
@@ -671,12 +703,13 @@ const LONG_WORDS = "Long run. Start as mediator. Repeat until stopped.\n";
  *  before new-new (new-new). */
 export const cmdNew = operation({
   label: "cmd.new",
-  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, hostStart, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit },
+  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, hostStart, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, startFresh },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const args = a.slice(1), idx = args.indexOf("--host");
-    const target = idx < 0 ? "here" : args.splice(idx, 2)[1];
-    if (!target || target.startsWith("-")) throw new Die("give the host after --host");
+    const given = idx < 0 ? null : args.splice(idx, 2)[1];
+    let target = given ?? "here";
+    if (given !== null && (!given || given.startsWith("-"))) throw new Die("give the host after --host");
     const flags: string[] = args.filter((x) => x === "--main" || x === "--long"), rest = args.filter((x) => !flags.includes(x));
     const main = flags.includes("--main"), long = flags.includes("--long"), odd = rest.find((x) => x.startsWith("--"));
     const free = await d.lock.run({ input: m });
@@ -684,9 +717,17 @@ export const cmdNew = operation({
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
       if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main, --long and --host)`);
       if (!rest[0]) throw new Die("give the goal");
+      // f-place: a new mission with no --host goes to the least-loaded host; one with a ledger stays where it is
+      // --main, a project that works in its main folder, and the reporter stay home: their folder is the clone here
+      const fresh = given === null && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && (await d.startFresh.run({ input: { m, isNew: true } }));
+      const place = fresh ? await d.placeHost.run({ input: { m, pin: null, fresh } }) : null;
+      if (place?.picked && place.name !== "") target = place.name;
       if (target !== "here") {
         const useMain = main || (d.cfg.mainOnly ?? []).includes(m.p);
-        return await d.hostStart.run({ input: { m, name: target, fresh: { goal: rest[0], long, main: useMain } } });
+        // a host the pick chose that fails to start the lead (down since its load was read): the lead starts here
+        const far = await d.hostStart.run({ input: { m, name: target, fresh: { goal: rest[0], long, main: useMain } } }).catch((err: unknown) => { if (!place?.picked) throw err; return null; });
+        if (far !== null) return far;
+        target = "here";
       }
       const h = d.host.get(), file = d.lfile.run({ input: m }), w = d.cfg.worktrees?.[m.p] ?? null, at = h.exists(file) ? d.checkoutOf.run({ input: m }) : null;
       if (at === "worktree" && main) throw new Die(`${m.p}/${m.s} works in a worktree, its ledger says; --main does not move it`);
@@ -703,6 +744,8 @@ export const cmdNew = operation({
       const { gen, prev } = await d.nextGen.run({ input: m });
       const prompt = d.newPrompt.run({ input: { m, goal: rest[0], long } });
       await d.spawnLead.run({ input: { m, gen, prev, prompt } });
+      // home as the least loaded, once its lead is there: the note keeps the next start here too
+      if (place?.picked) d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
       return 0;
     } finally { await free(); }
   },

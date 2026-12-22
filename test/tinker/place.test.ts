@@ -1,0 +1,253 @@
+// f-place (the human 12-22 06:4x: use the fleet, not always smith): a start with no pin goes to the least-loaded of home
+// and the linked hosts with a clone of its project (src/mission/place.ts). A pin wins (--host, or the ledger's host
+// note); a mission with a lead before stays; a host that is down is skipped; a tie or a small gain keeps home; the
+// config's "place": "home" turns it off. The pick is noted, so the next start stays.
+import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+import { makeTestClock } from "@tinkered/core/testing";
+
+import { disk } from "../../server/disk.ts";
+import { type Opener, paseoLink } from "../../cmds/link.ts";
+import { loadConfig } from "../../server/core/config.ts";
+import { type HostTerm, hostLeads, type TermOpen } from "../../server/host-start.ts";
+import { leadStateFile } from "../../server/lead-mcp.ts";
+import { manyPort } from "../../server/many-port.ts";
+import { hostOf } from "../../src/mission/deps.ts";
+import { mission } from "../../src/mission/index.ts";
+import { placeHost } from "../../src/mission/place.ts";
+import type { Host, HostLoad } from "../../src/mission/types.ts";
+import { fakePort, loadState } from "../fake-paseo.ts";
+
+const NOW = Date.parse("2026-12-22T10:00:00Z");
+
+const home = (load: number, down = false): HostLoad => ({ name: "home", home: true, down, cpus: 8, load, agents: 0 });
+const hostb = (load: number, down = false): HostLoad => ({ name: "hostb", home: false, down, cpus: 8, load, agents: 0 });
+
+/** home and host B as remote-start.test.ts has them, with the loads a test sets, and the config's place. */
+async function world(place?: "home", lead?: string) {
+  let loads: HostLoad[] = [];
+  const dir = mkdtempSync(join(tmpdir(), "remote-start-")), proj = join(dir, "proj"), led = join(dir, "led");
+  const origin = join(dir, "origin.git"), bRepo = join(dir, "b", "proj");
+
+  for (const d of [join(proj, "docs", "handoff"), join(dir, "home", ".paseo", "agents"), join(led, "gamma"), join(dir, "b")]) mkdirSync(d, { recursive: true });
+  // the project here and B's clone of it, both of one origin whose main has the handoffs
+  const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@invalid", ...a], { encoding: "utf8" });
+  spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  rmSync(proj, { recursive: true, force: true });
+  spawnSync("git", ["clone", "-q", origin, proj]);
+  mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
+  for (const s of ["far", "near", "down", "off", "fresh", "pin"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
+  git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
+  spawnSync("git", ["clone", "-q", origin, bRepo]);
+  const cfgFile = join(dir, "config.json");
+  writeFileSync(cfgFile, JSON.stringify({ projects: { gamma: proj }, ledgerDir: led, hosts: { hostb: { serverId: "srv-b", port: 4567, projects: { gamma: bRepo } } } }));
+  // the lead MCP runs here, with the broker on B on port 4567 there
+  writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
+  const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
+  for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
+  let said = "";
+  // a terminal on B: the mission command and the lead's token go there at start (term, in the lead's workspace), its
+  // file goes at retire (hostTerm); a B that is offline opens none (server/lead-shim.ts *Via)
+  const termCalls: { serverId: string; cwd: string; workspaceId: string; script: string; input: string }[] = [];
+  let closed = 0;
+  const open = async (serverId: string, cwd: string, workspaceId: string) => {
+    if (loadState(bState).fail?.read) throw new Error("host srv-b does not answer");
+    return { run: async (script: string, _args: string[], input: string) => { termCalls.push({ serverId, cwd, workspaceId, script, input }); return { code: 0, out: "mission-shim-ok" }; }, close: async () => { closed++; } };
+  };
+  const term: TermOpen = open;
+  const hostTerm: HostTerm = (serverId) => open(serverId, "", "");
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ hostLoads: async (p: string) => (p === "gamma" ? loads : []), allLoads: async () => loads, ...hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read, term, hostTerm) }) });
+  const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
+  const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
+  const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile, ...(place ? { place } : {}), ...(lead ? { lead } : {}) }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
+  // a scope for each command, as the command line has (paseoLink keeps its reads for one command)
+  const scopeOf = () => createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+  const run = async (...argv: string[]): Promise<{ code: number; out: string }> => {
+    said = "";
+    let code = 0;
+    const live = await scopeOf();
+    try { code = await live.run(app.main, { input: { argv, agentId: "", taskActor: "", cwd: dir } }); } catch (e) { said += String(e); code = -1; }
+    await live.close();
+    return { code, out: said };
+  };
+
+
+  const ledger = (slug: string): string => { try { return readFileSync(join(led, "gamma", slug + ".jsonl"), "utf8"); } catch { return ""; } };
+  const runs = (state: string): number => loadState(state).calls.filter((c) => c.op === "run").length;
+  // the leads at home end their turn, so a retire may go on
+  const idle = (): void => { const s = loadState(homeState); for (const a of s.agents) a.status = "idle"; writeFileSync(homeState, JSON.stringify(s)); };
+  return { run, ledger, runs, homeState, bState, git, proj, idle, setLoads: (x: HostLoad[]) => { loads = x; }, end: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("a new lead goes to the least-loaded host and the note keeps it there; home when it is the least loaded", async () => {
+  const w = await world();
+  try {
+    w.setLoads([home(40), hostb(0.4)]);
+    const far = await w.run("start", "gamma/far");
+    expect(far.code).toBe(0);
+    expect(far.out).toContain("host: picked hostb (load 0.1 a CPU; home 5.0)\n");
+    expect(w.runs(w.bState)).toBe(1);
+    expect(w.runs(w.homeState)).toBe(0);
+    expect(w.ledger("far")).toContain('"text":"host: hostb (worktree ');
+
+    // home is the least loaded: it stays, and says so; the note keeps the next start here
+    w.setLoads([home(1), hostb(0.4)]);
+    const near = await w.run("start", "gamma/near");
+    expect(near.code).toBe(0);
+    expect(near.out).toContain("host: home (the least loaded)\n");
+    expect(w.runs(w.homeState)).toBe(1);
+    expect(w.ledger("near")).toContain('"text":"host: here"');
+
+    // a gain under a quarter of a CPU keeps home
+    w.setLoads([home(2.5), hostb(0.6)]);
+    const fresh = await w.run("new", "gamma/fresh", "a goal");
+    expect(fresh.code).toBe(0);
+    expect(fresh.out).toContain("host: home (the least loaded)\n");
+    expect(w.runs(w.homeState)).toBe(2);
+  } finally { w.end(); }
+});
+
+test("a pin wins: --host here, and the ledger's note; a host that is down is skipped", async () => {
+  const w = await world();
+  try {
+    w.setLoads([home(40), hostb(0.1)]);
+    const pin = await w.run("start", "gamma/pin", "--host", "here");
+    expect(pin.code).toBe(0);
+    expect(pin.out).toContain("host: here (pinned)\n");
+    expect(pin.out).not.toContain("picked");
+    expect(w.runs(w.bState)).toBe(0);
+
+    // B down: home, with no word of a pick, and no note
+    w.setLoads([home(40), hostb(0, true)]);
+    const down = await w.run("start", "gamma/down");
+    expect(down.code).toBe(0);
+    expect(down.out).not.toContain("host: ");
+    expect(w.runs(w.bState)).toBe(0);
+    expect(w.ledger("down")).not.toContain('"text":"host: ');
+  } finally { w.end(); }
+});
+
+test("doctor: one row for each host that answers, its load a CPU and its agents (the human's yes, 12-23); a host that is down has none", async () => {
+  const w = await world();
+  try {
+    w.setLoads([{ ...home(20), agents: 4 }, { ...hostb(2.4), agents: 5 }]);
+    const both = await w.run("doctor");
+    expect(both.out).toContain("host     home                   load 2.5 a CPU, 4 agents\n");
+    expect(both.out).toContain("host     hostb                  load 0.3 a CPU, 5 agents\n");
+
+    w.setLoads([home(20), hostb(0, true)]);
+    const down = await w.run("doctor");
+    expect(down.out).toContain("host     home                   load 2.5 a CPU, 0 agents\n");
+    expect(down.out).not.toContain("hostb");
+  } finally { w.end(); }
+});
+
+test("a host the pick chose that cannot start the lead (down since its read) leaves the lead at home; a lead the hosts cannot run is not placed", async () => {
+  const w = await world();
+  try {
+    w.setLoads([home(40), hostb(0.1)]);
+    const s = JSON.parse(readFileSync(w.bState, "utf8"));
+    writeFileSync(w.bState, JSON.stringify({ ...s, fail: { read: true } }));
+    const started = await w.run("start", "gamma/far");
+    expect(started.code).toBe(0);
+    expect(w.runs(w.homeState)).toBe(1);
+
+    const made = await w.run("new", "gamma/fresh", "a goal");
+    expect(made.code).toBe(0);
+    expect(w.runs(w.homeState)).toBe(2);
+  } finally { w.end(); }
+
+  const other = await world(undefined, "gemini");
+  try {
+    other.setLoads([home(40), hostb(0.1)]);
+    const off = await other.run("start", "gamma/off");
+    expect(off.out).not.toContain("host: ");
+    expect(other.runs(other.bState)).toBe(0);
+  } finally { other.end(); }
+});
+
+test("the config's place home turns the pick off: no word of it, the lead at home", async () => {
+  const w = await world("home");
+  try {
+    w.setLoads([home(40), hostb(0.1)]);
+    const off = await w.run("start", "gamma/off");
+    expect(off.code).toBe(0);
+    expect(off.out).not.toContain("host: ");
+    expect(w.runs(w.bState)).toBe(0);
+    expect(w.runs(w.homeState)).toBe(1);
+  } finally { w.end(); }
+});
+
+test("placeHost alone: a mission with a lead before stays home; no clone anywhere is refused", async () => {
+  let said = "";
+  let loads: HostLoad[] = [];
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: () => {}, say: () => {}, err: (x) => { said += x; }, hostLoads: async () => loads }) });
+  const cfg = loadConfig({ HOME: tmpdir(), MISSION_CONFIG: "/nonexistent/config.json" });
+  const app = mission({ cfg: { ...cfg, cacheDir: join(tmpdir(), "place-cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => { throw new Error("no daemon"); } }) }) }) });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+  try {
+    const m = { p: "gamma", s: "old", dir: "/nonexistent/gamma", hd: "/nonexistent/gamma" };
+    loads = [home(40), hostb(0.1)];
+    expect(await live.run(placeHost, { input: { m, pin: null, fresh: false } })).toEqual({ name: "", picked: false });
+    expect(await live.run(placeHost, { input: { m, pin: "hostb", fresh: false } })).toEqual({ name: "hostb", picked: false });
+    expect(said).toBe("host: hostb (pinned)\n");
+    loads = [home(1)];
+    await expect(live.run(placeHost, { input: { m, pin: null, fresh: true } })).rejects.toThrow("no host has a clone of gamma; clone it once or pass --host here");
+  } finally { await live.close(); }
+});
+
+test("work at home stays home: a mission with a lead before, a handoff only on its own branch; new --main too", async () => {
+  const w = await world();
+  try {
+    // B down: home, no note; a lead before now, so a later start is not placed though B is free
+    w.setLoads([home(40), hostb(0, true)]);
+    expect((await w.run("start", "gamma/down")).code).toBe(0);
+    w.idle();
+    expect((await w.run("retire", "gamma/down")).code).toBe(0);
+    w.setLoads([home(40), hostb(0.1)]);
+    const again = await w.run("start", "gamma/down");
+    expect(again.code).toBe(0);
+    expect(again.out).not.toContain("host: ");
+    expect(w.runs(w.bState)).toBe(0);
+
+    // a handoff here only, not on origin/main (where a worktree on B starts): home, as before
+    writeFileSync(join(w.proj, "docs", "handoff", "local.md"), "# Handoff: local\n");
+    const local = await w.run("start", "gamma/local");
+    expect(local.code).toBe(0);
+    expect(local.out).not.toContain("host: ");
+    expect(w.runs(w.bState)).toBe(0);
+
+    // new --main works in the clone here
+    const main = await w.run("new", "gamma/inmain", "a goal", "--main");
+    expect(main.code).toBe(0);
+    expect(main.out).not.toContain("host: ");
+    expect(w.runs(w.bState)).toBe(0);
+
+    // a plain new goes to B
+    const brand = await w.run("new", "gamma/brand", "a goal");
+    expect(brand.code).toBe(0);
+    expect(brand.out).toContain("host: picked hostb (load 0.0 a CPU; home 5.0)\n");
+    expect(w.runs(w.bState)).toBe(1);
+  } finally { w.end(); }
+});
+
+test("after home was picked, the note pins the next start there", async () => {
+  const w = await world();
+  try {
+    w.setLoads([home(1), hostb(0.4)]);
+    expect((await w.run("start", "gamma/near")).out).toContain("host: home (the least loaded)\n");
+    w.idle();
+    expect((await w.run("retire", "gamma/near")).code).toBe(0);
+    w.setLoads([home(40), hostb(0.1)]);
+    const again = await w.run("start", "gamma/near");
+    expect(again.code).toBe(0);
+    expect(again.out).toContain("host: here (pinned)\n");
+    expect(w.runs(w.bState)).toBe(0);
+  } finally { w.end(); }
+});

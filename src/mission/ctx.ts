@@ -27,14 +27,15 @@ export const lfile = operation({
 export const hostNote = operation({
   label: "lead.hostNote",
   depends: { text, lfile, readLedger },
-  run: (d, { input: m }: Operation.Ctx<Mission>): { name: string; gen: number; checkout?: RemoteCheckout } => {
+  run: (d, { input: m }: Operation.Ctx<Mission>): { name: string; gen: number; checkout?: RemoteCheckout; noted: boolean } => {
     const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
     const last = d.text.last(lines.filter(x => x.stream === "-" && x.kind === "step" && /^host: \S/.test(d.text.S(x.text))));
     const s = last ? d.text.S(last.text) : "", name = /^host: (\S+)/.exec(s)?.[1] ?? "";
     const gen = Number(/; gen (\d+)\)$/.exec(s)?.[1] ?? "0");
     const where = /^host: \S+ \((worktree|main folder) (.+) there; gen \d+\)$/.exec(s);
     const checkout = where?.[2] ? { dir: where[2], branch: where[1] === "worktree" ? "m-" + m.s : "" } : undefined;
-    return { name: name === "here" ? "" : name, gen, checkout };
+    // noted: the ledger has a host note, "host: here" too: a pin (src/mission/place.ts)
+    return { name: name === "here" ? "" : name, gen, checkout, noted: Boolean(last) };
   },
 });
 

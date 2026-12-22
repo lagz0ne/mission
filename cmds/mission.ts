@@ -14,13 +14,14 @@ import { hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-por
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { hostLeads, linkWithin, managedVerifier, termOpener } from "../server/host-start.ts";
 import { senderTerm } from "../server/host-sender.ts";
+import { liveLoads } from "../server/host-load.ts";
 import { missionPort } from "../server/mission-port.ts";
 import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
-import type { Config } from "../src/mission/types.ts";
+import type { Config, Host } from "../src/mission/types.ts";
 import { spoolOf, type TeleConfig, telemetry } from "../src/telemetry/index.ts";
 import { disk } from "../server/disk.ts";
 import { daemonPids, procFs, providerCalls } from "../server/provider-call.ts";
@@ -240,7 +241,13 @@ else {
       // a retire's token files on a host go by a terminal there (server/host-sender.ts senderTerm)
       senderTerm(cfg, env), managedVerifier(cfg, env)),
   });
-  const app = mission({ cfg, host: hostOf({ backend }), paseo: paseoLink({ opener: daemon }) });
+  // f-place: a start with no pin picks the least-loaded host (src/mission/place.ts), read as server/host-load.ts does
+  const placed = resource({
+    label: "host.placed",
+    depends: { b: backend },
+    factory: ({ b }): Host => ({ ...b, ...liveLoads(cfg, env, cfg.ledgerDir, cfg.configFile ?? "") }),
+  });
+  const app = mission({ cfg, host: hostOf({ backend: placed }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none
   const t = tele === null ? null : telemetry({ conf: tele, spoolHost: spoolOf({ backend: spoolDisk }) });
   // MISSION_NOW (seconds since 1970) fixes the clock, for the tests that run this program

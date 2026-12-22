@@ -197,6 +197,11 @@ records a second (writes to single lines, nothing cheap to narrow); long tasks u
    ship, a soak, the checks on main.
 
 ## Waiting on the human
+- 2026-12-23 00:0x UTC. The human said "Yes" (in the app, on ask-place-lines) to all 5 lines of f-place. This is the
+  yes for that output change: `mission start` and `mission new` print "host: picked <name> (load <x> a CPU; home
+  <y>)", "host: home (the least loaded)" or "host: <name> (pinned)"; the new error "no host has a clone of <project>;
+  clone it once or pass --host here"; and a `mission doctor` row "host <name> load <x> a CPU, <n> agents" for each
+  host that answers. The config's "place": "home" turns the pick off.
 - 2026-12-22 06:1x UTC. The human said "mailbox content should also be formatted (and encouraging to send using
   formatted text, at least md)" on b-mail-not-you. This is the yes for two new output lines: "Text is shown as
   markdown." under a Mailbox block's head, and "Text is shown as markdown in the app. Use lists and code blocks." in a

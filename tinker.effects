@@ -104,6 +104,7 @@ doctor.doerRows value writes{}
 doctor.leadFacts value writes{}
 doctor.leadRows value writes{}
 doctor.lines value writes{}
+doctor.loadRows value writes{}
 doctor.wsName value writes{}
 doer.allowSays value writes{}
 doer.answer value writes{}
@@ -140,8 +141,10 @@ lead.newPrompt value writes{}
 lead.nextGen value writes{}
 lead.noHandoff value writes{}
 lead.one value writes{}
+lead.placeHost value writes{}
 lead.session value writes{}
 lead.spawn value writes{}
+lead.startFresh value writes{}
 lead.taken value writes{}
 lead.unlanded value writes{}
 lead.worktree value writes{}

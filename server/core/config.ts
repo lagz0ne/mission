@@ -54,6 +54,8 @@ export interface Config {
   mediator?: "off" | "shadow" | "on";
   /** on: the minutes of a receiver's window (mediatorWindow; 10, steer-window 12-22) */
   mediatorWindow?: number;
+  /** "place": "home" turns off the pick of the least-loaded host (f-place): a lead with no pin starts at home */
+  place?: "home";
 }
 
 export const configPath = (env: Record<string, string | undefined> = process.env): string =>
@@ -181,6 +183,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const paseoHome = tilde(env.PASEO_HOME || str("paseoHome", "~/.paseo"), home);
   const mediator = raw.mediator ?? "off", mediatorWindow = raw.mediatorWindow ?? 10;
   if (mediator !== "off" && mediator !== "shadow" && mediator !== "on") throw new Error(`config file ${file}: "mediator" is "off", "shadow", "on" or left out, not ${JSON.stringify(mediator)}`);
+  if (raw.place !== undefined && raw.place !== "home") throw new Error(`config file ${file}: "place" is "home" or left out, not ${JSON.stringify(raw.place)}`);
   if (!(typeof mediatorWindow === "number" && Number.isFinite(mediatorWindow) && mediatorWindow > 0)) throw new Error(`config file ${file}: "mediatorWindow" is minutes, more than 0, not ${JSON.stringify(mediatorWindow)}`);
   return {
     projects,
@@ -206,5 +209,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ...probeOf(raw.probe),
     mediator,
     mediatorWindow,
+    ...(raw.place === "home" ? { place: "home" as const } : {}),
   };
 }

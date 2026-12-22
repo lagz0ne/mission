@@ -214,10 +214,22 @@ export const auditLines = operation({
   },
 });
 
+/** Doctor's row for each host that answers: its load a CPU and its agents running (f-place; the human's yes, 12-23). A host
+ *  that is down has no row. */
+export const loadRows = operation({
+  label: "doctor.loadRows",
+  depends: { host: host.required },
+  run: async (d): Promise<string[]> => {
+    const h = d.host.get();
+    if (!h.allLoads) return [];
+    return (await h.allLoads()).filter((x) => !x.down).map((x) => `${"host".padEnd(8)} ${x.name.padEnd(22)} load ${(x.load / Math.max(1, x.cpus)).toFixed(1)} a CPU, ${x.agents} agents`);
+  },
+});
+
 /** doctor [--fix] */
 export const cmdDoctor = operation({
   label: "cmd.doctor",
-  depends: { caller, host: host.required, paseo: paseo.required, text, lsRows, audit, auditLines, leadFacts, leadRows, doerFacts, doerRows },
+  depends: { caller, host: host.required, paseo: paseo.required, text, lsRows, audit, auditLines, leadFacts, leadRows, doerFacts, doerRows, loadRows },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
     // --fix is the human's (level 3): it tags leads, and a tag makes a lead (codex 12-22; the lead, 11:3x). An agent, a far
     // lead's token, or a caller with no terminal gets one line; the dry run stays open to all
@@ -249,6 +261,7 @@ export const cmdDoctor = operation({
       rows = [...rows, ...d.leadRows.run({ input: { agents, known: d.leadFacts.run({ input: agents }) } }), ...d.doerRows.run({ input: { agents: all, known: d.doerFacts.run({ input: all }) } })];
     } catch (err) { h.err(`mission-meta: ${err instanceof Error ? err.message : String(err)}\n`); return 2; }
     for (const l of d.auditLines.run({ input: rows })) h.say(l);
+    for (const l of await d.loadRows.run().catch(() => [])) h.say(l);
     return rows.some((r) => r.level === "conflict") ? 1 : 0;
   },
 });

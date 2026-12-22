@@ -1,0 +1,55 @@
+// Where a lead starts (f-place, the human 12-22 06:4x: use the fleet, not always smith). A start with no pin goes to the
+// least-loaded of home and the linked hosts with a clone of its project; a pin always wins: --host <name|here>, or the
+// ledger's last "host: <name>" note. Only a mission with no lead before is placed: an older one has its checkout where
+// its leads worked. A host that is down is skipped; a tie, or a gain under a quarter of a CPU, keeps home. The config's
+// "place": "home" turns the pick off. Ledgers stay at home; a lead on a host sends its commands home (server/lead-shim.ts).
+import { operation, type Operation } from "@tinkered/core";
+
+import { cfg, host } from "./deps.ts";
+import type { Mission } from "./ctx.ts";
+import { Die } from "./fail.ts";
+
+/** The harnesses a lead on another host can run: they take a system prompt and an HTTP MCP server. */
+export const TAKES_SYSTEM = ["claude", "codex", "opencode", "omp", "pi"];
+
+/** How much less a host must carry, per CPU, before a lead goes there instead of home. */
+export const GAIN = 0.25;
+
+/** pin: --host's word or the ledger's note ("" is here), null for none; fresh: the mission has no lead before. name:
+ *  where the lead starts ("" home); picked: the pick chose it (the start notes it, so the next start stays). */
+export const placeHost = operation({
+  label: "lead.placeHost",
+  depends: { cfg, host: host.required },
+  run: async (d, { input: { m, pin, fresh } }: Operation.Ctx<{ m: Mission; pin: string | null; fresh: boolean }>): Promise<{ name: string; picked: boolean }> => {
+    const h = d.host.get();
+    if (d.cfg.place === "home" || !h.hostLoads) return { name: pin ?? "", picked: false };
+
+    if (pin !== null) {
+      h.err("host: " + (pin === "" ? "here" : pin) + " (pinned)\n");
+      return { name: pin, picked: false };
+    }
+
+    if (!fresh) return { name: "", picked: false };
+
+    // each machine's load per CPU, with a tenth for each agent running there
+    const all = (await h.hostLoads(m.p)).map((x) => ({ ...x, score: x.load / Math.max(1, x.cpus) + 0.1 * x.agents }));
+    const home = all.find((x) => x.home), far = all.filter((x) => !x.home);
+    if (far.length === 0 && !h.exists(m.dir)) throw new Die("no host has a clone of " + m.p + "; clone it once or pass --host here");
+
+    // no lead can start on another host from here (no host start, or the config's lead cannot run there): home
+    if (!h.hostLead || !TAKES_SYSTEM.includes(d.cfg.lead.split("/")[0] ?? "")) return { name: "", picked: false };
+
+    // a read that came back odd (not finite) counts as down
+    const up = far.filter((x) => !x.down && Number.isFinite(x.score));
+    if (up.length === 0 || !home || home.down || !Number.isFinite(home.score)) return { name: "", picked: false };
+
+    const best = up.reduce((a, b) => (b.score < a.score ? b : a));
+    if (best.score + GAIN >= home.score) {
+      h.err("host: home (the least loaded)\n");
+      return { name: "", picked: true };
+    }
+
+    h.err("host: picked " + best.name + " (load " + (best.load / Math.max(1, best.cpus)).toFixed(1) + " a CPU; home " + (home.load / Math.max(1, home.cpus)).toFixed(1) + ")\n");
+    return { name: best.name, picked: true };
+  },
+});

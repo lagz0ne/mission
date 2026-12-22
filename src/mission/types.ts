@@ -25,6 +25,8 @@ export interface Config {
   worktrees: Record<string, { setup: string }>;
   /** the projects set to false in "worktrees": a new mission there works in the project folder (new-new) */
   mainOnly?: string[];
+  /** "home": no pick of the least-loaded host (f-place); left out: a start with no pin picks one */
+  place?: "home";
   /** this program as a command to run (the bin, or bun and the script), for the MCP server of a lead; empty when it
    *  cannot be named or the daemon is not the config's (PASEO_HOST) */
   self?: string[];
@@ -134,6 +136,11 @@ export interface Host {
   hostLead?(o: { mission: string; project: string; host: string; taken: string[] }): HostLeadPlan | Promise<HostLeadPlan>;
   /** whether the host (its serverId) answers through the home daemon's host link now */
   reachable?(serverId: string): Promise<boolean>;
+  /** the load of home and of each linked host with a clone of project (server/host-load.ts), for the pick of a start
+   *  (src/mission/place.ts); a read that failed is down */
+  hostLoads?(project: string): Promise<HostLoad[]>;
+  /** the load of home and of every linked host, for doctor's rows (f-place) */
+  allLoads?(): Promise<HostLoad[]>;
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
   flock(path: string, wait: number): Promise<"busy" | (() => Promise<void>)>;
   out(text: string): void;
@@ -141,6 +148,10 @@ export interface Host {
   say(line: string): void;
   err(text: string): void;
 }
+
+/** One machine's load: home (this one) or a linked host by its config name. load: the 1-minute load average; agents:
+ *  those running there now. down: not read (no link, no answer, an answer that did not read). */
+export interface HostLoad { name: string; home: boolean; down: boolean; cpus: number; load: number; agents: number }
 
 export interface PortAgent {
   id: string;
