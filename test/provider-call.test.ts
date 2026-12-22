@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { canWrite, daemonPids, peerOf, type Proc, procFs, providerCalls, statPpid } from "../server/provider-call.ts";
+import { canWrite, daemonPids, isMissionMcp, peerOf, type Proc, procFs, providerCalls, statPpid, toolPath } from "../server/provider-call.ts";
 
 /** pid -> parent, name, arguments, PASEO_AGENT_ID, the other end of its stdin, the open files it can write to. */
 type Row = [number, string, string[], string, string, string[]];
@@ -43,6 +43,17 @@ test("the 4-level chain of Paseo 0.22.3 (provider, launcher helper, worker, daem
   expect(providerCalls({ self: 40, agentId: ID, daemons: [99], proc: tree(launched) })).toBe(false);
   // a terminal the daemon opened: worker -> zsh -> claude with an agent id set by hand: a shell
   expect(providerCalls({ self: 40, agentId: ID, daemons: [10], proc: tree({ ...launched, 20: [25, "claude", ["claude"], ID, "", ["socket:[900]", "socket:[901]"]], 25: [11, "zsh", ["zsh"], "", "", []] }) })).toBe(false);
+});
+
+test("toolPath gives the chain it read, or the step that fails (scripts/tool-path-probe.ts prints it)", () => {
+  expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: tree(launched) })).toEqual({ why: "", chain: [30, 20, 15, 11, 10] });
+  expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: tree({ ...launched, 15: [11, "zsh", ["zsh"], "", "", []] }) }).why).toBe("15 above the provider is a shell (zsh)");
+  expect(toolPath({ mcp: 30, agentId: ID, daemons: [10], proc: tree({ ...launched, 30: [20, "mission", ["/x/mission", "mcp"], ID, "pipe:[77]", []] }) }).why).toBe("its parent 20 does not hold the other end of its stdin");
+  expect(toolPath({ mcp: 30, agentId: ID, daemons: [], proc: tree(launched) }).why).toBe("no daemon pid in the homes (paseo.pid)");
+  expect(toolPath({ mcp: 30, agentId: ID, daemons: [99], proc: tree(launched) }).why).toBe("no daemon within 4 processes above the provider");
+  // which argv is mission mcp: the bin, a versioned bin, bun on cmds/mission.ts; not lead-mcp, not another program's mcp
+  for (const a of [["/x/mission", "mcp"], ["/x/mission.0.22.3-c515f51", "mcp"], ["bun", "/w/cmds/mission.ts", "mcp"], ["mission", "mcp"]]) expect(isMissionMcp(a)).toBe(true);
+  for (const a of [["/x/mission", "lead-mcp"], ["/x/paseo", "mcp"], ["mcp"], ["/x/missionary", "mcp"]]) expect(isMissionMcp(a)).toBe(false);
 });
 
 test("a shell is a shell: mission mcp under a shell, a command under the provider's shell, another agent's id, no daemon", () => {
