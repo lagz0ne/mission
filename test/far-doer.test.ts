@@ -210,8 +210,8 @@ test("local: the doer the page names writes its own mission; a doer of another m
   localAgent("doer-one1", { project: "proj", mission: "one", role: "doer", "paseo.parent-agent-id": "lead-one1" });
   localAgent("doer-two1", { project: "proj", mission: "two", role: "doer", "paseo.parent-agent-id": "lead-one1" });
   writeFileSync(join(proj, "docs", "handoff", "one.md"), "# one\n\nDoer: doer-one1 (2026-12-22).\n");
-  // the lead shapes the road through its mission tool, not its shell (roles-build.3): here the human writes it
-  expect(mission(["leg", "proj/one", "build", "next", "the build"], { PASEO_AGENT_ID: "lead-one1" }).stderr).toBe("mission: an agent's shell cannot move a leg to next of proj/one: use the mission tool mission_leg.\n");
+  // the doer controls go through the lead's mission tool, not its shell (roles-build.3); here the human writes the road
+  expect(mission(["doer", "start", "proj/one", "brief"], { PASEO_AGENT_ID: "lead-one1" }).stderr).toBe("mission: an agent's shell cannot start a doer of proj/one: use the mission tool mission_doer.\n");
   expect(mission(["leg", "proj/one", "build", "next", "the build"], { MISSION_HUMAN: "1" }).status).toBe(0);
   const ok = mission(["leg", "proj/one", "build", "now"], { PASEO_AGENT_ID: "doer-one1" });
   expect(ok.stderr).toBe("");

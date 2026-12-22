@@ -268,7 +268,7 @@ describe("mission mcp: the real program over stdio", () => {
       call("leg", { mission: "demo/one", leg: "build", state: "sideways", what: "x" }, 5),
       call("note", { mission: "demo/two", leg: "build", text: "found: not mine" }, 6),
       // this stdio server runs under bun test, not under a provider the daemon started: it is a shell (roles-build.3)
-      call("leg", { mission: "demo/one", leg: "ship", state: "next", what: "the ship" }, 7),
+      call("doer", { mission: "demo/one", action: "start", brief: "the brief" }, 7),
     ];
     for (const m of msgs) p.stdin.write(`${JSON.stringify(m)}\n`);
     p.stdin.end();
@@ -285,6 +285,6 @@ describe("mission mcp: the real program over stdio", () => {
     expect(out[5].result.isError).toBe(true);
     // the scope of the command holds through the tool: a lead writes only to its own mission
     expect(out[6].result).toEqual({ content: [{ type: "text", text: "mission: this ledger is demo/two. Your mission is demo/one. Do not take its work. Ask its lead: mission send demo/two \"...\"" }], isError: true });
-    expect(out[7].result).toEqual({ content: [{ type: "text", text: "mission: an agent's shell cannot move a leg to next of demo/one: use the mission tool mission_leg." }], isError: true });
+    expect(out[7].result).toEqual({ content: [{ type: "text", text: "mission: an agent's shell cannot start a doer of demo/one: use the mission tool mission_doer." }], isError: true });
   }, 60_000);
 });

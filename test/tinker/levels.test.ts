@@ -163,13 +163,18 @@ test("a solo lead (no doer, no Doer: line) keeps every work write, from its own 
   expect(seen("two-solo")).toEqual(want.filter((r) => r[1] !== "note").map((r) => r.map(twin)));
 });
 
-test("steer and gate: the lead through its mission tool, never from its shell; retire is the human's", async () => {
-  // a new leg is added, whatever its state: the lead's, through its tool
-  expect(await app(["leg", "proj/one", "g", "now", "leg g"], "one-lead", false)).toEqual({ code: 1, err: "mission: an agent's shell cannot add a leg of proj/one: use the mission tool mission_leg.\n" });
-  const shell = await app(["leg", "proj/one", "d", "cut"], "one-lead", false);
-  expect(shell).toEqual({ code: 1, err: "mission: an agent's shell cannot cut a leg of proj/one: use the mission tool mission_leg.\n" });
-  expect(await app(["ledger", "proj/one", "--verify"], "one-lead", false)).toEqual({ code: 1, err: "mission: an agent's shell cannot write check results of proj/one: use the mission tool mission_ledger.\n" });
-  expect(await app(["inbox", "proj/one"], "one-lead", false)).toEqual({ code: 1, err: "mission: an agent's shell cannot read the inbox of proj/one: use the mission tool mission_inbox.\n" });
+test("the doer controls: the lead through its mission tool, never from its shell; its own legs from its shell too; retire is the human's", async () => {
+  // a lead's own shell moves its own legs (ask-shell-legs, 12-22): add one, cut it; it reads its inbox
+  expect((await app(["leg", "proj/one", "g", "next", "leg g"], "one-lead", false)).code).toBe(0);
+  expect((await app(["leg", "proj/one", "g", "cut"], "one-lead", false)).code).toBe(0);
+  expect((await app(["inbox", "proj/one"], "one-lead", false)).code).toBe(0);
+  // the doer controls stay on the mission tool
+  expect(await app(["doer", "start", "proj/one", "brief"], "one-lead", false)).toEqual({ code: 1, err: "mission: an agent's shell cannot start a doer of proj/one: use the mission tool mission_doer.\n" });
+  expect(await app(["doer", "stop", "proj/one"], "one-lead", false)).toEqual({ code: 1, err: "mission: an agent's shell cannot stop a doer of proj/one: use the mission tool mission_doer.\n" });
+  expect(await app(["doer", "set", "proj/one", "--mode", "auto"], "one-lead", false)).toEqual({ code: 1, err: "mission: an agent's shell cannot set a doer's model, effort or mode of proj/one: use the mission tool mission_doer.\n" });
+  expect(await app(["doer", "answer", "proj/one", "allow", "ok"], "one-lead", false)).toEqual({ code: 1, err: "mission: an agent's shell cannot answer a doer's prompt of proj/one: use the mission tool mission_doer.\n" });
+  // through the tool, set with no option passes the gate and stops before Paseo (the post-swap check of golive-7b)
+  expect(await app(["doer", "set", "proj/one"], "one-lead", false, true)).toEqual({ code: 1, err: "mission: give --model, --effort or --mode: mission doer set proj/one --mode <mode>\n" });
   expect((await app(["inbox", "proj/one"], "one-lead", false, true)).code).toBe(0);
   expect(await app(["inbox", "proj/one"], "one-doer", false, true)).toEqual({ code: 1, err: "mission: a doer cannot read the inbox of proj/one. Put it in your report to the lead.\n" });
   // a doer's own steps go from its shell

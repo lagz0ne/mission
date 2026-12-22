@@ -263,10 +263,11 @@ export const gate = operation({
   run: (d, { input: { m, a } }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; a: Act }>): Who => {
     const key = `${m.p}/${m.s}`, w = d.whoCalls.run({ input: m }), says = d.levelSays.run({ input: { w, key, a } });
     if (says !== "") throw new Die(says);
-    // steer and gate (levels 2, 3; roles-build.3): an agent runs them through the daemon's id (the mission tool) or a far
-    // token, never from its shell, where any id can be set
+    // the doer controls (start, stop, set, answer; roles-build.3): an agent runs them through the daemon's id (the mission
+    // tool) or a far token, never from its shell, where any id can be set. A lead's own shell moves its own legs (next,
+    // ask, cut) again (ask-shell-legs, 12-22): leads with no mission tool in their session work without a restart.
     const n = d.needOf.run({ input: a }), c = d.caller;
-    if (n.need >= 2 && c.agentId !== "" && !c.remote && c.tool !== true) throw new Die(`an agent's shell cannot ${WHAT[n.key] ?? n.key} of ${key}: use the mission tool mission_${a.cmd}.`);
+    if (n.need >= 2 && a.cmd === "doer" && c.agentId !== "" && !c.remote && c.tool !== true) throw new Die(`an agent's shell cannot ${WHAT[n.key] ?? n.key} of ${key}: use the mission tool mission_${a.cmd}.`);
     if (w.role !== "doer") return w;
     const own = d.doerSays.run({ input: { key, a, lines: d.readLedger.run({ input: d.lfile.run({ input: { p: m.p, s: m.s } }) }), me: d.actor.run() } });
     if (own !== "") throw new Die(own);
