@@ -5,7 +5,7 @@ import { rulesLead, rulesReporter } from "./texts.ts";
 
 /** The rules of a mission; with the config word mediator "on", a lead's rules have the mailbox lines. */
 export function rules(m: Mission, cfg?: { mediator?: string; mediatorWindow?: number }): string {
-  const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br, ...(cfg?.mediator === "on" ? { mail: cfg.mediatorWindow ?? 15 } : {}) };
+  const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br, ...(cfg?.mediator === "on" ? { mail: cfg.mediatorWindow ?? 10 } : {}) };
   return m.s === "reporter" ? rulesReporter(v) : rulesLead(v);
 }
 /** rules <project>/<slug>: the rules of this mission, as a new lead gets them */

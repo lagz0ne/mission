@@ -38,7 +38,7 @@ export const cmdInbox = operation({
     if (st.open.length > 0) h.say(`${st.open.length === 1 ? "a delivery waits" : `${st.open.length} deliveries wait`} for Paseo: the mediator sends it again, as it was`);
     if (held.length === 0) return;
     if (d.cfg.mediator !== "on") { if (held.some((n) => n.cls === "fold")) h.say("the mediator is not on: it sends the held fold notes at its next look; fyi notes stay"); return; }
-    const w = d.mailWindows.run({ input: { notes: held, windowMs: (d.cfg.mediatorWindow ?? 15) * 60_000 } })[0];
+    const w = d.mailWindows.run({ input: { notes: held, windowMs: (d.cfg.mediatorWindow ?? 10) * 60_000, urgent: st.urgent } })[0];
     h.say(w ? `next delivery to ${key}: when its window closes, ${t.iso(w.close).slice(11, 16)} UTC` : "fyi notes only: they go with the next delivery, which a fold note opens");
   },
 });

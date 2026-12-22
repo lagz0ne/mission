@@ -52,7 +52,7 @@ export interface Config {
   probe?: { beatMs: number; dir: string; cheap: Record<string, { model: string; thinking: string }> };
   /** the mediator of lead messages (docs/missions/mission-mediator.md): "off" (left out) or "shadow"; mission_send reads it */
   mediator?: "off" | "shadow" | "on";
-  /** on: the minutes of a receiver's window (mediatorWindow; 15) */
+  /** on: the minutes of a receiver's window (mediatorWindow; 10, steer-window 12-22) */
   mediatorWindow?: number;
 }
 
@@ -179,7 +179,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const projects: Record<string, string> = {};
   for (const [k, v] of Object.entries((raw.projects as Record<string, string>) ?? {})) if (typeof v === "string") projects[k] = tilde(v, home);
   const paseoHome = tilde(env.PASEO_HOME || str("paseoHome", "~/.paseo"), home);
-  const mediator = raw.mediator ?? "off", mediatorWindow = raw.mediatorWindow ?? 15;
+  const mediator = raw.mediator ?? "off", mediatorWindow = raw.mediatorWindow ?? 10;
   if (mediator !== "off" && mediator !== "shadow" && mediator !== "on") throw new Error(`config file ${file}: "mediator" is "off", "shadow", "on" or left out, not ${JSON.stringify(mediator)}`);
   if (!(typeof mediatorWindow === "number" && Number.isFinite(mediatorWindow) && mediatorWindow > 0)) throw new Error(`config file ${file}: "mediatorWindow" is minutes, more than 0, not ${JSON.stringify(mediatorWindow)}`);
   return {

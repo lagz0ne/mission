@@ -11,7 +11,7 @@ export const rules = operation({
   label: "rules.text",
   depends: { cfg, rulesLead, rulesReporter },
   run: ({ cfg, rulesLead, rulesReporter }, { input: m }: { input: Mission }): string => {
-    const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br, ...(cfg.mediator === "on" ? { mail: cfg.mediatorWindow ?? 15 } : {}) };
+    const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br, ...(cfg.mediator === "on" ? { mail: cfg.mediatorWindow ?? 10 } : {}) };
     return m.s === "reporter" ? rulesReporter.run({ input: v }) : rulesLead.run({ input: v });
   },
 });

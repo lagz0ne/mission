@@ -23,7 +23,7 @@ const withMail = (text: string, min: number, key: string): string => text.replac
 test("the mailbox lines say what the page agreed, in short lines", () => {
   const m = { p: "p", s: "m", dir: "/w", hd: "/w" } as Parameters<typeof coreRules>[0];
   const on = coreRules(m, { mediator: "on" });
-  expect(on).toContain(TALK + block(15, "p/m"));
+  expect(on).toContain(TALK + block(10, "p/m"));
   // the five lines, each on its own line, and nothing else added
   expect(on.split("\n").length - coreRules(m).split("\n").length).toBe(5);
 });
@@ -43,7 +43,8 @@ test("mission rules: off and shadow as before; on adds the mailbox lines to a le
     expect(off).not.toContain("Mailbox");
     expect(await run({ mediator: "off" }, "alpha/" + a0)).toBe(off);
     expect(await run({ mediator: "shadow" }, "alpha/" + a0)).toBe(off);
-    expect(await run({ mediator: "on" }, "alpha/" + a0)).toBe(withMail(off, 15, "alpha/" + a0));
+    // no mediatorWindow in the config: 10 min (steer-window, 12-22; it was 15)
+    expect(await run({ mediator: "on" }, "alpha/" + a0)).toBe(withMail(off, 10, "alpha/" + a0));
     expect(await run({ mediator: "on", mediatorWindow: 20 }, "alpha/" + a0)).toBe(withMail(off, 20, "alpha/" + a0));
     // a reporter's rules are its own: no lines here
     const rep = await run({}, "alpha/reporter");
@@ -57,7 +58,7 @@ test("the plugin core's rules: the same lines with on, none with off, shadow or 
   expect(coreRules(m, { mediator: "off" })).toBe(off);
   expect(coreRules(m, { mediator: "shadow" })).toBe(off);
   expect(off).not.toContain("Mailbox");
-  expect(coreRules(m, { mediator: "on" })).toBe(withMail(off, 15, "p/m"));
+  expect(coreRules(m, { mediator: "on" })).toBe(withMail(off, 10, "p/m"));
   expect(coreRules(m, { mediator: "on", mediatorWindow: 5 })).toBe(withMail(off, 5, "p/m"));
   const rep = { ...m, s: "reporter" };
   expect(coreRules(rep, { mediator: "on" })).toBe(coreRules(rep));

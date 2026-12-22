@@ -757,14 +757,17 @@ export const cmdSend = operation({
     const mode = d.cfg.mediator ?? "off", shadow = mode === "shadow", keep = shadow || mode === "on", file = d.lfile.run({ input: m }), id = keep ? d.ids.next() : "";
     const word = human || (me.endsWith("/reporter") && !own), cls = word ? "human" : now ? "now" : fyi ? "fyi" : "fold";
     const from = me !== "" ? me : d.caller.sender ? d.caller.sender : agentId ? d.actor.run() : "human";
-    const at = clock.currentTimeMillis(), line = { t: t.iso(at), by: d.actor.run(), kind: "msg", id, from, cls, text: txt, ...(shadow ? { shadow: true } : {}) };
+    // a word from a shell with no terminal (a script, a pipe) goes as the human's, yet it is no "send at once": it closes no
+    // window (roles.md: the human is a real terminal; codex round 4)
+    const at = clock.currentTimeMillis(), line = { t: t.iso(at), by: d.actor.run(), kind: "msg", id, from, cls, text: txt, ...(shadow ? { shadow: true } : {}), ...(human && d.caller.tty !== true ? { notty: true } : {}) };
     if (mode === "on" && (cls === "fold" || cls === "fyi")) {
       // held: the note is only in the ledger, so a line that cannot be written fails the send (nothing is lost unsaid)
-      const held = d.mailOf.run({ input: d.readLines.run({ input: file }) }).pending;
+      const st = d.mailOf.run({ input: d.readLines.run({ input: file }) }), held = st.pending;
       try { d.append.run({ input: { file, line } }); }
       catch (e) { throw new Die(`the note to ${m.p}/${m.s} is not held (${e instanceof Error ? e.message : String(e)}): nothing was sent. Send it again, or with --now`); }
       // the window this note is in: the last one, as it is the newest note
-      const w = d.mailWindows.run({ input: { notes: [...held, { id, at, from, cls, text: txt }], windowMs: (d.cfg.mediatorWindow ?? 15) * 60_000 } }).at(-1);
+      // the note's time as the ledger has it (whole seconds), as the mediator reads it (codex round 3)
+      const w = d.mailWindows.run({ input: { notes: [...held, { id, at: Date.parse(line.t) || at, from, cls, text: txt }], windowMs: (d.cfg.mediatorWindow ?? 10) * 60_000, urgent: st.urgent } }).at(-1);
       h.say(t.table(TABLES.SEND, { agentId: to, status: "held", message: cls === "fold" && w ? `goes with the next delivery, by ${t.iso(w.close).slice(11, 16)} UTC`
         : "goes with the next delivery, or waits in mission inbox" }));
       return;

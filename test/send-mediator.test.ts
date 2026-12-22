@@ -39,14 +39,14 @@ const root = mkdtempSync(join(tmpdir(), "send-mediator-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 let n = 0;
 
-type Call = { argv: string[]; agentId?: string; remote?: { mission: string; host: string; name: string }; sender?: string };
+type Call = { argv: string[]; agentId?: string; remote?: { mission: string; host: string; name: string }; sender?: string; tty?: boolean };
 /** each call through the real app scope, in a world of its own: the one lead of p/m, over portOn and a fake client.
  *  fail: the client throws on this text. */
-async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; mediatorWindow?: number; fail?: string; now?: number; noWrite?: (text: string) => boolean } = {}) {
+async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; mediatorWindow?: number; fail?: string; now?: number; noWrite?: (text: string) => boolean; seed?: Record<string, unknown>[] } = {}) {
   const d = join(root, String(n++)), proj = join(d, "proj"), ledgers = join(d, "ledgers"), ph = join(d, "ph");
   mkdirSync(join(proj, "docs", "handoff"), { recursive: true }); mkdirSync(join(ledgers, "p"), { recursive: true }); mkdirSync(join(ph, "agents", "d1"), { recursive: true });
   writeFileSync(join(proj, "docs", "handoff", "m.md"), "# m\n");
-  writeFileSync(join(ledgers, "p", "m.jsonl"), "");
+  writeFileSync(join(ledgers, "p", "m.jsonl"), (o.seed ?? []).map((l) => JSON.stringify(l) + "\n").join(""));
   for (const [id, labels] of Object.entries(RECORDS)) writeFileSync(join(ph, "agents", "d1", `${id}.json`), JSON.stringify({ id, labels }));
   const sent: Sent[] = [];
   const client = { sendAgentMessage: async (id: string, text: string, opts: Record<string, unknown> = {}) => {
@@ -66,7 +66,7 @@ async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; media
   const codes: number[] = [];
   try {
     for (const c of calls) codes.push(await live.run(app.main, { input: { argv: c.argv, agentId: c.agentId ?? "", taskActor: "", cwd: proj,
-      ...(c.remote ? { remote: c.remote } : {}), ...(c.sender ? { sender: c.sender } : {}) } }));
+      ...(c.remote ? { remote: c.remote } : {}), ...(c.sender ? { sender: c.sender } : {}), ...(c.tty !== undefined ? { tty: c.tty } : {}) } }));
   } finally { await live.close(); }
   const ledger = readFileSync(join(ledgers, "p", "m.jsonl"), "utf8");
   return { sent, said, codes, ledger, lines: ledger.split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>), d, ledgers, proj };
@@ -283,4 +283,26 @@ test("the config word mediator: off, shadow, on or left out; mediatorWindow minu
   for (const bad of [0, -5, "15"]) expect(at("on", { mediatorWindow: bad }).stderr).toBe(`mission: config file ${join(d, "config.json")}: "mediatorWindow" is minutes, more than 0, not ${JSON.stringify(bad)}\n`);
   // a good word: the command runs (p is no project of this config)
   for (const good of [undefined, "off", "shadow", "on"]) expect(at(good).stderr).toBe("mission: unknown project: p\n");
+});
+
+test("on: the window a send names counts the note at the ledger's whole second, as the mediator does (codex round 3)", async () => {
+  // a fold note held at 08:50:00 opens a window that closes at 09:00:00; a send at 09:00:00.5 is written as 09:00:00, so
+  // it is in that window and goes at its close, not in a next one
+  const seed = [{ t: "2026-12-17T08:50:00Z", by: "paseo-lead-q-", kind: "msg", id: "early", from: "q/other", cls: "fold", text: "first" }];
+  const r = await run([send("on the edge", { agentId: "lead-q-1" })], { mediator: "on", mediatorWindow: 10, now: NOW + 500, seed });
+  expect(r.codes).toEqual([0]);
+  expect(r.lines.at(-1)).toMatchObject({ t: "2026-12-17T09:00:00Z", cls: "fold", text: "on the edge" });
+  expect(r.said.out).toContain("goes with the next delivery, by 09:00 UTC");
+});
+
+test("on: the human at a terminal closes the window at once, and the reporter's relay does; a script's word (no terminal) does not (codex round 5)", async () => {
+  const hhmm = (ms: number): string => new Date(ms).toISOString().slice(11, 16);
+  const cases: [string, Partial<Call>, boolean | undefined, number][] = [
+    ["terminal", { tty: true }, undefined, NOW], ["script", { tty: false }, true, NOW + 10 * 60_000], ["reporter", { agentId: "reporter-p" }, undefined, NOW]];
+  for (const [who, more, notty, close] of cases) {
+    const r = await run([send("a note", { agentId: "lead-q-1" }), send("go on", more), { argv: ["inbox", "p/m"] }], { mediator: "on" });
+    expect([who, r.codes]).toEqual([who, [0, 0, 0]]);
+    expect([who, r.lines.filter((l) => l.cls === "human").map((l) => l.notty)]).toEqual([who, [notty]]);
+    expect([who, r.said.out.split("\n")]).toEqual([who, expect.arrayContaining([`next delivery to p/m: when its window closes, ${hhmm(close)} UTC`])]);
+  }
 });

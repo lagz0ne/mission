@@ -50,7 +50,7 @@ export interface Config {
   /** the mediator of lead messages (docs/missions/mission-mediator.md): "off" (left out) sends at once, as before;
    *  "shadow" sends at once too, and writes each send's msg and delivered lines in the receiver's ledger */
   mediator?: "off" | "shadow" | "on";
-  /** on: how long a receiver's window stays open, in minutes, from its first held note (config word mediatorWindow; 15) */
+  /** on: how long a receiver's window stays open, in minutes, from its first held note (config word mediatorWindow; 10, steer-window 12-22) */
   mediatorWindow?: number;
 }
 
@@ -215,7 +215,7 @@ export interface PaseoPort {
   agents(view: View): Promise<PortAgent[]>;
   workspaces(view: View): Promise<PortWorkspace[]>;
   run(req: RunRequest): Promise<string>;
-  send(agentId: string, text: string, how: { steer: boolean; from: string; messageId?: string }): Promise<{ deliveryStatus?: string; guidance?: string; messageId?: string }>;
+  send(agentId: string, text: string, how: { steer: boolean; from: string; messageId?: string; interrupt?: boolean }): Promise<{ deliveryStatus?: string; guidance?: string; messageId?: string }>;
   updateAgent(agentId: string, change: { name?: string; labels?: Record<string, string> }): Promise<void>;
   setAgentMetadata(agentId: string, metadata: Record<string, unknown>): Promise<void>;
   archiveAgent(agentId: string): Promise<string>;

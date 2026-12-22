@@ -8,7 +8,7 @@
     "the build is green on main"
    ],
    "agent": "22222222-2222-4222-8222-222222222222",
-   "stdout": "AGENT ID                              STATUS        MESSAGE                                  \n11111111-1111-4111-8111-111111111111  held          goes with the next delivery, by 04:15 UTC\n",
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                  \n11111111-1111-4111-8111-111111111111  held          goes with the next delivery, by 04:10 UTC\n",
    "stderr": "",
    "code": 0
   },
@@ -64,7 +64,7 @@
     "inbox",
     "alpha/levuh-r"
    ],
-   "stdout": "inbox alpha/levuh-r: 2 messages wait, the oldest first\n  0 min ago · from alpha/muke-zamur · fold: the build is green on main\n  0 min ago · from alpha/muke-zamur · fyi: the cache moved to cfg.cacheDir\nnext delivery to alpha/levuh-r: when its window closes, 04:15 UTC\n",
+   "stdout": "inbox alpha/levuh-r: 2 messages wait, the oldest first\n  0 min ago · from alpha/muke-zamur · fold: the build is green on main\n  0 min ago · from alpha/muke-zamur · fyi: the cache moved to cfg.cacheDir\nnext delivery to alpha/levuh-r: when its window closes, 04:10 UTC\n",
    "stderr": "",
    "code": 0
   },
@@ -99,7 +99,7 @@
   }
  ],
  "wrote": {
-  "alpha/levuh-r.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-f887c45b-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"fold\",\"text\":\"the build is green on main\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-3ed5d1a3-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"fyi\",\"text\":\"the cache moved to cfg.cacheDir\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-4a443f17-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"now\",\"text\":\"stop the deploy\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"delivered\",\"id\":\"note-4a443f17-0\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"msg\",\"id\":\"note-4d489cd7-0\",\"from\":\"human\",\"cls\":\"human\",\"text\":\"from the human\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"delivered\",\"id\":\"note-4d489cd7-0\"}\n"
+  "alpha/levuh-r.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-f887c45b-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"fold\",\"text\":\"the build is green on main\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-3ed5d1a3-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"fyi\",\"text\":\"the cache moved to cfg.cacheDir\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-4a443f17-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"now\",\"text\":\"stop the deploy\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"delivered\",\"id\":\"note-4a443f17-0\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"msg\",\"id\":\"note-4d489cd7-0\",\"from\":\"human\",\"cls\":\"human\",\"text\":\"from the human\",\"notty\":true}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"delivered\",\"id\":\"note-4d489cd7-0\"}\n"
  },
  "paseo": [
   {

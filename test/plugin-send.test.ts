@@ -62,7 +62,8 @@ test("the plugin's config: mediator off, shadow or left out; any other is an err
     writeFileSync(f, JSON.stringify(v === undefined ? {} : { mediator: v }));
     expect(loadConfig({ HOME: d, MISSION_CONFIG: f }).mediator).toBe(want);
   }
-  expect(loadConfig({ HOME: d, MISSION_CONFIG: f }).mediatorWindow).toBe(15);
+  // no word: 10 min (steer-window, 12-22; it was 15)
+  expect(loadConfig({ HOME: d, MISSION_CONFIG: f }).mediatorWindow).toBe(10);
   writeFileSync(f, JSON.stringify({ mediator: "on", mediatorWindow: 5 }));
   expect(loadConfig({ HOME: d, MISSION_CONFIG: f }).mediatorWindow).toBe(5);
   writeFileSync(f, JSON.stringify({ mediator: "yes" }));
