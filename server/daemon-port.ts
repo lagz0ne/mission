@@ -216,14 +216,14 @@ export function portOn(c: any): PaseoPort {
       const r = await c.scheduleList();
       if (r.error) throw new Error(r.error);
       // the list gives summaries, with no runs: a schedule with a cap is read whole, so a copy gets only the runs left
-      const ranOf = async (s: any): Promise<number> => {
+      // (undefined: not known; a migrate does not copy that one)
+      const ranOf = async (s: any): Promise<number | undefined> => {
         if (Array.isArray(s.runs)) return s.runs.length;
         if (s.maxRuns === null || s.maxRuns === undefined) return 0;
-        const x = await c.scheduleInspect({ id: s.id });
-        if (x.error || !x.schedule) throw new Error(x.error ?? `Schedule not found: ${s.id}`);
-        return Array.isArray(x.schedule.runs) ? x.schedule.runs.length : 0;
+        const x = await c.scheduleInspect({ id: s.id }).catch(() => null);
+        return x && !x.error && Array.isArray(x.schedule?.runs) ? x.schedule.runs.length : undefined;
       };
-      return Promise.all(r.schedules.map(async (s: any): Promise<PortPlan> => ({ id: s.id, name: s.name ?? null, status: s.status, prompt: s.prompt, cadence: s.cadence, target: s.target, maxRuns: s.maxRuns ?? null, expiresAt: s.expiresAt ?? null, ran: await ranOf(s) })));
+      return Promise.all(r.schedules.map(async (s: any): Promise<PortPlan> => ({ id: s.id, name: s.name ?? null, status: s.status, prompt: s.prompt, cadence: s.cadence, target: s.target, maxRuns: s.maxRuns ?? null, expiresAt: s.expiresAt ?? null, ...await ranOf(s).then((ran) => (ran === undefined ? {} : { ran })) })));
     },
     setPlan: async (id, to) => {
       const r = to === "pause" ? await c.schedulePause({ id }) : await c.scheduleResume({ id });

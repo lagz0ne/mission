@@ -261,7 +261,7 @@ test("migrate: the old lead's schedules are paused for the move, resumed when it
   const st = loadState(W.bState);
   st.plans = [
     plan("p1", "lead check", { type: "agent", agentId: bLead }),
-    plan("p2", "m: far · nightly", { type: "new-agent", config: { provider: "claude", cwd: `${bDir}/sub` } }),
+    plan("p2", "m: far · nightly", { type: "new-agent", config: { provider: "claude", cwd: `${bDir}/sub`, mcpServers: { keyed: { type: "http", url: "http://127.0.0.1:1/mcp", headers: { Authorization: "Bearer old" } } } } }),
     plan("p3", "m: far · elsewhere", { type: "new-agent", config: { provider: "claude", cwd: "/elsewhere" } }),
     plan("p4", "m: other · x", { type: "new-agent", config: { provider: "claude", cwd: bDir } }),
     plan("p5", "old one", { type: "agent", agentId: bLead }, "paused"),
@@ -290,10 +290,10 @@ test("migrate: the old lead's schedules are paused for the move, resumed when it
   expect(states()).toEqual({ p1: "paused", p2: "paused", p3: "paused", p4: "active", p5: "paused" });
   expect((loadState(W.cState).plans ?? []).map((p) => ({ name: p.name, status: p.status, prompt: p.prompt, cadence: p.cadence, target: p.target }))).toEqual([
     { name: "lead check", status: "active", prompt: "do lead check", cadence: { type: "every", everyMs: 3_600_000 }, target: { type: "agent", agentId: cLead } },
-    { name: "m: far · nightly", status: "active", prompt: "do m: far · nightly", cadence: { type: "every", everyMs: 3_600_000 }, target: { type: "new-agent", config: { provider: "claude", cwd: `${cDir}/sub` } } },
+    { name: "m: far · nightly", status: "active", prompt: "do m: far · nightly", cadence: { type: "every", everyMs: 3_600_000 }, target: { type: "new-agent", config: { provider: "claude", cwd: `${cDir}/sub`, mcpServers: {} } } },
   ]);
-  expect(ok.out).toContain("schedules: made again on host hostc for the new lead: lead check, m: far · nightly (the old ones stay paused on host hostb: do not resume them); left paused on host hostb (move them by hand): m: far · elsewhere");
-  expect(W.ledger()).toContain('"text":"migrate: schedules made again on host hostc: lead check, m: far · nightly; left paused on host hostb: m: far · elsewhere"');
+  expect(ok.out).toContain("schedules: made again on host hostc for the new lead: lead check, m: far · nightly (without its MCP servers with a secret: keyed) (the old ones stay paused on host hostb: do not resume them); left paused on host hostb (move them by hand): m: far · elsewhere");
+  expect(W.ledger()).toContain('"text":"migrate: schedules made again on host hostc: lead check, m: far · nightly (without its MCP servers with a secret: keyed); left paused on host hostb: m: far · elsewhere"');
 }));
 
 test("send: a start or a migrate holds the mission lock; a send waits for it, then sends nothing", () => withWait0(async (dir) => {
@@ -424,6 +424,14 @@ test("migrate: one stopped in its cutover (a kill) is undone by the next migrate
   expect(JSON.parse(readFileSync(leadTokensFile(W.led), "utf8")).leads).toEqual(before);
   expect(W.parked()).toEqual([]);
   expect(W.ledger()).toContain(`"text":"migrate: a move stopped in its cutover is undone: lead ${bLead} on host hostb resumed (1 token(s) back)"`);
+  // killed after C's token was minted, before C's agent ran: C's token goes, B's comes back
+  cut();
+  tokenStore(leadTokensFile(W.led)).mint({ mission: "gamma/far", agentId: "c0000000-0000-4000-8000-00000000dead", serverId: "srv-c", name: "hostc" });
+  const r1 = await W.run("migrate", "gamma/far", "--host", "hostc");
+  expect(r1.code).toBe(1);
+  expect(r1.out).toContain("was stopped in its cutover, before a lead ran on host hostc. The lead");
+  expect(JSON.parse(readFileSync(leadTokensFile(W.led), "utf8")).leads).toEqual(before);
+  expect(W.parked()).toEqual([]);
   // then it goes
   expect((await W.run("migrate", "gamma/far", "--host", "hostc")).code).toBe(0);
   // a held token, then retire: it ends it
