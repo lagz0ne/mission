@@ -19,7 +19,9 @@ function worldRoot(): string {
   const run = tmpdir();
   if (/^\/tmp\/mt-[^/]+$/.test(run) && run.length + 2 <= GOLDEN_ROOT.length) return join(run, "w".repeat(GOLDEN_ROOT.length - run.length - 1));
   const dir = mkdtempSync("/tmp/mg-");
-  process.on("exit", () => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } });
+  const clean = () => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } };
+  process.on("exit", clean);
+  for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) process.on(sig, () => { clean(); process.exit(code); });
   // a run cut short leaves its folder: one of this user untouched for 6 hours goes
   for (const n of readdirSync("/tmp")) {
     if (!n.startsWith("mg-") || join("/tmp", n) === dir) continue;
@@ -29,6 +31,12 @@ function worldRoot(): string {
 }
 /** A golden file's text with the world's path of this run in it. */
 export const goldText = (text: string): string => text.split(GOLDEN_ROOT).join(ROOT);
+/** A recorded text with the run's world as GOLDEN_ROOT; it throws when a run's folder is still in it (a cut path). */
+export const goldOut = (text: string): string => {
+  const out = text.split(ROOT).join(GOLDEN_ROOT);
+  if (/\/tmp\/m[gt]-/.test(out)) throw new Error("a run's own folder is left in a golden file: " + out.match(/\/tmp\/m[gt]-\S{0,40}/)?.[0]);
+  return out;
+};
 /** A golden file, read for this run's world. */
 export const readGold = (file: string): any => JSON.parse(goldText(readFileSync(file, "utf8")));
 /** the state of the made-up Paseo */

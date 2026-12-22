@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Case, Step } from "./cases.ts";
 import { loadState } from "./fake-paseo.ts";
 import { listed, noAge, questioned } from "./golden-delta.ts";
-import { buildWorld, changes, GOLDEN, GOLDEN_ROOT, NOW, readGold, ROOT, settle, snapshot, STATE } from "./world.ts";
+import { buildWorld, changes, GOLDEN, goldOut, NOW, readGold, ROOT, settle, snapshot, STATE } from "./world.ts";
 
 export interface Ran { stdout: string; stderr: string; code: number }
 /** A golden file: each step as the bash CLI ran it, the ledger lines it wrote, the calls it made to Paseo. */
@@ -27,7 +27,7 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
     const steps: Gold["steps"] = [];
     for (const st of c.steps) { const r = await exec(st, st.env?.FAKE_EPOCH ? Number(st.env.FAKE_EPOCH) * 1000 : NOW); settle(); steps.push({ argv: [...st.argv], stdout: r.stdout, stderr: r.stderr, code: r.code }); }
     // the golden file holds the world's fixed path (GOLDEN_ROOT), not this run's
-    writeFileSync(o.record, (JSON.stringify({ name: c.name, steps, wrote: changes(before, snapshot(ROOT + "/ledgers")), paseo: loadState(STATE).calls }, null, 1) + "\n").split(ROOT).join(GOLDEN_ROOT));
+    writeFileSync(o.record, goldOut(JSON.stringify({ name: c.name, steps, wrote: changes(before, snapshot(ROOT + "/ledgers")), paseo: loadState(STATE).calls }, null, 1) + "\n"));
     return;
   }
   for (let i = 0; i < c.steps.length; i++) {
