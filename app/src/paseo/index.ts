@@ -40,8 +40,8 @@ export const paseo = capsule({
 
       // The agents, live from Mission's server; the board, asks and chats read them.
       await load(copyAgents, { role: "worker", explain: "Keeps the agents as the server says" });
-      // The leads on linked hosts: their chats go through their host (src/paseo/far-homes.ts).
-      await load(farHomes, { role: "worker", explain: "Routes each far lead's chat to its host" });
+      // The leads and doers on linked hosts: their chats go through their host (src/paseo/far-homes.ts).
+      await load(farHomes, { role: "worker", explain: "Routes each far lead's and doer's chat to its host" });
 
       // The workspaces, held, so a brief draws its workspace with its road at once (src/paseo/spaces.ts).
       await load(holdSpaces, { role: "worker", explain: "Holds the workspaces for the brief" });

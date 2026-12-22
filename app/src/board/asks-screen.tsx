@@ -203,8 +203,11 @@ const MissionAsks = memo(function MissionAsks({
 /** An agent that waits on a permission: its name, to its chat, and each permission with its answers. */
 const AgentAsks = memo(function AgentAsks({ agent }: { agent: string }) {
   const here = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
-  // a far lead: its chat is through its host
-  const far = useData(bridge.live.farLeads.of({ id: agent }));
+  // a far lead or doer: its chat is through its host
+  const farLead = useData(bridge.live.farLeads.of({ id: agent }));
+  const farDoer = useData(bridge.live.farDoers.of({ id: agent }));
+  const far = farLead ?? farDoer;
+
   const title = here || far?.agent.title || agent;
   const link = "truncate text-sm font-medium hover:underline";
   return (
@@ -232,8 +235,9 @@ function Permissions() {
       .join(" "),
   );
 
-  // the far leads that wait, as their hosts' watches keep them
-  const far = [...useData(bridge.live.farLeads.where({}))]
+  // the far leads and doers that wait, as their hosts' watches keep them
+  const farDoers = useData(bridge.live.farDoers.where({}));
+  const far = [...useData(bridge.live.farLeads.where({})), ...farDoers]
     .filter((one) => one.agent.asks?.length)
     .map((one) => one.agent.id)
     .join(" ");

@@ -6,11 +6,11 @@ import { order } from "@/board/order";
 import { signedIn } from "@/gate.server";
 import { timelineOf } from "@/paseo/bridge.server";
 import { agents, daemonReach, firstItems, workspaces } from "@/paseo/contract";
-import { farLeads, farReach } from "@/paseo/far";
+import { farDoers, farLeads, farReach } from "@/paseo/far";
 
 /**
  * Each screen's first data goes in its HTML (Done when 10): the missions, the menu's order (its rows draw in their
- * places), the agents, the leads on linked hosts (a far lead's mission opens on its chat at once, mission/bugee g5d:
+ * places), the agents, the leads and doers on linked hosts (a far lead's mission opens on its chat at once, mission/bugee g5d:
  * it drew its brief alone, then split), each linked host's reach (a far mission knows its lead at once), the workspaces (a brief draws its workspace over its road at once) and whether Paseo is in reach,
  * plus a chat's newest items. The page draws before its
  * socket opens; the socket brings only the changes (Tinker's remoteData `initial`, Remix's loader data in the document). The built page is read once at start.
@@ -27,6 +27,7 @@ export const firstPage = operation({
     order,
     agents: agents.where({}),
     far: farLeads.where({}),
+    farDoers: farDoers.where({}),
     hosts: farReach.controller,
     spaces: workspaces.where({}),
     reach: daemonReach,
@@ -35,7 +36,7 @@ export const firstPage = operation({
     signedIn,
   },
   run: async (
-    { shell, missions, order, agents, far, hosts, spaces, reach, timeline, request, signedIn },
+    { shell, missions, order, agents, far, farDoers, hosts, spaces, reach, timeline, request, signedIn },
     { input },
   ) => {
     // No session: the sign-in page first (src/gate.server.ts).
@@ -58,6 +59,8 @@ export const firstPage = operation({
       ...orderIn(),
       agents: agents.get(),
       farLeads: far.get(),
+      // and their doers: a far pair opens on its two chats at once
+      farDoers: farDoers.get(),
       // each linked host's reach, read with the far leads (after the waits above): a far mission whose host is on
       // knows its lead on its first frame, not "not known"
       farReach: hosts.get(),

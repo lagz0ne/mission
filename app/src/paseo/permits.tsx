@@ -195,8 +195,10 @@ export function Permits({ agent }: { agent: string }) {
   const home = useData(homes)[agent];
   const here = useData(agents, (list) => list.find((one) => one.id === agent)?.asks);
 
-  // a far lead: its live row, as the server watches its host (src/paseo/far.ts)
-  const far = useData(bridge.live.farLeads.of({ id: agent }))?.agent.asks;
+  // a far lead or doer: its live row, as the server watches its host (src/paseo/far.ts)
+  const farLead = useData(bridge.live.farLeads.of({ id: agent }));
+  const farDoer = useData(bridge.live.farDoers.of({ id: agent }));
+  const far = (farLead ?? farDoer)?.agent.asks;
   // another agent on another host: as that host's watch keeps it (src/paseo/hosts.ts)
   const there = useData(hostViews, (views) =>
     home === undefined ? undefined : views[home]?.agents.find((one) => one.id === agent)?.asks,
@@ -226,8 +228,10 @@ export function Permits({ agent }: { agent: string }) {
  */
 function TermWait({ agent }: { agent: string }) {
   const here = useData(agents, (list) => list.find((one) => one.id === agent)?.terminal);
-  // a far lead (a lead on a linked host): its terminal is on that host, and only that host can say it is gone
-  const far = useData(bridge.live.farLeads.of({ id: agent }));
+  // a far lead or doer (on a linked host): its terminal is on that host, and only that host can say it is gone
+  const farLead = useData(bridge.live.farLeads.of({ id: agent }));
+  const farDoer = useData(bridge.live.farDoers.of({ id: agent }));
+  const far = farLead ?? farDoer;
   if (here) return <TermWaitAt term={here} />;
 
   const there = far?.agent.terminal;

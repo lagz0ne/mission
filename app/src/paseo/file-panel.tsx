@@ -43,8 +43,11 @@ export function FilePanel({ agent }: { agent: string }) {
 function Shown({ view }: { view: FileView }) {
   const close = useRun(closeFile);
   // Opening a mission directly never visits the host's workspace list. File links
-  // in the lead's chat are relative to the checkout the lead runs in.
-  const lead = useData(bridge.live.farLeads.of({ id: view.agent }));
+  // in the lead's chat (or the doer's) are relative to the checkout it runs in.
+  const farLead = useData(bridge.live.farLeads.of({ id: view.agent }));
+  const farDoer = useData(bridge.live.farDoers.of({ id: view.agent }));
+  const lead = farLead ?? farDoer;
+
   const dir =
     lead?.server === view.host && lead.agent.workspaceId === view.space ? lead.agent.cwd : "";
   return (

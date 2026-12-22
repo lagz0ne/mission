@@ -16,6 +16,16 @@ export const farLeads = data({
   key: (one: FarLead) => ({ id: one.agent.id }),
 });
 
+/**
+ * The linked hosts' doers (the pair; the human, 12-22: a far mission's doer did not show), as farLeads keeps their
+ * leads: a cell of its own, so what reads every far row as a lead (push notices, the waiting asks) does not take a doer.
+ */
+export const farDoers = data({
+  label: "paseo.live.farDoers",
+  mode: "keyed",
+  key: (one: FarLead) => ({ id: one.agent.id }),
+});
+
 /** A linked host's reach: unread (listed and on, its leads not told yet), on (its leads told), out (off or lost). */
 export type FarReach = "unread" | "on" | "out";
 

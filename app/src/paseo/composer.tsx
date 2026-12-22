@@ -181,7 +181,10 @@ function ResolveMessage({
 /** Resolve the agent once for the turn, its controls and its context. A stale host keeps its last usage only. */
 export function Composer({ agent, phoneAction }: { agent: string; phoneAction?: ReactNode }) {
   const local = useData(agents, (list) => list.find((one) => one.id === agent));
-  const far = useData(bridge.live.farLeads.of({ id: agent }));
+  // a far lead or doer: its live row, as the server watches its host
+  const farLead = useData(bridge.live.farLeads.of({ id: agent }));
+  const farDoer = useData(bridge.live.farDoers.of({ id: agent }));
+  const far = farLead ?? farDoer;
   const server =
     useData(homes, (list) => (Object.hasOwn(list, agent) ? list[agent] : undefined)) ?? far?.server;
   const remote = useData(hostViews, (views) =>

@@ -428,18 +428,23 @@ type Pair = { lead: Agent; doer: Agent };
 /**
  * The lead's chat, the screen a mission with a lead opens on; on a phone, the brief is a swipe away beside it. A pair
  * (its doer by doerOf, its lead here): the lead's chat and the doer's, each with its own box; side by side and equal
- * when wide, one at a time when narrow. A lead on a host, or no doer: the lead's chat alone, as before.
+ * when wide, one at a time when narrow, here or on a linked host. No doer: the lead's chat alone, as before.
  */
 function ChatPane({ project, slug, lead }: Key & { lead: string }) {
   const doers = useResource(doerOf);
   const reach = useData(bridge.live.reach);
+  const farDoers = useData(bridge.live.farDoers.where({}));
   const pick = useData(
     agents,
-    (list) => doers.of({ project, slug, agents: list, reach }),
+    (list) => doers.of({ project, slug, agents: list, far: farDoers, reach }),
     doers.same,
   );
-  const here = useData(agents, (list) => list.find((agent) => agent.id === lead));
-  const doer = doers.agentOf(pick);
+  // the lead here, else on its linked host: a far pair shows its two chats, each through its host (farHomes)
+  const farLead = useData(bridge.live.farLeads.of({ id: lead }))?.agent;
+  const here = useData(agents, (list) => list.find((agent) => agent.id === lead)) ?? farLead;
+  // a far doer's chat once homes routes it to its host (far-homes.ts), as the lead's: its feed reads its home once
+  const routed = useData(homes);
+  const doer = pick.kind === "one" && (pick.server === "" || routed[pick.doer.id] === pick.server) ? pick.doer : undefined;
 
   return (
     <Chats

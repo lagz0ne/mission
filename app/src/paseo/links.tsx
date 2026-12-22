@@ -152,13 +152,14 @@ export const paseoLinks = resource({
   depends: {
     agents: agents.controller,
     leads: bridge.live.farLeads.where({}),
+    doers: bridge.live.farDoers.where({}),
     homes: homes.controller,
     hosts: hostList.controller,
     subs: subagents.controller,
     text: linkText,
     views: hostViews.controller,
   },
-  factory: ({ agents, homes, hosts, leads, subs, text, views }) => {
+  factory: ({ agents, doers, homes, hosts, leads, subs, text, views }) => {
     const enc = encodeURIComponent;
 
     /** A server that is another host of the daemon's (one this daemon is not). */
@@ -311,13 +312,13 @@ export const paseoLinks = resource({
       return null;
     };
 
-    /** Prefer the linked lead or its host's view. The chat list may already
+    /** Prefer the linked lead or doer, or its host's view. The chat list may already
      * know a routed agent before either of those rows arrives. */
     const agentOf = (id: string, host: string) => {
       const known = agents.get().find((agent) => agent.id === id);
       if (!host) return known;
 
-      const lead = [...leads.get()].find((one) => one.server === host && one.agent.id === id);
+      const lead = [...leads.get(), ...doers.get()].find((one) => one.server === host && one.agent.id === id);
       const theirs = Object.hasOwn(views.get(), host) ? (views.get()[host]?.agents ?? []) : [];
       return lead?.agent ?? theirs.find((agent) => agent.id === id) ?? known;
     };

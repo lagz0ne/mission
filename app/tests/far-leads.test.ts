@@ -243,3 +243,56 @@ test("two config keys for one server: the first is the listed host, found by its
   await server.close();
   await rm(dir, { recursive: true, force: true });
 });
+
+test("each online host's doers come to the board's far doers, not its far leads; a role changed moves its row; out of reach they go stale", async () => {
+  // the human, 12-22 04:2x: a far mission's doer did not show: the mirror kept only the leads
+  const watching: string[] = [];
+  const tell: { far: (told: Told) => void } = { far: () => undefined };
+  const fake = fakeLink([], false, {
+    hosts: async () => hosts,
+    watchHost: (server, listener) => {
+      watching.push(server);
+      tell.far = listener;
+      return () => undefined;
+    },
+  });
+  const live = await joined(fake.link, {
+    first: () => exits({ file: process.env.TINKER_EXITS }),
+    capsules: [],
+  });
+  const leads = live.resolve(bridge.live.farLeads.where({}));
+  const doers = live.resolve(bridge.live.farDoers.where({}));
+  const held = [leads.watch(() => undefined), doers.watch(() => undefined)];
+  const ids = (cell: typeof leads) => [...cell.get()].map((one) => one.agent.id);
+  await expect.poll(() => watching.length, { timeout: 5_000 }).toBe(1);
+
+  const doer = { ...lead, role: "doer" };
+  tell.far({ kind: "all", entries: [entry("fl1", lead), entry("fd1", doer), entry("fx1", {})] });
+  await expect.poll(() => [...doers.get()].map((one) => [one.agent.id, one.server, one.host, one.stale])).toEqual([
+    ["fd1", "srv-far", "far", false],
+  ]);
+  expect(ids(leads)).toEqual(["fl1"]);
+
+  // a doer labelled a lead now: its row moves to the leads; one that is neither leaves both
+  tell.far({ kind: "upsert", entry: entry("fd1", lead) });
+  await expect.poll(() => ids(leads).sort()).toEqual(["fd1", "fl1"]);
+  expect(ids(doers)).toEqual([]);
+  tell.far({ kind: "upsert", entry: entry("fd2", doer) });
+  tell.far({ kind: "upsert", entry: entry("fd1", {}) });
+  await expect.poll(() => ids(doers)).toEqual(["fd2"]);
+  expect(ids(leads)).toEqual(["fl1"]);
+
+  // its whole list again, without it: it leaves; a doer gone from the host leaves
+  tell.far({ kind: "all", entries: [entry("fl1", lead), entry("fd3", doer)] });
+  await expect.poll(() => ids(doers)).toEqual(["fd3"]);
+  tell.far({ kind: "upsert", entry: entry("fd4", { ...doer, mission: "speed" }) });
+  tell.far({ kind: "remove", id: "fd3" });
+  await expect.poll(() => ids(doers)).toEqual(["fd4"]);
+
+  // the host out of reach: its doer stays, stale, as its lead does
+  tell.far({ kind: "reach", reach: "out" });
+  await expect.poll(() => [...doers.get()].map((one) => [one.agent.id, one.stale])).toEqual([["fd4", true]]);
+  expect([...leads.get()].map((one) => one.stale)).toEqual([true]);
+  for (const stop of held) stop();
+  await live.close();
+});

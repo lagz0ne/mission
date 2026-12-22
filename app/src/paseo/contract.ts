@@ -23,7 +23,7 @@ import {
 import { moveAsk, workAsk, type AccountMoved, type WorkRead } from "./account-move-contract";
 import { retireAsk, type AccountRetired } from "./account-retire-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
-import { farLeads, farReach } from "./far";
+import { farDoers, farLeads, farReach } from "./far";
 
 // Paseo through Mission's server: the server holds the one daemon connection; a tab reads what it
 // mirrors and calls what it needs. No daemon client in the page for these.
@@ -139,10 +139,10 @@ export const daemonReach = data<"unknown" | "on" | "out">({
 export const firstItems = 80;
 
 /**
- * Paseo, live: its agents, its workspaces and their labels, whether it is in reach, and the linked hosts' leads, served to
- * each tab that reads them.
+ * Paseo, live: its agents, its workspaces and their labels, whether it is in reach, and the linked hosts' leads and doers,
+ * served to each tab that reads them.
  */
-export const paseoLive = remoteData({ agents, reach: daemonReach, workspaces, labels, farLeads, farReach });
+export const paseoLive = remoteData({ agents, reach: daemonReach, workspaces, labels, farLeads, farDoers, farReach });
 
 /** A message to an agent: sent, or why not. */
 export const sent = z.union([

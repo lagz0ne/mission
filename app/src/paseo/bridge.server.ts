@@ -23,7 +23,7 @@ import {
 } from "./contract";
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
 import { hostRefusal } from "./host-rule";
-import { farLeads, farReach, type FarReach } from "./far";
+import { farDoers, farLeads, farReach, type FarLead, type FarReach } from "./far";
 import { hostEntries, hostNames } from "./far-names.server";
 import { daemonEnv, otherDaemon, ownDaemon, textOf } from "./own.server";
 import { paseoApiModule } from "./paseo-api";
@@ -1143,20 +1143,35 @@ const linkedHosts = z.object({
 type LinkedHost = z.infer<typeof linkedHosts>["hosts"][number];
 
 /**
- * Keeps `farLeads`: the leads of each online host the daemon links to, watched through its route. The hosts are read
- * again every 30 s; a host out of reach keeps its leads, stale, until it is back or the daemon lists it no more.
+ * Keeps `farLeads` and `farDoers`: the leads and doers of each online host the daemon links to, watched through its
+ * route. The hosts are read again every 30 s; a host out of reach keeps its rows, stale, until it is back or the daemon
+ * lists it no more.
  */
 export const farMirror = resource({
   label: "paseo.server.far",
-  depends: { link, agentOf, hostEntries, hostNames, leads: farLeads.controller, reach: farReach.controller },
-  factory: async ({ link, agentOf, hostEntries, hostNames, leads, reach }, { defer, closing, clock }) => {
+  depends: {
+    link,
+    agentOf,
+    hostEntries,
+    hostNames,
+    leads: farLeads.controller,
+    doers: farDoers.controller,
+    reach: farReach.controller,
+  },
+  factory: async ({ link, agentOf, hostEntries, hostNames, leads, doers, reach }, { defer, closing, clock }) => {
+    // the two cells of a host's rows: what one does to a host's rows, it does to both
+    const cells = [leads, doers];
+    const byRole = new Map([
+      ["lead", leads],
+      ["doer", doers],
+    ]);
     // each host watched, with the name its rows carry: a host renamed is watched again, so its rows take the new one
     const watched = new Map<string, { stop: () => void; host: string }>();
     // each host's turn, one more at each let go: a watch let go may still say something (a route that fails late), and
     // only the current turn's counts
     const turns = new Map<string, number>();
     const self = {
-      /** One host's word: its leads as rows; its other agents are not kept. */
+      /** One host's word: its leads and doers as rows; its other agents are not kept. */
       told: (server: string, host: string, turn: number) => (told: Told) => {
         // the scope closes: its cells refuse a write before the watches are stopped
         if (closing.aborted || !self.current(server, turn)) return;
@@ -1166,7 +1181,7 @@ export const farMirror = resource({
           case "upsert":
             return self.one(server, host, agentOf.run({ input: told.entry }));
           case "remove":
-            return leads.delete({ id: told.id });
+            return self.forget(told.id);
           case "reach":
             return told.reach === "out" ? self.out(server) : undefined;
         }
@@ -1176,9 +1191,7 @@ export const farMirror = resource({
       /** A host's whole list: its leads, and one it no longer lists leaves. */
       all: (server: string, host: string, entries: readonly Entry[]) => {
         const listed = new Set(entries.map((entry) => entry.agent.id));
-        for (const one of leads.get()) {
-          if (one.server === server && !listed.has(one.agent.id)) leads.delete({ id: one.agent.id });
-        }
+        self.sweep((one) => one.server === server && !listed.has(one.agent.id));
 
         for (const entry of entries) self.one(server, host, agentOf.run({ input: entry }));
         // its whole list is in: its leads are known now
@@ -1191,11 +1204,23 @@ export const farMirror = resource({
         const next = all.map(([name, one]) => [name, one.listed && one.server === server ? { ...one, reach: now } : one]);
         if (changed) reach.set(Object.fromEntries(next));
       },
-      /** One agent that changed: kept while it is a mission's lead, as `mission start --host` labels it there. */
+      /** One agent that changed: kept while it is a mission's lead or doer, as `mission start --host` labels it there; in
+       *  the cell of its role, and out of the other (a role changed). */
       one: (server: string, host: string, agent: Agent) => {
         const { role, project, mission } = agent.labels;
-        if (role === "lead" && project && mission) leads.set({ agent, server, host, stale: false });
-        else leads.delete({ id: agent.id });
+        const kept = project && mission ? byRole.get(role ?? "") : undefined;
+        for (const cell of cells) if (cell !== kept) cell.delete({ id: agent.id });
+        kept?.set({ agent, server, host, stale: false });
+      },
+      /** One agent out of both cells. */
+      forget: (id: string) => {
+        for (const cell of cells) cell.delete({ id });
+      },
+      /** Each row of both cells that is gone leaves. */
+      sweep: (gone: (one: FarLead) => boolean) => {
+        for (const cell of cells) {
+          for (const one of cell.get()) if (gone(one)) cell.delete({ id: one.agent.id });
+        }
       },
       /** A host's watch stops; the next read of the hosts opens a new one. */
       drop: (server: string) => {
@@ -1203,16 +1228,18 @@ export const farMirror = resource({
         watched.delete(server);
         turns.set(server, (turns.get(server) ?? 0) + 1);
       },
-      /** A host out of reach: its watch stops; its leads stay, stale, and are not known. */
+      /** A host out of reach: its watch stops; its rows stay, stale, and are not known. */
       out: (server: string) => {
         self.drop(server);
         self.reached(server, "out");
         self.stale(server);
       },
-      /** A host's leads, the last it told: stale until it tells them again (its whole list comes). */
+      /** A host's rows, the last it told: stale until it tells them again (its whole list comes). */
       stale: (server: string) => {
-        for (const one of leads.get()) {
-          if (one.server === server && !one.stale) leads.set({ ...one, stale: true });
+        for (const cell of cells) {
+          for (const one of cell.get()) {
+            if (one.server === server && !one.stale) cell.set({ ...one, stale: true });
+          }
         }
       },
       /**
@@ -1227,7 +1254,7 @@ export const farMirror = resource({
 
         const hosts = listed.data.hosts.filter((one) => (one.serverId ?? "") !== "");
         const known = new Set(hosts.map((one) => one.serverId ?? ""));
-        for (const one of leads.get()) if (!known.has(one.server)) leads.delete({ id: one.agent.id });
+        self.sweep((one) => !known.has(one.server));
         for (const server of watched.keys()) if (!known.has(server)) self.drop(server);
         reach.set(self.named(hosts, entries));
 

@@ -83,3 +83,44 @@ test("the newest doer by its start, in time and not as text, closed or not, as t
   expect(pick.same(none, pick.of({ ...base, agents: [] }))).toBe(true);
   await scope.close();
 });
+
+const far = (one: Agent, stale = false) => ({ agent: one, server: "srv_b", host: "b", stale });
+
+test("a far mission's doer (its host linked, as farMirror keeps it) is its doer as one here is; the same agent here and far counts once, the here row", async () => {
+  // the human, 12-22 04:2x: design-from-app runs its lead and doer on a linked host; mission status saw the doer, the
+  // app none, as doerOf read this box's agents only
+  const scope = await createScope({ capsules: [] }).ready;
+  const pick = scope.resolve(doerOf);
+
+  const there = pick.of({ ...base, agents: [], far: [far(agent("d1", "running", "2026-12-11T10:00:00Z"))] });
+  expect(pick.agentOf(there)?.id).toBe("d1");
+  expect(pick.said(there)).toBe("running");
+  expect(there.kind === "one" && there.server).toBe("srv_b");
+
+  // a linked host that is the daemon beside home lists the same agents here and far: one doer, the here row
+  const both = agent("d2", "idle", "2026-12-11T11:00:00Z");
+  const twice = pick.of({ ...base, agents: [both], far: [far(both)] });
+  expect(twice.kind === "one" && twice.server).toBe("");
+
+  // the newest by its start, here or far
+  const newer = pick.of({ ...base, agents: [both], far: [far(agent("d3", "running", "2026-12-11T12:00:00Z"))] });
+  expect(pick.agentOf(newer)?.id).toBe("d3");
+
+  // its host out of reach: the row is the last seen; the mission's row says no doer it is not sure of
+  const stale = pick.of({ ...base, reach: "unknown", agents: [], far: [far(agent("d4", "running", "2026-12-11T10:00:00Z"), true)] });
+  expect(pick.agentOf(stale)?.id).toBe("d4");
+  expect(pick.said(stale)).toBe("");
+
+  // a newer row whose host is out of reach does not win over one in reach (a mission moved home)
+  const moved = pick.of({ ...base, agents: [both], far: [far(agent("d5", "running", "2026-12-11T13:00:00Z"), true)] });
+  expect(pick.agentOf(moved)?.id).toBe("d2");
+
+  // another mission's doer, or a lead, far: no doer of this one
+  const none = pick.of({
+    ...base,
+    agents: [],
+    far: [far(agent("l1", "running", "2026-12-11T10:00:00Z", "lead")), far(agent("w1", "running", "2026-12-11T10:00:00Z", "doer", "web"))],
+  });
+  expect(none).toEqual({ kind: "none" });
+  await scope.close();
+});

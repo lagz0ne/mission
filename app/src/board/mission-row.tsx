@@ -391,8 +391,9 @@ function Key({
   const { status, host, terminal: inTerminal } = leads.said(pick);
   // its doer (the pair, doerOf): the newest agent labelled as this mission's doer; none or not known, ""
   const doers = useResource(doerOf);
+  const farDoers = useData(bridge.live.farDoers.where({}));
   const doer = useData(agents, (list) =>
-    doers.said(doers.of({ project, slug, agents: list, reach })),
+    doers.said(doers.of({ project, slug, agents: list, far: farDoers, reach })),
   );
 
   return (
