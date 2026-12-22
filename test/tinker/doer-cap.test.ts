@@ -1,6 +1,6 @@
 // Doers under control (mission/mediator-2 doer-cap; the human, 12-22 02:5x: "At most 2 doers"): one doer by default; a
 // second only with a reason on the page's Doer line; a third never. Among the doers of a mission that are not archived
-// and not closed, oldest first, a write of the first goes, of the second only when the Doer line says
+// (one at rest, closed by Paseo when its turn ended, counts), oldest first, a write of the first goes, of the second only when the Doer line says
 // "second: <its id> ... <why>", of a third never. Both cores say the same; the mission command refuses at the door.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -107,9 +107,9 @@ beforeAll(() => {
   writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, ledgerDir: ledgers, paseoHome: lph }));
   handoff("Doer: doer-one1 (2026-12-22).");
   agent("lead-one1", { project: "proj", mission: "one", role: "lead" }, "2026-12-22T00:00:00Z", { metadata: { mission: { key: "proj/one" } } });
-  // older doers that no longer count: one archived, one closed
+  // older doers that no longer count: archived (one of them was at rest when it was archived)
   agent("doer-gone", doer, "2026-12-21T00:00:00Z", { archivedAt: "2026-12-21T12:00:00Z", lastStatus: "closed" });
-  agent("doer-shut", doer, "2026-12-21T01:00:00Z", { lastStatus: "closed" });
+  agent("doer-shut", doer, "2026-12-21T01:00:00Z", { archivedAt: "2026-12-21T13:00:00Z", lastStatus: "idle" });
   agent("doer-one1", doer, "2026-12-22T01:00:00Z", { lastStatus: "running" });
   agent("doer-one2", doer, "2026-12-22T02:00:00Z");
   agent("doer-one3", doer, "2026-12-22T03:00:00Z");
@@ -159,4 +159,21 @@ test("the plugin's core refuses the same at its gate", () => {
   rmSync(join(lph, "agents", "w2"), { recursive: true, force: true });
   expect(() => scope(ctx("doer-one3"), m)).toThrow("at most 2");
   expect(() => scope(ctx("lead-one1"), m)).not.toThrow();
+});
+
+test("a doer at rest (Paseo says closed: its turn ended) keeps its place until it is archived, in both cores", async () => {
+  const cfg = loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
+  const ctx = (agentId: string): Ctx => ({ cfg, cwd: proj, agentId, taskActor: "", now: () => 0, w: () => {}, e: () => {}, check: async () => ({ rc: 0, out: "" }), paseo: async () => { throw new Error("no Paseo here"); } });
+  const m = { p: "proj", s: "one", dir: proj, hd: proj };
+  handoff("Doer: doer-one1 (2026-12-22).");
+  agent("doer-rest", doer, "2026-12-21T02:00:00Z", { lastStatus: "closed" });
+  try {
+    expect(() => scope(ctx("doer-one1"), m)).toThrow("proj/one has a doer (doer-re). A second (doer-on) needs a reason on the page's Doer line");
+    const app = await mission(["note", "proj/one", "build", "found: rest"], "doer-one1");
+    expect(app.status).not.toBe(0);
+    expect(app.stderr).toContain("proj/one has a doer (doer-re). A second (doer-on) needs a reason on the page's Doer line");
+    agent("doer-rest", doer, "2026-12-21T02:00:00Z", { lastStatus: "closed", archivedAt: "2026-12-22T04:00:00Z" });
+    expect(() => scope(ctx("doer-one1"), m)).not.toThrow();
+    expect((await mission(["note", "proj/one", "build", "found: rest gone"], "doer-one1")).status).toBe(0);
+  } finally { rmSync(join(lph, "agents", "w", "doer-rest.json"), { force: true }); }
 });

@@ -41,7 +41,7 @@ function secondNamed(page: string, me: string): boolean {
 }
 
 /** A doer's place among the doers of its mission (doer-cap; the human, 12-22 02:5x: "At most 2 doers"). doers: the
- *  mission's agents labelled role=doer, not archived, not closed. Oldest first, the first writes; the second writes when
+ *  mission's agents labelled role=doer, not archived (one at rest counts). Oldest first, the first writes; the second writes when
  *  the page's Doer line names it after "second:" with a reason; a third never. "" when it writes (one that is none of
  *  them too), else the line that refuses it. The same as src/mission/pair.ts doerCap. */
 export function doerCapSays({ key, doers, me, page }: { key: string; doers: readonly { id: string; created: string }[]; me: string; page: string }): string {

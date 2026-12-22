@@ -285,7 +285,8 @@ export const missionDoers = operation({
       const l = t.get(r, "labels"), mine = t.get(l, "role") === "doer" && t.str(t.get(l, "project")) === m.p && t.str(t.get(l, "mission")) === m.s;
       // a birth tag that names another mission wins over the labels (mission doer start's liveDoers reads it so)
       const born = t.get(t.get(t.get(r, "metadata"), "mission"), "key") ?? `${m.p}/${m.s}`;
-      return mine && born === `${m.p}/${m.s}` && t.get(r, "archivedAt") == null && t.get(r, "lastStatus") !== "closed";
+      // not archived; one at rest (Paseo says closed when its turn ended) counts: doer stop archives
+      return mine && born === `${m.p}/${m.s}` && t.get(r, "archivedAt") == null;
     };
     // the records of the daemons that run, as server/core reads them; a file that is no JSON is no doer and hides none
     const out = new Map<string, string>();

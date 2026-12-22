@@ -177,7 +177,7 @@ export function callerMission(c: Ctx): string {
   return m;
 }
 /** The doers of a mission that count for doer-cap: agents of this host's Paseo labelled role=doer and the mission, not
- *  archived, not closed; each with its id and when it was made. */
+ *  archived (one at rest counts: Paseo says closed when its turn ended; doer stop archives); each with its id and when it was made. */
 export function missionDoers(cfg: Config, m: { p: string; s: string }): { id: string; created: string }[] {
   const out = new Map<string, string>();
   for (const f of agentFiles(cfg, (n) => n.endsWith(".json"))) {
@@ -185,7 +185,7 @@ export function missionDoers(cfg: Config, m: { p: string; s: string }): { id: st
     try { const raw = readFileSync(f, "utf8"); if (raw.includes('"doer"')) r = JSON.parse(raw); } catch { /* none */ }
     const l = r?.labels ?? {};
     // a birth tag that names another mission wins over the labels (mission doer start's liveDoers reads it so)
-    if (r && l.role === "doer" && l.project === m.p && l.mission === m.s && (r.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}` && r.archivedAt == null && r.lastStatus !== "closed") out.set(String(r.id ?? ""), String(r.createdAt ?? ""));
+    if (r && l.role === "doer" && l.project === m.p && l.mission === m.s && (r.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}` && r.archivedAt == null) out.set(String(r.id ?? ""), String(r.createdAt ?? ""));
   }
   return [...out].map(([id, created]) => ({ id, created }));
 }

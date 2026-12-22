@@ -12,7 +12,7 @@ import { createScope, resource } from "@tinkered/core";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { runCli } from "../../server/core/cli.ts";
 import { loadConfig } from "../../server/core/config.ts";
-import type { PaseoPort } from "../../server/core/port.ts";
+import type { PaseoPort, PortAgent } from "../../server/core/port.ts";
 import { disk } from "../../server/disk.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission as missionApp } from "../../src/mission/index.ts";
@@ -25,10 +25,12 @@ mkdirSync(join(dir, "ph", "agents"), { recursive: true });
 writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, ledgerDir: join(dir, "ledgers"), paseoHome: join(dir, "ph") }));
 const cfg = () => loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
 let opened = 0;
+/** the agents the made-up Paseo lists */
+let listed: PortAgent[] = [];
 const empty = (): PaseoPort => {
   opened++;
   const none = async (): Promise<never> => { throw new Error("no change here"); };
-  return { agents: async () => [], workspaces: async () => [], schedules: async () => [], run: none, send: none, updateAgent: none, setAgentMetadata: none, archiveAgent: none,
+  return { agents: async () => listed, workspaces: async () => [], schedules: async () => [], run: none, send: none, updateAgent: none, setAgentMetadata: none, archiveAgent: none,
     createWorkspace: none, setWorkspaceMetadata: none, setWorkspaceTitle: none, archiveWorkspace: none, createWorktree: none, pauseSchedule: none };
 };
 const app = async (argv: string[], id: string, extra: { tty?: boolean; remote?: boolean; tool?: boolean } = {}): Promise<{ code: number; out: string; err: string }> => {
@@ -63,4 +65,22 @@ test("doctor --fix: the human at a terminal runs it; the dry run is open to an a
   const dry = { code: 0, out: "mission doctor: ok, each mission has one lead and one workspace\n", err: "" };
   expect(await app(["doctor"], "lead-0001-aaaa", { tool: true })).toEqual(dry);
   expect(await core(["doctor"], "lead-0001-aaaa")).toEqual(dry);
+});
+
+// a doer at rest (Paseo says closed: its turn ended) is a doer still: mission doctor lists it, in the cap's order; an older
+// one labelled for this mission but born in another is not in that order (codex doer-rest round 1)
+test("doctor: a doer at rest that who.ts would not know is listed, through the command, in both cores", async () => {
+  const ag = (id: string, createdAt: string, metadata: Record<string, unknown> = {}): PortAgent =>
+    ({ id, title: null, status: "closed", labels: { project: "proj", mission: "one", role: "doer" }, metadata, workspaceId: null, cwd: proj, createdAt, background: false });
+  writeFileSync(join(proj, "docs", "handoff", "one.md"), "# one\n");
+  mkdirSync(join(dir, "ph", "agents", "w"), { recursive: true });
+  listed = [ag("doer-0002-bbbb", "2026-12-22T00:00:00Z"), ag("doer-0001-aaaa", "2026-12-21T00:00:00Z", { mission: { key: "proj/two" } })];
+  for (const a of listed) writeFileSync(join(dir, "ph", "agents", "w", a.id + ".json"), JSON.stringify({ ...a, lastStatus: "closed", archivedAt: null }));
+  try {
+    const a = await app(["doctor"], "", { tty: true }), c = await core(["doctor"], "", { tty: true });
+    expect(a).toEqual(c);
+    expect(a.out).toContain("doer doer-00 would read only");
+    expect(a.out).toContain('start the Doer: line of the page of proj/one with "Doer: doer-0002-bbbb (<date>)"');
+    expect(a.out).not.toContain("doer-0001-aaaa");
+  } finally { listed = []; }
 });

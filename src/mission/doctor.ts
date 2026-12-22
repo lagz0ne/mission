@@ -45,7 +45,7 @@ export const doerFacts = operation({
     const known: Record<string, Known> = {};
     for (const a of agents) {
       const l = a.labels ?? {};
-      if (a.status === "closed" || l.role !== "doer" || !l.project || !l.mission) continue;
+      if (l.role !== "doer" || !l.project || !l.mission) continue;
       let m: Mission;
       try { m = d.split.run({ input: `${l.project}/${l.mission}` }); } catch { continue; }
       // a far doer calls by its lead's token and x-mission-doer (roleOf's farDoer): no record of it here is no gap. Only
@@ -182,15 +182,17 @@ export const audit = operation({
   },
 });
 
-/** The live doers who.ts would not know (roles-build.2b), each with the Doer: line that fixes it: the doer cap's order
+/** The live doers who.ts would not know (roles-build.2b; live: not archived, one at rest too), each with the Doer: line that fixes it: the doer cap's order
  *  (oldest first, then id) says which place it takes on the line. known: what who.ts makes of each (doerFacts). A dry
  *  run: it writes nothing. The same as server/core/doctor.ts. */
 export const doerRows = operation({
   label: "doctor.doerRows",
-  depends: { doerFix },
+  depends: { doerFix, text },
   run: (d, { input: o }: Operation.Ctx<{ agents: readonly PortAgent[]; known: Readonly<Record<string, Known>> }>): AuditRow[] => {
-    // the cap reads the records here: a doer with none is not in its order
-    const rows: AuditRow[] = [], live = o.agents.filter((a) => a.status !== "closed" && a.labels?.role === "doer");
+    // the cap reads the records here: a doer with none is not in its order. A birth tag that names another mission wins over
+    // the labels, as in liveDoers and the cap (codex doer-rest round 1)
+    const mine = (a: PortAgent): boolean => { const k = `${a.labels.project ?? ""}/${a.labels.mission ?? ""}`; return (d.text.get(d.text.get(a.metadata, "mission"), "key") ?? k) === k; };
+    const rows: AuditRow[] = [], live = o.agents.filter((a) => a.labels?.role === "doer" && mine(a));
     for (const a of live) {
       const l = a.labels, k = `${l.project ?? ""}/${l.mission ?? ""}`, state = o.known[a.id];
       if (state === undefined || state === "known" || state === "far") continue;
@@ -242,8 +244,9 @@ export const cmdDoctor = operation({
       rows = await d.audit.run({ input: { P, fix: false } });
       // the leads and the doers who.ts would not know (a dry run; roles-build.2b and the go-live blocker), the doers from
       // the pages of their missions
-      const agents = (await P.agents("all")).filter((a) => a.status !== "closed");
-      rows = [...rows, ...d.leadRows.run({ input: { agents, known: d.leadFacts.run({ input: agents }) } }), ...d.doerRows.run({ input: { agents, known: d.doerFacts.run({ input: agents }) } })];
+      // a doer at rest (closed: its turn ended) is a doer still, until it is archived
+      const all = await P.agents("all"), agents = all.filter((a) => a.status !== "closed");
+      rows = [...rows, ...d.leadRows.run({ input: { agents, known: d.leadFacts.run({ input: agents }) } }), ...d.doerRows.run({ input: { agents: all, known: d.doerFacts.run({ input: all }) } })];
     } catch (err) { h.err(`mission-meta: ${err instanceof Error ? err.message : String(err)}\n`); return 2; }
     for (const l of d.auditLines.run({ input: rows })) h.say(l);
     return rows.some((r) => r.level === "conflict") ? 1 : 0;

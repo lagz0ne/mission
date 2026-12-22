@@ -84,12 +84,14 @@ export async function audit(P: PaseoPort, fix: boolean): Promise<AuditRow[]> {
 /** What who.ts makes of a live doer: it knows it, it does not, or it finds no record of it here (a Doer: line cannot help);
  *  far: no record here, and its mission's lead is on another host (its token here): it calls by that token. */
 export type Known = "known" | "unknown" | "no record" | "far";
-/** The live doers who.ts would not know (roles-build.2b), each with the Doer: line that fixes it: the doer cap's order
+/** The live doers who.ts would not know (roles-build.2b; live: not archived, one at rest too), each with the Doer: line that fixes it: the doer cap's order
  *  (oldest first, then id) says which place it takes on the line. known: what who.ts makes of each (doerFacts). A dry
  *  run: it writes nothing. The same as src/mission/doctor.ts. */
 export function doerRows(o: { agents: readonly PortAgent[]; known: Readonly<Record<string, Known>> }): AuditRow[] {
   // the cap reads the records here: a doer with none is not in its order
-  const rows: AuditRow[] = [], live = o.agents.filter((a) => a.status !== "closed" && a.labels?.role === "doer");
+  // a birth tag that names another mission wins over the labels, as in liveDoers and the cap (codex doer-rest round 1)
+  const mine = (a: PortAgent): boolean => { const k = `${a.labels.project ?? ""}/${a.labels.mission ?? ""}`; return (a.metadata?.mission?.key ?? k) === k; };
+  const rows: AuditRow[] = [], live = o.agents.filter((a) => a.labels?.role === "doer" && mine(a));
   for (const a of live) {
     const l = a.labels, k = `${l.project ?? ""}/${l.mission ?? ""}`, state = o.known[a.id];
     if (state === undefined || state === "known" || state === "far") continue;
@@ -111,7 +113,7 @@ export function doerFacts(c: Ctx, agents: readonly PortAgent[]): Record<string, 
   const known: Record<string, Known> = {};
   for (const a of agents) {
     const l = a.labels ?? {};
-    if (a.status === "closed" || l.role !== "doer" || !l.project || !l.mission) continue;
+    if (l.role !== "doer" || !l.project || !l.mission) continue;
     let m: Mission;
     try { m = split(c, `${l.project}/${l.mission}`); } catch { continue; }
     // a far doer calls by its lead's token and x-mission-doer (roleOf's farDoer): no record of it here is no gap. Only
@@ -185,8 +187,9 @@ export async function cmdDoctor(c: Ctx, a: string[]): Promise<number> {
   // the leads and the doers who.ts would not know (a dry run; roles-build.2b and the go-live blocker), the doers from the
   // pages of their missions
   try {
-    const agents = (await P.agents("all")).filter((a) => a.status !== "closed");
-    rows = [...rows, ...leadRows({ agents, known: leadFacts(c, agents) }), ...doerRows({ agents, known: doerFacts(c, agents) })];
+    // a doer at rest (closed: its turn ended) is a doer still, until it is archived
+    const all = await P.agents("all"), agents = all.filter((a) => a.status !== "closed");
+    rows = [...rows, ...leadRows({ agents, known: leadFacts(c, agents) }), ...doerRows({ agents: all, known: doerFacts(c, all) })];
   } catch (err) { c.e(`mission-meta: ${(err as Error).message}`); return 2; }
   for (const l of auditLines(rows)) c.w(l);
   return rows.some((r) => r.level === "conflict") ? 1 : 0;
