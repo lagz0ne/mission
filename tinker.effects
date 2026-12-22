@@ -1,4 +1,5 @@
 # tinker.effects 1
+account.heartbeatOuts value writes{}
 account.limit-reset value writes{}
 account.limits value writes{}
 account.moves value writes{}
@@ -144,6 +145,13 @@ mcp.serve value writes{}
 mcp.wrong value writes{}
 mission.main value writes{mission.caller}
 mission.main value writes{}
+pair.doerCell value writes{}
+pair.doerK value writes{}
+pair.doerOf value writes{}
+pair.doersToRetire value writes{}
+pair.only value writes{}
+pair.pageDoer value writes{}
+pair.pageText value writes{}
 rules.takeover value writes{}
 rules.text value writes{}
 telemetry.batch value writes{}
