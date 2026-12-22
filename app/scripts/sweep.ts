@@ -317,10 +317,17 @@ const allowed = (frame: string) => {
   return kept.length ? JSON.stringify(kept) : null;
 };
 
-/** A message held back and counted, not a drop: a terminal's size, or a tab's answer to an inspect ask. */
+/** A message held back and counted, not a drop: a terminal's size, a doer control, or a tab's answer to an inspect ask. */
 const held = (one: z.infer<typeof Message>) => {
   if (sizeOnly(one)) {
     count("held: a terminal's size");
+    return true;
+  }
+
+  // a doer's control (End the doer, Stop its turn, Start, Mode, Model, Effort: src/board doer.run) changes a real doer:
+  // held and counted, never sent on, even if a step presses one by mistake
+  if (one.a === "doer.run") {
+    count("held: doer.run (a doer control)");
     return true;
   }
 
