@@ -419,12 +419,12 @@ view src/board/life.tsx#RetireAsk reads{board.retireAsked.get,paseo.agents.get,p
 view src/board/life.tsx#SlowWait reads{} runs{board.openAnyway}
 view src/board/life.tsx#StopAsk reads{board.stopAsked.get,paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{board.askStop,board.stopFromMenu}
 view src/board/life.tsx#Worktree reads{} runs{board.api/mission.run}
-view src/board/mission-row.tsx#Key reads{paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{}
+view src/board/mission-row.tsx#Key reads{board.missions.of,paseo.agents.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{}
 view src/board/mission-row.tsx#Marks reads{board.missions.of} runs{}
 view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
 view src/board/new-project.tsx#NewProject reads{board.projects.get} runs{board.project.make}
 view src/board/row-menu.tsx#MoveItems reads{?} runs{board.order.moveMission}
-view src/board/row-menu.tsx#RowMenu reads{paseo.agents.get,paseo.chat.finds.of,paseo.live.farLeads.where,paseo.live.reach.get} runs{chats.seePair,paseo.chat.find.toggle,shell.setChat}
+view src/board/row-menu.tsx#RowMenu reads{board.missions.of,paseo.agents.get,paseo.chat.finds.of,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{chats.seePair,paseo.chat.find.toggle,shell.setChat}
 view src/chats/admin.tsx#Admin reads{paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{}
 view src/chats/brief-more.tsx#BriefMore reads{board.missions.of,board.page.tries.get,connection.linkRounds.get} runs{}
 view src/chats/brief-more.tsx#Held reads{?} runs{}
@@ -450,7 +450,7 @@ view src/chats/mission-chat.tsx#ChatPane reads{paseo.agents.get,paseo.live.reach
 view src/chats/mission-chat.tsx#Chats reads{chats.pairSide.get,shell.chat.get} runs{paseo.chat.find.toggle,shell.setChat}
 view src/chats/mission-chat.tsx#Head reads{board.missions.of} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{}
-view src/chats/mission-chat.tsx#MissionChat reads{board.retiring.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
+view src/chats/mission-chat.tsx#MissionChat reads{board.missions.of,board.retiring.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/chats/mission-chat.tsx#PairTabs reads{chats.pairSeen.get,shell.chat.get} runs{chats.seePair}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}

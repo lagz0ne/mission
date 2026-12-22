@@ -12,6 +12,7 @@ import { finds, toggleFind } from "@/paseo/find";
 import { leadOf } from "@/paseo/lead-of";
 import { setChat } from "@/shell/state";
 
+import { board } from "./index";
 import { LeadControls, RetireAsk, StopAsk } from "./life";
 import { groupsOf, moveMission } from "./order";
 
@@ -88,9 +89,22 @@ export function RowMenu({
   const leads = useResource(leadOf);
   const farLeads = useData(bridge.live.farLeads.where({}));
   const reach = useData(bridge.live.reach);
+  // where the ledger names its lead (xr-s8): with each host's reach, as the foot reads it (life.tsx), so they agree
+  const hosts = useData(bridge.live.farReach);
+  const ledgerRow = useData(board.live.missions.of({ project, slug }));
+  // its ledger not read yet: null, not known
   const pick = useData(
     agents,
-    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
+    (list) =>
+      leads.of({
+        project,
+        slug,
+        agents: list,
+        far: farLeads,
+        reach,
+        host: ledgerRow ? ledgerRow.host : null,
+        hosts,
+      }),
     leads.same,
   );
   const lead = leads.homeOf(pick)?.id ?? "";
