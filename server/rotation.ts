@@ -62,10 +62,10 @@ export interface KeepAccounts {
   everyMs?: number;
 }
 
-/** Starts the keeper; no rotation in the config: it does nothing. look: one look now (the tests call it). */
 /** How long a look waits for the modes of the accounts; past it, a move to another harness takes the target's own mode. */
 const MODES_MS = 5000;
 
+/** Starts the keeper; no rotation in the config: it does nothing. look: one look now (the tests call it). */
 export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; close: () => void } {
   const now = o.now ?? Date.now;
   const ours = o.ours ?? (() => true);
