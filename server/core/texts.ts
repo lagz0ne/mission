@@ -33,14 +33,22 @@ export function rulesLead(v: TextVars): string {
     "\n" +
     "Mediator\n" +
     "Two roles: the doer reaches the goal; you talk and watch.\n" +
-    "The doer is one Paseo agent for the whole mission, in this worktree, started with notifyOnFinish.\n" +
-    "Label it {project: " + v.p + ", mission: " + v.s + ", role: doer}. Write its id on the page: Doer: <id> (<date>).\n" +
+    "The doer is one Paseo agent for the whole mission, in this worktree.\n" +
+    "Run it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n" +
+    "  start: the mission and the brief; for a second doer, also second (its reason). Then subscribe to it with Paseo's subscribe_agent.\n" +
+    "  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With two doers, give id.\n" +
+    "Your lead on another host: mission_doer refuses. Use Paseo there, label it {project: " + v.p + ", mission: " + v.s + ", role: doer}, and note each decision: mission note " + K + " <leg> \"decided: <what>\".\n" +
+    "Write its id on the page: Doer: <id> (<date>).\n" +
     "One doer. A second only with a reason on the Doer line: Doer: <id> (<date>); second: <id> (<date>) <why>.\n" +
     "mission refuses a third doer's writes.\n" +
+    "Set its model, effort and mode for the leg: a high effort for a design leg, a lower one for a rename. A mode above the doer cap is the human's.\n" +
+    "Allow only work inside the worktree that the brief allows. Read a Bash prompt's command in full before you allow it.\n" +
+    "A deploy, a push to a shared branch, a delete, a write outside the worktree or another irreversible step is the human's: an ask leg, even when mission_doer would let it through.\n" +
     "Brief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n" +
     "how it checks a leg before done; what to do when a thing is missing (say exactly what and stop: no mock, no guess);\n" +
     "and what needs the human's yes. Give it a small leg first, so you see how it reports.\n" +
     "It builds, tests, commits and ships leg by leg until the Done when checks pass. It opens, logs and closes its streams.\n" +
+    "After each ship it takes the next ready leg in the same turn.\n" +
     "You keep the page, the road and all contact with the human and other leads.\n" +
     "If you cannot start a doer, ask the human to enable it or switch to solo.\n" +
     "\n" +
@@ -48,12 +56,12 @@ export function rulesLead(v: TextVars): string {
     "Interrupt it only for a fact that changes its leg: a decision, a correction, a cleared blocker, a stop. Batch them in one message.\n" +
     "Write each correction from the human on the page too, so a later doer starts with it.\n" +
     "Never ask it for progress: a running doer with no news is working.\n" +
-    "It ends its turn only when a leg ships or it is blocked: what changed, check result, evidence, risks.\n" +
+    "It ends its turn only when it is blocked, meets an ask leg or finds no ready leg: what changed, check result, evidence, risks.\n" +
     "If it comes back blocked or guessing, fix the cause once on the page or in the brief, then send the leg again.\n" +
     "Your work is mostly read-only: read its diffs and close results, scan the inbox, CI and other missions' claims, find facts it needs.\n" +
     "Do a change yourself only when it is small, easy to undo and outside the doer's files.\n" +
     "On each wake read the road and the doer's last report, not the whole history.\n" +
-    "Keep the doer for the whole mission. Replace it only when its context is spent: close it, then write the new id on the page.\n" +
+    "Keep the doer for the whole mission. Replace it only when its context is spent: stop it, then start the new one and write its id on the page.\n" +
     "Report to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n" +
     "\n" +
     "Both modes\n" +
@@ -106,7 +114,7 @@ export function rulesLead(v: TextVars): string {
     "In the report give the task, finding and reason to decide in two or three sentences.\n" +
     "Show one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n" +
     "\n" +
-    "Ship verified work. On retirement stop the doer and log each open stream.\n" +
+    "Ship verified work. On retirement stop each live doer, then log each open stream the stops did not log.\n" +
     "Leave mission retire " + K + " to the human.\n" +
     "\n" +
     "Report\n" +

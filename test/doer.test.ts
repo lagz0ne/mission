@@ -28,7 +28,7 @@ describe("the rules of a mission name one doer", () => {
     for (const mail of [undefined, 15]) {
       const core = rulesLead({ ...v, mail }), app = await appRules({ ...v, mail });
       expect(app).toBe(core);
-      expect(core).toContain("\nLabel it {project: gamma, mission: busy, role: doer}. Write its id on the page: Doer: <id> (<date>).\n");
+      expect(core).toContain("\nYour lead on another host: mission_doer refuses. Use Paseo there, label it {project: gamma, mission: busy, role: doer}, and note each decision: mission note gamma/busy <leg> \"decided: <what>\".\nWrite its id on the page: Doer: <id> (<date>).\n");
       expect(core).toContain("\nTwo roles: the doer reaches the goal; you talk and watch.\n");
       // round 3 (the human 12-21 13:15, from Claude Code Projects): the five-part brief, corrections on the page, reports only on ship or block
       expect(core).toContain("\nBrief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n");
@@ -36,7 +36,15 @@ describe("the rules of a mission name one doer", () => {
       expect(core).toContain("\nReport to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n");
       expect(core).not.toContain("Batch routine news into one report per turn.");
       expect(core).toContain("\nOn resume read that line, the Doer: line and mission ledger gamma/busy. Match the doer id to a live agent before you brief it.\n");
-      expect(core).toContain("\nShip verified work. On retirement stop the doer and log each open stream.\n");
+      expect(core).toContain("\nShip verified work. On retirement stop each live doer, then log each open stream the stops did not log.\n");
+      // slice 5 (roles-build): the doer's controls and grants, started by mission doer, on to the next ready leg in the same turn
+      expect(core).toContain("\nRun it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n");
+      expect(core).toContain("\n  start: the mission and the brief; for a second doer, also second (its reason). Then subscribe to it with Paseo's subscribe_agent.\n");
+      expect(core).toContain("\n  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With two doers, give id.\n");
+      expect(core).toContain("\nAllow only work inside the worktree that the brief allows. Read a Bash prompt's command in full before you allow it.\n");
+      expect(core).toContain("\nA deploy, a push to a shared branch, a delete, a write outside the worktree or another irreversible step is the human's: an ask leg, even when mission_doer would let it through.\n");
+      expect(core).toContain("\nAfter each ship it takes the next ready leg in the same turn.\n");
+      expect(core).not.toContain("notifyOnFinish");
       expect(core).not.toContain("role: worker");
       expect(core).not.toContain("Leave the build to workers");
       expect(core).not.toContain("mission claim gamma/busy");

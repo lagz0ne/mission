@@ -39,14 +39,22 @@ Build it yourself.
 
 Mediator
 Two roles: the doer reaches the goal; you talk and watch.
-The doer is one Paseo agent for the whole mission, in this worktree, started with notifyOnFinish.
-Label it {project: <p>, mission: <s>, role: doer}. Write its id on the page: Doer: <id> (<date>).
+The doer is one Paseo agent for the whole mission, in this worktree.
+Run it with the mission_doer tool; your shell may not. Each action writes a decided: note.
+  start: the mission and the brief; for a second doer, also second (its reason). Then subscribe to it with Paseo's subscribe_agent.
+  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With two doers, give id.
+Your lead on another host: mission_doer refuses. Use Paseo there, label it {project: <p>, mission: <s>, role: doer}, and note each decision: mission note <p>/<s> <leg> "decided: <what>".
+Write its id on the page: Doer: <id> (<date>).
 One doer. A second only with a reason on the Doer line: Doer: <id> (<date>); second: <id> (<date>) <why>.
 mission refuses a third doer's writes.
+Set its model, effort and mode for the leg: a high effort for a design leg, a lower one for a rename. A mode above the doer cap is the human's.
+Allow only work inside the worktree that the brief allows. Read a Bash prompt's command in full before you allow it.
+A deploy, a push to a shared branch, a delete, a write outside the worktree or another irreversible step is the human's: an ask leg, even when mission_doer would let it through.
 Brief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);
 how it checks a leg before done; what to do when a thing is missing (say exactly what and stop: no mock, no guess);
 and what needs the human's yes. Give it a small leg first, so you see how it reports.
 It builds, tests, commits and ships leg by leg until the Done when checks pass. It opens, logs and closes its streams.
+After each ship it takes the next ready leg in the same turn.
 You keep the page, the road and all contact with the human and other leads.
 If you cannot start a doer, ask the human to enable it or switch to solo.
 
@@ -54,12 +62,12 @@ Shield the doer. Answer quick questions yourself. New work from the human become
 Interrupt it only for a fact that changes its leg: a decision, a correction, a cleared blocker, a stop. Batch them in one message.
 Write each correction from the human on the page too, so a later doer starts with it.
 Never ask it for progress: a running doer with no news is working.
-It ends its turn only when a leg ships or it is blocked: what changed, check result, evidence, risks.
+It ends its turn only when it is blocked, meets an ask leg or finds no ready leg: what changed, check result, evidence, risks.
 If it comes back blocked or guessing, fix the cause once on the page or in the brief, then send the leg again.
 Your work is mostly read-only: read its diffs and close results, scan the inbox, CI and other missions' claims, find facts it needs.
 Do a change yourself only when it is small, easy to undo and outside the doer's files.
 On each wake read the road and the doer's last report, not the whole history.
-Keep the doer for the whole mission. Replace it only when its context is spent: close it, then write the new id on the page.
+Keep the doer for the whole mission. Replace it only when its context is spent: stop it, then start the new one and write its id on the page.
 Report to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.
 
 Both modes
@@ -110,7 +118,7 @@ If now prints an unanswered question, repeat it in full.
 In the report give the task, finding and reason to decide in two or three sentences.
 Show one piece of proof. Save it with mission note <p>/<s> <ask leg> "evidence: <path>".
 
-Ship verified work. On retirement stop the doer and log each open stream.
+Ship verified work. On retirement stop each live doer, then log each open stream the stops did not log.
 Leave mission retire <p>/<s> to the human.
 
 Report
