@@ -27,6 +27,9 @@
 //   link: send the probe lead’s calls to home and run its check on B.
 //   research: use a scratch entry to check push, reply, PATH and MCP on B. Add --paseo-cli for the installed CLI.
 //   install: only the plugin on home and on B, one line each (running, or the install error); exit 0 when both run.
+// Any end of a run stops the scratch daemons it started: a fail, SIGINT, SIGTERM or SIGHUP here; a SIGKILL or a timeout
+// in the run wrapper, which stops each process that still uses the run's folder. OPS_BREAK_AFTER_START=1 fails a run on
+// purpose once its daemons run (the wrapper's cleanup proof).
 // The plugin is installed as a host gets it from git: the worktree's files in <smoke>/plugin, then the build of
 // paseo-plugin.json there (its copy of src/mission into node_modules: Paseo refuses a symlink into src/).
 // What it prints names no folder of this machine: the run's folder is <smoke>. "evidence:" names the run's log there.
@@ -909,12 +912,20 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
 }
 
 let probed = false;
+// a run stopped by a signal stops its scratch daemons (each with its controller) too; a SIGKILL is the run wrapper's
+for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) process.on(sig, () => {
+  keep(`${sig}: stopping the scratch daemons`);
+  for (const n of names) keep(`daemon ${n} stop -> ${daemon(n, "stop").status}`);
+  process.exit(code);
+});
 run: try {
   for (const n of names) {
     const t = Date.now(), r = daemon(n, "start");
     keep(`daemon ${n} start -> ${r.status} in ${Date.now() - t}ms: ${(r.stdout + r.stderr).trim()}`);
     if (r.status !== 0) throw new Error(`daemon ${n} did not start: ${(r.stdout + r.stderr).trim().split("\n")[0]}`);
   }
+  // the cleanup proof: a run that fails once its daemons run must leave none
+  if (env.OPS_BREAK_AFTER_START === "1") throw new Error("OPS_BREAK_AFTER_START: this run fails on purpose");
   const H = await openOf(homes.home); opened.push(H);
   const B = await openOf(homes.b); opened.push(B);
   const C = await openOf(homes.c); opened.push(C);
@@ -1173,9 +1184,11 @@ run: try {
     let r = daemon(n, "stop");
     if (r.status !== 0) { keep(`daemon ${n} stop -> ${r.status}, again`); r = daemon(n, "stop"); }
     keep(`daemon ${n} stop -> ${r.status}`);
-    const pid = readJson(join(homes[n], "paseo.pid"))?.pid;
+    const pid = readJson(join(homes[n], "paseo.pid"))?.pid, lead = readJson(join(ledgers[n], ".lead-mcp.json"))?.pid;
     const alive = typeof pid === "number" && spawnSync("kill", ["-0", String(pid)]).status === 0;
-    if (r.status !== 0 || alive) leftRunning.push(`${n} (stop exit ${r.status}${alive ? `, pid ${pid} alive` : ""})`);
+    // the controller beside the daemon: a run killed on 12-20 left all three for 2 days
+    const leadAlive = typeof lead === "number" && spawnSync("kill", ["-0", String(lead)]).status === 0;
+    if (r.status !== 0 || alive || leadAlive) leftRunning.push(`${n} (stop exit ${r.status}${alive ? `, pid ${pid} alive` : ""}${leadAlive ? `, controller ${lead} alive` : ""})`);
   }
   rmSync(join(base, "seed"), { recursive: true, force: true });
 }
