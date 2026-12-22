@@ -170,6 +170,7 @@ board.setNewOpen exits{value} faults{} reads{board.making.get} writes{board.maki
 board.startFromMenu exits{ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{board.adminFailed.set} calls{board.api/mission.run} uses{} tree{board.api/mission.run ?:(?:) if} own{4} depth{2} reach{1} weight{4}
 board.stopFromMenu exits{asked} faults{} reads{} writes{board.adminFailed.set} calls{paseo.chat.stop} uses{} tree{paseo.chat.stop if} own{1} depth{1} reach{3} weight{2}
 board.waitReady exits{let go,ready} faults{} reads{board.newOpen.get} writes{board.newFor.set,board.newOpen.set} calls{board.makeStep,board.makeWait} uses{} tree{for(board.makeStep board.makeWait switch(case case)) board.makeStep if} own{4} depth{5} reach{2} weight{47}
+chats.doerLine.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{chats.doerLines.get} writes{chats.doerLines.set} calls{paseo.bridge.api/agent.timeline} uses{} tree{?? ?? if paseo.bridge.api/agent.timeline .catch if ?: .map(if(?? ?: ?:) if if .find ?:) .findLast} own{17} depth{3} reach{1} weight{17}
 chats.scratch.make exits{failed,made} faults{} reads{} writes{} calls{} uses{module:node:fs/promises} tree{||(?:) ||(?:) if} own{5} depth{1} reach{0} weight{5}
 chats.scratch.moveToMission exits{opened} faults{} reads{} writes{board.newFrom.set} calls{board.setNewOpen} uses{} tree{board.setNewOpen} own{0} depth{1} reach{1} weight{4}
 chats.scratch.moveToProject exits{failed,moved} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{.find if paseo.bridge.api/daemon.call if if .filter paseo.bridge.api/daemon.call if paseo.bridge.api/daemon.call} own{4} depth{1} reach{1} weight{4}
@@ -693,7 +694,7 @@ view src/chats/mission-chat.tsx#Chats reads{chats.doerShown.get,shell.chat.get} 
 view src/chats/mission-chat.tsx#DockedDoer reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerDock reads{chats.doerShown.get} runs{}
 view src/chats/mission-chat.tsx#DoerLeg reads{board.missions.of} runs{}
-view src/chats/mission-chat.tsx#DoerLine reads{} runs{paseo.bridge.api/agent.timeline}
+view src/chats/mission-chat.tsx#DoerLine reads{chats.doerLines.get} runs{chats.doerLine.read}
 view src/chats/mission-chat.tsx#DoerRow reads{paseo.agents.get} runs{}
 view src/chats/mission-chat.tsx#DoerScreen reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerSwitch reads{chats.doerShown.get} runs{chats.showDoer}
@@ -998,4 +999,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3376}
-outside tests files{215} lines{46736}
+outside tests files{215} lines{46798}

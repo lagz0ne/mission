@@ -1,4 +1,5 @@
 import { useLocation } from "@tanstack/react-router";
+import { data, operation } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import {
@@ -8,7 +9,8 @@ import {
   PanelRightOpen,
   ScrollText,
 } from "lucide-react";
-import { useCallback, useRef, type ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
+import { z } from "zod/mini";
 
 import { board } from "@/board";
 import { retiring, retiringHold } from "@/board/admin";
@@ -850,45 +852,85 @@ function DoerLeg({ project, slug, doer, className }: Key & { doer: Agent; classN
 }
 
 /**
- * A doer's newest chat line, its last activity: its timeline's newest item with words (or a tool's name), read again
- * each time the agent moves (its updatedAt), and as its daemon comes back (up).
+ * Each doer's newest line, shared by the brief's Doer block and the Doer row over the lead's box (P2 #2): one timeline
+ * read for each move of the doer, however many places show it. By `<server> <id>`: the move it read (`read`) and the
+ * line it found. Reads come only from a shown line (DoerLine): none shows, none is read.
+ */
+const doerLines = data<Readonly<Record<string, { read: string; ticket: number; line?: Said }>>>({
+  label: "chats.doerLines",
+  initial: {},
+});
+
+/**
+ * Reads a doer's newest line, once a move (`at`: its change time and its daemon's reach): a second place that shows the
+ * same move reads nothing more. A read on its way keeps the last line; one that ended says what it found, also nothing.
+ */
+const readDoerLine = operation({
+  label: "chats.doerLine.read",
+  input: z.object({ agent: z.string(), server: z.optional(z.string()), at: z.string() }),
+  depends: { timeline: bridge.api["agent.timeline"], lines: doerLines.controller },
+  run: async ({ timeline, lines }, { input: { agent, server, at } }) => {
+    const of = `${server ?? ""} ${agent}`;
+    const was = lines.get()[of] ?? { read: "", ticket: 0 };
+    if (was.read === at) return;
+
+    // each read its own ticket: a move can come back (a daemon out, then on again), so `at` alone does not say which
+    // read is the newest
+    const ticket = was.ticket + 1;
+    lines.set({ ...lines.get(), [of]: { ...was, read: at, ticket } });
+    // enough items that a run of ones with no words still leaves a line
+    const page = await timeline.run({ input: { agent, limit: 20, server } }).catch(() => undefined);
+    // a newer read took over
+    if (lines.get()[of]?.ticket !== ticket) return;
+
+    // a read that failed keeps no mark: the next place that shows the line reads again
+    const { read, entries } = page ? { read: at, entries: page.entries } : { read: "", entries: [] };
+    // the newest item a person reads: the doer's own words, an error's message, a tool as the chat draws it, a
+    // finished job; an item with no words (or a message to the doer) is skipped, and the line before it stays
+    const line = entries
+      .map((entry): Said | undefined => {
+        const item: { type: string; name?: unknown; detail?: unknown } = entry.item;
+        if (item.type !== "tool_call") {
+          const value: unknown = Reflect.get(item, wordField[item.type] ?? "");
+          const words = typeof value === "string" ? value.trim().split("\n")[0] : "";
+          return words ? { words } : undefined;
+        }
+        // a peer's words (a message to the doer, an agent that finished): Paseo's calls the chat draws as lines, no tool
+        if (peerCalls.has(String(item.name))) return undefined;
+        // Paseo's own call for a background job's end (its provider's task notification): no tool the doer ran
+        if (item.name === "task_notification") return { words: "a job finished" };
+
+        // only the field the line draws (Subject's: permits.tsx), not a tool's whole output: the line stays small while
+        // the tab keeps it
+        const detail: object = Object(item.detail);
+        const field = ["command", "filePath", "url", "query", "pattern"].find(
+          (one) => typeof Reflect.get(detail, one) === "string",
+        );
+
+        return { tool: String(item.name), detail: field ? { [field]: Reflect.get(detail, field) } : {} };
+      })
+      .findLast((one) => one !== undefined);
+    lines.set({ ...lines.get(), [of]: { read, ticket, line } });
+  },
+});
+
+/**
+ * A doer's newest chat line, its last activity (doerLines): read again each time the agent moves (its updatedAt), and
+ * as its daemon comes back (up); one read for the block and the row together.
  */
 function DoerLine({ doer, server, up }: { doer: Agent; server?: string; up?: string }) {
-  const page = useRun(bridge.api["agent.timeline"]);
-  // the last line read, kept while the next read is on its way (a read clears what it held until it ends)
-  const kept = useRef<{ of: string; line?: Said }>({ of: "" });
-  const read = useCallback(
+  const read = useRun(readDoerLine);
+  const line = useData(doerLines, (all) => all[`${server ?? ""} ${doer.id}`]?.line);
+  const shown = useCallback(
     (node: HTMLElement | null) => {
-      // enough items that a run of ones with no words still leaves a line
-      if (node) page.run({ input: { agent: doer.id, limit: 20, server } });
+      if (node) read.run({ input: { agent: doer.id, server, at: `${doer.updatedAt} ${up ?? ""}` } });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once a move: the agent, its host, its time
     [doer.id, server, doer.updatedAt, up],
   );
-  // the newest item a person reads: the doer's own words, an error's message, a tool as the chat draws it, a finished
-  // job; an item with no words (or a message to the doer) is skipped, and the line before it stays
-  const fresh = (page.data?.entries ?? [])
-    .map((entry): Said | undefined => {
-      const item: { type: string; name?: unknown; detail?: unknown } = entry.item;
-      if (item.type !== "tool_call") {
-        const value: unknown = Reflect.get(item, wordField[item.type] ?? "");
-        const words = typeof value === "string" ? value.trim().split("\n")[0] : "";
-        return words ? { words } : undefined;
-      }
-      // a peer's words (a message to the doer, an agent that finished): Paseo's calls the chat draws as lines, no tool
-      if (peerCalls.has(String(item.name))) return undefined;
-      // Paseo's own call for a background job's end (its provider's task notification): no tool the doer ran
-      if (item.name === "task_notification") return { words: "a job finished" };
-      return { tool: String(item.name), detail: Object(item.detail) };
-    })
-    .findLast((one) => one !== undefined);
-  const of = `${server} ${doer.id}`;
-  // a read on its way keeps the last line; one that ended says what it found, also nothing
-  if (page.status !== "pending" || fresh) kept.current = { of, line: fresh };
-  const line = kept.current.line;
 
   return (
-    <span ref={read} data-doer-line className="min-w-0 flex-1 truncate">
+    <span ref={shown} data-doer-line className="min-w-0 flex-1 truncate">
       {line === undefined ? null : "words" in line ? (
         ` · ${line.words}`
       ) : (

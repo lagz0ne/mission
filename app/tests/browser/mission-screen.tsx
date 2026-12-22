@@ -245,6 +245,8 @@ export async function openMission(
     daemon?: Daemon;
     /** Each agent's newest items, by its id, as the daemon reads its timeline: a lead's chat. None: no timelines. */
     timelines?: Record<string, readonly object[]>;
+    /** The agents whose timeline read fails from the start (a daemon down for them); the test's timelineFails changes it. */
+    timelineFails?: readonly string[];
     /** How long the daemon takes to read a timeline, in ms, as over a real link (none: at once). */
     timelineLate?: number;
     /** How long the server takes to read a mission's page, in ms, as over a real link (none: at once). */
@@ -265,6 +267,10 @@ export async function openMission(
   const routed: string[] = [];
   // each message as `<agent> <server>: <text>`, "home" for none
   const sends: string[] = [];
+  // each timeline read, as "<agent> <limit>"
+  const timelineReads: string[] = [];
+  // the agents whose timeline read fails now (a daemon that is down for them)
+  const timelineFails = new Set<string>(given.timelineFails);
   const answers: string[] = [];
   // the linked host's watch, once the tab starts it: farNow tells it what that host lists now
   const farTell: { listener?: Parameters<Link["watchHost"]>[1] } = {};
@@ -348,7 +354,7 @@ export async function openMission(
         if (!there) throw new Error(`no host ${server} in this test`);
         return JSON.parse(JSON.stringify(there));
       },
-      ...timelinesOf(given),
+      ...timelinesOf(given, timelineReads, timelineFails),
     },
     given.spaces,
   );
@@ -520,6 +526,8 @@ export async function openMission(
     stopped,
     routed,
     sends,
+    timelineReads,
+    timelineFails,
     answers,
     /** How many answers on the workspaces came late, and how many reads of them were refused. */
     told: slow.told,
@@ -571,8 +579,11 @@ export async function openMission(
  * with none has an empty chat. Each entry is `{ seqStart, timestamp, item }`, numbered from 1.
  */
 const timelineOf =
-  (all: Record<string, readonly object[]>, late: number) =>
-  async (agent: string, _limit?: number, after?: { seq: number }) => {
+  (all: Record<string, readonly object[]>, late: number, reads: string[], fails: Set<string>) =>
+  async (agent: string, limit?: number, after?: { seq: number }) => {
+    reads.push(`${agent} ${limit ?? ""}`);
+    if (fails.has(agent)) throw new Error("Paseo is down");
+
     if (late) await new Promise((done) => setTimeout(done, late));
     const entries = (all[agent] ?? []).filter(
       (one) => !after || Number(Reflect.get(one, "seqStart")) > after.seq,
@@ -591,10 +602,17 @@ const timelineOf =
   };
 
 /** The daemon's timelines, when the test gives them (else the fake link refuses each read). */
-const timelinesOf = (given: {
-  timelines?: Record<string, readonly object[]>;
-  timelineLate?: number;
-}) => (given.timelines ? { timeline: timelineOf(given.timelines, given.timelineLate ?? 0) } : {});
+const timelinesOf = (
+  given: {
+    timelines?: Record<string, readonly object[]>;
+    timelineLate?: number;
+  },
+  reads: string[],
+  fails: Set<string>,
+) =>
+  given.timelines
+    ? { timeline: timelineOf(given.timelines, given.timelineLate ?? 0, reads, fails) }
+    : {};
 
 /** A link pointed at preloads its route, as the app's router does (cmds/browser.tsx); off: no preload. */
 const intentOf = (on: boolean) => (on ? { defaultPreload: "intent" as const } : {});

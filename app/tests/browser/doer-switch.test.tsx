@@ -27,7 +27,7 @@ const legs = [
   leg("logo", "ask", "Which logo?"),
 ];
 
-const open = (doer?: DoerGiven, answerRefuses?: string) =>
+const open = (doer?: DoerGiven, answerRefuses?: string, timelineFails?: string[]) =>
   openMission("/m/mission/pair", {
     missions: [
       {
@@ -43,7 +43,10 @@ const open = (doer?: DoerGiven, answerRefuses?: string) =>
     store: memoryStore(),
     fill: true,
     ...(answerRefuses ? { answerRefuses } : {}),
+    ...(timelineFails ? { timelineFails } : {}),
   });
+
+const sleepFor = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 const block = (element: HTMLElement) => element.querySelector<HTMLElement>("[data-doer-block]");
 
@@ -225,6 +228,64 @@ test("a doer gone from the list (archived) while its chat is in the main place g
     .poll(() => side(element, "Lead")?.getAttribute("aria-pressed"), { timeout: 10_000 })
     .toBe("true");
   expect(main(element)).toBeNull();
+});
+
+// P2 #2 (the lead, 12-22): the brief's Doer block and the Doer row show the same line from one read a move; none shows,
+// none is read
+test("the Doer block and the Doer row share one read of the doer's line for each move", async () => {
+  await browser.viewport(1440, 900);
+  const { element, router, timelineReads, pairNow, close } = await open({ status: "running" });
+  onTestFinished(close);
+
+  const lines = () =>
+    [...element.querySelectorAll("[data-doer-line]")].map((one) => one.textContent ?? "");
+  await expect
+    .poll(lines, { timeout: 10_000 })
+    .toEqual([" · Doer line 12. " + said.trim(), " · Doer line 12. " + said.trim()]);
+  const doerReads = () => timelineReads.filter((one) => one === "doer-pair 20");
+  expect(doerReads()).toHaveLength(1);
+
+  // the doer moves: one read more, for both
+  pairNow({ pair: "idle" }, { pair: { status: "idle", at: "2026-12-22T13:00:00Z" } });
+  await expect.poll(() => doerReads().length).toBe(2);
+  await sleepFor(300);
+  expect(doerReads()).toHaveLength(2);
+
+  // neither shows (another page): the doer moves, and nothing reads its line
+  await router.navigate({ to: "/asks" });
+  await expect
+    .poll(() => element.querySelector("[data-doer-line]"), { timeout: 10_000 })
+    .toBeNull();
+  pairNow({ pair: "idle" }, { pair: { status: "running", at: "2026-12-22T14:00:00Z" } });
+  await sleepFor(500);
+  expect(doerReads()).toHaveLength(2);
+});
+
+test("a doer line whose read failed is read again when it shows again", async () => {
+  await browser.viewport(1440, 900);
+  // its first read fails: the daemon is down for it as the page opens
+  const { element, router, timelineReads, timelineFails, close } = await open(
+    { status: "running" },
+    undefined,
+    ["doer-pair"],
+  );
+  onTestFinished(close);
+
+  const doerReads = () => timelineReads.filter((one) => one === "doer-pair 20");
+  await expect.poll(() => doerReads().length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await sleepFor(300);
+  const failed = doerReads().length;
+
+  timelineFails.delete("doer-pair");
+  await router.navigate({ to: "/asks" });
+  await expect
+    .poll(() => element.querySelector("[data-doer-line]"), { timeout: 10_000 })
+    .toBeNull();
+  router.history.push("/m/mission/pair");
+  await expect
+    .poll(() => element.querySelector("[data-doer-line]")?.textContent ?? "", { timeout: 10_000 })
+    .toContain("Doer line 12.");
+  expect(doerReads().length).toBeGreaterThan(failed);
 });
 
 // B2 (the lead, 12-22): closed is at rest, not ended. Paseo lets an idle session go; a message wakes it (proved on a
