@@ -88,7 +88,7 @@ Open and close run and record the check. Use mission ledger <p>/<s> --verify to 
 Use --baseline-ok "<why>" only to track a fact already true at open.
 Prove behavior with tests or the app. File and text checks alone earn ✔?.
 Print "evidence: <path>" from the check to save the path and sha256.
-Send other missions their work. Use hubq for work with no mission.
+Send other missions their work. Put work with no mission on your road as an ask leg.
 
 Notes
 Save facts from images, binaries and tools on the leg.
