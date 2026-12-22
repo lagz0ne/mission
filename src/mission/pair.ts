@@ -4,10 +4,7 @@
 // The same as server/core/pair.ts doerOf.
 import { type Operation, operation } from "@tinkered/core";
 
-import { posix } from "node:path";
-
 import { contextTokens } from "./agents.ts";
-import { host } from "./deps.ts";
 import type { PortAgent } from "./types.ts";
 
 export interface Doer {
@@ -26,19 +23,6 @@ export interface Doer {
 export const pageDoer = operation({
   label: "pair.pageDoer",
   run: (_, { input: page }: Operation.Ctx<string>): string => /^Doer:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})/m.exec(page)?.[1] ?? "",
-});
-
-/** The text a Doer: line is read from: the handoff file, and the page it names (Mission page: `path`, in the checkout). */
-export const pageText = operation({
-  label: "pair.pageText",
-  depends: { host: host.required },
-  run: (d, { input: m }: Operation.Ctx<{ hd: string; s: string }>): string => {
-    if (m.hd === "") return "";
-    const h = d.host.get(), read = (p: string): string => h.read(`${m.hd}/${p}`) ?? "";
-    const ho = read(`docs/handoff/${m.s}.md`), raw = /Mission page: `([^`\n]*)`/.exec(ho)?.[1] ?? "", norm = posix.normalize(raw);
-    const inside = raw !== "" && !raw.startsWith("/") && norm !== ".." && !norm.startsWith("../");
-    return inside ? `${ho}\n${read(raw)}` : ho;
-  },
 });
 
 /** The DOER cell of status and board: "<id7> <status>", or "-" for none. */

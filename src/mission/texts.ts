@@ -64,6 +64,8 @@ export const rulesLead = operation({
       "Two roles: the doer reaches the goal; you talk and watch.\n" +
       "The doer is one Paseo agent for the whole mission, in this worktree, started with notifyOnFinish.\n" +
       "Label it {project: " + v.p + ", mission: " + v.s + ", role: doer}. Write its id on the page: Doer: <id> (<date>).\n" +
+      "One doer. A second only with a reason on the Doer line: Doer: <id> (<date>); second: <id> (<date>) <why>.\n" +
+      "mission refuses a third doer's writes.\n" +
       "Brief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n" +
       "how it checks a leg before done; what to do when a thing is missing (say exactly what and stop: no mock, no guess);\n" +
       "and what needs the human's yes. Give it a small leg first, so you see how it reports.\n" +
@@ -80,7 +82,7 @@ export const rulesLead = operation({
       "Your work is mostly read-only: read its diffs and close results, scan the inbox, CI and other missions' claims, find facts it needs.\n" +
       "Do a change yourself only when it is small, easy to undo and outside the doer's files.\n" +
       "On each wake read the road and the doer's last report, not the whole history.\n" +
-      "Keep the doer for the whole mission. Replace it only when its context is spent; write the new id on the page.\n" +
+      "Keep the doer for the whole mission. Replace it only when its context is spent: close it, then write the new id on the page.\n" +
       "Report to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n" +
       "\n" +
       "Both modes\n" +

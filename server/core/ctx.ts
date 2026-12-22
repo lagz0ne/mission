@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { collate } from "./jq.ts";
+import { doerCapSays, pageText } from "./pair.ts";
 import type { PaseoPort } from "./port.ts";
 
 /** A command stops with a message, as "die" does in the bash CLI: "mission: <text>" on stderr, exit 1. */
@@ -165,9 +166,29 @@ export function callerMission(c: Ctx): string {
   }
   return m;
 }
-/** An agent writes only to the ledger of its own mission. */
-export function scope(c: Ctx, m: { p: string; s: string }): void {
+/** The doers of a mission that count for doer-cap: agents of this host's Paseo labelled role=doer and the mission, not
+ *  archived, not closed; each with its id and when it was made. */
+export function missionDoers(cfg: Config, m: { p: string; s: string }): { id: string; created: string }[] {
+  const out = new Map<string, string>();
+  for (const f of agentFiles(cfg, (n) => n.endsWith(".json"))) {
+    let r: Record<string, any> | null = null;
+    try { const raw = readFileSync(f, "utf8"); if (raw.includes('"doer"')) r = JSON.parse(raw); } catch { /* none */ }
+    const l = r?.labels ?? {};
+    if (r && l.role === "doer" && l.project === m.p && l.mission === m.s && r.archivedAt == null && r.lastStatus !== "closed") out.set(String(r.id ?? ""), String(r.createdAt ?? ""));
+  }
+  return [...out].map(([id, created]) => ({ id, created }));
+}
+
+/** An agent writes only to the ledger of its own mission; a doer of it only as one of its first two (doer-cap). */
+export function scope(c: Ctx, m: { p: string; s: string; hd?: string }): void {
   if (!c.agentId) return;
   const mine = callerMission(c);
   if (mine !== `${m.p}/${m.s}`) die(`this ledger is ${m.p}/${m.s}. Your mission is ${mine || "none"}. Do not take its work. Ask its lead: mission send ${m.p}/${m.s} "..."`);
+  // a doer here (a far one goes by its lead's token, and its record is on its host): at most 2, the second with a reason
+  if (c.linkedMission !== undefined || agentRecord(c.cfg, c.agentId)?.labels?.role !== "doer") return;
+  // the page's folder: m.hd, or, when the command gave none (a reporter's news and card), where split puts it
+  const hd = m.hd ?? (m.s === "reporter" ? join(c.cfg.ledgerDir, "_reporter", m.p) : c.cfg.projects[m.p] ?? "");
+  const doers = missionDoers(c.cfg, m), page = doers.length < 2 ? "" : pageText({ hd, s: m.s });
+  const says = doerCapSays({ key: mine, doers, me: c.agentId, page });
+  if (says !== "") die(says);
 }

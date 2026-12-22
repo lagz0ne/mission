@@ -70,9 +70,11 @@ ctx.agentIndex value writes{}
 ctx.agentRecords value writes{}
 ctx.callerMission value writes{}
 ctx.checkoutOf value writes{}
+ctx.doerGate value writes{}
 ctx.globDirs value writes{}
 ctx.globLedgers value writes{}
 ctx.lfile value writes{}
+ctx.missionDoers value writes{}
 ctx.scope value writes{}
 ctx.split value writes{}
 ctx.worktreeMade value writes{}
@@ -145,6 +147,7 @@ mcp.serve value writes{}
 mcp.wrong value writes{}
 mission.main value writes{mission.caller}
 mission.main value writes{}
+pair.doerCap value writes{}
 pair.doerCell value writes{}
 pair.doerK value writes{}
 pair.doerOf value writes{}

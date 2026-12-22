@@ -2,6 +2,7 @@
 import { type Operation, operation } from "@tinkered/core";
 
 import { caller, cfg, host } from "./deps.ts";
+import { doerCap, pageText } from "./doer-cap.ts";
 import { Die } from "./fail.ts";
 import { readLedger } from "./ledger.ts";
 import { text } from "./text.ts";
@@ -243,6 +244,42 @@ export const agentIndex = operation({
   },
 });
 
+/** The doers of a mission that count for doer-cap: agents of this host's Paseo labelled role=doer and the mission, not
+ *  archived, not closed; each with its id and when it was made. */
+export const missionDoers = operation({
+  label: "ctx.missionDoers",
+  depends: { cfg, host: host.required, agentIndex, agentFiles, text },
+  run: ({ cfg, host, agentIndex, agentFiles, text: t }, { input: m }: { input: { p: string; s: string } }): { id: string; created: string }[] => {
+    const ours = (r: unknown): boolean => {
+      const l = t.get(r, "labels"), mine = t.get(l, "role") === "doer" && t.str(t.get(l, "project")) === m.p && t.str(t.get(l, "mission")) === m.s;
+      return mine && t.get(r, "archivedAt") == null && t.get(r, "lastStatus") !== "closed";
+    };
+    // this home's records only, as server/core reads them; a file that is no JSON is no doer and hides none
+    const home = `${cfg.paseoHome}/agents/`, out = new Map<string, string>();
+    for (const x of agentIndex.run().filter((a) => a.live && a.role === "doer" && a.project === m.p && a.mission === m.s)) {
+      for (const f of agentFiles.run({ input: { start: x.id7, end: ".json" } }).filter((n) => n.startsWith(home))) {
+        let r: unknown = null;
+        try { r = JSON.parse(host.get().read(f) ?? ""); } catch { /* no doer */ }
+        if (ours(r)) out.set(t.str(t.get(r, "id")), t.str(t.get(r, "createdAt")));
+      }
+    }
+    return [...out].map(([id, created]) => ({ id, created }));
+  },
+});
+
+/** doer-cap at the write gate: "" when this doer may write to m, else the line that refuses it. The page is read from
+ *  m.hd, or, when the command gave none (a reporter's news and card), where split puts it. */
+export const doerGate = operation({
+  label: "ctx.doerGate",
+  depends: { cfg, missionDoers, doerCap, pageText },
+  run: (d, { input }: { input: { m: { p: string; s: string; hd?: string }; key: string; me: string } }): string => {
+    const { m } = input, doers = d.missionDoers.run({ input: m });
+    const hd = m.hd ?? (m.s === "reporter" ? `${d.cfg.ledgerDir}/_reporter/${m.p}` : d.cfg.projects[m.p] ?? "");
+    const page = doers.length < 2 ? "" : d.pageText.run({ input: { hd, s: m.s } });
+    return d.doerCap.run({ input: { key: input.key, doers, me: input.me, page } });
+  },
+});
+
 /** The mission of the calling agent: its own labels, or those of its parent lead. "" for none. */
 export const callerMission = operation({
   label: "ctx.callerMission",
@@ -263,13 +300,19 @@ export const callerMission = operation({
   },
 });
 
-/** An agent writes only to the ledger of its own mission. */
+/** An agent writes only to the ledger of its own mission; a doer of it only as one of its first two (doer-cap). */
 export const scope = operation({
   label: "ctx.scope",
-  depends: { caller, callerMission },
-  run: ({ caller, callerMission }, { input: m }: { input: { p: string; s: string } }): void => {
+  depends: { caller, callerMission, agentRecords, doerGate, text },
+  run: (d, { input: m }: { input: { p: string; s: string; hd?: string } }): void => {
+    const { caller } = d;
     if (!caller.agentId) return;
-    const mine = callerMission.run();
+    const mine = d.callerMission.run();
     if (mine !== `${m.p}/${m.s}`) throw new Die(`this ledger is ${m.p}/${m.s}. Your mission is ${mine || "none"}. Do not take its work. Ask its lead: mission send ${m.p}/${m.s} "..."`);
+    // a doer here (a far one goes by its lead's token, and its record is on its host): at most 2, the second with a reason
+    const me = d.agentRecords.run({ input: { id: caller.agentId, exact: true } })[0];
+    if (caller.remote || d.text.get(d.text.get(me, "labels"), "role") !== "doer") return;
+    const says = d.doerGate.run({ input: { m, key: mine, me: caller.agentId } });
+    if (says !== "") throw new Die(says);
   },
 });

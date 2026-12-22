@@ -1,0 +1,161 @@
+// Doers under control (mission/mediator-2 doer-cap; the human, 12-22 02:5x: "At most 2 doers"): one doer by default; a
+// second only with a reason on the page's Doer line; a third never. Among the doers of a mission that are not archived
+// and not closed, oldest first, a write of the first goes, of the second only when the Doer line says
+// "second: <its id> ... <why>", of a third never. Both cores say the same; the mission command refuses at the door.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+
+import { type Opener, paseoLink } from "../../cmds/link.ts";
+import { disk } from "../../server/disk.ts";
+import { hostOf } from "../../src/mission/deps.ts";
+import { mission as missionApp } from "../../src/mission/index.ts";
+import type { Host } from "../../src/mission/types.ts";
+
+import { loadConfig } from "../../server/core/config.ts";
+import { type Ctx, scope } from "../../server/core/ctx.ts";
+import { doerCapSays } from "../../server/core/pair.ts";
+import { rulesLead } from "../../server/core/texts.ts";
+import { doerCap } from "../../src/mission/doer-cap.ts";
+import { rulesLead as appRulesLead } from "../../src/mission/texts.ts";
+
+const A = { id: "aaaaaaa1-0000", created: "2026-12-22T01:00:00Z" }, B = { id: "bbbbbbb2-0000", created: "2026-12-22T02:00:00Z" };
+const C = { id: "ccccccc3-0000", created: "2026-12-22T03:00:00Z" };
+const app = async (input: Parameters<typeof doerCapSays>[0]): Promise<string> => {
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  try { return await live.run(doerCap, { input }); } finally { await live.close(); }
+};
+const both = async (input: Parameters<typeof doerCapSays>[0]): Promise<string> => {
+  const core = doerCapSays(input);
+  expect(await app(input)).toBe(core);
+  return core;
+};
+const page = (line: string): string => `# Mission: one\n\nLead: x.\n${line}\n\n## Mission\nsecond: bbbbbbb2 is not on the Doer line\n`;
+
+test("the lead rules say it, the same in both cores: one doer, a second with a reason on the Doer line, never a third", async () => {
+  const v = { p: "gamma", s: "busy", dir: "/p/gamma", hd: "/p/gamma", id: "", wt: "/w/busy", br: "m-busy" };
+  const live = createScope({});
+  await live.ready;
+  const app = await live.run(appRulesLead, { input: v });
+  await live.close();
+  const core = rulesLead(v);
+  expect(app).toBe(core);
+  expect(core).toContain("\nOne doer. A second only with a reason on the Doer line: Doer: <id> (<date>); second: <id> (<date>) <why>.\nmission refuses a third doer's writes.\n");
+  expect(core).toContain("\nKeep the doer for the whole mission. Replace it only when its context is spent: close it, then write the new id on the page.\n");
+});
+
+test("the first doer writes; one with no doer list (a lead, a plain agent) writes", async () => {
+  expect(await both({ key: "proj/one", doers: [A], me: A.id, page: "" })).toBe("");
+  expect(await both({ key: "proj/one", doers: [B, A], me: A.id, page: "" })).toBe("");
+  expect(await both({ key: "proj/one", doers: [], me: A.id, page: "" })).toBe("");
+});
+
+test("a second doer writes only with its id and a reason after second: on the Doer line", async () => {
+  const no = await both({ key: "proj/one", doers: [A, B], me: B.id, page: page("Doer: aaaaaaa1 (2026-12-22).") });
+  expect(no).toBe("proj/one has a doer (aaaaaaa). A second (bbbbbbb) needs a reason on the page's Doer line: Doer: aaaaaaa1 (<date>); second: bbbbbbb2 (<date>) <why>. Ask the lead to write it.");
+  // another id after second:, or the id with no reason: no
+  expect(await both({ key: "proj/one", doers: [A, B], me: B.id, page: page("Doer: aaaaaaa1 (2026-12-22); second: ccccccc3 (2026-12-22) the app leg") })).toBe(no);
+  expect(await both({ key: "proj/one", doers: [A, B], me: B.id, page: page("Doer: aaaaaaa1 (2026-12-22); second: bbbbbbb2 (2026-12-22)") })).toBe(no);
+  // in the right place: its id and why
+  expect(await both({ key: "proj/one", doers: [B, A], me: B.id, page: page("Doer: aaaaaaa1 (2026-12-22); second: bbbbbbb2 (2026-12-22) the app leg while aaaaaaa1 runs the suite") })).toBe("");
+  expect(await both({ key: "proj/one", doers: [A, B], me: B.id, page: page("Doer: `aaaaaaa1` (2026-12-22); Second: `bbbbbbb2-0000` because the suite takes an hour") })).toBe("");
+  // a reason in brackets, or in any letters, is a reason; a date alone is not (codex, doer-cap review)
+  expect(await both({ key: "proj/one", doers: [A, B], me: B.id, page: page("Doer: aaaaaaa1; second: bbbbbbb2 (parallel CI)") })).toBe("");
+  expect(await both({ key: "proj/one", doers: [A, B], me: B.id, page: page("Doer: aaaaaaa1; second: bbbbbbb2 (2026-12-22) 修复构建") })).toBe("");
+  expect(await both({ key: "proj/one", doers: [A, B], me: B.id, page: page("Doer: aaaaaaa1; second: bbbbbbb2 (12-22 03:00)") })).toBe(no);
+  expect(await both({ key: "proj/one", doers: [A, B], me: B.id, page: page("Doer: aaaaaaa1; second: bbbbbbb2 (2026-12-22, parallel CI)") })).toBe("");
+  expect(await both({ key: "proj/one", doers: [A, B], me: B.id, page: page("Doer: aaaaaaa1; second: bbbbbbb2 (2026-12-22) जाँच") })).toBe("");
+  // the rules' own words are no reason
+  expect(await both({ key: "proj/one", doers: [A, B], me: B.id, page: page("Doer: aaaaaaa1 (<date>); second: bbbbbbb2 (<date>) <why>.") })).toBe(no);
+});
+
+test("a third doer never writes, with or without a reason", async () => {
+  const says = "proj/one has 2 doers (aaaaaaa, bbbbbbb): at most 2. A third (ccccccc) writes nothing here. Ask the lead to close one first.";
+  expect(await both({ key: "proj/one", doers: [C, B, A], me: C.id, page: "" })).toBe(says);
+  expect(await both({ key: "proj/one", doers: [A, B, C], me: C.id, page: page("Doer: aaaaaaa1 (12-22); second: ccccccc3 (12-22) a reason") })).toBe(says);
+});
+
+// the mission command, as cmds/mission.ts runs it for a local agent (src/mission), in this process so its exits count;
+// the plugin's core (server/core) at its own gate
+const dir = mkdtempSync(join(tmpdir(), "doer-cap-")), proj = join(dir, "proj"), ledgers = join(dir, "ledgers"), lph = join(dir, "lph");
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const mission = async (argv: string[], id: string): Promise<{ status: number; stderr: string }> => {
+  const said = { err: "" };
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: () => {}, say: () => {}, err: (t) => { said.err += t; } }) });
+  const none = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => { throw new Error("no Paseo here"); } }) });
+  const cfg = loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
+  const app = missionApp({ cfg: { ...cfg, cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: none }) });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+  try { return { status: await live.run(app.main, { input: { argv, agentId: id, taskActor: "", cwd: proj } }), stderr: said.err }; } finally { await live.close(); }
+};
+const agent = (id: string, labels: Record<string, string>, createdAt: string, more: Record<string, unknown> = {}): void => {
+  mkdirSync(join(lph, "agents", "w"), { recursive: true });
+  writeFileSync(join(lph, "agents", "w", id + ".json"), JSON.stringify({ id, labels, createdAt, lastStatus: "idle", archivedAt: null, ...more }));
+};
+const doer = { project: "proj", mission: "one", role: "doer", "paseo.parent-agent-id": "lead-one1" };
+const handoff = (line: string): void => writeFileSync(join(proj, "docs", "handoff", "one.md"), `# one\n\n${line}\n`);
+
+beforeAll(() => {
+  mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
+  spawnSync("git", ["init", "-q", "-b", "main", proj]);
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, ledgerDir: ledgers, paseoHome: lph }));
+  handoff("Doer: doer-one1 (2026-12-22).");
+  agent("lead-one1", { project: "proj", mission: "one", role: "lead" }, "2026-12-22T00:00:00Z");
+  // older doers that no longer count: one archived, one closed
+  agent("doer-gone", doer, "2026-12-21T00:00:00Z", { archivedAt: "2026-12-21T12:00:00Z", lastStatus: "closed" });
+  agent("doer-shut", doer, "2026-12-21T01:00:00Z", { lastStatus: "closed" });
+  agent("doer-one1", doer, "2026-12-22T01:00:00Z", { lastStatus: "running" });
+  agent("doer-one2", doer, "2026-12-22T02:00:00Z");
+  agent("doer-one3", doer, "2026-12-22T03:00:00Z");
+  // a file that is no JSON, with the same 7 chars as the doers' ids: no doer, and it hides none of them
+  writeFileSync(join(lph, "agents", "w", "doer-onX.json"), "{ not json");
+});
+
+test("the mission command: the first doer writes; a second needs its reason on the page; a third is refused", async () => {
+  handoff("Doer: doer-one1 (2026-12-22).");
+  expect((await mission(["leg", "proj/one", "build", "now", "the build"], "lead-one1")).status).toBe(0);
+  const first = await mission(["note", "proj/one", "build", "found: x"], "doer-one1");
+  expect(first.stderr).toBe("");
+  expect(first.status).toBe(0);
+  // a second copy of the first doer's record (another workspace folder): one doer, not two
+  mkdirSync(join(lph, "agents", "w2"), { recursive: true });
+  writeFileSync(join(lph, "agents", "w2", "doer-one1.json"), readFileSync(join(lph, "agents", "w", "doer-one1.json"), "utf8"));
+  const second = await mission(["note", "proj/one", "build", "found: y"], "doer-one2");
+  expect(second.status).not.toBe(0);
+  expect(second.stderr).toContain("proj/one has a doer (doer-on). A second (doer-on) needs a reason on the page's Doer line");
+  handoff("Doer: doer-one1 (2026-12-22); second: doer-one2 (2026-12-22) the app leg while doer-one1 runs the suite");
+  const now = await mission(["note", "proj/one", "build", "found: y"], "doer-one2");
+  expect(now.stderr).toBe("");
+  expect(now.status).toBe(0);
+  const third = await mission(["note", "proj/one", "build", "found: z"], "doer-one3");
+  expect(third.status).not.toBe(0);
+  expect(third.stderr).toContain("proj/one has 2 doers (doer-on, doer-on): at most 2. A third (doer-on) writes nothing here. Ask the lead to close one first.");
+  rmSync(join(lph, "agents", "w2"), { recursive: true, force: true });
+  // the lead is no doer: it writes
+  expect((await mission(["note", "proj/one", "build", "found: lead"], "lead-one1")).status).toBe(0);
+  const by = readFileSync(join(ledgers, "proj", "one.jsonl"), "utf8").trim().split("\n").map((l) => (JSON.parse(l) as { by: string }).by);
+  expect(by).toEqual(["paseo-lead-on", "paseo-doer-on", "paseo-doer-on", "paseo-lead-on"]);
+});
+
+test("the plugin's core refuses the same at its gate", () => {
+  const cfg = loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
+  const ctx = (agentId: string): Ctx => ({ cfg, cwd: proj, agentId, taskActor: "", now: () => 0, w: () => {}, e: () => {}, check: async () => ({ rc: 0, out: "" }), paseo: async () => { throw new Error("no Paseo here"); } });
+  const m = { p: "proj", s: "one", dir: proj, hd: proj };
+  handoff("Doer: doer-one1 (2026-12-22).");
+  expect(() => scope(ctx("doer-one1"), m)).not.toThrow();
+  expect(() => scope(ctx("doer-one2"), m)).toThrow("needs a reason on the page's Doer line");
+  handoff("Doer: doer-one1 (2026-12-22); second: doer-one2 (2026-12-22) the app leg");
+  expect(() => scope(ctx("doer-one2"), m)).not.toThrow();
+  // two copies of the first doer's record are one doer here too (codex round 2)
+  mkdirSync(join(lph, "agents", "w2"), { recursive: true });
+  writeFileSync(join(lph, "agents", "w2", "doer-one1.json"), readFileSync(join(lph, "agents", "w", "doer-one1.json"), "utf8"));
+  expect(() => scope(ctx("doer-one2"), m)).not.toThrow();
+  rmSync(join(lph, "agents", "w2"), { recursive: true, force: true });
+  expect(() => scope(ctx("doer-one3"), m)).toThrow("at most 2");
+  expect(() => scope(ctx("lead-one1"), m)).not.toThrow();
+});

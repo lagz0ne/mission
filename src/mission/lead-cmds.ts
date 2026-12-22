@@ -15,7 +15,8 @@ import { mailOf, mailWindows, SEND_MAX } from "./mail.ts";
 import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { REPORTER_README } from "./texts.ts";
-import { doersToRetire, pageText } from "./pair.ts";
+import { pageText } from "./doer-cap.ts";
+import { doersToRetire } from "./pair.ts";
 import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PortAgent } from "./types.ts";
 
 /** The leads of a mission, as "paseo ls" lists them. */

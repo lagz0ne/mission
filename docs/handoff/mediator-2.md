@@ -4,6 +4,7 @@ Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: p
 Mode: mediator (2026-12-21).
 Doer: 1a0340b5 (2026-12-21). The human, 13:01: one main doer for focus work; the lead talks and takes every interruption.
 Pair UX and talk (the human, 12-22 02:5x, yes to mobile-ux): "most of the time I may not care about the doer, but I'll want to see them when I need to". The doer stays behind a card in the lead's chat; inner and peer messages are grey lines. What the human says to the doer directly must reach the lead (backward talk), as memory, not as chatter: "Mediator doesn't and shouldn't be too talkative but memory should be acquired". At most 2 doers. A held message steers after 10 min; the human can send it at once ("the 10 mins can also be enforced by human to speed things up").
+CLI output changed by doer-cap under that yes ("At most 2 doers", 12-22 02:5x): `mission rules` adds "One doer. A second only with a reason on the Doer line: Doer: <id> (<date>); second: <id> (<date>) <why>." and "mission refuses a third doer's writes."; its replace line says "close it, then write the new id". A write of a second doer with no reason, or of a third, is refused with one line (test/tinker/doer-cap.test.ts).
 The human, 13:04: no hand-offs or shared files inside a mission; the lead does mostly read-only, small recoverable work;
 the doer makes the mission meet its goal (builds, commits, ships). Text: docs/research/mediator-2/doer-rules.md.
 

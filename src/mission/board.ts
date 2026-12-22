@@ -10,7 +10,8 @@ import { worktreeGit } from "./lead-cmds.ts";
 import { roadShort } from "./ledger-cmds.ts";
 import { order, text } from "./text.ts";
 import type { Line, PortAgent } from "./types.ts";
-import { doerCell, doerK, doerOf, pageText } from "./pair.ts";
+import { pageText } from "./doer-cap.ts";
+import { doerCell, doerK, doerOf } from "./pair.ts";
 
 interface Ask { leg: string; text: unknown; at: string; since: string; note: { t: unknown; text: unknown } | null }
 interface Row {
