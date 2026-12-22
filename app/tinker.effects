@@ -110,8 +110,11 @@ board.order.kept value writes{}
 board.order.set value writes{board.order}
 chats.scratch.make failed writes{}
 chats.scratch.make made writes{}
+connection.askHealth value writes{}
 connection.back value writes{connection.detail,connection.facts,connection.status}
 connection.back value writes{connection.facts,connection.status}
+connection.checkHealth value writes{connection.facts}
+connection.checkHealth value writes{}
 connection.countBack value writes{connection.linkRounds}
 connection.countBack value writes{}
 connection.due value writes{}
@@ -491,6 +494,7 @@ push.test off writes{}
 push.test sent writes{}
 push.unsubscribe dropped writes{}
 push.unsubscribe off writes{}
+serverHealth.check value writes{}
 shell.flipPalette value writes{shell.palette}
 shell.keepChat kept writes{}
 shell.keepRecent value writes{shell.recents}

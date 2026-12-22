@@ -173,13 +173,15 @@ chats.scratch.moveToMission exits{opened} faults{} reads{} writes{board.newFrom.
 chats.scratch.moveToProject exits{failed,moved} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{.find if paseo.bridge.api/daemon.call if if .filter paseo.bridge.api/daemon.call if paseo.bridge.api/daemon.call} own{4} depth{1} reach{1} weight{4}
 chats.showDoer exits{value} faults{} reads{} writes{chats.doerShown.update} calls{} uses{} tree{.update(.filter ?:)} own{2} depth{2} reach{0} weight{2}
 connection.ask exits{value} faults{} reads{} writes{} calls{} uses{} tree{if Promise(setTimeout .addEventListener(??(.find))) .finally} own{1} depth{3} reach{0} weight{1}
+connection.askHealth exits{value} faults{?} reads{} writes{} calls{slot:connection.checker} uses{} tree{if .then .catch .catch} own{1} depth{1} reach{0} weight{1}
 connection.back exits{value} faults{} reads{connection.facts.get} writes{connection.detail.set,connection.facts.set,connection.status.set} calls{} uses{} tree{?: ?: ?: if ?:} own{5} depth{1} reach{0} weight{5}
-connection.countBack exits{value} faults{} reads{connection.linkRounds.get} writes{connection.linkRounds.update} calls{} uses{} tree{&& if(.update)} own{2} depth{2} reach{0} weight{2}
+connection.checkHealth exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{connection.askHealth} uses{} tree{?? || if if connection.askHealth if(?:)} own{6} depth{2} reach{1} weight{7}
+connection.countBack exits{value} faults{} reads{} writes{connection.linkRounds.update} calls{} uses{} tree{&& if(.update)} own{2} depth{2} reach{0} weight{2}
 connection.due exits{value} faults{} reads{connection.status.get} writes{} calls{connection.nextCheck} uses{} tree{if connection.nextCheck} own{1} depth{1} reach{1} weight{2}
-connection.look exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.status.set} calls{connection.back,connection.due,connection.mark,connection.pick,connection.starts} uses{} tree{connection.mark connection.starts if(connection.back) .filter .map ?: if connection.pick connection.due ?? ?? ?:} own{4} depth{2} reach{7} weight{31}
-connection.mark exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{connection.countBack} uses{} tree{connection.countBack ?:(??) ?:(??) ?: ?: ?:} own{5} depth{2} reach{1} weight{7}
+connection.look exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set,connection.status.set} calls{connection.back,connection.due,connection.mark,connection.pick,connection.starts} uses{} tree{connection.mark connection.starts if(connection.back) .filter .map ?: if connection.pick connection.due ?? ?? ?:} own{4} depth{2} reach{7} weight{30}
+connection.mark exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{connection.countBack} uses{} tree{connection.countBack ?:(??) ?:(??) ?: ?:} own{4} depth{2} reach{1} weight{6}
 connection.nextCheck exits{value} faults{} reads{connection.facts.get} writes{} calls{} uses{} tree{?? ?? ?:} own{1} depth{1} reach{0} weight{1}
-connection.online exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{} uses{} tree{?:(??)} own{1} depth{1} reach{0} weight{1}
+connection.online exits{value} faults{} reads{connection.facts.get} writes{connection.facts.set} calls{} uses{} tree{?:(??) ?:} own{2} depth{1} reach{0} weight{2}
 connection.pick exits{offline,paseo,reconnecting,signed-out} faults{} reads{connection.facts.get} writes{} calls{connection.nextCheck} uses{} tree{?? ?: ?? if if if ?? connection.nextCheck} own{4} depth{1} reach{1} weight{5}
 connection.probe exits{value} faults{?} reads{connection.facts.get} writes{connection.facts.set} calls{slot:connection.asker} uses{} tree{slot:connection.asker} own{0} depth{0} reach{1} weight{0}
 connection.record exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?: catch} own{3} depth{1} reach{0} weight{3}
@@ -568,6 +570,7 @@ push.scan.leads exits{told} faults{} reads{paseo.live.agents.get,paseo.live.farL
 push.subscribe exits{kept,off} faults{} reads{} writes{} calls{} uses{push.devices} tree{if} own{1} depth{1} reach{0} weight{1}
 push.test exits{off,sent} faults{} reads{} writes{} calls{push.notify} uses{} tree{push.notify} own{0} depth{2} reach{1} weight{3}
 push.unsubscribe exits{dropped,off} faults{} reads{} writes{} calls{} uses{push.devices} tree{if} own{1} depth{1} reach{0} weight{1}
+serverHealth.check exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: catch} own{2} depth{1} reach{0} weight{2}
 shell.build.stamp exits{value} faults{} reads{shell.build.get} writes{shell.build.set} calls{} uses{} tree{??} own{0} depth{0} reach{0} weight{0}
 shell.flipPalette exits{value} faults{} reads{shell.palette.get} writes{shell.palette.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 shell.foldGroup exits{value} faults{} reads{shell.folded.get} writes{shell.folded.set} calls{} uses{} tree{.filter(&&) ?: if} own{3} depth{1} reach{0} weight{3}
@@ -925,7 +928,7 @@ capsule build exports{live=build.live} governs{} config{} hooks{}
 capsule build.live exports{build=shell.build,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states} governs{build} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule build.live.wire exports{answer=remoteData.answer,build=build.live.wire/build,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule build.server exports{stampBuild=shell.build.stamp} governs{} config{page} hooks{start}
-capsule connection exports{detail=connection.detail,look=connection.look,retry=connection.retry,showDetail=connection.showDetail,status=connection.status} governs{} config{probe} hooks{start}
+capsule connection exports{detail=connection.detail,look=connection.look,retry=connection.retry,showDetail=connection.showDetail,status=connection.status} governs{} config{health,probe} hooks{start}
 capsule connection.worker exports{ask=connection.ask} governs{} config{} hooks{}
 capsule engines.judges exports{accountRooms=account.rooms,pickAccount=account.pick,turnLimits=account.limits} governs{} config{cfg} hooks{}
 capsule first exports{} governs{} config{shell} hooks{}
@@ -956,6 +959,7 @@ capsule paseo.server exports{call=paseo.server.call,farMirror=paseo.server.far,f
 capsule push exports{api=push.api} governs{} config{} hooks{}
 capsule push.api exports{answer=rpc.answer,push.key=push.api/push.key,push.subscribe=push.api/push.subscribe,push.test=push.api/push.test,push.unsubscribe=push.api/push.unsubscribe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,scanAsks=push.scan.asks,scanLeads=push.scan.leads,subscribe=push.subscribe,test=push.test,unsubscribe=push.unsubscribe} governs{} config{env} hooks{start}
+capsule serverHealth exports{check=serverHealth.check} governs{} config{} hooks{}
 capsule shell exports{activeDays=shell.activeDays,briefOpen=shell.briefOpen,chat=shell.chat,codeFace=shell.codeFace,dark=shell.dark,flipPalette=shell.flipPalette,foldGroup=shell.foldGroup,folded=shell.folded,keepChat=shell.keepChat,keepRecent=shell.keepRecent,keptActiveDays=shell.keptActiveDays,keptBrief=shell.keptBrief,keptFaces=shell.keptFaces,keptFolded=shell.keptFolded,keptMenu=shell.keptMenu,keptPanes=shell.keptPanes,keptRecents=shell.keptRecents,keptTheme=shell.keptTheme,keySheet=shell.keySheet,menu=shell.menu,older=shell.older,palette=shell.palette,panes=shell.panes,pick=shell.pick,project=shell.project,recents=shell.recents,setActiveDays=shell.setActiveDays,setBrief=shell.setBrief,setChat=shell.setChat,setCodeFace=shell.setCodeFace,setKeySheet=shell.setKeySheet,setMenu=shell.setMenu,setOlder=shell.setOlder,setPalette=shell.setPalette,setPane=shell.setPane,setTextFace=shell.setTextFace,setTip=shell.setTip,showMission=shell.showMission,switchTypes=shell.switchTypes,textFace=shell.textFace,tip=shell.tip,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
 capsule stale exports{check=shell.stale.check,refresh=shell.stale.refresh,reloading=shell.stale.reloading} governs{} config{online,page,store,tab,workers} hooks{start}
 capsule terms exports{api=terms.api,live=terms.live} governs{} config{} hooks{}
@@ -967,7 +971,7 @@ capsule wake exports{check=shell.wake.check} governs{} config{drop,socket} hooks
 hook board.order.server#start reads{} writes{} runs{board.order.kept} wraps{} uses{board.order.follow}
 hook browser.offlineSocket#run reads{} writes{} runs{} wraps{?} uses{}
 hook build.server#start reads{} writes{} runs{shell.build.stamp} wraps{} uses{}
-hook connection#start reads{?} writes{?} runs{connection.look,connection.online,connection.probe,connection.record,connection.shown,connection.socketOpened} wraps{} uses{}
+hook connection#start reads{?} writes{?} runs{connection.checkHealth,connection.look,connection.online,connection.probe,connection.record,connection.shown,connection.socketOpened} wraps{} uses{}
 hook gate#start reads{} writes{} runs{} wraps{} uses{gate.password}
 hook inspect.book#run reads{?} writes{?} runs{} wraps{} uses{}
 hook inspect.book#start reads{?} writes{?} runs{} wraps{} uses{}
@@ -988,4 +992,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3376}
-outside tests files{213} lines{46009}
+outside tests files{213} lines{46137}

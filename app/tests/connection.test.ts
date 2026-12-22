@@ -1,3 +1,4 @@
+import { serverHealth } from "@repo/app/cmds/server-health";
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, data, operation, transport } from "@tinkered/core";
 import { makeTestClock, memory } from "@tinkered/core/testing";
@@ -8,7 +9,14 @@ import { missions, type Mission } from "@/board/contract";
 import { bridge } from "@/paseo/bridge";
 import { daemonReach } from "@/paseo/contract";
 import { builds } from "@/shell/build";
-import { connection, linkLogKey, linkNoteEvent, linkRounds, socketEvent, type Probe } from "@/shell/connection";
+import {
+  connection,
+  linkLogKey,
+  linkNoteEvent,
+  linkRounds,
+  socketEvent,
+  type Probe,
+} from "@/shell/connection";
 
 import { wsClient, wsServer } from "./support/ws";
 
@@ -25,6 +33,16 @@ const holds = data({ label: "test.connection.holds", initial: false });
 const held = { release: () => {} };
 const asked = data({ label: "test.connection.asked", initial: 0 });
 
+/**
+ * What the server's health check answers in a test: it answers (ok), it fails (fail), or no answer comes (hang). It
+ * fails unless a test says so: a tab with onLine false and no server is really offline.
+ */
+const healthy = data<"ok" | "fail" | "hang">({ label: "test.connection.healthy", initial: "fail" });
+const checked = data({ label: "test.connection.checked", initial: 0 });
+
+/** Lets a health check that hangs answer at last (as a real fetch's own timeout does), so the tab can close. */
+const hung = { release: () => {} };
+
 const probes = capsule({
   label: "test.connection",
   exports: {
@@ -40,6 +58,19 @@ const probes = capsule({
         }
         if (fails) throw new Error("the worker broke");
         return answer;
+      },
+    }),
+    health: operation({
+      label: "test.connection.health",
+      depends: { healthy, checked: checked.controller },
+      run: async ({ healthy, checked }) => {
+        checked.update((n) => n + 1);
+        if (healthy === "hang") {
+          await new Promise<void>((go) => {
+            hung.release = go;
+          });
+        }
+        return healthy === "ok";
       },
     }),
   },
@@ -79,7 +110,7 @@ async function joined(refused = false) {
       bridge.live({ read: memory.client }),
       builds.live({ read: memory.client }),
       probes(),
-      connection({ probe: probes.ask }),
+      connection({ probe: probes.ask, health: probes.health }),
     ],
   }).ready;
 
@@ -404,7 +435,12 @@ test("the tab keeps a record of its link: the drop, the bar's change, and off li
       expect(Number.isNaN(Date.parse(at))).toBe(false);
       return what;
     });
-    expect(said).toEqual(["link down", "bar reconnecting, server unknown", "offline", "dial shown"]);
+    expect(said).toEqual([
+      "link down",
+      "bar reconnecting, server unknown",
+      "offline",
+      "dial shown",
+    ]);
 
     await tab.close();
   } finally {
@@ -474,7 +510,8 @@ test("Reconnecting, then the page hides: the bar goes quiet, with no Back; shown
 
 test("the socket opened: a stream still waiting out its retry gets 4 s more, so Reconnecting shows no sooner than 6 s; a stream that never comes back still shows (the tab's record, 12-20 01:00)", async () => {
   const { tab, server, status, pass } = await joined();
-  const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+  const socket = (open: boolean) =>
+    globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
   await server.close();
   await pass(0);
   socket(true);
@@ -493,7 +530,8 @@ test("the socket opened: a stream still waiting out its retry gets 4 s more, so 
 
 test("a socket that opens and is shut again every few seconds gets one grace for the outage, not one for each open", async () => {
   const { tab, server, status, pass } = await joined();
-  const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+  const socket = (open: boolean) =>
+    globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
   await server.close();
   await pass(0);
   socket(true);
@@ -509,7 +547,8 @@ test("a socket that opens and is shut again every few seconds gets one grace for
 
 test("a socket that opens while the page is hidden keeps the grace for the return", async () => {
   const page = fakePage();
-  const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+  const socket = (open: boolean) =>
+    globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
   try {
     const { tab, server, status, pass } = await joined();
     page.hide();
@@ -535,7 +574,8 @@ test("a socket that opens while the page is hidden keeps the grace for the retur
 
 test("an outage's grace ends with it: the next outage does not count from the old one's grace", async () => {
   const { tab, server, pass } = await joined();
-  const socket = (open: boolean) => globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+  const socket = (open: boolean) =>
+    globalThis.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
   await server.close();
   await pass(0);
   socket(true);
@@ -549,4 +589,122 @@ test("an outage's grace ends with it: the next outage does not count from the ol
   expect(after.wait).toBe(2_000);
 
   await tab.close();
+});
+
+// The browser's onLine is only a hint (mission/bugee b-offline-bar, with mission/app 12-22): Chromium says false on a
+// box with only a loopback link, while the server on the same box answers. So off line starts a check of the server's
+// health, and the bar says Offline only when it fails: no answer in 3 s, an error, or a bad answer.
+
+test("loopback only: onLine false, but the server's health answers: the bar says nothing; a check 10 s on that fails says Offline", async () => {
+  const { tab, server, status, pass } = await joined();
+  tab.controller(healthy).set("ok");
+
+  goOffline();
+  await pass(0);
+  expect(tab.controller(checked).get()).toBe(1);
+  await pass(2_000);
+  expect(status()).toEqual({ kind: "well" });
+  await pass(5_000);
+  expect(status()).toEqual({ kind: "well" });
+
+  // the next check, 10 s after the first, finds no server: now it is offline
+  tab.controller(healthy).set("fail");
+  await pass(3_000);
+  expect(tab.controller(checked).get()).toBe(2);
+  await pass(0);
+  expect(status()).toEqual({ kind: "offline", since: null });
+
+  // the link drops and comes back (a server restart): the health is checked again at once, and the bar clears
+  tab.controller(healthy).set("ok");
+  tab.run(connection.look, { input: { link: true, paseo: false } });
+  tab.run(connection.look, { input: { link: false, paseo: false } });
+  goOffline();
+  await pass(0);
+  expect(tab.controller(checked).get()).toBe(3);
+  await pass(0);
+  expect(status()).toEqual({ kind: "back" });
+
+  goOnline();
+  await tab.close();
+  await server.close();
+});
+
+test("really offline: the health check gets no answer, so the bar says Offline 3 s after the browser went off line", async () => {
+  const { tab, server, status, pass } = await joined();
+  tab.controller(healthy).set("hang");
+
+  goOffline();
+  await pass(2_000);
+  expect(status()).toEqual({ kind: "well" });
+  await pass(1_000);
+  await pass(0);
+  expect(status()).toEqual({ kind: "offline", since: null });
+  expect(tab.controller(checked).get()).toBe(1);
+
+  // back on line: no more checks
+  goOnline();
+  await pass(0);
+  expect(status()).toEqual({ kind: "back" });
+  await pass(30_000);
+  expect(tab.controller(checked).get()).toBe(1);
+
+  hung.release();
+  await tab.close();
+  await server.close();
+});
+
+test("a hidden page checks nothing while off line; shown, it checks at once", async () => {
+  const page = fakePage();
+  try {
+    const { tab, server, status, pass } = await joined();
+    page.hide();
+    await pass(0);
+    goOffline();
+    await pass(30_000);
+    expect(tab.controller(checked).get()).toBe(0);
+    expect(status()).toEqual({ kind: "well" });
+
+    page.show();
+    await pass(0);
+    expect(tab.controller(checked).get()).toBe(1);
+    await pass(2_000);
+    expect(status()).toEqual({ kind: "offline", since: null });
+
+    goOnline();
+    await tab.close();
+    await server.close();
+  } finally {
+    Reflect.deleteProperty(globalThis, "document");
+  }
+});
+
+test("the page's health check asks the server itself (no cache), and only a good answer from it is health", async () => {
+  const was = globalThis.fetch;
+  const seen: unknown[] = [];
+  const answers = [
+    Response.json({ ok: true }),
+    Response.json({ ok: false }),
+    new Response("no", { status: 502 }),
+  ];
+  Reflect.set(globalThis, "fetch", async (url: unknown, init: unknown) => {
+    seen.push([url, Reflect.get(Object(init), "cache"), Reflect.get(Object(init), "redirect")]);
+    const next = answers.shift();
+    if (!next) throw new TypeError("Failed to fetch");
+    return next;
+  });
+
+  try {
+    const scope = await createScope({
+      capsules: [exits({ file: process.env.TINKER_EXITS }), serverHealth()],
+    }).ready;
+
+    const results = [];
+    for (let i = 0; i < 4; i++) results.push(await scope.run(serverHealth.check));
+
+    expect(results).toEqual([true, false, false, false]);
+    expect(seen).toEqual(Array.from({ length: 4 }, () => ["/api/health", "no-store", "error"]));
+    await scope.close();
+  } finally {
+    Reflect.set(globalThis, "fetch", was);
+  }
 });

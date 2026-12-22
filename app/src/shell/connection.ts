@@ -63,6 +63,17 @@ const probeEvery = 30_000;
 /** A tap of Retry now asks no sooner than this after the last ask. */
 const tapGap = 15_000;
 
+/**
+ * The browser's onLine is only a hint (mission/bugee b-offline-bar, with mission/app 12-22): Chromium says false on a
+ * box with only a loopback link, while the server on that box answers. So off line starts a check of the server's
+ * health, and Offline counts only from a check that failed. A check with no answer in this time failed: a phone that is
+ * really off line says so soon.
+ */
+const healthWait = 3_000;
+
+/** While off line, the health is checked again this long after the last check began. */
+const healthEvery = 10_000;
+
 /** What the worker's probe found: the page, a sign-in, nothing, or no worker to ask. */
 const probes = ["ok", "out", "down", "none"] as const;
 
@@ -72,6 +83,10 @@ export type Probe = (typeof probes)[number];
 type Facts = {
   online: boolean;
   offSince: number | null;
+  /** Since when the bar may say Offline: offSince, once a check of the server's health failed; else none. */
+  offlineSince: number | null;
+  /** When the last health check began (ms), or none since the browser went off line. */
+  healthAt: number | null;
   linkSince: number | null;
   paseoSince: number | null;
   probe: Probe;
@@ -102,6 +117,8 @@ const facts = data<Facts>({
   initial: {
     online: true,
     offSince: null,
+    offlineSince: null,
+    healthAt: null,
     linkSince: null,
     paseoSince: null,
     probe: "none",
@@ -148,6 +165,12 @@ const nudge = data({ label: "connection.nudge", initial: 0 });
 /** The slot that asks how the page answers: the worker's (workerProbe), or a test's. */
 const asker = tag<Operation.Handle<Promise<Probe>, void>>({ label: "connection.asker" });
 
+/**
+ * The slot that checks the server's health (serverHealth.check, cmds/server-health.ts), or a test's. A tab without one cannot check: off line
+ * counts as Offline at once.
+ */
+const checker = tag<Operation.Handle<Promise<boolean>, void>>({ label: "connection.checker" });
+
 /** The browser went off or on line (its offline and online events). */
 const setOnline = operation({
   label: "connection.online",
@@ -156,7 +179,9 @@ const setOnline = operation({
   run: ({ facts }, { input, clock }) => {
     const was = facts.get();
     const offSince = input ? null : (was.offSince ?? clock.currentTimeMillis());
-    facts.set({ ...was, online: input, offSince });
+    // a change starts over: back on line forgets the health, and newly off line checks it at once
+    const fresh = input !== was.online ? { offlineSince: null, healthAt: null } : {};
+    facts.set({ ...was, online: input, offSince, ...fresh });
     return input;
   },
 });
@@ -189,7 +214,7 @@ const starts = operation({
     // a grace counts only for the outage it was given to (socketOpened)
     const grace = seen.graceFor === seen.linkSince ? seen.linkFrom : 0;
     const link = seen.linkSince === null ? null : Math.max(seen.linkSince, grace);
-    return [seen.offSince, link, seen.paseoSince]
+    return [seen.offlineSince, link, seen.paseoSince]
       .filter((at) => at !== null)
       .map((at) => Math.max(at, from));
   },
@@ -220,14 +245,15 @@ const socketOpened = operation({
 /** What the live data says now: a stream down ("link" fault), and Paseo out of reach. */
 const seenNow = z.object({ link: z.boolean(), paseo: z.boolean() });
 
-/** The link up now, and since when it was down before (or never): up after down is one more return. */
+/** The link up now, and since when it was down before (or never): up after down is one more return. Answers whether it was one. */
 const countBack = operation({
   label: "connection.countBack",
   input: z.object({ link: z.boolean(), since: z.nullable(z.number()) }),
   depends: { rounds: linkRounds.controller },
   run: ({ rounds }, { input }) => {
-    if (!input.link && input.since !== null) rounds.update((n) => n + 1);
-    return rounds.get();
+    const back = !input.link && input.since !== null;
+    if (back) rounds.update((n) => n + 1);
+    return back;
   },
 });
 
@@ -239,15 +265,15 @@ const mark = operation({
   run: ({ facts, countBack }, { input: { link, paseo }, clock }) => {
     const now = clock.currentTimeMillis();
     const was = facts.get();
-    countBack.run({ input: { link, since: was.linkSince } });
+    const back = countBack.run({ input: { link, since: was.linkSince } });
 
     const next: Facts = {
       ...was,
       linkSince: link ? (was.linkSince ?? now) : null,
       paseoSince: paseo ? (was.paseoSince ?? now) : null,
-      probe: link ? was.probe : "none",
-      probedAt: link ? was.probedAt : null,
-      askAt: link ? was.askAt : null,
+      ...(link ? {} : { probe: "none" as const, probedAt: null, askAt: null }),
+      // the link back after an outage: off line, the server's health is checked again at once (a restart is over)
+      healthAt: back ? null : was.healthAt,
     };
     facts.set(next);
     return next;
@@ -279,7 +305,7 @@ const pick = operation({
   input: z.number(),
   depends: { facts, nextCheck },
   run: ({ facts: seen, nextCheck }, { input: cut }): Trouble => {
-    const off = (seen.offSince ?? Infinity) <= cut;
+    const off = (seen.offlineSince ?? Infinity) <= cut;
     const grace = seen.graceFor === seen.linkSince ? seen.linkFrom : 0;
     const link = Math.max(seen.linkSince ?? Infinity, grace) <= cut;
     if (off) return { kind: "offline", since: seen.linkSince };
@@ -367,6 +393,48 @@ const probe = operation({
   },
 });
 
+/** Asks the health slot, with 3 s for its answer: no answer, an error or no slot at all is a fail. */
+const askHealth = operation({
+  label: "connection.askHealth",
+  depends: { checker: checker.optional },
+  run: async ({ checker }, { clock }) => {
+    if (!checker.present) return false;
+
+    const timer = new AbortController();
+    const late = clock.sleep(healthWait, timer.signal).then(() => false);
+    const ok = await Promise.race([
+      checker.value.run().catch(() => false),
+      late.catch(() => false),
+    ]);
+    timer.abort();
+    return ok;
+  },
+});
+
+/**
+ * While off line and shown: checks the server's health when due, no answer in 3 s being a fail. Answers when it is due
+ * next (ms, or none: on line, or hidden, nothing checks) and whether it checked. An answer that comes after the tab is
+ * back on line is not kept.
+ */
+const checkHealth = operation({
+  label: "connection.checkHealth",
+  depends: { facts: facts.controller, askHealth },
+  run: async ({ facts, askHealth }, { clock }) => {
+    const was = facts.get();
+    const now = clock.currentTimeMillis();
+    const left = (was.healthAt ?? -Infinity) + healthEvery - now;
+    if (was.online || was.shownFrom === null) return { wait: null, checked: false };
+    if (left > 0) return { wait: left, checked: false };
+
+    facts.set({ ...was, healthAt: now });
+    const ok = await askHealth.run();
+
+    const after = facts.get();
+    if (after.healthAt === now) facts.set({ ...after, offlineSince: ok ? null : after.offSince });
+    return { wait: healthEvery - (clock.currentTimeMillis() - now), checked: true };
+  },
+});
+
 /**
  * Retry now: asks the worker again at once, or 15 s after its last ask; answers when. The socket is left alone:
  * Tinker's own tries go on (at least every 5 s), and a reset would fail the calls still on their way.
@@ -390,7 +458,7 @@ const retry = operation({
  */
 export const connection = capsule({
   label: "connection",
-  config: { probe: asker.required },
+  config: { probe: asker.required, health: checker.optional },
   exports: { status, retry, look, detail, showDetail },
   hooks: {
     async start({ next, run, load, clock, closing }) {
@@ -427,7 +495,11 @@ export const connection = capsule({
         const now = bar.get();
         if (now.kind === said) return;
         said = now.kind;
-        note(now.kind === "reconnecting" ? `bar reconnecting, server ${now.server}` : `bar ${now.kind}`);
+        note(
+          now.kind === "reconnecting"
+            ? `bar reconnecting, server ${now.server}`
+            : `bar ${now.kind}`,
+        );
       };
       const stopBar = bar.watch(sayBar);
       const fromSocket = (event: Event) => note(String(Reflect.get(event, "detail")));
@@ -464,6 +536,27 @@ export const connection = capsule({
       }
       await run(setOnline, { input: globalThis.navigator?.onLine ?? true }, why);
 
+      // The health loop: while off line and shown, checks the server's health when due, and rings when it checked.
+      void Promise.resolve()
+        .then(async () => {
+          while (!closing.aborted) {
+            const lap = new AbortController();
+            const woke = new Promise<void>((go) => {
+              bell.addEventListener("ring", () => go(), { once: true, signal: lap.signal });
+            });
+
+            const health = await run(checkHealth, {}, why);
+            if (health.checked) bell.dispatchEvent(new Event("ring"));
+            const up =
+              health.wait === null
+                ? []
+                : [clock.sleep(health.wait, AbortSignal.any([closing, lap.signal]))];
+            await Promise.race([woke, ...up]).catch(() => undefined);
+            lap.abort();
+          }
+        })
+        .catch(() => undefined);
+
       // The loop runs after the start, until the scope closes.
       void Promise.resolve()
         .then(async () => {
@@ -477,8 +570,11 @@ export const connection = capsule({
             const link =
               paseoFaults.get().reach?.fault === "link" ||
               buildFaults.get().build?.fault === "link";
+            const turned = link !== wasLink;
             noteLink(link);
             const seen = await run(look, { input: { link, paseo: reach.get() === "out" } }, why);
+            // the link turned: the health loop looks again (mark asks a new check when it is back)
+            if (turned) bell.dispatchEvent(new Event("ring"));
             if (seen.probe) {
               lap.abort();
               await run(probe, {}, why).catch(() => undefined);

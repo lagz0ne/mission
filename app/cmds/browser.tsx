@@ -28,6 +28,7 @@ import { link, wake } from "@/shell/wake";
 import { terms } from "@/terms/contract";
 
 import { offlineSocket, pageBuild } from "./offline-socket";
+import { serverHealth } from "./server-health";
 
 /**
  * The first data the server put in the page (src/first.server.ts): each screen draws before the socket opens, and
@@ -146,7 +147,8 @@ const app = createScope({
     // The link to Mission, for the frame's connection bar: the browser's online and offline events, the live data's
     // faults and Paseo's reach; while the link stays down, the worker says how the page answers (src/shell/connection.ts).
     workerProbe(),
-    connection({ probe: workerProbe.ask }),
+    serverHealth(),
+    connection({ probe: workerProbe.ask, health: serverHealth.check }),
     // A wake check may reset a silent socket. Its deadline accounts for traffic on that same socket.
     link.api({ remote: ws.client }),
     wake({ drop: ws.client.reset, socket: wire }),
