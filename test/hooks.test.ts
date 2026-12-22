@@ -12,9 +12,9 @@ import { isLeadAgent, leadOf, roadNudge, sessionStartHook, stopHook } from "../s
 import { fakePort } from "./fake-paseo.ts";
 import { noAge, questioned, stopDelta } from "./golden-delta.ts";
 import { hookCases, holdSays } from "./hook-cases.ts";
-import { agents, buildWorld, fixtures, NOW, ROOT, STATE, worldConfig } from "./world.ts";
+import { agents, buildWorld, fixtures, NOW, readGold, ROOT, STATE, worldConfig } from "./world.ts";
 
-const GOLD: { name: string; stdout: string; code: number; log?: string }[] = JSON.parse(readFileSync(join(import.meta.dir, "golden-hooks.json"), "utf8"));
+const GOLD: { name: string; stdout: string; code: number; log?: string }[] = readGold(join(import.meta.dir, "golden-hooks.json"));
 const LOG = join(ROOT, "home", ".cache", "lead-budget", "road-nudge.log");
 const cases = hookCases(fixtures());
 // what the bash hooks said, with the changes the human said yes to (leg six, 12-08: the Stop block, the question rule)

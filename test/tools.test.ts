@@ -9,7 +9,7 @@ import { runTool, TOOLS } from "../server/tools.ts";
 import { allCases } from "./all-cases.ts";
 import { fakePort, loadState } from "./fake-paseo.ts";
 import { listed, markSends, noAge, questioned } from "./golden-delta.ts";
-import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, settle, snapshot, STATE, worldConfig } from "./world.ts";
+import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, readGold, settle, snapshot, STATE, worldConfig } from "./world.ts";
 
 // the question rule of leg six (the human's yes 12-08), in the output and in the prompts sent to Paseo
 const deepQ = (v: unknown): unknown => (typeof v === "string" ? questioned(v) : Array.isArray(v) ? v.map(deepQ) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deepQ(x)])) : v);
@@ -66,7 +66,7 @@ describe("a tool gives the text of the command line", () => {
   let ran = 0, direct = 0;
   for (const c of allCases(fixtures())) {
     test(c.name, async () => {
-      const gold = JSON.parse(readFileSync(join(GOLDEN, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json"), "utf8"));
+      const gold = readGold(join(GOLDEN, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json"));
       buildWorld();
       c.prep?.();
       if (c.setup) { const st = loadState(STATE); c.setup(st); writeFileSync(STATE, JSON.stringify(st, null, 1)); }

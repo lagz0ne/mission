@@ -7,14 +7,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { coreCases } from "./cases.ts";
 import { noAge, questioned } from "./golden-delta.ts";
-import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, settle, snapshot } from "./world.ts";
+import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, readGold, settle, snapshot } from "./world.ts";
 
 const BIN = join(import.meta.dir, "..", "bin", "mission");
 
 describe("the bin gives the same output as the bash CLI", () => {
   for (const c of coreCases(fixtures())) {
     test(c.name, () => {
-      const gold = JSON.parse(readFileSync(join(GOLDEN, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json"), "utf8"));
+      const gold = readGold(join(GOLDEN, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json"));
       buildWorld();
       const before = snapshot(ROOT + "/ledgers");
       c.steps.forEach((st, i) => {

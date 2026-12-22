@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { bashEnv, prepareBash } from "../test/bash-world.ts";
 import { hookCases } from "../test/hook-cases.ts";
-import { buildWorld, fixtures, ROOT } from "../test/world.ts";
+import { buildWorld, fixtures, ROOT, toGold } from "../test/world.ts";
 
 const BIN = process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin");
 const HOOKS_GOLDEN = join(import.meta.dir, "..", "test", "golden-hooks.json");
@@ -34,5 +34,5 @@ const out = hookCases(fixtures()).map((c) => {
   console.log(`${c.name}: exit ${r.status}, ${r.stdout.length} chars`);
   return { ...c, stdout: r.stdout, code: r.status, ...(c.hook === "stop" ? { log } : {}) };
 });
-writeFileSync(HOOKS_GOLDEN, JSON.stringify(out, null, 1) + "\n");
+writeFileSync(HOOKS_GOLDEN, toGold(JSON.stringify(out, null, 1)) + "\n");
 console.log(`recorded ${out.length} cases`);

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Gold } from "./golden-run.ts";
-import { agents, fixtures, ROOT } from "./world.ts";
+import { agents, fixtures, readGold, ROOT } from "./world.ts";
 
 /** The Bash list recorded only handoffs. The extra unarchived leads in the test world
  *  have no handoff. Keep the original rows and the unreadable-daemon case unchanged. */
@@ -78,7 +78,7 @@ export const markSends = (paseo: any[]): any[] => {
 };
 export const lifecycleFix = (name: string, gold: Gold): Gold => {
   const rebased = REBASED[name];
-  if (rebased) return JSON.parse(readFileSync(join(import.meta.dir, rebased), "utf8")) as Gold;
+  if (rebased) return readGold(join(import.meta.dir, rebased)) as Gold;
   // a check "echo smoke; ..." is a proxy now (smokeWord, below): so are the ledger lines that keep its proof kind
   const proxied = (v: string): string => v.split("\n").map((l) => (/"(check|ran)":"echo (smoke|e2e)[; ]/.test(l) ? l.replace('"proof":"behavior"', '"proof":"proxy"') : l)).join("\n");
   const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)).map(([f, v]) => [f, typeof v === "string" ? (f.endsWith(".jsonl") ? asRun(proxied(v)) : proxied(v)) : v]));

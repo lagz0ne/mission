@@ -10,7 +10,7 @@ import { bashEnv, prepareBash } from "../test/bash-world.ts";
 import { delta } from "../test/golden-delta.ts";
 import { loopCases } from "../test/loop-cases.ts";
 import { runApp } from "../test/tinker/run-app.ts";
-import { buildWorld, changes, fixtures, NOW, ROOT, settle, snapshot, STATE } from "../test/world.ts";
+import { buildWorld, changes, fixtures, NOW, ROOT, settle, snapshot, STATE, toGold } from "../test/world.ts";
 
 export const GOLDEN_LOOP = join(import.meta.dir, "..", "test", "golden-loop");
 const BIN = process.env.MISSION_BASH_BIN ?? join(homedir(), ".local", "bin");
@@ -44,7 +44,7 @@ for (const c of loopCases(fixtures())) {
     steps.push({ ...st, stdout: r.stdout, stderr: r.stderr, code: r.code });
   }
   const out = { name: c.name, steps, wrote: changes(before, snapshot(ROOT + "/ledgers")), paseo: JSON.parse(readFileSync(STATE, "utf8")).calls };
-  writeFileSync(join(GOLDEN_LOOP, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json"), JSON.stringify(out, null, 1) + "\n");
+  writeFileSync(join(GOLDEN_LOOP, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json"), toGold(JSON.stringify(out, null, 1)) + "\n");
   console.log(`${c.name}: ${steps.length} steps`);
 }
 console.log(`recorded ${n} steps${bad ? `, ${bad} differ from bash` : ""}`);

@@ -1,14 +1,40 @@
-// The test world: a fixed folder with scrubbed ledgers, made-up projects, agents and cards. The bash CLI (when the
-// golden files are recorded) and the new core (in the tests) both run in it, with the same fixed clock.
+// The test world: a folder with scrubbed ledgers, made-up projects, agents and cards. The bash CLI (when the golden
+// files are recorded) and the new core (in the tests) both run in it, with the same fixed clock. Each test run has a
+// world folder of its own (golden-tmp); the golden files hold GOLD_ROOT, read as this run's folder (readGold).
 import { Database } from "bun:sqlite";
-import { cpSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { drop, owned } from "../scripts/golden-world.ts";
 import { type Config, loadConfig } from "../server/core/config.ts";
 import { collate } from "../server/core/jq.ts";
 import { legs, lstate, parseLedger } from "../server/core/ledger.ts";
 
-export const ROOT = "/tmp/mission-golden";
+/** The world's folder in the golden files: where the bash CLI ran when they were recorded. */
+export const GOLD_ROOT = "/tmp/mission-golden";
+/** This run's world: a folder of its own, so two test runs at once do not meet (they shared GOLD_ROOT, and one waited
+ *  on the other's lock). /tmp/mgolden-XXXXXX has as many signs as GOLD_ROOT (padded columns and cut lines print the
+ *  same) and only ASCII letters and digits (safe in JSON and in a replace). Under bun test the preload makes it for
+ *  this process (scripts/test-tmp.preload.ts: MISSION_TEST_ROOT with MISSION_TEST_ROOT_PID) and removes it when the run
+ *  ends (bun test fires no "exit"). A world given to another process (a nested run, a record script started by a test)
+ *  is not this one's: it makes its own, with an owner file (scripts/golden-world.ts), and removes it at exit (own); a
+ *  signal skips "exit", and the test preload's sweep takes that world later. */
+let own = "";
+export const ROOT = ((): string => {
+  const given = process.env.MISSION_TEST_ROOT ?? "";
+  if (process.env.MISSION_TEST_ROOT_PID === String(process.pid) && /^\/tmp\/mgolden-[A-Za-z0-9]{6}$/.test(given) && existsSync(given)) return given;
+  own = mkdtempSync("/tmp/mgolden-");
+  owned(own);
+  if (own.length !== GOLD_ROOT.length) throw new Error(`the test world ${own} must have ${GOLD_ROOT.length} signs, as ${GOLD_ROOT}`);
+  return own;
+})();
+/** A golden file's text as this run reads it: its world is this run's folder. */
+export const fromGold = (text: string): string => text.replaceAll(GOLD_ROOT, ROOT);
+/** This run's output as a golden file holds it (the record scripts). */
+export const toGold = (text: string): string => text.replaceAll(ROOT, GOLD_ROOT);
+/** A golden JSON file, read as this run's world. */
+// biome-ignore lint/suspicious/noExplicitAny: recorded JSON
+export const readGold = (file: string): any => JSON.parse(fromGold(readFileSync(file, "utf8")));
 /** the state of the made-up Paseo */
 export const STATE = ROOT + "/paseo.json";
 export const NOW = Date.parse("2026-12-01T04:00:00Z");
@@ -115,8 +141,8 @@ const UNI_CARD = (cid: string) => GOOD_CARD(cid).replace("the check of leg one p
 /** An agent with two records on disk: the tools let it write nowhere. */
 export const TWIN = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
-// The world is one fixed folder (the golden files hold its path), so two test runs at once would break each other.
-// A run takes the world for itself until its process ends; the next run waits.
+// A world is one folder; each run makes its own (ROOT), so the lock now only keeps out a process that shares this run's
+// folder (MISSION_TEST_ROOT). A run takes the world for itself until its process ends; the next run waits.
 // The lock is a folder. "pid" in it is the pid of the holder, a plain number (a run with older code reads only that);
 // "holder" says more, so that a lock a run left behind is known as such (12-21: a run in a sandbox with a pid namespace
 // of its own wrote pid 2 and was cut; on the host pid 2 lives forever, and each world test waited 10 minutes).
@@ -209,13 +235,28 @@ export function takeLock(lock: string, waitMs = 600_000) {
 }
 
 let mine: ReturnType<typeof takeLock> | undefined;
+// at exit, a world this process made (a record script; bun test fires no "exit", and the preload removes its world):
+// the lock goes first, while its guard is there, then the world, its lock and guard
+process.on("exit", () => {
+  if (own === "") return;
+  try { mine?.release(); } catch { /* the lock is gone already */ }
+  drop(own);
+});
 /** Makes the world new, from the fixtures. Gives its config. */
+let beating: ReturnType<typeof setInterval> | undefined;
 export function buildWorld(): Config {
+  // the preload's afterAll removes the world and its lock after each pass of --rerun-each: this run takes them again
+  // (a lock that is there but holds another token stays "lost", in use)
+  if (mine && !existsSync(LOCK)) { clearInterval(beating); mine = undefined; }
   if (!mine) {
     mine = takeLock(LOCK);
-    const beat: unknown = setInterval(mine.beat, 20_000);
+    if (!existsSync(ROOT + ".owner")) owned(ROOT);
+    beating = setInterval(mine.beat, 20_000);
+    const beat: unknown = beating;
     if (typeof beat === "object" && beat !== null && "unref" in beat && typeof beat.unref === "function") beat.unref();
-    process.on("exit", mine.release);
+    // scripts/two-test-runs.sh: each run says which world it took, so the check sees two worlds, not one
+    const report = process.env.MISSION_TEST_ROOT_REPORT ?? "";
+    if (report !== "") appendFileSync(report, ROOT + "\n");
   }
   return mine.use(rebuildWorld);
 }

@@ -16,7 +16,7 @@ const probe = capsule({ label: "probe.tokens", exports: { count } });
 import { paired } from "../golden-delta.ts";
 import { checkCase } from "../golden-run.ts";
 import { loopCases } from "../loop-cases.ts";
-import { fixtures } from "../world.ts";
+import { fixtures, readGold } from "../world.ts";
 import { runApp } from "./run-app.ts";
 
 const DIR = join(import.meta.dir, "..", "golden-loop");
@@ -26,7 +26,7 @@ describe("the commands of road-loop", () => {
     const p = probe({}), live = await createScope({ capsules: [p] }).ready;
     expect(await live.run(p.count, { input: "abcd中文" })).toBe(3);
     const cards = ["leg_show.json", "leg_show_review.json"].flatMap((f) => {
-      const g: { steps: { argv: string[]; stdout: string }[] } = JSON.parse(readFileSync(join(DIR, f), "utf8"));
+      const g: { steps: { argv: string[]; stdout: string }[] } = readGold(join(DIR, f));
       return g.steps.filter((s) => s.argv[0] === "leg" && s.argv[1] === "show" && !s.argv.includes("--all") && s.stdout !== "");
     });
     expect(cards.length).toBeGreaterThan(10);
