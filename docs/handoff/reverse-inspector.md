@@ -51,15 +51,18 @@ Read and drive a live Mission tab over the socket it holds: screen, look, errors
   scope, react, memory. A curl `where` on the live socket answered from the human's tab at 05:03 UTC.
 - 876a5079 + a fix commit: screen, look, errors, picture, click, type, key, scroll, go, reload (app/src/inspect/tab.ts,
   errors.ts, inspect.server.ts). Codex cross-review: 10 found; fixed password values, "*" acts in the tab, a throwing
-  console wrapper, key on a missed selector, pictures from non-picture asks. Kept as risks below.
+  console wrapper, key on a missed selector, pictures from non-picture asks. Kept as risks below. On main as
+  29c0cf43 + 9228968b.
+- 855a6689 + 1d7bb85f: the Paseo panel answers where, state, screen (server/inspect.ts, client/inspect.ts). Codex
+  review: 6 found, all fixed (a bare-number path, a non-socket file, chmod failure, forged answers, randomUUID, filter).
 
 ## In flight
 In the ledger: `mission ledger mission/reverse-inspector --verify`. Nothing builds before the human's yes (leg ask-yes).
 
 ## Next steps
-1. Ship to main; ask mission/app for a release (it owns the live app); the human reloads the tab.
-2. Run the live checks: `mission ledger mission/reverse-inspector --verify`; close screen.x, look.x, errors.x.
-3. The panel leg: Paseo plugin panel reads. Settle the files with mission/plugin-paseo first (it changes the plugin).
+1. Wait for mission/app's release (asked 07:56) and mission/plugin-paseo's plugin publish (asked 08:24).
+2. The human reloads the tab and opens the Mission panel in Paseo.
+3. Run `mission ledger mission/reverse-inspector --verify`; close screen.x, look.x, errors.x, picture.x, acts.x, panel.x.
 
 ## Waiting on the human
 - none
@@ -76,6 +79,7 @@ In the ledger: `mission ledger mission/reverse-inspector --verify`. Nothing buil
 - A tab on an old build answers `unknown` for a new ask. Reload the tab after the release.
 
 ## How
+- Panel: the same POST to `$XDG_RUNTIME_DIR/mission-plugin/inspect.sock` (what: where|state|screen, panel: id|*).
 - Ask (`bun scripts/inspect.ts <what> [filter] [--tab id] [--text t]` in app/ does the same; a picture waits 10 s):
   `curl -s --unix-socket $XDG_RUNTIME_DIR/mission-app/inspect.sock -H 'content-type: application/json'
   -d '{"what":"<ask>","filter":"<f>","tab":"<id>"}' http://inspect/ask`
