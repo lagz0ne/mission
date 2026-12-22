@@ -179,19 +179,26 @@ test.each([
       const box = one?.getBoundingClientRect();
       return box ? box.top + box.height / 2 : 0;
     };
-    const leg = (slug: string) => {
-      const row = element.querySelector(
-        `[aria-label='Missions menu'] li[data-mission='mission/${slug}']`,
-      );
-      return (
-        Math.round(
-          (middle(row?.querySelector(".font-mono.text-xs")) - middle(row?.querySelector("time"))) *
-            2,
-        ) / 2
-      );
+    // read where it is drawn, once the menu is still: a row far from the view is skipped (content-visibility), and a line
+    // drawn anew in it while skipped (the held menu's late chunk on a loaded box) read 0 (full checks 12-21: said 1757);
+    // a row or a line not there reads nothing, never a pass
+    const leg = async (slug: string) => {
+      const row = () =>
+        element.querySelector(`[aria-label='Missions menu'] li[data-mission='mission/${slug}']`);
+      const read = () => {
+        const line = row()?.querySelector(".font-mono.text-xs");
+        const age = row()?.querySelector("time");
+        const drawn = [line, age].every((one) => (one?.getBoundingClientRect().height ?? 0) > 0);
+        return drawn ? Math.round((middle(line) - middle(age)) * 2) / 2 : null;
+      };
+      await act(async () => row()?.scrollIntoView({ block: "center" }));
+      await expect
+        .poll(() => [still(menu), read() !== null], { timeout: 5_000 })
+        .toEqual([0, true]);
+      return read() ?? Number.NaN;
     };
     // (a leg beside its line sits on that line's baseline: a pixel either way of the age is the same place)
-    const legs = { said: leg("m0"), alone: leg("m7") };
+    const legs = { said: await leg("m0"), alone: await leg("m7") };
     const alike = Math.abs(legs.alone - legs.said) <= 1;
 
     console.info(
