@@ -1,0 +1,56 @@
+# Mission roles: the final (mission/mediator-2)
+
+Joined from fable's and astra's reviews (12-22 04:11), on the human's words of 12-22 03:0x, 03:2x and 04:1x.
+Both picked option 1: the lead may act for the human inside the grants. Our focus is delivery and speed.
+
+## Levels
+
+Four levels. Each level holds every power of the levels below it.
+
+| Level | Adds, within its own mission |
+|---|---|
+| 0. Anyone (a helper, another mission) | Read: road, ledger, rules, who, status, board (no --verify). A helper logs to the one stream it was given. Another mission's lead sends to the lead. |
+| 1. Doer | A note on any leg of its mission. Takes the next ready leg with now: a leg that exists, is next, has its waits done and has no owner. One atomic step: one doer wins. now and done never add or move a leg: no new id, no --after, --waits or --under. On a leg it owns: open, log, close (and open again after a failed close); claim and free only with --leg; done only after a passing check. Goes on to the next ready leg in the same turn. Stops on a block, an ask leg, or no ready leg. |
+| 2. Lead | All of the road: leg add, next, cut, ask, --waits; ledger --verify. send, inbox. mission doer start, stop, replace (stop and revoke first), set model, effort and mode inside the grants. Interrupts its doer. Answers a doer's permission prompt only when the grants cover it; each answer is a decided: note. One doer; a second with a reason on the Doer line, in its own worktree and branch; never a third. |
+| 3. Human | A grant or a mode above the cap. Lift a Must not. go-live, retire, send --now. A prompt outside the grants comes as an ask leg that carries the pending action. |
+
+The owner of a leg is the writer of its winning now line. No assign step.
+
+## Grants
+
+Grants = the mode cap in the config file + part 5 of the doer brief (what needs the human's yes).
+Example cap: doerModes: ["auto", "acceptEdits"]. A mode above the cap is an ask leg.
+A prompt is covered when the action stays inside the mission's worktree and is not on part 5 of the brief.
+The lead cannot widen the grants by changing the doer's mode.
+
+## How mission knows who calls
+
+- Every agent has PASEO_AGENT_ID in its env. mission looks up Paseo's record of that id: role, mission, and who made it.
+- The role is fixed at launch by who made the agent: mission start makes a lead; mission doer start makes a doer; the Doer: line names one. A label an agent sets on itself proves nothing.
+- Levels 0 and 1 (read, work): env id + Paseo's record. A wrong write is one append-only line with its writer: easy to see and undo.
+- Levels 2 and 3 (steer, gate): only through the daemon's id (the mission tool at home: server/plugin.ts gets agent.id from the daemon) or the far token. The CLI in a shell refuses them for an agent and names the tool to use.
+- No agent id: the human only at a real terminal. Else level 0. (Today no id passes every check: src/mission/ctx.ts:309, server/core/ctx.ts:184.)
+- Every refusal is one line with the next step, e.g. "mission: a doer cannot cut a leg of mission/mediator-2. Put it in your report to the lead."
+- All agents at home run as one Unix user, so this is a guard rail against drift, not a wall against a cheat. The far x-mission-doer header only narrows a call; do not call it proof.
+
+## Worktrees
+
+- The lead and the first doer share the mission's worktree. The lead mostly reads.
+- A second doer gets its own worktree and branch. An overlap then shows as a merge conflict, as in Projects.
+- A worktree is no wall for roles: same Unix user, and the ledger is outside every worktree.
+
+## Beside the table
+
+- Start each doer in auto mode, inside the cap: the fastest prompt is one that never shows.
+- One "Waiting on you" list: ask legs and prompts outside the grants, for all missions. It changes CLI output: needs Duke's yes.
+- A doer idle past the cache lifetime with a big context is replaced; the new one starts from the brief and the Memory block of memory.md.
+- A word from the human to the doer is saved once as a human: note (memory.md).
+
+## Later (its own leg)
+
+Astra's end state: every ledger write behind the controller, a revocable token for each session, far doers too.
+It needs each agent out of reach of the ledger file. Today only an isolated lead has that.
+
+## Not changed
+
+JSONL format and old ledgers; command names and bash output, except the new mission doer command (needs the human's yes, written in the handoff).
