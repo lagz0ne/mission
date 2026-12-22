@@ -631,6 +631,9 @@ const idleSays = operation({
       : x.status !== "idle" ? `its status is ${x.status}: migrate when it is idle` : "",
 });
 
+/** an MCP server entry with a secret in it (a header, an env word, a URL query): a schedule copy leaves it out */
+const MCP_SECRET = /bearer|authorization|api[-_]?key|x-[a-z-]*token|[_-]token|token=|secret/i;
+
 /** migrate <project/slug> --host <name>: a planned move of a running mission's lead from the host it is on to another,
  *  both up (the human's yes 12-22; docs/missions/plugin-paseo.md "Planned migrate"). All under the mission lock:
  *  1. Preflight the new host; a failed row leaves the lead as it was. 2. The lead must be idle; its branch m-<slug> is
@@ -719,6 +722,9 @@ export const cmdMigrate = operation({
         const there = await agentOn(live);
         if (there === null) throw new Die(`a migrate of ${key} was stopped in its cutover, and host ${live.name} of the new lead does not answer: try again when it does`);
         if (there === undefined) {
+          // its run may still be in flight there: archive it, best effort, so it never starts with no token
+          const late = await P.archiveAgent(live.agentId).then(() => "archived", () => "not found to archive");
+          h.say(`the lead ${live.agentId.slice(0, 7)} on host ${live.name}: ${late}; check that host for it`);
           await h.revokeLeads?.(key);
           const back = releaseLeads(key);
           for (const x of held0) h.unpark(x.agentId);
@@ -879,7 +885,7 @@ export const cmdMigrate = operation({
           const tgt = s.target.type === "agent" ? (nw ? { type: "agent" as const, agentId: nw.agentId } : null)
             : bDir !== "" && (s.target.config.cwd === bDir || s.target.config.cwd.startsWith(`${bDir}/`)) ? { type: "new-agent" as const, config: { ...s.target.config, cwd: dir + s.target.config.cwd.slice(bDir.length),
               // an MCP server with a secret in it (the old lead's token, a key) is not copied
-              ...(s.target.config.mcpServers && typeof s.target.config.mcpServers === "object" ? { mcpServers: Object.fromEntries(Object.entries(s.target.config.mcpServers).filter(([, v]) => !/bearer|authorization|api[-_]?key|x-[a-z-]*token|secret/i.test(JSON.stringify(v)))) } : {}) } } : null;
+              ...(s.target.config.mcpServers && typeof s.target.config.mcpServers === "object" ? { mcpServers: Object.fromEntries(Object.entries(s.target.config.mcpServers).filter(([, v]) => !MCP_SECRET.test(JSON.stringify(v)))) } : {}) } } : null;
           const nm = s.name ?? s.id;
           if (!tgt || !TC?.makePlan) { left.push(nm); continue; }
           // a cap whose runs could not be read: the runs left are not known, so it is not copied
@@ -888,7 +894,7 @@ export const cmdMigrate = operation({
           const maxRuns = s.maxRuns === null ? null : Math.max(1, s.maxRuns - (s.ran ?? 0));
           // the MCP servers left out, by name
           const cut0 = s.target.type === "new-agent" && s.target.config.mcpServers && typeof s.target.config.mcpServers === "object"
-            ? Object.entries(s.target.config.mcpServers).filter(([, v]) => /bearer|authorization|api[-_]?key|x-[a-z-]*token|secret/i.test(JSON.stringify(v))).map(([k]) => k) : [];
+            ? Object.entries(s.target.config.mcpServers).filter(([, v]) => MCP_SECRET.test(JSON.stringify(v))).map(([k]) => k) : [];
           try { await TC.makePlan({ name: s.name, prompt: s.prompt, cadence: s.cadence, target: tgt, maxRuns, expiresAt: s.expiresAt }); moved.push(cut0.length > 0 ? `${nm} (without its MCP servers with a secret: ${cut0.join(", ")})` : nm); }
           catch { left.push(nm); }
         }
