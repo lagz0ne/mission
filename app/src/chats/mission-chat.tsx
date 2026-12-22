@@ -475,7 +475,8 @@ function Chats({
   const all = useResource(keys);
   const key = `${project}/${slug}`;
   const how = useData(doerShown, (all) => all[key] ?? "");
-  const full = how === "full" && doer !== undefined;
+  // the doer over the lead's chat: full screen (a phone), or in the main place (the brief's switch on Doer)
+  const full = doer !== undefined && (how === "full" || how === "main");
   // a doer row: on a phone (the chat pane lies over the brief), the doer full screen; wide, docked in the brief
   const openDoer = (node: HTMLElement) => {
     const pane = node.closest("[data-chat-pane]");
@@ -562,7 +563,8 @@ function Chats({
       <div
         // the mission crosses 58rem with the doer open: docked when wide, full screen when narrow
         ref={(node) => {
-          if (!node || how === "" || !doer) return;
+          // the main place is the main place at any width: narrow, it lies over the lead's chat as full screen does
+          if (!node || how === "" || how === "main" || !doer) return;
 
           const watch = new ResizeObserver(() => {
             const narrow = getComputedStyle(node.parentElement ?? node).position === "relative";
@@ -576,7 +578,7 @@ function Chats({
         className="relative flex min-h-0 flex-1 flex-col"
       >
         {/* covered by the doer full screen: out of reach of the keys and of a screen reader, still drawn */}
-        <div inert={full} className="flex min-h-0 flex-1 flex-col">
+        <div data-lead-chat inert={full} className="flex min-h-0 flex-1 flex-col">
           <ChatBody
             agent={lead}
             phoneAction={openBrief}
@@ -597,32 +599,90 @@ function Chats({
             }
           />
         </div>
-        {full ? (
-          <section
-            data-doer-full
-            aria-label="Doer's chat"
-            className="absolute inset-0 z-20 flex flex-col bg-background"
-          >
-            <header className="flex h-9 shrink-0 items-center gap-2 border-b px-2 text-xs">
-              <button
-                type="button"
-                data-back-lead
-                // the keys go on in the doer: off the row that opened it, now covered
-                autoFocus
-                onClick={() => show.run({ input: { key, how: "" } })}
-                className="rounded-md px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                ‹ Lead
-              </button>
-              <span className="min-w-0 truncate">
-                Doer · {stateWord.get(doer.status) ?? doer.status}
-              </span>
-            </header>
-            {/* a newer doer that takes over gets a chat of its own: no scroll place or open line of the old one */}
-            <ChatBody key={doer.id} agent={doer.id} />
-          </section>
-        ) : null}
+        <DoerOver project={project} slug={slug} lead={lead} doer={doer} how={how} />
       </div>
+    </section>
+  );
+}
+
+/**
+ * The doer over the lead's chat (Chats): full screen on a phone, or in the main place as the brief's switch puts it,
+ * with ‹ Lead back. In the main place its box takes the keys, and the lead's asks stay in sight over it; a doer that
+ * ends there goes back to Lead.
+ */
+function DoerOver({
+  project,
+  slug,
+  lead,
+  doer,
+  how,
+}: Key & { lead: string; doer?: Agent; how: string }) {
+  if (!doer || (how !== "full" && how !== "main")) return null;
+
+  return <DoerScreen project={project} slug={slug} lead={lead} doer={doer} main={how === "main"} />;
+}
+
+/** The doer's chat over the lead's (DoerOver); main: in the main place, wide. */
+function DoerScreen({ project, slug, lead, doer, main }: Key & { lead: string; doer: Agent; main: boolean }) {
+  const show = useRun(showDoer);
+  const key = `${project}/${slug}`;
+  // the doer ended while its chat was in the main place: back to Lead
+  if (main && doer.status === "closed") {
+    return <span hidden ref={(node) => (node ? show.run({ input: { key, how: "" } }) : undefined)} />;
+  }
+
+  return (
+    <section
+      data-doer-full
+      data-doer-main={main ? "" : undefined}
+      aria-label="Doer's chat"
+      className="absolute inset-0 z-20 flex flex-col bg-background"
+    >
+      <header className="flex h-9 shrink-0 items-center gap-2 border-b px-2 text-xs">
+        <button
+          type="button"
+          data-back-lead
+          // the keys go on in the doer: off the row that opened it, now covered (in the main place, its box)
+          autoFocus={!main}
+          onClick={(event) => {
+            const covered = event.currentTarget.closest("[data-chat-pane]")?.querySelector("[data-lead-chat]");
+            // from the main place the keys go back to the lead's box, once it is no longer covered (inert)
+            if (main && covered instanceof HTMLElement) {
+              const uncovered = new MutationObserver(() => {
+                if (covered.inert) return;
+                uncovered.disconnect();
+                // its box, not the first field in it (an ask's answer box, folded)
+                covered.querySelector<HTMLElement>("[data-composer] textarea")?.focus();
+              });
+              uncovered.observe(covered, { attributes: true, attributeFilter: ["inert"] });
+            }
+            show.run({ input: { key, how: "" } });
+          }}
+          className="rounded-md px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          ‹ Lead
+        </button>
+        <span className="min-w-0 truncate">
+          Doer · {stateWord.get(doer.status) ?? doer.status}
+        </span>
+      </header>
+      {/* a newer doer that takes over gets a chat of its own: no scroll place or open line of the old one. In
+          the main place the lead's asks stay in sight over the doer's box */}
+      <ChatBody
+        key={doer.id}
+        agent={doer.id}
+        to="the doer"
+        // in the main place the keys go on in the doer's box; full screen on a phone, on ‹ Lead (no keyboard pops up)
+        focus={main}
+        dock={
+          main ? (
+            // the working line's room under the asks, as over the lead's box (data-over-box): it never covers them
+            <div data-over-box className="shrink-0 pb-6 empty:pb-0">
+              <AskBar project={project} slug={slug} lead={lead} />
+            </div>
+          ) : undefined
+        }
+      />
     </section>
   );
 }
@@ -839,6 +899,68 @@ type Said = { words: string } | { tool: string; detail: object };
 const wordField: Record<string, string> = { assistant_message: "text", error: "message" };
 
 /**
+ * The doer in the brief, under the blockers (doer-controls B): its state, its now leg, its newest line and its time,
+ * and the switch Lead | Doer (wide) for the main place. Doer puts its chat there, with its own box; Lead (the default)
+ * keeps the lead's, and the doer's row docks it under this block. None: no block.
+ */
+function DoerBlock({ project, slug, lead }: Key & { lead: string }) {
+  return (
+    <DoerOf project={project} slug={slug}>
+      {(doer, server) =>
+        doer ? <DoerSwitch project={project} slug={slug} doer={doer} server={server} lead={lead} /> : null
+      }
+    </DoerOf>
+  );
+}
+
+/** The doer's block (DoerBlock): its words, and the switch of the main place. */
+function DoerSwitch({ project, slug, doer, server, lead }: Key & { doer: Agent; server?: string; lead: string }) {
+  const key = `${project}/${slug}`;
+  const onDoer = useData(doerShown, (all) => all[key] === "main") && doer.status !== "closed";
+  const show = useRun(showDoer);
+  const side = "rounded-[5px] px-2 py-0.5 aria-pressed:bg-muted aria-pressed:text-foreground hover:text-foreground";
+
+  return (
+    <section aria-label="Doer" data-doer-block className="pt-5">
+      <h2 className="px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4">Doer</h2>
+      <div className="flex items-center gap-1 border-y bg-card px-6 py-2 text-xs text-muted-foreground max-sm:px-4">
+        <StateDot status={doer.status} />
+        <DoerWords project={project} slug={slug} doer={doer} server={server} />
+        <span className="shrink-0"> · </span>
+        <Age at={doer.updatedAt} />
+        {/* wide only: on a phone the doer's row opens it full screen, with ‹ Lead; no lead's chat drawn: no main place */}
+        {lead ? (
+        <div
+          role="group"
+          aria-label="The main chat"
+          data-doer-switch
+          className="ml-auto flex shrink-0 rounded-md border p-0.5 @max-[58rem]/mission:hidden"
+        >
+          <button
+            type="button"
+            aria-pressed={!onDoer}
+            className={side}
+            onClick={() => (onDoer ? show.run({ input: { key, how: "" } }) : undefined)}
+          >
+            Lead
+          </button>
+          <button
+            type="button"
+            aria-pressed={onDoer}
+            disabled={doer.status === "closed"}
+            className={cn(side, "disabled:opacity-50")}
+            onClick={() => show.run({ input: { key, how: "main" } })}
+          >
+            Doer
+          </button>
+        </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/**
  * The doer docked in the brief, wide (pair-phone): its state, its chat and its own box under the brief, which keeps
  * the top half. Its row over the lead's box opens it (AtWork); its close shuts it.
  */
@@ -877,7 +999,7 @@ function DockedDoer({ project, slug, doer }: Key & { doer: Agent }) {
           <PanelRightClose className="size-3.5 rotate-90" />
         </button>
       </header>
-      <ChatBody key={doer.id} agent={doer.id} />
+      <ChatBody key={doer.id} agent={doer.id} to="the doer" />
     </section>
   );
 }
@@ -979,6 +1101,7 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
             <HowItRuns project={project} slug={slug} />
           </MissionSpace>
           <Waits project={project} slug={slug} lead={lead} />
+          <DoerBlock project={project} slug={slug} lead={lead} />
           <Road project={project} slug={slug} />
           <BriefMore project={project} slug={slug} />
         </div>

@@ -21,7 +21,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, type ReactNode } from "react";
 
 import { Tip } from "@/components/tip";
 
@@ -179,7 +179,19 @@ function ResolveMessage({
 }
 
 /** Resolve the agent once for the turn, its controls and its context. A stale host keeps its last usage only. */
-export function Composer({ agent, phoneAction }: { agent: string; phoneAction?: ReactNode }) {
+export function Composer({
+  agent,
+  phoneAction,
+  to,
+  focus,
+}: {
+  agent: string;
+  phoneAction?: ReactNode;
+  /** who gets the words, in the box's hint (ChatBody) */
+  to?: string;
+  /** the box takes the keys as it shows (ChatBody) */
+  focus?: boolean;
+}) {
   const local = useData(agents, (list) => list.find((one) => one.id === agent));
   // a far lead or doer: its live row, as the server watches its host
   const farLead = useData(bridge.live.farLeads.of({ id: agent }));
@@ -200,13 +212,23 @@ export function Composer({ agent, phoneAction }: { agent: string; phoneAction?: 
   const { row, stale } = resolve();
   const since = !stale && row?.status === "running" ? (row.turnSince ?? "") : null;
   return (
-    <MessageBox agent={agent} phoneAction={phoneAction} since={since} row={row} server={server} />
+    <MessageBox
+      agent={agent}
+      phoneAction={phoneAction}
+      since={since}
+      row={row}
+      server={server}
+      to={to}
+      focus={focus}
+    />
   );
 }
 
 type Box = {
   agent: string;
   phoneAction?: ReactNode;
+  to?: string;
+  focus?: boolean;
   since: string | null;
   row?: Agent;
   server?: string;
@@ -216,8 +238,22 @@ type Box = {
  * The message box. Enter sends, Shift+Enter breaks the line, Ctrl+Enter sends after the running turn, a pasted image
  * goes on the message. A message that starts with a plugin's slash command goes to that plugin, as in Paseo.
  */
-function MessageBox({ agent, since, row, server, phoneAction }: Box) {
+function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) {
   const send = useRun(say);
+  // a chat put in the main place: its box takes the keys once it shows (it can mount hidden while the chat loads)
+  const takeKeys = useCallback(
+    (node: HTMLTextAreaElement | null) => {
+      if (!node || !focus) return;
+      const shows = new IntersectionObserver((seen) => {
+        if (!seen.some((one) => one.isIntersecting)) return;
+        node.focus();
+        shows.disconnect();
+      });
+      shows.observe(node);
+      return () => shows.disconnect();
+    },
+    [focus],
+  );
   const store = useController(drafts);
   const photos = useController(pictures);
   const draft = useData(drafts, (all) => all.get(agent)?.());
@@ -357,11 +393,12 @@ function MessageBox({ agent, since, row, server, phoneAction }: Box) {
           <Offered agent={agent} edit={edit} />
           <textarea
             key={agent}
+            ref={takeKeys}
             value={draft?.text ?? ""}
             name="text"
             rows={1}
             aria-label="Message"
-            placeholder="Message, @files, /commands"
+            placeholder={to ? `Message ${to}, @files, /commands` : "Message, @files, /commands"}
             className="field-sizing-content block max-h-48 min-h-6 w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground max-sm:text-base"
             onInput={(event) => {
               const field = event.currentTarget;

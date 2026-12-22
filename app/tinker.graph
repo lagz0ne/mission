@@ -691,6 +691,8 @@ view src/chats/mission-chat.tsx#DoerDock reads{chats.doerShown.get} runs{}
 view src/chats/mission-chat.tsx#DoerLeg reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#DoerLine reads{} runs{paseo.bridge.api/agent.timeline}
 view src/chats/mission-chat.tsx#DoerRow reads{paseo.agents.get} runs{}
+view src/chats/mission-chat.tsx#DoerScreen reads{} runs{chats.showDoer}
+view src/chats/mission-chat.tsx#DoerSwitch reads{chats.doerShown.get} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerWords reads{paseo.live.farReach.get,paseo.live.reach.get} runs{}
 view src/chats/mission-chat.tsx#Head reads{board.missions.of} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{}
@@ -992,4 +994,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3376}
-outside tests files{213} lines{46137}
+outside tests files{214} lines{46351}

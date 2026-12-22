@@ -398,10 +398,16 @@ export function ChatBody({
   agent,
   dock,
   phoneAction,
+  to,
+  focus,
 }: {
   agent: string;
   dock?: ReactNode;
   phoneAction?: ReactNode;
+  /** who gets the words, in the box's hint ("the doer": "Message the doer, @files, /commands"); none: "Message, ..." */
+  to?: string;
+  /** the box takes the keys as it shows (a chat put in the main place) */
+  focus?: boolean;
 }) {
   // Reading the feed holds it: it follows the agent while this chat shows, and stops when it goes.
   void useData(follow({ agent }));
@@ -478,7 +484,7 @@ export function ChatBody({
         </Tip>
       </div>
       {dock}
-      <Composer agent={agent} phoneAction={phoneAction} />
+      <Composer agent={agent} phoneAction={phoneAction} to={to} focus={focus} />
       <SubagentSheet agent={agent} />
     </FilesBeside>
   );

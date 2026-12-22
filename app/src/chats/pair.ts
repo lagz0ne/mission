@@ -5,16 +5,19 @@ import { z } from "zod/mini";
 // screen, and the doer's row over its box opens the doer: wide, docked in the brief; on a phone, full screen with
 // "‹ Lead" back. None kept: the lead's chat alone.
 
-/** How a mission's doer shows, by mission ("<project>/<slug>"): docked in the brief, or full screen; none: not shown. */
-export const doerShown = data<Readonly<Record<string, "dock" | "full">>>({
+/**
+ * How a mission's doer shows, by mission ("<project>/<slug>"): docked in the brief; full screen (a phone); in the main
+ * place, over the lead's chat, as the brief's switch puts it (wide, doer-controls B); none: not shown.
+ */
+export const doerShown = data<Readonly<Record<string, "dock" | "full" | "main">>>({
   label: "chats.doerShown",
   initial: {},
 });
 
-/** Shows a mission's doer docked or full screen, or shuts it (""). */
+/** Shows a mission's doer docked, full screen or in the main place, or shuts it (""). */
 export const showDoer = operation({
   label: "chats.showDoer",
-  input: z.object({ key: z.string(), how: z.enum(["dock", "full", ""]) }),
+  input: z.object({ key: z.string(), how: z.enum(["dock", "full", "main", ""]) }),
   depends: { shown: doerShown.controller },
   run: ({ shown }, { input }) => {
     shown.update((all) => {

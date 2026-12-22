@@ -624,6 +624,9 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
   --frozen-lockfile >/dev/null; cd app && bun install --frozen-lockfile >/dev/null && bun scripts/embed-client.ts
   >/dev/null && bunx tinker check --write'. Without the root install tests/binary.test.ts cannot resolve @tinkered/core.
 - The live host runs at load ~37 on 8 cores: brief-shift and chat-scroll-shift tests can fail in a full check and pass alone.
+- Known limit (doer-controls): the app counts a live doer by its labels and status; the CLI's liveDoers also checks
+  metadata mission.key, which the bridge's agent data does not carry. A doer whose labels and metadata disagree shows
+  controls that mission doer then refuses.
 
 ## How
 
