@@ -8,7 +8,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
-import { rotationOf } from "../server/core/config.ts";
+import { loginsOf, rotationOf, workToolsOf } from "../server/core/config.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
 import { hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
@@ -115,6 +115,9 @@ const base: Config = {
   mediatorWindow: typeof mediatorWindow === "number" ? mediatorWindow : 10,
   // the accounts a lead may run on (mission/account-auto-rotation); none: every lead on `lead`
   ...rotationOf(raw.rotation),
+  // "workTools" and "logins" (the human's 12-22 design through mission/app): read only; migrate's preflight uses them
+  ...workToolsOf(raw.workTools),
+  ...loginsOf(raw.logins),
 };
 // Both daemons, while the missions move over (server/both-port.ts): the other one is Mission's daemon, or the live one
 // when the home is Mission's. Only when it runs (its paseo.pid names a live process); PASEO_HOST names one daemon. The

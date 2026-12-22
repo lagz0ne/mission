@@ -26,9 +26,19 @@ import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-22T10:00:00Z");
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@invalid", GIT_CONFIG_NOSYSTEM: "1" };
-const MIGRATE_SCRIPT = /pushed \$b|echo same|ls-remote --exit-code|git fetch -q origin/;
+const MIGRATE_SCRIPT = /pushed \$b|echo same|ls-remote --exit-code|git fetch -q origin|TOOL_ACCOUNT=/;
+// mission/app's check of a gh login (GitHub logins ignore case); an empty token must not fall back to the active login
+const GH_CHECK = 't=$(gh auth token --user "$TOOL_ACCOUNT") && [ -n "$t" ] && [ "$(GH_TOKEN=$t gh api user --jq .login | tr A-Z a-z)" = "$(printf %s "$TOOL_ACCOUNT" | tr A-Z a-z)" ]';
+// a made-up gh: its logins and tokens are lines "<login> <token>" in $GH_STUB; a login with no token gives ""
+const GH_STUB = `#!/bin/sh
+case "$1 $2" in
+"auth token") u=$(printf %s "$4" | tr A-Z a-z); awk -v u="$u" 'tolower($1)==u { print $2; f=1 } END { exit f ? 0 : 1 }' "$GH_STUB" ;;
+"api user") [ -n "$GH_TOKEN" ] || { echo active-login; exit 0; }; awk -v t="$GH_TOKEN" 'NF==2 && $2==t { print $1; f=1 } END { exit f ? 0 : 1 }' "$GH_STUB" ;;
+*) exit 2 ;;
+esac
+`;
 
-async function world(dir: string) {
+async function world(dir: string, extra: Record<string, unknown> = {}) {
   const proj = join(dir, "proj"), led = join(dir, "led"), origin = join(dir, "origin.git"), bRepo = join(dir, "b", "proj"), cRepo = join(dir, "c", "proj");
   for (const d of [join(dir, "home", ".paseo", "agents"), join(led, "gamma"), join(dir, "b"), join(dir, "c")]) mkdirSync(d, { recursive: true });
   const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8", env: GIT_ENV });
@@ -39,14 +49,19 @@ async function world(dir: string) {
   git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
   for (const r of [bRepo, cRepo]) spawnSync("git", ["clone", "-q", origin, r]);
   const cfgFile = join(dir, "config.json");
-  writeFileSync(cfgFile, JSON.stringify({ projects: { gamma: proj }, ledgerDir: led, hosts: {
+  writeFileSync(cfgFile, JSON.stringify({ ...extra, projects: { gamma: proj }, ledgerDir: led, hosts: {
     hostb: { serverId: "srv-b", port: 4567, projects: { gamma: bRepo } }, hostc: { serverId: "srv-c", port: 4568, projects: { gamma: cRepo } } } }));
   writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 }, hostc: { serverId: "srv-c", remotePort: 4568 } } }));
   const homeState = join(dir, "home.json"), bState = join(dir, "b.json"), cState = join(dir, "c.json");
   // each fake numbers its own ids: C starts at 100, so its ids are not B's (real ids are unique)
   for (const [f, seq] of [[homeState, 0], [bState, 0], [cState, 100]] as const) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq, calls: [] }));
   let said = "";
-  const sh = (script: string, cwd: string, args: string[]) => { const r = spawnSync("sh", ["-c", script, "sh", ...args], { cwd, encoding: "utf8", env: GIT_ENV }); return { code: r.status, out: r.stdout + r.stderr }; };
+  const stub = join(dir, "stub");
+  mkdirSync(stub, { recursive: true });
+  writeFileSync(join(stub, "gh"), GH_STUB, { mode: 0o755 });
+  writeFileSync(join(stub, "logins"), "octo-user tok-octo\nghost\n");
+  const env = { ...GIT_ENV, PATH: `${stub}:${process.env.PATH ?? ""}`, GH_STUB: join(stub, "logins") };
+  const sh = (script: string, cwd: string, args: string[]) => { const r = spawnSync("sh", ["-c", script, "sh", ...args], { cwd, encoding: "utf8", env }); return { code: r.status, out: r.stdout + r.stderr }; };
   const hooks = { afterPush: () => {} };
   const open = async (_serverId: string, cwd: string, _workspaceId: string) => ({
     run: async (script: string, args: string[]) => (MIGRATE_SCRIPT.test(script) ? sh(script, cwd, args) : { code: 0, out: "mission-shim-ok" }),
@@ -214,6 +229,39 @@ test("migrate: no handoff at the sha stops it before the cutover; a start on C t
   expect(fail.code).not.toBe(0);
   expect(W.tokens()).toEqual([]);
   expect(W.parked()).toEqual([expect.objectContaining({ agentId: bLead })]);
-  expect(fail.out).toContain("To go on: mission retire gamma/far (it archives that lead and frees the claims)");
+  expect(fail.out).toContain("The mission's claims do not hold until a lead runs again. To go on: mission retire gamma/far (it archives that lead and frees the claims)");
   expect(W.ledger()).toContain(`is parked, with no token"`);
+}));
+
+test("migrate: the work tools on C by mission/app's gh check, case-blind; a wrong or empty account is missing; logins are notes", () => withWait0(async (dir) => {
+  const tools = [
+    { name: "gh", account: "Octo-User", check: GH_CHECK },
+    { name: "gh", account: "someone-else", check: GH_CHECK },
+    { name: "gh", account: "ghost", check: GH_CHECK },
+  ];
+  const W = await world(dir, { workTools: { gamma: tools }, logins: { claude: { use: "share", hosts: ["hostc"] }, codex: { use: "share", hosts: ["host-other"] } },
+    rotation: { accounts: ["claude", "codex", "claude-work"] } });
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  const r = await W.run("migrate", "gamma/far", "--host", "hostc");
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("preflight pass tool gh, account Octo-User on host hostc: there");
+  expect(r.out).toContain("preflight FAIL tool gh, account someone-else on host hostc: there: missing (exit 1)");
+  expect(r.out).toContain("preflight FAIL tool gh, account ghost on host hostc: there: missing (exit 1)");
+  expect(r.out).toContain("preflight note login claude: share: carry over needs the human's click for claude on hostc");
+  expect(r.out).toContain("preflight note login codex: own: host hostc signs in itself");
+  expect(r.out).toContain("preflight note login claude-work: not chosen: own");
+  expect(r.out).toContain("the preflight failed; the lead on host hostb is unchanged and goes on");
+  // a check's output (a token) is never shown
+  expect(r.out).not.toContain("tok-octo");
+  expect(r.out).not.toContain("active-login");
+  expect(W.tokens()).toEqual([expect.objectContaining({ serverId: "srv-b" })]);
+  // with only the good account, the move goes
+  const W2 = await world(join(dir, "two"), { workTools: { gamma: [tools[0]] } });
+  expect((await W2.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W2.setAgents(W2.bState, { status: "idle" });
+  const ok = await W2.run("migrate", "gamma/far", "--host", "hostc");
+  expect(ok.code).toBe(0);
+  expect(ok.out).toContain("preflight note login claude: not chosen: own");
+  expect(W2.tokens()).toEqual([expect.objectContaining({ serverId: "srv-c" })]);
 }));

@@ -56,6 +56,50 @@ export interface Config {
   mediatorWindow?: number;
   /** "place": "home" turns off the pick of the least-loaded host (f-place): a lead with no pin starts at home */
   place?: "home";
+  /** "workTools": the tools a project's lead needs on its host, each checked there before a start or a move (the
+   *  human's 12-22 design through mission/app); none: no tool rows */
+  workTools?: Record<string, WorkTool[]>;
+  /** "logins": for each provider id, share (Mission's app may copy its login to the hosts named) or own (each host signs
+   *  in itself); a provider not named is own. Mission only reads this; the app writes it */
+  logins?: Record<string, Login>;
+}
+/** A work tool: its name, the account it must have (the check gets it as TOOL_ACCOUNT), and a check whose exit 0 says it
+ *  is there. The check's output is never shown: it can hold a token. */
+export interface WorkTool { name: string; account?: string; check: string }
+/** share: the login may go to hosts (none named: to none); own: each host signs in itself */
+export interface Login { use: "share" | "own"; hosts?: string[] }
+
+/** "workTools": { "<project>": [ { "name": "gh", "account": "<login>", "check": "<command>" } ] }. An item with no name or
+ *  no check is left out. */
+export function workToolsOf(v: unknown): { workTools?: Record<string, WorkTool[]> } {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return {};
+  const out: Record<string, WorkTool[]> = {};
+  for (const [p, list] of Object.entries(v)) {
+    if (!Array.isArray(list)) continue;
+    const tools: WorkTool[] = [];
+    for (const x of list) {
+      if (x === null || typeof x !== "object") continue;
+      const name: unknown = Reflect.get(x, "name"), check: unknown = Reflect.get(x, "check"), account: unknown = Reflect.get(x, "account");
+      if (typeof name !== "string" || name === "" || typeof check !== "string" || check === "") continue;
+      tools.push({ name, check, ...(typeof account === "string" && account !== "" ? { account } : {}) });
+    }
+    if (tools.length > 0) out[p] = tools;
+  }
+  return Object.keys(out).length > 0 ? { workTools: out } : {};
+}
+/** "logins": { "<provider id>": { "use": "share", "hosts": ["<host>"] }, "<provider id>": { "use": "own" } }. An entry whose
+ *  use is neither is left out (so it counts as own). */
+export function loginsOf(v: unknown): { logins?: Record<string, Login> } {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return {};
+  const out: Record<string, Login> = {};
+  for (const [p, x] of Object.entries(v)) {
+    if (x === null || typeof x !== "object") continue;
+    const use: unknown = Reflect.get(x, "use"), hosts: unknown = Reflect.get(x, "hosts");
+    if (use !== "share" && use !== "own") continue;
+    const names = Array.isArray(hosts) ? hosts.filter((h): h is string => typeof h === "string" && h !== "") : [];
+    out[p] = { use, ...(use === "share" ? { hosts: names } : {}) };
+  }
+  return Object.keys(out).length > 0 ? { logins: out } : {};
 }
 
 export const configPath = (env: Record<string, string | undefined> = process.env): string =>
@@ -207,6 +251,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ...compactOf(raw.compact),
     ...codexWatchOf(raw.codexWatch),
     ...probeOf(raw.probe),
+    ...workToolsOf(raw.workTools),
+    ...loginsOf(raw.logins),
     mediator,
     mediatorWindow,
     ...(raw.place === "home" ? { place: "home" as const } : {}),
