@@ -1,6 +1,7 @@
 // The mediator in the home daemon (server/mediator.ts) on a made-up clock, over ledgers on disk and a made-up Paseo:
 // windows, the batch line before the send, a crash between them and the retry, a restart, fyi, no lead, the kill switch.
 import { afterAll, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -374,4 +375,22 @@ test("a ledger read in pieces: a line written in two parts is read once whole", 
   appendFileSync(x.w.file, line.slice(20) + "\n");
   x.w.min = 15; expect(await k.look()).toBe(1);
   expect(x.lines().find((l) => l.kind === "batch")?.members).toEqual(["a"]);
+});
+
+test("a start or a migrate of the receiver holds its mission lock: its delivery waits for the next look, said once", async () => {
+  const x = world(), k = x.keeper();
+  x.note("a", 0);
+  const holder = spawn("flock", [join(x.dir, "p", ".m.lock"), "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
+  try {
+    await new Promise((r) => holder.stdout.once("data", r));
+    x.w.min = 15; expect(await k.look()).toBe(0);
+    x.w.min = 16; expect(await k.look()).toBe(0);
+    expect(x.sent).toEqual([]);
+    expect(x.lines().filter((l) => l.kind === "batch")).toEqual([]);
+    expect(x.said.filter((l) => l === "mail: p/m is being started or moved now: its delivery waits for the next look")).toHaveLength(1);
+    holder.stdin.end();
+    await new Promise((r) => holder.once("close", r));
+    x.w.min = 17; expect(await k.look()).toBe(1);
+    expect(x.sent).toHaveLength(1);
+  } finally { holder.kill(); }
 });

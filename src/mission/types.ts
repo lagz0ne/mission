@@ -131,6 +131,12 @@ export interface Host {
   /** the leads of mission on other hosts that a retire could not archive (their host did not answer): kept, so the host
    *  stays in the reads and the next retire archives them; start refuses while there is one */
   parkedOf?(mission: string): FarLeadInfo[];
+  /** a migrate's cutover: the mission's lead tokens stop working but are kept (server/lead-tokens.ts hold); gives how many */
+  holdLeads?(mission: string): number;
+  /** the held tokens of that agent work again: a failed migrate gives the old lead back; gives how many */
+  releaseLeads?(agentId: string): number;
+  /** the held tokens of the old lead go for good, and their files on its host (a migrate that went through) */
+  dropHeld?(mission: string, far: FarLeadInfo): Promise<number>;
   park?(mission: string, far: FarLeadInfo): void;
   unpark?(agentId: string): void;
   /** what a start of mission on host needs, its token minted (taken: this machine's agent ids); throws what to do when a
@@ -186,6 +192,13 @@ export interface PortAgent {
 }
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
+/** A schedule with all a copy of it needs, any target, as Paseo stores it (a migrate moves a lead's schedules) */
+export interface PortPlan {
+  id: string; name: string | null; status: string; prompt: string;
+  cadence: { type: "every"; everyMs: number } | { type: "cron"; expression: string; timezone?: string };
+  target: { type: "agent"; agentId: string } | { type: "new-agent"; config: { cwd: string; provider: string } & Record<string, unknown> };
+  maxRuns: number | null; expiresAt: string | null;
+}
 /** On a daemon Mission owns, what a lead's session gets at its start: its id (chosen by Mission), the lead rules as its
  *  system prompt, and its MCP servers (server/daemon-port.ts passes them to Paseo). dropped: the port set it, because the
  *  lead went to a daemon Mission does not own, which got no session (server/daemon-port.ts noSession). */
@@ -244,6 +257,12 @@ export interface PaseoPort {
   createWorktree(req: WorktreeRequest): Promise<{ id: string; dir: string }>;
   schedules(): Promise<PortSchedule[]>;
   pauseSchedule(id: string): Promise<PortSchedule>;
+  /** every schedule of this daemon, any target, with its prompt (a migrate moves a lead's schedules); only a port on a daemon */
+  plans?(): Promise<PortPlan[]>;
+  /** pauses or resumes a schedule of any target */
+  setPlan?(id: string, to: "pause" | "resume"): Promise<void>;
+  /** makes a schedule on this daemon; gives its id */
+  makePlan?(p: Omit<PortPlan, "id" | "status">): Promise<string>;
   /** Terminals, as the Paseo app shows them; only a port on the daemon has them. openTerminal gives the new id. */
   openTerminal?(req: TerminalRequest): Promise<string>;
   /** each piece of the screen as text, until the terminal ends or the signal stops; gives its error, or "" */

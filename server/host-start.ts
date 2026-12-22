@@ -270,6 +270,15 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
       return l ? info(l) : null;
     },
     parkedOf: (mission) => store().parked((x) => x.mission === mission).map(info),
+    // a migrate's cutover holds the old lead's tokens (they stop working, and are kept); a failed start gives them back,
+    // a good one drops them and removes their files on the old host as revokeLeads does
+    holdLeads: (mission) => store().hold((x) => x.mission === mission),
+    releaseLeads: (agentId) => store().release(agentId),
+    dropHeld: async (mission, far) => {
+      const n = store().drop(far.agentId);
+      if (hostTerm && !offlineMarks(ledgerDir).down(far.serverId)) await removeVia(hostTerm, far.serverId, [far.agentId]);
+      return n;
+    },
     park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name }); },
     unpark: (agentId) => { store().unpark(agentId); },
     // the tokens first (home stops answering them), then their files on each host, best effort: a file left behind gets

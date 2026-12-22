@@ -3,7 +3,7 @@
 // on the hosts (B's push and its check again, C's git checks and fetch) run for real, in git worktrees of one bare
 // origin; the rest of a host's terminal (the shim install) is made up, so nothing is put in this machine's home.
 import { expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +21,7 @@ import { leadTokensFile } from "../../server/lead-tokens.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
-import type { Host } from "../../src/mission/types.ts";
+import type { Host, PortPlan } from "../../src/mission/types.ts";
 import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-22T10:00:00Z");
@@ -91,7 +91,8 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   const parked = (): { agentId: string }[] => { try { return JSON.parse(readFileSync(leadTokensFile(led), "utf8")).parked ?? []; } catch { return []; } };
   const ledger = () => readFileSync(join(led, "gamma", "far.jsonl"), "utf8");
   const setAgents = (f: string, patch: Record<string, unknown>) => { const st = loadState(f); for (const a of st.agents) Object.assign(a, patch); writeFileSync(f, JSON.stringify(st)); };
-  return { run, tokens, parked, ledger, setAgents, git, bCwd, hooks, origin, bState, cState };
+  const held = (): unknown => { try { return JSON.parse(readFileSync(leadTokensFile(led), "utf8")).held; } catch { return undefined; } };
+  return { run, tokens, parked, held, ledger, setAgents, git, bCwd, hooks, origin, bState, cState, led };
 }
 
 const withWait0 = async (f: (dir: string) => Promise<void>) => {
@@ -212,7 +213,7 @@ test("migrate: each refusal leaves the lead on B as it was; a good one moves it 
   expect(W.ledger()).toContain(`"text":"migrate: lead ${bLead} on host hostb archived after the first good turn of ${cLead.slice(0, 7)} on host hostc`);
 }));
 
-test("migrate: no handoff at the sha stops it before the cutover; a start on C that fails after it leaves B parked and says how to go on", () => withWait0(async (dir) => {
+test("migrate: no handoff at the sha stops it before the cutover; a start on C that fails after it gives B its lead back", () => withWait0(async (dir) => {
   const W = await world(dir);
   expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
   const bLead = W.tokens()[0]?.agentId ?? "", bDir = W.bCwd();
@@ -224,14 +225,92 @@ test("migrate: no handoff at the sha stops it before the cutover; a start on C t
   expect(none.out).toContain("docs/handoff/far.md is not in");
   expect(W.tokens()).toEqual([expect.objectContaining({ agentId: bLead })]);
   W.git(bDir, "checkout", "-q", "HEAD~1", "--", "docs/handoff/far.md"); W.git(bDir, "commit", "-q", "-m", "handoff back");
-  // the start on C fails after the cutover: B parked with no token, the ledger and the message say how to go on
+  // the start on C fails after the cutover: the rollback gives B's lead the same token back (its MCP header has it), it is
+  // not parked, and the ledger says so
+  const tokenFile = () => JSON.parse(readFileSync(leadTokensFile(W.led), "utf8")).leads;
+  const before = tokenFile();
   const st = loadState(W.cState); st.fail = { run: "provider not logged in" }; writeFileSync(W.cState, JSON.stringify(st));
   const fail = await W.run("migrate", "gamma/far", "--host", "hostc");
-  expect(fail.code).not.toBe(0);
-  expect(W.tokens()).toEqual([]);
-  expect(W.parked()).toEqual([expect.objectContaining({ agentId: bLead })]);
-  expect(fail.out).toContain("The mission's claims do not hold until a lead runs again. To go on: mission retire gamma/far (it archives that lead and frees the claims)");
-  expect(W.ledger()).toContain(`is parked, with no token"`);
+  expect(fail.code).toBe(1);
+  expect(fail.out).toContain(`cutover: 1 token(s) of host hostb held; the lead ${bLead.slice(0, 7)} is parked`);
+  expect(fail.out).toContain("The lead on host hostb goes on as before: its token works again, and its schedules run again");
+  expect(tokenFile()).toEqual(before);
+  expect(W.held()).toBeUndefined();
+  expect(W.parked()).toEqual([]);
+  expect(W.ledger()).toContain('"text":"migrate failed; lead on host hostb resumed (the start on host hostc failed: ');
+  // and it can go again once C is fixed
+  const st2 = loadState(W.cState); delete st2.fail; writeFileSync(W.cState, JSON.stringify(st2));
+  const ok = await W.run("migrate", "gamma/far", "--host", "hostc");
+  expect(ok.code).toBe(0);
+  expect(W.tokens()).toEqual([expect.objectContaining({ serverId: "srv-c" })]);
+  expect(W.held()).toBeUndefined();
+}));
+
+test("migrate: the old lead's schedules are paused for the move, resumed when it stops, made again for the new lead when it goes", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  const bLead = W.tokens()[0]?.agentId ?? "", bDir = W.bCwd();
+  W.setAgents(W.bState, { status: "idle" });
+  const plan = (id: string, name: string, target: PortPlan["target"], status = "active"): PortPlan => ({ id, name, status, prompt: `do ${name}`, cadence: { type: "every", everyMs: 3_600_000 }, target, maxRuns: null, expiresAt: null });
+  const st = loadState(W.bState);
+  st.plans = [
+    plan("p1", "lead check", { type: "agent", agentId: bLead }),
+    plan("p2", "m: far · nightly", { type: "new-agent", config: { provider: "claude", cwd: `${bDir}/sub` } }),
+    plan("p3", "m: far · elsewhere", { type: "new-agent", config: { provider: "claude", cwd: "/elsewhere" } }),
+    plan("p4", "m: other · x", { type: "new-agent", config: { provider: "claude", cwd: bDir } }),
+    plan("p5", "old one", { type: "agent", agentId: bLead }, "paused"),
+  ];
+  writeFileSync(W.bState, JSON.stringify(st));
+  const states = () => Object.fromEntries((loadState(W.bState).plans ?? []).map((p) => [p.id, p.status]));
+  const ALL_AS_WAS = { p1: "active", p2: "active", p3: "active", p4: "active", p5: "paused" };
+  // a move that stops before the cutover (B moved on after the push): paused, then resumed
+  W.hooks.afterPush = () => { writeFileSync(join(bDir, "late.txt"), "late\n"); };
+  const stop = await W.run("migrate", "gamma/far", "--host", "hostc");
+  expect(stop.code).toBe(1);
+  expect(stop.out).toContain("schedules: paused on host hostb: lead check, m: far · nightly, m: far · elsewhere");
+  expect(states()).toEqual(ALL_AS_WAS);
+  expect(loadState(W.bState).calls.filter((c) => c.op === "plan-set").map((c) => `${c.id} ${c.to}`)).toEqual(["p1 pause", "p2 pause", "p3 pause", "p1 resume", "p2 resume", "p3 resume"]);
+  rmSync(join(bDir, "late.txt")); W.hooks.afterPush = () => {};
+  // a start on C that fails: rolled back, resumed
+  const c0 = loadState(W.cState); c0.fail = { run: "provider not logged in" }; writeFileSync(W.cState, JSON.stringify(c0));
+  expect((await W.run("migrate", "gamma/far", "--host", "hostc")).code).toBe(1);
+  expect(states()).toEqual(ALL_AS_WAS);
+  const c1 = loadState(W.cState); delete c1.fail; writeFileSync(W.cState, JSON.stringify(c1));
+  // the move goes: made again on C for the new lead, in C's worktree; the one outside B's worktree stays paused on B
+  const ok = await W.run("migrate", "gamma/far", "--host", "hostc");
+  expect(ok.code).toBe(0);
+  const cLead = W.tokens()[0]?.agentId ?? "", cDir = loadState(W.cState).workspaces.find((w) => w.dir.includes("m-far"))?.dir ?? "";
+  expect(cLead).not.toBe(bLead);
+  expect(states()).toEqual({ p1: "paused", p2: "paused", p3: "paused", p4: "active", p5: "paused" });
+  expect((loadState(W.cState).plans ?? []).map((p) => ({ name: p.name, status: p.status, prompt: p.prompt, cadence: p.cadence, target: p.target }))).toEqual([
+    { name: "lead check", status: "active", prompt: "do lead check", cadence: { type: "every", everyMs: 3_600_000 }, target: { type: "agent", agentId: cLead } },
+    { name: "m: far · nightly", status: "active", prompt: "do m: far · nightly", cadence: { type: "every", everyMs: 3_600_000 }, target: { type: "new-agent", config: { provider: "claude", cwd: `${cDir}/sub` } } },
+  ]);
+  expect(ok.out).toContain("schedules: made again on host hostc for the new lead: lead check, m: far · nightly; left paused on host hostb (move them by hand): m: far · elsewhere");
+  expect(W.ledger()).toContain('"text":"migrate: schedules made again on host hostc: lead check, m: far · nightly; left paused on host hostb: m: far · elsewhere"');
+}));
+
+test("send: a start or a migrate holds the mission lock; a send waits for it, then sends nothing", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  const was = process.env.MISSION_SEND_LOCK_S;
+  process.env.MISSION_SEND_LOCK_S = "1";
+  const holder = spawn("flock", [join(W.led, "gamma", ".far.lock"), "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
+  try {
+    await new Promise((r) => holder.stdout.once("data", r));
+    const n0 = loadState(W.bState).calls.filter((c) => c.op === "send").length;
+    const r = await W.run("send", "gamma/far", "hello");
+    expect(r.out).toContain("gamma/far is being started or moved now: nothing was sent. Send it again in a minute");
+    expect(loadState(W.bState).calls.filter((c) => c.op === "send").length).toBe(n0);
+    holder.stdin.end();
+    await new Promise((r) => holder.once("close", r));
+    const r2 = await W.run("send", "gamma/far", "hello");
+    expect(r2.out).not.toContain("being started or moved");
+    expect(loadState(W.bState).calls.filter((c) => c.op === "send").length).toBe(n0 + 1);
+  } finally {
+    holder.kill();
+    if (was === undefined) delete process.env.MISSION_SEND_LOCK_S; else process.env.MISSION_SEND_LOCK_S = was;
+  }
 }));
 
 test("migrate: the work tools on C by mission/app's gh check, case-blind; a wrong or empty account is missing; logins are notes", () => withWait0(async (dir) => {

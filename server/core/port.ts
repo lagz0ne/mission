@@ -46,6 +46,13 @@ export interface PortWorkspace {
 }
 /** A schedule that starts a new agent, as "paseo schedule ls" shows it. */
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
+/** A schedule with all a copy of it needs, any target, as Paseo stores it (a migrate moves a lead's schedules) */
+export interface PortPlan {
+  id: string; name: string | null; status: string; prompt: string;
+  cadence: { type: "every"; everyMs: number } | { type: "cron"; expression: string; timezone?: string };
+  target: { type: "agent"; agentId: string } | { type: "new-agent"; config: { cwd: string; provider: string } & Record<string, unknown> };
+  maxRuns: number | null; expiresAt: string | null;
+}
 export interface RunRequest {
   workspace: string;
   /** <provider>/<model> */
@@ -90,6 +97,12 @@ export interface PaseoPort {
   createWorktree(req: WorktreeRequest): Promise<{ id: string; dir: string }>;
   schedules(): Promise<PortSchedule[]>;
   pauseSchedule(id: string): Promise<PortSchedule>;
+  /** every schedule of this daemon, any target, with its prompt (a migrate moves a lead's schedules); only a port on a daemon */
+  plans?(): Promise<PortPlan[]>;
+  /** pauses or resumes a schedule of any target */
+  setPlan?(id: string, to: "pause" | "resume"): Promise<void>;
+  /** makes a schedule on this daemon; gives its id */
+  makePlan?(p: Omit<PortPlan, "id" | "status">): Promise<string>;
   /** Terminals, as the Paseo app shows them; only a port on the daemon has them. openTerminal gives the new id. */
   openTerminal?(req: TerminalRequest): Promise<string>;
   /** each piece of the screen as text, until the terminal ends or the signal stops; gives its error, or "" */

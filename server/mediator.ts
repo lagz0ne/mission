@@ -12,6 +12,7 @@ import { appendFileSync, closeSync, fstatSync, openSync, readdirSync, readSync, 
 import { join } from "node:path";
 
 import { capsule, createScope, operation } from "@tinkered/core";
+import { flock } from "./core/lock.ts";
 import { lsRows } from "mission-core/agents.ts";
 import { type Batch, mailBlock, mailOf, type MailState, type Note, planMail } from "mission-core/mail.ts";
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
@@ -171,7 +172,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     try {
       for (const { key, file } of files) {
         // one ledger that cannot be read or written, or a read of Paseo that fails, holds only its own receiver
-        let failed: string | null = null;
+        let failed: string | null = null, unlock: (() => Promise<void>) | null = null;
         try {
           let lines = grow(file);
           if (lines.length === 0) continue;
@@ -192,6 +193,12 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           if (asks) { lines = grow(file); st = await live.run(mediator.state, { input: lines }); }
           const { resend, members } = await live.run(mediator.plan, { input: { state: st, now: now(), windowMs, mode, idle } });
           const done = doneOf(lines);
+          if (resend.length === 0 && members.length === 0) continue;
+          // a start or a migrate of this receiver holds its mission lock: a delivery then could start a turn of a lead
+          // that is moving. It waits for the next look (src/mission/lead-cmds.ts cmdSend waits the same way)
+          const [lp = "", ls = ""] = key.split("/");
+          try { unlock = await flock(join(o.ledgerDir, lp, `.${ls}.lock`), 0, () => { throw new Error("busy"); }); }
+          catch { failed = `${key} is being started or moved now: its delivery waits for the next look`; if (told.get(key) !== failed) { told.set(key, failed); o.say?.(`mail: ${failed}`); } continue; }
           // first in, first out: a delivery that did not go holds the ones after it, and no new one is made
           let held = false;
           for (const b of resend) if (!(await deliver(file, key, b, done))) { held = true; break; }
@@ -206,7 +213,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         } catch (e) {
           failed = why(e);
           if (told.get(key) !== failed) { told.set(key, failed); o.say?.(`mail: ${key}: ${failed}; the other receivers go on`); }
-        } finally { if (failed === null) told.delete(key); }
+        } finally { if (failed === null) told.delete(key); if (unlock) await unlock(); }
       }
     } finally {
       await live.close();

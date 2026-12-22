@@ -116,6 +116,30 @@ describe("the token store", () => {
     mkdirSync(join(dir, "adir.json"));
     expect(() => tokenStore(join(dir, "adir.json")).has(() => true)).toThrow("cannot be read");
   });
+  test("a migrate holds a lead's token: home answers it 503 (not 401: the host keeps its file); release gives the same token back, drop ends it", async () => {
+    const held = tokens.mint({ mission: "proj/moving", agentId: "agent-moving", serverId: "srv_b", name: "b" });
+    const other = tokens.mint({ mission: "proj/stays", agentId: "agent-stays", serverId: "srv_b" });
+    const ping = (t: string) => post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${t}` });
+    expect(tokens.hold((l) => l.mission === "proj/moving")).toBe(1);
+    expect(tokens.find(held)).toBeNull();
+    expect(tokens.has((l) => l.mission === "proj/moving")).toBeNull();
+    expect(tokens.isHeld(held)).toBe(true);
+    expect(tokens.held((l) => l.mission === "proj/moving").map((l) => l.agentId)).toEqual(["agent-moving"]);
+    const r = await ping(held);
+    expect(r.status).toBe(503);
+    expect(await r.text()).toContain("moving to another host now");
+    expect((await ping(other)).status).toBe(200);
+    expect(tokens.release("agent-moving")).toBe(1);
+    expect(tokens.find(held)?.agentId).toBe("agent-moving");
+    expect((await ping(held)).status).toBe(200);
+    expect(tokens.hold((l) => l.mission === "proj/moving")).toBe(1);
+    expect(tokens.drop("agent-moving")).toBe(1);
+    expect(tokens.isHeld(held)).toBe(false);
+    expect((await ping(held)).status).toBe(401);
+    expect(tokens.release("agent-moving")).toBe(0);
+    tokens.revoke((l) => l.mission === "proj/stays");
+  });
+
   test("a parked lead is kept with no token until unparked; a token beside it stays", () => {
     const t = tokenStore(join(dir, "park.json"));
     const kept = t.mint({ mission: "proj/k", agentId: "agent-k", serverId: "srv_b" });
