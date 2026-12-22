@@ -30,6 +30,17 @@ test("an ask reaches the panel it names, or each open one; an answer after the w
   expect(every.kind === "answered" ? every.answers.map((one) => one.panel).sort() : []).toEqual(["a", "b"]);
   expect(hub.answer({ panel: "a", id: a.asked[0]!.id, body: null })).toEqual({ kind: "late" });
 
+  // only a panel that was asked answers, once: a forged or second answer is late, and the wait goes on for the asked one
+  const quiet = new AbortController(), heard: PanelAsk[] = [];
+  hub.subscribe("q", async (ask) => { heard.push(ask); }, quiet.signal);
+  const waiting = hub.ask({ what: "state", panel: "q", filter: "", wait: 2000 });
+  await new Promise((ok) => setTimeout(ok, 10));
+  expect(hub.answer({ panel: "a", id: heard[0]!.id, body: "forged" })).toEqual({ kind: "late" });
+  expect(hub.answer({ panel: "q", id: heard[0]!.id, body: "real" })).toEqual({ kind: "taken" });
+  expect(hub.answer({ panel: "q", id: heard[0]!.id, body: "again" })).toEqual({ kind: "late" });
+  expect(await waiting).toEqual({ kind: "answered", answers: [{ panel: "q", body: "real" }] });
+  quiet.abort();
+
   b.close();
   expect(hub.open()).toEqual(["a"]);
   expect(await hub.ask({ what: "state", panel: "b", filter: "", wait: 100 })).toEqual({ kind: "silent" });
@@ -52,6 +63,12 @@ test("the operator's socket is this user's only (0600); a bad ask is refused", a
   expect((await post("not json")).status).toBe(400);
   panel.close();
   stop();
+  // a bare number is no path (Node would take it as a port); a file that is not a socket stays
+  await expect(hub.serve("3000")).rejects.toThrow("absolute path");
+  const plain = join(dir, "plain.txt");
+  await Bun.write(plain, "keep me");
+  await expect(hub.serve(plain)).rejects.toThrow("is not a socket");
+  expect(await Bun.file(plain).text()).toBe("keep me");
   expect(panelSocketPath({ MISSION_INSPECT_SOCKET: "/x.sock" })).toBe("/x.sock");
   expect(panelSocketPath({ XDG_RUNTIME_DIR: "/run/u" })).toBe("/run/u/mission-plugin/inspect.sock");
   expect(panelSocketPath({})).toBe("");

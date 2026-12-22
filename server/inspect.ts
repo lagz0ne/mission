@@ -1,9 +1,9 @@
 // Reverse inspection of the Mission panel in Paseo's app: the operator asks on this machine, through a unix socket only
 // this user can open (0600), and each open panel answers what it shows (client/inspect.ts). The same idea as the Mission
 // app's inspection (app/src/inspect). Read only: a fixed list of asks, no code sent to the panel.
-import { chmodSync, existsSync, mkdirSync, unlinkSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { dirname } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import { z } from "zod";
 import { panelWhat } from "../shared/contracts.ts";
 
@@ -29,8 +29,8 @@ export function panelSocketPath(env: Record<string, string | undefined>): string
 export function panelInspect() {
   /** each open panel, by its id: how to push it an ask */
   const panels = new Map<string, (ask: PanelAsk) => Promise<void>>();
-  /** the asks that wait, by id */
-  const open = new Map<string, { answers: PanelAnswer[]; first: boolean; wake: () => void }>();
+  /** the asks that wait, by id: the panels asked that have not answered yet */
+  const open = new Map<string, { answers: PanelAnswer[]; first: boolean; owed: Set<string>; wake: () => void }>();
 
   /** A panel opens: it gets each ask for it until it closes. */
   const subscribe = (panel: string, push: (ask: PanelAsk) => Promise<void>, signal: AbortSignal): void => {
@@ -41,30 +41,36 @@ export function panelInspect() {
   /** A panel's answer: kept while its ask waits. */
   const answer = (input: { panel: string; id: string; body: unknown }): { kind: "taken" | "late" } => {
     const one = open.get(input.id);
-    if (!one) return { kind: "late" };
+    // only a panel that was asked, once: another panel, or a second answer, is late
+    if (!one || !one.owed.delete(input.panel)) return { kind: "late" };
     one.answers.push({ panel: input.panel, body: input.body });
-    if (one.first) one.wake();
+    if (one.first || one.owed.size === 0) one.wake();
     return { kind: "taken" };
   };
 
   /** Asks the panels: the answers within the wait; none open, or none answered: silent. */
   const ask = async (input: z.infer<typeof panelAskInput>): Promise<{ kind: "answered"; answers: PanelAnswer[] } | { kind: "silent" }> => {
-    const to = input.panel === "*" ? [...panels.values()] : [panels.get(input.panel)].filter((one) => one !== undefined);
+    const to = [...panels].filter(([panel]) => input.panel === "*" || panel === input.panel);
     if (to.length === 0) return { kind: "silent" };
     const id = crypto.randomUUID(), answers: PanelAnswer[] = [];
     await new Promise<void>((done) => {
       const timer = setTimeout(() => wake(), input.wait);
       const wake = (): void => { clearTimeout(timer); open.delete(id); done(); };
-      open.set(id, { answers, first: input.panel !== "*", wake });
-      for (const push of to) void push({ id, what: input.what, filter: input.filter }).catch(() => undefined);
+      open.set(id, { answers, first: input.panel !== "*", owed: new Set(to.map(([panel]) => panel)), wake });
+      for (const [, push] of to) void push({ id, what: input.what, filter: input.filter }).catch(() => undefined);
     });
     return answers.length > 0 ? { kind: "answered", answers } : { kind: "silent" };
   };
 
   /** The operator's socket: POST an ask as JSON, get the answers. Resolves its close. */
   const serve = async (path: string): Promise<() => void> => {
+    // a path only: a bare number would make Node listen on a TCP port
+    if (!isAbsolute(path)) throw new Error(`the inspection socket needs an absolute path, not ${path}`);
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    if (existsSync(path)) unlinkSync(path);
+    // an old socket goes; any other file there stays, and this socket does not start
+    const there = (() => { try { return lstatSync(path); } catch { return null; } })();
+    if (there && !there.isSocket()) throw new Error(`${path} is not a socket: left as it is`);
+    if (there) unlinkSync(path);
     const server: Server = createServer((req, res) => {
       let body = "";
       req.setEncoding("utf8");
@@ -79,9 +85,10 @@ export function panelInspect() {
       });
     });
     // only this user: the folder is this user's (XDG_RUNTIME_DIR, or made 0700 here), and the socket is 0600
-    await new Promise<void>((ok, fail) => { server.once("error", fail); server.listen(path, () => ok()); });
-    chmodSync(path, 0o600);
-    return () => { server.close(); if (existsSync(path)) unlinkSync(path); };
+    await new Promise<void>((ok, fail) => { server.once("error", fail); server.listen({ path }, () => ok()); });
+    const close = (): void => { server.close(); try { if (lstatSync(path).isSocket()) unlinkSync(path); } catch { /* gone already */ } };
+    try { chmodSync(path, 0o600); } catch (err) { close(); throw err; }
+    return close;
   };
 
   return { subscribe, answer, ask, serve, open: () => [...panels.keys()] };

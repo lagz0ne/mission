@@ -21,15 +21,16 @@ export function screenOf(root: unknown, filter: string): unknown {
     return { error: "no DOM here: only the web app draws elements; ask state instead" };
   }
   const needle = filter.toLowerCase();
-  const lines = String(Reflect.get(node, "innerText")).split("\n").map((one) => cut(one, 300)).filter((one) => one !== "" && one.toLowerCase().includes(needle));
-  const buttons = [...Reflect.apply(Reflect.get(node, "querySelectorAll"), node, ["[role=button]"]) as Iterable<unknown>].slice(0, 200).map((one) => {
+  // the filter first, on the whole text; then the cut and the limit
+  const lines = String(Reflect.get(node, "innerText")).split("\n").filter((one) => one.trim() !== "" && one.toLowerCase().includes(needle)).map((one) => cut(one, 300));
+  const buttons = [...Reflect.apply(Reflect.get(node, "querySelectorAll"), node, ["[role=button]"]) as Iterable<unknown>].filter((one) => String(Reflect.get(Object(one), "innerText") ?? "").toLowerCase().includes(needle)).slice(0, 200).map((one) => {
     const el = Object(one), box = Object(Reflect.apply(Reflect.get(el, "getBoundingClientRect"), el, []));
     return {
       text: cut(String(Reflect.get(el, "innerText") ?? ""), 80),
       selected: Reflect.apply(Reflect.get(el, "getAttribute"), el, ["aria-selected"]) === "true",
       box: [box.x, box.y, box.width, box.height].map((n: unknown) => Math.round(Number(n))),
     };
-  }).filter((one) => one.text.toLowerCase().includes(needle));
+  });
   return { lines: lines.slice(0, 400), buttons };
 }
 
@@ -44,7 +45,8 @@ export function answerOf(ask: PanelAsk, where: Record<string, unknown>, state: (
 
 /** Answers the plugin's asks while the panel is open. `where` and `state` are read at each ask. */
 export function usePanelInspect(where: Record<string, unknown>, state: () => unknown) {
-  const panel = useMemo(() => crypto.randomUUID(), []);
+  // randomUUID is missing outside a secure context: the panel draws anyway
+  const panel = useMemo(() => (typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`), []);
   const root = useRef<unknown>(null);
   const answer = useRpc(panelAnswer);
   const now = useRef({ where, state, answer });
