@@ -8,40 +8,34 @@ Redesign Engines > Accounts so the human runs an account's whole life from the a
 retire with hand-over. Compact and model pins once per harness. Good on desktop and phone. UX first, then UI.
 
 ## Done
-- Mission page draft: `docs/missions/horrible-account.md`.
-- UX doc: `docs/research/horrible-account/ux.md` (words, 8 jobs, rules, screens, flows, states, open picks).
-- Live mockups: `docs/research/horrible-account/proto/index.html` (desktop + phone, scene buttons) and `proto.html`.
-- v2 after the human's review ("not all the ux served"): account-first; ux.md section 1 maps each requirement.
-- v3 after "how about mobile view": the phone has its own layout (Needs you on top, action sheets, settings
-  sub-pages, one sticky main action, full-screen steps). ux.md 5.8. Scenes under "Phone only" in index.html.
-- Concept drawing v2: https://tldraw.tini.works/r/572266d938f742189627dbc37a21a61f (the v1 drawing is out of date).
+- UX v3 and mockups: `docs/research/horrible-account/ux.md`, `proto/index.html`. Accepted 12-21 ("okie, let's do").
+- Build (7 slices): model, list, harness, probe, add, move, retire, verify; all on main.
+- Live on smith: 19d3c68a (12-22 05:43), c515f51 with Mission's master/detail layout (5bbdf6f7, the human's ask
+  12-22 05:47), cfbcc737 (read loop, Needs you per server), 31c5a6b3 (usage: closed agents, profile fallback by key),
+  439b7328 (2 s list timeout, server named) asked of mission/app 11:20.
 
 ## In flight
-- Mode: mediator since 2026-12-21. Doer: 389562b9-e6cc-46e3-8113-0cbeef8fa029 (Paseo agent, labels role=doer). Its brief
-  is the five-part text in the lead's first prompt to it; resend from the page if a new doer starts.
-In the ledger: `mission ledger mission/horrible-account --verify`.
-- Done: build.model (6a0287ba), build.probe (e2a5d176), build.harness (merged 20520324).
-- build.list: a worker builds the Accounts tab (list, detail, rolling sheet, probe now) in this worktree.
-- Rule since 12-21 09:00 (the human: "this ran for an hour?"): codex P1s are fixed before a merge; P2s go to Follow-ups.
-  Report to the human at least every 30 min.
+- Mode: mediator. Doer: 389562b9-e6cc-46e3-8113-0cbeef8fa029. On Paseo 0.22.3 send_agent_prompt has no notifyOnFinish:
+  run subscribe_agent on the doer for finish notices.
+- Deploys go through mission/app (mission/migrate-to-smith has no lead). Proof: curl 172.18.0.1:38491/api/health and
+  the mission-build meta.
+- Take first: live.deploy4 (mission/app's reply), then live.try (the human's real account task).
 
 ## Next steps
-1. build.list: review its screenshots and run its test; codex once; close.
-2. build.add, then build.move, then build.retire, one worker at a time (all change the Accounts screen).
-3. Live leg: install on the app, one real probe of a rolling token, the human uses it for one account task.
+1. Check deploy of 439b7328 (health 200, new build stamp); close live.deploy4.
+2. live.try: the human opens Accounts and does one real task; fix what they report.
+3. end: run the Done when checks on the mission page.
 
 ## Waiting on the human
-- Nothing. The human said yes on 2026-12-21 ("okie, let's do"); probe every 30 min on; hand-over default Rolling picks.
+- live.try: one real account task on the live app (pick: Probe now on a Claude long-term token).
+- Codex CLI is signed out in ~/.codex; the human runs `codex login` (the doer used codex-mission's home).
 
-## Follow-ups (codex P2s left by the round limit, 12-21)
-- (fixed 2fd632c0) account-probe.server.ts:205 garbled daemon config.
+## Waiting on others
+- mission/app leg usage-022: Paseo 0.22.3 gives no Claude usage report (codex, copilot only); 0.21.1 does. Until it is
+  fixed, Claude logins show "Paseo gives no Claude usage on this server" and leave Needs you.
 
-- accounts-tab.tsx:161-163: a Needs you fix for a login hidden by the filter opens nothing; clear the filter.
-- account-logins.ts:101-105: an older login read can land after a newer one; keep the newest read only.
-- profiles.ts:68-72: a refresh reads accounts.book twice; one read per refresh.
-- accounts-tab.tsx:748-752: two profiles of one login on one server look the same; show the profile label.
-
-- account-add (3bb5d6fa): an unknown token answer with no fingerprint can be confirmed by any login on that profile.
+## Follow-ups
+- None open from codex; all P2s of the ship review fixed in live.p2, live.usage, live.hang.
 
 ## Traps
 - On rebase onto origin/main: app/tinker.graph and app/tinker.effects clash (other missions regenerate them). Take
