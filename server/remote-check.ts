@@ -75,9 +75,9 @@ export async function runRemoteCheck(P: Terminals, a: { agentId: string; cmd: st
   return { rc: 127, out: text, notRun: `host ${a.host}: the terminal ended before the check did${ended && ended !== "stopped" ? ` (${ended})` : ""}, not run` };
 }
 
-/** the route's own failure (it closed, was cut, or the plugin behind it stopped), not an answer of the far host */
-const cutRoute = (e: unknown): boolean =>
-  /closed|disconnect|not connected|transport|removed|replaced|disabled|offline|timed out|out of time|socket|stopped/i.test(String(e));
+/** not an answer of the far host's mission (its errors start "mission: "): the route closed, was cut or timed out, or the
+ *  plugin behind it stopped. The client's words for that vary, so every other error counts as a cut. */
+const cutRoute = (e: unknown): boolean => !(e instanceof Error ? e.message : String(e)).startsWith("mission: ");
 /** close a route, waiting ms at most: a cut route may never answer its close */
 const closeWithin = async (l: { close: () => Promise<void> }, ms: number): Promise<void> => {
   let t: ReturnType<typeof setTimeout> | undefined;

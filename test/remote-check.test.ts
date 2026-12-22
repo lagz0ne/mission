@@ -161,6 +161,12 @@ test("b-cut: a linked check whose route is cut is asked again on a new route; no
   const t0 = Date.now();
   expect((await thenRefused.checkOn?.(far, "true", "30"))?.notRun).toBe("host hostb: mission: check refused, not run");
   expect([q, Date.now() - t0 < 5000]).toEqual([2, true]);
+  // the client's own words for a lost link are a cut: ask again
+  let c = 0;
+  const lostLink = remoteChecks(base, async () => ({ port: {} as Terminals, close: async () => {},
+    pluginCheck: async () => { if (c++ === 0) throw Object.assign(new Error("Connection lost"), { name: "DaemonConnectionError" }); return { rc: 0, out: "kept" }; } }), env, { ms: 1000, pauseMs: 5 });
+  expect(await lostLink.checkOn?.(far, "true", "30")).toEqual({ rc: 0, out: "kept" });
+  expect(c).toBe(2);
 });
 
 test("a link that stalls (no exit line, no end) is not run, not a timeout", async () => {
