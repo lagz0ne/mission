@@ -16,10 +16,13 @@ work between missions goes by `mission send`; a lead does its host chores itself
 - The old queue work (queue-look, queue-swipe, route-resume, speed) is in git history before this retire.
 
 ## Open
-- retire-tell: create/throughput, create/tool-max and work/perf were told (12-22 16:41). create needs its own deploy path; its CLAUDE.md and AGENTS.md still say "through the hub (hubq)": that is create's change.
-- retire-hub (vibea, the Hub host): archive `~/work/queue` and the hubq KV bucket; `hubq send` refuses with a pointer; `systemctl --user disable --now hub-queue.timer hub-queue-watch.service`. Asked work/perf first, since `~/work` is its repo. Do not stop `hub-idle-compact.timer`.
-- retire-memory: about 920 copies of `request-queue.md` and `hub-timer-off-use-disable-now.md` under `-home-rocky-work-tmp-*` memory dirs on vibea; a few lines in create, mastermind, mission and work memories; skill `hub-request`; on smith three memory files. Archive first, then remove.
-- The road could not take new legs on 12-22: the mission tool said "an agent's shell cannot ..." (roles-build.3b). Sent to mission/mediator-2. Streams retire_app and retire_tell track the work until then.
+- Live: app build 2026.12.22-1806 (main a8a37a15) shows Asks in the rail, no Queue (checked 19:02).
+- Hub cut 19:00 UTC on the Hub host. Archive: `~/work/archive/hubq-retire-20261222` (requests.json, 508 requests; queue-dir; units.txt; memory-before.tgz; skill-hub-request; vibee and easel file backups). Undo: `systemctl --user enable --now ~/work/config/systemd/hub-queue.timer` (and `hub-queue-watch.service`), `ln -sfn ~/work/bin/hubq ~/.local/bin/hubq`.
+- `~/.local/bin/hubq` there is a wrapper: send, attach, note and cancel refuse with a pointer; reads go on.
+- Memories: smith edited (backup `~/.local/share/hubq-retire/smith-memory-20261222.tgz`); Hub host: work memory, create, mastermind and mission memory lines, skill hub-request archived. create's leads wrote their own memory hub-queue-closed.
+- vibee CLAUDE.md and easel AGENTS.md: local commits 1671cd9 and 9ceaf06 on the Hub host, not pushed.
+- Left: create's CLAUDE.md and AGENTS.md (asked create/throughput); `~/work/CLAUDE.md` line 76, skills hub-nats-queue and hub-beads, and committing the memory changes in `~/work` (asked work/perf). smith's clones of create and easel still have the old lines until they pull.
+- The road could not take new legs on 12-22 ("an agent's shell cannot ...", roles-build.3b); sent to mission/mediator-2. Streams retire_* track the work.
 
 ## Traps
 - `server/core/config.ts` keeps the skip label `role=hub-queue-worker` for compaction; harmless.
