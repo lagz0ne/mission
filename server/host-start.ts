@@ -99,9 +99,6 @@ export async function managedHostLead(o: StartOptions, verify: Verify): Promise<
   return hostLead({ ...o, managed: { serverId, plugin, verify } });
 }
 
-/** Everything mission start needs to make the lead of mission on host name; an Error that says what to do when a piece is
- *  missing. taken: this machine's agent ids (a token's id must not read as one of them). The token is minted last; revoke
- *  takes it back when the start fails after. */
 /** Where a lead of project on host o.host would go, with no token: the host as Paseo links it, its clone of the project,
  *  and the broker's port there. An Error that says what to do when a piece is missing (hostLead's checks; migrate's
  *  preflight runs them before it takes anything). */
@@ -122,6 +119,9 @@ export function hostTarget(o: { ledgerDir: string; configFile: string; project: 
   return { h, repo, port, st };
 }
 
+/** Everything mission start needs to make the lead of mission on host name; an Error that says what to do when a piece is
+ *  missing. taken: this machine's agent ids (a token's id must not read as one of them). The token is minted last; revoke
+ *  takes it back when the start fails after. */
 export function hostLead(o: StartOptions & { managed?: { serverId: string; plugin: string; verify: Verify } }): HostLead {
   const { h, repo, port, st } = hostTarget(o);
   const managed = o.managed;
