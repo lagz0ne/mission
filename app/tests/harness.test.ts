@@ -30,6 +30,8 @@ type Daemon = {
   used?: string[];
   /** the providers its leads run on */
   leads?: string[];
+  /** its snapshot names a harness by its id ("claude"), or not at all, as Paseo can */
+  bare?: boolean;
   /** what a login check in a terminal on it says: LOGIN_YES, LOGIN_NO, or UNKNOWN */
   login?: string;
 };
@@ -52,7 +54,7 @@ const snapshotOf = (daemon: Daemon) => ({
   entries: [
     {
       provider: "claude",
-      label: "Claude Code",
+      label: daemon.bare ? "claude" : "Claude Code",
       status: "ready",
       enabled: daemon.memory.claude?.enabled ?? true,
       models: [
@@ -62,7 +64,13 @@ const snapshotOf = (daemon: Daemon) => ({
       ],
     },
     { provider: "work", label: "Work", status: "ready", enabled: true, models: [{ id: "opus" }] },
-    { provider: "codex", label: "Codex", status: "ready", enabled: true, models: [{ id: "gpt" }] },
+    {
+      provider: "codex",
+      ...(daemon.bare ? {} : { label: "Codex" }),
+      status: "ready",
+      enabled: true,
+      models: [{ id: "gpt" }],
+    },
     {
       provider: "gemini",
       label: "Gemini",
@@ -203,6 +211,23 @@ test("each harness of every server: its accounts, pins and compact; one not used
     // box's own compact is Claude Code's default: it differs from this server's
     expect(claude.servers.map((at) => at.compact.window)).toEqual([400_000, null]);
     expect(harnessIn(read, "gemini").servers.map((at) => at.on)).toEqual([true, true]);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a harness Paseo names by its id, or not at all, shows its own name: Claude Code, Codex", async () => {
+  const { scope } = await servers(daemon({ bare: true }));
+
+  try {
+    const read = await scope.run(harnessRead, { input: {} });
+    if (read.kind !== "read") throw new Error(read.error);
+
+    expect(read.harnesses.map((one) => [one.id, one.label])).toEqual([
+      ["claude", "Claude Code"],
+      ["codex", "Codex"],
+      ["gemini", "Gemini"],
+    ]);
   } finally {
     await scope.close();
   }

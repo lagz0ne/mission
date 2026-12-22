@@ -330,16 +330,22 @@ const basesOf = operation({
   },
 });
 
-/** A harness's name: its base provider's label on the first server that lists it, else its id. */
+/** The names of the harnesses Mission knows, for a server that names one only by its id. */
+const KNOWN: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex" };
+
+/**
+ * A harness's name: its base provider's label on the first server that gives it one of its own (not just its id),
+ * else the name Mission knows it by, else its id.
+ */
 const labelOf = operation({
   label: "harness.label",
   run: (_, { input: { id, seen } }: { input: { id: string; seen: readonly Seen[] } }) => {
     const labels = seen.flatMap((one) =>
       (one.read?.snapshot.entries ?? []).flatMap((entry) =>
-        entry.provider === id && entry.label ? [entry.label] : [],
+        entry.provider === id && entry.label && entry.label !== id ? [entry.label] : [],
       ),
     );
-    return labels[0] ?? id;
+    return labels[0] ?? KNOWN[id] ?? id;
   },
 });
 
