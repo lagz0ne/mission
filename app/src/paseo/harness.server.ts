@@ -66,6 +66,16 @@ type Seen = {
   } | null;
 };
 
+/** Claude's --settings, as Paseo keeps it (options.extraArgs.settings): its env, and the rest as it is. */
+const flagSaid = z.looseObject({ env: z.optional(z.record(z.string(), z.unknown())) });
+
+/** A provider's options as far as compact reads them: its --settings text in extraArgs; the rest kept as it is. */
+const optionsSaid = z.looseObject({
+  extraArgs: z.optional(z.looseObject({ settings: z.optional(z.nullable(z.string())) })),
+});
+
+type Options = z.infer<typeof optionsSaid>;
+
 /** The env keys Claude Code reads for auto compact. */
 const WINDOW = COMPACT_KEYS.window;
 const PCT = COMPACT_KEYS.pct;
@@ -78,6 +88,63 @@ const countOf = operation({
     const n = Number(input);
     return input && Number.isInteger(n) && n > 0 ? n : null;
   },
+});
+
+/**
+ * A provider's options as Paseo runs it: its own, else those of the provider it extends (Paseo's provider registry
+ * gives an override with no options its base's). Options of another shape: none to read, and none to copy.
+ */
+const optionsOf = operation({
+  label: "harness.options",
+  run: (_, { input }: { input: { id: string; config: Config } }) => {
+    const sets = input.config.providers ?? {};
+    const set = sets[input.id];
+    const base = set?.extends ? sets[set.extends] : undefined;
+
+    const read = optionsSaid.safeParse(set?.options ?? base?.options);
+    return read.success ? read.data : undefined;
+  },
+});
+
+/**
+ * The --settings text of a provider's options, read (found 12-20: Paseo's claude provider sets
+ * CLAUDE_CODE_AUTO_COMPACT_WINDOW there, not in its env); none, or a text that does not read: null.
+ */
+const flagOf = operation({
+  label: "harness.flag",
+  run: (_, { input }: { input: Options | undefined }) => {
+    const text = input?.extraArgs?.settings;
+    if (!text) return null;
+
+    try {
+      return flagSaid.safeParse(JSON.parse(text)).data ?? null;
+    } catch {
+      return null;
+    }
+  },
+});
+
+/** The env of a provider's --settings as text, as Claude Code reads it (a number there is its digits); none: empty. */
+const flagEnvOf = operation({
+  label: "harness.flag.env",
+  depends: { flagOf },
+  run: ({ flagOf }, { input }: { input: Options | undefined }): Record<string, string> =>
+    Object.fromEntries(
+      Object.entries(flagOf.run({ input })?.env ?? {}).map(([key, value]) => [key, String(value)]),
+    ),
+});
+
+/**
+ * The env a provider's sessions start with, as far as compact reads it: its env, then its --settings env, which wins
+ * (Claude Code sets its env from there over the one it starts with).
+ */
+const runEnvOf = operation({
+  label: "harness.env",
+  depends: { optionsOf, flagEnvOf },
+  run: ({ optionsOf, flagEnvOf }, { input }: { input: { id: string; config: Config } }) => ({
+    ...input.config.providers?.[input.id]?.env,
+    ...flagEnvOf.run({ input: optionsOf.run({ input }) }),
+  }),
 });
 
 /** When a provider's sessions compact, from its env. DISABLE_AUTO_COMPACT counts when set and not empty or 0. */
@@ -284,9 +351,9 @@ const baseOn = operation({
 /** A harness at one server: on or off, its accounts there, its pins and compact; null when the server lacks it. */
 const serverOf = operation({
   label: "harness.at",
-  depends: { baseOf, baseOn, compactOf, isAccount },
+  depends: { baseOf, baseOn, compactOf, isAccount, runEnvOf },
   run: (
-    { baseOf, baseOn, compactOf, isAccount },
+    { baseOf, baseOn, compactOf, isAccount, runEnvOf },
     { input: { id, seen, read } }: { input: { id: string; seen: Seen; read: Read } },
   ): HarnessServer | null => {
     const { snapshot, config } = read;
@@ -309,7 +376,7 @@ const serverOf = operation({
       accounts: some("yes"),
       unknown: some("unknown"),
       pins: base.shownModels ?? [],
-      compact: compactOf.run({ input: base.env ?? {} }),
+      compact: compactOf.run({ input: runEnvOf.run({ input: { id, config } }) }),
     };
   },
 });
@@ -456,7 +523,7 @@ const compactEnv = operation({
 
 type Patch = Record<
   string,
-  { shownModels?: string[]; env?: Record<string, string>; enabled?: boolean }
+  { shownModels?: string[]; env?: Record<string, string>; options?: Options; enabled?: boolean }
 >;
 
 /** The profiles built on a harness at one server (not the base itself). */
@@ -471,11 +538,44 @@ const profilesOf = operation({
       ),
 });
 
-/** Whether a provider's env has a compact key of its own: it would win over the base's. */
+/** Whether a provider has a compact key of its own, in its env or its own --settings: it would win over the base's. */
 const ownCompact = operation({
   label: "harness.compact.own",
-  run: (_, { input: env }: { input: Readonly<Record<string, string>> | undefined }) =>
-    [WINDOW, PCT, OFF].some((key) => env?.[key] !== undefined),
+  depends: { flagEnvOf },
+  run: ({ flagEnvOf }, { input: { id, read } }: { input: { id: string; read: Read } }) => {
+    const set = read.config.providers?.[id];
+    const own = optionsSaid.safeParse(set?.options).data;
+    const env = { ...set?.env, ...flagEnvOf.run({ input: own }) };
+    return [WINDOW, PCT, OFF].some((key) => env[key] !== undefined);
+  },
+});
+
+/**
+ * One provider's compact write: its whole env with the new keys, and its --settings text too when that holds one of
+ * them, the same value both ways (only the keys it holds; the rest of that text stays). Inherited options are copied:
+ * the provider gets its own, so nothing else of its base's changes.
+ */
+const compactPatch = operation({
+  label: "harness.compact.patch",
+  depends: { optionsOf, flagOf, compactEnv },
+  run: (
+    { optionsOf, flagOf, compactEnv },
+    {
+      input: { id, read, change },
+    }: { input: { id: string; read: Read; change: Extract<HarnessChange, { kind: "compact" }> } },
+  ): Patch[string] => {
+    const env = compactEnv.run({ input: { env: read.config.providers?.[id]?.env ?? {}, change } });
+    const options = optionsOf.run({ input: { id, config: read.config } });
+    const flag = flagOf.run({ input: options });
+
+    const held = [WINDOW, PCT, OFF].flatMap((key) =>
+      flag?.env?.[key] !== undefined && env[key] !== undefined ? [[key, env[key]]] : [],
+    );
+    if (!flag || !held.length) return { env };
+
+    const settings = JSON.stringify({ ...flag, env: { ...flag.env, ...Object.fromEntries(held) } });
+    return { env, options: { ...options, extraArgs: { ...options?.extraArgs, settings } } };
+  },
 });
 
 /**
@@ -484,25 +584,21 @@ const ownCompact = operation({
  */
 const patchOf = operation({
   label: "harness.patch",
-  depends: { profilesOf, ownCompact, compactEnv },
+  depends: { profilesOf, ownCompact, compactPatch },
   run: (
-    { profilesOf, ownCompact, compactEnv },
+    { profilesOf, ownCompact, compactPatch },
     { input: { change, read } }: { input: { change: HarnessChange; read: Read } },
   ): Patch => {
     const base = change.harness;
-    const sets = read.config.providers ?? {};
     const on = profilesOf.run({ input: { id: base, read } });
 
     switch (change.kind) {
       case "pins":
         return Object.fromEntries([base, ...on].map((id) => [id, { shownModels: change.pins }]));
       case "compact": {
-        const own = on.filter((id) => ownCompact.run({ input: sets[id]?.env }));
+        const own = on.filter((id) => ownCompact.run({ input: { id, read } }));
         return Object.fromEntries(
-          [base, ...own].map((id) => [
-            id,
-            { env: compactEnv.run({ input: { env: sets[id]?.env ?? {}, change } }) },
-          ]),
+          [base, ...own].map((id) => [id, compactPatch.run({ input: { id, read, change } })]),
         );
       }
       case "on":
@@ -513,9 +609,9 @@ const patchOf = operation({
   },
 });
 
-/** Whether one provider read back holds what was written: the pins, every env key (the old ones too), on or off. */
-const keptOne = operation({
-  label: "harness.kept.one",
+/** Whether a provider read back holds the env written, every key (the old ones too), and its --settings text. */
+const keptEnv = operation({
+  label: "harness.kept.env",
   run: (
     _,
     {
@@ -524,6 +620,30 @@ const keptOne = operation({
   ) => {
     const env = Object.entries(want.env ?? {});
     if (env.some(([key, value]) => got.env?.[key] !== value)) {
+      return false;
+    }
+
+    const settings = want.options?.extraArgs?.settings;
+    return (
+      !want.options || optionsSaid.safeParse(got.options).data?.extraArgs?.settings === settings
+    );
+  },
+});
+
+/**
+ * Whether one provider read back holds what was written: the pins, every env key (the old ones too), its --settings
+ * text, on or off.
+ */
+const keptOne = operation({
+  label: "harness.kept.one",
+  depends: { keptEnv },
+  run: (
+    { keptEnv },
+    {
+      input: { want, got },
+    }: { input: { want: Patch[string]; got: NonNullable<Config["providers"]>[string] } },
+  ) => {
+    if (!keptEnv.run({ input: { want, got } })) {
       return false;
     }
 

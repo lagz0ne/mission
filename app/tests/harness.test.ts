@@ -19,6 +19,7 @@ type Provider = {
   enabled?: boolean;
   env?: Record<string, string>;
   shownModels?: string[];
+  options?: unknown;
 };
 
 type Daemon = {
@@ -304,6 +305,64 @@ test("compact is set once on the base of each server; a write keeps CLAUDE_CONFI
       kind: "refused",
       why: "nope is no harness on any server",
     });
+  } finally {
+    await scope.close();
+  }
+});
+
+test("compact in the base's --settings text: the read takes it over the env; a set writes it there and in the env", async () => {
+  // found 12-20 on main: Paseo's claude provider sets the window in options.extraArgs.settings, not in its env
+  const flag = (env: Record<string, unknown>) => ({
+    extraArgs: { settings: JSON.stringify({ env, model: "opus" }), more: "kept" },
+    other: 1,
+  });
+  const home = daemon();
+  for (const where of [home.memory, home.disk]) {
+    where.claude = {
+      env: { OTHER: "x", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "200000" },
+      options: flag({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: 500000, KEEP: "me" }),
+    };
+  }
+  const { scope } = await servers(home);
+
+  try {
+    // the --settings key wins over the env; the % is the profile's own, not the base's
+    const read = await scope.run(harnessRead, { input: {} });
+    const claude = harnessIn(read, "claude");
+    expect(claude.compact).toEqual({ window: 500_000, pct: null, off: false });
+
+    const input = {
+      kind: "compact",
+      harness: "claude",
+      off: false,
+      window: 300_000,
+      pct: 70,
+    } as const;
+    expect(states(await scope.run(harnessSet, { input }))).toEqual(["set", "set", "offline"]);
+
+    // the base: the key its text holds changes there, the rest of the text stays; the env gets both keys
+    const base = onDisk(home, "claude");
+    expect(base.env).toMatchObject({
+      OTHER: "x",
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000",
+      CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "70",
+    });
+    expect(base.options).toEqual(flag({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000", KEEP: "me" }));
+
+    // the profile runs with the base's options: it gets its own copy with the new window, so it wins there too
+    expect(onDisk(home, "work").options).toEqual(
+      flag({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000", KEEP: "me" }),
+    );
+    const again = harnessIn(await scope.run(harnessRead, { input: {} }), "claude");
+    expect(again.compact).toEqual({ window: 300_000, pct: 70, off: false });
+
+    // a --settings text that does not read is left as it is: only the env is written
+    home.memory.claude = {
+      ...home.memory.claude,
+      options: { extraArgs: { settings: "{not json" } },
+    };
+    expect(states(await scope.run(harnessSet, { input: { ...input, pct: 60 } }))[0]).toBe("set");
+    expect(home.memory.claude.options).toEqual({ extraArgs: { settings: "{not json" } });
   } finally {
     await scope.close();
   }
