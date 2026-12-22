@@ -57,6 +57,8 @@ export type RetireDraft = {
   open: boolean;
   gen: number;
   key: string;
+  /** the login's harness: the default lead goes to it when no account is left in the rolling */
+  harness: string;
   mode: RetireMode;
   server: string;
   step: number;
@@ -78,6 +80,7 @@ const closed: RetireDraft = {
   open: false,
   gen: 0,
   key: "",
+  harness: "",
   mode: "pause",
   server: "",
   step: 0,
@@ -296,7 +299,17 @@ export const openRetire = operation({
     const gen = was.gen + 1;
     const servers = places.map((one) => one.server);
     const { takers, blocked } = takersOf.run({ input: { book: got, login, servers } });
-    draft.set({ ...closed, open: true, gen, key: login.key, mode, server, takers, blocked });
+    draft.set({
+      ...closed,
+      open: true,
+      gen,
+      key: login.key,
+      harness: login.harness,
+      mode,
+      server,
+      takers,
+      blocked,
+    });
 
     const found = await readRetire.run({ input: places });
     if (draft.get().gen !== gen) return { kind: "stale" } as const;
@@ -389,24 +402,52 @@ export const oneChange = operation({
   },
 });
 
-/** A profile that left this server leaves the rolling too (only one that is in it: no needless write). */
+/**
+ * The account the default lead goes to when its account left this server: the first one left in the rolling, else the
+ * harness itself. undefined when the lead's account stays.
+ */
+export const nextLead = operation({
+  label: "accounts.retire.lead",
+  run: (
+    _,
+    {
+      input,
+    }: {
+      input: { lead: string; gone: readonly string[]; rolling: readonly string[]; harness: string };
+    },
+  ) => {
+    if (!input.gone.includes(input.lead)) return undefined;
+
+    return input.rolling.find((id) => !input.gone.includes(id)) ?? input.harness;
+  },
+});
+
+/**
+ * A profile that left this server leaves the rolling; when it was the default lead's account, the lead goes to
+ * nextLead's (else the defaults would name an account that is gone, and their save would be refused). No write when
+ * it was neither.
+ */
 export const leaveRolling = operation({
   label: "accounts.retire.rolling",
-  depends: { defaults: enginesDefaults.controller, useInRolling },
+  depends: { defaults: enginesDefaults.controller, useInRolling, nextLead },
   run: async (
-    { defaults, useInRolling },
-    { input }: { input: { changes: readonly RetireChange[]; home: string } },
+    { defaults, useInRolling, nextLead },
+    { input }: { input: { changes: readonly RetireChange[]; home: string; harness: string } },
   ) => {
     const got = defaults.get();
-    const ids = got.kind === "read" ? (got.rotation?.rooms.map((one) => one.id) ?? []) : [];
-    const out = input.changes
-      .filter(
-        (one) => one.state === "done" && one.server === input.home && ids.includes(one.provider),
-      )
-      .map((one) => one.provider);
-    if (!out.length) return "";
+    if (got.kind !== "read") return "";
 
-    const said = await useInRolling.run({ input: { providers: out, on: false } });
+    const gone = input.changes
+      .filter((one) => one.state === "done" && one.server === input.home)
+      .map((one) => one.provider);
+    const rolling = got.rotation?.rooms.map((one) => one.id) ?? [];
+    const out = gone.filter((id) => rolling.includes(id));
+    const lead = nextLead.run({
+      input: { lead: got.lead.provider, gone, rolling, harness: input.harness },
+    });
+    if (!out.length && lead === undefined) return "";
+
+    const said = await useInRolling.run({ input: { providers: out, on: false, lead } });
     return said.kind === "refused" ? said.why : "";
   },
 });
@@ -461,7 +502,7 @@ const runChanges = operation({
       draft.set({ ...draft.get(), changes: [...changes] });
     }
 
-    const rolled = await leaveRolling.run({ input: { changes, home } });
+    const rolled = await leaveRolling.run({ input: { changes, home, harness: was.harness } });
     draft.set({ ...draft.get(), rolled });
     return changes;
   },

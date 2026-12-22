@@ -27,7 +27,7 @@ import {
   setRetire,
 } from "@/paseo/account-retire";
 import { AccountsSection } from "@/paseo/accounts-tab";
-import { readEngines } from "@/paseo/engines";
+import { readEngines, saveEngines } from "@/paseo/engines";
 import { readHarnesses } from "@/paseo/harness";
 import { cli } from "@/paseo/profile-cli.server";
 import { readProfiles } from "@/paseo/profiles";
@@ -393,20 +393,35 @@ test("phone: Pause with nothing on it only confirms; it is off on every server, 
 
   try {
     // Max's profile on this server is "work", which the test server's rolling holds (with "claude")
-    agents.home = [];
-    agents.lab = [];
-    const home = providers.home ?? {};
-    home.work = profile();
-    delete home["claude-max"];
-    loginsNow.book = {
-      ...loginsNow.book,
-      logins: loginsNow.book.logins.map((one) =>
-        one.key === "sub-max"
-          ? { ...one, places: [place("home", "work"), place("lab", "claude-max")] }
-          : one,
-      ),
+    const onWork = () => {
+      agents.home = [];
+      agents.lab = [];
+
+      const home = providers.home ?? {};
+      home.work = profile();
+      delete home["claude-max"];
+
+      loginsNow.book = {
+        ...loginsNow.book,
+        logins: loginsNow.book.logins.map((one) =>
+          one.key === "sub-max"
+            ? { ...one, places: [place("home", "work"), place("lab", "claude-max")] }
+            : one,
+        ),
+      };
     };
+    onWork();
     await live.run(readLogins, { input: {} });
+    // the default lead runs on Max ("work") too: it goes to the account left in the rolling
+    await live.run(saveEngines, {
+      input: {
+        lead: { provider: "work", model: "opus" },
+        mode: "auto",
+        thinking: "high",
+        rotation: { accounts: ["claude", "work"], switchAt: 95, fallback: [] },
+      },
+    });
+    await live.run(readEngines, { input: {} });
     const before = enginesChanges.length;
 
     expect(await live.run(openRetire, { input: { key: "sub-max", mode: "pause" } })).toEqual({
@@ -436,6 +451,7 @@ test("phone: Pause with nothing on it only confirms; it is off on every server, 
     expect(providers.lab?.["claude-max"]?.enabled).toBe(false);
     expect(enginesChanges.length).toBe(before + 1);
     expect(enginesChanges.at(-1)?.rotation?.accounts).toEqual(["claude"]);
+    expect(enginesChanges.at(-1)?.lead).toEqual({ provider: "claude", model: "opus" });
     expect(live.resolve(retireDraft).rolled).toBe("");
   } finally {
     await close();

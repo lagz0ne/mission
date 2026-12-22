@@ -175,6 +175,8 @@ export const useInRolling = operation({
     providers: z.array(z.string()),
     on: z.boolean(),
     first: z.optional(z.boolean()),
+    /** the account the default lead goes to instead (its model stays) */
+    lead: z.optional(z.string()),
   }),
   depends: { defaults: enginesDefaults.controller, saveEngines, rollingNext },
   run: async ({ defaults, saveEngines, rollingNext }, { input }) => {
@@ -186,9 +188,15 @@ export const useInRolling = operation({
       } as const;
     }
 
-    const rotation = rollingNext.run({ input: { rotation: got.rotation, ...input } });
+    const { lead, ...change } = input;
+    const rotation = rollingNext.run({ input: { rotation: got.rotation, ...change } });
     return saveEngines.run({
-      input: { lead: got.lead, mode: got.mode, thinking: got.thinking, rotation },
+      input: {
+        lead: lead ? { ...got.lead, provider: lead } : got.lead,
+        mode: got.mode,
+        thinking: got.thinking,
+        rotation,
+      },
     });
   },
 });
