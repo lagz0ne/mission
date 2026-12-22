@@ -23,7 +23,7 @@ interface Row {
 /** One board row of a mission: its ledger is read once. */
 export const brow = operation({
   label: "board.row",
-  depends: { order, text, split, lfile, readLedger, lstate, legs, proven, contextTokens, doerOf, pageText },
+  depends: { order, text, split, lfile, readLedger, lstate, legs, proven, contextTokens, doerOf, pageText, doerCell, doerK },
   run: (d, { input }: Operation.Ctx<{ key: string; id: string; gen: string; st: string; A?: readonly PortAgent[] }>): Row => {
     const t = d.text, cmp = d.order.cmp, m = d.split.run({ input: input.key });
     const all = d.readLedger.run({ input: d.lfile.run({ input: m }) }), S0 = d.lstate.run({ input: all });
@@ -33,7 +33,7 @@ export const brow = operation({
     for (const l of said) if (cmp(l.t ?? null, lastT) > 0) lastT = String(l.t);
     const doer = d.doerOf.run({ input: { A: input.A ?? [], m, page: d.pageText.run({ input: m }) } });
     return {
-      doer: doerCell(doer), dctx: doerK(doer),
+      doer: d.doerCell.run({ input: doer }), dctx: d.doerK.run({ input: doer }),
       ps: `${m.p}/${m.s}`, slug: m.s, id: input.id.slice(0, 7), gen: input.gen, st: input.st, ctx: Math.trunc(d.contextTokens.run({ input: input.id }) / 1000),
       done: R.filter((l) => l.state === "done").length, n: R.length,
       proven: R.filter((l) => l.state === "done" && d.proven.run({ input: { st: S0, leg: l.leg } })).length,
@@ -189,7 +189,7 @@ const STATUS_W = [7, 24, 8, 8, 20, 4, 10, 6];
 /** status [project/slug] */
 export const cmdStatus = operation({
   label: "cmd.status",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, lsRows, readLedger, legs, roadShort, contextTokens, git: worktreeGit, doerOf, pageText },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, lsRows, readLedger, legs, roadShort, contextTokens, git: worktreeGit, doerOf, pageText, doerCell, doerK },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     const t = d.text, h = d.host.get(), now = clock.currentTimeMillis();
     const want: Record<string, string> = { role: "lead" };
@@ -205,8 +205,8 @@ export const cmdStatus = operation({
       const born = Date.parse(r.createdAt.replace(/\.[0-9]+Z$/, "Z")), age = Number.isNaN(born) ? "" : String(Math.floor((now - born) / 3600_000));
       let page = "";
       try { page = d.pageText.run({ input: d.split.run({ input: `${pr}/${mi}` }) }); } catch (err) { if (!(err instanceof Die)) throw err; }
-      const doer = d.doerOf.run({ input: { A: all, m: { p: pr, s: mi }, page } }), dk = doerK(doer);
-      const v = [pr, mi, id.slice(0, 7), st, doerCell(doer), gen, `${Math.trunc(d.contextTokens.run({ input: id }) / 1000)}k/${dk === null ? "-" : `${dk}k`}`, age, road];
+      const doer = d.doerOf.run({ input: { A: all, m: { p: pr, s: mi }, page } }), dk = d.doerK.run({ input: doer });
+      const v = [pr, mi, id.slice(0, 7), st, d.doerCell.run({ input: doer }), gen, `${Math.trunc(d.contextTokens.run({ input: id }) / 1000)}k/${dk === null ? "-" : `${dk}k`}`, age, road];
       h.say(v.map((x, i) => (i < STATUS_W.length ? t.padBytes(x, STATUS_W[i] ?? 0) : x)).join(" "));
       let wl = "";
       try { wl = await d.git.status(d.cfg.home, d.split.run({ input: `${pr}/${mi}` })); } catch (err) { if (!(err instanceof Die)) throw err; }

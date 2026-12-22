@@ -823,7 +823,7 @@ export const dirtyOf = operation({
 /** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -865,7 +865,7 @@ export const cmdRetire = operation({
     // the doer goes with its lead (the pair, mission/mediator-2): Paseo's archive ends its turn, as a lead's
     // background doers too (view all), and the one the page names (pair.ts doersToRetire)
     const ofMission = (pid: string): boolean => { const l = t.get(d.agentRecords.run({ input: { id: pid, exact: true } })[0] ?? null, "labels"); return t.S(t.get(l, "project")) === m.p && t.S(t.get(l, "mission")) === m.s; };
-    for (const x of doersToRetire(await P.agents("all"), m, d.pageText.run({ input: m }), ids, ofMission)) {
+    for (const x of d.doersToRetire.run({ input: { A: await P.agents("all"), m, page: d.pageText.run({ input: m }), leads: ids, ours: ofMission } })) {
       let at = "";
       try { at = await P.archiveAgent(x.id); } catch (err) {
         h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
