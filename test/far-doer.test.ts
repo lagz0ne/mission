@@ -174,9 +174,9 @@ const cmd = join(import.meta.dir, "..", "cmds", "mission.ts"), proj = join(dir, 
 const env = { PATH: dirname(process.execPath) + ":/usr/bin:/bin", HOME: dir, MISSION_CONFIG: join(dir, "config.json"), MISSION_NOW: "1797235200" };
 const mission = (argv: string[], more: Record<string, string>) => spawnSync(process.execPath, [cmd, ...argv], { env: { ...env, ...more }, cwd: proj, encoding: "utf8" });
 const byOf = (key: string): string[] => readFileSync(join(ledgers, "proj", key + ".jsonl"), "utf8").trim().split("\n").map((l) => (JSON.parse(l) as { by: string }).by);
-const localAgent = (id: string, labels: Record<string, string>): void => {
+const localAgent = (id: string, labels: Record<string, string>, metadata: Record<string, unknown> = {}): void => {
   mkdirSync(join(lph, "agents", "w"), { recursive: true });
-  writeFileSync(join(lph, "agents", "w", id + ".json"), JSON.stringify({ id, labels, lastStatus: "running" }));
+  writeFileSync(join(lph, "agents", "w", id + ".json"), JSON.stringify({ id, labels, metadata, lastStatus: "running" }));
 };
 
 beforeAll(() => {
@@ -190,24 +190,31 @@ test("home: a far doer's write is recorded with the doer as actor, only under it
   tokenStore(leadTokensFile(ledgers)).mint({ mission: "proj/far", agentId: "lead-far1", serverId: "srv_b", name: "hostb" });
   const far = { MISSION_FAR_MISSION: "proj/far", MISSION_FAR_HOST: "srv_b", PASEO_AGENT_ID: "lead-far1" };
   expect(mission(["leg", "proj/far", "build", "now", "the build"], far).status).toBe(0);
-  const r = mission(["leg", "proj/far", "test", "next", "the test"], { ...far, MISSION_FAR_DOER: "doer-far1" });
+  expect(mission(["leg", "proj/far", "test", "next", "the test"], far).status).toBe(0);
+  // the doer word narrows the token to a doer (roles-build): it takes a next leg, and does not shape the road
+  const r = mission(["leg", "proj/far", "test", "now"], { ...far, MISSION_FAR_DOER: "doer-far1" });
   expect(r.stderr).toBe("");
   expect(r.status).toBe(0);
-  expect(byOf("far")).toEqual(["paseo-lead-fa@hostb", "paseo-doer-fa@hostb"]);
+  expect(byOf("far")).toEqual(["paseo-lead-fa@hostb", "paseo-lead-fa@hostb", "paseo-doer-fa@hostb"]);
+  const shape = mission(["leg", "proj/far", "ship", "next", "the ship"], { ...far, MISSION_FAR_DOER: "doer-far1" });
+  expect(shape.stderr).toBe("mission: a doer cannot move a leg to next of proj/far. Put it in your report to the lead.\n");
   // the doer word with no lead's token is nobody's
   const forged = mission(["leg", "proj/far", "x", "next", "x"], { ...far, PASEO_AGENT_ID: "someone", MISSION_FAR_DOER: "doer-far1" });
   expect(forged.status).not.toBe(0);
   expect(forged.stderr).toContain("Your mission is none");
 });
 
-test("local: a doer writes its own mission by its labels; a doer of another mission is refused", () => {
-  localAgent("lead-one1", { project: "proj", mission: "one", role: "lead" });
+test("local: the doer the page names writes its own mission; a doer of another mission is refused", () => {
+  // the lead as mission start tags it; the doer as the page's Doer: line names it (roles-build)
+  localAgent("lead-one1", { project: "proj", mission: "one", role: "lead" }, { mission: { key: "proj/one" } });
   localAgent("doer-one1", { project: "proj", mission: "one", role: "doer", "paseo.parent-agent-id": "lead-one1" });
   localAgent("doer-two1", { project: "proj", mission: "two", role: "doer", "paseo.parent-agent-id": "lead-one1" });
-  const ok = mission(["leg", "proj/one", "build", "now", "the build"], { PASEO_AGENT_ID: "doer-one1" });
+  writeFileSync(join(proj, "docs", "handoff", "one.md"), "# one\n\nDoer: doer-one1 (2026-12-22).\n");
+  expect(mission(["leg", "proj/one", "build", "next", "the build"], { PASEO_AGENT_ID: "lead-one1" }).status).toBe(0);
+  const ok = mission(["leg", "proj/one", "build", "now"], { PASEO_AGENT_ID: "doer-one1" });
   expect(ok.stderr).toBe("");
   expect(ok.status).toBe(0);
-  expect(byOf("one")).toEqual(["paseo-doer-on"]);
+  expect(byOf("one")).toEqual(["paseo-lead-on", "paseo-doer-on"]);
   const no = mission(["leg", "proj/one", "x", "next", "x"], { PASEO_AGENT_ID: "doer-two1" });
   expect(no.status).not.toBe(0);
   expect(no.stderr).toContain("Your mission is proj/two");

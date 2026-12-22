@@ -11,6 +11,7 @@ import { landed } from "./landed.ts";
 import { text } from "./text.ts";
 import type { CheckRun, FarLeadInfo } from "./types.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
+import { gate } from "./who.ts";
 
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as a six-sign escape), added to the file. */
 export const append = operation({
@@ -113,7 +114,7 @@ type Kind = "open" | "step" | "close";
 /** open, log and close: one line in the ledger of a stream, and the check of the stream run where it must. */
 export const ladd = operation({
   label: "ledger.add",
-  depends: { host: host.required, text, split, lfile, readLedger, legs, lstate, scope, pkind, runCheck, addResult, append, actor },
+  depends: { host: host.required, text, split, lfile, readLedger, legs, lstate, scope, gate, pkind, runCheck, addResult, append, actor },
   run: async (d, { input, clock }: Operation.Ctx<{ kind: Kind; argv: string[] }>): Promise<void> => {
     const t = d.text, a = input.argv, kind = input.kind, m = d.split.run({ input: a[0] });
     const stream = a[1], txt = a[2] ?? "", rest = a.slice(3);
@@ -132,6 +133,9 @@ export const ladd = operation({
     const f = d.lfile.run({ input: m });
     if (leg !== "" && !d.legs.run({ input: d.readLedger.run({ input: f }) }).some((l) => l.leg === leg)) throw new Die(`no leg ${leg} on the road. Add it: mission leg ${m.p}/${m.s} ${leg} next "<what>"`);
     d.scope.run({ input: m });
+    // the level gate (roles-build.2): a log goes on any stream; open and close, for a doer, only on a leg it took
+    const on = d.lstate.run({ input: d.readLedger.run({ input: f }) }).find((x) => x.stream === stream)?.leg ?? "";
+    d.gate.run({ input: { m, a: { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] } } });
     let cur = "", pk: Proof | "" = "", base = "", offline = "";
     if (stream === "-") {
       if (kind !== "step") throw new Die(`stream - is the mission note. Use: mission log ${m.p}/${m.s} - "<text>"`);
@@ -174,7 +178,7 @@ export const ladd = operation({
 /** ledger <project/slug> [--verify] [--all] */
 export const cmdLedger = operation({
   label: "cmd.ledger",
-  depends: { host: host.required, text, split, lfile, hasData, readLedger, lstate, ledgerShow, scope, pkind, runCheck, addResult },
+  depends: { host: host.required, text, split, lfile, hasData, readLedger, lstate, ledgerShow, scope, gate, pkind, runCheck, addResult },
   run: async (d, { input: a }: { input: string[] }): Promise<void> => {
     const t = d.text, h = d.host.get(), m = d.split.run({ input: a[0] });
     let verify = false, all = false;
@@ -186,7 +190,7 @@ export const cmdLedger = operation({
     if (verify) {
       h.say(""); h.say("checks:");
       let mayWrite = true;
-      try { d.scope.run({ input: m }); } catch { mayWrite = false; }
+      try { d.scope.run({ input: m }); d.gate.run({ input: { m, a: { cmd: "ledger", state: "--verify" } } }); } catch { mayWrite = false; }
       // the open streams, and the dw.<n> streams closed too: a Done-when item stays proven only while its check passes
       for (const x of d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => (x.open || DW.test(x.stream)) && x.check !== "")) {
         // every check runs as written, as open and close run it (the human, 12-15: the bash CLI passed it through jq @tsv
@@ -241,8 +245,8 @@ export const missionPage = operation({
 /** leg <project/slug> <leg> done|now|next|ask|cut "<what>" [--after <leg>] [--waits <leg>[,<leg>]] [--under <leg>] */
 export const cmdLeg = operation({
   label: "cmd.leg",
-  depends: { host: host.required, text, split, lfile, readLedger, legs, legSpan, lstate, scope, append, actor, missionPage },
-  run: (d, { input: a, clock }: Operation.Ctx<string[]>): void => {
+  depends: { host: host.required, text, split, lfile, readLedger, legs, legSpan, lstate, scope, gate, append, actor, missionPage },
+  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, m = d.split.run({ input: a[0] });
     const id = a[1], state = a[2];
     if (id === undefined) throw new Die("give <leg>, such as p6");
@@ -305,8 +309,14 @@ export const cmdLeg = operation({
       if (mine !== theirs) throw new Die(`--after orders legs on one branch: ${after} is ${theirs === null ? "on the trunk" : `under ${theirs}`}, ${id} ${mine === null ? "is on the trunk" : `goes under ${mine}`}`);
     }
     d.scope.run({ input: m });
+    const act = { cmd: "leg", state, leg: id, text: a[3] ?? "", flags: [...(after !== "" ? ["--after"] : []), ...(waits !== undefined ? ["--waits"] : []), ...(under !== undefined ? ["--under"] : [])] };
     const line = { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}), ...(under !== undefined ? { under } : {}) };
-    d.append.run({ input: { file: f, line } });
+    // a doer's now is one atomic step: under the road's lock, the leg is still next with no owner, so one doer wins
+    if (d.gate.run({ input: { m, a: act } }).role === "doer" && state === "now") {
+      const free = await d.host.get().flock(`${f}.road.lock`, 20);
+      if (free === "busy") throw new Die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`);
+      try { d.gate.run({ input: { m, a: act } }); d.append.run({ input: { file: f, line } }); } finally { await free(); }
+    } else d.append.run({ input: { file: f, line } });
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}${under ? `, under ${under}` : ""}\n`);
     // a leg that goes now: its 2 newest notes of this life, so the lead starts from what it learned (note-kinds, 12-04)
     if (state === "now") {
@@ -401,7 +411,7 @@ export const cmdLeg = operation({
  *  binary shows), kept on a leg of the road. A ledger line with no stream: stream and road readers pass over it. */
 export const cmdNote = operation({
   label: "cmd.note",
-  depends: { host: host.required, text, split, lfile, readLedger, legs, scope, append, actor },
+  depends: { host: host.required, text, split, lfile, readLedger, legs, scope, gate, append, actor },
   run: (d, { input: a, clock }: Operation.Ctx<string[]>): void => {
     const t = d.text, m = d.split.run({ input: a[0] });
     const id = a[1], txt = a[2] ?? "";
@@ -410,6 +420,7 @@ export const cmdNote = operation({
     if (a.length > 3) throw new Die(`unknown: ${a[3]}`);
     if ([...txt].length > NOTE_MAX) throw new Die(`a note is at most ${NOTE_MAX} signs: put long output in a file and note its path`);
     d.scope.run({ input: m });
+    d.gate.run({ input: { m, a: { cmd: "note", leg: id } } });
     const f = d.lfile.run({ input: m }), lines = d.readLedger.run({ input: f });
     const g = d.legs.run({ input: lines }).find((l) => l.leg === id);
     if (!g) throw new Die(`no leg ${id} on the road`);

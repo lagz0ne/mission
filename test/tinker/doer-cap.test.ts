@@ -105,7 +105,7 @@ beforeAll(() => {
   spawnSync("git", ["init", "-q", "-b", "main", proj]);
   writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, ledgerDir: ledgers, paseoHome: lph }));
   handoff("Doer: doer-one1 (2026-12-22).");
-  agent("lead-one1", { project: "proj", mission: "one", role: "lead" }, "2026-12-22T00:00:00Z");
+  agent("lead-one1", { project: "proj", mission: "one", role: "lead" }, "2026-12-22T00:00:00Z", { metadata: { mission: { key: "proj/one" } } });
   // older doers that no longer count: one archived, one closed
   agent("doer-gone", doer, "2026-12-21T00:00:00Z", { archivedAt: "2026-12-21T12:00:00Z", lastStatus: "closed" });
   agent("doer-shut", doer, "2026-12-21T01:00:00Z", { lastStatus: "closed" });

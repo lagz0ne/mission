@@ -25,14 +25,14 @@ const main = operation({
     cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
-    d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty ? { tty: true } : {}), ...(input.farDoer ? { farDoer: true } : {}) });
+    d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}) });
     const [c = "", ...a] = input.argv;
     try {
       let code: number | void = 0;
       switch (c) {
         case "open": case "log": case "close": await d.ladd.run({ input: { kind: c === "log" ? "step" : c, argv: a } }); break;
         case "ledger": await d.cmdLedger.run({ input: a }); break;
-        case "leg": if (a[0] === "show") d.cmdLegShow.run({ input: a.slice(1) }); else d.cmdLeg.run({ input: a }); break;
+        case "leg": if (a[0] === "show") d.cmdLegShow.run({ input: a.slice(1) }); else await d.cmdLeg.run({ input: a }); break;
         case "note": d.cmdNote.run({ input: a }); break;
         case "road": d.cmdRoad.run({ input: a }); break;
         case "rules": d.cmdRules.run({ input: a }); break;

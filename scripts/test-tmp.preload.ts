@@ -33,6 +33,9 @@ sweep();
 
 const run = mkdtempSync(join(base, "mt-"));
 for (const k of ["TMPDIR", "TMP", "TEMP"]) process.env[k] = run;
+// a mission command a test spawns with no agent id is the human, as at a terminal (roles-build.2: with no id and no
+// terminal it reads only); a test of that unsets it
+process.env.MISSION_HUMAN = "1";
 
 const clean = (): void => { try { rmSync(run, { recursive: true, force: true }); } catch { /* the sweep of a later run takes it */ } };
 // afterAll in a preload runs once, after every file; bun test does not always fire "exit", so that is a fallback only.

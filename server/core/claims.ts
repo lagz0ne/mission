@@ -11,6 +11,7 @@ import { bashKeys, cmp, collate, iso, padBytes, S, sl } from "./jq.ts";
 import { type Line, parseLedger, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
 import { flock } from "./lock.ts";
+import { gate } from "./who.ts";
 
 interface Claim { path: string; leg: string; by: string }
 
@@ -270,6 +271,7 @@ export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
   const m = split(c, a[0]), { args, leg } = claimArgs(a);
   if (args.length === 0) die("give a file or a folder");
   scope(c, m);
+  gate(c, m, { cmd: "claim", leg });
   const dir = join(c.cfg.ledgerDir, m.p);
   mkdirSync(dir, { recursive: true });
   // git needs no lock: read the worktrees first, so a slow disk does not hold the claims of the project
@@ -333,6 +335,7 @@ export async function cmdFree(c: Ctx, a: string[]): Promise<void> {
   const m = split(c, a[0]), { args, leg } = claimArgs(a);
   if (!leg && args.length === 0) throw new Die("give a file or a folder, or --all");
   scope(c, m);
+  gate(c, m, { cmd: "free", leg });
   const dir = join(c.cfg.ledgerDir, m.p);
   if (leg) mkdirSync(dir, { recursive: true });
   const unlock = leg ? await flock(join(dir, ".claims.lock"), 20, () => die(`another claim in ${m.p} runs now. Try again.`)) : undefined;

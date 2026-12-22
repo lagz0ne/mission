@@ -248,7 +248,7 @@ function rebuildWorld(): Config {
   for (const [v, t] of [["v1", NOW - 7200_000], ["v2", NOW - 3600_000]] as const)
     put(join(ROOT, "ledgers", "_reporter", "alpha", "decisions", `${m2}.${q[1]}.${v}.md`), GOOD_CARD(`${m2}.${q[1]}`) + "**Decided:** A, by the human\n", t);
   for (const a of A.all) {
-    put(join(ROOT, "home", ".paseo", "agents", "d1", a.id + ".json"), JSON.stringify({ id: a.id, labels: a.labels, persistence: { sessionId: a.sessionId } }));
+    put(join(ROOT, "home", ".paseo", "agents", "d1", a.id + ".json"), JSON.stringify({ id: a.id, labels: a.labels, metadata: a.metadata, persistence: { sessionId: a.sessionId } }));
     put(join(ROOT, "home", ".claude", "projects", "p1", a.sessionId + ".jsonl"),
       JSON.stringify({ type: "user", message: { content: "hello" } }) + "\n"
       + JSON.stringify({ type: "assistant", timestamp: "2026-12-01T03:00:00.000Z", message: { id: "m1", model: "a-model", usage: { input_tokens: 1000, cache_read_input_tokens: a.ctx - 3000, cache_creation_input_tokens: 2000 }, content: [{ type: "text", text: "WAITING: jobs - none" }] } }) + "\n");

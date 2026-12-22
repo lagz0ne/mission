@@ -137,7 +137,11 @@ export const mediated = (s: string): string => s
   })
   .split(OLD_LONG).join("Long run. Start as mediator. Repeat until stopped.\n")
   .replace(OLD_FIRST, (_, slug: string) => `Write the mission page at the top of docs/handoff/${slug}.md. Use docs/handoff/README.md for the rest.\nGet the human's yes before anyone builds.\n`);
-export const questioned = (s: string, argv: readonly string[] = []): string => paired(mediated(recalled(sixed(s))), argv);
+export const questioned = (s: string, argv: readonly string[] = []): string => paired(mediated(recalled(sixed(roled(s)))), argv);
+/** "board of a day" step 4: the human writes the line the untagged lead l2 wrote for the bash CLI (roles-build.2: a lead
+ *  that mission start did not tag reads only; test/paseo-cases.ts). */
+const roled = (s: string): string => s.replace('{"t":"2026-12-01T04:04:00Z","by":"paseo-5555555","stream":"ask-', '{"t":"2026-12-01T04:04:00Z","by":"human","stream":"ask-')
+  .replace(/^(- ask-[a-z-]+ \(since 12-01T04:04, last 12-01T04:04 by )paseo-5555555(\): the lead read the answer)/m, "$1human$2");
 const sixed = (s: string): string => {
   if (!s.includes(OLD_Q) && !s.includes(OLD_W)) return s;
   const key = /mission retire (\S+?)\.\n/.exec(s)?.[1] ?? "KEY";

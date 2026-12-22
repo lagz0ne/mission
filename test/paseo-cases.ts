@@ -15,9 +15,11 @@ export function paseoCases(fx: Fx): Case[] {
     { name: "list", steps: [s("list")] },
     { name: "board", steps: [s("board"), s("board", "alpha"), s("board", "beta"), s("board", "gamma"), s("board", "zeta")] },
     // the parts of the board that need a story: an answer, a line of the lead after it, a message with no line after it, checks that fail
+    // step 4: the bash CLI ran it as the lead l2, which mission start never tagged; such a lead reads only now
+    // (roles-build.2, the human's yes 12-22 04:2x), so the human writes that line (golden-delta.ts roled)
     { name: "board of a day", steps: [
       later(1, as(A.rep.id, "open", "alpha/reporter", `ask.${m2}.${q0}`, "the question of the lead, as a card")), later(2, as(A.rep.id, "close", "alpha/reporter", `ask.${m2}.${q0}`, "answered: A")),
-      later(3, s("board", "alpha")), later(4, as(A.l2.id, "open", a2, `ask-${q0}`, "the lead read the answer and goes on with A")), later(5, s("board", "alpha")),
+      later(3, s("board", "alpha")), later(4, s("open", a2, `ask-${q0}`, "the lead read the answer and goes on with A")), later(5, s("board", "alpha")),
       later(6, as(A.rep.id, "send", a2, "the human asks: when is it done?")), later(6, as(A.rep.id, "send", a2, "which leg is next?", "--ask")), later(7, s("board", "alpha")), later(7, s("board")),
       later(8, s("open", a2, "slow", "a check that takes too long", "--check", "sleep 3"), { MISSION_CHECK_TIMEOUT: "1" }),
       later(8, s("open", a2, "flip", "a check that passes now and fails later", "--check", `test ! -f ${flag}`, "--baseline-ok", "the card is not there yet")),

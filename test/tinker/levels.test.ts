@@ -1,0 +1,125 @@
+// Levels (mission/mediator-2 roles-build.2; docs/research/mediator-2/roles.md "Levels"): one map from a command to its
+// lowest level, one compare, and a doer's own rules: a note on any leg; now takes only a next leg on the road whose
+// waits are done, as it is; done only by the leg's owner after a passing check; open, close, claim and free only on a
+// leg it took. Both cores say the same: the mission command (src/mission) on proj/one, the plugin's core (server/core)
+// on proj/two, each step in both, the lines compared with the mission's name swapped.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+
+import { type Opener, paseoLink } from "../../cmds/link.ts";
+import { runCli } from "../../server/core/cli.ts";
+import { loadConfig } from "../../server/core/config.ts";
+import { disk } from "../../server/disk.ts";
+import { hostOf } from "../../src/mission/deps.ts";
+import { mission as missionApp } from "../../src/mission/index.ts";
+import type { Host } from "../../src/mission/types.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "levels-")), proj = join(dir, "proj"), ledgers = join(dir, "ledgers"), ph = join(dir, "ph");
+const flag = join(dir, "built");
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const cfg = () => loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
+
+/** The mission command as cmds/mission.ts runs it, in this process so its exits count. */
+const app = async (argv: string[], id: string, tty: boolean): Promise<{ code: number; err: string }> => {
+  const said = { err: "" };
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: () => {}, say: () => {}, err: (t) => { said.err += t; } }) });
+  const none = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => { throw new Error("no Paseo here"); } }) });
+  const a = missionApp({ cfg: { ...cfg(), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: none }) });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
+  try { return { code: await live.run(a.main, { input: { argv, agentId: id, taskActor: "", cwd: proj, tty } }), err: said.err }; } finally { await live.close(); }
+};
+/** The plugin's core, on the twin mission. */
+const core = async (argv: string[], id: string, tty: boolean): Promise<{ code: number; err: string }> => {
+  const r = await runCli(argv, { cfg: cfg(), agentId: id, tty, cwd: proj, now: () => Date.now(), paseo: async () => { throw new Error("no Paseo here"); },
+    check: async (d, cmd) => { const x = spawnSync("bash", ["-c", cmd], { cwd: d, encoding: "utf8" }); return { rc: x.status ?? 1, out: x.stdout + x.stderr }; } });
+  return { code: r.code === 0 ? 0 : 1, err: r.stderr };
+};
+const twin = (s: string): string => s.replaceAll("proj/one", "proj/two").replaceAll("one-", "two-");
+const back = (s: string): string => s.replaceAll("proj/two", "proj/one").replaceAll("two-", "one-");
+/** One step, in both cores: the same code and the same line. who: the agent's id on proj/one ("" for none). */
+const both = async (who: string, argv: string[], tty = false): Promise<{ code: number; err: string }> => {
+  const a = await app(argv, who, tty), b = await core(argv.map(twin), twin(who), tty);
+  const one = { code: a.code === 0 ? 0 : 1, err: a.err };
+  expect({ argv, ...one }).toEqual({ argv, code: b.code, err: back(b.err) });
+  return one;
+};
+const said = async (who: string, argv: string[], line: string): Promise<void> => {
+  expect(await both(who, argv)).toEqual({ code: 1, err: `mission: ${line}\n` });
+};
+const ok = async (who: string, argv: string[], tty = false): Promise<void> => { expect(await both(who, argv, tty)).toEqual({ code: 0, err: "" }); };
+const agent = (id: string, labels: Record<string, string>, metadata: Record<string, unknown> = {}): void => {
+  writeFileSync(join(ph, "agents", "w", id + ".json"), JSON.stringify({ id, labels, metadata, createdAt: "2026-12-22T00:00:00Z", lastStatus: "idle", archivedAt: null }));
+};
+const lines = (s: string): Record<string, unknown>[] => readFileSync(join(ledgers, "proj", s + ".jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+
+beforeAll(async () => {
+  mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
+  mkdirSync(join(ph, "agents", "w"), { recursive: true });
+  spawnSync("git", ["init", "-q", "-b", "main", proj]);
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, ledgerDir: ledgers, paseoHome: ph }));
+  for (const s of ["one", "two"]) {
+    writeFileSync(join(proj, "docs", "handoff", s + ".md"), `# ${s}\n\nDoer: ${s}-doer (2026-12-22).\n`);
+    agent(`${s}-lead`, { project: "proj", mission: s, role: "lead", gen: "1" }, { mission: { key: `proj/${s}`, project: "proj", slug: s, gen: "1" } });
+    agent(`${s}-doer`, { project: "proj", mission: s, role: "doer", "paseo.parent-agent-id": `${s}-lead` });
+    agent(`${s}-help`, { "paseo.parent-agent-id": `${s}-lead` });
+  }
+  // the road, by the lead: a and d next, b next and waits on an ask, c now (the lead's own)
+  for (const [leg, state, more] of [["ask1", "ask", []], ["a", "next", []], ["b", "next", ["--waits", "ask1"]], ["c", "now", []], ["d", "next", []]] as const)
+    await ok("one-lead", ["leg", "proj/one", leg, state, `leg ${leg}`, ...more]);
+});
+
+test("a doer: a note on any leg; never the road's shape", async () => {
+  await ok("one-doer", ["log", "proj/one", "-", "found: the build is slow"]);
+  expect((await app(["note", "proj/one", "c", "found: c needs the cache"], "one-doer", false)).code).toBe(0);
+  await said("one-doer", ["leg", "proj/one", "c", "cut"], "a doer cannot cut a leg of proj/one. Put it in your report to the lead.");
+  await said("one-doer", ["leg", "proj/one", "a", "next"], "a doer cannot move a leg to next of proj/one. Put it in your report to the lead.");
+  await said("one-doer", ["leg", "proj/one", "a", "now", "", "--after", "d"], "a doer cannot move a leg of proj/one. Put it in your report to the lead.");
+});
+
+test("a doer's now: only a next leg on the road, ready, as it is", async () => {
+  await said("one-doer", ["leg", "proj/one", "new1", "now", "a leg of my own"], "new1 is not on the road of proj/one: a doer takes only a leg that is there. Put it in your report to the lead.");
+  await said("one-doer", ["leg", "proj/one", "c", "now"], "c is now: a doer takes only a next leg. See the next legs: mission road proj/one");
+  await said("one-doer", ["leg", "proj/one", "b", "now"], "b waits on ask1 (ask): not ready. Take another next leg, or tell the lead.");
+  await said("one-doer", ["leg", "proj/one", "a", "now", "a better text"], "a doer takes a leg as it is: give no text. Put a change in your report to the lead.");
+  await said("one-doer", ["open", "proj/one", "s1", "the work"], "a doer may open a stream only on a leg it took: add --leg <leg>. Take a next leg first: mission leg proj/one <leg> now");
+  await said("one-doer", ["open", "proj/one", "s1", "the work", "--leg", "c"], "c is not yours (its owner: paseo-one-lea): open a stream only on a leg you took with now.");
+  await said("one-doer", ["claim", "proj/one", "x.ts"], "a doer may claim files only on a leg it took: add --leg <leg>. Take a next leg first: mission leg proj/one <leg> now");
+  await said("one-doer", ["free", "proj/one", "--leg", "c"], "c is not yours (its owner: paseo-one-lea): free files only on a leg you took with now.");
+  await ok("one-doer", ["leg", "proj/one", "a", "now"]);
+  // a stream on the lead's leg: the doer notes on it, and does not change its check, move it or close it (codex, roles-build.2)
+  await ok("one-lead", ["open", "proj/one", "c.1", "the lead's work", "--leg", "c"]);
+  await ok("one-doer", ["log", "proj/one", "c.1", "found: a note on the lead's stream"]);
+  await said("one-doer", ["log", "proj/one", "c.1", "x", "--check", "true"], "c is not yours (its owner: paseo-one-lea): change a stream's check only on a leg you took with now.");
+  await said("one-doer", ["log", "proj/one", "c.1", "x", "--leg", "a"], "c is not yours (its owner: paseo-one-lea): move a stream to a leg only on a leg you took with now.");
+  await said("one-doer", ["close", "proj/one", "c.1", "done", "--leg", "a"], "c is not yours (its owner: paseo-one-lea): close a stream only on a leg you took with now.");
+  expect(lines("one").filter((l) => l.kind === "leg" && l.leg === "a").map((l) => [l.state, l.by])).toEqual([["next", "paseo-one-lea"], ["now", "paseo-one-doe"]]);
+});
+
+test("a doer's done: on its own leg, after a passing check", async () => {
+  await said("one-doer", ["leg", "proj/one", "c", "done"], "c is not yours (its owner: paseo-one-lea): mark a leg done only on a leg you took with now.");
+  await said("one-doer", ["leg", "proj/one", "a", "done"], "a has no passing check yet: close a stream on it with a check that passes (--check \"<cmd>\"), then mark it done.");
+  rmSync(flag, { force: true });
+  await ok("one-doer", ["open", "proj/one", "a.1", "build it", "--leg", "a", "--check", `curl -sf file://${flag} >/dev/null`]);
+  writeFileSync(flag, "built");
+  await ok("one-doer", ["close", "proj/one", "a.1", "built"]);
+  await ok("one-doer", ["leg", "proj/one", "a", "done"]);
+  // its verify runs the checks and writes no result: that is the lead's
+  const before = lines("one").length;
+  expect((await both("one-doer", ["ledger", "proj/one", "--verify"])).code).toBe(0);
+  expect(lines("one").length).toBe(before);
+});
+
+test("an agent of the mission that is no doer (a helper) logs only; the lead and the human at a terminal do all", async () => {
+  await ok("one-help", ["log", "proj/one", "-", "a helper's line"]);
+  await said("one-help", ["open", "proj/one", "h1", "x", "--leg", "d"], "only its lead or a doer may open a stream of proj/one; agent one-hel is not the lead or a doer of proj/one: read only. Ask its lead: mission send proj/one \"...\"");
+  await said("one-help", ["leg", "proj/one", "d", "cut"], "only its lead may cut a leg of proj/one; agent one-hel is not the lead or a doer of proj/one: read only. Ask its lead: mission send proj/one \"...\"");
+  await said("", ["open", "proj/one", "h1", "x"], "only its lead or a doer may open a stream of proj/one; no agent id and no terminal: read only. Run it at a terminal, or as an agent of the mission");
+  await ok("", ["leg", "proj/one", "e", "next", "leg e"], true);
+  await ok("one-lead", ["leg", "proj/one", "e", "cut"]);
+});

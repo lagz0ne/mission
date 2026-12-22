@@ -111,7 +111,8 @@ for (const linked of [false, true]) {
 test("isolated local shell uses only its own ledger without a login PATH", async () => {
   const agents = join(root, ".paseo", "agents", "local");
   mkdirSync(agents, { recursive: true });
-  writeFileSync(join(agents, "shell.json"), JSON.stringify({ labels: { project: "alpha", mission: "probe" } }));
+  // a lead as mission start makes it: its labels, and the tag that names its mission (roles-build.2)
+  writeFileSync(join(agents, "shell.json"), JSON.stringify({ labels: { project: "alpha", mission: "probe", role: "lead" }, metadata: { mission: { key: "alpha/probe" } } }));
   const lead = await open("custom/acp", "create", { agentId: "shell" });
   const run = async (...args: string[]) => {
     const p = Bun.spawn([...lead.wrap, "/bin/sh", "-c", 'exec mission "$@"', "sh", ...args],
@@ -162,7 +163,7 @@ test("losing the lead role or a verified checkout revokes the old command", asyn
 test("isolated local tools run ledger checks in the lead's clean home", async () => {
   const dir = join(root, ".paseo", "agents", "local");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "probe.json"), JSON.stringify({ labels: { project: "alpha", mission: "probe" } }));
+  writeFileSync(join(dir, "probe.json"), JSON.stringify({ labels: { project: "alpha", mission: "probe", role: "lead" }, metadata: { mission: { key: "alpha/probe" } } }));
   const lead = await open("codex", "create");
   const tool = lead.tools.find((t: { name: string }) => t.name === "mission_open");
   const result = await tool.execute({

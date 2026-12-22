@@ -244,8 +244,9 @@ else {
     code = await live.run(app.main, { input: { argv, agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues
       ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}),
-      // only a real terminal is the human when no agent id is set (roles.md); a script, a pipe or a hook is not
-      ...(process.stdin.isTTY === true ? { tty: true } : {}) } });
+      // only a real terminal is the human when no agent id is set (roles.md); a script, a pipe or a hook is not, unless
+      // it says so with MISSION_HUMAN=1 (the human's own script, the tests); an agent has an id, so it never counts
+      tty: process.stdin.isTTY === true || (env.MISSION_HUMAN === "1" && !env.PASEO_AGENT_ID && !remote) } });
   } catch (e) { process.stderr.write(`mission: ${e instanceof Error ? e.message : String(e)}\n`); }
   // one line to the spool (ms: since this process started). Telemetry never fails a command.
   if (t !== null) {

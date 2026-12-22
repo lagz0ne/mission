@@ -5,6 +5,7 @@
 import { type Operation, operation, resource } from "@tinkered/core";
 
 import { actor, agentFiles, agentIndex, agentRecords, callerMission, globLedgers, lfile, scope, split, worktreeOf } from "./ctx.ts";
+import { gate } from "./who.ts";
 import { caller, cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { readLedger } from "./ledger.ts";
@@ -335,11 +336,12 @@ export const cpath = operation({
 /** claim <project/slug> <file or folder>... [--leg <leg>]: this mission changes these files now */
 export const cmdClaim = operation({
   label: "cmd.claim",
-  depends: { cfg, host: host.required, text, split, scope, reservations, liveLeads, cpath, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, lfile, append, actor },
+  depends: { cfg, host: host.required, text, split, scope, gate, reservations, liveLeads, cpath, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, lfile, append, actor },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), { args, leg } = d.reservations.claimArgs(a);
     if (args.length === 0) throw new Die("give a file or a folder");
     d.scope.run({ input: m });
+    d.gate.run({ input: { m, a: { cmd: "claim", leg } } });
     const dir = `${d.cfg.ledgerDir}/${m.p}`;
     h.mkdir(dir);
     // git needs no lock: read the worktrees first, so a slow disk does not hold the claims of the project
@@ -402,11 +404,12 @@ export const cmdClaim = operation({
 /** free <project/slug> <file or folder>... | --all | --leg <leg>: this mission is done with these files */
 export const cmdFree = operation({
   label: "cmd.free",
-  depends: { cfg, host: host.required, text, split, scope, reservations, readClaims, cpath, lfile, append, actor },
+  depends: { cfg, host: host.required, text, split, scope, gate, reservations, readClaims, cpath, lfile, append, actor },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), { args, leg } = d.reservations.claimArgs(a);
     if (!leg && args.length === 0) throw new Die("give a file or a folder, or --all");
     d.scope.run({ input: m });
+    d.gate.run({ input: { m, a: { cmd: "free", leg } } });
     const dir = `${d.cfg.ledgerDir}/${m.p}`;
     if (leg) h.mkdir(dir);
     const unlock = leg ? await h.flock(`${dir}/.claims.lock`, 20) : undefined;

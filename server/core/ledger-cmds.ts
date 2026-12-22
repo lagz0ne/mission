@@ -6,6 +6,8 @@ import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.t
 import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, sl, sortBy } from "./jq.ts";
 import { notLanded, notLandedLine } from "./landed.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
+import { flock } from "./lock.ts";
+import { gate } from "./who.ts";
 
 const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as \u007f). */
@@ -64,6 +66,9 @@ async function ladd(c: Ctx, m: Mission, kind: Kind, st: string | undefined, text
   const f = lfile(c, m);
   if (leg !== "" && !legs(readLedger(f)).some((l) => l.leg === leg)) die(`no leg ${leg} on the road. Add it: mission leg ${m.p}/${m.s} ${leg} next "<what>"`);
   scope(c, m);
+  // the level gate (roles-build.2): a note goes on any leg; open and close, for a doer, only on a leg it took
+  const on = lstate(readLedger(f)).find((x) => x.stream === stream)?.leg ?? "";
+  gate(c, m, { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] });
   let cur = "", pk: Proof | "" = "", base = "";
   if (stream === "-") {
     if (kind !== "step") die(`stream - is the mission note. Use: mission log ${m.p}/${m.s} - "<text>"`);
@@ -118,7 +123,7 @@ export async function cmdLedger(c: Ctx, a: string[]): Promise<void> {
   if (verify) {
     c.w(""); c.w("checks:");
     let mayWrite = true;
-    try { scope(c, m); } catch { mayWrite = false; }
+    try { scope(c, m); gate(c, m, { cmd: "ledger", state: "--verify" }); } catch { mayWrite = false; }
     for (const x of lstate(readLedger(f)).filter((x) => x.open && x.check !== "")) {
       const chk = viaTsv(x.check);
       if (chk.startsWith("tool:")) { c.w(`  ${x.stream}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
@@ -157,8 +162,13 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
   if (after !== "" && !all.some((l) => l.leg === after)) die(`no leg ${after} on the road`);
   if (waits !== undefined && waits !== "") { if (waits === id) die("a leg cannot wait on itself"); if (!all.some((l) => l.leg === waits)) die(`no leg ${waits} on the road`); }
   scope(c, m);
+  const act = { cmd: "leg", state, leg: id, text: a[3] ?? "", flags: [...(after !== "" ? ["--after"] : []), ...(waits !== undefined ? ["--waits"] : [])] };
   const line = { t: iso(c.now()), by: actor(c), kind: "leg", leg: id, state, text, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}) };
-  append(f, line);
+  // a doer's now is one atomic step: under the road's lock, the leg is still next with no owner, so one doer wins
+  if (gate(c, m, act).role === "doer" && state === "now") {
+    const free = await flock(`${f}.road.lock`, 20, () => die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`));
+    try { gate(c, m, act); append(f, line); } finally { await free(); }
+  } else append(f, line);
   c.w(`road ${m.p}/${m.s}: ${id} ${state}`);
   // leg six (12-08): a --waits on a leg that is no ask moves nothing; a leg that starts while its ask is open brings it back
   const wk = waits ? all.find((l) => l.leg === waits) : undefined;

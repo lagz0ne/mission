@@ -25,6 +25,10 @@ export interface Ctx {
   agentId: string;
   /** Trusted binding from home for a lead whose agent record lives on another host. */
   linkedMission?: string;
+  /** false: no real terminal, so a caller with no agent id reads only (roles-build); unset: code in this process */
+  tty?: boolean;
+  /** a far doer's call on its lead's token (x-mission-doer): a doer, not the lead */
+  farDoer?: boolean;
   /** TASK_ACTOR, or "" */
   taskActor: string;
   now(): number;

@@ -212,7 +212,7 @@ describe("mission mcp: the real program over stdio", () => {
     writeFileSync(join(d, "config.json"), JSON.stringify({ projects: { demo: proj }, ledgerDir: join(d, "led"), paseoHome: join(d, "ph") }));
     // the lead of demo/one, as Paseo keeps its record
     mkdirSync(join(d, "ph", "agents", "x"), { recursive: true });
-    writeFileSync(join(d, "ph", "agents", "x", "lead1.json"), JSON.stringify({ id: "lead1", labels: { project: "demo", mission: "one", role: "lead" } }));
+    writeFileSync(join(d, "ph", "agents", "x", "lead1.json"), JSON.stringify({ id: "lead1", labels: { project: "demo", mission: "one", role: "lead" }, metadata: { mission: { key: "demo/one" } } }));
     const env = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: d, MISSION_CONFIG: join(d, "config.json"), MISSION_NOW: "1797235200", PASEO_AGENT_ID: "lead1" };
     const main = join(import.meta.dir, "..", "cmds", "mission.ts");
     const p = spawn(process.execPath, [main, "mcp"], { env, cwd: proj, stdio: ["pipe", "pipe", "inherit"] });

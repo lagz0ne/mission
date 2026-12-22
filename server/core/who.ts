@@ -5,7 +5,8 @@
 // 0 anyone (read), 1 doer (work), 2 lead (steer), 3 human (gate). The same as src/mission/who.ts.
 import { basename, join } from "node:path";
 
-import { type Ctx, agentFiles, agentRecord } from "./ctx.ts";
+import { type Ctx, actor, agentFiles, agentRecord, die, lfile } from "./ctx.ts";
+import { type Line, legs, lstate, proven, readLedger } from "./ledger.ts";
 import { pageText } from "./pair.ts";
 
 export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "other"; why: string }
@@ -34,7 +35,7 @@ export function roleOf(f: WhoFacts): Who {
 }
 
 /** Who calls this command for mission m: its record here, and the page its Doer: line is on. */
-export function whoCalls(c: Ctx & { tty?: boolean; farDoer?: boolean }, m: { p: string; s: string; hd?: string }): Who {
+export function whoCalls(c: Ctx, m: { p: string; s: string; hd?: string }): Who {
   const key = `${m.p}/${m.s}`, found: unknown = c.agentId === "" ? null : agentRecord(c.cfg, c.agentId);
   // a record is a JSON object with keys; null, a number or {} is none (as src/mission/who.ts reads it)
   const record = found !== null && typeof found === "object" && !Array.isArray(found) && Object.keys(found).length > 0 ? found : null;
@@ -42,5 +43,84 @@ export function whoCalls(c: Ctx & { tty?: boolean; farDoer?: boolean }, m: { p: 
   // a short id on the page names a doer only when one agent here has it
   const one = (x: string): string[] => { const ids = [...new Set(agentFiles(c.cfg, (n) => n.startsWith(x) && n.endsWith(".json")).map((f) => basename(f, ".json")))]; return ids.length === 1 ? ids : []; };
   const doers = record === null ? [] : pageDoers(pageText({ hd, s: m.s })).flatMap(one);
-  return roleOf({ key, id: c.agentId, tty: c.tty === true, record, doers, ...(c.linkedMission !== undefined ? { remote: c.linkedMission } : {}), ...(c.farDoer === true ? { farDoer: true } : {}) });
+  // the server core runs for an agent (the plugin gives its id) or for code in this process (the view, the tests): no
+  // shell reaches it with no id, so tty is false only when the caller says so
+  return roleOf({ key, id: c.agentId, tty: c.tty !== false, record, doers, ...(c.linkedMission !== undefined ? { remote: c.linkedMission } : {}), ...(c.farDoer === true ? { farDoer: true } : {}) });
+}
+
+// Levels (roles-build.2): one map from a command to the lowest level that may run it, and one compare. The commands
+// not here read, or keep the gates they had. A doer (level 1) has rules of its own on top: doerSays.
+
+/** What a write is: the command, a leg's new state, its flags (--after, --waits, --under), the leg it is on, and
+ *  whether it gave a text of its own. */
+export interface Act { cmd: string; state?: string; flags?: string[]; leg?: string; text?: string; streamLeg?: string }
+export const NEED: Record<string, 0 | 1 | 2 | 3> = {
+  log: 0, "log --check": 1, "log --leg": 1, open: 1, close: 1, claim: 1, free: 1, "leg now": 1, "leg done": 1,
+  "leg next": 2, "leg ask": 2, "leg cut": 2, "leg --after": 2, "leg --waits": 2, "leg --under": 2, "ledger --verify": 2,
+};
+const WHAT: Record<string, string> = {
+  log: "write a note", "log --check": "change a stream's check", "log --leg": "move a stream to a leg", open: "open a stream", close: "close a stream", claim: "claim files", free: "free files", "leg now": "take a leg", "leg done": "mark a leg done",
+  "leg next": "move a leg to next", "leg ask": "make an ask leg", "leg cut": "cut a leg", "leg --after": "move a leg", "leg --waits": "set what a leg waits on",
+  "leg --under": "put a leg under another", "ledger --verify": "write check results",
+};
+/** The key of the act that needs the most, and its level. */
+export function needOf(a: Act): { key: string; need: 0 | 1 | 2 | 3 } {
+  const keys = [a.cmd, ...(a.state ? [`${a.cmd} ${a.state}`] : []), ...(a.flags ?? []).map((f) => `${a.cmd} ${f}`)].filter((k) => NEED[k] !== undefined);
+  return keys.reduce((best, k) => ((NEED[k] ?? 0) > best.need ? { key: k, need: NEED[k] ?? 0 } : best), { key: a.cmd, need: NEED[a.cmd] ?? 0 });
+}
+/** "" when the caller's level is enough, else the one line that refuses it, with the next step. */
+export function levelSays(w: Who, key: string, a: Act): string {
+  const n = needOf(a);
+  if (w.level >= n.need) return "";
+  if (w.role === "doer") return `a doer cannot ${WHAT[n.key] ?? n.key} of ${key}. Put it in your report to the lead.`;
+  return `only ${n.need >= 2 ? "its lead" : "its lead or a doer"} may ${WHAT[n.key] ?? n.key} of ${key}; ${w.why}`;
+}
+
+/** The line that made a leg now, while it is now: its writer is the owner, its time when the doer took it. */
+function tookLine(lines: readonly Line[], id: string): Line | null {
+  const L = lines.filter((l) => l.kind === "leg" && l.leg === id);
+  let i = L.length - 1;
+  if (i < 0 || L[i].state !== "now") return null;
+  while (i > 0 && L[i - 1].state === "now") i--;
+  return L[i];
+}
+/** The owner of a leg: the writer of the line that made it now, while it is now; else "". */
+export const ownerOf = (lines: readonly Line[], id: string): string => String(tookLine(lines, id)?.by ?? "");
+
+/** A doer's own rules: now takes a next leg that is ready, as it is; done only on its own leg with a passing check;
+ *  open, close, claim and free only on a leg it took. "" when it may. */
+export function doerSays(key: string, a: Act, lines: readonly Line[], me: string): string {
+  const id = a.leg ?? "", L = legs(lines), g = L.find((l) => l.leg === id), owner = ownerOf(lines, id);
+  const notMine = `${id} is not yours (its owner: ${owner || "none"}): ${WHAT[a.cmd === "leg" ? `leg ${a.state}` : a.cmd] ?? a.cmd} only on a leg you took with now.`;
+  if (a.cmd === "leg" && a.state === "now") {
+    if (!g) return `${id} is not on the road of ${key}: a doer takes only a leg that is there. Put it in your report to the lead.`;
+    if (g.state !== "next") return `${id} is ${g.state}: a doer takes only a next leg. See the next legs: mission road ${key}`;
+    // waits: one leg, or legs with commas (as src/mission writes them)
+    const ws = (g.waits ?? "").split(",").map((x) => x.trim()).filter((x) => x !== ""), w = L.find((l) => ws.includes(l.leg) && l.state !== "done");
+    if (w) return `${id} waits on ${w.leg} (${w.state}): not ready. Take another next leg, or tell the lead.`;
+    return a.text && a.text !== g.text ? `a doer takes a leg as it is: give no text. Put a change in your report to the lead.` : "";
+  }
+  if (a.cmd === "leg" && a.state === "done") {
+    if (owner !== me) return notMine;
+    // a check that passed since the doer took the leg: not one of an earlier life of it
+    const since = String(tookLine(lines, id)?.t ?? "");
+    return proven(lstate(lines).filter((x) => x.res_at >= since), id) ? "" : `${id} has no passing check yet: close a stream on it with a check that passes (--check "<cmd>"), then mark it done.`;
+  }
+  const kind = a.cmd === "log" && (a.flags ?? []).length > 0 ? `log ${(a.flags ?? [])[0]}` : a.cmd;
+  if (!["open", "close", "claim", "free", "log --check", "log --leg"].includes(kind)) return "";
+  if (id === "") return `a doer may ${WHAT[kind]} only on a leg it took: add --leg <leg>. Take a next leg first: mission leg ${key} <leg> now`;
+  // a stream on a leg already: that leg must be the doer's too, whatever --leg says
+  const on = a.streamLeg ?? "";
+  if (on !== "" && on !== id && ownerOf(lines, on) !== me) return `${on} is not yours (its owner: ${ownerOf(lines, on) || "none"}): ${WHAT[kind]} only on a leg you took with now.`;
+  return owner === me ? "" : `${id} is not yours (its owner: ${owner || "none"}): ${WHAT[kind]} only on a leg you took with now.`;
+}
+
+/** The level gate of a write to mission m: refuses with one line, else gives who calls. */
+export function gate(c: Ctx, m: { p: string; s: string; hd?: string }, a: Act): Who {
+  const key = `${m.p}/${m.s}`, w = whoCalls(c, m), says = levelSays(w, key, a);
+  if (says !== "") die(says);
+  if (w.role !== "doer") return w;
+  const own = doerSays(key, a, readLedger(lfile(c, m)), actor(c));
+  if (own !== "") die(own);
+  return w;
 }

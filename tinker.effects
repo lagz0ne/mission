@@ -173,5 +173,11 @@ texts.cardFrame value writes{}
 texts.rulesLead value writes{}
 texts.rulesReporter value writes{}
 who.calls value writes{}
+who.doerOwns value writes{}
+who.doerSays value writes{}
+who.doerTakes value writes{}
+who.gate value writes{}
+who.levelSays value writes{}
+who.ownerOf value writes{}
 who.pageDoers value writes{}
 who.roleOf value writes{}

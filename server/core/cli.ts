@@ -17,6 +17,8 @@ export interface Deps {
   agentId?: string;
   /** Trusted binding from home for a lead whose agent record lives on another host. */
   linkedMission?: string;
+  /** false: no real terminal (a caller with no agent id reads only); unset: code in this process */
+  tty?: boolean;
   taskActor?: string;
   /** the folder of the caller; default $PWD */
   cwd?: string;
@@ -40,7 +42,7 @@ export const COMMANDS: Record<string, Cmd> = {
 export async function runCli(argv: string[], deps: Deps): Promise<Result> {
   let stdout = "", stderr = "", port: PaseoPort | null = null;
   const c: Ctx = {
-    cfg: deps.cfg, linkedMission: deps.linkedMission, cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
+    cfg: deps.cfg, linkedMission: deps.linkedMission, ...(deps.tty !== undefined ? { tty: deps.tty } : {}), cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
     w: (text) => { stdout += text + "\n"; deps.onOut?.(text + "\n"); },
     e: (text) => { stderr += text + "\n"; deps.onErr?.(text + "\n"); },
     check: deps.check, paseo: async () => (port ??= remember(await connect(deps.paseo))),
