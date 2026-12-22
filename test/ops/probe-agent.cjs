@@ -1,7 +1,7 @@
 // A scripted ACP agent for scripts/ops-matrix.ts: no model. It speaks ACP JSON-RPC on stdio (one JSON per line).
 // On session/new it writes what the session gave it (cwd, PATH, mission on PATH, MCP servers by name and type, any
 // system prompt or _meta it sees) to OPS_PROBE_OUT/<agent>-session.json. On session/prompt it runs the word the prompt
-// starts with ("tools", "shim", "commit"; JSON after it), writes OPS_PROBE_OUT/<agent>-<word>.json, and ends the turn.
+// starts with ("tools", "shim", "commit", "cut"; JSON after it), writes OPS_PROBE_OUT/<agent>-<word>.json, and ends the turn.
 // CommonJS, node: modules only. It never prints a header value of an MCP server.
 "use strict";
 const { spawnSync } = require("node:child_process");
@@ -93,6 +93,22 @@ async function doTools(s, arg) {
   return out;
 }
 
+// b-cut: one slow linked call, while the scratch cuts home's link to this host
+async function doCut(s, arg) {
+  const out = { calls: {} };
+  for (const server of s.mcpServers.filter((x) => x.type === "http" || x.type === "sse")) {
+    try {
+      const call = await mcp(server);
+      const listed = ((await call("tools/list", {})).tools || []).map((t) => t.name);
+      if (!listed.includes("mission_open")) continue;
+      const tool = async (name, args) => { try { const r = await call("tools/call", { name, arguments: args }); out.calls[name] = { isError: !!r.isError, text: textOf(r) }; } catch (e) { out.calls[name] = { error: e.message }; } };
+      await tool("mission_open", { mission: arg.mission, stream: "s-" + arg.nonce, text: "cut " + arg.nonce, check: arg.check });
+      await tool("mission_road", { mission: arg.mission });
+    } catch (e) { out.error = e.message; }
+  }
+  return out;
+}
+
 function doShim(s, arg) {
   const r = spawnSync("sh", ["-c", "command -v mission; mission road " + arg.mission], { cwd: s.cwd, encoding: "utf8", timeout: 60000 });
   if (arg.linked) {
@@ -127,6 +143,7 @@ async function prompt(id, p) {
   try {
     if (!s) res = { error: "no such session" };
     else if (word === "tools") res = await doTools(s, arg);
+    else if (word === "cut") res = await doCut(s, arg);
     else if (word === "grant") {
       const call = await mcp(s.mcpServers.find(server => server.name === arg.name));
       const listed = await call("tools/list", {});

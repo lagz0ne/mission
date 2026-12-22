@@ -111,6 +111,45 @@ test("remoteChecks: checkOn runs a far lead's check on its host; a host that doe
   expect(homeRan).toEqual(["git status"]);
 });
 
+test("b-cut: a linked check whose route is cut is asked again on a new route; no route back is may have run", async () => {
+  const base = {} as unknown as Host;
+  const far = { agentId: "lead-on-b", serverId: "srv-b", name: "hostb" };
+  const env = { MISSION_CHECK_ID: "call-1", MISSION_CHECK_PLUGIN: "mission", PASEO_AGENT_ID: "lead-on-b", MISSION_FAR_HOST: "srv-b" };
+  const asked: unknown[] = [];
+  let opens = 0;
+  const link = (fail: boolean) => ({ port: {} as Terminals, close: async () => {},
+    pluginCheck: async (_p: string, request: unknown) => { asked.push(request); if (fail) throw new Error("Host access was disabled, replaced or removed"); return { rc: 0, out: "done" }; } });
+  const h = remoteChecks(base, async () => link(opens++ < 2), env, { ms: 1000, pauseMs: 5 });
+  expect(await h.checkOn?.(far, "sleep 8", "30")).toEqual({ rc: 0, out: "done" });
+  expect(asked).toHaveLength(3);
+  expect(new Set(asked.map((a) => JSON.stringify(a))).size).toBe(1);
+  const gone = remoteChecks(base, async () => { if (opens++ > 3) throw new Error("offline"); return link(true); }, env, { ms: 50, pauseMs: 5 });
+  opens = 0;
+  expect(await gone.checkOn?.(far, "sleep 8", "30")).toEqual({ rc: 127, out: "", notRun: "host hostb: the route was cut during the check; it may have run" });
+  // the host restarted during the cut: it no longer holds the call, so the check may have run
+  let k = 0;
+  const restarted = remoteChecks(base, async () => ({ port: {} as Terminals, close: async () => {},
+    pluginCheck: async () => { if (k++ === 0) throw new Error("closed"); throw new Error("mission: no pending check"); } }), env, { ms: 1000, pauseMs: 5 });
+  expect((await restarted.checkOn?.(far, "true", "30"))?.notRun).toBe("host hostb: the route was cut during the check; it may have run");
+  // a retry that hangs ends with the window
+  let h2 = 0;
+  const hangs = remoteChecks(base, async () => ({ port: {} as Terminals, close: async () => {},
+    pluginCheck: () => h2++ === 0 ? Promise.reject(new Error("closed")) : new Promise(() => {}) }), env, { ms: 100, pauseMs: 5 });
+  expect((await hangs.checkOn?.(far, "true", "30"))?.notRun).toContain("may have run");
+  // a retry opens with its own way (one that skips a host marked down), and a close that hangs ends with the window
+  let firstOpens = 0, retries = 0;
+  const fresh = remoteChecks(base, async () => { firstOpens++; return link(true); }, env, { ms: 200, pauseMs: 5,
+    open: async () => ({ port: {} as Terminals, close: () => new Promise<void>(() => {}), pluginCheck: async () => { retries++; return { rc: 1, out: "again" }; } }) });
+  expect(await fresh.checkOn?.(far, "true", "30")).toEqual({ rc: 1, out: "again" });
+  expect([firstOpens, retries]).toEqual([1, 1]);
+  // the host no longer holds the call at the first ask: no asking again
+  let n = 0;
+  const lostCall = remoteChecks(base, async () => ({ port: {} as Terminals, close: async () => {},
+    pluginCheck: async () => { n++; throw new Error("mission: no pending check"); } }), env, { ms: 1000, pauseMs: 5 });
+  expect((await lostCall.checkOn?.(far, "true", "30"))?.notRun).toContain("no pending check");
+  expect(n).toBe(1);
+});
+
 test("a link that stalls (no exit line, no end) is not run, not a timeout", async () => {
   const stalled: Terminals = {
     agents: async () => [{ id: "a", title: null, status: "idle", labels: {}, metadata: {}, workspaceId: "w", cwd: "/x", createdAt: "", background: false }],

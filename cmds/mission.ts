@@ -12,7 +12,7 @@ import { rotationOf } from "../server/core/config.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
 import { hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
-import { hostLeads, linkWithin, managedVerifier, termOpener } from "../server/host-start.ts";
+import { hostLeads, linkAgain, linkWithin, managedVerifier, termOpener } from "../server/host-start.ts";
 import { senderTerm } from "../server/host-sender.ts";
 import { liveLoads } from "../server/host-load.ts";
 import { missionPort } from "../server/mission-port.ts";
@@ -234,10 +234,13 @@ else {
   // the tokens file; server/remote-check.ts runs them); a host's link opens in 8 s or not at all, and one that did not
   // answer lately is not asked again for a minute (server/host-start.ts linkWithin)
   const within = linkWithin(cfg, env, cfg.ledgerDir);
+  // a check's route cut mid-run is asked again on a new route, even for a host just marked down (b-cut)
+  const withinAgain = linkAgain(cfg, env, cfg.ledgerDir);
   const backend = resource({
     label: "host.routed",
     depends: { b: disk },
-    factory: ({ b }) => hostLeads(remoteChecks(b, within, remote ? env : {}), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false), termOpener(cfg, env),
+    factory: ({ b }) => hostLeads(remoteChecks(b, within, remote ? env : {},
+      { ms: 90_000, pauseMs: 1000, open: withinAgain }), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false), termOpener(cfg, env),
       // a retire's token files on a host go by a terminal there (server/host-sender.ts senderTerm)
       senderTerm(cfg, env), managedVerifier(cfg, env)),
   });
