@@ -782,6 +782,9 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       for (let i = 0; i < 120 && !existsSync(runs); i++) await Bun.sleep(250);
       if (!existsSync(runs)) throw new Error("the slow check did not start on B");
       if (!cutLink) throw new Error("no way to cut the link");
+      // home's log after the cut only: a line from before it proves nothing
+      const homeLog = () => existsSync(join(ledgers.home, ".lead-mcp.log")) ? readFileSync(join(ledgers.home, ".lead-mcp.log"), "utf8") : "";
+      const logAt = homeLog().length;
       await cutLink(() => { if (existsSync(ended)) throw new Error("the cut came after the check ended"); });
       if (breakWith === "cut") print("cut: home removed B while B's check ran, and added it again");
       const res = (await pending) ?? await waitFile(join(out, `${id}-cut.json`), 150_000);
@@ -795,7 +798,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
         // a reload of B's plugin makes Paseo resume the lead's session; the scripted probe cannot resume (no ACP session
         // resume), so for B the link back is home's own state: the link was lost, dialed again, and the lead is linked
         const lost = "connection lost for " + String(agent.id).slice(0, 7) + "; dialing again";
-        const relinked = async () => { for (let i = 0; i < 120; i++) { const log = existsSync(join(ledgers.home, ".lead-mcp.log")) ? readFileSync(join(ledgers.home, ".lead-mcp.log"), "utf8") : ""; if (log.includes(lost) && readJson(join(ledgers.home, ".lead-mcp.json"))?.linked?.includes(agent.id)) return { isError: false, text: "lost, then linked again" }; await Bun.sleep(250); } return { isError: true, text: "not lost and linked again" }; };
+        const relinked = async () => { for (let i = 0; i < 120; i++) { const log = homeLog().slice(logAt); if (log.includes(lost) && readJson(join(ledgers.home, ".lead-mcp.json"))?.linked?.includes(agent.id)) return { isError: false, text: "lost, then linked again" }; await Bun.sleep(250); } return { isError: true, text: "not lost and linked again" }; };
         const after = breakWith === "restart-b" ? { calls: { mission_road: await relinked() } } : await turn("cut", { mission: MISSION, nonce: "after-" + nonce, check: "exit 1" });
         const ran = readFileSync(runs, "utf8").length, led = ledgerText(ledgers.home).split("\n").filter(l => l.includes(stream));
         note("restart result", res ?? "none"); note("restart after", after ?? "none"); note("restart ledger", led.join("\n"));
@@ -811,7 +814,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       if (!opened || opened.error || opened.isError) throw new Error("the cut call did not end in its result");
       if (!road || road.error || road.isError) throw new Error("the link did not carry a call after the cut");
       if (!led.some(l => l.includes('"baseline":"fail"'))) throw new Error("home's ledger has no check result for the cut call");
-      const leadLog = existsSync(join(ledgers.home, ".lead-mcp.log")) ? readFileSync(join(ledgers.home, ".lead-mcp.log"), "utf8") : "";
+      const leadLog = homeLog().slice(logAt);
       if (!leadLog.includes("connection lost for " + String(agent.id).slice(0, 7) + "; dialing again")) throw new Error("home's link to B was not cut and dialed again");
       print("cut: the call ended in its one result over the new link; the check ran once and home's ledger has it");
       }
