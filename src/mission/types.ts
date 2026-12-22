@@ -132,6 +132,11 @@ export interface Host {
   /** what a start of mission on host needs, its token minted (taken: this machine's agent ids); throws what to do when a
    *  piece is missing. revoke takes the token back when the start fails after. */
   hostLead?(o: { mission: string; project: string; host: string; taken: string[] }): HostLeadPlan | Promise<HostLeadPlan>;
+  /** where a lead of project would go on host, checked as hostLead does but with no token (migrate's preflight); throws
+   *  what to do when a piece is missing */
+  hostTarget?(o: { project: string; host: string }): Promise<{ name: string; serverId: string; repo: string }>;
+  /** a terminal on a host (its serverId) in a workspace there: run gives the script's exit code and output */
+  termOn?(serverId: string, cwd: string, workspaceId: string): Promise<{ run: (script: string, args: string[], input: string) => Promise<{ code: number | null; out: string }>; close: () => Promise<void> }>;
   /** whether the host (its serverId) answers through the home daemon's host link now */
   reachable?(serverId: string): Promise<boolean>;
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */

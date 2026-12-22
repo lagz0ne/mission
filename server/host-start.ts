@@ -102,7 +102,10 @@ export async function managedHostLead(o: StartOptions, verify: Verify): Promise<
 /** Everything mission start needs to make the lead of mission on host name; an Error that says what to do when a piece is
  *  missing. taken: this machine's agent ids (a token's id must not read as one of them). The token is minted last; revoke
  *  takes it back when the start fails after. */
-export function hostLead(o: StartOptions & { managed?: { serverId: string; plugin: string; verify: Verify } }): HostLead {
+/** Where a lead of project on host o.host would go, with no token: the host as Paseo links it, its clone of the project,
+ *  and the broker's port there. An Error that says what to do when a piece is missing (hostLead's checks; migrate's
+ *  preflight runs them before it takes anything). */
+export function hostTarget(o: { ledgerDir: string; configFile: string; project: string; host: string; managed?: { serverId: string } }): { h: HostEntry; repo: string; port: number; st: NonNullable<ReturnType<typeof readLeadState>> } {
   const st = readLeadState(o.ledgerDir);
   if (!st) throw new Error("the controller does not run here: mission daemon start (or mission lead-mcp), then start the lead again");
   // the hosts Paseo links, by label, joined with the config's words (server/host-list.ts)
@@ -116,6 +119,12 @@ export function hostLead(o: StartOptions & { managed?: { serverId: string; plugi
   // the lead's url holds the port: the broker there takes the config's port, else LEAD_PORT
   const port = st.hosts[h.name]?.remotePort ?? 0;
   if (!managed && port === 0) throw new Error(`the link to ${h.name} is down (the controller is trying again; mission daemon status shows the hosts it holds): start the lead again soon`);
+  return { h, repo, port, st };
+}
+
+export function hostLead(o: StartOptions & { managed?: { serverId: string; plugin: string; verify: Verify } }): HostLead {
+  const { h, repo, port, st } = hostTarget(o);
+  const managed = o.managed;
   const agentId = o.agentId ?? crypto.randomUUID();
   const store = tokenStore(leadTokensFile(o.ledgerDir));
   const token = store.mint({ mission: o.mission, agentId, serverId: h.serverId, name: h.name }, { taken: o.taken });
@@ -282,6 +291,19 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
       const options = { ledgerDir, configFile, ...o, ...(term ? { term } : {}) };
       return verify ? managedHostLead(options, verify) : hostLead(options);
     },
+    // migrate's preflight: hostLead's checks with no token; a managed pair is verified as a start does
+    hostTarget: async (o) => {
+      const base0 = { ledgerDir, configFile, ...o };
+      let managed: { serverId: string } | undefined;
+      if (verify) {
+        const { serverId } = findHost(knownHosts(ledgerDir, configFile), o.host, readLeadState(ledgerDir)?.paseo !== undefined);
+        await verify(serverId);
+        managed = { serverId };
+      }
+      const t = hostTarget({ ...base0, ...(managed ? { managed } : {}) });
+      return { name: t.h.name, serverId: t.h.serverId, repo: t.repo };
+    },
+    ...(term ? { termOn: (serverId: string, cwd: string, workspaceId: string) => term(serverId, cwd, workspaceId) } : {}),
     ...(reach ? { reachable: reach } : {}),
   };
 }
@@ -312,7 +334,8 @@ export async function hostMembers(cfg: Config, env: Record<string, string | unde
   const conf = knownHosts(o.ledgerDir, o.configFile), want = new Set([...hostsWithLeads(o.ledgerDir), ...(o.also ?? [])]);
   // a retire asks each host again: it is how the human archives a lead on a host that is back
   let fresh = (_sid: string): boolean => o.argv[0] === "retire";
-  if ((o.argv[0] === "start" || (o.argv[0] === "new" && o.argv.includes("--host"))) && o.argv[1]) {
+  // a migrate goes to its --host too (the host it leaves has the lead's token, so it is in want already)
+  if ((o.argv[0] === "start" || ((o.argv[0] === "new" || o.argv[0] === "migrate") && o.argv.includes("--host"))) && o.argv[1]) {
     const at = o.argv.indexOf("--host"), named = at > 0 ? o.argv[at + 1] ?? "" : hostOfLedger(o.ledgerDir, o.argv[1]);
     const h = named === "" || named === "here" ? undefined : conf.find((x) => x.name === named) ?? conf.find((x) => x.serverId === named);
     if (h) { want.add(h.serverId); fresh = (sid) => sid === h.serverId; }
