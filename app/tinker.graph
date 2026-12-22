@@ -195,7 +195,7 @@ paseo.host.rule exits{value} faults{} reads{} writes{} calls{paseo.host.target} 
 paseo.host.target exits{socket,ssh,value} faults{} reads{} writes{} calls{} uses{} tree{catch} own{1} depth{1} reach{0} weight{1}
 paseo.hosts.add exits{added,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: if .filter} own{2} depth{1} reach{1} weight{2}
 paseo.hosts.chat exits{value} faults{} reads{paseo.chat.homes.get} writes{paseo.chat.homes.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-paseo.hosts.load exits{failed,listed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
+paseo.hosts.load exits{failed,listed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call .catch(if ?:) if} own{5} depth{2} reach{1} weight{5}
 paseo.hosts.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.views.get} writes{paseo.hosts.views.set} calls{paseo.bridge.api/host.read} uses{} tree{paseo.bridge.api/host.read if} own{1} depth{1} reach{1} weight{1}
 paseo.hosts.remove exits{failed,removed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if .filter} own{1} depth{1} reach{1} weight{1}
 paseo.hosts.saw exits{agent,all,gone,out} faults{} reads{paseo.hosts.views.get} writes{paseo.hosts.views.set} calls{} uses{} tree{switch(case case(.some ?:(.map(?:))) case(.filter) case)} own{7} depth{4} reach{0} weight{7}
@@ -685,4 +685,4 @@ hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 outside . files{1} lines{177}
 outside scripts files{17} lines{3327}
-outside tests files{206} lines{39514}
+outside tests files{207} lines{39543}

@@ -44,7 +44,17 @@ export const loadHosts = operation({
   depends: { call: bridge.api["daemon.call"], list: hostList.controller },
   run: async ({ call, list }) => {
     list.set({ ...list.get(), state: "loading", error: "" });
-    const answer = await call.run({ input: { method: "listHosts", args: [] } });
+    // offline, the socket fails the call unsent and it throws a fault of the wire: a failed list with why, as
+    // terms.ts listTerminals does (mission/bugee b-offline-link); the list never stays "loading"
+    const answer = await call
+      .run({ input: { method: "listHosts", args: [] } })
+      .catch((error: unknown) => {
+        if (!bridge.api.fault.is(error)) throw error;
+        return {
+          kind: "failed",
+          error: error.fault === "link" ? "Paseo is out of reach" : error.message,
+        } as const;
+      });
     if (answer.kind === "failed") {
       list.set({ ...list.get(), state: "failed", error: answer.error });
       return answer;
