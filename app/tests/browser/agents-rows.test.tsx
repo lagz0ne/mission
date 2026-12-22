@@ -273,3 +273,82 @@ test("on a phone, Actions has room in its 40 px row, and still a 40 px tap area"
   expect(document.elementFromPoint(x, spot.top + 1)?.closest("button")).toBe(button());
   expect(document.elementFromPoint(x, spot.bottom - 1)?.closest("button")).toBe(button());
 });
+
+/** The doer's chat: its plain lines, then the items given after them, newest last. */
+const doerChat = (after: object[]) =>
+  [...chatOf("Doer"), ...after.map((item) => ({ item }))].map((one, at) => ({
+    seqStart: at + 1,
+    timestamp: `2026-12-21T11:${String(at).padStart(2, "0")}:00Z`,
+    item: one.item,
+  }));
+
+const withDoerChat = (after: object[]) =>
+  openMission("/m/mission/pair", {
+    missions: [{ ...mission("pair", legs), open: holding }],
+    leads: { pair: "idle" },
+    doers: { pair: { status: "running" } },
+    timelines: { "lead-pair": chatOf("Lead"), "doer-pair": doerChat(after) },
+    store: memoryStore(),
+    fill: true,
+  });
+
+const job = {
+  type: "tool_call",
+  callId: "task_notification_1",
+  name: "task_notification",
+  status: "completed",
+  error: null,
+  detail: { type: "plain_text", label: "Background task completed", icon: "wrench" },
+};
+
+test("the doer's line is words a person reads: a finished job, a tool as the chat draws it; never a raw event name", async () => {
+  await browser.viewport(1440, 900);
+  // a background job's end last: "a job finished", not task_notification
+  const ended = await withDoerChat([job]);
+  onTestFinished(ended.close);
+  await expect
+    .poll(() => row(ended.element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer · build · at work · a job finished · \d+[smhd]/);
+  await ended.close();
+
+  // a tool last: its name and its subject, as the chat's step line draws it
+  const bash = {
+    type: "tool_call",
+    callId: "call-1",
+    name: "Bash",
+    status: "running",
+    error: null,
+    detail: { type: "shell", command: "bun test test/text.test.ts" },
+  };
+  const tool = await withDoerChat([bash]);
+  onTestFinished(tool.close);
+  await expect
+    .poll(() => row(tool.element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer · build · at work · Bash bun test test\/text\.test\.ts · /);
+});
+
+test("after the doer's plain line, an item with no words, or a message to it, is skipped: the plain line stays", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await withDoerChat([
+    { type: "reasoning", text: "" },
+    { type: "todo", items: [] },
+    // the lead's brief or mail to the doer: not the doer's own line
+    { type: "user_message", text: "From the lead: the next leg." },
+    // a peer's message, as Paseo's call carries it
+    {
+      type: "tool_call",
+      callId: "peer-1",
+      name: "agent_message",
+      status: "completed",
+      error: null,
+      detail: { type: "plain_text", label: "From the lead" },
+    },
+  ]);
+  onTestFinished(close);
+  await expect
+    .poll(() => row(element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer · build · at work · Doer line 12\. /);
+  expect(row(element, "doer")?.textContent).not.toMatch(
+    /task_notification|agent_message|reasoning|todo|From the lead/,
+  );
+});

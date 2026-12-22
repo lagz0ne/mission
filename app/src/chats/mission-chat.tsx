@@ -30,6 +30,8 @@ import { doerOf } from "@/paseo/doer-of";
 import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
 import { leadOf } from "@/paseo/lead-of";
+import { peerCalls } from "@/paseo/peer";
+import { Subject } from "@/paseo/permits";
 import { MissionSpace } from "@/paseo/spaces-screen";
 import { listKit, terminalList } from "@/paseo/terminals";
 import { keys } from "@/shell/keys";
@@ -808,34 +810,56 @@ function DoerLeg({ project, slug, doer, className }: Key & { doer: Agent; classN
 function DoerLine({ doer, server, up }: { doer: Agent; server?: string; up?: string }) {
   const page = useRun(bridge.api["agent.timeline"]);
   // the last line read, kept while the next read is on its way (a read clears what it held until it ends)
-  const kept = useRef({ of: "", line: "" });
+  const kept = useRef<{ of: string; line?: Said }>({ of: "" });
   const read = useCallback(
     (node: HTMLElement | null) => {
-      if (node) page.run({ input: { agent: doer.id, limit: 5, server } });
+      // enough items that a run of ones with no words still leaves a line
+      if (node) page.run({ input: { agent: doer.id, limit: 20, server } });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once a move: the agent, its host, its time
     [doer.id, server, doer.updatedAt, up],
   );
-  const items = (page.data?.entries ?? []).map((entry) => entry.item);
-  // its words, an error's message, or a tool's name: whichever the newest item has
-  const said = items
-    .map((item) => {
-      const has: { type: string; text?: unknown; message?: unknown; name?: unknown } = item;
-      return [has.text, has.message, has.name].find((one) => typeof one === "string" && one.trim() !== "");
+  // the newest item a person reads: the doer's own words, an error's message, a tool as the chat draws it, a finished
+  // job; an item with no words (or a message to the doer) is skipped, and the line before it stays
+  const fresh = (page.data?.entries ?? [])
+    .map((entry): Said | undefined => {
+      const item: { type: string; name?: unknown; detail?: unknown } = entry.item;
+      if (item.type !== "tool_call") {
+        const value: unknown = Reflect.get(item, wordField[item.type] ?? "");
+        const words = typeof value === "string" ? value.trim().split("\n")[0] : "";
+        return words ? { words } : undefined;
+      }
+      // a peer's words (a message to the doer, an agent that finished): Paseo's calls the chat draws as lines, no tool
+      if (peerCalls.has(String(item.name))) return undefined;
+      // Paseo's own call for a background job's end (its provider's task notification): no tool the doer ran
+      if (item.name === "task_notification") return { words: "a job finished" };
+      return { tool: String(item.name), detail: Object(item.detail) };
     })
-    .findLast((words) => typeof words === "string");
+    .findLast((one) => one !== undefined);
   const of = `${server} ${doer.id}`;
-  const fresh = String(said ?? "").trim().split("\n")[0] ?? "";
   // a read on its way keeps the last line; one that ended says what it found, also nothing
   if (page.status !== "pending" || fresh) kept.current = { of, line: fresh };
   const line = kept.current.line;
 
   return (
-    <span ref={read} className="min-w-0 flex-1 truncate">
-      {line ? ` · ${line}` : null}
+    <span ref={read} data-doer-line className="min-w-0 flex-1 truncate">
+      {line === undefined ? null : "words" in line ? (
+        ` · ${line.words}`
+      ) : (
+        <>
+          {` · ${line.tool} `}
+          <Subject detail={line.detail} />
+        </>
+      )}
     </span>
   );
 }
+
+/** A doer's line: words a person reads, or a tool call to draw as the chat's step line draws it (its name, Subject). */
+type Said = { words: string } | { tool: string; detail: object };
+
+/** Where an item keeps the doer's words: its reply's text, an error's message; other items have none to show. */
+const wordField: Record<string, string> = { assistant_message: "text", error: "message" };
 
 /**
  * The doer docked in the brief, wide (pair-phone): its state, its chat and its own box under the brief, which keeps
