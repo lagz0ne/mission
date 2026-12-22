@@ -283,12 +283,16 @@ const ledgerText = (dir: string): string => { try { return readFileSync(join(dir
 const alivePid = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 /** b-cut.restarts: what a restart in the middle of a linked call must end in */
 function restartChecks(kind: string, r: { ran: number; opened: any; road: any; led: string[] }): void {
-  if (r.ran > 1) throw new Error(kind + ": the check ran " + r.ran + " times");
-  if (!r.opened) throw new Error(kind + ": the call did not end");
+  if (r.ran !== 1) throw new Error(kind + ": the check ran " + r.ran + " times");
+  if (!r.opened || r.opened.error) throw new Error(kind + ": the call did not end: " + JSON.stringify(r.opened ?? null));
+  // B's reload stops the lead's call in Paseo, or home answers it; either way the lead gets an error, never a false pass
+  if (kind === "restart-b" && !(r.opened.isError && /Plugin stopped|home disconnected|may have run/.test(r.opened.text ?? ""))) throw new Error(kind + ": the call did not end in a stop or may-have-run: " + JSON.stringify(r.opened));
+  // home's ledger has the open once, with no "not run": no result (not known) or the check's true one (it fails as written)
+  if (r.led.length !== 1 || !r.led[0].includes('"kind":"open"')) throw new Error(kind + ": home's ledger should have the open once: " + r.led.join(" | "));
+  if (r.led.some(l => /not run/.test(l) || (/"baseline"/.test(l) && !l.includes('"baseline":"fail"')))) throw new Error(kind + ": home wrote a false check result: " + r.led.join(" | "));
   // home's store had the call's start and no result: the lead is told it may have run, and nothing runs again
   if (kind === "restart-home" && !/home stopped during this call; it may have run/.test(r.opened.text ?? "")) throw new Error(kind + ": the lead was not told the call may have run: " + JSON.stringify(r.opened));
   if (!r.road || r.road.error || r.road.isError) throw new Error(kind + ": the link did not carry a call after the restart");
-  if (r.led.some(l => /not run/.test(l)) && r.ran > 0) throw new Error(kind + ": home wrote not run for a check that ran");
 }
 const short = (s: string, n = 160): string => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "…" : t; };
 
@@ -773,7 +777,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       // b-cut: the link drops while home waits on B's check. The call must end in one result, the check run once.
       const runs = join(out, `cut-runs-${nonce}.txt`), stream = "s-cut-" + nonce;
       const ended = runs + ".done";
-      const slow = `printf x >> '${runs}'; sleep 8; : > '${ended}'; echo 'cut check failed, as open wants'; exit 1`;
+      const slow = `printf x >> '${runs}'; sleep ${breakWith === "restart-b" ? 20 : 8}; : > '${ended}'; echo 'cut check failed, as open wants'; exit 1`;
       const pending = turn("cut", { mission: MISSION, nonce: "cut-" + nonce, check: slow });
       for (let i = 0; i < 120 && !existsSync(runs); i++) await Bun.sleep(250);
       if (!existsSync(runs)) throw new Error("the slow check did not start on B");
@@ -782,11 +786,16 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       if (breakWith === "cut") print("cut: home removed B while B's check ran, and added it again");
       const res = (await pending) ?? await waitFile(join(out, `${id}-cut.json`), 150_000);
       if (breakWith !== "cut") {
-        // b-cut.restarts: measure first; the expected outcome is asserted below
+        // b-cut.restarts: measure first; the expected outcome is asserted below. Wait until no process works on this call
+        // (a home-side retry may live up to its 90 s window), so a late ledger line is seen.
         await Bun.sleep(9000);
+        const busy = () => Bun.spawnSync(["pgrep", "-f", "cut-" + nonce]).exitCode === 0;
+        for (let i = 0; i < 400 && busy(); i++) await Bun.sleep(250);
+        if (busy()) throw new Error(breakWith + ": a process still works on the call after 100 s");
         // a reload of B's plugin makes Paseo resume the lead's session; the scripted probe cannot resume (no ACP session
-        // resume), so for B the link back is home's own state: the lead linked again
-        const relinked = async () => { for (let i = 0; i < 120; i++) { if (readJson(join(ledgers.home, ".lead-mcp.json"))?.linked?.includes(agent.id)) return { isError: false, text: "linked again" }; await Bun.sleep(250); } return { isError: true, text: "not linked again" }; };
+        // resume), so for B the link back is home's own state: the link was lost, dialed again, and the lead is linked
+        const lost = "connection lost for " + String(agent.id).slice(0, 7) + "; dialing again";
+        const relinked = async () => { for (let i = 0; i < 120; i++) { const log = existsSync(join(ledgers.home, ".lead-mcp.log")) ? readFileSync(join(ledgers.home, ".lead-mcp.log"), "utf8") : ""; if (log.includes(lost) && readJson(join(ledgers.home, ".lead-mcp.json"))?.linked?.includes(agent.id)) return { isError: false, text: "lost, then linked again" }; await Bun.sleep(250); } return { isError: true, text: "not lost and linked again" }; };
         const after = breakWith === "restart-b" ? { calls: { mission_road: await relinked() } } : await turn("cut", { mission: MISSION, nonce: "after-" + nonce, check: "exit 1" });
         const ran = readFileSync(runs, "utf8").length, led = ledgerText(ledgers.home).split("\n").filter(l => l.includes(stream));
         note("restart result", res ?? "none"); note("restart after", after ?? "none"); note("restart ledger", led.join("\n"));
@@ -998,8 +1007,9 @@ run: try {
       print(`restart: home's controller pid ${before} killed; pid ${now} started`);
     } : breakWith === "restart-b" ? async (removed) => {
       const reload = route.c.reloadPlugin("mission");
-      removed();
+      try { removed(); } catch (e) { await reload.catch(() => {}); throw e; }
       await reload;
+      removed(); // the reload must land while the check runs, not after it
       for (let i = 0; i < 120; i++) { try { if (await route.c.invokePluginRpc("mission", "mission.tools", {}) === 1) break; } catch { /* reloading */ } await Bun.sleep(250); }
       print("restart: B's plugin reloaded");
     } : async (removed) => {
