@@ -44,11 +44,15 @@ test("a lost push and a timeout report unknown results without retrying", async 
 });
 test("only the original agent's live call can run its check, once", async () => {
   const { link, calls } = setup();
-  const pending = link.call("a", "mission_open", {}, async seconds => ({ rc: 1, out: seconds }));
+  let runs = 0;
+  const pending = link.call("a", "mission_open", {}, async seconds => ({ rc: 1, out: seconds + " " + ++runs }));
   const request = { agent: "a", id: calls[0].id, seconds: "5" };
   await expect(link.run({ ...request, agent: "b" })).rejects.toThrow("no pending check");
-  expect(await link.run(request)).toEqual({ rc: 1, out: "5" });
-  await expect(link.run(request)).rejects.toThrow("no pending check");
+  expect(await link.run(request)).toEqual({ rc: 1, out: "5 1" });
+  // the same request again (home's route was cut) gets the one run; another request does not run it
+  expect(await link.run(request)).toEqual({ rc: 1, out: "5 1" });
+  await expect(link.run({ ...request, seconds: "6" })).rejects.toThrow("no pending check");
+  expect(runs).toBe(1);
   link.reply("a", request.id, result);
   expect(await pending).toEqual(result);
 });

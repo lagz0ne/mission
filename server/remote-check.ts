@@ -80,10 +80,31 @@ type Link = { pluginCheck?: (plugin: string, request: unknown) => Promise<unknow
 /** The host of every command, with checkOn: a check of a lead on another host, run there (ledger.checkRoute says when).
  *  open: a way to that host (a new one for each check, closed after it); one that fails or does not open in time is "host
  *  offline, not run". */
-export function remoteChecks(base: Host, open: (serverId: string) => Promise<Link>, env: NodeJS.ProcessEnv = {}): Host {
+export function remoteChecks(base: Host, open: (serverId: string) => Promise<Link>, env: NodeJS.ProcessEnv = {},
+  again: { ms: number; pauseMs: number; open?: (serverId: string) => Promise<Link> } = { ms: 90_000, pauseMs: 1000 }): Host {
+  // a retry must not skip a host that a failed ask marked down a moment ago (server/host-start.ts linkWithin)
+  const reopen = again.open ?? open;
   return {
     ...base,
     checkOn: async (far, cmd, seconds) => {
+      // undefined: no answer in time, or the host no longer holds the call (it restarted): the check may have run
+      const askAgain = async (serverId: string, ask: (l: Link) => Promise<unknown>): Promise<unknown> => {
+        const until = Date.now() + again.ms;
+        const left = <T>(p: Promise<T>) => {
+          let t: ReturnType<typeof setTimeout> | undefined;
+          return Promise.race([p, new Promise<never>((_, no) => { t = setTimeout(() => no(new Error("out of time")), Math.max(0, until - Date.now())); })])
+            .finally(() => clearTimeout(t));
+        };
+        while (Date.now() < until) {
+          await new Promise((r) => setTimeout(r, again.pauseMs));
+          let l: Link;
+          try { l = await left(reopen(serverId)); } catch { continue; }
+          try { if (l.pluginCheck) return await left(ask(l)); }
+          catch (e) { if (String(e).includes("no pending check")) return undefined; }
+          finally { await left(l.close()).catch(() => {}); }
+        }
+        return undefined;
+      };
       const name = far.name || far.serverId.slice(0, 12);
       let link: Link;
       try { link = await open(far.serverId); } catch { return { rc: 127, out: "", notRun: `host ${name} offline, not run` }; }
@@ -95,14 +116,25 @@ export function remoteChecks(base: Host, open: (serverId: string) => Promise<Lin
           }
           const { checks } = await import("./mission-link.ts");
           const sha = createHash("sha256").update(cmd).digest("hex");
-          const result = checks.output.parse(await link.pluginCheck(plugin, { agent: far.agentId, id, seconds, sha }));
+          const request = { agent: far.agentId, id, seconds, sha };
+          let answer: unknown;
+          try { answer = await link.pluginCheck(plugin, request); }
+          catch (first) {
+            // b-cut: the route was cut during the check. The host keeps the check's one run by this id: ask again on a
+            // new route (inside the host's hold of the call), and say "may have run" when no route comes back.
+            if (String(first).includes("no pending check")) throw first;
+            answer = await askAgain(far.serverId, (l) => l.pluginCheck!(plugin, request));
+            if (answer === undefined) return { rc: 127, out: "", notRun: `host ${name}: the route was cut during the check; it may have run` };
+          }
+          const result = checks.output.parse(answer);
           if (result.evidence) result.evidence.path = name + ":" + result.evidence.path;
           return result;
         }
         return await runRemoteCheck(link.port, { agentId: far.agentId, cmd, seconds, host: name });
       }
       catch (e) { return { rc: 127, out: "", notRun: `host ${name}: ${e instanceof Error ? e.message : String(e)}, not run` }; }
-      finally { await link.close(); }
+      // a route cut during the check may never answer its close: wait 5 s at most
+      finally { await Promise.race([link.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]); }
     },
   };
 }

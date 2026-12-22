@@ -21,6 +21,7 @@
 //   isolation --claude-alias: repeat through differently named providers that extend Claude.
 //   isolation --native-switch: Claude alias to Codex and back with both offline model endpoints.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
+//   tools --cut: also remove B from home and add it again while B's lead waits on a slow linked check.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
 //   research: use a scratch entry to check push, reply, PATH and MCP on B. Add --paseo-cli for the installed CLI.
@@ -47,6 +48,9 @@ const readyOnly = args.includes("ready");
 const peersOnly = args.includes("peers");
 const isolationOnly = args.includes("isolation");
 const linkOnly = args.includes("link");
+// tools --cut: also cut home's link to B during a slow linked check (b-cut)
+const cutCheck = toolsOnly && args.includes("--cut");
+let cutLink: ((removed: () => void) => Promise<void>) | undefined;
 const research = args.includes("research");
 const cliProbe = research && args.includes("--paseo-cli");
 const allowFail = args.includes("--allow-fail"), installOnly = args.includes("install");
@@ -752,6 +756,31 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     print("workspace terminal reads home through the same command");
     // The session is still open. A changed grant at home must stop the very next call.
     await verifyRevocation();
+    if (cutCheck) {
+      // b-cut: the link drops while home waits on B's check. The call must end in one result, the check run once.
+      const runs = join(out, `cut-runs-${nonce}.txt`), stream = "s-cut-" + nonce;
+      const ended = runs + ".done";
+      const slow = `printf x >> '${runs}'; sleep 8; : > '${ended}'; echo 'cut check failed, as open wants'; exit 1`;
+      const pending = turn("cut", { mission: MISSION, nonce: "cut-" + nonce, check: slow });
+      for (let i = 0; i < 120 && !existsSync(runs); i++) await Bun.sleep(250);
+      if (!existsSync(runs)) throw new Error("the slow check did not start on B");
+      if (!cutLink) throw new Error("no way to cut the link");
+      await cutLink(() => { if (existsSync(ended)) throw new Error("the cut came after the check ended"); });
+      print("cut: home removed B while B's check ran, and added it again");
+      const res = (await pending) ?? await waitFile(join(out, `${id}-cut.json`), 150_000);
+      const ran = readFileSync(runs, "utf8").length, led = ledgerText(ledgers.home).split("\n").filter(l => l.includes(stream));
+      note("cut result", res ?? "none");
+      note("cut ledger", led.join("\n"));
+      const opened = res?.calls?.mission_open, road = res?.calls?.mission_road;
+      print(`cut: check ran ${ran} time(s); open: ${short(JSON.stringify(opened ?? "none"), 300)}; ledger: ${short(led.join(" | "), 400)}`);
+      if (ran !== 1) throw new Error("the cut check ran " + ran + " times");
+      if (!opened || opened.error || opened.isError) throw new Error("the cut call did not end in its result");
+      if (!road || road.error || road.isError) throw new Error("the link did not carry a call after the cut");
+      if (!led.some(l => l.includes('"baseline":"fail"'))) throw new Error("home's ledger has no check result for the cut call");
+      const leadLog = existsSync(join(ledgers.home, ".lead-mcp.log")) ? readFileSync(join(ledgers.home, ".lead-mcp.log"), "utf8") : "";
+      if (!leadLog.includes("connection lost for " + String(agent.id).slice(0, 7) + "; dialing again")) throw new Error("home's link to B was not cut and dialed again");
+      print("cut: the call ended in its one result over the new link; the check ran once and home's ledger has it");
+    }
     const { tokenStore, leadTokensFile } = await import("../server/lead-tokens.ts");
     tokenStore(leadTokensFile(ledgers.home)).revoke(l => l.agentId === agent.id);
     const active = () => readJson(join(ledgers.home, ".lead-mcp.json"))?.linked?.includes(agent.id);
@@ -929,6 +958,16 @@ run: try {
     const remote = await H.api.hosts.client(sid.b);
     cleanup.unshift(["close the route to B", () => remote.dispose()]);
     if (isolationOnly) await lead("home", H.api, H.c);
+    cutLink = async (removed) => {
+      await H.api.hosts.remove(regs.b);
+      removed();
+      await Bun.sleep(3000);
+      const added = await H.api.hosts.add({ connection: B.listen, label: "b" });
+      cleanup.push(["remove host b again", () => H.api.hosts.remove(added.registrationId)]);
+      let row = added;
+      for (let i = 0; i < 60 && row.status !== "online"; i++) { await Bun.sleep(500); row = (await H.api.hosts.list()).hosts.find((h: any) => h.registrationId === added.registrationId) ?? row; }
+      if (row.status !== "online") throw new Error("home's link to b is " + row.status + " after the cut");
+    };
     await lead("b", remote, route.c, sid.b);
     if (rows[1]?.parts.length) throw new Error(rows[1].parts[0].why);
     probed = true;

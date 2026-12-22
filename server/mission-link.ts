@@ -34,7 +34,8 @@ type Check = (seconds: string, sha?: string) => Promise<z.infer<typeof checks.ou
 type Result = z.infer<typeof result>;
 type Push = (call: Call) => Promise<void>;
 // a session without push lost its home link: its pending calls wait for home to dial again, each until its own timer
-type Pending = { finish(r: Result): void; check?: Check; call: Call; again: boolean };
+// ran: the check's one run; home asks again with the same id after a cut route and gets this run
+type Pending = { finish(r: Result): void; check?: Check; call: Call; again: boolean; ran?: { key: string; run: ReturnType<Check> } };
 type Session = { push?: Push; pending: Map<string, Pending> };
 const lost: Result = { isError: true, text: "mission: link interrupted, result unknown. Read the ledger before retrying.\n" };
 
@@ -96,13 +97,20 @@ export function missionLink(timeoutMs = 120_000) {
     finish(result);
     return true;
   }
-  // The caller supplies neither a command nor a folder. Run the original lead check at most once.
+  // The caller supplies neither a command nor a folder. Run the original lead check at most once; the same request
+  // again (home's route was cut) gets that one run.
   async function run({ agent, id, seconds, sha }: z.infer<typeof checks.input>) {
     const pending = sessions.get(agent)?.pending.get(id);
+    const key = seconds + " " + (sha ?? "");
+    if (pending?.ran) {
+      if (pending.ran.key !== key) throw new Error("mission: no pending check");
+      return pending.ran.run;
+    }
     if (!pending?.check) throw new Error("mission: no pending check");
     const check = pending.check;
     delete pending.check;
-    return check(seconds, sha);
+    pending.ran = { key, run: check(seconds, sha) };
+    return pending.ran.run;
   }
   return { attach, call, reply, run, connected: (agent: string) => !!sessions.get(agent)?.push };
 }
