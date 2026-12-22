@@ -646,6 +646,69 @@ Nothing. Duke, 12-11: the current mark stays; no codex cross-reviews for this mi
   >/dev/null && bunx tinker check --write'. Without the root install tests/binary.test.ts cannot resolve @tinkered/core.
 - The live host runs at load ~37 on 8 cores: brief-shift and chat-scroll-shift tests can fail in a full check and pass alone.
 
+## How
+
+### embed-update: Mission's daemon to Paseo 0.22.3 (prepared 12-22; the restart waits for the lead's word)
+
+The server 0.22.3 is installed beside the old one: `~/.local/share/mission-daemon/server-0.22.3` (Node 22.16 or later).
+The old 0.21.0 stays in `~/.local/share/mission-daemon/server` for rollback. The config points to the new one with
+`"daemonServer"` in `~/.config/mission/config.json` (`~` is allowed; `MISSION_DAEMON_SERVER` wins for one run).
+
+Release (before the switch; nothing restarts):
+
+```sh
+cd <a clone of mission> && git fetch -q origin
+SHA=$(git rev-parse --short=7 origin/main)
+D=~/.local/share/mission-app/src-$SHA
+git worktree add -f -q --detach $D origin/main
+cd $D && bun install && bun run build
+printf 'APP_MISSION_BIN=%s/dist/mission\n' "$PWD" > app/mission-cli.env
+cd app && bun install && rm -rf dist && bun run build && bash scripts/build-aot.sh && bun scripts/embed-client.ts && bun run typecheck
+```
+
+Switch, at an idle moment (Duke's rule B: no lead mid-turn; provider settings are carried over by start):
+
+```sh
+mission daemon status                                   # note the pid; list the agents on it first
+mission daemon stop                                     # the old bin and config: it stops the daemon and its controller
+H=~/.local/share/mission-daemon/home; mkdir -p $H.bak.pre-0.22.3 && cp -a $H/paseo.db* $H.bak.pre-0.22.3/
+cp ~/.local/bin/mission ~/.local/bin/mission.bak.pre-$SHA
+cp ~/.config/mission/config.json ~/.config/mission/config.json.bak.pre-0.22.3
+# add one line to ~/.config/mission/config.json: "daemonServer": "~/.local/share/mission-daemon/server-0.22.3"
+install -m 755 $D/dist/mission ~/.local/bin/mission    # the new bin pins 0.22.3 and refuses another server
+mission daemon start && mission daemon status && mission doctor
+ln -sfn $D/app ~/.local/share/mission-app/current && systemctl --user restart mission-app
+curl -s -o /dev/null -w '%{http_code}\n' http://<app address>/api/health      # 200
+```
+
+Proof after the switch: `paseo.pid` in the home names `ownerEndpoint`; Mission's provider catalog lists the new models;
+a remote launch runs one; the leads come back (`mission status`).
+
+Rollback (same order, back):
+
+```sh
+mission daemon stop                                     # the new bin and config stop the new daemon
+cp ~/.config/mission/config.json.bak.pre-0.22.3 ~/.config/mission/config.json
+install -m 755 ~/.local/bin/mission.bak.pre-$SHA ~/.local/bin/mission
+mission daemon start                                    # 0.21.0 again; if it refuses the database, stop it and
+                                                        # cp -a ~/.local/share/mission-daemon/home.bak.pre-0.22.3/paseo.db* to the home, then start
+ln -sfn ~/.local/share/mission-app/src-<the build before>/app ~/.local/share/mission-app/current
+systemctl --user restart mission-app                    # always: see the known limit below
+```
+
+Facts and limits:
+- Paseo 0.22 dropped the local credential. Mission's clients reach the daemon on its owner socket (`ownerEndpoint` in
+  `paseo.pid`: a 0600 Unix socket in a private folder of the runtime dir), where the owner needs no password. No new
+  TCP listener. A daemon before 0.22 (no owner socket) gets the home's token on its own socket, as before.
+- Known limit: the app reads that old token once, when its daemon link opens (the 0.22 client copies its config). A
+  pre-0.22 daemon with a password that restarts while the app runs refuses the app until the app restarts. So a
+  rollback always restarts mission-app. Neither daemon has a password today.
+- The database: 0.22.3 adds two columns to `mcp_server_credentials`. Restore the backup only if 0.21.0 refuses it; work
+  done under 0.22.3 is then lost.
+- Checks of this bump: `MISSION_DAEMON_SERVER=<server-0.22.3> bun scripts/ops-pi.ts`, then the isolation scratch modes
+  (`docs/handoff/plugin-paseo.md`, How). In the private network namespace set `npm_config_prefer_offline=true`: the
+  plugin build runs `npm install` with no lockfile and timed out offline.
+
 ## Start here
 1. Read this file and the mission page.
 2. Run `mission ledger mission/app --verify`. A FAIL or DO line is your first job.
