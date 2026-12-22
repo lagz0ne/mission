@@ -61,7 +61,7 @@ export type SpaceTold =
 
 /** What the server asks of the daemon. A test fakes this shape, not the client. */
 export type Link = {
-  /** Server-only access to the linked work host for the Hub queue. */
+  /** Server-only access to a linked host's daemon. */
   via?: (server: string) => Promise<DaemonClient>;
   /** Follows the agents: all of them at each connect, then each change. The call it gives stops it. */
   watch(listener: (told: Told) => void): () => void;

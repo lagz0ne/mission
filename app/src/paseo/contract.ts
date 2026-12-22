@@ -286,54 +286,6 @@ export const termInput = z.union([
 /** Keys or a new size, as a terminal takes them. */
 export type TermInput = z.infer<typeof termInput>;
 
-/** The block instruction is the only comment shown in the list. */
-export const queueRows = z.array(
-  z.object({
-    id: z.string(),
-    title: z.string(),
-    status: z.enum(["open", "in_progress", "blocked", "closed"]),
-    priority: z.number(),
-    from: z.string(),
-    created_at: z.string(),
-    updated_at: z.optional(z.string()),
-    version: z.optional(z.string()),
-    reason: z.optional(z.string()),
-  }),
-);
-
-export type QueueRow = z.infer<typeof queueRows>[number];
-
-/** One note in a request's thread: who wrote it, its text, when. */
-export const queueNote = z.object({ author: z.string(), text: z.string(), at: z.string() });
-export type QueueNote = z.infer<typeof queueNote>;
-
-/** A request's page as the queue reads it for its version: its text, its thread, its files, who is on it. */
-export const queuePage = z.object({
-  kind: z.literal("read"),
-  description: z.string(),
-  comments: z.array(queueNote),
-  attachments: z.array(z.object({ name: z.string(), size: z.number(), at: z.string() })),
-  labels: z.array(z.string()),
-  filedBy: z.string(),
-  blockedBy: z.string(),
-  startedAt: z.string(),
-  leaseUntil: z.string(),
-  closedAt: z.string(),
-  closeReason: z.string(),
-  server: z.string(),
-});
-
-export type QueuePage = z.infer<typeof queuePage>;
-
-export const queueActionInput = z.strictObject({
-  id: z.string().check(z.regex(/^hq-[a-z0-9]+$/), z.maxLength(64)),
-  version: z.string().check(z.minLength(1), z.maxLength(100)),
-  action: z.enum(["note", "unblock"]),
-  note: z.string().check(z.maxLength(2000)),
-});
-
-export const queueDetailInput = z.pick(queueActionInput, { id: true, version: true });
-
 /**
  * Paseo's calls through the server: a message to an agent, the newest page of its timeline, and its
  * timeline as it streams; and for plugins, any call of Paseo's client, and any watch, by name.
@@ -390,30 +342,6 @@ export const paseoApi = rpc({
   "file.read": {
     input: z.object({ dir: z.string(), path: z.string(), server: z.optional(z.string()) }),
     output: z.custom<FileRead>(),
-  },
-  "queue.follow": {
-    input: z.object({ snapshots: z.optional(z.boolean()) }),
-    output: z.union([
-      z.enum(["ready", "changed"]),
-      z.object({ kind: z.literal("snapshot"), rows: queueRows, updated: z.number() }),
-    ]),
-    mode: "stream" as const,
-  },
-  "queue.read": {
-    input: z.object({ preview: z.optional(z.boolean()) }),
-    output: z.union([
-      z.object({ kind: z.literal("read"), rows: queueRows }),
-      z.object({ kind: z.literal("cached"), rows: queueRows, updated: z.number() }),
-      z.object({ kind: z.literal("failed") }),
-    ]),
-  },
-  "queue.action": {
-    input: queueActionInput,
-    output: z.object({ kind: z.enum(["saved", "changed", "invalid", "failed"]) }),
-  },
-  "queue.detail": {
-    input: queueDetailInput,
-    output: z.union([queuePage, z.object({ kind: z.literal("failed") })]),
   },
   "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },
   "profiles.usage": {

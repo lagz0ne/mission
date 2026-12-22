@@ -34,7 +34,6 @@ import { enginesRead, enginesSet } from "@/paseo/engines.server";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, usageRead } from "@/paseo/profiles.server";
-import { queueAction, queueDetail, queueFollow, queueRead } from "@/paseo/queue.server";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
 import { buildServer, builds } from "@/shell/build";
@@ -226,10 +225,6 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "daemon.observe": daemonSide.observe,
           "terminal.follow": daemonSide.termFollow,
           "terminal.input": daemonSide.termInput,
-          "queue.follow": queueFollow,
-          "queue.read": queueRead,
-          "queue.action": queueAction,
-          "queue.detail": queueDetail,
           "host.read": daemonSide.hostRead,
           "host.agents": daemonSide.hostAgents,
           "file.read": daemonSide.fileRead,

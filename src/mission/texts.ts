@@ -111,7 +111,7 @@ export const rulesLead = operation({
       "Use --baseline-ok \"<why>\" only to track a fact already true at open.\n" +
       "Prove behavior with tests or the app. File and text checks alone earn ✔?.\n" +
       "Print \"evidence: <path>\" from the check to save the path and sha256.\n" +
-      "Send other missions their work. Use hubq for work with no mission.\n" +
+      "Send other missions their work. Put work with no mission on your road as an ask leg.\n" +
       "\n" +
       "Notes\n" +
       "Save facts from images, binaries and tools on the leg.\n" +

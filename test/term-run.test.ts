@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { termRunOn } from "../server/term-run.ts";
-import { queueReader } from "../server/term-read.ts";
 
 // a pipe has no echo to turn off: a stty that says yes (one test, a stty that fails)
 const bin = mkdtempSync(join(tmpdir(), "term-run-bin-")), noBin = mkdtempSync(join(tmpdir(), "term-run-nobin-"));
@@ -86,45 +85,5 @@ describe("term run", () => {
   test("no end in time: an error with the last screen", async () => {
     const h = fakeHost(), dir = mkdtempSync(join(tmpdir(), "term-run-"));
     await expect(termRunOn(h.rc, { cwd: dir, workspaceId: "w", ms: 300 })("sleep 5", [], "")).rejects.toThrow("no end in 0.3 s");
-  });
-});
-
-describe("Queue reader", () => {
-  const place = { cwd: tmpdir(), workspaceId: "hub", name: "fixture", ms: 2000 };
-  type Host = Parameters<ReturnType<typeof queueReader>["read"]>[0];
-
-  test("concurrent list and detail commands share a terminal until the workspace changes", async () => {
-    const { rc, killed, typed } = fakeHost();
-    const client = rc as unknown as Host;
-    const reader = queueReader("echo []", 'printf "%s %s" "$1" "$2"');
-    try {
-      const answers = await Promise.all([
-        reader.read(client, place, []),
-        reader.read(client, place, ["hq-a", "v1"]),
-        reader.read(client, place, ["hq-b", "v2"]),
-      ]);
-      expect(answers.map(a => a.out)).toEqual(["[]", "hq-a v1", "hq-b v2"]);
-      expect(typed).toHaveLength(3);
-      expect(killed).toEqual([]);
-      expect(await reader.read(client, { ...place, workspaceId: "next" }, [])).toEqual({ code: 0, out: "[]" });
-      expect(killed).toEqual(["t1"]);
-    } finally {
-      await reader.close();
-    }
-    expect(killed).toEqual(["t1", "t2"]);
-  });
-
-  test("a lost command expires and the next read starts clean", async () => {
-    const { rc, killed } = fakeHost({ drop: true });
-    const client = rc as unknown as Host;
-    const reader = queueReader("echo []", "exit 4");
-    try {
-      expect(await reader.read(client, place, [])).toEqual({ code: 0, out: "[]" });
-      await expect(reader.read(client, { ...place, ms: 100 }, [])).rejects.toThrow("disconnected");
-      expect(await reader.read(client, place, ["hq-a", "v1"])).toEqual({ code: 4, out: "" });
-      expect(killed).toEqual(["t1"]);
-    } finally {
-      await reader.close();
-    }
   });
 });

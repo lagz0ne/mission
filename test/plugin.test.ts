@@ -103,19 +103,18 @@ describe("the plugin", () => {
     // a chat in the project gets the tools and no rules; so does an agent with the labels of a lead of another project than its folder
     for (const a of [{ ...A.chat, cwd: A.l0.cwd }, { ...A.child, cwd: A.l0.cwd }, { ...A.lb, cwd: A.l0.cwd }]) { const r = await open(a); expect({ id: a.id, has: "appendSystemPrompt" in r, tools: r.tools.length }).toEqual({ id: a.id, has: false, tools: TOOLS.length }); }
   });
-  test("a lead's shell names its mission (MISSION_KEY, HUBQ_FROM); another agent's shell does not", async () => {
+  test("a lead's shell names its mission (MISSION_KEY); another agent's shell does not", async () => {
     const A = agents(fixtures());
     const open = (a: { id: string; cwd: string; labels: Record<string, string> }, more: Record<string, unknown> = {}) => hooks["agent.open.before"]({ request: {
       agentId: a.id, workspaceId: null, provider: "claude", cwd: a.cwd, reason: "resume", purpose: "interactive", title: null, background: false, labels: a.labels, metadata: {}, tools: [], env: { KEEP: "1" }, mcpServers: {}, ...more } }, {});
     const key = `alpha/${A.l0.labels.mission}`;
-    expect((await open(A.l0)).env).toEqual({ KEEP: "1", MISSION_KEY: key, HUBQ_FROM: key });
+    expect((await open(A.l0)).env).toEqual({ KEEP: "1", MISSION_KEY: key });
     // a chat in the project, and a lead's labels in another project's folder: no mission in the shell
     for (const a of [{ ...A.chat, cwd: A.l0.cwd }, { ...A.lb, cwd: A.l0.cwd }]) expect((await open(a)).env).toEqual({ KEEP: "1" });
     // a lead linked to home has its mission on its labels
     const linked = await hooks["agent.open.before"]({ request: { agentId: "linked-env", workspaceId: "ws-env", cwd: join(dir, "remote"), purpose: "interactive",
       labels: { role: "lead", missionLink: "home", project: "ops", mission: "probe" }, tools: [], env: { PATH: "/bin" } } }, {});
     expect(linked.env.MISSION_KEY).toBe("ops/probe");
-    expect(linked.env.HUBQ_FROM).toBe("ops/probe");
     expect(linked.env.PATH.endsWith(":/bin")).toBe(true);
     await hooks["agent.archive.after"]({ agent: { id: "linked-env" } }, {});
   });

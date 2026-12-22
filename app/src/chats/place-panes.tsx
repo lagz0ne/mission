@@ -18,7 +18,6 @@ const nouns = {
   Terminals: "a terminal",
   Accounts: "an account",
   Harnesses: "a harness",
-  Queue: "a request",
 } as const;
 
 type PaneTitle = keyof typeof nouns;

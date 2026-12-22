@@ -150,14 +150,8 @@ async function setUp(answer = reply, message = said) {
     ),
   });
 
-  const queue = createRoute({
-    getParentRoute: () => root,
-    path: "/queue",
-    component: () => <p data-screen>Queue</p>,
-  });
-
   const router = createRouter({
-    routeTree: root.addChildren([chat, terminal, file, queue]),
+    routeTree: root.addChildren([chat, terminal, file]),
     history: createMemoryHistory({ initialEntries: ["/agents/a1"] }),
   });
 
@@ -413,70 +407,4 @@ test("a bare address that trims down to its scheme alone stays text", async () =
   const read = await linked("see http://... ok, and http://. or https://example.com/a");
   expect(read.hrefs).toEqual(["https://example.com/a"]);
   expect(read.words).toBe("see http://... ok, and http://. or https://example.com/a");
-});
-
-test("Queue references in a reply open the request in this tab, including a single code ID", async () => {
-  const { link, end, router } = await setUp(
-    "See hq-2n4, `hq-hil` and [all requests](/queue). Also /queue?request=hq-oof.",
-  );
-  try {
-    expect(link("hq-2n4").getAttribute("href")).toBe("/queue?request=hq-2n4");
-    expect(link("hq-hil").querySelector("code")).not.toBeNull();
-    expect(link("all requests").getAttribute("href")).toBe("/queue");
-    expect(link("/queue?request=hq-oof").getAttribute("href")).toBe("/queue?request=hq-oof");
-
-    await act(async () => link("hq-hil").click());
-    await expect.poll(() => router.state.location.href).toBe("/queue?request=hq-hil");
-  } finally {
-    await end();
-  }
-});
-
-test("Queue links in typed messages include same-site URLs, paths and Hub IDs", async () => {
-  const { link, end, router } = await setUp(
-    reply,
-    `See (hq-b7). /queue or /queue?request=hq-j3 and [request](${location.origin}/queue?request=hq-z9)`,
-  );
-  try {
-    expect(link("request").getAttribute("href")).toBe("/queue?request=hq-z9");
-    expect(link("/queue").getAttribute("href")).toBe("/queue");
-    expect(link("/queue?request=hq-j3").getAttribute("href")).toBe("/queue?request=hq-j3");
-    await act(async () => link("hq-b7").click());
-    await expect.poll(() => router.state.location.href).toBe("/queue?request=hq-b7");
-  } finally {
-    await end();
-  }
-});
-
-test("Queue mentions leave files, larger tokens, code fences and existing links intact", async () => {
-  const words = "See /queue/file src/queue /queue.ts hq-a.ts hq-1-extra foo-hq-7 src/hq-test";
-  const existing = "[hq-xyz](https://example.org/queue?request=hq-new)";
-  const text = words + " " + existing + "\n\n```txt\nhq-no\n```";
-  const { host, end } = await setUp(text, text);
-  try {
-    const links = [...host.querySelectorAll("a")];
-    expect(links.map((a) => a.textContent)).toEqual(["hq-xyz", "hq-xyz"]);
-    for (const a of links) expect(a.href).toBe("https://example.org/queue?request=hq-new");
-  } finally {
-    await end();
-  }
-});
-
-test("Queue links in a message keep a specific request through labels, hashes and older views", async () => {
-  const { link, end, router } = await setUp(
-    "See [this one](hq-one), /queue?id=hq-two and #hq-three.",
-    "See /queue#hq-four or /queue?request=hq-five&older=true and Queue:hq-six.",
-  );
-  try {
-    expect(link("this one").getAttribute("href")).toBe("/queue?request=hq-one");
-    expect(link("/queue?id=hq-two").getAttribute("href")).toBe("/queue?request=hq-two");
-    expect(link("#hq-three").getAttribute("href")).toBe("/queue?request=hq-three");
-    expect(link("/queue#hq-four").getAttribute("href")).toBe("/queue?request=hq-four");
-
-    expect(link("hq-six").getAttribute("href")).toBe("/queue?request=hq-six");
-    await act(async () => link("/queue?request=hq-five&older=true").click());
-    await expect.poll(() => router.state.location.href).toBe("/queue?request=hq-five&older=true");
-  } finally {
-    await end();
-  }
 });

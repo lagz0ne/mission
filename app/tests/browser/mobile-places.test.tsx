@@ -6,7 +6,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
-import { memory, preset } from "@tinkered/core/testing";
+import { memory } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,7 +14,6 @@ import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
-import { queueSource } from "@/paseo/queue.server";
 import { routeTree } from "@/routes";
 import { shell } from "@/shell";
 
@@ -22,8 +21,8 @@ import "@/style.css";
 
 import { fakeLink, joined } from "./paseo-side";
 
-// Hold the screen and its first read separately. Neither the Hub nor a terminal is contacted.
-const open = async (path: "/queue" | "/terminals" | "/accounts") => {
+// Hold the screen and its first read separately. No terminal is contacted.
+const open = async (path: "/terminals" | "/accounts") => {
   const chunk = Promise.withResolvers<void>();
   const read = Promise.withResolvers<void>();
   const link = fakeLink([], false, {
@@ -46,12 +45,6 @@ const open = async (path: "/queue" | "/terminals" | "/accounts") => {
       shell({ store: localStorage }),
       board.live({ serve: true }),
       board.api({ remote: memory.client }),
-    ],
-    server: [
-      preset(queueSource, async () => async () => {
-        await read.promise;
-        return "[]";
-      }),
     ],
   });
 
@@ -97,13 +90,13 @@ const open = async (path: "/queue" | "/terminals" | "/accounts") => {
   };
 };
 
-for (const path of ["/queue", "/terminals", "/accounts"] as const) {
+for (const path of ["/terminals", "/accounts"] as const) {
   test(
     path + " on a phone keeps navigation consistent while loading the screen and list",
     async () => {
       await page.viewport(390, 844);
       const { host, chunk, read, close } = await open(path);
-      const name = { "/queue": "Queue", "/terminals": "Terminals", "/accounts": "Accounts" }[path];
+      const name = { "/terminals": "Terminals", "/accounts": "Accounts" }[path];
       const checkHeader = () => {
         expect(host.querySelector("[aria-label^=Back]")).toBeNull();
       };
@@ -116,9 +109,7 @@ for (const path of ["/queue", "/terminals", "/accounts"] as const) {
         const action =
           path === "/accounts"
             ? '[aria-label="Read the accounts again"]'
-            : path === "/queue"
-              ? "[aria-label='Refresh queue']"
-              : "[aria-label='New terminal']";
+            : "[aria-label='New terminal']";
         // Loading the lazy screen includes its first Vite transform. The data request stays held.
         await expect
           .poll(() => Boolean(host.querySelector(action)), { timeout: 15_000 })
@@ -133,9 +124,7 @@ for (const path of ["/queue", "/terminals", "/accounts"] as const) {
         const empty =
           path === "/accounts"
             ? "No account here."
-            : path === "/queue"
-              ? "The queue is empty."
-              : "No terminals.";
+            : "No terminals.";
         // the read draws the whole screen; a busy box needs more than 1 s
         await expect.poll(() => host.innerText, { timeout: 5_000 }).toContain(empty);
         expect(host.innerText).not.toContain("Loading");

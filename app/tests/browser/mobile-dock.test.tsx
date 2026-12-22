@@ -46,7 +46,7 @@ const daemon: Daemon = {
 const paths = [
   "/",
   "/chats",
-  "/queue",
+  "/asks",
   "/terminals",
   "/accounts",
   "/harnesses",
@@ -172,7 +172,7 @@ test("one phone dock survives screen changes, shows the current place and fits s
     expect(links.map((a) => a.getAttribute("aria-label"))).toEqual([
       "Missions",
       "Chats",
-      "Queue",
+      "Asks",
       "Terminals",
       "Accounts",
       "Harnesses",
@@ -244,7 +244,7 @@ test("the composer stays put until the keyboard covers the dock and then tracks 
 test("the desktop rail and the phone dock draw the same icon for each place", async () => {
   const { host, close } = await open();
   try {
-    const labels = ["Missions", "Chats", "Queue", "Terminals", "Accounts", "Harnesses", "Settings"];
+    const labels = ["Missions", "Chats", "Asks", "Terminals", "Accounts", "Harnesses", "Settings"];
     const drawn = (scope: Element, label: string) =>
       scope.querySelector("[aria-label='" + label + "'] svg")?.innerHTML ?? "";
     const phone = labels.map((label) => drawn(footer(host), label));

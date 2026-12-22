@@ -289,10 +289,8 @@ const spaceFile = createRoute({
   },
 });
 
-const QueueScreen = lazyRouteComponent(() => import("@/paseo/queue-screen"), "QueueScreen");
-
 /** The pending title matches the destination, including the phone layout. */
-function LoadingPlace({ name }: { name: "Queue" | "Terminals" | "Accounts" | "Harnesses" }) {
+function LoadingPlace({ name }: { name: "Terminals" | "Accounts" | "Harnesses" }) {
   return (
     <>
       <h1 className="border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only">{name}</h1>
@@ -302,31 +300,6 @@ function LoadingPlace({ name }: { name: "Queue" | "Terminals" | "Accounts" | "Ha
     </>
   );
 }
-
-const queue = createRoute({
-  getParentRoute: () => root,
-  path: "/queue",
-  validateSearch: (search): { request?: string; older?: boolean } => {
-    const id = search.request ?? search.id;
-    return {
-      request: typeof id === "string" && /^hq-[a-z0-9]{1,61}$/.test(id) ? id : undefined,
-      older: search.older === true || undefined,
-    };
-  },
-  beforeLoad: ({ location, search }) => {
-    if (!search.request && /^hq-[a-z0-9]{1,61}$/.test(location.hash)) {
-      throw redirect({
-        to: "/queue",
-        search: { ...search, request: location.hash },
-        replace: true,
-      });
-    }
-  },
-  component: QueueScreen,
-  pendingMs: 0,
-  pendingMinMs: 0,
-  pendingComponent: () => <LoadingPlace name="Queue" />,
-});
 
 const terminals = createRoute({
   getParentRoute: () => root,
@@ -570,7 +543,6 @@ export const routeTree = root.addChildren([
   spaceTerminals,
   spaceFiles,
   spaceFile,
-  queue,
   terminals,
   terminal,
   hostPage,

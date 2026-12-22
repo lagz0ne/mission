@@ -15,7 +15,6 @@
 // the public origin the server expects (SWEEP_ORIGIN, else the config's public-origin file) as each request's Origin.
 // --direct opens the address as it is, with no relay (and so no read-only guard: the click script alone).
 //   SWEEP_URL=<origin> SWEEP_OUT=<dir> bun scripts/sweep.ts [--config <file>] [--only phone|desktop] [--direct]
-//   [--queue-bench] times three visits from Chats via the guarded relay instead of running the full sweep.
 //   [--agent <id>] (the agents step opens this agent's chat, not the first)
 // SWEEP_OUT defaults to a new dir under the system's temp dir; inside the repo use .sweep/ (ignored by git).
 import { mkdir } from "node:fs/promises";
@@ -115,10 +114,6 @@ const reads = new Set([
   // (src/paseo/engines.server.ts, compact.server.ts). Each is counted in the relay tally, so a sweep says how many went.
   "engines.read",
   "compact.read",
-  // Startup prepares the Hub list. An expanded row reads one description. No Queue writes.
-  "queue.follow",
-  "queue.read",
-  "queue.detail",
   "mission.read",
   "mission.page",
   "projects.read",
@@ -2735,85 +2730,7 @@ const soak = async (context: BrowserContext, path: string, minutes: number, name
   return { path, minutes, samples: series.length, snaps, visits };
 };
 
-/** Measure only what a reader sees. Never store request IDs, bodies or screenshots. */
-async function queueSample(width: number) {
-  if (!proxy) throw new Error("Queue benchmark requires the read-only relay");
-
-  const context = await browser.newContext({
-    viewport: { width, height: 805 },
-    hasTouch: width < 600,
-  });
-  try {
-    await context.addCookies([
-      { name: tokenName, value: token, url: app, httpOnly: true, sameSite: "Strict" },
-    ]);
-    const page = await context.newPage();
-    let errors = 0;
-    page.on("pageerror", () => errors++);
-    await page.goto(app + "/chats", { waitUntil: "load" });
-    const link = page.locator('a[href="/queue"]:visible').first();
-    await link.waitFor({ timeout: 20000 });
-    const build = await page.locator("meta[name=mission-build]").getAttribute("content");
-
-    // A fresh tab with time for one background read, on both the old build and the new.
-    await page.waitForTimeout(8500);
-    const start = Date.now();
-    const ms = await link.evaluate(
-      (a) =>
-        new Promise<number>((resolve, reject) => {
-          const start = performance.now();
-          const tick = () => {
-            if (document.querySelector("[data-request] summary")?.checkVisibility()) {
-              return resolve(Math.round(performance.now() - start));
-            }
-            if (performance.now() - start > 26000) {
-              return reject(Error("No visible request to time"));
-            }
-            requestAnimationFrame(tick);
-          };
-          if (!(a instanceof HTMLElement)) return reject(Error("No Queue link"));
-          a.click();
-          requestAnimationFrame(tick);
-        }),
-    );
-
-    await page.locator('button[aria-label="Refresh queue"]:enabled').waitFor({ timeout: 24000 });
-    const count = await page.locator("[data-request]").count();
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
-    const active = await page.locator("[data-request] details[open]").count();
-    if (errors || overflow || active || !count) throw new Error("Queue did not settle cleanly");
-
-    const readyMs = Date.now() - start;
-    const summary = page.locator("[data-request] summary").first();
-    const expand = async () => {
-      const began = Date.now();
-      await summary.evaluate((node) => node instanceof HTMLElement && node.click());
-      await page
-        .locator("[data-request] details[open] .leading-relaxed")
-        .first()
-        .waitFor({ timeout: 22000 });
-      return Date.now() - began;
-    };
-    const expandMs = await expand();
-    await summary.evaluate((node) => node instanceof HTMLElement && node.click());
-    await page.waitForTimeout(150);
-    const reopenMs = await expand();
-    const refresh = page.locator('button[aria-label="Refresh queue"]');
-    const began = Date.now();
-    await refresh.evaluate((node) => node instanceof HTMLElement && node.click());
-    await page.locator('button[aria-label="Refresh queue"]:enabled').waitFor({ timeout: 24000 });
-    const refreshMs = Date.now() - began;
-    if (errors) throw new Error("Queue reader failed");
-    return { build, width, ms, readyMs, expandMs, reopenMs, refreshMs, count, overflow, active };
-  } finally {
-    await context.close();
-  }
-}
-
-const queueBench = process.argv.includes("--queue-bench");
-
 const report: {
-  queue?: Awaited<ReturnType<typeof queueSample>>[];
   /** A soak's paths, each sampled; none in a sweep. */
   soaks?: Awaited<ReturnType<typeof soak>>[];
   at: string;
@@ -2869,10 +2786,6 @@ if (short) throw new Error("--soak: " + short.path + " needs 3 or more minutes")
 
 // whatever throws: the browser shuts, the relay stops and the report is written
 try {
-  if (queueBench) {
-    report.queue = [];
-    for (const width of [390, 1280, 390]) report.queue.push(await queueSample(width));
-  }
   // a soak: each path in its own context at once, at --soak-size; the heap snapshots in a folder only this user reads
   if (soaks.length) await mkdir(heapDir, { recursive: true, mode: 0o700 });
   report.soaks = await Promise.all(
@@ -2893,7 +2806,7 @@ try {
   );
 
   for (const view of ["phone", "desktop"] as const) {
-    if (soaks.length || queueBench) break;
+    if (soaks.length) break;
     if (only && only !== view) continue;
 
     const context = await browser.newContext({
@@ -2926,8 +2839,7 @@ try {
 } finally {
   await browser.close().catch(() => undefined);
 
-  report.build =
-    report.queue?.[0]?.build ?? Object.values(report.views).find((one) => one.build)?.build ?? "";
+  report.build = Object.values(report.views).find((one) => one.build)?.build ?? "";
   report.relay = Object.fromEntries(relayed);
   const seconds = (Date.now() - Date.parse(report.at)) / 1000;
   report.telemetry = { records: recordsOf(tallies.run), seconds, top: topOf(tallies.run, seconds) };

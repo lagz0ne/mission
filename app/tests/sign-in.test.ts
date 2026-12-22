@@ -91,7 +91,7 @@ async function duringLogin(first: Page, offline: Page) {
     return [await reply, asset.status, flush.status];
   });
   expect.soft(result).toEqual(["out", 401, 401]);
-  expect.soft(new URL(first.url()).pathname).toBe("/queue");
+  expect.soft(new URL(first.url()).pathname).toBe("/asks");
   await offline.locator("#retry").click();
   await offline.locator("#sign-in").waitFor({ state: "visible" });
 }
@@ -107,7 +107,7 @@ test.each([true, false])(
       const offline = await context.newPage();
       await offline.goto("/offline.html");
       const first = await context.newPage();
-      await open(first, "/queue");
+      await open(first, "/asks");
       if (!withId) {
         const worker = context.serviceWorkers().at(0);
         if (!worker) throw new Error("The service worker did not start");

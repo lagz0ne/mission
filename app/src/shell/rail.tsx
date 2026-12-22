@@ -3,8 +3,8 @@ import { useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import {
   Cpu,
+  Hand,
   KeyRound,
-  ListClock,
   MessageCircleMore,
   Rocket,
   Settings,
@@ -23,7 +23,7 @@ import { setMenu } from "./state";
  *  Settings stays at the foot of the desktop rail. */
 const places = [
   { to: "/chats", label: "Chats", Icon: MessageCircleMore },
-  { to: "/queue", label: "Queue", Icon: ListClock },
+  { to: "/asks", label: "Asks", Icon: Hand },
   { to: "/terminals", label: "Terminals", Icon: Terminal },
   { to: "/accounts", label: "Accounts", Icon: KeyRound },
   { to: "/harnesses", label: "Harnesses", Icon: Cpu },
@@ -37,18 +37,18 @@ const settings = {
 
 /**
  * The item of each page, the first that matches: each item owns its own path and the paths under it. Pages with no item
- * of their own show the item they belong to: a mission (with any panel open) and the asks are Missions; an agent's chat,
+ * of their own show the item they belong to: a mission (with any panel open) is Missions; an agent's chat,
  * here or on a host, is Chats; a workspace's terminals are Terminals, its files Missions (a file opens full from a
  * mission's chat); a host and a plugin's screen are Settings.
  */
 const owners = [
   [/^\/$/, "/"],
-  [/^\/(m|asks)(\/|$)/, "/"],
+  [/^\/m(\/|$)/, "/"],
+  [/^\/asks(\/|$)/, "/asks"],
   [/^\/(chats|agents)(\/|$)/, "/chats"],
   [/^\/hosts\/[^/]+\/a(\/|$)/, "/chats"],
   [/^\/workspaces\/[^/]+\/terminals(\/|$)/, "/terminals"],
   [/^\/workspaces(\/|$)/, "/"],
-  [/^\/queue(\/|$)/, "/queue"],
   [/^\/terminals(\/|$)/, "/terminals"],
   [/^\/(accounts|engines)(\/|$)/, "/accounts"],
   [/^\/harnesses(\/|$)/, "/harnesses"],

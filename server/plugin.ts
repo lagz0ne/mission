@@ -130,10 +130,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   const local = pluginChecks();
   const call: typeof linked.call = (id, tool, input) => linked.call(id, tool, input, local.forCall(id, tool, input));
   const shim = pluginShim(call, linked.connected, !!env.MISSION_ISOLATED_ROOT);
-  // The mission a lead holds, in its shell, so a call needs no key: hubq reads HUBQ_FROM, and each Hub request
-  // records the mission that filed it (the human's yes 12-20, docs/handoff/work-hub.md).
+  // The mission a lead holds, in its shell, so a call needs no key.
   const withMission = (base: Record<string, string> = {}, lead: Lead | null): Record<string, string> =>
-    lead ? { ...base, MISSION_KEY: lead.project + "/" + lead.mission, HUBQ_FROM: lead.project + "/" + lead.mission } : base;
+    lead ? { ...base, MISSION_KEY: lead.project + "/" + lead.mission } : base;
   const withCommand = (base: Record<string, string> = {}, dir: string) => ({
     ...base, PATH: [dir, base.PATH || env.PATH].filter(Boolean).join(":"),
   });

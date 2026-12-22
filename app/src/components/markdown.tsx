@@ -1,4 +1,4 @@
-import { useData, useResource } from "@tinkered/react";
+import { useData } from "@tinkered/react";
 import bash from "highlight.js/lib/languages/bash";
 import css from "highlight.js/lib/languages/css";
 import diff from "highlight.js/lib/languages/diff";
@@ -33,7 +33,6 @@ import { Picture } from "@/components/picture";
 import { Fence } from "@/components/road-fence";
 import { homes } from "@/paseo/homes";
 import { ChatLink, LinkFrom, nameLine } from "@/paseo/links";
-import { withQueue } from "@/paseo/queue-links";
 
 /**
  * The languages a fence may name, highlighted as highlight.js does (rehype-highlight, through lowlight). Only a fence
@@ -95,26 +94,16 @@ function AttachmentBlock({ text, agent }: { text: string; agent: string }) {
 type Source = { text: string; host?: string };
 
 const Block = memo(function Block(props: Source) {
-  return props.text.includes("hq-") || props.text.includes("/queue") ? (
-    <QueueBlock {...props} />
-  ) : (
-    <Rendered {...props} />
-  );
+  return <Rendered {...props} />;
 });
-
-function QueueBlock(props: Source) {
-  const plugins = useResource(withQueue);
-  return <Rendered {...props} plugins={plugins} />;
-}
 
 function Rendered({
   text,
   host,
-  plugins = remarkPlugins,
-}: Source & { plugins?: Parse["remarkPlugins"] }) {
+}: Source) {
   return (
     <ReactMarkdown
-      remarkPlugins={plugins}
+      remarkPlugins={remarkPlugins}
       rehypePlugins={rehypePlugins}
       // A picture Paseo keeps for an agent's turn (file://…/paseo-attachments/…) comes through Mission's server, which
       // reads it from the daemon (src/paseo/attachment.server.ts); react-markdown would drop a file: URL.

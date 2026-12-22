@@ -358,7 +358,7 @@ export const paseoLinks = resource({
       if (url.pathname.startsWith("//")) return { kind: "web" };
 
       const top = url.pathname.split("/")[1] ?? "";
-      if (url.pathname === "/queue" || missionRoots.has(top)) {
+      if (missionRoots.has(top)) {
         return { kind: "route", to: url.pathname + url.search };
       }
 
@@ -433,7 +433,7 @@ export function ChatLink({ href = "", children }: { href?: string; children?: Re
   const own = href.startsWith(`${location.origin}/`) ? href.slice(location.origin.length) : href;
   const web =
     own.startsWith("/api/") ||
-    (/^(https?:|mailto:|tel:|#(?!hq-[a-z0-9]{1,61}$))/i.test(own) &&
+    (/^(https?:|mailto:|tel:|#)/i.test(own) &&
       !/^https:\/\/app\.paseo\.sh([/?#]|$)/i.test(own));
   return web ? (
     <a href={href} target={href.startsWith("#") ? undefined : "_blank"} rel="noreferrer noopener">
@@ -486,47 +486,17 @@ export const bareEnds = resource({
 /** A piece of a person's text: words as written (`href` ""), or a link's words and where it goes. */
 export type Piece = { text: string; href: string };
 
-// Only whole request IDs are addresses. A file or URL that contains one stays intact.
-const queueReference =
-  /(?:(?<![^\s([{"'`])|(?<=[Qq]ueue:))(#?hq-[a-z0-9]{1,61}|\/queue(?:#hq-[a-z0-9]{1,61}|\?(?:request|id)=hq-[a-z0-9]{1,61}(?:&older=true)?)?)(?=$|[\s,;!)\]}"'`]|[.:?](?![\w/?]))/g;
-
-export const queueHref = resource({
-  label: "paseo.links.queueHref",
-  factory: () => (raw: string) => {
-    const match = /^(?:\/queue(?:\?(?:request|id)=|#)|#?)(hq-[a-z0-9]{1,61})(&older=true)?$/.exec(
-      raw,
-    );
-    if (!match) return raw;
-    return "/queue?request=" + match[1] + (match[2] ?? "");
-  },
-});
-
-/** A split on queueReference keeps the matched words at odd indexes. */
-export const queuePieces = resource({
-  label: "paseo.links.queue",
-  depends: { queueHref },
-  factory:
-    ({ queueHref }) =>
-    (value: string): Piece[] =>
-      value.split(queueReference).map((text, at) => {
-        if (at % 2 === 0) return { text, href: "" };
-        return { text, href: queueHref(text) };
-      }),
-});
-
 /** A person's text cut into its words and its links (inline, safe); a resource, so it reads without a page. */
 export const typedLinks = resource({
   label: "paseo.links.typed",
-  depends: { ends: bareEnds, queuePieces, queueHref },
-  factory: ({ ends, queuePieces, queueHref }) => {
+  depends: { ends: bareEnds },
+  factory: ({ ends }) => {
     return {
       pieces: (text: string): Piece[] => {
         const pieces: Piece[] = [];
         let from = 0;
         const prose = (until: number) => {
-          for (const part of queuePieces(text.slice(from, until))) {
-            pieces.push(part);
-          }
+          pieces.push({ text: text.slice(from, until), href: "" });
         };
         for (const match of text.matchAll(inline)) {
           const [found, fence, , words, written, bare] = match;
@@ -537,7 +507,7 @@ export const typedLinks = resource({
             continue;
           }
 
-          const href = written ? queueHref(written) : ends.trim(bare);
+          const href = written ? written : ends.trim(bare);
           const whole = written ? found : href;
 
           // a bare address trimmed down to its scheme alone ("see http://...") is no link
@@ -579,11 +549,7 @@ export function LinkedText({ text }: { text: string }) {
 function PaseoLink({ href, children }: { href: string; children?: ReactNode }) {
   const from = use(LinkFrom);
   const folder = use(LinkFolder);
-  const toQueue = useResource(queueHref);
-  const path = href.startsWith(`${location.origin}/queue`)
-    ? href.slice(location.origin.length)
-    : href;
-  const place = useResource(paseoLinks).place(toQueue(path), from, location.origin, folder);
+  const place = useResource(paseoLinks).place(href, from, location.origin, folder);
   const router = useRouter();
   const open = useRun(openSubagent);
   const beside = use(FilePanelHere);

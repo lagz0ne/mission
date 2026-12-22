@@ -322,7 +322,7 @@ export function isolatedOpen(request: PluginSessionOpenRequest, root: string, sh
   const codexHome = join(home, ".codex");
   mkdirSync(codexHome, { recursive: true, mode: 0o700 });
   const env = {
-    // The lead's mission (MISSION_KEY, HUBQ_FROM), from the plugin; first, so it never replaces an isolated value.
+    // The lead's mission (MISSION_KEY), from the plugin; first, so it never replaces an isolated value.
     ...extra,
     HOME: home, PATH: [shim, join(root, "bin"), "/usr/bin", "/bin"].filter(Boolean).join(":"),
     SHELL: "/bin/sh", LANG: "C.UTF-8", PASEO_AGENT_ID: request.agentId,
