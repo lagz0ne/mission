@@ -1,5 +1,7 @@
 # Mission: horrible-account
 
+Mode: mediator (2026-12-21, the human's word via mission/mediator-2). Doer: 389562b9-e6cc-46e3-8113-0cbeef8fa029 (2026-12-21).
+
 Lead: this session (Opus 5.5). Accepted: 2026-12-21, "okie, let's do" (on UX v3, desktop and phone; picks: probe every 30 min on, hand-over default Rolling picks).
 
 Asked by the human, 2026-12-21: "redesign the account session of mission. Make it something that I can actually use."

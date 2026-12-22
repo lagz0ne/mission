@@ -17,21 +17,35 @@ retire with hand-over. Compact and model pins once per harness. Good on desktop 
 - Concept drawing v2: https://tldraw.tini.works/r/572266d938f742189627dbc37a21a61f (the v1 drawing is out of date).
 
 ## In flight
-In the ledger: `mission ledger mission/horrible-account --verify`. Take `ask-design` first: nothing is built before
-the human's yes.
+- Mode: mediator since 2026-12-21. Doer: 389562b9-e6cc-46e3-8113-0cbeef8fa029 (Paseo agent, labels role=doer). Its brief
+  is the five-part text in the lead's first prompt to it; resend from the page if a new doer starts.
+In the ledger: `mission ledger mission/horrible-account --verify`.
+- Done: build.model (6a0287ba), build.probe (e2a5d176), build.harness (merged 20520324).
+- build.list: a worker builds the Accounts tab (list, detail, rolling sheet, probe now) in this worktree.
+- Rule since 12-21 09:00 (the human: "this ran for an hour?"): codex P1s are fixed before a merge; P2s go to Follow-ups.
+  Report to the human at least every 30 min.
 
 ## Next steps
-1. Read the human's answer on ask-design. Write "Accepted: <date>, <their words>" on the mission page.
-2. Fold their changes into ux.md and the mockups. Re-shoot at 1440x900 and 390x844.
-3. Plan build slices under leg `build` (suggested: read model per server/account; Accounts list+detail; add flow;
-   probe; hand-over; Harnesses tab with compact on the base provider and shownModels pins).
+1. build.list: review its screenshots and run its test; codex once; close.
+2. build.add, then build.move, then build.retire, one worker at a time (all change the Accounts screen).
+3. Live leg: install on the app, one real probe of a rolling token, the human uses it for one account task.
 
 ## Waiting on the human
-- Yes to the mission page and design (leg ask-design).
-- Probe every 30 min for token accounts in rolling: pick on.
-- Hand-over default: pick "Rolling picks".
+- Nothing. The human said yes on 2026-12-21 ("okie, let's do"); probe every 30 min on; hand-over default Rolling picks.
+
+## Follow-ups (codex P2s left by the round limit, 12-21)
+- (fixed 2fd632c0) account-probe.server.ts:205 garbled daemon config.
+
+- accounts-tab.tsx:161-163: a Needs you fix for a login hidden by the filter opens nothing; clear the filter.
+- account-logins.ts:101-105: an older login read can land after a newer one; keep the newest read only.
+- profiles.ts:68-72: a refresh reads accounts.book twice; one read per refresh.
+- accounts-tab.tsx:748-752: two profiles of one login on one server look the same; show the profile label.
+
+- account-add (3bb5d6fa): an unknown token answer with no fingerprint can be confirmed by any login on that profile.
 
 ## Traps
+- On rebase onto origin/main: app/tinker.graph and app/tinker.effects clash (other missions regenerate them). Take
+  main's, then run `bunx tinker check --write` in app/ and commit the result (mission/bugee note, 12-21).
 - The live app on 172.18.0.1 drops the socket from a headless browser. For screenshots run
   `~/.local/share/mission-app/current/dist/server` with HOST=127.0.0.1 PORT=38999 APP_GATE=off PUBLIC_ORIGIN= .
 - agent-browser cannot start here (no browser socket). Use Playwright from `~/dev/mission/app/node_modules`.
