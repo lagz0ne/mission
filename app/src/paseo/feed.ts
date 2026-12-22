@@ -11,6 +11,7 @@ import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from
 import { finds } from "./find";
 import { agentCall, homes } from "./homes";
 import { leadOf as leadPick } from "./lead-of";
+import { peerCalls } from "./peer";
 import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
 import { running, seed } from "./state";
@@ -884,7 +885,8 @@ export const runs = resource({
     return marks
       .get()
       .reduce<{ step: boolean; ids: string[] }[]>((all, mark) => {
-        const step = steps.has(mark.type) && !mark.sub && !launched.has(mark.call);
+        // another agent's words (peer.ts) are a line of their own, as a message is
+        const step = steps.has(mark.type) && !mark.sub && !launched.has(mark.call) && !peerCalls.has(mark.name);
         const last = all.at(-1);
         if (step && last?.step) {
           last.ids.push(mark.id);

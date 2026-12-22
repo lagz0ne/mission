@@ -450,6 +450,10 @@ paseo.own.other exits{value} faults{} reads{} writes{} calls{paseo.own.alive,pas
 paseo.own.text exits{value} faults{} reads{} writes{} calls{} uses{module:node:fs/promises} tree{catch} own{1} depth{1} reach{0} weight{1}
 paseo.own.words exits{value} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{} tree{||(||(??)) paseo.own.json paseo.own.text ?:} own{3} depth{1} reach{2} weight{5}
 paseo.panel.tab exits{kept} faults{} reads{paseo.panel.tabs.of} writes{paseo.panel.tabs.set} calls{} uses{} tree{??} own{0} depth{0} reach{0} weight{0}
+paseo.peer.call exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?:(?? ?? ??)} own{2} depth{1} reach{0} weight{2}
+paseo.peer.mail exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? .reduce(?: if(?? ??) && if) ?? ?: ?:} own{9} depth{2} reach{0} weight{9}
+paseo.peer.sent exits{value} faults{} reads{} writes{} calls{paseo.peer.wrapped} uses{} tree{for(?? if(??)) paseo.peer.wrapped} own{3} depth{2} reach{1} weight{5}
+paseo.peer.wrapped exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ?: if .map ?? ??} own{2} depth{1} reach{0} weight{2}
 paseo.plugins.approve exits{synced,unreachable} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{paseo.plugins.sync} uses{} tree{paseo.plugins.sync} own{0} depth{4} reach{2} weight{12}
 paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failures.update} calls{} uses{paseo.host} tree{.map .update(.filter(.some) .flatMap(?:)) .filter} own{3} depth{3} reach{0} weight{3}
 paseo.plugins.revoke exits{revoked} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{} uses{paseo.host} tree{.filter} own{0} depth{1} reach{0} weight{0}
@@ -983,4 +987,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3338}
-outside tests files{220} lines{46469}
+outside tests files{221} lines{46594}

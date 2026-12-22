@@ -4,11 +4,13 @@ import { useData, useResource, useRun } from "@tinkered/react";
 import {
   Archive,
   ArrowDown,
+  Bot,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   CircleAlert,
   Image,
+  Mail,
   Paperclip,
   Search,
   X,
@@ -34,6 +36,7 @@ import { filePanel, fileHold } from "./files";
 import { find, finds, marks, step, toggleFind } from "./find";
 import { FilePanelHere, LinkedText, LinkFrom } from "./links";
 import { NewAgent } from "./new-agent";
+import { peerCalls, peerOf } from "./peer";
 import { Permits } from "./permits";
 import { approve, startingPlugins } from "./plugins";
 import { ImportSession } from "./resume-screen";
@@ -667,7 +670,7 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
       return (
         <div
           data-at={id}
-          className={`${steps.has(view.line.item.type) ? "[contain-intrinsic-size:auto_1rem] has-[[data-subagent]]:[contain-intrinsic-size:auto_3.5rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible]`}
+          className={`${steps.has(view.line.item.type) && !(view.line.item.type === "tool_call" && peerCalls.has(view.line.item.name)) ? "[contain-intrinsic-size:auto_1rem] has-[[data-subagent]]:[contain-intrinsic-size:auto_3.5rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible]`}
         >
           {/* a link in it opens in this agent's workspace, a sub-agent's over this chat (links.tsx) */}
           <LinkFrom value={agent}>
@@ -790,6 +793,44 @@ function You({ line }: { line: Line }) {
   );
 }
 
+/**
+ * A line another agent or the mediator sent (peer.ts), not the human: its sender and kind with its first line, shut; a
+ * tap opens each note under its sender, as markdown (the human, 12-22: "keep me as 'me' only ... expand and collapse to
+ * see what's actually got sent over"). On the chat's left, apart from the human's own.
+ */
+function Peer({ line }: { line: Line }) {
+  const peer = useResource(peerOf).of(line.item);
+  if (!peer) return null;
+
+  const Icon = peer.from === "Mailbox" ? Mail : Bot;
+  const first = peer.notes.find((note) => note.text.trim() !== "");
+  return (
+    <details data-peer={peer.kind} className="group/peer mr-auto w-full max-w-[85%] rounded-lg border bg-muted/40 text-sm">
+      <summary className="flex min-w-0 cursor-pointer items-center gap-2 px-3 py-2 select-none focus-visible:outline-2 focus-visible:outline-ring">
+        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span data-peer-from className="shrink-0 font-medium">{peer.from}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">{peer.kind}</span>
+        <span className="min-w-0 truncate text-muted-foreground group-open/peer:hidden">
+          {first ? first.text.trim().split("\n")[0] : ""}
+        </span>
+      </summary>
+      <div className="flex flex-col gap-3 border-t px-3 py-2 wrap-anywhere [&_table]:block [&_table]:overflow-x-auto [&_table]:wrap-normal">
+        {peer.notes.map((note, at) => (
+          <section key={at} className="flex flex-col gap-1">
+            {peer.notes.length > 1 || note.meta ? (
+              <p className="text-xs text-muted-foreground">
+                <span data-note-from className="font-medium text-foreground">{note.from}</span>
+                {note.meta ? " · " + note.meta : ""}
+              </p>
+            ) : null}
+            <Markdown>{note.text}</Markdown>
+          </section>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 /** Under the agent's reply, drawn by Mission or by a plugin: fork the chat from here (on hover; always on a phone). */
 function ForkBar({ line }: { line: Line }) {
   const item = line.item;
@@ -907,7 +948,9 @@ const looks: Record<Line["item"]["type"], ComponentType<{ line: Line }>> = {
 
 /** A line in Mission's own look. */
 function Plain({ line }: { line: Line }) {
-  const Look = looks[line.item.type];
+  const peers = useResource(peerOf);
+  // another agent's words, or the mediator's, look as their sender's, not the human's or a tool's
+  const Look = peers.of(line.item) ? Peer : looks[line.item.type];
   return <Look line={line} />;
 }
 
