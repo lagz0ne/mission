@@ -715,6 +715,17 @@ export const cmdMigrate = operation({
           h.err(`mission: a migrate of ${key} was stopped in its cutover. The lead ${held0.map((x) => `${x.agentId.slice(0, 7)} on host ${x.name}`).join(", ")} has its token again and goes on. Its schedules may still be paused there: resume them on that host, then migrate again\n`);
           return 1;
         }
+        // a token is minted before its agent runs: only an agent its host lists holds the mission
+        const there = await agentOn(live);
+        if (there === null) throw new Die(`a migrate of ${key} was stopped in its cutover, and host ${live.name} of the new lead does not answer: try again when it does`);
+        if (there === undefined) {
+          await h.revokeLeads?.(key);
+          const back = releaseLeads(key);
+          for (const x of held0) h.unpark(x.agentId);
+          line(`migrate: a move stopped in its cutover is undone: host ${live.name} has no lead ${live.agentId}, so lead ${held0.map((x) => `${x.agentId} on host ${x.name}`).join(", ")} resumed (${back} token(s) back)`);
+          h.err(`mission: a migrate of ${key} was stopped in its cutover, before a lead ran on host ${live.name}. The lead ${held0.map((x) => `${x.agentId.slice(0, 7)} on host ${x.name}`).join(", ")} has its token again and goes on. Its schedules may still be paused there: resume them on that host, then migrate again\n`);
+          return 1;
+        }
         const old1 = held0[0];
         if (old1) await dropHeld(key, old1).catch(() => 0);
         h.say(`the held token of ${held0.map((x) => x.agentId.slice(0, 7)).join(", ")} is dropped: the lead on host ${live.name} holds the mission`);
@@ -868,12 +879,17 @@ export const cmdMigrate = operation({
           const tgt = s.target.type === "agent" ? (nw ? { type: "agent" as const, agentId: nw.agentId } : null)
             : bDir !== "" && (s.target.config.cwd === bDir || s.target.config.cwd.startsWith(`${bDir}/`)) ? { type: "new-agent" as const, config: { ...s.target.config, cwd: dir + s.target.config.cwd.slice(bDir.length),
               // an MCP server with a secret in it (the old lead's token, a key) is not copied
-              ...(s.target.config.mcpServers && typeof s.target.config.mcpServers === "object" ? { mcpServers: Object.fromEntries(Object.entries(s.target.config.mcpServers).filter(([, v]) => !/bearer|authorization|token|api[-_]?key|secret/i.test(JSON.stringify(v)))) } : {}) } } : null;
+              ...(s.target.config.mcpServers && typeof s.target.config.mcpServers === "object" ? { mcpServers: Object.fromEntries(Object.entries(s.target.config.mcpServers).filter(([, v]) => !/bearer|authorization|api[-_]?key|x-[a-z-]*token|secret/i.test(JSON.stringify(v)))) } : {}) } } : null;
           const nm = s.name ?? s.id;
           if (!tgt || !TC?.makePlan) { left.push(nm); continue; }
+          // a cap whose runs could not be read: the runs left are not known, so it is not copied
+          if (s.maxRuns !== null && s.ran === undefined) { left.push(`${nm} (its runs left are not known)`); continue; }
           // the runs left, not all again
           const maxRuns = s.maxRuns === null ? null : Math.max(1, s.maxRuns - (s.ran ?? 0));
-          try { await TC.makePlan({ name: s.name, prompt: s.prompt, cadence: s.cadence, target: tgt, maxRuns, expiresAt: s.expiresAt }); moved.push(nm); }
+          // the MCP servers left out, by name
+          const cut0 = s.target.type === "new-agent" && s.target.config.mcpServers && typeof s.target.config.mcpServers === "object"
+            ? Object.entries(s.target.config.mcpServers).filter(([, v]) => /bearer|authorization|api[-_]?key|x-[a-z-]*token|secret/i.test(JSON.stringify(v))).map(([k]) => k) : [];
+          try { await TC.makePlan({ name: s.name, prompt: s.prompt, cadence: s.cadence, target: tgt, maxRuns, expiresAt: s.expiresAt }); moved.push(cut0.length > 0 ? `${nm} (without its MCP servers with a secret: ${cut0.join(", ")})` : nm); }
           catch { left.push(nm); }
         }
         line(`migrate: schedules ${moved.length > 0 ? `made again on host ${to}: ${moved.join(", ")}` : "none made again"}${left.length > 0 ? `; left paused on host ${old0.name}: ${left.join(", ")}` : ""}`);

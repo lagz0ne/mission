@@ -25,3 +25,12 @@ test("plans: a capped schedule gets its runs from inspect; an open one is not re
   expect(await p.makePlan?.({ name: "m: far · x", prompt: "go", cadence: { type: "every", everyMs: 60_000 }, target: { type: "agent", agentId: "a" }, maxRuns: 1, expiresAt: null })).toBe("new-1");
   expect(asked.slice(1)).toEqual(["pause capped", "resume capped", 'create {"prompt":"go","name":"m: far · x","cadence":{"type":"every","everyMs":60000},"target":{"type":"agent","agentId":"a"},"maxRuns":1}']);
 });
+
+test("plans: a capped schedule whose inspect fails has no run count; the others are read", async () => {
+  const c = {
+    scheduleList: async () => ({ schedules: [summary("gone", 5), summary("open", null)], error: null }),
+    scheduleInspect: async () => ({ schedule: null, error: "Schedule not found: gone" }),
+  };
+  const plans = await portOn(c).plans?.();
+  expect(plans?.map((x) => [x.id, "ran" in x ? x.ran : "unknown"])).toEqual([["gone", "unknown"], ["open", 0]]);
+});
