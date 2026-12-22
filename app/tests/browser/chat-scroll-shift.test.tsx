@@ -111,6 +111,11 @@ const pageBefore = (before = 601) =>
     );
   });
 
+/** Five frames: the page draws, and the hold looks. */
+const settle = async () => {
+  for (let at = 0; at < 5; at++) await frame();
+};
+
 /** One frame. */
 const frame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 
@@ -303,3 +308,87 @@ test("a picture stands at its own size from its first draw: a small one small, a
   expect(after).toEqual(drawn);
   expect(seen.seen.total, seen.seen.moved.join("\n")).toBeLessThan(0.001);
 }, 30_000);
+
+/**
+ * b-blank-rows (12-22 21:30, a full check: three rows the reader saw at the top of the view went out of it, at a step
+ * where an older page came): under load a frame is late, so the reader's scroll and a row that grows under the view
+ * (a picture that came, a line drawn at its real size) land in the same frame. The hold saw the view moved since its
+ * last look, took it for a jump and took its places again, so the growth was never scrolled back. Forced here: one
+ * scroll up and one row under the view that grows by 400 px, in one task.
+ */
+test("a scroll and a row that grows under the view in the same frame: the reader's lines move only by the scroll", async () => {
+  await browser.viewport(414, 896);
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const link: Link = fakeLink([entry], false, {
+    timeline: async (_agent, _limit, _after, before) => pageBefore(before?.seq),
+  }).link;
+  const live = await joined(link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;inset:0;display:flex;flex-direction:column";
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <ChatBody agent="a1" />
+      </ScopeProvider>,
+    ),
+  );
+  await expect.poll(() => host.textContent).toContain("Line 600.");
+  const scroller = host.querySelector<HTMLElement>("[data-scroller]");
+  if (!scroller) throw new Error("no chat");
+
+  // scrolled up a few screens, settled: the hold has its places
+  scroller.scrollBy(0, -2400);
+  await settle();
+  await settle();
+
+  const box = scroller.getBoundingClientRect();
+  const rows = [...scroller.querySelectorAll("[data-at]")];
+  const seen = rows.find((one) => {
+    const at = one.getBoundingClientRect();
+    return at.top > box.top + 20 && at.top < box.top + box.height / 2;
+  });
+  // a row under it, drawn (in the view): a row the browser skips keeps its size whatever it holds
+  const under = rows.find((one) => {
+    const at = one.getBoundingClientRect();
+    return seen && at.top > seen.getBoundingClientRect().bottom && at.top < box.bottom - 20;
+  });
+  const newest = rows.at(-1);
+  if (!seen || !under || !newest) throw new Error("no row in view, none under it, or no newest");
+
+  // a row that grows alone: the hold keeps the reader's line where it was
+  const alone = seen.getBoundingClientRect().top;
+  const first = document.createElement("div");
+  first.style.height = "400px";
+  under.append(first);
+  await settle();
+  expect(Math.round(seen.getBoundingClientRect().top - alone)).toBe(0);
+
+  // the same with a scroll in the same frame: the line moves by the scroll, and only by it
+  const was = seen.getBoundingClientRect().top;
+  scroller.scrollBy(0, -300);
+  const grow = document.createElement("div");
+  grow.style.height = "400px";
+  under.append(grow);
+  await settle();
+  expect(Math.round(seen.getBoundingClientRect().top - was)).toBe(300);
+
+  // to the newest line, with a row that grows in the same frame: the view stays at the newest line
+  scroller.scrollTop = -300;
+  await settle();
+  scroller.scrollTop = 0;
+  const last = document.createElement("div");
+  last.style.height = "40px";
+  newest.append(last);
+  await settle();
+  expect(scroller.scrollTop).toBeGreaterThan(-2);
+
+  await act(async () => root.unmount());
+  host.remove();
+  await live.close();
+});

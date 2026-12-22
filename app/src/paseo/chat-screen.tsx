@@ -343,26 +343,47 @@ const reading = resource({
         held.at = scroller.scrollTop;
       },
 
-      // the list grew: the first held line still in the page goes back to its place; the scroller resized, no held line
-      // is left, or the view moved since the places were taken (a jump: Find, a link to a line; b-jump-shift): the places
-      // are taken again, so a jump is never scrolled back to where the reader was
+      // the list grew: the first held line still in the page goes back to its place. The view moved since the places
+      // were taken: that part of the move is the reader's own and stays; only the rest, the growth, is scrolled back
+      // (b-blank-rows: under load a frame is late, and a scroll and a row that grew in the view came in one; the hold
+      // took it all for a jump, and the rows the reader saw went out of the view). Then the places are taken again. The
+      // scroller resized, no held line is left, the view is at the newest line, or it moved more than two screens (a jump:
+      // Find, a link to a line; b-jump-shift): the places are taken again, so a jump is never scrolled back
       keep: (changed: ResizeObserverEntry[]) => {
         const scroller = held.scroller;
         const grew = changed.some((one) => one.target !== scroller);
         const kept = self.anchor();
-        if (!scroller || !grew || !kept || scroller.scrollTop !== held.at) {
-          cancelAnimationFrame(held.frame);
-          held.own = Number.NaN;
-          self.mark();
+        const scrolled = self.since();
+        if (!scroller || !grew || !kept || scrolled === null) {
+          self.again();
           return;
         }
 
-        const moved = self.place(kept.line) - kept.top;
-        if (Math.abs(moved) < 1) return;
+        const moved = self.place(kept.line) - kept.top + scrolled;
+        if (Math.abs(moved) < 1 && scrolled === 0) return;
 
         scroller.scrollTop += moved;
         held.own = scroller.scrollTop;
         held.at = scroller.scrollTop;
+        if (scrolled !== 0) self.again();
+      },
+
+      // the reader's own scroll since the places were taken; none with no places, at the newest line (it stays there),
+      // or past two screens (a jump)
+      since: () => {
+        const scroller = held.scroller;
+        if (!scroller || scroller.scrollTop >= -1) return null;
+
+        const scrolled = scroller.scrollTop - held.at;
+        const far = Math.abs(scrolled) > 2 * scroller.clientHeight;
+        return Number.isNaN(scrolled) || far ? null : scrolled;
+      },
+
+      // the places taken again, now
+      again: () => {
+        cancelAnimationFrame(held.frame);
+        held.own = Number.NaN;
+        self.mark();
       },
 
       hold: (scroller: HTMLDivElement | null) => {
