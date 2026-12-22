@@ -172,3 +172,6 @@ terms.unhand value writes{}
 texts.cardFrame value writes{}
 texts.rulesLead value writes{}
 texts.rulesReporter value writes{}
+who.calls value writes{}
+who.pageDoers value writes{}
+who.roleOf value writes{}

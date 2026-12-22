@@ -16,7 +16,9 @@ export const paseo = tag<Data.Built<PaseoLink>>({ label: "mission.paseo" });
 /** Who runs the command: PASEO_AGENT_ID (or ""), TASK_ACTOR (or ""), and the folder it runs in. */
 /** remote: a lead on another host, as its token at the lead MCP names it (server/lead-mcp.ts); it has no agent file here */
 /** sender: the name of a sender (a plain process on a host, server/lead-mcp.ts asSender, MISSION_FAR_SENDER): no agent, not the human */
-export interface Caller { agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string; checkout?: RemoteCheckout }; sender?: string }
+/** tty: stdin is a real terminal (cmds/mission.ts): with no agent id, only that is the human (roles.md). farDoer: the
+ *  agent id is MISSION_FAR_DOER, a doer on its lead's token (x-mission-doer): a doer, not the lead. */
+export interface Caller { agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string; checkout?: RemoteCheckout }; sender?: string; tty?: boolean; farDoer?: boolean }
 /** The ids of a note's lines (mission send, mediator shadow and on): random; a golden test presets them, so its ledgers
  *  are the same each run (test/tinker/run-app.ts). */
 export const ids = resource({ label: "mission.ids", factory: () => ({ next: (): string => crypto.randomUUID() }) });
