@@ -520,18 +520,23 @@ const foundWord = operation({
   run: (
     _,
     {
-      input: { one, login, key, read },
+      input: { one, login, token, read },
     }: {
       input: {
         one: AccountAddedOn;
         login: Login | undefined;
-        key: string | undefined;
+        token: boolean;
         read: boolean;
       };
     },
   ): AccountAddedOn => {
     if (!login) return read ? { ...one, state: "failed", why: "It did not arrive." } : one;
-    if (!key || login.key === key) return { ...one, state: "added", why: "" };
+    if (!token || login.key === one.key) return { ...one, state: "added", why: "" };
+    // a token known by no fingerprint: no login there can say it is this one
+    if (!one.key) {
+      const why = `Mission cannot tell this token from another one there. Look at its account on ${one.name}.`;
+      return { ...one, why };
+    }
 
     // a token login Mission names, with another fingerprint: another token is on it; else its token was not read
     return login.key.startsWith("tok:")
@@ -555,7 +560,7 @@ const settledOne = operation({
       at.places.some((place) => place.server === one.server && place.provider === one.id),
     );
     const read = book.servers.some((at) => at.server === one.server && !at.note);
-    return foundWord.run({ input: { one, login, key: token ? one.key : undefined, read } });
+    return foundWord.run({ input: { one, login, token, read } });
   },
 });
 

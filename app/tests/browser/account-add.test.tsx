@@ -705,7 +705,7 @@ test("after adrift a retry that fails keeps both choices; a save not known says 
     // Try again here fails again: still adrift, with the new why and both choices
     const on = (state: "failed" | "unknown", why: string) => ({
       kind: "added" as const,
-      servers: [{ server: "home", name: "This server", id: "claude-moved", state, why }],
+      servers: [{ server: "home", name: "This server", id: "claude-moved", key: "tok-moved", state, why }],
     });
     addNow.answer = () => on("failed", "disk still full");
     await click(inDialog("[data-adrift-retry]"));
@@ -846,6 +846,21 @@ test("Check again knows a token by its fingerprint; nothing is written while a s
     };
     expect(await live.run(recheckAdd, { input: {} })).toMatchObject({
       added: { servers: [{ state: "added" }] },
+    });
+
+    // no fingerprint came back: no login there confirms it, not even a token login
+    await live.run(setAdd, { input: { name: "Print" } });
+    addNow.answer = () => ({ kind: "added", servers: [{ ...unknown, key: undefined }] });
+    expect(await live.run(addAccount, { input: { secret: TOKEN } })).toEqual({ kind: "unsure" });
+    expect(await live.run(recheckAdd, { input: {} })).toMatchObject({
+      added: {
+        servers: [
+          {
+            state: "unknown",
+            why: "Mission cannot tell this token from another one there. Look at its account on This server.",
+          },
+        ],
+      },
     });
 
     // one added, one not known: still Check again first, Next waits
