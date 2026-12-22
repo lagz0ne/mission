@@ -107,6 +107,9 @@ export const forget = resource({
     const followed = new Set<string>();
 
     const self = {
+      // Whether a chat follows the agent now: its lines are the chat's own, not left from a follow that ended.
+      follows: (agent: string) => followed.has(agent),
+
       // A follow of the chat started: it keeps its members.
       keep: (agent: string) => {
         followed.add(agent);
@@ -886,7 +889,11 @@ export const runs = resource({
       .get()
       .reduce<{ step: boolean; ids: string[] }[]>((all, mark) => {
         // another agent's words (peer.ts) are a line of their own, as a message is
-        const step = steps.has(mark.type) && !mark.sub && !launched.has(mark.call) && !peerCalls.has(mark.name);
+        const step =
+          steps.has(mark.type) &&
+          !mark.sub &&
+          !launched.has(mark.call) &&
+          !peerCalls.has(mark.name);
         const last = all.at(-1);
         if (step && last?.step) {
           last.ids.push(mark.id);
@@ -1421,6 +1428,118 @@ export const deliver = operation({
   },
 });
 
+/** How far before the send the daemon's clock may put the message it took (two machines' clocks, 12-22 04:33). */
+const SKEW_MS = 120_000;
+
+/** How long one read of the chat may take before it counts as not seen (a linked host's route that does not answer). */
+const READ_MS = 5_000;
+
+/**
+ * Whether the agent took a message whose answer did not come: a user message of its timeline with this text, after the
+ * newest item the chat showed before the send (`mark`), and not older than the send. Read at once; an answer `lost` on the
+ * link is read twice more while the message is not there yet or the link opens again (Tinker: 50 ms doubling to 5 s). A
+ * server that answered "failed" had its daemon's last word: one read. A read that fails otherwise, or takes longer than
+ * READ_MS, counts as not seen.
+ */
+export const landed = operation({
+  label: "paseo.chat.landed",
+  input: z.object({
+    agent: z.string(),
+    text: z.string(),
+    since: z.number(),
+    mark: z.number(),
+    lost: z.boolean(),
+  }),
+  depends: { timeline: bridge.api["agent.timeline"], turnOf },
+  run: async ({ timeline, turnOf }, { input }) => {
+    const { server } = turnOf.run({ input: { agent: input.agent } });
+    for (const wait of input.lost ? [0, 1000, 2500] : [0]) {
+      await new Promise((done) => setTimeout(done, wait));
+      let late: ReturnType<typeof setTimeout> | undefined;
+      const read = await Promise.race([
+        timeline.run({ input: { agent: input.agent, limit: 50, server } }).then(
+          (page) => ({ page, again: true }),
+          (error: unknown) => ({
+            page: undefined,
+            again: bridge.api.fault.is(error) && error.fault === "link",
+          }),
+        ),
+        new Promise<{ page: undefined; again: boolean }>((done) => {
+          late = setTimeout(() => done({ page: undefined, again: false }), READ_MS);
+        }),
+      ]).finally(() => clearTimeout(late));
+
+      const seen = read.page?.entries.some(
+        (entry) =>
+          entry.seqStart > input.mark &&
+          entry.item.type === "user_message" &&
+          entry.item.text.trim() === input.text.trim() &&
+          Date.parse(entry.timestamp) >= input.since - SKEW_MS,
+      );
+      if (seen) return true;
+      if (!read.again) return false;
+    }
+    return false;
+  },
+});
+
+/**
+ * The newest item a chat shows before a send, when that chat is followed now, live and showing the newest (not a find's
+ * place): its lines are then the agent's timeline up to there. None (-1): lines left from a follow that ended, or none.
+ */
+const markOf = operation({
+  label: "paseo.chat.mark",
+  input: z.object({ agent: z.string() }),
+  depends: { lines: lines.controller, feeds: feeds.controller, forget },
+  run: ({ lines, feeds, forget }, { input }) => {
+    const feed = [...feeds.get()].find((one) => one.agent === input.agent);
+    if (!forget.follows(input.agent) || feed?.state !== "live" || feed.away) return -1;
+
+    const shown = [...lines.get()].filter((line) => line.agent === input.agent);
+    return Math.max(-1, ...shown.map((line) => line.at));
+  },
+});
+
+/**
+ * A delivery that says what the agent got: the answer, or when the answer was lost (the link dropped while the send was
+ * on its way: "agent.send: link", 12-22 04:33) or the send failed, the agent's chat read for the message before the
+ * human is told it is unconfirmed. The mark is the newest item of a chat followed now, live and showing the newest (not
+ * a find's place), so the same text sent before is never taken for this one; with no such chat, the warning stays. Only
+ * a link fault that may have sent the message reads three times; one that sent nothing warns at once. A message with
+ * images keeps its answer: they go once, on an answer only. A queued message is not in the chat until its turn.
+ */
+export const delivered = operation({
+  label: "paseo.chat.delivered",
+  input: z.object({
+    agent: z.string(),
+    text: z.string(),
+    queue: z.optional(z.boolean()),
+    ...attachmentFields,
+  }),
+  depends: { deliver, landed, markOf },
+  run: async ({ deliver, landed, markOf }, { input }) => {
+    const since = Date.now();
+    const mark = markOf.run({ input: { agent: input.agent } });
+
+    let lost = false;
+    let unsent = false;
+    const answer = await deliver.run({ input }).catch((failed: unknown) => {
+      if (!bridge.api.fault.is(failed) || failed.fault !== "link") throw failed;
+      // a fault of this side that sent nothing: the server ran nothing, so the warning is right
+      unsent = failed.sent === false;
+      lost = !unsent;
+      return { kind: "failed", error: failed.message } as const;
+    });
+    const plain = input.images?.length === 0 && !input.queue;
+    if (answer.kind === "sent" || !plain || unsent || mark < 0) return answer;
+
+    const seen = await landed.run({
+      input: { agent: input.agent, text: input.text, since, mark, lost },
+    });
+    return seen ? ({ kind: "sent" } as const) : answer;
+  },
+});
+
 const parseSlash = operation({
   label: "paseo.chat.parseSlash",
   input: z.string(),
@@ -1443,8 +1562,8 @@ export const say = operation({
     composer: z.optional(z.boolean()),
     ...attachmentFields,
   }),
-  depends: { deliver, running, agents, switchAndSend, parseSlash, next: nextProfiles.controller },
-  run: async ({ deliver, running, agents, switchAndSend, parseSlash, next }, { input }) => {
+  depends: { delivered, running, agents, switchAndSend, parseSlash, next: nextProfiles.controller },
+  run: async ({ delivered, running, agents, switchAndSend, parseSlash, next }, { input }) => {
     const { name, args } = parseSlash.run({ input: input.text });
     const command = Object.values(running)
       .flatMap((one) =>
@@ -1532,7 +1651,7 @@ export const say = operation({
     if (input.composer && Object.hasOwn(next.get(), input.agent)) {
       return switchAndSend.run({ input });
     }
-    return deliver.run({ input });
+    return delivered.run({ input });
   },
 });
 

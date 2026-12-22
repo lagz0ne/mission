@@ -303,6 +303,9 @@ paseo.chat.agentCall done writes{}
 paseo.chat.agentCall failed writes{}
 paseo.chat.deliver failed writes{}
 paseo.chat.deliver sent writes{}
+paseo.chat.delivered failed writes{}
+paseo.chat.delivered sent writes{}
+paseo.chat.mark value writes{}
 paseo.chat.models.key value writes{}
 paseo.chat.models.load failed writes{paseo.chat.unlisted}
 paseo.chat.models.load failed writes{}
