@@ -407,3 +407,32 @@ test("send: senders share the lock (two at once go); a start waits for a send's 
   expect(again.out).not.toContain("another start of gamma/far runs now");
   if (sharer.exitCode === null && sharer.signalCode === null) await new Promise((r) => sharer.once("close", r));
 }), 30_000);
+
+test("migrate: one stopped in its cutover (a kill) is undone by the next migrate; retire ends a held token too", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  const bLead = W.tokens()[0]?.agentId ?? "";
+  W.setAgents(W.bState, { status: "idle" });
+  const store = tokenStore(leadTokensFile(W.led));
+  const before = JSON.parse(readFileSync(leadTokensFile(W.led), "utf8")).leads;
+  // what a kill right after the cutover leaves: the token held, the lead parked
+  const cut = () => { expect(store.hold((l) => l.mission === "gamma/far")).toBe(1); store.park({ mission: "gamma/far", agentId: bLead, serverId: "srv-b", name: "hostb" }); };
+  cut();
+  const r = await W.run("migrate", "gamma/far", "--host", "hostc");
+  expect(r.code).toBe(1);
+  expect(r.out).toContain(`a migrate of gamma/far was stopped in its cutover. The lead ${bLead.slice(0, 7)} on host hostb has its token again and goes on`);
+  expect(JSON.parse(readFileSync(leadTokensFile(W.led), "utf8")).leads).toEqual(before);
+  expect(W.parked()).toEqual([]);
+  expect(W.ledger()).toContain(`"text":"migrate: a move stopped in its cutover is undone: lead ${bLead} on host hostb resumed (1 token(s) back)"`);
+  // then it goes
+  expect((await W.run("migrate", "gamma/far", "--host", "hostc")).code).toBe(0);
+  // a held token, then retire: it ends it
+  const W2 = await world(join(dir, "two"));
+  expect((await W2.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W2.setAgents(W2.bState, { status: "idle" });
+  tokenStore(leadTokensFile(W2.led)).hold((l) => l.mission === "gamma/far");
+  expect(W2.held()).toBeDefined();
+  expect((await W2.run("retire", "gamma/far")).code).toBe(0);
+  expect(W2.held()).toBeUndefined();
+  expect(W2.tokens()).toEqual([]);
+}));

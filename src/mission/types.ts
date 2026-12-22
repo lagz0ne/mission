@@ -133,6 +133,8 @@ export interface Host {
   parkedOf?(mission: string): FarLeadInfo[];
   /** a migrate's cutover: the mission's lead tokens stop working but are kept (server/lead-tokens.ts hold); gives how many */
   holdLeads?(mission: string): number;
+  /** the mission's held tokens (a migrate in its cutover, or one that was stopped there) */
+  heldOf?(mission: string): FarLeadInfo[];
   /** the mission's held tokens work again: a failed migrate gives the old lead back; gives how many */
   releaseLeads?(mission: string): number;
   /** the mission's held tokens go for good, and their files on the old lead's host (a migrate that went through, or one

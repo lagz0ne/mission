@@ -273,6 +273,7 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
     // a migrate's cutover holds the old lead's tokens (they stop working, and are kept); a failed start gives them back,
     // a good one drops them and removes their files on the old host as revokeLeads does
     holdLeads: (mission) => store().hold((x) => x.mission === mission),
+    heldOf: (mission) => store().held((x) => x.mission === mission).map(info),
     releaseLeads: (mission) => store().release((x) => x.mission === mission),
     dropHeld: async (mission, far) => {
       const ids = store().held((x) => x.mission === mission).map((x) => x.agentId);
