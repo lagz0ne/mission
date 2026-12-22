@@ -22,6 +22,7 @@
 //   isolation --native-switch: Claude alias to Codex and back with both offline model endpoints.
 //   tools: the home controller opens the link from its lead record and releases it after retirement.
 //   tools --cut: also remove B from home and add it again while B's lead waits on a slow linked check.
+//   tools --restart-home: instead kill home's controller (SIGKILL) and start it again. --restart-b: reload B's plugin.
 //   views: exercise row 8 with the built Mission app, Chromium and GenUI on both scratch daemons.
 //   link: send the probe lead’s calls to home and run its check on B.
 //   research: use a scratch entry to check push, reply, PATH and MCP on B. Add --paseo-cli for the installed CLI.
@@ -49,7 +50,9 @@ const peersOnly = args.includes("peers");
 const isolationOnly = args.includes("isolation");
 const linkOnly = args.includes("link");
 // tools --cut: also cut home's link to B during a slow linked check (b-cut)
-const cutCheck = toolsOnly && args.includes("--cut");
+// tools --cut | --restart-home | --restart-b: break the link one way while B's lead waits on a slow linked check (b-cut)
+const breakWith = !toolsOnly ? "" : args.includes("--cut") ? "cut" : args.includes("--restart-home") ? "restart-home" : args.includes("--restart-b") ? "restart-b" : "";
+const cutCheck = breakWith !== "";
 let cutLink: ((removed: () => void) => Promise<void>) | undefined;
 const research = args.includes("research");
 const cliProbe = research && args.includes("--paseo-cli");
@@ -277,6 +280,16 @@ const openOf = async (home: string) => {
 };
 const waitFile = async (f: string, ms: number): Promise<any> => { for (const t = Date.now(); Date.now() - t < ms; await Bun.sleep(250)) { const v = readJson(f); if (v !== null) return v; } return null; };
 const ledgerText = (dir: string): string => { try { return readFileSync(join(dir, "ops", "probe.jsonl"), "utf8"); } catch { return ""; } };
+const alivePid = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** b-cut.restarts: what a restart in the middle of a linked call must end in */
+function restartChecks(kind: string, r: { ran: number; opened: any; road: any; led: string[] }): void {
+  if (r.ran > 1) throw new Error(kind + ": the check ran " + r.ran + " times");
+  if (!r.opened) throw new Error(kind + ": the call did not end");
+  // home's store had the call's start and no result: the lead is told it may have run, and nothing runs again
+  if (kind === "restart-home" && !/home stopped during this call; it may have run/.test(r.opened.text ?? "")) throw new Error(kind + ": the lead was not told the call may have run: " + JSON.stringify(r.opened));
+  if (!r.road || r.road.error || r.road.isError) throw new Error(kind + ": the link did not carry a call after the restart");
+  if (r.led.some(l => /not run/.test(l)) && r.ran > 0) throw new Error(kind + ": home wrote not run for a check that ran");
+}
 const short = (s: string, n = 160): string => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "…" : t; };
 
 /** The plugin as a host gets it from git: the files git tracks (an untracked .env or .npmrc never goes) in PLUGIN,
@@ -766,8 +779,20 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       if (!existsSync(runs)) throw new Error("the slow check did not start on B");
       if (!cutLink) throw new Error("no way to cut the link");
       await cutLink(() => { if (existsSync(ended)) throw new Error("the cut came after the check ended"); });
-      print("cut: home removed B while B's check ran, and added it again");
+      if (breakWith === "cut") print("cut: home removed B while B's check ran, and added it again");
       const res = (await pending) ?? await waitFile(join(out, `${id}-cut.json`), 150_000);
+      if (breakWith !== "cut") {
+        // b-cut.restarts: measure first; the expected outcome is asserted below
+        await Bun.sleep(9000);
+        // a reload of B's plugin makes Paseo resume the lead's session; the scripted probe cannot resume (no ACP session
+        // resume), so for B the link back is home's own state: the lead linked again
+        const relinked = async () => { for (let i = 0; i < 120; i++) { if (readJson(join(ledgers.home, ".lead-mcp.json"))?.linked?.includes(agent.id)) return { isError: false, text: "linked again" }; await Bun.sleep(250); } return { isError: true, text: "not linked again" }; };
+        const after = breakWith === "restart-b" ? { calls: { mission_road: await relinked() } } : await turn("cut", { mission: MISSION, nonce: "after-" + nonce, check: "exit 1" });
+        const ran = readFileSync(runs, "utf8").length, led = ledgerText(ledgers.home).split("\n").filter(l => l.includes(stream));
+        note("restart result", res ?? "none"); note("restart after", after ?? "none"); note("restart ledger", led.join("\n"));
+        print(`${breakWith}: check ran ${ran} time(s); open: ${short(JSON.stringify(res?.calls?.mission_open ?? res ?? "none"), 400)}; after: ${short(JSON.stringify(after?.calls?.mission_road ?? after ?? "none"), 200)}; ledger: ${short(led.join(" | "), 400)}`);
+        restartChecks(breakWith, { ran, opened: res?.calls?.mission_open, road: after?.calls?.mission_road, led });
+      } else {
       const ran = readFileSync(runs, "utf8").length, led = ledgerText(ledgers.home).split("\n").filter(l => l.includes(stream));
       note("cut result", res ?? "none");
       note("cut ledger", led.join("\n"));
@@ -780,6 +805,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       const leadLog = existsSync(join(ledgers.home, ".lead-mcp.log")) ? readFileSync(join(ledgers.home, ".lead-mcp.log"), "utf8") : "";
       if (!leadLog.includes("connection lost for " + String(agent.id).slice(0, 7) + "; dialing again")) throw new Error("home's link to B was not cut and dialed again");
       print("cut: the call ended in its one result over the new link; the check ran once and home's ledger has it");
+      }
     }
     const { tokenStore, leadTokensFile } = await import("../server/lead-tokens.ts");
     tokenStore(leadTokensFile(ledgers.home)).revoke(l => l.agentId === agent.id);
@@ -958,7 +984,25 @@ run: try {
     const remote = await H.api.hosts.client(sid.b);
     cleanup.unshift(["close the route to B", () => remote.dispose()]);
     if (isolationOnly) await lead("home", H.api, H.c);
-    cutLink = async (removed) => {
+    cutLink = breakWith === "restart-home" ? async (removed) => {
+      const before = readJson(join(ledgers.home, ".lead-mcp.json"))?.pid;
+      if (!before) throw new Error("home's controller is not running");
+      process.kill(before, "SIGKILL");
+      removed();
+      for (let i = 0; i < 40 && alivePid(before); i++) await Bun.sleep(250);
+      const r = daemon("home", "start");
+      keep("home restart: " + (r.stdout + r.stderr).trim());
+      let now: number | undefined;
+      for (let i = 0; i < 80 && (!(now = readJson(join(ledgers.home, ".lead-mcp.json"))?.pid) || now === before || !alivePid(now)); i++) await Bun.sleep(250);
+      if (!now || now === before) throw new Error("home's controller did not start again");
+      print(`restart: home's controller pid ${before} killed; pid ${now} started`);
+    } : breakWith === "restart-b" ? async (removed) => {
+      const reload = route.c.reloadPlugin("mission");
+      removed();
+      await reload;
+      for (let i = 0; i < 120; i++) { try { if (await route.c.invokePluginRpc("mission", "mission.tools", {}) === 1) break; } catch { /* reloading */ } await Bun.sleep(250); }
+      print("restart: B's plugin reloaded");
+    } : async (removed) => {
       await H.api.hosts.remove(regs.b);
       removed();
       await Bun.sleep(3000);
