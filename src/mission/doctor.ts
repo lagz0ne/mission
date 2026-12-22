@@ -2,11 +2,15 @@
 import { type Operation, operation } from "@tinkered/core";
 
 import { keyOf, lsRows } from "./agents.ts";
+import { type Mission, split } from "./ctx.ts";
 import { host, paseo } from "./deps.ts";
 import { text } from "./text.ts";
 import type { PaseoPort, PortAgent, PortWorkspace } from "./types.ts";
+import { recordOf, whoIs } from "./who.ts";
 
 export interface AuditRow { level: string; key: string; what: string; use: string }
+/** What who.ts makes of a live doer: it knows it, it does not, or it finds no record of it here (a Doer: line cannot help). */
+export type Known = "known" | "unknown" | "no record";
 
 /** How a workspace shows in a line: its name and the end of its id, or "archived" when Paseo no longer has it. */
 export const wsName = operation({
@@ -14,6 +18,37 @@ export const wsName = operation({
   run: (_, { input }: Operation.Ctx<{ byId: ReadonlyMap<string, PortWorkspace>; id: string | null }>): string => {
     const w = input.id != null ? input.byId.get(input.id) : undefined, tail = (input.id || "").replace(/^wks_/, "").slice(-6);
     return w ? `"${w.name}" (${tail})` : `(${tail}, archived)`;
+  },
+});
+
+/** The row of a doer who.ts would not know: why, and the Doer: line that fixes it. at: its place in the doer cap's order
+ *  of the mission's live doers (oldest first, then id); first, second: the ids at places 0 and 1. */
+export const doerFix = operation({
+  label: "doctor.doerFix",
+  run: (_, { input: x }: Operation.Ctx<{ key: string; id: string; parent: string; at: number; first: string; second: string }>): AuditRow => {
+    const why = x.parent === "" ? "no parent" : `its parent ${x.parent.slice(0, 7)} is not the tagged lead of ${x.key}`;
+    const use = x.at === 0 ? `start the Doer: line of the page of ${x.key} with "Doer: ${x.id} (<date>)"`
+      : x.at === 1 ? `write the Doer: line of the page of ${x.key}: "Doer: ${x.first} (<date>); second: ${x.id} (<date>) <why>"`
+      : `the doer cap lets 2 doers of ${x.key} write (${x.first.slice(0, 7)}, ${x.second.slice(0, 7)}): ask the lead to close one`;
+    return { level: "warn", key: x.key, what: `doer ${x.id.slice(0, 7)} would read only: no tag, no Doer: line, and ${why}`, use };
+  },
+});
+
+/** For doerRows: what who.ts makes of each live doer, as whoCalls reads it (its mission resolved, the worktree's page
+ *  while there). A mission that does not resolve here (no such project) is left out, as no call reaches it. */
+export const doerFacts = operation({
+  label: "doctor.doerFacts",
+  depends: { split, whoIs, recordOf },
+  run: (d, { input: agents }: Operation.Ctx<readonly PortAgent[]>): Record<string, Known> => {
+    const known: Record<string, Known> = {};
+    for (const a of agents) {
+      const l = a.labels ?? {};
+      if (a.status === "closed" || l.role !== "doer" || !l.project || !l.mission) continue;
+      let m: Mission;
+      try { m = d.split.run({ input: `${l.project}/${l.mission}` }); } catch { continue; }
+      known[a.id] = d.recordOf.run({ input: a.id }) === null ? "no record" : d.whoIs.run({ input: { m, id: a.id, tty: false } }).level >= 1 ? "known" : "unknown";
+    }
+    return known;
   },
 });
 
@@ -100,6 +135,27 @@ export const audit = operation({
   },
 });
 
+/** The live doers who.ts would not know (roles-build.2b), each with the Doer: line that fixes it: the doer cap's order
+ *  (oldest first, then id) says which place it takes on the line. known: what who.ts makes of each (doerFacts). A dry
+ *  run: it writes nothing. The same as server/core/doctor.ts. */
+export const doerRows = operation({
+  label: "doctor.doerRows",
+  depends: { doerFix },
+  run: (d, { input: o }: Operation.Ctx<{ agents: readonly PortAgent[]; known: Readonly<Record<string, Known>> }>): AuditRow[] => {
+    // the cap reads the records here: a doer with none is not in its order
+    const rows: AuditRow[] = [], live = o.agents.filter((a) => a.status !== "closed" && a.labels?.role === "doer");
+    for (const a of live) {
+      const l = a.labels, k = `${l.project ?? ""}/${l.mission ?? ""}`, state = o.known[a.id];
+      if (state === undefined || state === "known") continue;
+      if (state === "no record") { rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: who.ts finds no record of it in this Paseo home`, use: "check paseoHome in the mission config" }); continue; }
+      const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record")
+        .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+      rows.push(d.doerFix.run({ input: { key: k, id: a.id, parent: l["paseo.parent-agent-id"] ?? "", at: all.findIndex((b) => b.id === a.id), first: all[0]?.id ?? "", second: all[1]?.id ?? "" } }));
+    }
+    return rows;
+  },
+});
+
 /** The lines of the audit, or the one line of a world with nothing wrong. */
 export const auditLines = operation({
   label: "doctor.lines",
@@ -112,7 +168,7 @@ export const auditLines = operation({
 /** doctor [--fix] */
 export const cmdDoctor = operation({
   label: "cmd.doctor",
-  depends: { host: host.required, paseo: paseo.required, text, lsRows, audit, auditLines },
+  depends: { host: host.required, paseo: paseo.required, text, lsRows, audit, auditLines, doerFacts, doerRows },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
     const t = d.text, h = d.host.get(), P = await d.paseo.get().open();
     if (a[0] === "--fix") {
@@ -131,8 +187,12 @@ export const cmdDoctor = operation({
     }
     // the bash CLI reads through its helper here: a read that fails is one line of the helper, and its exit code
     let rows: AuditRow[];
-    try { rows = await d.audit.run({ input: { P, fix: false } }); }
-    catch (err) { h.err(`mission-meta: ${err instanceof Error ? err.message : String(err)}\n`); return 2; }
+    try {
+      rows = await d.audit.run({ input: { P, fix: false } });
+      // the doers who.ts would not know (a dry run; roles-build.2b), from the pages of their missions
+      const agents = (await P.agents("all")).filter((a) => a.status !== "closed");
+      rows = [...rows, ...d.doerRows.run({ input: { agents, known: d.doerFacts.run({ input: agents }) } })];
+    } catch (err) { h.err(`mission-meta: ${err instanceof Error ? err.message : String(err)}\n`); return 2; }
     for (const l of d.auditLines.run({ input: rows })) h.say(l);
     return rows.some((r) => r.level === "conflict") ? 1 : 0;
   },

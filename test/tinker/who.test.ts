@@ -1,7 +1,8 @@
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md "How mission knows who calls"): the
 // caller's role from PASEO_AGENT_ID and Paseo's record of it, fixed by birth: mission start tags a lead (its metadata
-// names the mission), the page's Doer: line names a doer. A label an agent sets on itself proves nothing. No agent id:
-// the human only at a real terminal, else read only. Both cores say the same.
+// names the mission), the page's Doer: line names a doer, or Paseo's labels of a doer that the lead made (role=doer of
+// the mission, paseo.parent-agent-id its tagged lead; the lead, 12-22 06:2x). A lead label an agent sets on itself
+// proves nothing. No agent id: the human only at a real terminal, else read only. Both cores say the same.
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,6 +68,17 @@ test("a doer by birth: the page names it, or mission doer start tagged it; a doe
   expect((await both({ ...base, id: "doer0001-aaaa", record: null, doers: ["doer0001-aaaa"] })).level).toBe(0);
 });
 
+test("a doer its lead made (create_agent): labels role=doer of this mission, and a parent that is the mission's lead", async () => {
+  const made = rec({ project: "proj", mission: "one", role: "doer", "paseo.parent-agent-id": "lead-0001" });
+  expect(await both({ ...base, id: "doer0005-eeee", record: made, parent: lead })).toEqual({ level: 1, role: "doer", why: "a doer of proj/one, made by its lead" });
+  // a parent that is no lead of this mission: one that says it is, another mission's, a retired one; or none
+  const others = [rec({ project: "proj", mission: "one", role: "lead" }), rec({ project: "proj", mission: "two", role: "lead" }, { key: "proj/two" }), { ...lead, labels: { ...lead.labels, role: "retired" } }, null];
+  for (const parent of others) expect((await both({ ...base, id: "doer0005-eeee", record: made, parent })).level).toBe(0);
+  // the labels of another mission, or of a worker
+  expect((await both({ ...base, id: "doer0005-eeee", record: rec({ ...made.labels, mission: "two" }), parent: lead })).level).toBe(0);
+  expect((await both({ ...base, id: "doer0005-eeee", record: rec({ ...made.labels, role: "worker" }), parent: lead })).level).toBe(0);
+});
+
 test("a lead on another host goes by its token: its own mission only", async () => {
   expect(await both({ ...base, id: "far-0001", remote: K })).toEqual({ level: 2, role: "lead", why: "the lead of proj/one, by its token" });
   expect((await both({ ...base, id: "far-0001", remote: "proj/two" })).level).toBe(0);
@@ -84,6 +96,10 @@ writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, led
 writeFileSync(join(proj, "docs", "handoff", "one.md"), "# one\n\nDoer: doer0001 (2026-12-22).\n");
 writeFileSync(join(ph, "agents", "w", "lead-0001.json"), JSON.stringify({ ...lead, id: "lead-0001" }));
 writeFileSync(join(ph, "agents", "w", "doer0001-aaaa.json"), JSON.stringify({ id: "doer0001-aaaa", labels: { role: "doer" }, metadata: {} }));
+// a doer its lead made with create_agent, and one whose parent is no agent here
+const madeBy = (parent: string) => ({ project: "proj", mission: "one", role: "doer", "paseo.parent-agent-id": parent });
+writeFileSync(join(ph, "agents", "w", "doer0005-eeee.json"), JSON.stringify({ id: "doer0005-eeee", labels: madeBy("lead-0001"), metadata: {} }));
+writeFileSync(join(ph, "agents", "w", "doer0006-ffff.json"), JSON.stringify({ id: "doer0006-ffff", labels: madeBy("lead-0404"), metadata: {} }));
 
 test("who calls, from the records and the page, in both cores", async () => {
   const cfg = loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
@@ -99,7 +115,7 @@ test("who calls, from the records and the page, in both cores", async () => {
   const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: none }) });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
   try {
-    for (const [id, tty, level] of [["lead-0001", false, 2], ["doer0001-aaaa", false, 1], ["nobody-0001", false, 0], ["", true, 3], ["", false, 0]] as const) {
+    for (const [id, tty, level] of [["lead-0001", false, 2], ["doer0001-aaaa", false, 1], ["nobody-0001", false, 0], ["doer0005-eeee", false, 1], ["doer0006-ffff", false, 0], ["", true, 3], ["", false, 0]] as const) {
       live.controller(caller).set({ agentId: id, taskActor: "", cwd: proj, tty });
       const app2 = await live.run(whoCalls, { input: m });
       expect([id, tty, app2.level]).toEqual([id, tty, level]);

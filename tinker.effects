@@ -87,6 +87,9 @@ daemon.homeConfig value writes{}
 daemon.nodeOk value writes{}
 daemon.prepare value writes{}
 doctor.audit value writes{}
+doctor.doerFacts value writes{}
+doctor.doerFix value writes{}
+doctor.doerRows value writes{}
 doctor.lines value writes{}
 doctor.wsName value writes{}
 lead.dirtyOf value writes{}
@@ -173,12 +176,16 @@ texts.cardFrame value writes{}
 texts.rulesLead value writes{}
 texts.rulesReporter value writes{}
 who.calls value writes{}
+who.doerBorn value writes{}
 who.doerOwns value writes{}
 who.doerSays value writes{}
 who.doerTakes value writes{}
 who.gate value writes{}
+who.is value writes{}
+who.leadOf value writes{}
 who.levelSays value writes{}
 who.needOf value writes{}
 who.ownerOf value writes{}
 who.pageDoers value writes{}
+who.recordOf value writes{}
 who.roleOf value writes{}

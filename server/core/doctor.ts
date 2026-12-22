@@ -1,8 +1,9 @@
 // doctor [--fix]: each mission has one lead and one workspace; a conflict names the thing to use.
-import type { Ctx } from "./ctx.ts";
+import { type Ctx, type Mission, split } from "./ctx.ts";
 import { tsvRead } from "./jq.ts";
 import { keyOf, lsRows, nameOf, short } from "./lead-cmds.ts";
 import type { PaseoPort, PortAgent, PortWorkspace } from "./port.ts";
+import { recordOf, whoIs } from "./who.ts";
 
 export interface AuditRow { level: string; key: string; what: string; use: string }
 const titleOf = (p: string, s: string): string => `m: ${p}/${s}`;
@@ -80,6 +81,43 @@ export async function audit(P: PaseoPort, fix: boolean): Promise<AuditRow[]> {
   return rows;
 }
 
+/** What who.ts makes of a live doer: it knows it, it does not, or it finds no record of it here (a Doer: line cannot help). */
+export type Known = "known" | "unknown" | "no record";
+/** The live doers who.ts would not know (roles-build.2b), each with the Doer: line that fixes it: the doer cap's order
+ *  (oldest first, then id) says which place it takes on the line. known: what who.ts makes of each (doerFacts). A dry
+ *  run: it writes nothing. The same as src/mission/doctor.ts. */
+export function doerRows(o: { agents: readonly PortAgent[]; known: Readonly<Record<string, Known>> }): AuditRow[] {
+  // the cap reads the records here: a doer with none is not in its order
+  const rows: AuditRow[] = [], live = o.agents.filter((a) => a.status !== "closed" && a.labels?.role === "doer");
+  for (const a of live) {
+    const l = a.labels, k = `${l.project ?? ""}/${l.mission ?? ""}`, state = o.known[a.id];
+    if (state === undefined || state === "known") continue;
+    if (state === "no record") { rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: who.ts finds no record of it in this Paseo home`, use: "check paseoHome in the mission config" }); continue; }
+    const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record")
+      .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+    const i = all.findIndex((b) => b.id === a.id), first = all[0]?.id ?? "", pid = l["paseo.parent-agent-id"] ?? "";
+    const why = pid === "" ? "no parent" : `its parent ${pid.slice(0, 7)} is not the tagged lead of ${k}`;
+    const use = i === 0 ? `start the Doer: line of the page of ${k} with "Doer: ${a.id} (<date>)"`
+      : i === 1 ? `write the Doer: line of the page of ${k}: "Doer: ${first} (<date>); second: ${a.id} (<date>) <why>"`
+      : `the doer cap lets 2 doers of ${k} write (${first.slice(0, 7)}, ${(all[1]?.id ?? "").slice(0, 7)}): ask the lead to close one`;
+    rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: no tag, no Doer: line, and ${why}`, use });
+  }
+  return rows;
+}
+/** For doerRows: what who.ts makes of each live doer, as whoCalls reads it (its mission resolved, the worktree's page
+ *  while there). A mission that does not resolve here (no such project) is left out, as no call reaches it. */
+export function doerFacts(c: Ctx, agents: readonly PortAgent[]): Record<string, Known> {
+  const known: Record<string, Known> = {};
+  for (const a of agents) {
+    const l = a.labels ?? {};
+    if (a.status === "closed" || l.role !== "doer" || !l.project || !l.mission) continue;
+    let m: Mission;
+    try { m = split(c, `${l.project}/${l.mission}`); } catch { continue; }
+    known[a.id] = recordOf(c, a.id) === null ? "no record" : whoIs(c, m, { id: a.id, tty: false }).level >= 1 ? "known" : "unknown";
+  }
+  return known;
+}
+
 export function auditLines(rows: readonly AuditRow[]): string[] {
   if (rows.length === 0) return ["mission doctor: ok, each mission has one lead and one workspace"];
   return rows.map((r) => `${r.level.toUpperCase().padEnd(8)} ${r.key.padEnd(22)} ${r.what}${r.use ? `\n         ${"".padEnd(22)} -> ${r.use}` : ""}`);
@@ -103,6 +141,11 @@ export async function cmdDoctor(c: Ctx, a: string[]): Promise<number> {
   // the bash CLI reads through its helper here: a read that fails is one line of the helper, and its exit code
   let rows: AuditRow[];
   try { rows = await audit(P, false); } catch (err) { c.e(`mission-meta: ${(err as Error).message}`); return 2; }
+  // the doers who.ts would not know (a dry run; roles-build.2b), from the pages of their missions
+  try {
+    const agents = (await P.agents("all")).filter((a) => a.status !== "closed");
+    rows = [...rows, ...doerRows({ agents, known: doerFacts(c, agents) })];
+  } catch (err) { c.e(`mission-meta: ${(err as Error).message}`); return 2; }
   for (const l of auditLines(rows)) c.w(l);
   return rows.some((r) => r.level === "conflict") ? 1 : 0;
 }

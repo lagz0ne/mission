@@ -1,6 +1,7 @@
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md): the caller's role in a mission, by
 // birth, not by a label it can set on itself. mission start tags its lead (Paseo metadata mission.key, server/core
-// lead-cmds.ts mtag); the page's Doer: line names a doer, or mission doer start tags one (metadata mission.role doer).
+// lead-cmds.ts mtag); the page's Doer: line names a doer, or mission doer start tags one (metadata mission.role doer), or
+// the lead made it with Paseo's create_agent (labels role=doer of the mission, paseo.parent-agent-id the tagged lead).
 // No agent id: the human only at a real terminal, else read only. A lead on another host goes by its token. The levels:
 // 0 anyone (read), 1 doer (work), 2 lead (steer), 3 human (gate). The same as src/mission/who.ts.
 import { basename, join } from "node:path";
@@ -12,13 +13,27 @@ import { pageText } from "./pair.ts";
 export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "other"; why: string }
 /** doers: the agent ids the page's Doer: line names, each a prefix that only one agent here has (whoCalls). farDoer:
  *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. */
-export interface WhoFacts { key: string; id: string; tty: boolean; record: Record<string, any> | null; doers: string[]; remote?: string; farDoer?: boolean }
+export interface WhoFacts { key: string; id: string; tty: boolean; record: Record<string, any> | null; doers: string[]; remote?: string; farDoer?: boolean; parent?: Record<string, any> | null }
 
 /** The ids the page's Doer: line names (7 or more chars each): its first, and the one after "second:". */
 export function pageDoers(page: string): string[] {
   const line = /^Doer:.*$/m.exec(page)?.[0] ?? "";
   const first = /^Doer:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})/.exec(line)?.[1], second = /second:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})/i.exec(line)?.[1];
   return [first, second].filter((x) => x !== undefined);
+}
+
+/** A lead by birth: mission start tagged it for this mission (metadata mission.key), and it holds the lead label. */
+export function leadOf(r: Record<string, any> | null | undefined, key: string): boolean {
+  const born = r?.metadata?.mission ?? {};
+  return r != null && born.key === key && born.role !== "doer" && r.labels?.role === "lead";
+}
+/** A doer by birth: mission doer start tagged it, the page names it, or its lead made it (Paseo's labels: role=doer of
+ *  this mission; parent, the record its paseo.parent-agent-id names, is the tagged lead of the mission). */
+export function doerBorn(f: WhoFacts): boolean {
+  const labels = f.record?.labels ?? {}, born = f.record?.metadata?.mission ?? {};
+  if (f.record === null) return false;
+  if ((born.key === f.key && born.role === "doer") || f.doers.includes(f.id)) return true;
+  return labels.role === "doer" && `${labels.project ?? ""}/${labels.mission ?? ""}` === f.key && leadOf(f.parent, f.key);
 }
 
 /** The role of a caller in the mission key, from what is known of it. */
@@ -28,24 +43,34 @@ export function roleOf(f: WhoFacts): Who {
   if (f.remote !== undefined) return f.remote === f.key ? { level: 2, role: "lead", why: `the lead of ${f.key}, by its token` } : { level: 0, role: "other", why: `a lead of ${f.remote}, not of ${f.key}: read only. ${ask}` };
   if (f.id === "") return f.tty ? { level: 3, role: "human", why: "the human at a terminal" } : { level: 0, role: "other", why: "no agent id and no terminal: read only. Run it at a terminal, or as an agent of the mission" };
   const labels = f.record?.labels ?? {}, born = f.record?.metadata?.mission ?? {};
-  if (f.record !== null && born.key === f.key && born.role !== "doer" && labels.role === "lead") return { level: 2, role: "lead", why: `the lead of ${f.key}` };
-  if (f.record !== null && ((born.key === f.key && born.role === "doer") || f.doers.includes(f.id))) return { level: 1, role: "doer", why: `a doer of ${f.key}` };
+  if (leadOf(f.record, f.key)) return { level: 2, role: "lead", why: `the lead of ${f.key}` };
+  if (doerBorn(f)) return { level: 1, role: "doer", why: (born.key === f.key && born.role === "doer") || f.doers.includes(f.id) ? `a doer of ${f.key}` : `a doer of ${f.key}, made by its lead` };
   const says = labels.role === "lead" && `${labels.project}/${labels.mission}` === f.key;
   return { level: 0, role: "other", why: says ? `agent ${f.id.slice(0, 7)} says it is a lead of ${f.key}, but mission start did not make it: read only. ${ask}` : `agent ${f.id.slice(0, 7)} is not the lead or a doer of ${f.key}: read only. ${ask}` };
 }
 
 /** Who calls this command for mission m: its record here, and the page its Doer: line is on. */
 export function whoCalls(c: Ctx, m: { p: string; s: string; hd?: string }): Who {
-  const key = `${m.p}/${m.s}`, found: unknown = c.agentId === "" ? null : agentRecord(c.cfg, c.agentId);
-  // a record is a JSON object with keys; null, a number or {} is none (as src/mission/who.ts reads it)
-  const record = found !== null && typeof found === "object" && !Array.isArray(found) && Object.keys(found).length > 0 ? found : null;
+  // the server core runs for an agent (the plugin gives its id) or for code in this process (the view, the tests): no
+  // shell reaches it with no id, so tty is false only when the caller says so
+  return whoIs(c, m, { id: c.agentId, tty: c.tty !== false, ...(c.linkedMission !== undefined ? { remote: c.linkedMission } : {}), ...(c.farDoer === true ? { farDoer: true } : {}) });
+}
+/** Who an agent is in mission m: whoCalls for that id (the doctor asks it for each live doer, as no terminal). */
+export function whoIs(c: Ctx, m: { p: string; s: string; hd?: string }, a: { id: string; tty: boolean; remote?: string; farDoer?: boolean }): Who {
+  const key = `${m.p}/${m.s}`, record = recordOf(c, a.id);
+  // a doer its lead made: the record of the parent Paseo names
+  const pid: unknown = record?.labels?.role === "doer" ? record.labels["paseo.parent-agent-id"] : undefined;
+  const parent = typeof pid === "string" ? recordOf(c, pid) : null;
   const hd = m.hd ?? (m.s === "reporter" ? join(c.cfg.ledgerDir, "_reporter", m.p) : c.cfg.projects[m.p] ?? "");
   // a short id on the page names a doer only when one agent here has it
   const one = (x: string): string[] => { const ids = [...new Set(agentFiles(c.cfg, (n) => n.startsWith(x) && n.endsWith(".json")).map((f) => basename(f, ".json")))]; return ids.length === 1 ? ids : []; };
   const doers = record === null ? [] : pageDoers(pageText({ hd, s: m.s })).flatMap(one);
-  // the server core runs for an agent (the plugin gives its id) or for code in this process (the view, the tests): no
-  // shell reaches it with no id, so tty is false only when the caller says so
-  return roleOf({ key, id: c.agentId, tty: c.tty !== false, record, doers, ...(c.linkedMission !== undefined ? { remote: c.linkedMission } : {}), ...(c.farDoer === true ? { farDoer: true } : {}) });
+  return roleOf({ key, id: a.id, tty: a.tty, record, doers, ...(a.remote !== undefined ? { remote: a.remote } : {}), ...(a.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) });
+}
+/** An agent's record here; a record is a JSON object with keys: null, a number or {} is none (as src/mission/who.ts reads it). */
+export function recordOf(c: Ctx, id: string): Record<string, any> | null {
+  const found: unknown = id === "" ? null : agentRecord(c.cfg, id);
+  return found !== null && typeof found === "object" && !Array.isArray(found) && Object.keys(found).length > 0 ? found : null;
 }
 
 // Levels (roles-build.2): one map from a command to the lowest level that may run it, and one compare. The commands

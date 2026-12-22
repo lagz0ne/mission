@@ -1,0 +1,85 @@
+// Doers who.ts would not know (roles-build.2b; the lead, 12-22 06:2x): leads made today's doers with Paseo's create_agent, and
+// most pages have no Doer: line. mission doctor lists each live doer that who.ts would read as "other", with the fix (a
+// Doer: line on its mission's page, in the doer cap's order). It changes nothing (a dry run): the line is the human's or
+// the lead's to write.
+import { afterAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+
+import { paseoLink } from "../../cmds/link.ts";
+import { loadConfig } from "../../server/core/config.ts";
+import type { Ctx } from "../../server/core/ctx.ts";
+import { doerFacts as coreDoerFacts, doerRows as coreDoerRows } from "../../server/core/doctor.ts";
+import type { PortAgent } from "../../server/core/port.ts";
+import { disk } from "../../server/disk.ts";
+import { hostOf } from "../../src/mission/deps.ts";
+import { doerFacts, doerRows } from "../../src/mission/doctor.ts";
+import { mission } from "../../src/mission/index.ts";
+
+const ag = (id: string, labels: Record<string, string>, metadata: Record<string, unknown> = {}, status = "running", createdAt = "2026-12-22T00:00:00Z"): PortAgent =>
+  ({ id, title: null, status, labels, metadata, workspaceId: null, cwd: "/x", createdAt, background: false });
+const doer = (id: string, mission: string, parent?: string, project = "proj", createdAt?: string): PortAgent =>
+  ag(id, { project, mission, role: "doer", ...(parent ? { "paseo.parent-agent-id": parent } : {}) }, {}, "running", createdAt);
+
+test("doctor: each live doer who.ts would not know, with its place on the Doer: line (the doer cap's order); a known or closed one is not listed", async () => {
+  const agents = [
+    ag("lead-0001-aaaa", { project: "proj", mission: "one", role: "lead" }, { mission: { key: "proj/one" } }),
+    // proj/one: alone, and not known: it starts the line
+    doer("doer-0001-aaaa", "one"),
+    // proj/two: the older one is known (its lead made it), the newer is not: it goes after second:, with a reason
+    doer("doer-0002-bbbb", "two", "lead-0002-bbbb", "proj", "2026-12-21T00:00:00Z"),
+    doer("doer-0003-cccc", "two", "lead-0009-zzzz"),
+    // proj/three: three live doers at one time, none known: the id breaks the tie, as the cap does; the third is over it
+    doer("doer-0006-ffff", "three", "lead-0001-aaaa"),
+    doer("doer-0005-eeee", "three", "lead-0001-aaaa"),
+    doer("doer-0004-dddd", "three", "lead-0001-aaaa"),
+    // closed: the cap and the doctor leave it out
+    ag("doer-0007-gggg", { project: "proj", mission: "one", role: "doer" }, {}, "closed", "2026-12-01T00:00:00Z"),
+    // Paseo has it, but no record of it is in the home who.ts reads: a Doer: line cannot help, and the cap does not count it
+    doer("doer-0009-iiii", "four", "lead-0001-aaaa", "proj", "2026-12-20T00:00:00Z"),
+    doer("doer-0010-jjjj", "four"),
+  ];
+  const known = { "doer-0001-aaaa": "unknown", "doer-0002-bbbb": "known", "doer-0003-cccc": "unknown", "doer-0004-dddd": "unknown", "doer-0005-eeee": "unknown", "doer-0006-ffff": "unknown", "doer-0007-gggg": "unknown", "doer-0009-iiii": "no record", "doer-0010-jjjj": "unknown" } as const;
+  const row = (key: string, id: string, why: string, use: string) => ({ level: "warn", key, what: `doer ${id.slice(0, 7)} would read only: no tag, no Doer: line, and ${why}`, use });
+  const want = [
+    row("proj/one", "doer-0001-aaaa", "no parent", "start the Doer: line of the page of proj/one with \"Doer: doer-0001-aaaa (<date>)\""),
+    row("proj/two", "doer-0003-cccc", "its parent lead-00 is not the tagged lead of proj/two", "write the Doer: line of the page of proj/two: \"Doer: doer-0002-bbbb (<date>); second: doer-0003-cccc (<date>) <why>\""),
+    row("proj/three", "doer-0006-ffff", "its parent lead-00 is not the tagged lead of proj/three", "the doer cap lets 2 doers of proj/three write (doer-00, doer-00): ask the lead to close one"),
+    row("proj/three", "doer-0005-eeee", "its parent lead-00 is not the tagged lead of proj/three", "write the Doer: line of the page of proj/three: \"Doer: doer-0004-dddd (<date>); second: doer-0005-eeee (<date>) <why>\""),
+    row("proj/three", "doer-0004-dddd", "its parent lead-00 is not the tagged lead of proj/three", "start the Doer: line of the page of proj/three with \"Doer: doer-0004-dddd (<date>)\""),
+    { level: "warn", key: "proj/four", what: "doer doer-00 would read only: who.ts finds no record of it in this Paseo home", use: "check paseoHome in the mission config" },
+    row("proj/four", "doer-0010-jjjj", "no parent", "start the Doer: line of the page of proj/four with \"Doer: doer-0010-jjjj (<date>)\""),
+  ];
+  expect(coreDoerRows({ agents, known })).toEqual(want);
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  try { expect(await live.run(doerRows, { input: { agents, known } })).toEqual(want); } finally { await live.close(); }
+});
+
+// the facts, as whoCalls reads them: the records on this host and the mission's page
+const dir = mkdtempSync(join(tmpdir(), "doc-doers-")), proj = join(dir, "proj"), ph = join(dir, "ph");
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
+mkdirSync(join(ph, "agents", "w"), { recursive: true });
+writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, ledgerDir: join(dir, "ledgers"), paseoHome: ph }));
+writeFileSync(join(proj, "docs", "handoff", "one.md"), "# one\n");
+const lead = ag("lead-0001", { project: "proj", mission: "one", role: "lead" }, { mission: { key: "proj/one", project: "proj", slug: "one" } });
+const made = doer("doer0005-eeee", "one", "lead-0001"), lost = doer("doer0006-ffff", "one", "lead-0404"), far = doer("doer0007-gggg", "one", "lead-0001", "nope");
+for (const a of [lead, made, lost, far]) writeFileSync(join(ph, "agents", "w", `${a.id}.json`), JSON.stringify(a));
+
+test("doctor: the facts come from whoIs, in both cores; a mission of no project here is left out", async () => {
+  const cfg = loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
+  const c: Ctx = { cfg, cwd: proj, agentId: "", taskActor: "", now: () => 0, w: () => {}, e: () => {}, check: async () => ({ rc: 0, out: "" }), paseo: async () => { throw new Error("no Paseo here"); } };
+  // doer0009 is in Paseo's list but has no record in this home
+  const agents = [lead, made, lost, far, ag("doer0008-hhhh", { project: "proj", mission: "one", role: "doer" }, {}, "closed"), doer("doer0009-iiii", "one", "lead-0001")];
+  const want = { "doer0005-eeee": "known", "doer0006-ffff": "unknown", "doer0009-iiii": "no record" } as const;
+  expect(coreDoerFacts(c, agents)).toEqual(want);
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }) => ({ ...disk, out: () => {}, say: () => {}, err: () => {} }) });
+  const none = resource({ label: "test.paseo", factory: () => ({ open: async () => { throw new Error("no Paseo here"); } }) });
+  const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: none }) });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+  try { expect(await live.run(doerFacts, { input: agents })).toEqual(want); } finally { await live.close(); }
+});
