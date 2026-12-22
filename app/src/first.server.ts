@@ -27,7 +27,7 @@ export const firstPage = operation({
     order,
     agents: agents.where({}),
     far: farLeads.where({}),
-    hosts: farReach,
+    hosts: farReach.controller,
     spaces: workspaces.where({}),
     reach: daemonReach,
     timeline: timelineOf,
@@ -58,8 +58,9 @@ export const firstPage = operation({
       ...orderIn(),
       agents: agents.get(),
       farLeads: far.get(),
-      // each linked host's reach: a far mission whose host is on knows its lead on its first frame, not "not known"
-      farReach: hosts,
+      // each linked host's reach, read with the far leads (after the waits above): a far mission whose host is on
+      // knows its lead on its first frame, not "not known"
+      farReach: hosts.get(),
       ...spacesIn(),
       reach,
       chat: agent && page ? { agent, page } : undefined,

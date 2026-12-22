@@ -35,7 +35,8 @@ test("from the page's first data, a far mission whose host is on says its lead b
       .querySelector("[data-admin='mission/moved'] [data-admin-lead] [data-lead-word]")
       ?.getAttribute("data-lead-word");
   await expect.poll(word).toBe("none");
-  // said before any of the socket's farReach answers came: from the first data
+  // said before any of the socket's farReach answers came (it held one back): from the first data
+  await expect.poll(() => screen.told.late).toBeGreaterThan(0);
   expect(screen.told.came).toBe(0);
   look.disconnect();
   expect(drawn.filter((one) => one !== "none")).toEqual([]);
