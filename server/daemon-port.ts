@@ -8,7 +8,7 @@ import { LEAD_POINTER } from "./both-port.ts";
 import { manyPort } from "./many-port.ts";
 import { type Config, configPath } from "./core/config.ts";
 import type { LeadSession, RunRequest as LeadRun } from "mission-core/types.ts";
-import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "./core/port.ts";
+import type { PaseoPort, PortAgent, PortPlan, PortSchedule, PortWorkspace } from "./core/port.ts";
 
 const hours = (ms: number): string => {
   const parts: string[] = []; let rest = ms;
@@ -211,6 +211,20 @@ export function portOn(c: any): PaseoPort {
       const r = await c.schedulePause({ id });
       if (r.error || !r.schedule) throw new Error(r.error ?? `Failed to pause schedule: ${id}`);
       return scheduleRow(r.schedule);
+    },
+    plans: async () => {
+      const r = await c.scheduleList();
+      if (r.error) throw new Error(r.error);
+      return r.schedules.map((s: any): PortPlan => ({ id: s.id, name: s.name ?? null, status: s.status, prompt: s.prompt, cadence: s.cadence, target: s.target, maxRuns: s.maxRuns ?? null, expiresAt: s.expiresAt ?? null }));
+    },
+    setPlan: async (id, to) => {
+      const r = to === "pause" ? await c.schedulePause({ id }) : await c.scheduleResume({ id });
+      if (r.error || !r.schedule) throw new Error(r.error ?? `Failed to ${to} schedule: ${id}`);
+    },
+    makePlan: async (p) => {
+      const r = await c.scheduleCreate({ prompt: p.prompt, name: p.name, cadence: p.cadence, target: p.target, ...(p.maxRuns !== null ? { maxRuns: p.maxRuns } : {}), ...(p.expiresAt !== null ? { expiresAt: p.expiresAt } : {}) } as any);
+      if (r.error || !r.schedule?.id) throw new Error(r.error ?? "Failed to create schedule");
+      return String(r.schedule.id);
     },
     // each account's usage, as the Paseo app shows it (mission/account-auto-rotation)
     heartbeat: (h) => as("Failed to create agent", async () => {

@@ -335,6 +335,10 @@ export async function cmdSend(c: Ctx, a: string[]): Promise<void> {
   let own = false; const rest: string[] = [];
   for (const x of a.slice(1)) { if (x === "--ask") own = true; else rest.push(x); }
   const text = rest[0] || die("give the text");
+  // a start or a migrate holds the mission lock: wait for it a little, then send nothing (src/mission/lead-cmds.ts cmdSend)
+  mkdirSync(join(c.cfg.ledgerDir, m.p), { recursive: true });
+  const unlock = await flock(join(c.cfg.ledgerDir, m.p, `.${m.s}.lock`), 20, () => die(`${m.p}/${m.s} is being started or moved now: nothing was sent. Send it again in a minute`));
+  try {
   const to = await lead(c, m), P = await c.paseo();
   let me = "";
   if (c.agentId) { const r = agentRecord(c.cfg, c.agentId); if (r) me = `${r.labels?.project || ""}/${r.labels?.mission || ""}`; }
@@ -351,6 +355,7 @@ export async function cmdSend(c: Ctx, a: string[]): Promise<void> {
   const waits = r.deliveryStatus === "queued" && !/\bis idle\b/.test(r.guidance ?? "");
   c.w(table(SEND, { agentId: to, status: waits ? "queued" : "sent",
     message: !waits ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
+  } finally { await unlock(); }
 }
 
 // DOER and the doer's half of CTX: the pair is first class (the human, 12-21 14:40; docs/handoff/mediator-2.md)

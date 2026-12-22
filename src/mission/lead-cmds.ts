@@ -20,7 +20,7 @@ import { pageText } from "./doer-cap.ts";
 import { canHost, placeHost, TAKES_SYSTEM } from "./place.ts";
 import { doersToRetire } from "./pair.ts";
 import { gate } from "./who.ts";
-import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PaseoPort, PortAgent } from "./types.ts";
+import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PaseoPort, PortAgent, PortPlan } from "./types.ts";
 
 /** The leads of a mission, as "paseo ls" lists them. */
 export const leadsOf = operation({
@@ -668,9 +668,11 @@ const idleSays = operation({
  *  both up (the human's yes 12-22; docs/missions/plugin-paseo.md "Planned migrate"). All under the mission lock:
  *  1. Preflight the new host; a failed row leaves the lead as it was. 2. The lead must be idle; its branch m-<slug> is
  *  pushed and the new host must fetch that exact sha, with the handoff file in it. 3. Just before the cutover, the old
- *  lead is checked again: still idle, still at that sha, clean (a message or a schedule can start a turn without the
- *  lock). Its token is taken back (its late calls are refused), it is parked, and a lead starts on the new host from that
- *  sha. 4. After the new lead's first good turn (idle, no error) the old one is archived; its worktree stays.
+ *  lead is checked again: still idle, still at that sha, clean (a send and the mediator wait for the lock; the old lead's
+ *  schedules are paused from step 2). Its token is held (its calls get "moving"), it is parked, and a lead starts on the
+ *  new host from that sha. A start that fails gives the old lead its token back, unparks it and resumes its schedules;
+ *  one that goes drops the old token and makes the schedules again for the new lead. 4. After the new lead's first good
+ *  turn (idle, no error) the old one is archived; its worktree stays.
  *  migrate <project/slug> --finish: step 4 again, when the command could not wait for that turn. */
 export const cmdMigrate = operation({
   label: "cmd.migrate",
@@ -682,8 +684,8 @@ export const cmdMigrate = operation({
     const finishing = rest.length === 1 && rest[0] === "--finish";
     const to = rest.length === 2 && rest[0] === "--host" ? rest[1] ?? "" : "";
     if (!finishing && (to === "" || to.startsWith("-"))) throw new Die("migrate takes <project/slug> --host <name>, or <project/slug> --finish");
-    if (!h.farLeadOf || !h.hostTarget || !h.termOn || !h.checkOn || !h.revokeLeads || !h.park || !h.parkedOf || !h.unpark) throw new Die("this command line cannot move a lead between hosts");
-    const { termOn, checkOn } = h;
+    if (!h.farLeadOf || !h.hostTarget || !h.termOn || !h.checkOn || !h.holdLeads || !h.releaseLeads || !h.dropHeld || !h.park || !h.parkedOf || !h.unpark) throw new Die("this command line cannot move a lead between hosts");
+    const { termOn, checkOn, holdLeads, releaseLeads, dropHeld } = h;
     // the branch goes into the scripts on the hosts: split gives a slug of these letters only, so this never fails
     const branch = `m-${m.s}`;
     if (!/^m-[A-Za-z0-9._-]+$/.test(branch)) throw new Die(`a migrate cannot move the branch ${branch}`);
@@ -727,6 +729,12 @@ export const cmdMigrate = operation({
     };
     const free = await d.lock.run({ input: m });
     let from: FarLeadInfo | null = null, started = false;
+    // the schedules paused on the old host, and its port; cut: the cutover began (from then on, the rollback resumes them)
+    let paused: PortPlan[] = [], TB: PaseoPort | undefined, cut = false;
+    const resumeB = async (): Promise<void> => {
+      for (const s of paused) await TB?.setPlan?.(s.id, "resume").catch((e: unknown) => h.err(`mission: could not resume the schedule ${s.name ?? s.id} on host ${from?.name ?? ""} (${e instanceof Error ? e.message : String(e)}): resume it there by hand\n`));
+      paused = [];
+    };
     try {
       if (finishing) {
         const now = h.farLeadOf(key), old = h.parkedOf(key).filter((x) => x.serverId !== now?.serverId);
@@ -803,6 +811,18 @@ export const cmdMigrate = operation({
       }
       for (const r of rows) h.say(`preflight ${r}`);
       if (bad || !target) { h.err(`mission: the preflight failed; the lead on host ${from.name} is unchanged and goes on\n`); return 1; }
+      // ---- the schedules of the old lead (target: its agent) and of the mission (named "m: <slug> ·", as retire pauses
+      // them): paused now, so none starts a turn while the move runs; moved to the new lead after its start, else resumed ----
+      TB = await P.host?.(old0.serverId).catch(() => undefined);
+      if (TB?.plans && TB.setPlan) {
+        const all = await TB.plans().catch(() => null);
+        if (all === null) { h.err(`mission: the schedules on host ${from.name} cannot be read; the lead there is unchanged and goes on\n`); return 1; }
+        for (const s of all.filter((x) => x.status === "active" && ((x.target.type === "agent" && x.target.agentId === old0.agentId) || (x.name ?? "").startsWith(`m: ${m.s} ·`)))) {
+          try { await TB.setPlan(s.id, "pause"); paused.push(s); }
+          catch (e) { h.err(`mission: could not pause the schedule ${s.name ?? s.id} on host ${from.name} (${e instanceof Error ? e.message : String(e)}); the lead there is unchanged and goes on\n`); return 1; }
+        }
+        if (paused.length > 0) h.say(`schedules: paused on host ${from.name}: ${paused.map((s) => s.name ?? s.id).join(", ")}`);
+      } else h.say(`schedules: host ${from.name} does not list its schedules here; none is moved`);
       // ---- 2. checkpoint: push m-<slug> on the old host (no other branch), then the new host fetches that exact sha ----
       const pushScript = `b=$(git rev-parse --abbrev-ref HEAD) || { echo "git failed"; exit 1; }; [ "$b" = '${branch}' ] || { echo "the lead works on $b, not ${branch}: a migrate moves a worktree lead"; exit 1; }; s=$(git status --porcelain) || { echo "git status failed"; exit 1; }; [ -z "$s" ] || { echo "uncommitted files: the lead commits them first"; exit 1; }; h=$(git rev-parse HEAD) || exit 1; git push -q origin "HEAD:refs/heads/$b" || { echo "push failed"; exit 1; }; [ "$(git ls-remote origin "refs/heads/$b" | cut -f1)" = "$h" ] || { echo "origin does not have $h"; exit 1; }; echo "pushed $b $h"`;
       const push = await checkOn(from, pushScript, "120");
@@ -817,19 +837,54 @@ export const cmdMigrate = operation({
       const again = idle(await agentOn(old0));
       const still = again === "" ? await checkOn(old0, `[ "$(git rev-parse HEAD)" = '${sha}' ] || { echo "it has commits after ${sha}"; exit 1; }; s=$(git status --porcelain) || exit 1; [ -z "$s" ] || { echo "it has uncommitted files"; exit 1; }; echo same`, "60") : null;
       if (again !== "" || !still || still.rc !== 0) { h.err(`mission: the lead on host ${from.name} moved on since the push (${again || last(still?.notRun ?? still?.out ?? "")}); it is unchanged and goes on. Migrate again when it is idle\n`); return 1; }
-      // one writer: the old token goes (its late calls are refused), then the new lead starts
-      const n = await h.revokeLeads(key);
+      // one writer: the old token is held (its calls get "moving"), then the new lead starts. A start that fails gives it back
+      cut = true;
+      const n = holdLeads(key);
       h.park(key, old0);
       line(`migrate: host ${old0.name} -> host ${to} (planned); lead ${old0.agentId} parked, its worktree ${bDir || "(not known)"} on host ${old0.name}; ${branch} at ${sha}`);
-      h.say(`cutover: ${n} token(s) of host ${old0.name} taken back; the lead ${old0.agentId.slice(0, 7)} is parked`);
+      h.say(`cutover: ${n} token(s) of host ${old0.name} held; the lead ${old0.agentId.slice(0, 7)} is parked`);
       try { await d.hostStart.run({ input: { m, name: to, moved: { from: old0.name, branch, sha } } }); started = true; }
       catch (err) {
         const why = err instanceof Error ? err.message : String(err);
+        // the rollback: the same token works again (the lead's MCP header has it, so a new one could not reach it), the
+        // lead is not parked, its schedules run again
+        let back = 0;
+        try { back = releaseLeads(old0.agentId); } catch { back = 0; }
+        if (back > 0) {
+          h.unpark(old0.agentId);
+          await resumeB();
+          line(`migrate failed; lead on host ${old0.name} resumed (the start on host ${to} failed: ${why}); ${branch} at ${sha} is on origin`);
+          h.err(`mission: the start on host ${to} failed (${why}). The lead on host ${old0.name} goes on as before: its token works again, and its schedules run again. Migrate again when host ${to} is fixed\n`);
+          return 1;
+        }
         line(`migrate: the start on host ${to} failed (${why}); lead ${old0.agentId} on host ${old0.name} is parked, with no token`);
-        h.err(`mission: the start on host ${to} failed. The lead on host ${old0.name} is parked with no token (its tools are gone); the work is on origin ${branch} at ${sha}. The mission's claims do not hold until a lead runs again. To go on: mission retire ${key} (it archives that lead and frees the claims), then mission start ${key} --host ${to} or --host ${old0.name}\n`);
+        h.err(`mission: the start on host ${to} failed, and the token of the lead on host ${old0.name} could not be given back. That lead is parked with no token (its tools are gone); the work is on origin ${branch} at ${sha}. The mission's claims do not hold until a lead runs again. To go on: mission retire ${key} (it archives that lead and frees the claims), then mission start ${key} --host ${to} or --host ${old0.name}\n`);
         throw err;
       }
-    } finally { await free(); }
+      // the move went through: the old token goes for good (and its files there)
+      await dropHeld(key, old0).catch((e: unknown) => h.err(`mission: the old token of ${old0.agentId.slice(0, 7)} was not all removed (${e instanceof Error ? e.message : String(e)}); it no longer works\n`));
+      // the paused schedules, made again for the new lead on the new host; one that cannot be stays paused on the old host
+      const nw = h.farLeadOf(key);
+      if (paused.length > 0) {
+        const TC = await P.host?.(target.serverId).catch(() => undefined);
+        const moved: string[] = [], left: string[] = [];
+        for (const s of paused) {
+          const tgt = s.target.type === "agent" ? (nw ? { type: "agent" as const, agentId: nw.agentId } : null)
+            : bDir !== "" && (s.target.config.cwd === bDir || s.target.config.cwd.startsWith(`${bDir}/`)) ? { type: "new-agent" as const, config: { ...s.target.config, cwd: dir + s.target.config.cwd.slice(bDir.length) } } : null;
+          const nm = s.name ?? s.id;
+          if (!tgt || !TC?.makePlan) { left.push(nm); continue; }
+          try { await TC.makePlan({ name: s.name, prompt: s.prompt, cadence: s.cadence, target: tgt, maxRuns: s.maxRuns, expiresAt: s.expiresAt }); moved.push(nm); }
+          catch { left.push(nm); }
+        }
+        line(`migrate: schedules ${moved.length > 0 ? `made again on host ${to}: ${moved.join(", ")}` : "none made again"}${left.length > 0 ? `; left paused on host ${old0.name}: ${left.join(", ")}` : ""}`);
+        h.say(`schedules: ${moved.length > 0 ? `made again on host ${to} for the new lead: ${moved.join(", ")}` : "none made again"}${left.length > 0 ? `; left paused on host ${old0.name} (move them by hand): ${left.join(", ")}` : ""}`);
+        paused = [];
+      }
+    } finally {
+      // a move that stopped before its cutover: the old lead's schedules run again
+      if (!cut) await resumeB();
+      await free();
+    }
     if (!started || !from) return 1;
     // ---- 4. the old lead goes after the new one's first good turn ----
     const now = h.farLeadOf(key);
@@ -965,92 +1020,102 @@ export const cmdSend = operation({
     const size = new TextEncoder().encode(txt).length;
     if (size > SEND_MAX) throw new Die(`the text is ${Math.ceil(size / 1024)} KB; a send takes ${SEND_MAX / 1024} KB at most. Put the rest in a commit (pushed) or a file the receiver can read, and send its sha or path`);
     if (fyi && now) throw new Die("give --fyi or --now, not both");
-    let me = "";
-    const remote = d.caller.remote;
-    // a lead on another host has no agent file here: its token named its mission (server/lead-mcp.ts)
-    if (remote) me = remote.mission;
-    else if (agentId) {
-      const r = d.agentRecords.run({ input: { id: agentId, exact: true } })[0];
-      // only a lead (role lead; a reporter is a lead of <project>/reporter) speaks for its mission: a worker, a chat or a
-      // retired lead (role retired) with the same labels sends as it is, with no mark and no reporter's word (codex 12-17)
-      if (r) { const l = t.get(r, "labels"), p = t.txt(t.get(l, "project")), s = t.txt(t.get(l, "mission")); if (t.txt(t.get(l, "role")) === "lead" && p !== "" && s !== "") me = `${p}/${s}`; }
-    }
-    let msg = txt;
-    // this daemon does not know an agent of another host, so the message says whose it is
-    if (remote) {
-      if (me.endsWith("/reporter")) throw new Die("a reporter on another host sends no message");
-      msg = `(from the lead of ${me}, on another host) ${txt}`;
-    }
-    // Paseo's timeline keeps no sender: a lead here says whose it is too, as a far lead does (mission-mediator, design 7)
-    else if (me !== "" && !me.endsWith("/reporter")) msg = `(from the lead of ${me}) ${txt}`;
-    // only the human at a shell joins the running turn (steer); an agent's, a far lead's and a sender's message waits
-    // for its end (queue: server/daemon-port.ts)
-    const human = !agentId && !d.caller.sender;
-    // no acks between missions (the human, 12-23: "strictly prohibit no ack"); the human's word and the reporter's notes
-    // always go
-    if (!human && !me.endsWith("/reporter") && d.ackOnly.run({ input: txt })) throw new Die("that text is only an ack, and missions send no acks: send a fact, a sha, a path or a question, or nothing");
-    // the receiver after the refusal: an ack costs no read of Paseo
-    const to = await d.leadOf.run({ input: m }), P = await d.paseo.get().open();
-    if (me.endsWith("/reporter")) {
-      const mp = me.slice(0, -"/reporter".length);
-      if (mp !== m.p && m.s !== "reporter") throw new Die(`you are the reporter of ${mp}. For ${m.p}, send to its reporter: mission send ${m.p}/reporter "..."`);
-      msg = own ? `Question from the reporter of ${mp} (its own question, not the human's word; answer with: mission send ${me} "..."): ${txt}` : `From the reporter of ${mp} (the human's word): ${txt}`;
-      d.append.run({ input: { file: `${d.cfg.ledgerDir}/${me}.jsonl`, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "sent", to: `${m.p}/${m.s}`, text: txt, ...(own ? { ask: true } : {}) } } });
-    }
-    // the config word mediator (docs/missions/mission-mediator.md): shadow and on keep each message in the receiver's
-    // ledger before it goes, and its delivery after. cls: the human's word, --now and the reporter's notes go at once; the
-    // rest (fold, and fyi, kept for old callers) waits for its lead's next turn (quiet-mail). on holds them;
-    // shadow sends them at once too, and its lines are never sent again
-    const mode = d.cfg.mediator ?? "off", shadow = mode === "shadow", keep = shadow || mode === "on", file = d.lfile.run({ input: m }), id = keep ? d.ids.next() : "";
-    const word = human || (me.endsWith("/reporter") && !own), cls = word ? "human" : now || me.endsWith("/reporter") ? "now" : fyi ? "fyi" : "fold";
-    const from = me !== "" ? me : d.caller.sender ? d.caller.sender : agentId ? d.actor.run() : "human";
-    // a word from a shell with no terminal (a script, a pipe) goes as the human's (roles.md: the human is a real terminal)
-    const at = clock.currentTimeMillis(), line = { t: t.iso(at), by: d.actor.run(), kind: "msg", id, from, cls, text: txt, ...(shadow ? { shadow: true } : {}), ...(human && d.caller.tty !== true ? { notty: true } : {}) };
-    if (mode === "on" && (cls === "fold" || cls === "fyi")) {
-      // held: the note is only in the ledger, so a line that cannot be written fails the send (nothing is lost unsaid)
-      try { d.append.run({ input: { file, line } }); }
-      catch (e) { throw new Die(`the note to ${m.p}/${m.s} is not held (${e instanceof Error ? e.message : String(e)}): nothing was sent. Send it again, or with --now`); }
-      // it never starts a turn and never breaks into one: it goes with the lead's next turn (server/mediator.ts mailForTurn)
-      h.say(t.table(TABLES.SEND, { agentId: to, status: "held", message: `waits for the lead's next turn: mission inbox ${m.p}/${m.s}` }));
-      return;
-    }
-    if (keep) {
-      // a line that cannot be written stops no message that goes at once (codex 12-17)
-      try { d.append.run({ input: { file, line } }); }
-      catch (e) { h.err(`mission: ${mode}: the msg line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message goes on\n`); }
-    }
-    // with mediator on, the held notes go with this one, which starts its lead's next turn or waits for it (quiet-mail).
-    // Not with the human's steer: it joins a running turn, and they wait for the next (codex round 1). They are taken
-    // under the mail lock of the ledger, as the prompt hook and the kill switch's flush take them, so one of the three
-    // takes a note, once (server/mediator.ts mailLock). A lock another holds, or a ledger that does not read, holds back
-    // only the held notes, never this message (codex round 1)
-    let along: Note[] = [], free: (() => Promise<void>) | null = null;
-    if (mode === "on" && !human) {
-      try {
-        const got = await h.flock(`${file}.mail.lock`, 5);
-        if (got !== "busy") { free = got; along = d.mailOf.run({ input: d.readLines.run({ input: file }) }).pending.filter((x) => x.cls === "fold" || x.cls === "fyi"); }
-      }
-      catch (e) { h.err(`mission: on: the held notes of ${m.p}/${m.s} do not go with it (${e instanceof Error ? e.message : String(e)}); they wait\n`); }
-    }
-    let r: Awaited<ReturnType<typeof P.send>>;
+    // a start or a migrate of the receiver holds its mission lock: a message then could start a turn of a lead that is
+    // moving. It waits for the lock a little; past that, nothing is sent (the human's 12-22 ask: no send in a migrate)
+    const ldir = `${d.cfg.ledgerDir}/${m.p}`;
+    h.mkdir(ldir);
+    // 20 s; MISSION_SEND_LOCK_S for a test
+    const waitS = Number(process.env.MISSION_SEND_LOCK_S ?? "20");
+    const unlock = await h.flock(`${ldir}/.${m.s}.lock`, Number.isFinite(waitS) && waitS > 0 ? waitS : 20);
+    if (unlock === "busy") throw new Die(`${m.p}/${m.s} is being started or moved now: nothing was sent. Send it again in a minute`);
     try {
-      const body = along.length > 0 ? `${msg}\n\n${d.mailBlock.run({ input: { members: along, now: at, to: `${m.p}/${m.s}` } })}` : msg;
-      r = await P.send(to, body, { steer: human, from: remote ? "" : agentId });
-      // Paseo took it (a failed send threw: no delivered line, and the msg line waits in mission inbox)
-      if (keep) {
-        try {
-          const done = t.iso(clock.currentTimeMillis()), paseoId = r.messageId ? { paseo: r.messageId } : {};
-          d.append.run({ input: { file, line: { t: done, by: d.actor.run(), kind: "delivered", id, ...(along.length > 0 ? { carried: along.map((x) => x.id) } : {}), ...paseoId } } });
-          for (const x of along) d.append.run({ input: { file, line: { t: done, by: d.actor.run(), kind: "delivered", id: x.id, with: id, ...paseoId } } });
-        }
-        catch (e) { h.err(`mission: ${mode}: the delivered line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message went\n`); }
+      let me = "";
+      const remote = d.caller.remote;
+      // a lead on another host has no agent file here: its token named its mission (server/lead-mcp.ts)
+      if (remote) me = remote.mission;
+      else if (agentId) {
+        const r = d.agentRecords.run({ input: { id: agentId, exact: true } })[0];
+        // only a lead (role lead; a reporter is a lead of <project>/reporter) speaks for its mission: a worker, a chat or a
+        // retired lead (role retired) with the same labels sends as it is, with no mark and no reporter's word (codex 12-17)
+        if (r) { const l = t.get(r, "labels"), p = t.txt(t.get(l, "project")), s = t.txt(t.get(l, "mission")); if (t.txt(t.get(l, "role")) === "lead" && p !== "" && s !== "") me = `${p}/${s}`; }
       }
-    } finally { await free?.(); }
-    // Paseo 0.21 says "queued" for every queued message, to an idle agent too (its guidance says "is idle": it starts a
-    // turn now): that one is sent, as the bash CLI said
-    const waits = r.deliveryStatus === "queued" && !/\bis idle\b/.test(r.guidance ?? "");
-    h.say(t.table(TABLES.SEND, { agentId: to, status: waits ? "queued" : "sent",
-      message: !waits ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
+      let msg = txt;
+      // this daemon does not know an agent of another host, so the message says whose it is
+      if (remote) {
+        if (me.endsWith("/reporter")) throw new Die("a reporter on another host sends no message");
+        msg = `(from the lead of ${me}, on another host) ${txt}`;
+      }
+      // Paseo's timeline keeps no sender: a lead here says whose it is too, as a far lead does (mission-mediator, design 7)
+      else if (me !== "" && !me.endsWith("/reporter")) msg = `(from the lead of ${me}) ${txt}`;
+      // only the human at a shell joins the running turn (steer); an agent's, a far lead's and a sender's message waits
+      // for its end (queue: server/daemon-port.ts)
+      const human = !agentId && !d.caller.sender;
+      // no acks between missions (the human, 12-23: "strictly prohibit no ack"); the human's word and the reporter's notes
+      // always go
+      if (!human && !me.endsWith("/reporter") && d.ackOnly.run({ input: txt })) throw new Die("that text is only an ack, and missions send no acks: send a fact, a sha, a path or a question, or nothing");
+      // the receiver after the refusal: an ack costs no read of Paseo
+      const to = await d.leadOf.run({ input: m }), P = await d.paseo.get().open();
+      if (me.endsWith("/reporter")) {
+        const mp = me.slice(0, -"/reporter".length);
+        if (mp !== m.p && m.s !== "reporter") throw new Die(`you are the reporter of ${mp}. For ${m.p}, send to its reporter: mission send ${m.p}/reporter "..."`);
+        msg = own ? `Question from the reporter of ${mp} (its own question, not the human's word; answer with: mission send ${me} "..."): ${txt}` : `From the reporter of ${mp} (the human's word): ${txt}`;
+        d.append.run({ input: { file: `${d.cfg.ledgerDir}/${me}.jsonl`, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "sent", to: `${m.p}/${m.s}`, text: txt, ...(own ? { ask: true } : {}) } } });
+      }
+      // the config word mediator (docs/missions/mission-mediator.md): shadow and on keep each message in the receiver's
+      // ledger before it goes, and its delivery after. cls: the human's word, --now and the reporter's notes go at once; the
+      // rest (fold, and fyi, kept for old callers) waits for its lead's next turn (quiet-mail). on holds them;
+      // shadow sends them at once too, and its lines are never sent again
+      const mode = d.cfg.mediator ?? "off", shadow = mode === "shadow", keep = shadow || mode === "on", file = d.lfile.run({ input: m }), id = keep ? d.ids.next() : "";
+      const word = human || (me.endsWith("/reporter") && !own), cls = word ? "human" : now || me.endsWith("/reporter") ? "now" : fyi ? "fyi" : "fold";
+      const from = me !== "" ? me : d.caller.sender ? d.caller.sender : agentId ? d.actor.run() : "human";
+      // a word from a shell with no terminal (a script, a pipe) goes as the human's (roles.md: the human is a real terminal)
+      const at = clock.currentTimeMillis(), line = { t: t.iso(at), by: d.actor.run(), kind: "msg", id, from, cls, text: txt, ...(shadow ? { shadow: true } : {}), ...(human && d.caller.tty !== true ? { notty: true } : {}) };
+      if (mode === "on" && (cls === "fold" || cls === "fyi")) {
+        // held: the note is only in the ledger, so a line that cannot be written fails the send (nothing is lost unsaid)
+        try { d.append.run({ input: { file, line } }); }
+        catch (e) { throw new Die(`the note to ${m.p}/${m.s} is not held (${e instanceof Error ? e.message : String(e)}): nothing was sent. Send it again, or with --now`); }
+        // it never starts a turn and never breaks into one: it goes with the lead's next turn (server/mediator.ts mailForTurn)
+        h.say(t.table(TABLES.SEND, { agentId: to, status: "held", message: `waits for the lead's next turn: mission inbox ${m.p}/${m.s}` }));
+        return;
+      }
+      if (keep) {
+        // a line that cannot be written stops no message that goes at once (codex 12-17)
+        try { d.append.run({ input: { file, line } }); }
+        catch (e) { h.err(`mission: ${mode}: the msg line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message goes on\n`); }
+      }
+      // with mediator on, the held notes go with this one, which starts its lead's next turn or waits for it (quiet-mail).
+      // Not with the human's steer: it joins a running turn, and they wait for the next (codex round 1). They are taken
+      // under the mail lock of the ledger, as the prompt hook and the kill switch's flush take them, so one of the three
+      // takes a note, once (server/mediator.ts mailLock). A lock another holds, or a ledger that does not read, holds back
+      // only the held notes, never this message (codex round 1)
+      let along: Note[] = [], free: (() => Promise<void>) | null = null;
+      if (mode === "on" && !human) {
+        try {
+          const got = await h.flock(`${file}.mail.lock`, 5);
+          if (got !== "busy") { free = got; along = d.mailOf.run({ input: d.readLines.run({ input: file }) }).pending.filter((x) => x.cls === "fold" || x.cls === "fyi"); }
+        }
+        catch (e) { h.err(`mission: on: the held notes of ${m.p}/${m.s} do not go with it (${e instanceof Error ? e.message : String(e)}); they wait\n`); }
+      }
+      let r: Awaited<ReturnType<typeof P.send>>;
+      try {
+        const body = along.length > 0 ? `${msg}\n\n${d.mailBlock.run({ input: { members: along, now: at, to: `${m.p}/${m.s}` } })}` : msg;
+        r = await P.send(to, body, { steer: human, from: remote ? "" : agentId });
+        // Paseo took it (a failed send threw: no delivered line, and the msg line waits in mission inbox)
+        if (keep) {
+          try {
+            const done = t.iso(clock.currentTimeMillis()), paseoId = r.messageId ? { paseo: r.messageId } : {};
+            d.append.run({ input: { file, line: { t: done, by: d.actor.run(), kind: "delivered", id, ...(along.length > 0 ? { carried: along.map((x) => x.id) } : {}), ...paseoId } } });
+            for (const x of along) d.append.run({ input: { file, line: { t: done, by: d.actor.run(), kind: "delivered", id: x.id, with: id, ...paseoId } } });
+          }
+          catch (e) { h.err(`mission: ${mode}: the delivered line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message went\n`); }
+        }
+      } finally { await free?.(); }
+      // Paseo 0.21 says "queued" for every queued message, to an idle agent too (its guidance says "is idle": it starts a
+      // turn now): that one is sent, as the bash CLI said
+      const waits = r.deliveryStatus === "queued" && !/\bis idle\b/.test(r.guidance ?? "");
+      h.say(t.table(TABLES.SEND, { agentId: to, status: waits ? "queued" : "sent",
+        message: !waits ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
+    } finally { await unlock(); }
   },
 });
 

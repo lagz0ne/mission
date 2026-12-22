@@ -677,6 +677,9 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       const local = served === null ? undefined : linkedHttp.take(token, served);
       const lead = local ? (local.still() ? local.lead : null) : o.tokens.find(token);
       const still = local?.still ?? (() => o.tokens.find(token) !== null);
+      // a token a migrate holds (server/lead-tokens.ts hold): not taken back, so the host's command keeps its file (a 5xx
+      // is "not run" there, server/lead-shim.ts); a failed migrate gives it back
+      if (!lead && local === undefined && o.tokens.isHeld(token)) { send(res, 503, { error: "this lead's mission is moving to another host now: try again in a minute" }); return; }
       if (!lead) { send(res, 401, { error: "no lead has this token" }, { "www-authenticate": "Bearer" }); return; }
       // an MCP server of the config: the token's mission must be granted, at each call (docs/research/controller.md part 6)
       if (served !== null) {
