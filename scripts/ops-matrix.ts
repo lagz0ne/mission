@@ -115,6 +115,8 @@ const withViews = viewsOnly || !(installOnly || toolsOnly || linkOnly || readyOn
 const scratch = claudeMode ? mkdtempSync(join(claudeParent(), "mission-claude-"))
   : withViews || peersOnly || isolationOnly ? mkdtempSync(join(isolationOnly ? realpathSync(cache) : cache, "run-")) : undefined;
 const base = scratch ?? cache;
+// a scratch outside the run folder (Claude mode, in /var/tmp): the wrapper removes it too, after a kill
+if (env.MATRIX_RUN && scratch) appendFileSync(join(env.MATRIX_RUN, "scratch"), scratch + "\n");
 const prompts = codex ? codexFixture(codex, NODE, base, (host) => wsOf(host as "home" | "b")) : undefined;
 const fakeHome = join(base, "fake-home");
 const names = ["home", "b", "c"] as const;
@@ -146,6 +148,8 @@ const turns = (native || cross) && codex && prompts
 const note = (what: string, v: unknown): void => keep(`--- ${what}\n${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`);
 
 const childEnv = (n: Name) => ({
+  // the run wrapper finds (and stops) each process of this run by it, also when the scratch is outside the run folder
+  ...(env.MATRIX_RUN ? { MATRIX_RUN: env.MATRIX_RUN } : {}),
   PATH: hostPath, HOME: fakeHome, XDG_CONFIG_HOME: xdg(n), MISSION_CONFIG: cfgOf(n),
   MISSION_DAEMON_HOME: homes[n], MISSION_DAEMON_SERVER: server, MISSION_DAEMON_UNIT: "",
   // Opening the board triggers Codex app-server discovery even for a scripted
