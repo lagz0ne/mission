@@ -14,7 +14,8 @@ import { fakePort } from "../fake-paseo.ts";
 import type { Ran } from "../golden-run.ts";
 import { ROOT, STATE, worldConfig } from "../world.ts";
 
-export async function runApp(st: Step, now: number): Promise<Ran> {
+/** opts.tty: the terminal as cmds/mission.ts gives it (false: no terminal and no MISSION_HUMAN); left out, none is given. */
+export async function runApp(st: Step, now: number, opts: { tty?: boolean } = {}): Promise<Ran> {
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
   const port: PaseoPort = fakePort(STATE, now);
@@ -28,7 +29,7 @@ export async function runApp(st: Step, now: number): Promise<Ran> {
   const live = await createScope({ clock: makeTestClock({ now }), capsules: [exits({ file: process.env.TINKER_EXITS }), app], presets: [preset(ids, () => ({ next: step }))] }).ready;
   // tool: a step runs as the plugin's mission tool runs it (server/send-app.ts), as the bash CLI had no shell gate; the
   // gate of an agent's shell has its own test (test/tinker/levels.test.ts)
-  const code = await live.run(app.main, { input: { argv: st.argv, agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", cwd: st.cwd ?? ROOT, tool: true } });
+  const code = await live.run(app.main, { input: { argv: st.argv, agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", cwd: st.cwd ?? ROOT, tool: true, ...(opts.tty !== undefined ? { tty: opts.tty } : {}) } });
   await live.close();
   return { stdout: said.out, stderr: said.err, code };
 }
