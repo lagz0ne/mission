@@ -206,6 +206,34 @@ describe("mission mcp: the framing", () => {
     expect(got.map((g) => g.id)).toEqual([3, 2]);
     expect(calls).toEqual([["road", "p/s"], ["who"]]);
   });
+  test("a term that waits for the human holds back no other call; a second term and terms wait for it", async () => {
+    const calls: string[] = [];
+    let free = (): void => {};
+    const held = new Promise<void>((go) => { free = go; });
+    const run: Run = async (argv) => { calls.push(argv[0] ?? ""); if (argv[0] === "term" && calls.filter((c) => c === "term").length === 1) await held; return { code: 0, out: "ok", err: "" }; };
+    const p = serve([line(call("term", { command: ["x"] }, 1)), line(call("term", { command: ["y"] }, 2)), line(call("terms", {}, 3)), line(call("leg", { mission: "p/s", leg: "a", state: "now" }, 4)),
+      line(call("road", { mission: "p/s" }, 5)), line({ jsonrpc: "2.0", id: 6, method: "ping" })], run);
+    await Bun.sleep(100);
+    expect(calls).toEqual(["term", "leg", "road"]);
+    free();
+    const got = await p;
+    const ids = got.map((g) => g.id);
+    expect(ids.slice(0, 3).sort()).toEqual([4, 5, 6]);
+    expect(ids.slice(3)).toEqual([1, 2, 3]);
+    expect(calls).toEqual(["term", "leg", "road", "term", "terms"]);
+  });
+  test("a cancel of a held term ends it alone: the other lane goes on", async () => {
+    const calls: string[] = [];
+    const run: Run = (argv, signal) => new Promise((done) => {
+      calls.push(argv[0] ?? "");
+      if (argv[0] !== "term") { done({ code: 0, out: "ok", err: "" }); return; }
+      signal?.addEventListener("abort", () => done({ code: 1, out: "", err: "cancelled" }));
+    });
+    const got = await serve([line(call("term", { command: ["x"] }, 1)), line(call("road", { mission: "p/s" }, 2)),
+      line({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } }), line(call("who", {}, 3))], run);
+    expect(got.map((g) => g.id)).toEqual([2, 3]);
+    expect(calls).toEqual(["term", "road", "who"]);
+  });
   test("many answers, then the end: every one is out", async () => {
     const got = await serve(Array.from({ length: 300 }, (_, i) => line({ jsonrpc: "2.0", id: i, method: "tools/list" })));
     expect(got.length).toBe(300);

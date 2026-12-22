@@ -221,36 +221,40 @@ const handle = operation({
   },
 });
 
-/** The tool calls of the server: they run one at a time, in the order they came. A cancelled call gets no answer, as the
- *  spec says; a signal to the server (quit) ends the running call first: no orphan writes the ledger. */
+/** The tool calls of the server: they run one at a time in each lane, in the order they came. A term waits for the
+ *  human, for minutes: term and terms go in a lane of their own, so the other calls do not wait behind it
+ *  (b-stdio-chain); terms waits there, so no keys to, nor a read of, a terminal while the human is asked. A cancelled call gets no
+ *  answer, as the spec says; a signal to the server (quit) ends the running calls first: no orphan writes the ledger. */
 const calls = resource({
   label: "mcp.calls",
   depends: { words },
   factory: ({ words }) => {
-    let chain: Promise<void> = Promise.resolve();
+    const chains = new Map<string, Promise<void>>();
     const pending = new Set<string | number>(), cancelled = new Set<string | number>();
-    let now: { id: string | number; stop: AbortController } | null = null, quitting = false;
+    const now = new Map<string | number, AbortController>();
+    let quitting = false;
+    const all = (): Promise<void> => Promise.all([...chains.values()]).then(() => {});
     return {
       pending: (id: string | number): boolean => pending.has(id),
-      cancel: (rid: string | number): void => { if (pending.has(rid)) { cancelled.add(rid); if (now !== null && now.id === rid) now.stop.abort(); } },
-      /** the call after those before it: its answer, or null when it was cancelled or the server quits */
-      queue: (id: string | number, call: (signal: AbortSignal) => Promise<object>): Promise<object | null> => {
+      cancel: (rid: string | number): void => { if (pending.has(rid)) { cancelled.add(rid); now.get(rid)?.abort(); } },
+      /** the call after those before it in its lane: its answer, or null when it was cancelled or the server quits */
+      queue: (id: string | number, call: (signal: AbortSignal) => Promise<object>, lane = ""): Promise<object | null> => {
         pending.add(id);
-        const res = chain.then(async (): Promise<object | null> => {
+        const res = (chains.get(lane) ?? Promise.resolve()).then(async (): Promise<object | null> => {
           if (cancelled.has(id) || quitting) return null;
           const stop = new AbortController();
-          now = { id, stop };
+          now.set(id, stop);
           const a = await call(stop.signal).catch((err) => words.error(id, -32603, String(err)));
-          now = null;
+          now.delete(id);
           return cancelled.has(id) ? null : a;
         }).finally(() => { pending.delete(id); cancelled.delete(id); });
-        chain = res.then(() => {}, () => {});
+        chains.set(lane, res.then(() => {}, () => {}));
         return res;
       },
-      /** the server quits: the running call ends; the calls queued get no answer */
-      quit: (): Promise<void> => { quitting = true; if (now !== null) now.stop.abort(); return chain; },
+      /** the server quits: the running calls end; the calls queued get no answer */
+      quit: (): Promise<void> => { quitting = true; for (const s of now.values()) s.abort(); return all(); },
       /** the calls queued so far, done */
-      done: (): Promise<void> => chain,
+      done: all,
     };
   },
 });
@@ -291,7 +295,8 @@ const answer = operation({
     if (msg.method !== "tools/call") return d.handle.run({ input: { m: msg, env } });
     // an id that is still pending would share its cancel with the other call
     if (d.calls.pending(id)) return Promise.resolve(error(id, -32600, `id ${JSON.stringify(id)} is pending already`));
-    return d.calls.queue(id, (signal) => d.handle.run({ input: { m: msg, env, signal } }));
+    const lane = msg.params?.name === "term" || msg.params?.name === "terms" ? "term" : "";
+    return d.calls.queue(id, (signal) => d.handle.run({ input: { m: msg, env, signal } }), lane);
   },
 });
 
