@@ -331,7 +331,16 @@ test("a folder that cannot be deleted stays, and says so", async () => {
   // only one name right under the profiles folder: never the profiles folder, a way out, or deeper
   const profiles = folder("");
   const made = "it is not a folder Mission made, so it stays.";
-  for (const odd of [profiles, profiles.slice(0, -1), folder("max") + "/sub", folder(".."), ""]) {
+  // and it must really be there: a path that does not resolve is never guessed at
+  const odds = [
+    profiles,
+    profiles.slice(0, -1),
+    folder("max") + "/sub",
+    folder(".."),
+    "",
+    folder("missing") + "/../max",
+  ];
+  for (const odd of odds) {
     expect(await wipe(odd)).toBe(made);
   }
 
@@ -347,6 +356,7 @@ test("a folder that cannot be deleted stays, and says so", async () => {
     profiles + "./max",
     folder("pro") + "/../max/",
     folder("alias"),
+    folder("max") + "/..shared",
   ];
   for (const other of spellings) {
     expect(await wipe(folder("max"), [other])).toBe("another account uses it, so it stays.");

@@ -93,22 +93,27 @@ export const wipeFolder = operation({
     { fs, path, os, profilesHome },
     { input }: { input: { folder: string; others: readonly string[] } },
   ) => {
+    // where a path really is (links followed; case too on Windows); "" when it is not there
     const real = async (one: string) => {
-      const at = await fs.realpath(one).catch(() => path.resolve(one));
+      const at = one ? await fs.realpath(one).catch(() => "") : "";
       return os.platform() === "win32" ? at.toLowerCase() : at;
     };
+    // inner is outer or inside it ("..name" is a name: only ".." itself goes up)
     const under = (inner: string, outer: string) => {
       const rel = path.relative(outer, inner);
-      return !rel.startsWith("..") && !path.isAbsolute(rel);
+      return rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
     };
 
     const home = await real(await profilesHome.run());
     const own = await real(input.folder);
     const name = path.relative(home, own);
-    const one = Boolean(name) && under(own, home) && !name.includes(path.sep);
-    if (!input.folder || !one) return "it is not a folder Mission made, so it stays.";
+    // the folder must really be there, one name right under the profiles folder: never a guess
+    const one = Boolean(home && own && name) && under(own, home) && !name.includes(path.sep);
+    if (!one) return "it is not a folder Mission made, so it stays.";
 
-    const others = await Promise.all(input.others.filter(Boolean).map(real));
+    // another profile's folder: where it really is, else as written
+    const seen = async (other: string) => (await real(other)) || path.resolve(other);
+    const others = await Promise.all(input.others.filter(Boolean).map(seen));
     if (others.some((other) => under(other, own) || under(own, other))) {
       return "another account uses it, so it stays.";
     }

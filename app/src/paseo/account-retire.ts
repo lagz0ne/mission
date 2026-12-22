@@ -593,16 +593,13 @@ export const followRetire = operation({
     const changes = await runChanges.run({ input: ["waits"] });
     draft.set({ ...draft.get(), busy: false });
 
-    // a server that changed now shows at once in Accounts
+    // a server that changed now shows at once in Accounts; so does the end, whatever it said
     const newly = changes.some(
       (one, at) => one.state === "done" && was.changes[at]?.state !== "done",
     );
-    if (newly) await readLogins.run({ input: {} });
-    return {
-      kind: "followed",
-      waiting: lines.filter((line) => line.state === "waits").length,
-      changes,
-    } as const;
+    const waiting = lines.filter((line) => line.state === "waits").length;
+    if (newly || !waiting) await readLogins.run({ input: {} });
+    return { kind: "followed", waiting, changes } as const;
   },
 });
 
