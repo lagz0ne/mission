@@ -31,6 +31,9 @@ export interface PortAgent {
   /** the input tokens of its last turn (Paseo's lastUsage.inputTokens): Codex's context size when it gives no other; for
    *  Claude a sum over the turn without cache reads, never a context size */
   inputTokens?: number;
+  /** its open permission prompts (Paseo's pendingPermissions): each its request id, tool name, kind, title and the files
+   *  it names (its detail or input); unsure: a change whose files it cannot read in full (a quoted name in its diff) */
+  asks?: { id: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean }[];
 }
 export interface PortWorkspace {
   id: string;
@@ -75,6 +78,9 @@ export interface PaseoPort {
   cancelAgent?(agentId: string): Promise<void>;
   /** sets the agent's model, thinking (effort) or mode, each one given (mission doer set) */
   setAgent?(agentId: string, change: { model?: string; thinking?: string; mode?: string }): Promise<void>;
+  /** answers an open permission prompt of the agent (Paseo's respondToPermission): allow, or deny with the why; only a
+   *  port on a daemon has it (mission doer answer) */
+  answerAgent?(agentId: string, requestId: string, answer: { allow: boolean; why: string }): Promise<void>;
   createWorkspace(dir: string, title: string, metadata: Record<string, any>): Promise<string>;
   setWorkspaceMetadata(id: string, metadata: Record<string, any>): Promise<void>;
   setWorkspaceTitle(id: string, title: string): Promise<void>;
@@ -142,7 +148,7 @@ export function remember(p: PaseoPort): PaseoPort {
   const kept = new Map<string, Promise<any>>();
   const read = <T>(k: string, f: () => Promise<T>): Promise<T> => { if (!kept.has(k)) kept.set(k, f()); return kept.get(k) as Promise<T>; };
   const change = <A extends unknown[], T>(f: (...a: A) => Promise<T>) => async (...a: A): Promise<T> => { try { return await f(...a); } finally { kept.clear(); } };
-  const cancel = p.cancelAgent, setA = p.setAgent;
+  const cancel = p.cancelAgent, setA = p.setAgent, answer = p.answerAgent;
   return {
     agents: (v) => read("a:" + v, () => p.agents(v)), workspaces: (v) => read("w:" + v, () => p.workspaces(v)), schedules: () => read("s", () => p.schedules()),
     run: change((r) => p.run(r)), send: change((a, t, h) => p.send(a, t, h)), updateAgent: change((a, ch) => p.updateAgent(a, ch)),
@@ -150,5 +156,6 @@ export function remember(p: PaseoPort): PaseoPort {
     createWorkspace: change((d, t, m) => p.createWorkspace(d, t, m)), setWorkspaceMetadata: change((i, m) => p.setWorkspaceMetadata(i, m)),
     setWorkspaceTitle: change((i, t) => p.setWorkspaceTitle(i, t)), archiveWorkspace: change((i) => p.archiveWorkspace(i)), createWorktree: change((r) => p.createWorktree(r)), pauseSchedule: change((i) => p.pauseSchedule(i)),
     ...(cancel ? { cancelAgent: change((a: string) => cancel(a)) } : {}), ...(setA ? { setAgent: change((a: string, ch: { model?: string; thinking?: string; mode?: string }) => setA(a, ch)) } : {}),
+    ...(answer ? { answerAgent: change((a: string, r: string, x: { allow: boolean; why: string }) => answer(a, r, x)) } : {}),
   };
 }

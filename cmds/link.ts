@@ -24,7 +24,7 @@ export const paseoLink = resource({
       open: async (): Promise<PaseoPort> => {
         memo.opened ??= o.open();
         const p = (await memo.opened.catch((e: unknown) => { throw new PaseoFail(e); })).port;        // after a change, Paseo is not what the reads saw: they are made again
-        const cancel = p.cancelAgent, setA = p.setAgent;
+        const cancel = p.cancelAgent, setA = p.setAgent, answer = p.answerAgent;
         return {
           agents: (v) => { const k = `${memo.gen} ${v}`, hit = memo.agents.get(k) ?? p.agents(v).catch((e: unknown) => { throw new PaseoFail(e); }); memo.agents.set(k, hit); return hit; },
           workspaces: (v) => { const k = `${memo.gen} ${v}`, hit = memo.spaces.get(k) ?? p.workspaces(v).catch((e: unknown) => { throw new PaseoFail(e); }); memo.spaces.set(k, hit); return hit; },
@@ -43,6 +43,7 @@ export const paseoLink = resource({
           // a doer's turn and settings (mission doer): only a port on a daemon has them
           ...(cancel ? { cancelAgent: (a: string) => cancel(a).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }) } : {}),
           ...(setA ? { setAgent: (a: string, ch: { model?: string; thinking?: string; mode?: string }) => setA(a, ch).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }) } : {}),
+          ...(answer ? { answerAgent: (a: string, r: string, x: { allow: boolean; why: string }) => answer(a, r, x).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }) } : {}),
           // terminals: only a port on the daemon has them; they change no read the link keeps, and mission term words
           // their failures (src/mission/term.ts)
           openTerminal: p.openTerminal,

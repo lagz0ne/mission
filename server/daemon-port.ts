@@ -24,12 +24,49 @@ function scheduleRow(s: any): PortSchedule {
     : `new-agent:${s.target.config.provider}${s.target.config.model ? `/${s.target.config.model}` : ""}`;
   return { id: s.id, name: s.name ?? null, cadence, target, status: s.status, nextRunAt: s.nextRunAt ?? null };
 }
+/** The files of a unified diff: its headers (diff --git, ---, +++, rename and copy from/to), never a line of a hunk (a
+ *  hunk's own counts say where it ends). unsure: a name Git quoted (an escape, a space), which this does not decode. */
+export function diffFiles(text: string): { files: string[]; unsure: boolean } {
+  const files: string[] = [];
+  let unsure = false, old = 0, now = 0;
+  for (const l of text.split(/\r?\n/)) {
+    if (old > 0 || now > 0) {
+      const c = l[0] ?? " ";
+      if (c === " " || c === "-" || c === "+" || c === "\\") { if (c !== "+" && c !== "\\") old--; if (c !== "-" && c !== "\\") now--; continue; }
+      old = 0; now = 0;
+    }
+    const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(l);
+    if (hunk) { old = Number(hunk[1] ?? 1); now = Number(hunk[2] ?? 1); continue; }
+    const head = /^(?:diff --git |--- |\+\+\+ |rename from |rename to |copy from |copy to )(.*)$/.exec(l);
+    if (!head) continue;
+    if (head[1].includes('"')) { unsure = true; continue; }
+    const git = /^diff --git a\/(.+) b\/(.+)$/.exec(l);
+    const names = git ? [git[1], git[2]] : l.startsWith("diff --git ") ? [] : [l.startsWith("--- ") || l.startsWith("+++ ") ? head[1].split("\t")[0].replace(/^[ab]\//, "") : head[1]];
+    if (l.startsWith("diff --git ") && !git) unsure = true;
+    files.push(...names.filter((x) => x !== "/dev/null" && x !== ""));
+  }
+  return { files, unsure };
+}
+/** The files a prompt would touch, as its structured detail or input names them (an edit, a write, a read; Claude's
+ *  file_path, notebook_path or path; a shell's folder, Codex's input.cwd; each file of a Codex patch, whose edit names its
+ *  first file only, and the place a move goes, "Moved to:"): mission doer answer allows no prompt for a file outside the
+ *  doer's folder, nor one it cannot read in full (unsure). */
+const pathsOf = (p: any): { paths?: string[]; unsure?: true } => {
+  const diff = typeof p?.detail?.unifiedDiff === "string" ? diffFiles(p.detail.unifiedDiff) : { files: [], unsure: false };
+  // Codex's move notice is the whole of its newString ("\n\nMoved to: <path>"); the words in an edit's text are no move
+  const move = typeof p?.detail?.newString === "string" ? /^\s*Moved to: ([^\r\n]+?)\s*$/.exec(p.detail.newString) : null, moved = move ? [move[1]] : [];
+  const all = [p?.detail?.filePath, p?.input?.file_path, p?.input?.notebook_path, p?.input?.path, p?.input?.cwd, p?.detail?.cwd, ...(Array.isArray(p?.detail?.filePaths) ? p.detail.filePaths : []), ...diff.files, ...moved].filter((x): x is string => typeof x === "string" && x !== "");
+  return { ...(all.length > 0 ? { paths: [...new Set(all)] } : {}), ...(diff.unsure ? { unsure: true as const } : {}) };
+};
 const agentOf = (a: any): PortAgent => ({
   id: a.id, title: a.title ?? null, status: a.status, labels: a.labels ?? {}, metadata: a.metadata ?? {}, workspaceId: a.workspaceId ?? null, cwd: a.cwd, createdAt: a.createdAt, background: a.background === true,
   ...(typeof a.provider === "string" ? { provider: a.provider, model: a.model ?? null, mode: a.currentModeId ?? null, thinking: a.thinkingOptionId ?? null } : {}), ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}), ...(typeof a.updatedAt === "string" ? { updatedAt: a.updatedAt } : {}),
   ...(typeof a.lastUsage?.contextWindowUsedTokens === "number" ? { contextTokens: a.lastUsage.contextWindowUsedTokens } : {}),
   ...(typeof a.lastUsage?.inputTokens === "number" ? { inputTokens: a.lastUsage.inputTokens } : {}),
   ...(typeof a.lastUserMessageAt === "string" ? { lastUserMessageAt: a.lastUserMessageAt } : {}),
+  // its open permission prompts, for mission doer answer
+  ...(Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0
+    ? { asks: a.pendingPermissions.map((p: any) => ({ id: String(p.id), name: String(p.name ?? ""), kind: String(p.kind ?? ""), ...(typeof p.title === "string" ? { title: p.title } : {}), ...pathsOf(p) })) } : {}),
   // busy: a turn runs or is queued, a permission is open, it waits on other agents, or work of its own runs in the background
   busy: a.activeTurn != null || a.nextTurnPending === true || (Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0)
     || (typeof a.waitingOn === "number" && a.waitingOn > 0) || (typeof a.backgroundWork?.count === "number" && a.backgroundWork.count > 0),
@@ -91,6 +128,7 @@ export function portOn(c: any): PaseoPort {
   };
   /** the words the paseo CLI puts before the reason of a failure */
   const as = async <T>(what: string, call: () => Promise<T>): Promise<T> => { try { return await call(); } catch (err) { throw new Error(`${what}: ${(err as Error).message}`); } };
+  const answering = new Set<string>();
   const port: PaseoPort = {
     // "ls" asks as "paseo ls -g" does (the newest first); "all" asks as the doctor of the bash tools does (with the background ones)
     agents: async (view) => (await pages((page) => c.fetchAgents(view === "ls" ? { sort: [{ key: "created_at", direction: "desc" }], page } : { filter: { includeBackground: true }, page })))
@@ -127,6 +165,20 @@ export function portOn(c: any): PaseoPort {
       if (ch.mode !== undefined) await c.setAgentMode(id, ch.mode);
       if (ch.model !== undefined) await c.setAgentModel(id, ch.model);
       if (ch.thinking !== undefined) await c.setAgentThinkingOption(id, ch.thinking);
+    }),
+    // an open permission prompt (mission doer answer): allow, or deny with the why as its message
+    // waits for the daemon to say how the prompt was resolved: a prompt the human answered first, or one that went, is
+    // no answer of the lead's (no decided: line after it)
+    // one answer to a prompt at a time on this client: Paseo's resolution would end both waits
+    answerAgent: (id, rid, x) => as("Failed to answer agent", async () => {
+      const k = `${id} ${rid}`;
+      if (answering.has(k)) throw new Error(`an answer to prompt ${rid} runs already`);
+      answering.add(k);
+      try {
+        const r = await c.respondToPermissionAndWait(id, rid, x.allow ? { behavior: "allow" } : { behavior: "deny", message: x.why });
+        const got = r?.resolution?.behavior, msg = r?.resolution?.message;
+        if (got !== (x.allow ? "allow" : "deny") || (!x.allow && msg !== x.why)) throw new Error(`prompt ${rid} was resolved as ${String(got ?? "nothing")}, not by this answer`);
+      } finally { answering.delete(k); }
     }),
     createWorkspace: async (dir, title, metadata) => {
       const r = await c.createWorkspace({ source: { kind: "directory", path: dir }, title, metadata });

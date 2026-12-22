@@ -171,6 +171,9 @@ export interface PortAgent {
   /** the input tokens of its last turn (Paseo's lastUsage.inputTokens): Codex's context size when it gives no other; for
    *  Claude a sum over the turn without cache reads, never a context size */
   inputTokens?: number;
+  /** its open permission prompts (Paseo's pendingPermissions): each its request id, tool name, kind, title and the files
+   *  it names (its detail or input); unsure: a change whose files it cannot read in full (a quoted name in its diff) */
+  asks?: { id: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean }[];
 }
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
@@ -220,6 +223,9 @@ export interface PaseoPort {
   cancelAgent?(agentId: string): Promise<void>;
   /** sets the agent's model, thinking (effort) or mode, each one given (mission doer set) */
   setAgent?(agentId: string, change: { model?: string; thinking?: string; mode?: string }): Promise<void>;
+  /** answers an open permission prompt of the agent (Paseo's respondToPermission): allow, or deny with the why; only a
+   *  port on a daemon has it (mission doer answer) */
+  answerAgent?(agentId: string, requestId: string, answer: { allow: boolean; why: string }): Promise<void>;
   createWorkspace(dir: string, title: string, metadata: Record<string, unknown>): Promise<string>;
   setWorkspaceMetadata(id: string, metadata: Record<string, unknown>): Promise<void>;
   setWorkspaceTitle(id: string, title: string): Promise<void>;

@@ -243,7 +243,7 @@ export async function conflictsOf(c: Ctx, p: string, s: string, got: Changed, li
   return out;
 }
 /** realpath -m: a full path with the links of its existing part resolved; the missing part may not exist. */
-function canon(p: string): string {
+export function canon(p: string): string {
   let cur = "/";
   for (const part of (isAbsolute(p) ? p : resolve(p)).split("/")) {
     if (part === "" || part === ".") continue;

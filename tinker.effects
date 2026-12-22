@@ -105,10 +105,15 @@ doctor.leadFacts value writes{}
 doctor.leadRows value writes{}
 doctor.lines value writes{}
 doctor.wsName value writes{}
+doer.allowSays value writes{}
+doer.answer value writes{}
+doer.answerSays value writes{}
 doer.args value writes{}
 doer.decided value writes{}
+doer.inside value writes{}
 doer.live value writes{}
 doer.pick value writes{}
+doer.pickAsk value writes{}
 doer.set value writes{}
 doer.start value writes{}
 doer.startSays value writes{}

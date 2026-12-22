@@ -19,7 +19,7 @@ export const VERSION = 4;
 /** So many whole commands run in the plugin at one time. One more is refused, and the bin runs it itself. */
 export const MAX_RUNS = 4;
 const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "run", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
-  "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule", "cancelAgent", "setAgent"];
+  "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule", "cancelAgent", "setAgent", "answerAgent"];
 
 /** A whole command for the plugin to run: its arguments, the config the bin read, and who asks. */
 export interface RunRequest { argv: string[]; cfg: Config; agentId: string; taskActor: string }

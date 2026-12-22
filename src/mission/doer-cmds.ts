@@ -2,11 +2,13 @@
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); a second only with --second "<why>"; never a
 // third (the doer cap). stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
-// role retired) and archives it. set changes its model, effort or mode. Each writes one decided: line on the mission.
+// role retired) and archives it. set changes its model, effort or mode. answer allows or denies its open permission
+// prompt (roles.md: the lead answers routine prompts; a mode change is the human's). Each writes one decided: line.
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
 // server/core/doer-cmds.ts.
 import { type Operation, operation } from "@tinkered/core";
 
+import { canon } from "./claims.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
 import { Die } from "./fail.ts";
@@ -15,15 +17,17 @@ import { legOf, legs, lstate, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
 import { text } from "./text.ts";
 import type { PortAgent } from "./types.ts";
-import { gate, ownerOf } from "./who.ts";
+import { gate, ownerOf, whoIs } from "./who.ts";
 
 /** The doer cap when the config file names none (server/core/config.ts DOER_MODES). */
 const DOER_MODES: readonly string[] = ["auto", "acceptEdits", "auto-review"];
-export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"]";
-const FLAGS: Readonly<Record<string, readonly string[]>> = { start: ["--model", "--effort", "--mode", "--second", "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"] };
-interface DoerArgs { sub: string; key: string; text: string; f: Record<string, string> }
+export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
+const FLAGS: Readonly<Record<string, readonly string[]>> = { start: ["--model", "--effort", "--mode", "--second", "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
+interface DoerArgs { sub: string; key: string; text: string; more: string; f: Record<string, string> }
+type Ask = { id: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean };
 
-/** The words of a doer command: its sub command, the mission, its one text (the brief of start, the why of stop) and its flags. */
+/** The words of a doer command: its sub command, the mission, its one text (the brief of start, the why of stop, the
+ *  verdict of answer), the next (the why of answer) and its flags. */
 export const doerArgs = operation({
   label: "doer.args",
   run: (_, { input: a }: Operation.Ctx<readonly string[]>): DoerArgs => {
@@ -40,9 +44,9 @@ export const doerArgs = operation({
       f[x.slice(2)] = v;
       i++;
     }
-    const most = sub === "set" ? 0 : 1;
+    const most = sub === "set" ? 0 : sub === "answer" ? 2 : 1;
     if (pos.length > most) throw new Die(`unknown: ${pos[most] ?? ""}`);
-    return { sub, key, text: pos[0] ?? "", f };
+    return { sub, key, text: pos[0] ?? "", more: pos[1] ?? "", f };
   },
 });
 
@@ -164,12 +168,93 @@ export const doerSet = operation({
   },
 });
 
-/** doer start|stop|set <project>/<slug> ... */
+/** The open prompt an answer is for: the one named by --ask (its whole id: a start of one could name a newer prompt once
+ *  the one meant went), or the only one. */
+export const pickAsk = operation({
+  label: "doer.pickAsk",
+  run: (_, { input: { doer, ask, key } }: Operation.Ctx<{ doer: PortAgent; ask: string; key: string }>): Ask => {
+    const all = doer.asks ?? [], list = all.map((x) => `${x.id} (${x.title ?? x.name})`).join(", "), d = doer.id.slice(0, 7), hit = ask === "" ? all.slice(0, 1) : all.filter((x) => x.id === ask);
+    if (all.length === 0) throw new Die(`doer ${d} of ${key} has no open prompt`);
+    if (ask !== "" && hit.length !== 1) throw new Die(`doer ${d} of ${key} has no open prompt ${ask}. Its prompts: ${list}`);
+    if (ask === "" && all.length > 1) throw new Die(`doer ${d} of ${key} has ${all.length} open prompts (${list}): name one with --ask <id>`);
+    const one = hit[0];
+    if (one === undefined) throw new Die(`doer ${d} of ${key} has no open prompt`);
+    return one;
+  },
+});
+
+/** The refusals of an answer's words: no allow or deny, no reason (each answer is a decided: note). */
+export const answerSays = operation({
+  label: "doer.answerSays",
+  run: (_, { input: { key, verdict, why } }: Operation.Ctx<{ key: string; verdict: string; why: string }>): void => {
+    if (verdict !== "allow" && verdict !== "deny") throw new Die(`give allow or deny: mission doer answer ${key} allow|deny "<why>"`);
+    if ((why.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length < 2) throw new Die(`give the reason: mission doer answer ${key} ${verdict} "<why>"`);
+  },
+});
+
+/** Is the file inside the folder: a path with a ".." part is not; else both with their links resolved (a link inside
+ *  may point out; claims.ts canon), a relative one from the folder (the doer works in it). A link that does not resolve
+ *  (its name is there, its target is not) could make a file anywhere: not inside. As server/core/doer-cmds.ts inside. */
+export const inside = operation({
+  label: "doer.inside",
+  depends: { canon, host: host.required },
+  run: (d, { input: { path, dir } }: Operation.Ctx<{ path: string; dir: string }>): boolean => {
+    if (path.split("/").includes("..")) return false;
+    const h = d.host.get(), root = d.canon.run({ input: dir }), parts = (path.startsWith("/") ? path : `${dir}/${path}`).split("/").filter((x) => x !== "" && x !== ".");
+    let at = "/";
+    for (const [i, part] of parts.entries()) {
+      const next = at === "/" ? `/${part}` : `${at}/${part}`, real = h.realpath(next);
+      if (real !== null) { at = real; continue; }
+      if ((h.list(at) ?? []).includes(part)) return false;
+      at = [next, ...parts.slice(i + 1)].join("/");
+      break;
+    }
+    return root === "/" || at === root || at.startsWith(root + "/");
+  },
+});
+
+/** The refusals of an allow: of a mode change or a plan (its approval leaves plan mode), the human's (roles.md: a bypass
+ *  mode goes to the human as an ask leg); of a file outside the doer's folder (roles.md: inside the mission's
+ *  worktree), the human's; of a question, which allow does not answer. */
+export const allowSays = operation({
+  label: "doer.allowSays",
+  depends: { inside },
+  run: (d, { input: { key, ask, doer } }: Operation.Ctx<{ key: string; ask: Ask; doer: PortAgent }>): void => {
+    const id = doer.id.slice(0, 7), name = ask.title ?? ask.name, out = (ask.paths ?? []).find((p) => !d.inside.run({ input: { path: p, dir: doer.cwd } }));
+    const human = (what: string): Die => new Die(`doer ${id} asks ${what} (${name}): that is the human's. Add an ask leg: mission leg ${key} ask-doer ask "doer prompt ${name}: <why>"`);
+    if (ask.kind === "mode" || ask.kind === "plan") throw human(ask.kind === "plan" ? "to leave plan mode" : "for a mode change");
+    if (out !== undefined) throw human(`for ${out}, outside its folder ${doer.cwd}`);
+    if (ask.unsure === true) throw human("for a change whose files mission cannot read in full");
+    if (ask.kind === "question") throw new Die(`doer ${id} asks a question (${name}): allow does not answer it. Answer it in Paseo's question view; deny only dismisses it`);
+  },
+});
+
+/** doer answer: allow or deny the doer's open permission prompt. */
+export const doerAnswer = operation({
+  label: "doer.answer",
+  depends: { host: host.required, paseo: paseo.required, liveDoers, pickDoer, pickAsk, answerSays, allowSays, whoIs, decided },
+  run: async (d, { input: { m, verdict, why, f } }: Operation.Ctx<{ m: Mission; verdict: string; why: string; f: Record<string, string> }>): Promise<void> => {
+    const key = `${m.p}/${m.s}`;
+    d.answerSays.run({ input: { key, verdict, why } });
+    const P = await d.paseo.get().open();
+    const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A: await P.agents("all"), m } }), id: f.id ?? "", key } });
+    // labels are the agent's own to set: only a doer who.ts knows (its tag, the Doer: line, or its lead made it) gets an answer
+    if (d.whoIs.run({ input: { m, id: doer.id, tty: false } }).role !== "doer") throw new Die(`agent ${doer.id.slice(0, 7)} of ${key} is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first`);
+    if (P.answerAgent === undefined) throw new Die("this link to Paseo cannot answer a doer's prompt");
+    const ask = d.pickAsk.run({ input: { doer, ask: f.ask ?? "", key } }), name = ask.title ?? ask.name;
+    if (verdict === "allow") d.allowSays.run({ input: { key, ask, doer } });
+    await P.answerAgent(doer.id, ask.id, { allow: verdict === "allow", why });
+    d.decided.run({ input: { m, said: `doer ${doer.id} answer ${verdict} ${name}: ${why}` } });
+    d.host.get().say(`doer ${doer.id} of ${key}: ${verdict} ${name} (${ask.id})`);
+  },
+});
+
+/** doer start|stop|set|answer <project>/<slug> ... */
 export const cmdDoer = operation({
   label: "cmd.doer",
-  depends: { caller, cfg, host: host.required, doerArgs, split, scope, gate, doerStart, doerStop, doerSet },
+  depends: { caller, cfg, host: host.required, doerArgs, split, scope, gate, doerStart, doerStop, doerSet, doerAnswer },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
-    const { sub, key, text: said, f } = d.doerArgs.run({ input: a }), m = d.split.run({ input: key }), cap = d.cfg.doerModes ?? DOER_MODES;
+    const { sub, key, text: said, more, f } = d.doerArgs.run({ input: a }), m = d.split.run({ input: key }), cap = d.cfg.doerModes ?? DOER_MODES;
     d.scope.run({ input: m });
     d.gate.run({ input: { m, a: { cmd: "doer", state: sub } } });
     // a far mission: its lead's token, or its lead on another host here (server/host-start.ts)
@@ -178,6 +263,7 @@ export const cmdDoer = operation({
     const why = f.why ?? (sub === "stop" && said !== "" ? said : "by the lead");
     if (sub === "start") await d.doerStart.run({ input: { m, brief: said, f, why, firstMode: cap[0] ?? "auto" } });
     else if (sub === "stop") await d.doerStop.run({ input: { m, id: f.id ?? "", why } });
+    else if (sub === "answer") await d.doerAnswer.run({ input: { m, verdict: said, why: more, f } });
     else await d.doerSet.run({ input: { m, f, why } });
   },
 });
