@@ -272,17 +272,35 @@ export const reportOf = operation({
   },
 });
 
-/** Every usage report the server keeps, asked for no agent; null when Paseo does not answer. */
+/** The whole usage list waits this long, well inside its server's own wait (HOST_MS), so a hang drops no login. */
+export const WHOLE_MS = 2_000;
+
+/** Every usage report the server keeps, asked for no agent; null when Paseo does not answer, or not in time. */
 export const wholeReports = operation({
   label: "paseo.accounts.book.whole",
   depends: { link },
   run: async (
     { link },
-    { input: server }: { input: string },
+    {
+      input: server,
+      clock,
+    }: {
+      input: string;
+      clock: { sleep: (ms: number, signal?: AbortSignal) => Promise<void> };
+    },
   ): Promise<readonly Report[] | null> => {
-    const said = reportsSaid.safeParse(
-      await link.call("listUsageReports", [{}], server).catch(() => null),
+    const stop = new AbortController();
+    const late = clock.sleep(WHOLE_MS, stop.signal).then(
+      () => null,
+      () => null,
     );
+    const answer = await Promise.race([
+      link.call("listUsageReports", [{}], server).catch(() => null),
+      late,
+    ]);
+    stop.abort();
+
+    const said = reportsSaid.safeParse(answer);
     return said.success ? said.data.reports : null;
   },
 });

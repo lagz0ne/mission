@@ -69,8 +69,8 @@ type Server = {
   agents: { id: string; provider: string; labels?: Record<string, string>; status?: string }[];
   /** each agent's usage reports; "throw": Paseo fails the call */
   reports: Record<string, unknown[] | "throw">;
-  /** the reports asked for no agent (the whole list); "throw": Paseo fails the call */
-  whole?: unknown[] | "throw";
+  /** the reports asked for no agent (the whole list); "throw": Paseo fails the call; "hang": it never answers */
+  whole?: unknown[] | "throw" | "hang";
   hang?: boolean;
   nameless?: boolean;
 };
@@ -120,6 +120,7 @@ async function side(build: (root: string) => Record<string, Server>, hosts: unkn
         asks.push(`${id} ${agent}`);
 
         const reports = asked === undefined ? (one.whole ?? []) : (one.reports[agent] ?? []);
+        if (reports === "hang") return new Promise((done) => hung.add(() => done(null)));
         if (reports === "throw") throw new Error("Unknown agent");
         return { requestId: "r1", reports };
       },
@@ -442,6 +443,46 @@ test("a host that does not answer in time shows none and says so; the other serv
       "srv_slow",
     );
     expect(named(read.logins, "Claude")?.places).toHaveLength(2);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a whole usage list that hangs has its own short wait: the server's logins still show, their room not known", async () => {
+  const made = await side(
+    () => ({
+      home: {
+        entries: [
+          { provider: "claude", label: "Claude" },
+          { provider: "idle", label: "Idle" },
+        ],
+        providers: { idle: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/idle" } } },
+        agents: [{ id: "l1", provider: "claude" }],
+        reports: { l1: [report("acct-1.org-1", 10)] },
+        whole: "hang",
+      },
+    }),
+    [],
+  );
+  try {
+    const reading = made.scope.run(accountBook, { input: {} });
+    while (made.hung() === 0) await new Promise((tick) => setTimeout(tick, 10));
+    await new Promise((tick) => setTimeout(tick, 10));
+    // the whole list's own wait (2 s) runs out well before the server's (5 s)
+    made.clock.advance(2_000);
+    const read = await reading;
+
+    expect(read.servers).toEqual([{ server: "home", name: "Home", note: "" }]);
+    expect(
+      read.logins.map((one) => [
+        one.name,
+        one.room.left,
+        one.places.map((place) => place.usage ?? "read"),
+      ]),
+    ).toEqual([
+      ["Claude", 90, ["read"]],
+      ["Idle", null, ["read"]],
+    ]);
   } finally {
     await made.close();
   }
