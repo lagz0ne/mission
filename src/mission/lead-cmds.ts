@@ -617,15 +617,29 @@ export const cmdStart = operation({
   },
 });
 
+/** The last line a host's script printed, for a one-line refusal. */
+const lastLine = operation({
+  label: "migrate.lastLine",
+  run: (_d, { input }: Operation.Ctx<string>): string => input.trim().split("\n").pop() || "no output",
+});
+/** Why a lead on its host is not idle ("" when it is): null, its host does not answer; undefined, it does not list it. */
+const idleSays = operation({
+  label: "migrate.idleSays",
+  run: (_d, { input: x }: Operation.Ctx<PortAgent | null | undefined>): string =>
+    x === null ? "its host does not answer" : x === undefined ? "its host does not list it" : x.status === "running" || x.busy ? "it is in a turn: let it end the turn, then migrate again" : "",
+});
+
 /** migrate <project/slug> --host <name>: a planned move of a running mission's lead from the host it is on to another,
- *  both up (the human's yes 12-22; docs/missions/plugin-paseo.md "Planned migrate"). 1. Preflight the new host: nothing
- *  is taken, the lead goes on. 2. Under the mission lock: the lead must be idle; its branch is pushed and the new host
- *  must fetch that exact sha. 3. Its token is taken back (its late calls are refused), it is parked, and a lead starts on
- *  the new host from that sha. 4. After the new lead's first good turn, the old one is archived; its worktree stays.
+ *  both up (the human's yes 12-22; docs/missions/plugin-paseo.md "Planned migrate"). All under the mission lock:
+ *  1. Preflight the new host; a failed row leaves the lead as it was. 2. The lead must be idle; its branch m-<slug> is
+ *  pushed and the new host must fetch that exact sha, with the handoff file in it. 3. Just before the cutover, the old
+ *  lead is checked again: still idle, still at that sha, clean (a message or a schedule can start a turn without the
+ *  lock). Its token is taken back (its late calls are refused), it is parked, and a lead starts on the new host from that
+ *  sha. 4. After the new lead's first good turn (idle, no error) the old one is archived; its worktree stays.
  *  migrate <project/slug> --finish: step 4 again, when the command could not wait for that turn. */
 export const cmdMigrate = operation({
   label: "cmd.migrate",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, hostNote, lfile, append, actor },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, hostNote, lfile, append, actor, lastLine, idleSays },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     const m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, rest = a.slice(1), h = d.host.get(), c = d.cfg;
     // the human's word, as retire (src/mission/who.ts NEED)
@@ -634,49 +648,62 @@ export const cmdMigrate = operation({
     const to = rest.length === 2 && rest[0] === "--host" ? rest[1] ?? "" : "";
     if (!finishing && (to === "" || to.startsWith("-"))) throw new Die("migrate takes <project/slug> --host <name>, or <project/slug> --finish");
     if (!h.farLeadOf || !h.hostTarget || !h.termOn || !h.checkOn || !h.revokeLeads || !h.park || !h.parkedOf || !h.unpark) throw new Die("this command line cannot move a lead between hosts");
-    const termOn = h.termOn;
+    const { termOn, checkOn } = h;
+    // the branch goes into the scripts on the hosts: split gives a slug of these letters only, so this never fails
+    const branch = `m-${m.s}`;
+    if (!/^m-[A-Za-z0-9._-]+$/.test(branch)) throw new Die(`a migrate cannot move the branch ${branch}`);
     const line = (text: string): void => d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text } } });
+    const last = (out: string): string => d.lastLine.run({ input: out });
     const P = await d.paseo.get().open();
-    const agentOn = async (far: FarLeadInfo): Promise<PortAgent | null> => {
+    // the lead on its host: null when the host does not answer; undefined when it answers and does not list the lead
+    const agentOn = async (far: FarLeadInfo): Promise<PortAgent | null | undefined> => {
       const T = await P.host?.(far.serverId).catch(() => null);
-      return T ? (await T.agents("all").catch((): PortAgent[] => [])).find((x) => x.id === far.agentId) ?? null : null;
+      if (!T) return null;
+      const all = await T.agents("all").catch(() => null);
+      return all === null ? null : all.find((x) => x.id === far.agentId);
     };
-    // the new lead's first turn: it has run and stopped with no error. Waits ms at most; null: not yet
+    // the new lead's first turn has ended: idle, and changed after its prompt came (a turn only queued has not). ok: no
+    // error. Waits ms at most; null: not ended yet
     const firstTurn = async (far: FarLeadInfo, ms: number): Promise<{ ok: boolean; why: string } | null> => {
       const end = clock.currentTimeMillis() + ms;
       for (;;) {
         const x = await agentOn(far);
-        // ended: not in a turn, and changed after its prompt came (a turn only queued has not)
-        const ended = x && x.status !== "running" && !x.busy && x.lastUserMessageAt && x.updatedAt && Date.parse(x.updatedAt) > Date.parse(x.lastUserMessageAt);
-        if (x && ended) return x.lastError ? { ok: false, why: x.lastError } : { ok: true, why: "" };
+        if (x === undefined) return { ok: false, why: "its host does not list it" };
+        if (x && x.status !== "running" && !x.busy && x.lastUserMessageAt && x.updatedAt && Date.parse(x.updatedAt) > Date.parse(x.lastUserMessageAt)) {
+          if (x.status !== "idle") return { ok: false, why: `its status is ${x.status}${x.lastError ? `: ${x.lastError}` : ""}` };
+          return x.lastError ? { ok: false, why: x.lastError } : { ok: true, why: "" };
+        }
         if (clock.currentTimeMillis() >= end) return null;
         await new Promise((r) => setTimeout(r, 5000));
       }
     };
     const archiveOld = async (old: FarLeadInfo[], now: FarLeadInfo): Promise<number> => {
       for (const o of old) {
-        const at = await P.archiveAgent(o.agentId).then(() => true, () => false);
-        if (!at) { h.err(`mission: could not archive the lead ${o.agentId.slice(0, 7)} on host ${o.name}; it stays parked: mission migrate ${key} --finish\n`); return 1; }
+        const done = await P.archiveAgent(o.agentId).then(() => true, () => false);
+        // the host answers and no longer lists it: archived already (by hand there), as retire reads it
+        if (!done && (await agentOn(o)) !== undefined) { h.err(`mission: could not archive the lead ${o.agentId.slice(0, 7)} on host ${o.name}; it stays parked: mission migrate ${key} --finish\n`); return 1; }
         h.unpark?.(o.agentId);
         line(`migrate: lead ${o.agentId} on host ${o.name} archived after the first good turn of ${now.agentId.slice(0, 7)} on host ${now.name}; its worktree there stays`);
         h.say(`archived the lead ${o.agentId.slice(0, 7)} on host ${o.name}`);
       }
       return 0;
     };
-    if (finishing) {
-      const now = h.farLeadOf(key), old = h.parkedOf(key).filter((x) => x.serverId !== now?.serverId);
-      if (!now || old.length === 0) throw new Die(`${key} has no migrate to finish`);
-      const turn = await firstTurn(now, 0);
-      if (!turn) throw new Die(`the lead ${now.agentId.slice(0, 7)} on host ${now.name} has not ended a turn yet: try again later`);
-      if (!turn.ok) throw new Die(`the first turn of ${now.agentId.slice(0, 7)} on host ${now.name} failed (${turn.why}): fix it before the old lead goes`);
-      return await archiveOld(old, now);
-    }
-    const from = h.farLeadOf(key);
-    if (!from) throw new Die(`${key} has no lead on another host now: mission start ${key} --host ${to} starts one there`);
-    if (h.parkedOf(key).length > 0) throw new Die(`${key} has a parked lead: finish that first (mission migrate ${key} --finish, or mission retire ${key})`);
     const free = await d.lock.run({ input: m });
+    let from: FarLeadInfo | null = null, started = false;
     try {
-      // ---- 1. preflight: one row each, nothing taken ----
+      if (finishing) {
+        const now = h.farLeadOf(key), old = h.parkedOf(key).filter((x) => x.serverId !== now?.serverId);
+        if (!now || old.length === 0) throw new Die(`${key} has no migrate to finish`);
+        const turn = await firstTurn(now, 0);
+        if (!turn) throw new Die(`the lead ${now.agentId.slice(0, 7)} on host ${now.name} has not ended a turn yet: try again later`);
+        if (!turn.ok) throw new Die(`the lead ${now.agentId.slice(0, 7)} on host ${now.name} is not well (${turn.why}): fix it before the old lead goes`);
+        return await archiveOld(old, now);
+      }
+      from = h.farLeadOf(key);
+      if (!from) throw new Die(`the lead of ${key} is not on another host: migrate moves a lead from one host to another`);
+      if (h.parkedOf(key).length > 0) throw new Die(`${key} has a parked lead: finish that first (mission migrate ${key} --finish, or mission retire ${key})`);
+      const old0 = from;
+      // ---- 1. preflight: one row each; a failed row leaves the lead as it was ----
       const rows: string[] = [];
       let bad = false;
       const row = (what: string, fail: string): void => { rows.push(`${fail ? "FAIL" : "pass"} ${what}${fail ? ": " + fail : ""}`); if (fail) bad = true; };
@@ -685,22 +712,23 @@ export const cmdMigrate = operation({
       catch (err) { row(`host ${to}`, err instanceof Error ? err.message : String(err)); }
       if (target && target.serverId === from.serverId) throw new Die(`the lead of ${key} is on host ${to} already`);
       row(`harness ${c.lead.split("/")[0]}: takes a system prompt and an HTTP MCP server`, TAKES_SYSTEM.includes(c.lead.split("/")[0] ?? "") ? "" : `it is ${c.lead}; a lead on another host needs one of ${TAKES_SYSTEM.join(", ")}`);
+      const idle = (x: PortAgent | null | undefined): string => d.idleSays.run({ input: x });
       const old = await agentOn(from);
-      row(`lead ${from.agentId.slice(0, 7)} on host ${from.name}: idle`, !old ? "its host does not list it" : old.status === "running" || old.busy ? "it is in a turn: let it end the turn, then migrate again" : "");
+      row(`lead ${from.agentId.slice(0, 7)} on host ${from.name}: idle`, idle(old));
       const bDir = old?.cwd ?? d.hostNote.run({ input: m }).checkout?.dir ?? "";
-      // the new host's worktree, as a start makes it (its workspace is found again by the start)
+      // the new host's worktree, as a start makes it (the start finds its workspace again)
       let w = "", dir = "";
       if (target && !bad) {
         const tg = target;
         try {
           const had = (await P.workspaces("all")).find((x) => x.metadata[ON_HOST] === key && x.metadata[HOST_KEY] === tg.serverId);
-          if (had && had.dir === target.repo) throw new Error(`${key} has a workspace in the main folder of host ${to}: a migrate needs a worktree`);
+          if (had && had.dir === tg.repo) throw new Error(`${key} has a workspace in the main folder of host ${to}: a migrate needs a worktree`);
           if (had) { w = had.id; dir = had.dir; }
           else {
-            const made = await P.createWorktree({ repo: target.repo, branch: `m-${m.s}`, base: "origin/main", fresh: true, host: target.serverId })
-              .catch(() => P.createWorktree({ repo: tg.repo, branch: `m-${m.s}`, base: "origin/main", fresh: false, host: tg.serverId }));
+            const made = await P.createWorktree({ repo: tg.repo, branch, base: "origin/main", fresh: true, host: tg.serverId })
+              .catch(() => P.createWorktree({ repo: tg.repo, branch, base: "origin/main", fresh: false, host: tg.serverId }));
             w = made.id; dir = made.dir;
-            await P.setWorkspaceMetadata(w, { [HOST_KEY]: target.serverId, [ON_HOST]: key });
+            await P.setWorkspaceMetadata(w, { [HOST_KEY]: tg.serverId, [ON_HOST]: key });
             await P.setWorkspaceTitle(w, `m: ${key}`);
           }
           row(`worktree on host ${to}: ${dir}`, "");
@@ -708,44 +736,54 @@ export const cmdMigrate = operation({
       }
       const cId = target?.serverId ?? "";
       const onC = async (script: string, args: string[]): Promise<{ code: number | null; out: string }> => {
-        const t = await termOn(cId, dir, w);
-        try { return await t.run(script, args, ""); } finally { await t.close().catch(() => {}); }
+        try {
+          const t = await termOn(cId, dir, w);
+          try { return await t.run(script, args, ""); } finally { await t.close().catch(() => {}); }
+        } catch (e) { return { code: null, out: e instanceof Error ? e.message : String(e) }; }
       };
       if (target && !bad) {
-        const r = await onC('test -z "$(git status --porcelain)" || { echo "the worktree has changes"; exit 1; }; git ls-remote --exit-code origin HEAD >/dev/null || { echo "git ls-remote origin failed"; exit 1; }', []).catch((e: unknown) => ({ code: null, out: String(e) }));
-        row(`git on host ${to}: clean worktree, origin answers`, r.code === 0 ? "" : r.out.trim().split("\n").pop() ?? "failed");
+        const r = await onC('s=$(git status --porcelain) || { echo "git status failed"; exit 1; }; [ -z "$s" ] || { echo "the worktree has changes"; exit 1; }; git ls-remote --exit-code origin HEAD >/dev/null || { echo "git ls-remote origin failed"; exit 1; }', []);
+        row(`git on host ${to}: clean worktree, origin answers`, r.code === 0 ? "" : last(r.out));
       }
       for (const r of rows) h.say(`preflight ${r}`);
-      if (bad || !target) { h.err(`mission: host ${to} is not ready; nothing changed, the lead on host ${from.name} goes on\n`); return 1; }
-      // ---- 2. checkpoint, under the lock: push the lead's branch; the new host fetches that exact sha ----
-      const push = await h.checkOn(from, 'b=$(git rev-parse --abbrev-ref HEAD); [ "$b" != HEAD ] || { echo "no branch"; exit 1; }; [ -z "$(git status --porcelain)" ] || { echo "uncommitted files: the lead commits them first"; exit 1; }; s=$(git rev-parse HEAD); git push -q origin "HEAD:refs/heads/$b" || { echo "push failed"; exit 1; }; [ "$(git ls-remote origin "refs/heads/$b" | cut -f1)" = "$s" ] || { echo "origin does not have $s"; exit 1; }; echo "pushed $b $s"', "120");
+      if (bad || !target) { h.err(`mission: host ${to} is not ready; the lead on host ${from.name} is unchanged and goes on\n`); return 1; }
+      // ---- 2. checkpoint: push m-<slug> on the old host (no other branch), then the new host fetches that exact sha ----
+      const pushScript = `b=$(git rev-parse --abbrev-ref HEAD) || { echo "git failed"; exit 1; }; [ "$b" = '${branch}' ] || { echo "the lead works on $b, not ${branch}: a migrate moves a worktree lead"; exit 1; }; s=$(git status --porcelain) || { echo "git status failed"; exit 1; }; [ -z "$s" ] || { echo "uncommitted files: the lead commits them first"; exit 1; }; h=$(git rev-parse HEAD) || exit 1; git push -q origin "HEAD:refs/heads/$b" || { echo "push failed"; exit 1; }; [ "$(git ls-remote origin "refs/heads/$b" | cut -f1)" = "$h" ] || { echo "origin does not have $h"; exit 1; }; echo "pushed $b $h"`;
+      const push = await checkOn(from, pushScript, "120");
       const pushed = /^pushed (\S+) ([0-9a-f]{40})$/m.exec(push.out);
-      if (push.rc !== 0 || !pushed) { h.err(`mission: the push on host ${from.name} failed (${(push.notRun ?? push.out).trim().split("\n").pop()}); nothing changed, the lead goes on\n`); return 1; }
-      const branch = pushed[1] ?? "", sha = pushed[2] ?? "";
-      if (branch !== `m-${m.s}`) { h.err(`mission: the lead on host ${from.name} works on ${branch}, not m-${m.s}: a migrate moves a worktree lead; nothing changed\n`); return 1; }
-      const fetched = await onC('git fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1" && [ "$(git rev-parse "origin/$1")" = "$2" ] && git checkout -q -B "$1" "$2" && git branch -q --set-upstream-to="origin/$1" && echo "at $2"', [branch, sha]).catch((e: unknown) => ({ code: null, out: String(e) }));
-      h.say(`checkpoint: ${branch} at ${sha} pushed on host ${from.name}${fetched.code === 0 ? `, fetched on host ${to}` : ""}`);
-      if (fetched.code !== 0) { h.err(`mission: host ${to} could not fetch ${sha} (${fetched.out.trim().split("\n").pop()}); nothing changed, the lead goes on\n`); return 1; }
-      // ---- 3. cutover: one writer. The old token goes (its late calls are refused), then the new lead starts ----
+      if (push.rc !== 0 || !pushed || pushed[1] !== branch) { h.err(`mission: the push on host ${from.name} did not finish (${last(push.notRun ?? push.out)}); the lead there is unchanged and goes on\n`); return 1; }
+      const sha = pushed[2] ?? "";
+      // C: that sha, with no commits of its own lost (its branch must be behind or at the sha), and the handoff in it
+      const fetched = await onC('git fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1" || { echo "fetch failed"; exit 1; }; [ "$(git rev-parse "origin/$1")" = "$2" ] || { echo "origin/$1 is not $2"; exit 1; }; git merge-base --is-ancestor HEAD "$2" || { echo "the worktree has commits that $2 has not"; exit 1; }; git cat-file -e "$2:docs/handoff/$3.md" 2>/dev/null || { echo "docs/handoff/$3.md is not in $2: the lead writes it, then migrate again"; exit 1; }; git checkout -q -B "$1" "$2" && git branch -q --set-upstream-to="origin/$1" && echo "at $2"', [branch, sha, m.s]);
+      if (fetched.code !== 0) { h.err(`mission: host ${to} cannot go on from ${sha} (${last(fetched.out)}); the lead on host ${from.name} is unchanged and goes on\n`); return 1; }
+      h.say(`checkpoint: ${branch} at ${sha} pushed on host ${from.name}, fetched on host ${to}`);
+      // ---- 3. cutover. First the old lead again: a message or a schedule can start a turn without the lock ----
+      const again = idle(await agentOn(old0));
+      const still = again === "" ? await checkOn(old0, `[ "$(git rev-parse HEAD)" = '${sha}' ] || { echo "it has commits after ${sha}"; exit 1; }; s=$(git status --porcelain) || exit 1; [ -z "$s" ] || { echo "it has uncommitted files"; exit 1; }; echo same`, "60") : null;
+      if (again !== "" || !still || still.rc !== 0) { h.err(`mission: the lead on host ${from.name} moved on since the push (${again || last(still?.notRun ?? still?.out ?? "")}); it is unchanged and goes on. Migrate again when it is idle\n`); return 1; }
+      // one writer: the old token goes (its late calls are refused), then the new lead starts
       const n = await h.revokeLeads(key);
-      h.park(key, from);
-      line(`migrate: host ${from.name} -> host ${to} (planned); lead ${from.agentId} parked, its worktree ${bDir || "(not known)"} on host ${from.name}; ${branch} at ${sha}`);
-      h.say(`cutover: ${n} token(s) of host ${from.name} taken back; the lead ${from.agentId.slice(0, 7)} is parked`);
-      try { await d.hostStart.run({ input: { m, name: to, moved: { from: from.name, branch, sha } } }); }
+      h.park(key, old0);
+      line(`migrate: host ${old0.name} -> host ${to} (planned); lead ${old0.agentId} parked, its worktree ${bDir || "(not known)"} on host ${old0.name}; ${branch} at ${sha}`);
+      h.say(`cutover: ${n} token(s) of host ${old0.name} taken back; the lead ${old0.agentId.slice(0, 7)} is parked`);
+      try { await d.hostStart.run({ input: { m, name: to, moved: { from: old0.name, branch, sha } } }); started = true; }
       catch (err) {
         const why = err instanceof Error ? err.message : String(err);
-        line(`migrate: the start on host ${to} failed (${why}); lead ${from.agentId} on host ${from.name} is parked, with no token`);
-        h.err(`mission: the start on host ${to} failed. The lead on host ${from.name} is parked with no token; its work is on origin ${branch} at ${sha}. Then: mission retire ${key}, and mission start ${key} --host ${from.name} (or --host ${to})\n`);
+        line(`migrate: the start on host ${to} failed (${why}); lead ${old0.agentId} on host ${old0.name} is parked, with no token`);
+        h.err(`mission: the start on host ${to} failed. The lead on host ${old0.name} is parked with no token (its tools are gone); the work is on origin ${branch} at ${sha}. To go on: mission retire ${key} (it archives that lead and frees the claims), then mission start ${key} --host ${to} or --host ${old0.name}\n`);
         throw err;
       }
     } finally { await free(); }
+    if (!started || !from) return 1;
     // ---- 4. the old lead goes after the new one's first good turn ----
     const now = h.farLeadOf(key);
     if (!now) throw new Die(`the start on host ${to} left no lead token`);
-    const wait = Number(process.env.MISSION_MIGRATE_WAIT_S ?? "1800") * 1000;
-    const turn = await firstTurn(now, Number.isFinite(wait) ? wait : 1_800_000);
+    const secs = Number(process.env.MISSION_MIGRATE_WAIT_S ?? "1800");
+    const wait = Number.isFinite(secs) && secs >= 0 ? secs : 1800;
+    if (wait > 0) h.say(`waiting up to ${Math.round(wait / 60)} min for the first turn of ${now.agentId.slice(0, 7)} on host ${to}`);
+    const turn = await firstTurn(now, wait * 1000);
     if (!turn || !turn.ok) {
-      h.err(`mission: ${turn ? `the first turn of the new lead failed (${turn.why})` : "the new lead has not ended its first turn yet"}; the lead on host ${from.name} stays parked. After a good turn: mission migrate ${key} --finish\n`);
+      h.err(`mission: ${turn ? `the new lead is not well (${turn.why})` : "the new lead has not ended its first turn yet"}; the lead on host ${from.name} stays parked. After a good turn: mission migrate ${key} --finish\n`);
       return turn ? 1 : 0;
     }
     return await archiveOld([from], now);
