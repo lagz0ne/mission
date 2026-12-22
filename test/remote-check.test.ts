@@ -148,6 +148,19 @@ test("b-cut: a linked check whose route is cut is asked again on a new route; no
     pluginCheck: async () => { n++; throw new Error("mission: no pending check"); } }), env, { ms: 1000, pauseMs: 5 });
   expect((await lostCall.checkOn?.(far, "true", "30"))?.notRun).toContain("no pending check");
   expect(n).toBe(1);
+  // B's own error (not a cut) is told at once, with no waiting for the window
+  let o = 0;
+  const refused = remoteChecks(base, async () => { o++; return { port: {} as Terminals, close: async () => {},
+    pluginCheck: async () => { throw new Error("mission: check refused"); } }; }, env, { ms: 60_000, pauseMs: 5 });
+  expect((await refused.checkOn?.(far, "true", "30"))?.notRun).toBe("host hostb: mission: check refused, not run");
+  expect(o).toBe(1);
+  // a new route that answers with B's own error gives that error, not "may have run" after the window
+  let q = 0;
+  const thenRefused = remoteChecks(base, async () => ({ port: {} as Terminals, close: async () => {},
+    pluginCheck: async () => { throw new Error(q++ === 0 ? "Daemon client closed" : "mission: check refused"); } }), env, { ms: 60_000, pauseMs: 5 });
+  const t0 = Date.now();
+  expect((await thenRefused.checkOn?.(far, "true", "30"))?.notRun).toBe("host hostb: mission: check refused, not run");
+  expect([q, Date.now() - t0 < 5000]).toEqual([2, true]);
 });
 
 test("a link that stalls (no exit line, no end) is not run, not a timeout", async () => {
