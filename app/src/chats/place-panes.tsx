@@ -3,13 +3,14 @@ import { cn } from "cn";
 import type { ReactNode } from "react";
 
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { selectedRow } from "@/shell/selected";
 import { menu, panes, setMenu } from "@/shell/state";
 
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
 
 export const placeRow =
-  "flex min-w-0 items-center border-b hover:bg-muted/60 has-[a[aria-current=page]]:bg-primary/5";
+  "flex min-w-0 items-center border-b hover:bg-muted/60 " + selectedRow;
 
 export function PlaceFrame({ children }: { children: ReactNode }) {
   const widths = useData(panes);

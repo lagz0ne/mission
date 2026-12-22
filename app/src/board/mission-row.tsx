@@ -10,6 +10,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { doerOf } from "@/paseo/doer-of";
 import { leadOf } from "@/paseo/lead-of";
+import { selectedRow } from "@/shell/selected";
 
 import type { Leg, Mission } from "./contract";
 import { board } from "./index";
@@ -485,8 +486,8 @@ export const MissionRow = memo(function MissionRow({ project, slug, grouped = fa
         // drawn only near the view; until then it holds its content's height: the box of its cells, two lines of
         // 1.25rem, 0.25rem between, and its padding of 0.625rem above and below (4rem); the border comes on top
         "relative border-b text-sm [contain-intrinsic-size:auto_4rem] [content-visibility:auto] hover:bg-muted/60",
-        // the open one (its link is the page the router shows: aria-current): the project head's faded primary, with no edge
-        "has-[a[aria-current=page]]:bg-primary/5",
+        // the open one (its link is the page the router shows: aria-current): the one selected look of every menu (shell/selected.ts), with no edge
+        selectedRow,
       )}
     >
       <Suspense fallback={<div className={box}>{cells}</div>}>
