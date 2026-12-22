@@ -163,6 +163,7 @@ road 36 ms to 33 ms.
 
 ```sh
 bun install
+(cd app && bun install)   # typecheck reads the app's packages too
 bun test             # golden tests against recorded output of the bash tools, on a made-up world
 bun run typecheck
 bun run tla          # model checks the shipped code (tla/); docs/tla.md says what they check and what they leave out

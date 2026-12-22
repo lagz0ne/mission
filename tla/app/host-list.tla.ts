@@ -58,5 +58,8 @@ export const land = (): void => {
 
 const shown = (hosts: readonly Host[]): string => hosts.map((h) => h.registrationId + h.status).sort().join();
 
+/** Rule: a read whose answer landed is over: the list does not stay loading. */
+export const readEnds = (): boolean => !did.includes("load") || wire.some((x) => x.method === "listHosts") || list.state === "done";
+
 /** Rule: once the list was read and no answer is out, it is the daemon's own. */
 export const pageIsTrue = (): boolean => list.state !== "done" || wire.length > 0 || shown(list.hosts) === shown(daemon);

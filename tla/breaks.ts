@@ -37,5 +37,6 @@ export const breaks: readonly Break[] = [
   { model: "mail", rule: "onceForOneLead", file: MAIL, old: " && !inBatch.has(t.S(l.id))", next: "" },
   { model: "mail", rule: "onceForOneLead", file: MAIL, old: "members: held.filter((n) => (w.end !== undefined ? (n.seq ?? Infinity) < w.end : n.at <= w.close)), early }", next: "members: [...held, ...held], early }" },
   { model: "mail", rule: "takenNotSentAgain", file: MAIL, old: "open: unfinished.filter((b) => !took.has(b.id)), finish: unfinished.filter((b) => took.has(b.id))", next: "open: unfinished, finish: []" },
+  { model: "app/host-list", rule: "readEnds", file: HOSTS, old: 'list.set({ state: "done", self: read.self.label, hosts: read.hosts, error: "" });', next: "list.set({ ...list.get(), hosts: read.hosts });" },
   { model: "app/host-list", rule: "pageIsTrue", file: HOSTS, old: "hosts: now.hosts.map((one) => (one.registrationId === registration ? turned : one)),", next: "hosts: [...now.hosts, turned]," },
 ];
