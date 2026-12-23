@@ -164,6 +164,11 @@ export default defineConfig({
         resolve: { alias },
         // Found up front, so a first run does not reload the page mid-test.
         optimizeDeps: {
+          // Keep the static and dynamic Lucide imports together. Each isolated file otherwise
+          // fetches over 2,000 icon modules from the browser test server.
+          rolldownOptions: {
+            output: { codeSplitting: { groups: [{ name: "icons", test: /lucide-react/ }] } },
+          },
           include: [
             "@tinkered/core/testing",
             "@tinkered/react",
