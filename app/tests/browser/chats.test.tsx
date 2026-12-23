@@ -469,7 +469,7 @@ test("a swipe back from a mission's chat opens the missions menu under it, live;
   expect(strip.hasAttribute("data-menu")).toBe(true);
   old.click();
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
-  expect(element.querySelector("[data-swipe][data-menu]")).toBeNull();
+  await expect.poll(() => element.querySelector("[data-swipe][data-menu]")).toBeNull();
 
   await close();
 });
@@ -517,7 +517,7 @@ test("on a phone, the Missions dock icon over the brief: the menu shows, the cha
   // a tap on the line goes there, the chat sliding back over the menu (a real click: the sweep's timed out here)
   await userEvent.click(link, { timeout: 3000 });
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/old");
-  expect(element.querySelector("[data-swipe][data-menu]")).toBeNull();
+  await expect.poll(() => element.querySelector("[data-swipe][data-menu]")).toBeNull();
 
   await close();
 });

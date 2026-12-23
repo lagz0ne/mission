@@ -408,6 +408,13 @@ test("a phone: no switch; the doer full screen says who gets the words", async (
   await expect.poll(row, { timeout: 10_000 }).not.toBeNull();
   const toggle = block(element)?.querySelector<HTMLElement>("[data-doer-switch]");
   expect(toggle ? getComputedStyle(toggle).display : "none").toBe("none");
+  const box = leadBox(element);
+  const scroller = element.querySelector<HTMLElement>("[data-lead-chat] [data-scroller]");
+  if (!box || !scroller) throw new Error("missing lead chat");
+  box.focus();
+  await userEvent.keyboard("lead draft");
+  scroller.scrollTop = -120;
+  await expect.poll(() => Math.round(scroller.scrollTop)).toBe(-120);
   await click(row());
   const full = () => element.querySelector<HTMLElement>("[data-doer-full]");
   await expect
@@ -416,6 +423,12 @@ test("a phone: no switch; the doer full screen says who gets the words", async (
   expect(full()?.querySelector("textarea")?.placeholder).toBe(
     "Message the doer, @files, /commands",
   );
+  await click(full()?.querySelector<HTMLElement>("[data-back-lead]"));
+  await expect.poll(full).toBeNull();
+  expect(leadBox(element)).toBe(box);
+  expect(box.value).toBe("lead draft");
+  expect(scroller.isConnected).toBe(true);
+  expect(Math.round(scroller.scrollTop)).toBe(-120);
 });
 
 test("a mission with no doer: no block, and the lead's box keeps its own hint", async () => {

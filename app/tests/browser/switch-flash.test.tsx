@@ -425,3 +425,79 @@ test.each([
     });
   },
 );
+
+test.each(["chat", "brief", "dock"])(
+  "phone menu from the %s keeps the last mission at the edge until the next one commits",
+  async (start) => {
+    await browser.viewport(390, 844);
+    let release = () => {};
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+
+    const { element, router, close } = await openMission(
+      start === "dock" ? "/m/mission/a#missions" : "/m/mission/a",
+      {
+        missions: [mission("a", [leg("build", "now")]), mission("b", [leg("look", "now")])],
+        leads: { a: "idle", b: "idle" },
+        timelines,
+        store: memoryStore(),
+        fill: true,
+        switchFade: true,
+        hold: { b: held },
+      },
+    );
+    onTestFinished(close);
+    onTestFinished(() => release());
+
+    await expect.poll(() => chatNow(element).whose, { timeout: 15_000 }).toBe("a");
+    const strip = element.querySelector<HTMLElement>("[data-panes] > [data-swipe]");
+    const link = element.querySelector<HTMLElement>("[data-mission='mission/b'] a");
+    if (!strip || !link) throw new Error("missing mission menu");
+
+    if (start === "brief") {
+      await act(async () =>
+        strip.querySelector<HTMLElement>("[aria-label='Open the brief']")?.click(),
+      );
+      await expect
+        .poll(() =>
+          Math.round(strip.querySelector("[data-chat-pane]")?.getBoundingClientRect().left ?? 0),
+        )
+        .toBe(-334);
+    }
+
+    const open = () =>
+      act(async () =>
+        strip.querySelector<HTMLElement>("[aria-label='Open the missions']")?.click(),
+      );
+    if (start !== "dock") await open();
+    const left = () => Math.round(strip.getBoundingClientRect().left);
+    await expect.poll(left).toBe(334);
+
+    await act(async () => link.click());
+    await expect.poll(() => router.state.location.pathname).toBe("/m/mission/b");
+    await frames();
+    await Promise.all(strip.getAnimations().map((one) => one.finished));
+    expect(router.state.resolvedLocation?.pathname).toBe("/m/mission/a");
+    const pending = left();
+
+    await act(async () => release());
+    await expect.poll(() => chatNow(element).whose).toBe("b");
+    await expect.poll(left).toBe(0);
+    expect(pending).toBe(334);
+    expect(strip.hasAttribute("data-menu")).toBe(false);
+    expect(strip.querySelector("[data-chat-pane]")?.hasAttribute("data-aside")).toBe(false);
+
+    // A second tap on B is an immediate return, with no change of chat identity.
+    const column = strip.querySelector("[data-chat-column]");
+    await open();
+    await expect.poll(left).toBe(334);
+
+    await act(async () =>
+      element.querySelector<HTMLElement>("[data-mission='mission/b'] a")?.click(),
+    );
+    expect(strip.hasAttribute("data-menu")).toBe(false);
+    await expect.poll(left).toBe(0);
+    expect(strip.querySelector("[data-chat-column]")).toBe(column);
+  },
+);

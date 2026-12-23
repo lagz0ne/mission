@@ -614,7 +614,7 @@ shell.setTip exits{value} faults{} reads{} writes{shell.tip.set} calls{} uses{} 
 shell.showMission exits{value} faults{} reads{shell.menu.get,shell.recents.get} writes{shell.menu.set} calls{shell.keepChat,shell.keepRecent,shell.setChat} uses{} tree{shell.keepChat && if if shell.setChat shell.keepRecent} own{3} depth{1} reach{3} weight{7}
 shell.stale.check exits{not-kept,offline,reload,reloading,spent,unstored} faults{} reads{shell.stale.reloading.get} writes{shell.stale.reloading.set} calls{shell.stale.refresh} uses{shell.build.own} tree{if if if shell.stale.refresh if catch} own{5} depth{3} reach{1} weight{12}
 shell.stale.refresh exits{kept,none,not-kept} faults{} reads{} writes{} calls{} uses{} tree{|| if Promise(setTimeout .addEventListener(|| if)) .finally ?:} own{7} depth{3} reach{0} weight{7}
-shell.switchTypes exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& && ?:} own{3} depth{1} reach{0} weight{3}
+shell.switchTypes exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& if && ?:} own{4} depth{1} reach{0} weight{4}
 shell.toggleTheme exits{value} faults{} reads{shell.dark.get} writes{shell.dark.set} calls{} uses{} tree{?: if(?:)} own{4} depth{2} reach{0} weight{4}
 shell.update exits{cleared} faults{} reads{} writes{} calls{} uses{} tree{.map ?? .map} own{0} depth{1} reach{0} weight{0}
 shell.update.choose exits{go,late,same,tried,unkept} faults{} reads{} writes{} calls{} uses{shell.build.own} tree{|| if || if if catch} own{6} depth{1} reach{0} weight{6}
@@ -1016,4 +1016,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3540}
-outside tests files{219} lines{47949}
+outside tests files{219} lines{48028}
