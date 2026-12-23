@@ -132,3 +132,13 @@ test("quiet-mail: the plugin's command line (bin/run.ts) runs send and inbox on 
   const code = await runCommand(["inbox", "p/m"], { HOME: x.dir, MISSION_CONFIG: cfg, MISSION_SOCKET: "off", PASEO_HOME: join(x.dir, "ph"), MISSION_HUMAN: "1" }, (t) => { out += t; }, (t) => { out += t; });
   expect([code, out.split("\n").at(-2)]).toEqual([0, "held notes go with the next turn of the lead of p/m (a Claude lead: its prompt hook), or with a --now note or the reporter's word to it; none of them starts one"]);
 });
+
+test("quiet-mail: the plugin's command line gives the app a named sender (MISSION_FAR_SENDER), as the bin does (codex round 6)", async () => {
+  const { runCommand } = await import("../bin/run.ts");
+  const x = ledger([]), cfg = join(x.dir, "config.json");
+  writeFileSync(cfg, JSON.stringify({ projects: { p: x.dir }, ledgerDir: x.dir, paseoHome: join(x.dir, "ph"), mediator: "on" }));
+  let out = "";
+  // no daemon here: the send fails before Paseo, but not as the human's word: a sender's ack is refused first
+  const code = await runCommand(["send", "p/m", "thanks"], { HOME: x.dir, MISSION_CONFIG: cfg, MISSION_SOCKET: "off", PASEO_HOME: join(x.dir, "ph"), MISSION_FAR_SENDER: "tick" }, (t) => { out += t; }, (t) => { out += t; });
+  expect([code, out]).toEqual([1, expect.stringContaining("only an ack")]);
+});

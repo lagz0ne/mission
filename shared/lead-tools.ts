@@ -31,7 +31,7 @@ export const TOOLS: Tool[] = [
     props: { paths: { type: "array", items: { type: "string" }, description: "files or folders, or @paseo-<id>" } }, required: [], writes: false },
   { name: "rules", description: "The lead rules of a mission: how a lead plans, claims, keeps the ledger, asks the human and reports. Read them when you take a mission.",
     props: { mission }, required: ["mission"], writes: false },
-  { name: "send", description: "Send a message to the lead of another mission (the only way to talk to another lead; never an agent id from a file). It returns at once. With the mediator on, a plain note waits for that lead's next turn and starts none; only now wakes it. Send no acks; reply only when it unblocks work. "
+  { name: "send", description: "Send a message to the lead of another mission (the only way to talk to another lead; never an agent id from a file). It returns at once. With the mediator on, a plain note waits for that lead's next turn and starts none; only now, and every message of a reporter (its own questions too), wakes it. Send no acks; reply only when it unblocks work. "
       + "From a reporter: without ask the message goes as the human's word; send only what the human said or agreed, else set ask.",
     props: { mission: { type: "string", description: "the mission whose lead gets it, <project>/<slug>" }, text: { type: "string", description: "the message" }, ask: { type: "boolean", description: "a reporter's own question, not the human's word" },
       fyi: { type: "boolean", description: "the same as a plain note (kept for old callers)" },

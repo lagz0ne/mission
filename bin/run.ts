@@ -45,7 +45,7 @@ export async function runCommand(argv: string[], env: Env, out: (text: string) =
       const tty = process.stdin.isTTY === true || (env.MISSION_HUMAN === "1" && !env.PASEO_AGENT_ID);
       const r = await runOnApp(argv, { cfg, ...who, tty, check, ...(fixed ? { now: () => fixed } : {}),
         paseo: async () => { const p = await ask(); if (p) return p.port; const d = await dp.bothDaemons(cfg, cfg.otherHome ?? "", env); close = d.close; return d.port; },
-        onOut: o, onErr: e }, { tool: false });
+        onOut: o, onErr: e }, { tool: false, ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}) });
       return r.code;
     }
     const [{ runCli }, { runCheckProcess }, { farLeadIdOf }] = await Promise.all([import("../server/core/cli.ts"), import("../server/core/check.ts"), import("../server/lead-tokens.ts")]);

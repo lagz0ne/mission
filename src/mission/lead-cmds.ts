@@ -767,7 +767,6 @@ export const cmdSend = operation({
     const size = new TextEncoder().encode(txt).length;
     if (size > SEND_MAX) throw new Die(`the text is ${Math.ceil(size / 1024)} KB; a send takes ${SEND_MAX / 1024} KB at most. Put the rest in a commit (pushed) or a file the receiver can read, and send its sha or path`);
     if (fyi && now) throw new Die("give --fyi or --now, not both");
-    const to = await d.leadOf.run({ input: m }), P = await d.paseo.get().open();
     let me = "";
     const remote = d.caller.remote;
     // a lead on another host has no agent file here: its token named its mission (server/lead-mcp.ts)
@@ -792,6 +791,8 @@ export const cmdSend = operation({
     // no acks between missions (the human, 12-23: "strictly prohibit no ack"); the human's word and the reporter's notes
     // always go
     if (!human && !me.endsWith("/reporter") && d.ackOnly.run({ input: txt })) throw new Die("that text is only an ack, and missions send no acks: send a fact, a sha, a path or a question, or nothing");
+    // the receiver after the refusal: an ack costs no read of Paseo
+    const to = await d.leadOf.run({ input: m }), P = await d.paseo.get().open();
     if (me.endsWith("/reporter")) {
       const mp = me.slice(0, -"/reporter".length);
       if (mp !== m.p && m.s !== "reporter") throw new Die(`you are the reporter of ${mp}. For ${m.p}, send to its reporter: mission send ${m.p}/reporter "..."`);
