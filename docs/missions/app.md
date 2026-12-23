@@ -13,6 +13,9 @@ Doer: 0b2c27a9-60b1-459a-8ec5-9dd02a3dff15 (2026-12-22).
 Owns: Mission's embedded Paseo (the private daemon, its server, the client pin, the CLI built on it), since 2026-12-22.
 Duke, 2026-12-22: "yo'll own the mission embedded from now on. Let's do such, and do update asap"; earlier "Updates: B, roll
 when idle": tested updates roll out by themselves when the daemon is idle, keeping work and provider settings, with a rollback.
+The human, 2026-12-23: "consolidate plugin-paseo and bugee to be us". This mission takes over the open work of mission/bugee
+(bugs, speed and layout of the app, the live sweep) and mission/plugin-paseo (the plugin, moves between hosts, isolation).
+Road: leg `one-team`. mission/mediator-2 stays its own mission.
 
 ## Kept true
 - Built on Tinker (`@tinkered/core`, `@tinkered/react`, `@tinkered/bun`); `tinker check` says OK.

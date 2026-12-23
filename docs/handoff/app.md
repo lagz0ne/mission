@@ -691,6 +691,17 @@ Facts and limits:
   (`docs/handoff/plugin-paseo.md`, How). In the private network namespace set `npm_config_prefer_offline=true`: the
   plugin build runs `npm install` with no lockfile and timed out offline.
 
+## One team (12-23)
+The human: "consolidate plugin-paseo and bugee to be us". State on the road: leg `one-team` and the legs under it.
+- mission/bugee lands its second b-answered commit and b-model-touch, writes `docs/handoff/bugee.md`, cleans its scratch
+  and frees its claims. Then its live legs and the live sweep (`app/scripts/sweep.ts`) come here.
+- mission/plugin-paseo lands b-cut, then migrate in small parts (the human's yes, 12-23; no deploy), writes
+  `docs/handoff/plugin-paseo.md` and frees its claims. Then its live legs come here.
+- A yes the human gave for one step moves with that step only. The switch on real hosts (ask-switch, iso-switch) still
+  needs its own yes.
+- At most 2 doers: one for the app, a second for the plugin and the commands, named on the page's Doer line.
+- The human retires both missions, after this lead checked each handover.
+
 ## Start here
 1. Read this file and the mission page.
 2. Run `mission ledger mission/app --verify`. A FAIL or DO line is your first job.
