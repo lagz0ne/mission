@@ -74,10 +74,8 @@ if (!argv.includes("--live")) {
     const r = real(f);
     if (r === live || r.startsWith(`${live}/`)) die(`${f} is in the live ledgers (${live}). Run on a copy; the switch gives --live.`);
   }
-  for (const [i, f] of files.entries()) {
-    const key = i === 0 ? into : sources[i - 1]?.key ?? "", lf = join(live, `${key}.jsonl`);
-    try { const a = statSync(f), b = statSync(lf); if (a.dev === b.dev && a.ino === b.ino) die(`${f} is the live ledger ${lf} (a link). Copy it with cp, not cp -l.`); } catch { /* no such file */ }
-  }
+  // a copy has one name: a file with more than one is a link, maybe to a live ledger of another name
+  for (const f of files) { let n = 1; try { n = statSync(f).nlink; } catch { /* no such file: read says so */ } if (n > 1) die(`${f} has ${n} names: it can be a link to a live ledger. Copy it with cp, not cp -l.`); }
 }
 
 // --- reading a ledger: every line with its number, from one read; a line that is not JSON stops the run before any write
@@ -156,10 +154,19 @@ const goneIn = (rows: readonly Row[]): Set<number> => {
   return gone;
 };
 
+/** One planned append, then a check that the ledger is its planned prefix with it; a line of another writer stops the run. */
+const appendAndCheck = (w: Write) => {
+  if (w.append === "") return;
+  appendFileSync(w.file, w.append);
+  const b = readFileSync(w.file);
+  if (!(b.length === w.size + Buffer.byteLength(w.append) && sha(b.subarray(0, w.size)) === w.prefix && b.subarray(w.size).equals(Buffer.from(w.append))))
+    die(`another writer wrote to ${w.file} during the join. The plan stays in ${JOURNAL}; make the writers quiet, then run again.`);
+};
+
 /** The undo of a plan: each ledger ends with its append; while it still does, a checked truncate takes it off. */
 const undoOf = (plan: readonly Write[]) => {
   process.stdout.write("undo: nothing was removed. Each ledger ends with what the join appended; while it still does, cut it back:\n");
-  for (const w of plan) {
+  for (const w of plan.filter((x) => x.append !== "")) {
     const tail = readFileSync(w.file).subarray(w.size);
     if (!tail.equals(Buffer.from(w.append))) { process.stdout.write(`  ${w.key}: more was written after the join; undo it by hand\n`); continue; }
     process.stdout.write(`  ${w.key}: ${w.append.split("\n").length - 1} lines; test "$(tail -c +${w.size + 1} ${sq(w.file)} | sha256sum | cut -d' ' -f1)" = ${sha(w.append)} && truncate -s ${w.size} ${sq(w.file)}\n`);
@@ -180,8 +187,14 @@ try {
       if (b.length < w.size || sha(b.subarray(0, w.size)) !== w.prefix || (tail.length > 0 && !tail.equals(Buffer.from(w.append))))
         die(`${w.file} changed after the plan of a join cut short. Look at it by hand; then remove ${JOURNAL}.`);
     }
-    for (const w of j.writes) if (readFileSync(w.file).length === w.size) appendFileSync(w.file, w.append);
-    process.stdout.write(`finished a join cut short: ${j.writes.map((w) => w.key).join(", ")}\n`);
+    for (const w of j.writes) {
+      // each in order: the planned prefix alone gets the append; the prefix with the append is done; any other stops
+      // the run before the next file, so no source is cut without its new road
+      const b = readFileSync(w.file), done = b.length === w.size + Buffer.byteLength(w.append) && b.subarray(w.size).equals(Buffer.from(w.append));
+      if (!done && !(b.length === w.size && sha(b) === w.prefix)) die(`${w.file} changed while the join cut short was finished. Look at it by hand; then remove ${JOURNAL}.`);
+      if (!done) appendAndCheck(w);
+    }
+    process.stdout.write(`finished a join cut short: ${j.writes.filter((w) => w.append !== "").map((w) => w.key).join(", ")}\n`);
     undoOf(j.writes);
     rmSync(JOURNAL);
   }
@@ -202,8 +215,10 @@ try {
     // the legs left behind, and why: the doer took it or wrote on it since it became now (on the leg or on a stream the
     // road gives it, closed ones too); named; under a leg that stays; over an open leg that stays (the command refuses
     // to cut a parent with a leg under it that is not cut)
+    // a line on a stream counts for the leg the stream had at that line (its last leg field so far), else its home now
+    const legAt = (r: Row) => { const s = r.o.stream; if (typeof s !== "string") return ""; const at = rows.filter((x) => x.o.stream === s && x.n <= r.n).map((x) => x.o.leg).filter((x) => x != null && x !== false && x !== "").pop(); return at != null ? S(at) : home.get(s) ?? ""; };
     const why = new Map<string, string>(), mine = (l: Leg) => keepBy != null && l.state === "now" && rows.some((r) => r.n >= l.lastNow && S(r.o.by).startsWith(keepBy)
-      && (r.o.leg === l.id || (typeof r.o.stream === "string" && home.get(r.o.stream) === l.id)));
+      && (r.o.leg === l.id || legAt(r) === l.id));
     for (const l of legs.filter(isOpen)) {
       if (mine(l)) why.set(l.id, `${keepBy} works on it`);
       else if (omit.get(src.key)?.has(l.id)) why.set(l.id, "--omit");
@@ -263,10 +278,14 @@ try {
         if (s.last !== o && s.last.o.kind === "step") add(streamLines, { t: NOW, by: BY, stream: name, kind: "step", text: tagged(S(s.last.o.text), src.key, s.last.o), from: `${src.key}#${s.last.n}` });
       }
       // as the command wants it: a done leg under it is taken out (--under "") first; legs under it are cut before it
-      const out = legs.filter((c) => c.under === l.id && c.state === "done").map((c) => ({ t: NOW, by: BY, kind: "leg", leg: c.id, state: "done", text: c.text, under: "" }));
+      const out = legs.filter((c) => c.under === l.id && c.state === "done").map((c) => ({ t: c.last.o.t, by: BY, kind: "leg", leg: c.id, state: "done", text: c.text, under: "" }));
       const mineCuts = [...out, { t: NOW, by: BY, kind: "leg", leg: l.id, state: "cut", text: `moved to ${into} ${nu(l.id)}` }];
       cuts.set(src.key, l.under && goIds.has(l.under) ? [...(cuts.get(src.key) ?? []).slice(0, -1), ...mineCuts, ...(cuts.get(src.key) ?? []).slice(-1)] : [...(cuts.get(src.key) ?? []), ...mineCuts]);
     }
+    // the join runs once: after it moved legs of a source, new legs or notes of that source are moved by hand (their
+    // waits on legs moved before, their parent and the notes they replace would need the first run's choices)
+    const fresh = [...legLines, ...notes, ...streamLines].filter((l) => S(l.from).startsWith(`${src.key}#`)).length;
+    if (moved.length > 0 && fresh > 0) die(`an earlier join moved ${moved.length} legs of ${src.key}; this one would add ${fresh} lines more. A join runs once: move the rest by hand.`);
     // the counts, in and out
     const count = (ls: readonly { state: string }[]) => Object.entries(ls.reduce<Record<string, number>>((m, x) => ({ ...m, [x.state]: (m[x.state] ?? 0) + 1 }), {})).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
     const stay = legs.filter((l) => isOpen(l) && why.has(l.id));
@@ -280,16 +299,17 @@ try {
   for (const r of report) process.stdout.write(`${r}\n`);
   // --- the writes: the plan first, then the new road, then the cut lines
   const out = [...legLines, ...notes, ...streamLines];
-  const plan: Write[] = [[into, out] as const, ...[...cuts]].filter(([, ls]) => ls.length > 0).map(([key, ls]) => {
+  // every ledger the join read is in the plan, one with nothing to append too: a run cut short checks them all
+  const plan: Write[] = [[into, out] as const, ...sources.map((s) => [s.key, cuts.get(s.key) ?? []] as const)].map(([key, ls]) => {
     const b = bufs.get(key) ?? Buffer.alloc(0), lead = b.length > 0 && b[b.length - 1] !== 10 ? "\n" : "";
-    return { key, file: fileOf(key), size: b.length, prefix: sha(b), append: lead + ls.map((l) => JSON.stringify(l)).join("\n") + "\n" };
+    return { key, file: fileOf(key), size: b.length, prefix: sha(b), append: ls.length === 0 ? "" : lead + ls.map((l) => JSON.stringify(l)).join("\n") + "\n" };
   });
-  if (plan.length === 0) { process.stdout.write("nothing to add: the join is done already\n"); process.exit(0); }
+  if (plan.every((w) => w.append === "")) { process.stdout.write("nothing to add: the join is done already\n"); process.exit(0); }
   for (const w of plan) if (!readFileSync(w.file).equals(bufs.get(w.key) ?? Buffer.alloc(0))) die(`${w.file} changed while the join read it. Make the leads quiet, then run again; nothing was written.`);
   writeFileSync(JOURNAL, JSON.stringify({ dir: real(dir), args: ARGS, writes: plan } satisfies Journal));
   // a test stops the run here, after so many writes, as a crash would (test/join-missions.test.ts)
   const stop = Number(process.env.MISSION_JOIN_CRASH_AFTER ?? Infinity);
-  for (const [i, w] of plan.entries()) { if (i >= stop) process.exit(3); appendFileSync(w.file, w.append); }
+  for (const [i, w] of plan.filter((x) => x.append !== "").entries()) { if (i >= stop) process.exit(3); appendAndCheck(w); }
   const legsIn = out.filter((l) => l.kind === "leg"), states = legsIn.reduce<Record<string, number>>((m, x) => ({ ...m, [S(x.state)]: (m[S(x.state)] ?? 0) + 1 }), {});
   process.stdout.write(`${into} gets ${legsIn.length} legs (${Object.entries(states).map(([k, v]) => `${k} ${v}`).join(", ")}), ${notes.length} notes, ${streamLines.filter((l) => l.kind === "open").length} open streams\n`);
   undoOf(plan);

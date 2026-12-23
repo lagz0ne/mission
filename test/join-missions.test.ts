@@ -200,7 +200,7 @@ describe("join-missions", () => {
     linkSync(join(w.live, "create", "b.jsonl"), join(w.dir, "create", "b.jsonl"));
     const r = join_(w);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("is the live ledger");
+    expect(r.stderr).toContain("names: it can be a link to a live ledger");
   });
 
   test("a stream name the road has already is refused", () => {
@@ -285,5 +285,23 @@ describe("join-missions", () => {
     const a = readFileSync(f, "utf8"), r = join_(w);
     expect(r.status).toBe(0);
     expect(readFileSync(f, "utf8")).toBe(a);
+  });
+
+  test("a line of mail that comes after a crash stops the finish before any source is cut", () => {
+    const w = world(), a = join(w.dir, "create", "a.jsonl"), b = join(w.dir, "create", "b.jsonl");
+    expect(join_(w, [], { MISSION_JOIN_CRASH_AFTER: "0" }).status).toBe(3);
+    writeFileSync(a, readFileSync(a, "utf8") + j({ t: "2026-12-23T05:20:00Z", by: "mission", kind: "msg", id: "m9", from: "create/x", text: "hi" }) + "\n");
+    const before = readFileSync(b, "utf8"), r = join_(w);
+    expect(r.status).not.toBe(0);
+    expect(readFileSync(b, "utf8")).toBe(before);
+  });
+
+  test("a join runs once: new legs of a source moved before are refused", () => {
+    const w = world();
+    expect(join_(w).status).toBe(0);
+    const r = spawnSync("bun", [join(ROOT, "scripts/join-missions.ts"), w.dir, "--into", "create/a", "--from", "create/b=bx", "--keep-by", "paseo-70fdd9d", "--now", NOW],
+      { cwd: ROOT, env: envOf(w.home, w.live), encoding: "utf8" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("A join runs once");
   });
 });
