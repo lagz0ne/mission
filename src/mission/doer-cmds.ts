@@ -12,7 +12,7 @@ import { type Operation, operation } from "@tinkered/core";
 import { canon } from "./claims.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
-import { Die } from "./fail.ts";
+import { Die, PaseoFail } from "./fail.ts";
 import { keyOf } from "./agents.ts";
 import { HOST_KEY, lock, meta, ON_HOST, worktreeGit, ws } from "./lead-cmds.ts";
 import { legOf, legs, lstate, readLedger } from "./ledger.ts";
@@ -313,7 +313,7 @@ export const doerStart = operation({
     try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels, prompt: brief }); }
     catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for the doer of ${key}`); }
     // its birth: who.ts knows it by this tag (roles.md)
-    const { ok } = await d.meta.run({ input: { kind: "tagAgent", id, metadata: { mission: { key, project: m.p, slug: m.s, role: "doer", by: d.caller.agentId, workspace: w } } } });
+    const { ok } = await d.meta.run({ input: { kind: "tagAgent", id, metadata: { mission: { key, project: m.p, slug: m.s, role: "doer", by: d.caller.agentId, workspace: w } }, ...(port !== undefined ? { port } : {}) } });
     if (!ok) h.err(`mission: could not tag ${id} as a doer of ${key}\n`);
     if (tree !== undefined) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(now), by: d.actor.run(), stream: "-", kind: "step", text: `doer worktree: ${tree.dir} on ${tree.br} for ${id}` } } });
     d.decided.run({ input: { m, said: `doer ${id} start: model ${provider}, effort ${thinking}, mode ${mode}${second !== "" ? `; second: ${second}` : ""}: ${why}` } });
@@ -328,11 +328,12 @@ export const doerStart = operation({
 /** doer stop: log each open stream of the doer's legs, end its turn, revoke it, archive it. */
 export const doerStop = operation({
   label: "doer.stop",
-  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, treeEnd },
-  run: async (d, { input: { m, id, why, port }, clock }: Operation.Ctx<{ m: Mission; id: string; why: string; port?: PaseoPort }>): Promise<void> => {
-    // a far mission: its host's own port, so only a doer there is found
+  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, treeEnd, farGone },
+  run: async (d, { input: { m, id, why, far, port }, clock }: Operation.Ctx<{ m: Mission; id: string; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
+    // a far mission: its host's own port, so only a doer there is found; a read there that fails is line 1
     const key = `${m.p}/${m.s}`, h = d.host.get(), P = port ?? await d.paseo.get().open();
-    const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A: await P.agents("all"), m } }), id, key } });
+    const A = await P.agents("all").catch((e: unknown) => { throw far !== null ? new Die(d.farGone.run({ input: { key, name: far.name } })) : e; });
+    const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A, m } }), id, key } });
     if (P.cancelAgent === undefined) throw new Die("this link to Paseo cannot end a doer's turn");
     // the ledger reads before Paseo changes: one it cannot read stops here, with the doer still live
     const f = d.lfile.run({ input: m });
@@ -340,10 +341,10 @@ export const doerStop = operation({
     // its turn ends, then it is archived (who.ts reads an archived record as none: the page's Doer: line no longer gives it
     // writes), then its label and tag say retired, best effort. Paseo first: a failure there writes nothing, and a stop
     // again finds the doer (stop and revoke before replace: roles.md)
-    await P.cancelAgent(doer.id);
-    await P.archiveAgent(doer.id);
+    await P.cancelAgent(doer.id).catch((e: unknown) => { throw new PaseoFail(e); });
+    await P.archiveAgent(doer.id).catch((e: unknown) => { throw new PaseoFail(e); });
     await P.updateAgent(doer.id, { labels: { role: "retired" } }).catch(() => undefined);
-    await d.meta.run({ input: { kind: "tagAgent", id: doer.id, metadata: { mission: { key, project: m.p, slug: m.s, role: "retired" } } } });
+    await d.meta.run({ input: { kind: "tagAgent", id: doer.id, metadata: { mission: { key, project: m.p, slug: m.s, role: "retired" } }, ...(port !== undefined ? { port } : {}) } });
     // no stream of the doer's legs is left without a word (the lead, 12-22 09:0x): a stream of a leg it owns, or one it opened
     const lines = d.readLedger.run({ input: f }), me = `paseo-${doer.id.slice(0, 7)}`;
     const owned = d.legs.run({ input: lines }).filter((g) => d.ownerOf.run({ input: { lines, id: g.leg } }).by === me).map((g) => g.leg);
@@ -360,16 +361,17 @@ export const doerStop = operation({
 /** doer set: the doer's model, effort or mode. */
 export const doerSet = operation({
   label: "doer.set",
-  depends: { host: host.required, paseo: paseo.required, liveDoers, pickDoer, decided },
-  run: async (d, { input: { m, f, why, port } }: Operation.Ctx<{ m: Mission; f: Record<string, string>; why: string; port?: PaseoPort }>): Promise<void> => {
+  depends: { host: host.required, paseo: paseo.required, liveDoers, pickDoer, decided, farGone },
+  run: async (d, { input: { m, f, why, far, port } }: Operation.Ctx<{ m: Mission; f: Record<string, string>; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`;
     if (f.model === undefined && f.effort === undefined && f.mode === undefined) throw new Die(`give --model, --effort or --mode: mission doer set ${key} --mode <mode>`);
     // Paseo sets a model of the doer's own provider: a provider/ part would go to it as part of the model's name
     if (f.model?.includes("/") === true) throw new Die(`give the model without its provider: mission doer set ${key} --model <model>`);
     const P = port ?? await d.paseo.get().open();
-    const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A: await P.agents("all"), m } }), id: f.id ?? "", key } });
+    const A = await P.agents("all").catch((e: unknown) => { throw far !== null ? new Die(d.farGone.run({ input: { key, name: far.name } })) : e; });
+    const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A, m } }), id: f.id ?? "", key } });
     if (P.setAgent === undefined) throw new Die("this link to Paseo cannot set a doer's model, effort or mode");
-    await P.setAgent(doer.id, { ...(f.model !== undefined ? { model: f.model } : {}), ...(f.effort !== undefined ? { thinking: f.effort } : {}), ...(f.mode !== undefined ? { mode: f.mode } : {}) });
+    await P.setAgent(doer.id, { ...(f.model !== undefined ? { model: f.model } : {}), ...(f.effort !== undefined ? { thinking: f.effort } : {}), ...(f.mode !== undefined ? { mode: f.mode } : {}) }).catch((e: unknown) => { throw new PaseoFail(e); });
     const now = `model ${f.model ?? doer.model ?? "?"}, effort ${f.effort ?? doer.thinking ?? "?"}, mode ${f.mode ?? doer.mode ?? "?"}`;
     d.decided.run({ input: { m, said: `doer ${doer.id} set: ${now}: ${why}` } });
     d.host.get().say(`doer ${doer.id} of ${key}: ${now}`);
@@ -443,13 +445,14 @@ export const allowSays = operation({
 /** doer answer: allow or deny the doer's open permission prompt. */
 export const doerAnswer = operation({
   label: "doer.answer",
-  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, pickAsk, answerSays, allowSays, whoIs, decided },
+  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, pickAsk, answerSays, allowSays, whoIs, decided, farGone },
   run: async (d, { input: { m, verdict, why, f, far, port } }: Operation.Ctx<{ m: Mission; verdict: string; why: string; f: Record<string, string>; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`;
     d.answerSays.run({ input: { key, verdict, why } });
     // a far mission: its host's own port, so a doer here is never answered as the far lead's
     const P = port ?? await d.paseo.get().open();
-    const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A: await P.agents("all"), m } }), id: f.id ?? "", key } });
+    const A = await P.agents("all").catch((e: unknown) => { throw far !== null ? new Die(d.farGone.run({ input: { key, name: far.name } })) : e; });
+    const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A, m } }), id: f.id ?? "", key } });
     // labels are the agent's own to set: only a doer who.ts knows (its tag, the Doer: line, or its lead made it) gets an answer
     // a far doer's record is on its host: what the port lists of it says, its birth tag or its far lead as its parent
     const tag = d.text.get(doer.metadata, "mission"), farKnown = far !== null && ((d.text.get(tag, "key") === key && d.text.get(tag, "role") === "doer") || doer.labels["paseo.parent-agent-id"] === far.lead);
@@ -457,7 +460,7 @@ export const doerAnswer = operation({
     if (P.answerAgent === undefined) throw new Die("this link to Paseo cannot answer a doer's prompt");
     const ask = d.pickAsk.run({ input: { doer, ask: f.ask ?? "", key } }), name = ask.title ?? ask.name;
     if (verdict === "allow") d.allowSays.run({ input: { key, ask, doer, far } });
-    await P.answerAgent(doer.id, ask.id, { allow: verdict === "allow", why });
+    await P.answerAgent(doer.id, ask.id, { allow: verdict === "allow", why }).catch((e: unknown) => { throw new PaseoFail(e); });
     d.decided.run({ input: { m, said: `doer ${doer.id} answer ${verdict} ${name}: ${why}` } });
     d.host.get().say(`doer ${doer.id} of ${key}: ${verdict} ${name} (${ask.id})`);
   },
@@ -486,8 +489,8 @@ export const cmdDoer = operation({
     }
     const why = f.why ?? (sub === "stop" && said !== "" ? said : "by the lead"), on = port !== undefined ? { port } : {};
     if (sub === "start") await d.doerStart.run({ input: { m, brief: said, f, why, firstMode: cap[0] ?? "auto", far, ...on } });
-    else if (sub === "stop") await d.doerStop.run({ input: { m, id: f.id ?? "", why, ...on } });
+    else if (sub === "stop") await d.doerStop.run({ input: { m, id: f.id ?? "", why, far, ...on } });
     else if (sub === "answer") await d.doerAnswer.run({ input: { m, verdict: said, why: more, f, far, ...on } });
-    else await d.doerSet.run({ input: { m, f, why, ...on } });
+    else await d.doerSet.run({ input: { m, f, why, far, ...on } });
   },
 });

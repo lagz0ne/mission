@@ -99,13 +99,15 @@ A later leg can do it through the host's terminal (`checkOn`, src/mission/types.
 page in its far worktree. Home does not need it to know a far doer: the token, x-mission-doer and `childOf` do that
 (src/mission/who.ts:97).
 
-**The doer cap.** `start` counts the far doers (the many port lists them: `liveDoers` over `P.agents("all")`), so at
+**The doer cap.** `start` counts the far doers (its host's own port lists them: `liveDoers` over `host(serverId).agents("all")`), so at
 most 1 is started on a far mission in this leg. The write-time cap (`scope`, server/core/ctx.ts:213-219) reads only home's
 records. It does not see a far doer, so a far doer's write is not capped there. With one far doer at most, this is safe.
 It matters only when the second far doer comes (a later leg).
 
-**stop, set, answer:** `liveDoers` and `pickDoer` find the far doer in the many port's list. Then cancel, archive,
-updateAgent, setAgentMetadata, setAgent and answerAgent go to its daemon by its id (server/many-port.ts:85-93). The ledger
+**stop, set, answer:** `liveDoers` and `pickDoer` find the far doer in its host's own port (`host(serverId)`). Then
+cancel, archive, updateAgent, setAgent and answerAgent go by that port to its daemon, and so do the birth tag and the
+retired tag (`meta` takes the port): not by the merged list, which sends a call for an agent it does not list (one just
+made, or archived) home. A read there that fails is line 1; a change that fails says Paseo's error, as at home. The ledger
 lines (the open streams of its legs, "decided:") are written at home, as now. A far doer writes as `paseo-<its id7>`
 (test/far-doer.test.ts:189), so `stop` finds its streams as at home. `treeEnd` finds no "doer worktree:" line (no second
 doer), so it does nothing.

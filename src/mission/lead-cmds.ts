@@ -19,7 +19,7 @@ import { pageText } from "./doer-cap.ts";
 import { placeHost, TAKES_SYSTEM } from "./place.ts";
 import { doersToRetire } from "./pair.ts";
 import { gate } from "./who.ts";
-import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PortAgent } from "./types.ts";
+import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PaseoPort, PortAgent } from "./types.ts";
 
 /** The leads of a mission, as "paseo ls" lists them. */
 export const leadsOf = operation({
@@ -71,7 +71,7 @@ export const wsOld = operation({
 type MetaChange =
   | { kind: "tagWorkspace"; m: Mission; w: string }
   | { kind: "makeWorkspace"; m: Mission }
-  | { kind: "tagAgent"; id: string; metadata: Record<string, unknown> };
+  | { kind: "tagAgent"; id: string; metadata: Record<string, unknown>; port?: PaseoPort };
 
 /** A change that the bash CLI makes through its helper mission-meta: a failure is one line of that helper.
  *  ok: it went through; id: the workspace it made. */
@@ -80,8 +80,9 @@ export const meta = operation({
   depends: { host: host.required, paseo: paseo.required },
   run: async (d, { input: c }: Operation.Ctx<MetaChange>): Promise<{ ok: boolean; id: string }> => {
     try {
+      // an agent on another host: its tag goes to that host's daemon (port), not by the merged list
+      if (c.kind === "tagAgent") { await (c.port ?? await d.paseo.get().open()).setAgentMetadata(c.id, c.metadata); return { ok: true, id: "" }; }
       const P = await d.paseo.get().open();
-      if (c.kind === "tagAgent") { await P.setAgentMetadata(c.id, c.metadata); return { ok: true, id: "" }; }
       const title = `m: ${c.m.p}/${c.m.s}`, tag = { mission: { key: `${c.m.p}/${c.m.s}`, project: c.m.p, slug: c.m.s } };
       if (c.kind === "makeWorkspace") return { ok: true, id: await P.createWorkspace(c.m.dir, title, tag) };
       await P.setWorkspaceMetadata(c.w, tag); await P.setWorkspaceTitle(c.w, title);
