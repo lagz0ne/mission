@@ -1,5 +1,6 @@
 // The commands that start, talk to and end leads: start, new, send, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
+import { startMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, wsFind } from "./agents.ts";
@@ -250,7 +251,7 @@ export const spawnLead = operation({
     if (account.why !== "") h.err(`mission: ${account.why}\n`);
     // a fallback is another account, maybe another harness: it starts on its own defaults
     if (account.fallback) h.err(`mission: every account is out; the lead starts on the fallback ${account.provider}\n`);
-    try { id = await P.run({ workspace: w, provider: account.provider, mode: account.fallback ? undefined : c.mode, thinking: account.fallback ? undefined : m.s === "reporter" ? c.reporterThinking : c.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}) }); }
+    try { id = await P.run({ workspace: w, provider: account.provider, mode: await startMode(T, w, account.provider, c.mode, account.fallback), thinking: account.fallback ? undefined : m.s === "reporter" ? c.reporterThinking : c.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}) }); }
     catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       h.err(`Error: ${msg}\n`);
@@ -534,11 +535,11 @@ export const hostStart = operation({
       // usage limits its agents' last turns stopped on (the home's usage says nothing of a host: bugee review M9)
       let provider = c.lead;
       let fallback = false;
+      const T = c.rotation || c.mode === "auto" ? await P.host?.(plan.serverId).catch(() => null) : null;
       if (c.rotation) {
         // a read that fails is said; with no list of the host's accounts the pick could name one it does not have: the
         // config's lead then, as before
         const miss: string[] = [], now = clock.currentTimeMillis();
-        const T = await P.host?.(plan.serverId).catch(() => null);
         if (!T) miss.push("its daemon");
         const [usage, agents, have] = T ? await Promise.all([
           T.usage ? T.usage().catch(() => { miss.push("its usage"); return null; }) : null,
@@ -560,7 +561,7 @@ export const hostStart = operation({
       made = plan.agentId;
       let id = "";
       // a fallback may be a harness that takes no system prompt: its first prompt carries the rules too
-      try { id = await P.run({ workspace: w, provider, mode: fallback ? undefined : c.mode, thinking: fallback ? undefined : c.thinking, title: `m: ${key}`, labels, prompt: fallback ? catchUp + prompt : first, session }); }
+      try { id = await P.run({ workspace: w, provider, mode: await startMode(T ?? P, w, provider, c.mode, fallback), thinking: fallback ? undefined : c.thinking, title: `m: ${key}`, labels, prompt: fallback ? catchUp + prompt : first, session }); }
       catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for ${key} on host ${name}`); }
       if (id !== plan.agentId) {
         // its token names the id Mission chose: a lead with another id could not use it

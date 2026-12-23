@@ -153,6 +153,8 @@ export function remember(p: PaseoPort): PaseoPort {
   const change = <A extends unknown[], T>(f: (...a: A) => Promise<T>) => async (...a: A): Promise<T> => { try { return await f(...a); } finally { kept.clear(); } };
   const cancel = p.cancelAgent, setA = p.setAgent, answer = p.answerAgent;
   return {
+    ...(p.workspacePort ? { workspacePort: p.workspacePort.bind(p) } : {}),
+    ...(p.providerBases ? { providerBases: p.providerBases.bind(p) } : {}),
     agents: (v) => read("a:" + v, () => p.agents(v)), workspaces: (v) => read("w:" + v, () => p.workspaces(v)), schedules: () => read("s", () => p.schedules()),
     run: change((r) => p.run(r)), send: change((a, t, h) => p.send(a, t, h)), updateAgent: change((a, ch) => p.updateAgent(a, ch)),
     setAgentMetadata: change((a, m) => p.setAgentMetadata(a, m)), archiveAgent: change((a) => p.archiveAgent(a)),

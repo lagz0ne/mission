@@ -6,6 +6,7 @@
 // prompt (roles.md: the lead answers routine prompts; a mode change is the human's). Each writes one decided: line.
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
 // src/mission/doer-cmds.ts.
+import { startMode } from "../../shared/provider-mode.ts";
 import { canon } from "./claims.ts";
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { DOER_MODES } from "./config.ts";
@@ -130,9 +131,10 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   if (first !== undefined && second === "") die(`${key} has a doer (${short(first.id)}): stop it first: mission doer stop ${key}, or start a second with --second "<why>"`);
   if (first === undefined && second !== "") die(`${key} has no doer: start the first without --second`);
   if (second !== "" && (second.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length < 2) die(`give the reason of the second: mission doer start ${key} "<brief>" --second "<why>"`);
-  const mode = f.mode ?? firstMode, provider = f.model ?? c.cfg.doer ?? c.cfg.lead, thinking = f.effort ?? c.cfg.thinking;
+  const provider = f.model ?? c.cfg.doer ?? c.cfg.lead, thinking = f.effort ?? c.cfg.thinking;
   // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
   const tree = second !== "" ? await secondTree(c, P, m, live) : undefined, w = tree?.id ?? await ws(c, P, m);
+  const mode = f.mode ?? await startMode(P, w, provider, firstMode);
   let id = "";
   try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels: { project: m.p, mission: m.s, role: "doer" }, prompt: brief }); }
   catch (err) { c.e(`Error: ${err instanceof Error ? err.message : String(err)}`); die(`paseo run failed for the doer of ${key}`); }

@@ -1,5 +1,6 @@
 // The commands that talk to Paseo about leads: start, new, send, status, list, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
+import { startMode } from "../../shared/provider-mode.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -101,7 +102,7 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
   if (prev !== "") labels.prev = prev.slice(0, 7);
   c.e(`Using workspace ${w}`);
   let id = "";
-  try { id = await P.run({ workspace: w, provider: c.cfg.lead, mode: c.cfg.mode, thinking: m.s === "reporter" ? c.cfg.reporterThinking : c.cfg.thinking, title: title(m), labels, prompt }); }
+  try { id = await P.run({ workspace: w, provider: c.cfg.lead, mode: await startMode(P, w, c.cfg.lead, c.cfg.mode), thinking: m.s === "reporter" ? c.cfg.reporterThinking : c.cfg.thinking, title: title(m), labels, prompt }); }
   catch (err) { c.e(`Error: ${(err as Error).message}`); die(`paseo run failed for ${m.p}/${m.s}`); }
   await mtag(c, P, m, id, gen, prev, w);
   c.w(id);

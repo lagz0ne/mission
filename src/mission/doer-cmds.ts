@@ -7,6 +7,7 @@
 // A mission whose lead runs on another host (doer-far; docs/research/mediator-2/far-doer.md): its doer starts there, in the
 // mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); one doer
 // only. The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
+import { startMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
 import { canon } from "./claims.ts";
@@ -297,7 +298,7 @@ export const doerStart = operation({
     const lead = far === null ? undefined : A.find((a) => a.id === far.lead);
     if (far !== null && lead === undefined) throw new Die(d.farGone.run({ input: { key, name: far.name } }));
     const leadsOwn = lead?.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
-    const mode = f.mode ?? firstMode, provider = f.model ?? (leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), thinking = f.effort ?? d.cfg.thinking;
+    const provider = f.model ?? (leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), thinking = f.effort ?? d.cfg.thinking;
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
     const tree = second !== "" ? await d.secondTree.run({ input: { m, live } }) : undefined;
     // a far mission's workspace is its lead's there, the one hostStart made and tagged (src/mission/lead-cmds.ts hostStart):
@@ -309,6 +310,7 @@ export const doerStart = operation({
     }
     const w = tree?.id ?? there?.id ?? await d.ws.run({ input: m });
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: "doer", ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
+    const mode = f.mode ?? await startMode(P, w, provider, firstMode);
     let id = "";
     try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels, prompt: brief }); }
     catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for the doer of ${key}`); }

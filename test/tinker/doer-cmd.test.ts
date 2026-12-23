@@ -52,6 +52,7 @@ const hostView = (sid: string): PaseoPort => {
     setAgent: async (id, ch) => { no("setAgent"); return base.setAgent?.(id, ch); } };
 };
 const fake = (): PaseoPort => ({
+  providerBases: async () => ({ review: "codex" }),
   host: async (sid: string) => { if (!hosts.has(sid)) throw new Error(`no host ${sid} is connected to this daemon`); return hostView(sid); },
   agents: async () => agents.filter((a) => a.status !== "archived"),
   workspaces: async () => spaces.filter((w) => w.gone !== true),
@@ -177,18 +178,18 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
   for (const s of ["one", "two"]) gone(s, `worktree gone: ${join(dir, `${s}-wt`)}`);
   await said("one-lead", ["doer", "start", "proj/one", "more", "--second", "a leg of its own"], "proj/one has no worktree of its own: a second doer works on a branch beside the mission's branch (roles.md Worktrees). Go on with one doer");
   for (const s of ["one", "two"]) gone(s, `worktree: ${join(dir, `${s}-wt`)} on ${s}-br`);
-  const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg", "--model", "codex/gpt-5", "--effort", "medium", "--mode", "auto-review", "--why", "two legs at once"]);
-  expect(two.out.split("\n").slice(0, 2)).toEqual([`doer one-2doer-aaaa of proj/one: model codex/gpt-5, effort medium, mode auto-review; its worktree: ${join(dir, "one-br-d2")} on one-br-d2 (new, from one-br)`,
+  const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg", "--model", "review/gpt-5", "--effort", "medium", "--why", "two legs at once"]);
+  expect(two.out.split("\n").slice(0, 2)).toEqual([`doer one-2doer-aaaa of proj/one: model review/gpt-5, effort medium, mode auto-review; its worktree: ${join(dir, "one-br-d2")} on one-br-d2 (new, from one-br)`,
     `Put on the page: Doer: one-1doer-aaaa (2026-12-22); second: one-2doer-aaaa (${day}) the phone app is its own leg`]);
   expect(two.calls).toEqual([`worktree ${join(dir, "one-wt")} one-br-d2 from refs/heads/one-br fresh`, 'meta ws-one-br-d2 {"doerTree":{"key":"proj/one","branch":"one-br-d2"}}', "title ws-one-br-d2 d2: proj/one",
-    'run ws-one-br-d2 codex/gpt-5 auto-review medium d: proj/one {"project":"proj","mission":"one","role":"doer"} the phone app',
+    'run ws-one-br-d2 review/gpt-5 auto-review medium d: proj/one {"project":"proj","mission":"one","role":"doer"} the phone app',
     'tag one-2doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one-br-d2"}}']);
   expect(git(join(dir, "one-br-d2"), "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe("one-br-d2");
   expect(lines("one").at(-2)?.text).toBe(`doer worktree: ${join(dir, "one-br-d2")} on one-br-d2 for one-2doer-aaaa`);
   await said("one-lead", ["doer", "start", "proj/one", "a third", "--second", "x"], "proj/one has 2 doers (one-1do, one-2do): at most 2. Stop one first: mission doer stop proj/one --id <id>");
   expect(decided("one")).toEqual([
     "decided: doer one-1doer-aaaa start: model claude/claude-opus-5-5, effort high, mode auto: by the lead",
-    "decided: doer one-2doer-aaaa start: model codex/gpt-5, effort medium, mode auto-review; second: the phone app is its own leg: two legs at once",
+    "decided: doer one-2doer-aaaa start: model review/gpt-5, effort medium, mode auto-review; second: the phone app is its own leg: two legs at once",
   ]);
 });
 
@@ -464,9 +465,9 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     lead.workspaceId = "ws-srv";
     spaces.push(farWs("ws-srv", "srv"));
     const h = log.length, byHuman = await app1(["doer", "start", "proj/one", "build it", "--model", "codex/gpt-5"], { far: true, tty: true }, "");
-    expect(byHuman.out.split("\n")[0]).toBe("doer one-22doer-aaaa of proj/one: model codex/gpt-5, effort high, mode auto");
+    expect(byHuman.out.split("\n")[0]).toBe("doer one-22doer-aaaa of proj/one: model codex/gpt-5, effort high, mode auto-review");
     expect(log.slice(h)).toEqual([
-      'run ws-srv codex/gpt-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} build it',
+      'run ws-srv codex/gpt-5 auto-review high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} build it',
       'tag one-22doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"","workspace":"ws-srv"}}',
     ]);
     // an agent here is not the far lead, even a lead's record of this mission left here: none of the four

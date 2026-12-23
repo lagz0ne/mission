@@ -58,7 +58,7 @@ test("start --host picks the account with room on that host: its accounts, its u
     const home: PaseoPort = { ...fakePort(homeState, NOW), usage: async () => [used("claude-b", 100, at(1))] };
     let bUsage: PortUsage[] = [used("claude", 99, at(2))];
     let bHas = async (): Promise<string[]> => ["claude", "claude-b", "claude-c"];
-    const b: PaseoPort = { ...fakePort(bState, NOW), usage: async () => bUsage, providers: () => bHas() };
+    const b: PaseoPort = { ...fakePort(bState, NOW), providerBases: async () => ({ "claude-b": "codex" }), usage: async () => bUsage, providers: () => bHas() };
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(home, [{ name: "host hostb", port: b, strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
     const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
     const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -77,6 +77,9 @@ test("start --host picks the account with room on that host: its accounts, its u
     expect(s1.code, s1.out).toBe(0);
     expect(providerOf("m: gamma/pick").split("/")[0]).toBe("claude-b");
     expect(s1.out).not.toContain("every account is out");
+
+    // The daemon's profile declaration wins over its name and the home daemon.
+    expect(loadState(bState).calls.find((c) => c.op === "run" && c.title === "m: gamma/pick")?.mode).toBe("auto-review");
 
     // a heartbeat on B found claude-b out a minute ago (the controller's file, by B's serverId): every account there is
     // out, and claude-b is back first, 10 min after that beat
