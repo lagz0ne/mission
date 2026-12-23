@@ -1,3 +1,4 @@
+import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
 // The commands that talk to Paseo about leads: start, new, send, status, list, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
@@ -333,33 +334,33 @@ ${rules(m, c.cfg)}`);
 
 /** send <project/slug> "<text>" [--ask] */
 export async function cmdSend(c: Ctx, a: string[]): Promise<void> {
-  const m = split(c, a[0]);
-  let own = false; const rest: string[] = [];
-  for (const x of a.slice(1)) { if (x === "--ask") own = true; else rest.push(x); }
-  const text = rest[0] || die("give the text");
+  const target = split(c, a[0]);
+  const flags = a.slice(1), own = flags.includes("--ask"), now = flags.includes("--now"), fyi = flags.includes("--fyi");
+  const text = flags.find(x => !["--ask", "--now", "--fyi"].includes(x)) || die("give the text");
+  if (fyi && now) die("give --fyi or --now, not both");
+  const records = c.agentId && !c.linkedMission ? agentRecords(c.cfg, c.agentId) : [];
+  const me = await leadSource(records, c.linkedMission, c.agentId, async () => (await c.paseo()).agents("all"), die);
+  const note = coordination(me, target, text, { own, fyi, now, remote: !!c.linkedMission });
+  const m = note ? split(c, `${target.p}/reporter`) : target;
   // a start or a migrate holds the mission lock: wait for it a little, then send nothing (src/mission/lead-cmds.ts cmdSend)
   mkdirSync(join(c.cfg.ledgerDir, m.p), { recursive: true });
   const unlock = await flock(join(c.cfg.ledgerDir, m.p, `.${m.s}.lock`), 20, () => die(`${m.p}/${m.s} is being started or moved now: nothing was sent. Send it again in a minute`), true);
   try {
   const P = await c.paseo();
-  let me = "";
-  const records = c.agentId ? agentRecords(c.cfg, c.agentId) : [];
-  const labels = records[0]?.labels;
-  if (labels?.role === "lead" && labels.project && labels.mission) me = `${labels.project}/${labels.mission}`;
-  const roster = me.endsWith("/reporter") || m.s === "reporter" ? await P.agents("all") : null;
+  const roster = !note && (me.endsWith("/reporter") || m.s === "reporter") ? await P.agents("all") : null;
   if (roster && me.endsWith("/reporter")) verifyReporter(records, roster, c.agentId, me.slice(0, -"/reporter".length), die);
-  const to = roster
-    ? projectOwner(roster, m, die)
-    : await lead(c, m);
+  const to = note
+    ? await verifiedManager(m.p, () => P.agents("all"), id => agentRecords(c.cfg, id), die)
+    : roster ? projectOwner(roster, m, die) : await lead(c, m);
   if (!to) return die(`no lead for ${m.p}/${m.s}`);
-  let msg = text;
+  let msg = note ?? text;
   if (me.endsWith("/reporter")) {
     const mp = me.slice(0, -"/reporter".length);
     if (mp !== m.p && m.s !== "reporter") die(`you are the reporter of ${mp}. For ${m.p}, send to its reporter: mission send ${m.p}/reporter "..."`);
     msg = reporterMessage(mp, text, own, c.cfg.mediator === "on");
   }
   // an agent's message waits for the end of the running turn; the human's message joins it
-  const r = await P.send(to, msg, { steer: !c.agentId, from: c.agentId });
+  const r = await P.send(to, msg, { steer: !c.agentId && !c.linkedMission, from: c.linkedMission ? "" : c.agentId });
   if (me.endsWith("/reporter")) {
     try { append(join(c.cfg.ledgerDir, me + ".jsonl"), { t: iso(c.now()), by: actor(c), kind: "sent", to: `${m.p}/${m.s}`, text, ...(own ? { ask: true } : {}) }); }
     catch { c.e("mission: message sent but the reporter ledger could not record it"); }
@@ -367,7 +368,7 @@ export async function cmdSend(c: Ctx, a: string[]): Promise<void> {
   // Paseo 0.21 says "queued" to an idle agent too (its guidance says "is idle"): that one is sent, as the bash CLI said
   const waits = r.deliveryStatus === "queued" && !/\bis idle\b/.test(r.guidance ?? "");
   c.w(table(SEND, { agentId: to, status: waits ? "queued" : "sent",
-    message: !waits ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
+    message: note ? `Coordination queued for ${m.p}/reporter about ${target.p}/${target.s}` : !waits ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
   } finally { await unlock(); }
 }
 

@@ -1,3 +1,4 @@
+import { table, SEND } from "../server/core/table.ts";
 import { projectChatPrompt, projectChatRules, REPORTER_README } from "../shared/project-chat.ts";
 // The changes of output the human said yes to (docs/handoff/road-loop.md, "Decisions"), applied to what the bash CLI
 // printed when its golden files were recorded. The golden files stay as bash wrote them.
@@ -12,6 +13,8 @@ import { agents, fixtures, readGold, ROOT } from "./world.ts";
 /** The Bash list recorded only handoffs. The extra unarchived leads in the test world
  *  have no handoff. Keep the original rows and the unreadable-daemon case unchanged. */
 export function listed(name: string, argv: readonly string[], output: string): string {
+  if (name === "send" && argv[0] === "send" && argv[2] === "from another lead")
+    return table(SEND, { agentId: agents(fixtures()).rep.id, status: "sent", message: "Coordination queued for alpha/reporter about alpha/levuh-r" }) + "\n";
   if (argv[0] === "status" && argv.length === 1) return output.replace(/^\S+ +reporter +.*\n/gm, "");
   if (argv[0] !== "list" || name === "Paseo cannot be read") return output;
   const extra = [
@@ -73,9 +76,15 @@ const REBASED: Record<string, string> = { "retire with claims and work": "golden
  *  sent the text alone. Its mission is the labels of its agent record (role lead), as cmdSend reads them; the reporter's
  *  forms stay. */
 // biome-ignore lint/suspicious/noExplicitAny: recorded JSON
+export const managerSends = (calls: Gold["paseo"]): Gold["paseo"] => {
+  const { l0, l1, rep } = agents(fixtures());
+  return calls.map(c => c.op === "send" && c.from === l1.id && c.to === l0.id
+    ? { ...c, to: rep.id, text: "Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (plain, no human mandate).\n" + c.text }
+    : c);
+};
 export const markSends = (paseo: any[]): any[] => {
   const leads = new Map(agents(fixtures()).all.map((a): [string, Record<string, string>] => [a.id, a.labels]).filter(([, l]) => l.role === "lead" && l.project && l.mission && l.mission !== "reporter").map(([id, l]) => [id, `${l.project}/${l.mission}`]));
-  return paseo.map((c) => (c.op === "send" && leads.has(c.from) ? { ...c, text: `(from the lead of ${leads.get(c.from)}) ${c.text}` } : c));
+  return managerSends(paseo).map((c) => (c.op === "send" && leads.has(c.from) && !c.text.startsWith("Coordination ") ? { ...c, text: `(from the lead of ${leads.get(c.from)}) ${c.text}` } : c));
 };
 export const lifecycleFix = (name: string, gold: Gold): Gold => {
   const rebased = REBASED[name];

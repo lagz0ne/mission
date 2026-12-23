@@ -352,3 +352,19 @@ test("on queues Project chat questions and prompts a direct queued reply", async
   expect(r.sent[0]!.text).toContain('mission send p/reporter "..." --now');
   expect(r.lines.map(l => l.cls ?? l.kind)).toEqual(["now", "delivered"]);
 });
+
+test("a remote lead queues peer coordination and manager replies without steering or peer mail", async () => {
+  const remote = { mission: "p/far", host: "srv_b", name: "b" };
+  const r = await run([
+    send("need the build", { agentId: "far-1", remote }),
+    send("blocked on build", { agentId: "far-1", remote }, ["--now"]),
+    { argv: ["send","p/reporter","build ready"], remote },
+  ], { mediator: "on" });
+  expect(r.codes).toEqual([0,0,0]);
+  expect(r.lines).toEqual([]);
+  expect(r.sent.map(x => [x.id,x.opts.activeTurnBehavior])).toEqual(Array(3).fill([reporter.id,"queue"]));
+  expect(r.sent[0]!.text).toContain("Coordination from the lead of p/far on another host for p/m");
+  expect(r.sent[1]!.text).toContain("--now");
+  const lines = readFileSync(join(r.ledgers,"p/reporter.jsonl"),"utf8").trim().split("\n").map(l=>JSON.parse(l));
+  expect(lines.map(l=>l.cls ?? l.kind)).toEqual(["now","delivered","now","delivered","now","delivered"]);
+});

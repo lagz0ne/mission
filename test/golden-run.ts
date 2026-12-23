@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Case, Step } from "./cases.ts";
 import { loadState } from "./fake-paseo.ts";
-import { listed, noAge, questioned } from "./golden-delta.ts";
+import { listed, managerSends, noAge, questioned } from "./golden-delta.ts";
 import { buildWorld, changes, GOLDEN, NOW, ROOT, readGold, settle, snapshot, STATE, toGold } from "./world.ts";
 
 export interface Ran { stdout: string; stderr: string; code: number }
@@ -51,5 +51,5 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
     if (v === null || typeof v !== "object") return v;
     return Object.fromEntries(Object.entries(v).map(([k, x]): [string, unknown] => [k, deep(x)]));
   };
-  expect(loadState(STATE).calls as unknown).toEqual(deep(gold.paseo));
+  expect(loadState(STATE).calls as unknown).toEqual(deep(o.fix ? gold.paseo : managerSends(gold.paseo)));
 }

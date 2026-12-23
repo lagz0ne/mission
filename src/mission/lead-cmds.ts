@@ -1,3 +1,4 @@
+import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
 // The commands that start, talk to and end leads: start, new, send, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
@@ -1130,7 +1131,7 @@ export const cmdSend = operation({
   label: "cmd.send",
   depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, append, actor, lfile, readLines, mailOf, mailBlock, ackOnly, ids },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
-    const t = d.text, h = d.host.get(), agentId = d.caller.agentId, m = d.split.run({ input: a[0] });
+    const t = d.text, h = d.host.get(), agentId = d.caller.agentId, target = d.split.run({ input: a[0] });
     let own = false, fyi = false, now = false; const rest: string[] = [];
     for (const x of a.slice(1)) { if (x === "--ask") own = true; else if (x === "--fyi") fyi = true; else if (x === "--now") now = true; else rest.push(x); }
     const txt = rest[0];
@@ -1138,6 +1139,12 @@ export const cmdSend = operation({
     const size = new TextEncoder().encode(txt).length;
     if (size > SEND_MAX) throw new Die(`the text is ${Math.ceil(size / 1024)} KB; a send takes ${SEND_MAX / 1024} KB at most. Put the rest in a commit (pushed) or a file the receiver can read, and send its sha or path`);
     if (fyi && now) throw new Die("give --fyi or --now, not both");
+    const remote = d.caller.remote;
+    const records = agentId && !remote ? d.agentRecords.run({ input: { id: agentId, exact: true } }) : [];
+    const refuse = (message: string): never => { throw new Die(message); };
+    const me = await leadSource(records, remote?.mission, agentId, async () => (await d.paseo.get().open()).agents("all"), refuse);
+    const note = coordination(me, target, txt, { own, fyi, now, remote: !!remote });
+    const m = note ? d.split.run({ input: `${target.p}/reporter` }) : target;
     // a start or a migrate of the receiver holds its mission lock: a message then could start a turn of a lead that is
     // moving. It waits for the lock a little; past that, nothing is sent (the human's 12-22 ask: no send in a migrate)
     const ldir = `${d.cfg.ledgerDir}/${m.p}`;
@@ -1147,39 +1154,26 @@ export const cmdSend = operation({
     const unlock = await h.flock(`${ldir}/.${m.s}.lock`, Number.isFinite(waitS) && waitS > 0 ? waitS : 20, true);
     if (unlock === "busy") throw new Die(`${m.p}/${m.s} is being started or moved now: nothing was sent. Send it again in a minute`);
     try {
-      let me = "";
-      const remote = d.caller.remote;
-      const records = agentId && !remote ? d.agentRecords.run({ input: { id: agentId, exact: true } }) : [];
-      // a lead on another host has no agent file here: its token named its mission (server/lead-mcp.ts)
-      if (remote) me = remote.mission;
-      else if (agentId) {
-        const r = records[0];
-        // only a lead (role lead; a reporter is a lead of <project>/reporter) speaks for its mission: a worker, a chat or a
-        // retired lead (role retired) with the same labels sends as it is, with no mark and no reporter's word (codex 12-17)
-        if (r) { const l = t.get(r, "labels"), p = t.txt(t.get(l, "project")), s = t.txt(t.get(l, "mission")); if (t.txt(t.get(l, "role")) === "lead" && p !== "" && s !== "") me = `${p}/${s}`; }
-      }
-      let msg = txt;
+      let msg = note ?? txt;
       // this daemon does not know an agent of another host, so the message says whose it is
-      if (remote) {
-        if (me.endsWith("/reporter")) throw new Die("a reporter on another host sends no message");
+      if (!note && remote) {
         msg = `(from the lead of ${me}, on another host) ${txt}`;
       }
       // Paseo's timeline keeps no sender: a lead here says whose it is too, as a far lead does (mission-mediator, design 7)
-      else if (me !== "" && !me.endsWith("/reporter")) msg = `(from the lead of ${me}) ${txt}`;
+      else if (!note && me !== "" && !me.endsWith("/reporter")) msg = `(from the lead of ${me}) ${txt}`;
       // only the human at a shell joins the running turn (steer); an agent's, a far lead's and a sender's message waits
       // for its end (queue: server/daemon-port.ts)
-      const human = !agentId && !d.caller.sender;
+      const human = !remote && !agentId && !d.caller.sender;
       // no acks between missions (the human, 12-23: "strictly prohibit no ack"); the human's word and the reporter's notes
       // always go
       if (!human && !me.endsWith("/reporter") && d.ackOnly.run({ input: txt })) throw new Die("that text is only an ack, and missions send no acks: send a fact, a sha, a path or a question, or nothing");
       // the receiver after the refusal: an ack costs no read of Paseo
       const P = await d.paseo.get().open();
-      const refuse = (message: string): never => { throw new Die(message); };
-      const roster = me.endsWith("/reporter") || m.s === "reporter" ? await P.agents("all") : null;
+      const roster = !note && (me.endsWith("/reporter") || m.s === "reporter") ? await P.agents("all") : null;
       if (roster && me.endsWith("/reporter")) verifyReporter(records, roster, agentId, me.slice(0, -"/reporter".length), refuse);
-      const to = roster
-        ? projectOwner(roster, m, refuse)
-        : await d.leadOf.run({ input: m });
+      const to = note
+        ? await verifiedManager(m.p, () => P.agents("all"), id => d.agentRecords.run({ input: { id, exact: true } }), refuse)
+        : roster ? projectOwner(roster, m, refuse) : await d.leadOf.run({ input: m });
       if (!to) throw new Die(`no lead for ${m.p}/${m.s}`);
       if (me.endsWith("/reporter")) {
         const mp = me.slice(0, -"/reporter".length);
@@ -1191,10 +1185,10 @@ export const cmdSend = operation({
       // rest (fold, and fyi, kept for old callers) waits for its lead's next turn (quiet-mail). on holds them;
       // shadow sends them at once too, and its lines are never sent again
       const mode = d.cfg.mediator ?? "off", shadow = mode === "shadow", keep = shadow || mode === "on", file = d.lfile.run({ input: m }), id = keep ? d.ids.next() : "";
-      const word = human || (me.endsWith("/reporter") && !own), cls = word ? "human" : now || me.endsWith("/reporter") ? "now" : fyi ? "fyi" : "fold";
+      const word = human || (me.endsWith("/reporter") && !own), cls = word ? "human" : now || (note && !fyi) || me.endsWith("/reporter") ? "now" : fyi ? "fyi" : "fold";
       const from = me !== "" ? me : d.caller.sender ? d.caller.sender : agentId ? d.actor.run() : "human";
       // a word from a shell with no terminal (a script, a pipe) goes as the human's (roles.md: the human is a real terminal)
-      const at = clock.currentTimeMillis(), line = { t: t.iso(at), by: d.actor.run(), kind: "msg", id, from, cls, text: txt, ...(shadow ? { shadow: true } : {}), ...(human && d.caller.tty !== true ? { notty: true } : {}) };
+      const at = clock.currentTimeMillis(), line = { t: t.iso(at), by: d.actor.run(), kind: "msg", id, from, cls, text: note ?? txt, ...(shadow ? { shadow: true } : {}), ...(human && d.caller.tty !== true ? { notty: true } : {}) };
       if (mode === "on" && (cls === "fold" || cls === "fyi")) {
         // held: the note is only in the ledger, so a line that cannot be written fails the send (nothing is lost unsaid)
         try { d.append.run({ input: { file, line } }); }
@@ -1244,7 +1238,7 @@ export const cmdSend = operation({
       // turn now): that one is sent, as the bash CLI said
       const waits = r.deliveryStatus === "queued" && !/\bis idle\b/.test(r.guidance ?? "");
       h.say(t.table(TABLES.SEND, { agentId: to, status: waits ? "queued" : "sent",
-        message: !waits ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
+        message: note ? `Coordination queued for ${m.p}/reporter about ${target.p}/${target.s}` : !waits ? "Message sent, not waiting for completion" : r.guidance ?? "Message queued for delivery after the current turn ends" }));
     } finally { await unlock(); }
   },
 });
