@@ -342,6 +342,10 @@ test("a scroll and a row that grows under the view in the same frame: the reader
   const scroller = host.querySelector<HTMLElement>("[data-scroller]");
   if (!scroller) throw new Error("no chat");
 
+  // Line 600 appears in the fast first paint. Wait for the deferred page before moving its anchor.
+  await expect.poll(() => scroller.querySelector('[data-at="541"]')).not.toBeNull();
+  await settle();
+
   // Center a short prompt so the growing reply below it is not itself the scroll anchor.
   // A fixed pixel offset can land in the middle of that reply as the action bars change height.
   const prompt = () => scroller.querySelector('[data-at="583"]');
@@ -350,6 +354,8 @@ test("a scroll and a row that grows under the view in the same frame: the reader
   if (!seen) throw new Error("missing prompt");
   seen.scrollIntoView({ block: "center" });
   await settle();
+  // The first reveal measures content-visibility rows. Center again against their actual sizes.
+  seen.scrollIntoView({ block: "center" });
   await settle();
 
   const box = scroller.getBoundingClientRect();
