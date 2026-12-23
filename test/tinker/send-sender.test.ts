@@ -10,7 +10,8 @@ import { buildWorld, fixtures, NOW, ROOT } from "../world.ts";
 import { runApp } from "./run-app.ts";
 
 const [a0] = fixtures().missions.alpha, M = "alpha/" + a0, file = join(ROOT, "ledgers", "alpha", a0 + ".jsonl");
-const LEAD = "22222222-2222-4222-8222-222222222222";
+// Use a different project so the note is held here. Same-project notes now go to the manager.
+const LEAD = "44444444-4444-4444-8444-444444444444";
 const msgs = (): Record<string, unknown>[] => readFileSync(file, "utf8").split("\n").filter((l) => l.includes('"kind":"msg"')).map((l) => JSON.parse(l));
 const mediatorOn = (): void => { const f = join(ROOT, "config.json"); writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, "utf8")), mediator: "on" }, null, 1)); };
 
