@@ -14,16 +14,20 @@
 //     parked, and its schedule is active again. The mixed-case right account passes its preflight row here.
 //   5 good move: c fixed; the lead on c ends its first good turn; b's lead is archived; only c's lead has a token; the
 //     schedule is paused on b and made again on c for c's lead; c's worktree is at the sha b pushed.
+// --managed: b and c are managed peers (scripts/ops-matrix.ts peers): the Mission plugin of this worktree runs on home, b
+//   and c, home's commands run with MISSION_MANAGED_PEERS=1, and the leads use the plugin link (rows 1 and 5 check it). Row
+//   4 makes c fail the start's peer check instead (a managed lead gets no mission command on c).
 //   6 send lock: in row 5's real cutover (b's token held) mission send says nothing was sent, and b's schedule is
 //     paused; so does a send while a process holds the mission lock.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 
 import { portOn } from "../server/daemon-port.ts";
 import { readLeadState } from "../server/lead-mcp.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
+import { verifyPeers } from "../server/host-ready.ts";
 import { routedClient } from "../server/tunnel-client.ts";
 import { claudeParent } from "./ops-claude.ts";
 import { requireLoopback } from "./ops-codex-turn.ts";
@@ -40,8 +44,11 @@ const ghStub = (logins: string) => "#!/bin/sh\n" +
   '"api user") [ -n "$GH_TOKEN" ] || { echo ghost; exit 0; }; awk -v t="$GH_TOKEN" \'NF==2 && $2==t { print $1; f=1 } END { exit f ? 0 : 1 }\' ' + "'" + logins + "' ;;\n" +
   "*) exit 2 ;;\nesac\n";
 const ROAD_ASK = "MIGRATE-ROAD-CHECK";
+// the mission road tool as Claude names it: mcp__mission__road from the broker's MCP server, or a mission_road tool that
+// Paseo gives a linked lead (a managed peer) through its own MCP server
+const ROAD_TOOL = /^mcp__(mission__road|[A-Za-z0-9_-]+__mission_road)$/;
 
-export interface MigrateWorld { bin: string; server: string; cache: string; realHome: string; which: (cmd: string) => string }
+export interface MigrateWorld { bin: string; server: string; cache: string; realHome: string; which: (cmd: string) => string; root: string; managed: boolean }
 
 /** The run of mode migrate; gives the exit code (0: every row passed and every process stopped). */
 export async function migrateMode(o: MigrateWorld): Promise<number> {
@@ -81,7 +88,7 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
    *  offline model in this process must answer while the command waits on a lead's turn */
   const children = new Set<{ kill(): void }>();
   const mission = async (a: string[], extra: Record<string, string> = {}, ms = 120_000) => {
-    const p = Bun.spawn([o.bin, ...a], { cwd: clone("home"), env: { ...childEnv("home"), MISSION_HUMAN: "1", ...extra }, stdout: "pipe", stderr: "pipe" });
+    const p = Bun.spawn([o.bin, ...a], { cwd: clone("home"), env: { ...childEnv("home"), MISSION_HUMAN: "1", ...(o.managed ? { MISSION_MANAGED_PEERS: "1" } : {}), ...extra }, stdout: "pipe", stderr: "pipe" });
     children.add(p);
     const timer = setTimeout(() => p.kill(), ms);
     const [stdout, stderr] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
@@ -129,9 +136,9 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
         return textReply(body, "road read");
       }
       if (tools.length > 0) seen[host] = (seen[host] ?? 0) + 1;
-      asks.push(host + ":" + (body.stream === false ? "plain" : "stream") + ":tools=" + tools.length + (tools.some((t) => t.startsWith("mcp__mission__")) ? "+mission" : "") + ":msgs=" + (body.messages?.length ?? 0));
+      asks.push(host + ":" + (body.stream === false ? "plain" : "stream") + ":tools=" + tools.length + (tools.some((t) => ROAD_TOOL.test(t)) ? "+mission" : "") + ":msgs=" + (body.messages?.length ?? 0));
       if (tools.length > 0 && texts(last?.content).some((t) => t.includes(ROAD_ASK)) && road[host] === undefined) {
-        const name = tools.find((t) => /^mcp__mission__(mission_)?road$/.test(t));
+        const name = tools.find((t) => ROAD_TOOL.test(t));
         if (!name) { road[host] = "no mission road tool; tools: " + tools.filter((t) => t.startsWith("mcp__")).join(", "); return textReply(body, "no road tool"); }
         const id = "toolu_road_" + host + "_" + ++roadCalls;
         return events(body.model, { type: "tool_use", id, name, input: {} }, { type: "input_json_delta", partial_json: JSON.stringify({ mission: KEY }) }, "tool_use");
@@ -238,7 +245,7 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
       x = (await port.agents("all").catch(() => [])).find((a: any) => a.id === id);
       if (!x) return { ok: false, why: "its host does not list it", at: "" };
       // Claude asks before it runs a mission tool (the checkout's allow rule does not reach the SDK session): the human's click
-      for (const ask of x.asks ?? []) if (ask.name.startsWith("mcp__mission__")) {
+      for (const ask of x.asks ?? []) if (ROAD_TOOL.test(ask.name)) {
         await port.raw((c: any) => c.respondToPermissionAndWait(id, ask.id, { behavior: "allow" })).catch((e: Error) => print("info the answer to " + ask.name + " failed: " + e.message));
         print("info allowed " + ask.name + " for " + id.slice(0, 7) + ", as the human clicks it");
       }
@@ -280,11 +287,36 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
       await X.c.close().catch(() => {});
       if (st.status !== "online") throw new Error("home's link to " + n + " is " + st.status);
     }
-    // home's controller keeps a broker on b and c (its look runs each minute)
-    let up: any = null;
-    for (let i = 0; i < 360 && !(up?.hosts?.b && up?.hosts?.c); i++) { await Bun.sleep(500); up = readLeadState(ledgers.home); }
-    if (!up?.hosts?.b || !up?.hosts?.c) throw new Error("home's controller has no broker on b and c: " + JSON.stringify(up?.hosts ?? null));
-    print("info home's controller holds brokers on b and c");
+    if (o.managed) {
+      // managed peers: the Mission plugin of this worktree on home, b and c, as a host gets it from git; home's mission
+      // commands verify each peer (MISSION_MANAGED_PEERS=1) and a lead there uses the plugin link, not a broker
+      const why = stagePlugin(o.root, join(base, "plugin"), print, short);
+      if (why) throw new Error("the Mission plugin: " + why);
+      const install = async (c: any, n: string) => {
+        const p = await c.installDirectoryPlugin(join(base, "plugin")).catch(async (e: Error) => {
+          // a busy daemon can finish the install after the client gave up: it is a fresh scratch daemon, so look again
+          if (!String(e).includes("No response to plugin.directory.install.request")) throw e;
+          for (let i = 0; i < 60; i++) { const row = (await c.listPlugins()).find((x: any) => x.id === "mission"); if (row?.status === "running") return row; await Bun.sleep(1000); }
+          throw e;
+        });
+        if (p.status !== "running") throw new Error("the Mission plugin on " + n + " is " + p.status);
+      };
+      await install(H.c, "home");
+      for (const n of ["b", "c"] as const) { const r = await routedClient(H.c, sid[n]); try { await install(r.c, n); } finally { await r.close().catch(() => {}); } }
+      for (const n of ["b", "c"] as const) print("info managed peer " + n + ": " + await verifyPeers(H.c, sid[n]).then((id) => "verified (" + id + ")", (e: Error) => "refused: " + e.message));
+      // home's controller lists Paseo's hosts and holds plugin links (its look runs each minute)
+      let st: any = null;
+      for (let i = 0; i < 360 && !(Array.isArray(st?.linked) && ["b", "c"].every((n) => (st?.paseo ?? []).some((h: any) => h.serverId === sid[n]))); i++) { await Bun.sleep(500); st = readLeadState(ledgers.home); }
+      if (!Array.isArray(st?.linked)) throw new Error("home's controller holds no plugin links");
+      print("info home's controller lists b and c and holds plugin links");
+    } else {
+      // home's controller keeps a broker on b and c (its look runs each minute)
+      let up: any = null;
+      for (let i = 0; i < 360 && !(up?.hosts?.b && up?.hosts?.c); i++) { await Bun.sleep(500); up = readLeadState(ledgers.home); }
+      if (!up?.hosts?.b || !up?.hosts?.c) throw new Error("home's controller has no broker on b and c: " + JSON.stringify(up?.hosts ?? null));
+      print("info home's controller holds brokers on b and c");
+    }
+    const linkedNow = (id: string): boolean => (readLeadState(ledgers.home)?.linked ?? []).includes(id);
     // each call on b or c through a route of its own: a route held for minutes can close under a command's own routes
     // (and home's client too: one held for minutes was closed once, code 1006)
     const via = async <T>(n: "b" | "c", f: (c: any) => Promise<T>): Promise<T> => {
@@ -324,6 +356,8 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
       else if (br !== BRANCH) fail1 = "b's lead works on " + br + ", not " + BRANCH;
       else if (git(bDir, "cat-file", "-e", "HEAD:docs/handoff/" + SLUG + ".md").status !== 0) fail1 = BRANCH + " has no docs/handoff/" + SLUG + ".md";
       else if (tokens().live.length !== 1 || tokens().live[0].serverId !== sid.b) fail1 = "home's tokens do not hold one lead on b";
+      else if (o.managed && !linkedNow(bLead)) fail1 = "b's lead is not linked to home's controller (managed peer)";
+      else if (o.managed && !(started.stdout + started.stderr).includes("Made worktree")) fail1 = "no worktree made on b";
     }
     row(1, "lead started on b and ended its first turn", fail1);
     if (fail1) break run;
@@ -409,9 +443,22 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     writeHomeCfg("OcTo-User");
     // c's start breaks after the cutover: a file stands where the folder of the mission command on c goes, so the start
     // cannot put the command there (a read-only folder does not stop it: the run's user namespace keeps its capabilities)
+    // --managed: a managed lead gets no mission command there. Instead c stops being a managed peer in the move: a
+    // post-checkout hook of c's clone (the checkpoint's checkout on c runs it, after the preflight and before the cutover)
+    // turns on personal skills in c's daemon config, so the start's peer check refuses c ("Mission requires personal
+    // skill sync off"). A Claude on c that exits at once is no start failure: Paseo makes the agent, its first turn fails
     const cBin = join(hh("c"), ".local", "share", "mission", "bin");
-    mkdirSync(join(cBin, ".."), { recursive: true });
-    writeFileSync(cBin, "not a folder\n");
+    const cCfg = join(homes.c, "config.json"), cCfg0 = readFileSync(cCfg, "utf8"), hook = join(clone("c"), ".git", "hooks", "post-checkout");
+    if (o.managed) {
+      const off = JSON.parse(cCfg0);
+      off.agents.skills.selection.skills = ["scratch-personal-skill"];
+      writeFileSync(join(base, "c-config-skills-on.json"), JSON.stringify(off, null, 2));
+      writeFileSync(hook, "#!/bin/sh\n[ -e '" + join(base, "c-break") + "' ] || exit 0\nrm -f '" + join(base, "c-break") + "'\ncp '" + join(base, "c-config-skills-on.json") + "' '" + cCfg + "'\n", { mode: 0o755 });
+      writeFileSync(join(base, "c-break"), "once\n");
+    } else {
+      mkdirSync(join(cBin, ".."), { recursive: true });
+      writeFileSync(cBin, "not a folder\n");
+    }
     const notIdle4 = await idleNow(B, bLead, 60_000);
     if (notIdle4) print("info b's lead is " + notIdle4);
     const back = await mission(["migrate", KEY, "--host", "c"], { MISSION_MIGRATE_WAIT_S: "0" }, 300_000);
@@ -445,7 +492,12 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     if (fail4) break run;
 
     // ---- 5 ----
-    rmSync(cBin);
+    if (o.managed) {
+      if (readFileSync(cCfg, "utf8") === cCfg0) print("info the hook did not change c's config");
+      writeFileSync(cCfg, cCfg0);
+      rmSync(hook, { force: true });
+      rmSync(join(base, "c-break"), { force: true });
+    } else rmSync(cBin);
     const notIdle5 = await idleNow(B, bLead, 60_000);
     if (notIdle5) print("info b's lead is " + notIdle5);
     // the command runs while c's lead is watched: each state it shows while the command waits for its first turn
@@ -476,6 +528,7 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     if (!fail5) fail5 = noLogin();
     const t5 = tokens();
     const cLead = t5.live[0]?.agentId ?? "";
+    if (!fail5 && o.managed && !linkedNow(cLead)) fail5 = "c's lead is not linked to home's controller (managed peer)";
     if (!fail5 && (t5.live.length !== 1 || t5.live[0].serverId !== sid.c)) fail5 = "the tokens do not hold c's lead only: " + t5.live.map((l) => l.agentId.slice(0, 7) + "@" + l.name).join(", ");
     if (!fail5 && (t5.parked.length > 0 || t5.held.length > 0)) fail5 = "a token is still parked or held";
     if (!fail5 && !all5.includes("archived the lead " + bLead.slice(0, 7) + " on host b")) fail5 = "b's lead was not archived: " + short(all5, 300);
@@ -483,6 +536,9 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     const led = ledgerText();
     if (!fail5) for (const want of ["migrate: host b -> host c (planned); lead " + bLead, "migrate: schedules made again on host c: " + NAME, "migrate: lead " + bLead + " on host b archived after the first good turn of " + cLead.slice(0, 7)]) if (!led.includes(want)) { fail5 = "home's ledger has no line: " + want; break; }
     if (!fail5) {
+      // the schedule made again on c targets its lead: Paseo can start a heartbeat turn of it at once; wait for it to end
+      const busy = await idleNow(C, cLead, 60_000);
+      if (busy) print("info c's lead is " + busy);
       const c = (await C.agents("all")).find((x: any) => x.id === cLead);
       if (!c || c.status !== "idle" || c.lastError || !seen.c) fail5 = "c's lead is not well: " + short(JSON.stringify({ status: c?.status, error: c?.lastError, requests: seen.c }));
       else {
@@ -548,4 +604,22 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
   if (leftRunning.length > 0) print("FAIL a scratch daemon may still run: " + leftRunning.join(", "));
   else rmSync(base, { recursive: true, force: true });
   return rows.every((r) => r.v === "pass") && leftRunning.length === 0 ? 0 : 1;
+}
+
+/** The plugin as a host gets it from git (as scripts/ops-matrix.ts stagePlugin): the files git tracks in dir, then each
+ *  build command of paseo-plugin.json there. "" when built, else why not. */
+function stagePlugin(root: string, dir: string, print: (s: string) => void, short: (s: string, n?: number) => string): string {
+  const ls = spawnSync("git", ["ls-files", "-z", "--cached"], { cwd: root, encoding: "utf8" });
+  if (ls.status !== 0) return "git ls-files: " + short(ls.stderr);
+  for (const f of ls.stdout.split("\0")) {
+    if (f === "" || !existsSync(join(root, f))) continue;
+    mkdirSync(dirname(join(dir, f)), { recursive: true });
+    cpSync(join(root, f), join(dir, f), { verbatimSymlinks: true });
+  }
+  for (const cmd of JSON.parse(readFileSync(join(dir, "paseo-plugin.json"), "utf8")).build ?? []) {
+    const r = spawnSync(cmd[0], cmd.slice(1), { cwd: dir, encoding: "utf8", timeout: 300_000 });
+    if (r.status !== 0) return cmd[0] + " " + cmd[1] + ": exit " + r.status + ": " + short(r.stderr || r.stdout);
+  }
+  print("info the Mission plugin is built from this worktree's tracked files");
+  return "";
 }
