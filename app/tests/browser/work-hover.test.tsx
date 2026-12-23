@@ -61,9 +61,9 @@ async function row(host: HTMLElement, selector: string) {
   return target;
 }
 
-/** The mission's facts and road sit above the chat; they come with the board, after the chat's first rows. */
+/** The worktree row arrives with the mission page after the facts and can still move the chat. */
 async function settled(host: HTMLElement) {
-  await row(host, "[data-facts]");
+  await row(host, '[data-worktree="mission/app"]');
 }
 
 async function highlight(target: HTMLElement, focus = target) {
