@@ -88,7 +88,7 @@ test("a pair shows one doer row over the lead's box, with its leg, state, last w
   // its leg: the now leg its open stream is on; its line: the newest line of its chat (read once the row shows)
   await expect
     .poll(() => row(element, "doer")?.textContent ?? "")
-    .toMatch(/^Doer · build · at work · Doer line 12\. .* · \d+[smhd]/);
+    .toMatch(/^Doer 1 · build · at work · Doer line 12\. .* · \d+[smhd]/);
   // over the lead's box, in its chat
   expect(count(element, "[data-chat-pane] [data-at-work] [data-work-row='doer']")).toBe(1);
   // one layout: no toggle, no side-by-side, the doer's chat not drawn until asked for
@@ -140,8 +140,10 @@ test("a doer that waits on the human has a warning icon instead of the usual use
 
   await expect.poll(() => row(element, "doer"), { timeout: 10_000 }).not.toBeNull();
   const button = row(element, "doer");
-  expect(button?.firstElementChild?.matches("svg.lucide-message-square-warning[data-waits]")).toBe(true);
-  expect(button?.firstElementChild?.getAttribute("aria-label")).toBe("Waits on you");
+  expect(button?.querySelector("[data-waits]")?.matches("svg.lucide-message-square-warning")).toBe(
+    true,
+  );
+  expect(button?.querySelector("[data-waits]")?.getAttribute("aria-label")).toBe("Waits on you");
   expect(button?.querySelector(".lucide-user-round")).toBeNull();
 });
 
@@ -219,9 +221,9 @@ for (const [leg, start] of [["build", "build · at work"], ["fence", "at work"]]
 
     expect(label.getBoundingClientRect().width).toBeLessThanOrEqual(1);
     expect(getComputedStyle(label).position).toBe("absolute");
-    expect(button).toHaveAccessibleName(new RegExp(`^Doer · ${start} · Doer line 12`));
+    expect(button).toHaveAccessibleName(new RegExp(`^Doer 1 · ${start} · Doer line 12`));
     const visible = [...button.children]
-      .filter((child) => child !== label)
+      .filter((child) => !child.matches(".sr-only") && !child.querySelector("[data-doer-slot]"))
       .map((child) => child.textContent)
       .join("");
     expect(visible.startsWith(start + " · Doer line 12.")).toBe(true);
@@ -235,7 +237,7 @@ test("the doer's leg is the now leg its open stream is on: an old label, a strea
   onTestFinished(labelled.close);
   await expect
     .poll(() => row(labelled.element, "doer")?.textContent, { timeout: 10_000 })
-    .toMatch(/^Doer · build · at work · Doer line 12\./);
+    .toMatch(/^Doer 1 · build · at work · Doer line 12\./);
   await labelled.close();
 
   // its one open stream is on a next leg (it opened it before, and works on another): no leg
@@ -243,7 +245,7 @@ test("the doer's leg is the now leg its open stream is on: an old label, a strea
   onTestFinished(next.close);
   await expect
     .poll(() => row(next.element, "doer")?.textContent, { timeout: 10_000 })
-    .toMatch(/^Doer · at work · Doer line 12\./);
+    .toMatch(/^Doer 1 · at work · Doer line 12\./);
   await next.close();
 
   // a doer on a linked host signs its streams with its host: still its own
@@ -251,7 +253,7 @@ test("the doer's leg is the now leg its open stream is on: an old label, a strea
   onTestFinished(far.close);
   await expect
     .poll(() => row(far.element, "doer")?.textContent, { timeout: 10_000 })
-    .toMatch(/^Doer · build · at work/);
+    .toMatch(/^Doer 1 · build · at work/);
   await far.close();
 
   // another agent's stream on the now leg, none of its own: no leg
@@ -259,7 +261,7 @@ test("the doer's leg is the now leg its open stream is on: an old label, a strea
   onTestFinished(others.close);
   await expect
     .poll(() => row(others.element, "doer")?.textContent, { timeout: 10_000 })
-    .toMatch(/^Doer · at work · Doer line 12\./);
+    .toMatch(/^Doer 1 · at work · Doer line 12\./);
 });
 
 const rect = (node: Element | null | undefined) => node?.getBoundingClientRect() ?? new DOMRect();
@@ -290,7 +292,7 @@ test("asks first, then the doer row, in the chat's column, with a user icon on t
     "data-at-work",
     "data-owned-terms",
   ]);
-  expect(count(element, "[data-work-row=doer] > svg.lucide-user-round:first-child")).toBe(1);
+  expect(count(element, "[data-work-row=doer] svg.lucide-user-round")).toBe(1);
   expect(count(element, "[data-work-row=doer] [data-state-dot]")).toBe(0);
   const ask = rect(rail?.querySelector("[data-ask='logo'] button"));
   const doer = rect(row(element, "doer"));
@@ -355,7 +357,7 @@ test("the doer's line is words a person reads: a finished job, a tool as the cha
   onTestFinished(ended.close);
   await expect
     .poll(() => row(ended.element, "doer")?.textContent, { timeout: 10_000 })
-    .toMatch(/^Doer · build · at work · a job finished · \d+[smhd]/);
+    .toMatch(/^Doer 1 · build · at work · a job finished · \d+[smhd]/);
   await ended.close();
 
   // a tool last: its name and its subject, as the chat's step line draws it
@@ -371,7 +373,7 @@ test("the doer's line is words a person reads: a finished job, a tool as the cha
   onTestFinished(tool.close);
   await expect
     .poll(() => row(tool.element, "doer")?.textContent, { timeout: 10_000 })
-    .toMatch(/^Doer · build · at work · Bash bun test test\/text\.test\.ts · /);
+    .toMatch(/^Doer 1 · build · at work · Bash bun test test\/text\.test\.ts · /);
 });
 
 test("after the doer's plain line, an item with no words, or a message to it, is skipped: the plain line stays", async () => {
@@ -394,7 +396,7 @@ test("after the doer's plain line, an item with no words, or a message to it, is
   onTestFinished(close);
   await expect
     .poll(() => row(element, "doer")?.textContent, { timeout: 10_000 })
-    .toMatch(/^Doer · build · at work · Doer line 12\. /);
+    .toMatch(/^Doer 1 · build · at work · Doer line 12\. /);
   expect(row(element, "doer")?.textContent).not.toMatch(
     /task_notification|agent_message|reasoning|todo|From the lead/,
   );

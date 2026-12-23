@@ -199,7 +199,11 @@ function DoerHeld(props: {
           const narrow =
             pane instanceof HTMLElement && getComputedStyle(pane).position === "relative";
           show.run({
-            input: { key: `${props.project}/${props.slug}`, how: narrow ? "full" : "dock" },
+            input: {
+              key: `${props.project}/${props.slug}`,
+              id: doer.id,
+              how: narrow ? "full" : "dock",
+            },
           });
           // a phone with the brief up: the full-screen doer lies in the chat pane, so that pane comes back
           if (narrow) toChat.run({ input: true });

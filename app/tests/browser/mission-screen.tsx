@@ -122,6 +122,30 @@ export type DoerGiven = {
   modes?: { id: string; label: string }[];
 };
 
+type Assigned = { slug: string; id: string; status: string; created: string; waits?: boolean };
+
+const assigned = (rows: readonly Assigned[] = []) =>
+  rows.map(({ slug, id, status, created, waits }) => {
+    const one = doer(slug, status, created, id, created);
+    if (!waits) return one;
+    return {
+      ...one,
+      agent: {
+        ...one.agent,
+        pendingPermissions: [
+          {
+            id: "p1",
+            provider: "claude",
+            name: "Edit",
+            kind: "tool",
+            title: "Review edit",
+            detail: { type: "edit" },
+          },
+        ],
+      },
+    };
+  });
+
 /** The doers given (`<slug>: <status>`, or in full), as the daemon lists them; none given: none. */
 const doersListed = (doers: Record<string, string | DoerGiven> = {}) =>
   JSON.parse(
@@ -195,6 +219,8 @@ export async function openMission(
     leads?: Record<string, string>;
     /** The missions' doers (the pair), by slug: their status; the doer's id `doer-<slug>`. */
     doers?: Record<string, string | DoerGiven>;
+    assigned?: Assigned[];
+    farAssigned?: Assigned[];
     hold?: Record<string, Promise<void>>;
     pageFails?: number;
     pageGate?: { held: Promise<void> };
@@ -297,7 +323,7 @@ export async function openMission(
       ),
     );
   const fake = fakeLink(
-    [...listed(given.leads ?? {}), ...doersListed(given.doers)],
+    [...listed(given.leads ?? {}), ...doersListed(given.doers), ...assigned(given.assigned)],
     false,
     {
       call: async (method, args, server) => {
@@ -332,7 +358,9 @@ export async function openMission(
         return () => undefined;
       },
       hosts: async () =>
-        given.farLeads || given.farDoers ? farHosts : { self: { label: "home" }, hosts: [] },
+        given.farLeads || given.farDoers || given.farAssigned
+          ? farHosts
+          : { self: { label: "home" }, hosts: [] },
       follow: (agent, _listener, server, ended) => {
         follows.push(`${agent} ${server ?? "home"}`);
         if (ended) endOf.set(agent, ended);
@@ -348,6 +376,7 @@ export async function openMission(
               agent: { ...one.agent, pendingPermissions: given.farAsks?.[slug] ?? [] },
             };
           }),
+          ...assigned(given.farAssigned),
           ...Object.entries(given.farDoers ?? {}).map(([slug, status]) => doer(slug, status)),
         ];
         const told = setTimeout(
@@ -547,6 +576,8 @@ export async function openMission(
     answers,
     /** How many answers on the workspaces came late, and how many reads of them were refused. */
     told: slow.told,
+    assignedNow: (rows: Assigned[]) =>
+      fake.tell({ kind: "all", entries: [...listed(given.leads ?? {}), ...assigned(rows)] }),
     /** The daemon lists these leads now, in place of the ones before (a lead gone, or a new one). */
     leadsNow: (leads: Record<string, string>) => fake.tell({ kind: "all", entries: listed(leads) }),
     /** The linked host lists these leads now (by slug: status; ids far-<slug>), in place of the ones before. */

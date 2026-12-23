@@ -432,6 +432,7 @@ paseo.composer.files exits{failed,files,stale} faults{} reads{paseo.composer.off
 paseo.composer.files.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.composer.seen.get} writes{paseo.composer.seen.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if if .map(?:)} own{4} depth{2} reach{1} weight{4}
 paseo.composer.step exits{moved,none} faults{} reads{paseo.composer.offer.get} writes{paseo.composer.offer.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
 paseo.composer.unoffer exits{value} faults{} reads{} writes{paseo.composer.offer.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+paseo.doerRows exits{value} faults{} reads{} writes{} calls{} uses{} tree{fn(&&) .map .filter .filter(.findIndex)} own{1} depth{2} reach{0} weight{1}
 paseo.far.entries exits{value} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{} tree{||(||(??)) paseo.own.json paseo.own.text ?: .filter(&&) .map(??)} own{4} depth{1} reach{2} weight{6}
 paseo.far.names exits{value} faults{} reads{} writes{} calls{} uses{} tree{fn(.find(&&) if) for(take) .filter for(take(&& || &&)) .map(if || ?:(||)) .filter(&&) .map} own{15} depth{2} reach{0} weight{15}
 paseo.files.close exits{closed,none} faults{} reads{paseo.files.panel.get} writes{paseo.files.panel.set} calls{} uses{} tree{|| if} own{2} depth{1} reach{0} weight{2}
@@ -706,12 +707,12 @@ view src/chats/mission-chat.tsx#AskLine reads{board.unsent.get} runs{}
 view src/chats/mission-chat.tsx#BackToLead reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.briefOpen.get,shell.chat.get} runs{}
 view src/chats/mission-chat.tsx#BriefStrip reads{board.missions.of,board.unsent.get,shell.briefOpen.get} runs{shell.setBrief}
+view src/chats/mission-chat.tsx#ChatDoers reads{chats.doerShown.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farDoers.where,paseo.live.reach.get} runs{}
 view src/chats/mission-chat.tsx#Chats reads{chats.doerShown.get,shell.chat.get} runs{chats.showDoer,paseo.chat.find.toggle,shell.setBrief,shell.setChat}
 view src/chats/mission-chat.tsx#DockedDoer reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerDock reads{chats.doerShown.get} runs{}
 view src/chats/mission-chat.tsx#DoerLeg reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#DoerLine reads{chats.doerLines.get} runs{chats.doerLine.read}
-view src/chats/mission-chat.tsx#DoerRow reads{paseo.agents.get} runs{}
 view src/chats/mission-chat.tsx#DoerScreen reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerSwitch reads{chats.doerShown.get} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerWords reads{paseo.live.farReach.get,paseo.live.reach.get} runs{}
@@ -1016,4 +1017,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3540}
-outside tests files{221} lines{48406}
+outside tests files{222} lines{48603}

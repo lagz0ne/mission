@@ -1,0 +1,161 @@
+import { expect, onTestFinished, test } from "vite-plus/test";
+import { page as browser, userEvent } from "vite-plus/test/browser";
+
+import { click, leg, memoryStore, mission, openMission } from "./mission-screen";
+
+// create/tool-max: a closed doer on the linked host and two running assignments here.
+const slug = "tool-max";
+const old = { slug, id: "eb9d32da", status: "closed", created: "2026-12-22T14:00:00Z" };
+const gym = { slug, id: "7a45a362", status: "running", created: "2026-12-23T14:03:51Z" };
+
+const tools = {
+  slug,
+  id: "0dedfe51",
+  status: "running",
+  created: "2026-12-23T14:04:12Z",
+  waits: true,
+};
+
+const card = (element: HTMLElement, slot: number) =>
+  element.querySelector<HTMLElement>(`[data-work-row=doer]:has([data-doer-slot="${slot}"])`);
+
+const chat = (element: HTMLElement) =>
+  element
+    .querySelector("[data-doer-full] [data-chat-agent], [data-doer-dock] [data-chat-agent]")
+    ?.getAttribute("data-chat-agent");
+
+async function open() {
+  const messages: unknown[][] = [];
+  const screen = await openMission("/m/mission/tool-max", {
+    missions: [
+      {
+        ...mission(slug, [leg("gym", "now"), leg("tooling", "now")]),
+        open: [
+          { leg: "gym", stream: "gym.1", by: "paseo-7a45a36", at: gym.created },
+          { leg: "tooling", stream: "tooling.1", by: "paseo-0dedfe5", at: tools.created },
+        ],
+      },
+    ],
+    leads: { [slug]: "idle" },
+    assigned: [tools, gym],
+    calls: {
+      sendAgentMessage: (args) => {
+        messages.push(args.slice(0, 2));
+        return undefined;
+      },
+    },
+    farAssigned: [old],
+    store: memoryStore(),
+    fill: true,
+    timelines: Object.fromEntries(
+      [
+        [old.id, "Prior assignment"],
+        [gym.id, "Gym review"],
+        [tools.id, "Design review"],
+        ["lead-tool-max", "Release review"],
+      ].map(([id, text]) => [
+        id,
+        [
+          {
+            seqStart: 1,
+            timestamp: tools.created,
+            item: { type: "assistant_message", text, messageId: id },
+          },
+        ],
+      ]),
+    ),
+  });
+  onTestFinished(screen.close);
+  await expect
+    .poll(() => card(screen.element, 3)?.textContent, { timeout: 10000 })
+    .toContain("Design review");
+  return { ...screen, messages };
+}
+
+test("each numbered card docks its own chat, tracks selection through resize and switches to main", async () => {
+  await browser.viewport(1440, 900);
+  const { element, follows } = await open();
+  expect(card(element, 1)).toHaveAccessibleName(/^Doer 1 · at rest/);
+  expect(card(element, 2)).toHaveAccessibleName(/^Doer 2 · gym · at work/);
+  expect(card(element, 3)).toHaveAccessibleName(/^Doer 3 Waits on you · tooling/);
+  expect(card(element, 3)?.querySelector("[data-waits]")).not.toBeNull();
+  for (const [slot, one] of [
+    [1, old],
+    [3, tools],
+    [2, gym],
+  ] as const) {
+    await click(card(element, slot));
+    await expect.poll(() => chat(element)).toBe(one.id);
+    expect(element.querySelector("[data-doer-dock] header")?.textContent).toContain("Doer " + slot);
+    expect(element.querySelectorAll("[data-work-row=doer]")).toHaveLength(3);
+  }
+  expect(follows).toContain(old.id + " srv-far");
+  expect(follows).toContain(gym.id + " home");
+
+  await browser.viewport(390, 844);
+  await expect
+    .poll(() =>
+      element.querySelector("[data-doer-full] [data-chat-agent]")?.getAttribute("data-chat-agent"),
+    )
+    .toBe(gym.id);
+  await browser.viewport(1440, 900);
+  await expect.poll(() => element.querySelector("[data-doer-dock]")).not.toBeNull();
+  await click(element.querySelector("[data-doer-block] button:last-child"));
+  await expect.poll(() => element.querySelector("[data-doer-main]")).not.toBeNull();
+  expect(chat(element)).toBe(gym.id);
+  await click(element.querySelector("[data-back-lead]"));
+  await expect.poll(() => chat(element)).toBeUndefined();
+});
+
+test("phone opens each card, sends to the chosen agent and returns to Lead", async () => {
+  await browser.viewport(390, 844);
+  const { element, messages, routed } = await open();
+  for (const [index, one] of [old, gym, tools].entries()) {
+    const button = card(element, index + 1);
+    if (!button) throw new Error("missing doer");
+    const badge = button.querySelector("[data-doer-slot]");
+    if (!badge) throw new Error("missing badge");
+    expect(getComputedStyle(badge).borderTopWidth).toBe("1px");
+    expect(badge.getBoundingClientRect().height).toBeLessThanOrEqual(12);
+
+    await userEvent.click(button);
+    await expect.poll(() => chat(element)).toBe(one.id);
+    expect(element.querySelector("[data-doer-full] header")?.textContent).toContain(
+      "Doer " + (index + 1),
+    );
+    const field = element.querySelector<HTMLTextAreaElement>(
+      "[data-doer-full] [data-composer] textarea",
+    );
+    if (!field) throw new Error("missing composer");
+
+    field.focus();
+    await userEvent.type(field, "Hello");
+    await click(field.form?.querySelector('button[aria-label="Send"]'));
+    await expect.poll(() => messages[index]).toEqual([one.id, "Hello"]);
+    expect(routed.filter((call) => call.startsWith("sendAgentMessage "))[index]).toBe(
+      one === old ? "sendAgentMessage srv-far" : "sendAgentMessage home",
+    );
+
+    await click(element.querySelector("[data-back-lead]"));
+    await expect.poll(() => chat(element)).toBeUndefined();
+  }
+});
+
+test("a card stays on its id as slots move, then closes on removal", async () => {
+  await browser.viewport(1440, 900);
+  const { element, assignedNow } = await open();
+  await click(card(element, 2));
+  await expect.poll(() => chat(element)).toBe(gym.id);
+  const other = { ...gym, id: "another", created: "2026-12-23T12:00:00Z" };
+  assignedNow([other, tools, { ...gym, status: "idle" }]);
+  await expect.poll(() => card(element, 3)?.textContent).toContain("gym · at rest");
+  expect(chat(element)).toBe(gym.id);
+
+  assignedNow([other, tools]);
+  await expect.poll(() => chat(element)).toBeUndefined();
+  expect(card(element, 3)?.textContent).toContain("tooling");
+  await click(card(element, 3));
+  await expect.poll(() => chat(element)).toBe(tools.id);
+  await click(element.querySelector("[aria-label='Close the doer']"));
+  await expect.poll(() => chat(element)).toBeUndefined();
+});

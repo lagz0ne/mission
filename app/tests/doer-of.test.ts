@@ -135,3 +135,25 @@ test("a doer at rest is still the doer, as the command line's liveDoers counts i
   expect(pick.of({ ...base, agents: [] })).toEqual({ kind: "none" });
   await scope.close();
 });
+
+test("chat slots follow creation time then id, independent of reach, status and the admin default", async () => {
+  const scope = await createScope({ capsules: [] }).ready;
+  const pick = scope.resolve(doerOf);
+  const closed = agent("eb9d32da", "closed", "2026-12-22T02:00:00Z");
+  const gym = agent("gym", "running", "2026-12-23T14:03:45Z");
+  const tools = agent("tools", "idle", "2026-12-23T15:03:45+01:00");
+  const input = { ...base, agents: [tools, gym], far: [far(gym), far(closed, true)] };
+  const all = pick.list(input);
+
+  expect(all.map(({ slot, agent, server }) => [slot, agent.id, server])).toEqual([
+    [1, "eb9d32da", "srv_b"],
+    [2, "gym", ""],
+    [3, "tools", ""],
+  ]);
+  expect(all[0]?.stale).toBe(true);
+  expect(pick.agentOf(pick.of(input))?.id).toBe("tools");
+  expect(
+    pick.list({ ...input, agents: [{ ...gym, status: "closed" }, tools] }).map((x) => x.agent.id),
+  ).toEqual(["eb9d32da", "gym", "tools"]);
+  await scope.close();
+});

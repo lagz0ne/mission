@@ -13,7 +13,9 @@ import { z } from "zod/mini";
  * How a mission's doer shows, by mission ("<project>/<slug>"): docked in the brief; full screen (a phone); in the main
  * place, over the lead's chat, as the brief's switch puts it (wide, doer-controls B); none: not shown.
  */
-export const doerShown = data<Readonly<Record<string, "dock" | "full" | "main">>>({
+export const doerShown = data<
+  Readonly<Record<string, { how: "dock" | "full" | "main"; id: string }>>
+>({
   label: "chats.doerShown",
   initial: {},
 });
@@ -21,12 +23,15 @@ export const doerShown = data<Readonly<Record<string, "dock" | "full" | "main">>
 /** Shows a mission's doer docked, full screen or in the main place, or shuts it (""). */
 export const showDoer = operation({
   label: "chats.showDoer",
-  input: z.object({ key: z.string(), how: z.enum(["dock", "full", "main", ""]) }),
+  input: z.union([
+    z.object({ key: z.string(), how: z.enum(["dock", "full", "main"]), id: z.string() }),
+    z.object({ key: z.string(), how: z.literal("") }),
+  ]),
   depends: { shown: doerShown.controller },
   run: ({ shown }, { input }) => {
     shown.update((all) => {
       const rest = Object.fromEntries(Object.entries(all).filter(([key]) => key !== input.key));
-      return input.how === "" ? rest : { ...rest, [input.key]: input.how };
+      return input.how === "" ? rest : { ...rest, [input.key]: { how: input.how, id: input.id } };
     });
     return input.how;
   },

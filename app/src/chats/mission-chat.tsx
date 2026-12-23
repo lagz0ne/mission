@@ -31,10 +31,10 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
+import { doerOf, type DoerCard } from "@/paseo/doer-of";
 import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
 import { leadOf } from "@/paseo/lead-of";
-import { DoerOf } from "@/board/doer-admin";
 import { peerCalls } from "@/paseo/peer";
 import { Subject } from "@/paseo/permits";
 import { MissionSpace } from "@/paseo/spaces-screen";
@@ -470,6 +470,40 @@ function AdminSpot({ project, slug }: Key) {
 }
 
 
+/** Keep selection by agent, independent of the ordering and of the administration picker. */
+function ChatDoers({
+  project,
+  slug,
+  children,
+}: Key & {
+  children: (view: {
+    active?: DoerCard;
+    cards: DoerCard[];
+    known: boolean;
+    title: string;
+  }) => ReactNode;
+}) {
+  const roster = useResource(doerOf);
+  const reach = useData(bridge.live.reach);
+  const far = useData(bridge.live.farDoers.where({}));
+  const all = useData(
+    agents,
+    (agents) => roster.list({ project, slug, agents, far, reach }),
+    roster.sameList,
+  );
+  const routed = useData(homes);
+  const selected = useData(doerShown, (shown) => shown[`${project}/${slug}`]?.id);
+
+  // Number before filtering: a linked chat must wait for its route without renumbering its siblings.
+  const cards = all.filter(({ agent, server }) => !server || routed[agent.id] === server);
+  const active = selected
+    ? cards.find(({ agent }) => agent.id === selected)
+    : (cards.findLast((one) => !one.stale) ?? cards.at(-1));
+  const title = active && all.length > 1 ? `Doer ${active.slot}` : "Doer";
+  const known = reach === "on" && cards.length === all.length;
+  return <>{children({ active, cards, known, title })}</>;
+}
+
 /**
  * The lead's chat, the screen a mission with a lead opens on; on a phone, the brief is a swipe away beside it. One
  * screen for every mission (pair-phone, the human, 12-22): over the lead's box, the agents at work (AtWork); a doer
@@ -477,11 +511,19 @@ function AdminSpot({ project, slug }: Key) {
  */
 function ChatPane({ project, slug, lead }: Key & { lead: string }) {
   return (
-    <DoerOf project={project} slug={slug}>
-      {(doer, server, known) => (
-        <Chats project={project} slug={slug} lead={lead} doer={doer} doerServer={server} known={known} />
+    <ChatDoers project={project} slug={slug}>
+      {({ active, cards, known, title }) => (
+        <Chats
+          project={project}
+          slug={slug}
+          lead={lead}
+          doer={active?.agent}
+          cards={cards}
+          known={known}
+          title={title}
+        />
       )}
-    </DoerOf>
+    </ChatDoers>
   );
 }
 
@@ -491,9 +533,10 @@ function Chats({
   slug,
   lead,
   doer,
-  doerServer,
+  cards,
+  title,
   known,
-}: Key & { lead: string; doer?: Agent; doerServer?: string; known: boolean }) {
+}: Key & { lead: string; doer?: Agent; cards: DoerCard[]; title: string; known: boolean }) {
   const shown = useData(chat);
   const brief = useRun(setChat);
   const fold = useRun(setBrief);
@@ -502,14 +545,14 @@ function Chats({
   const toggle = useRun(toggleFind);
   const all = useResource(keys);
   const key = `${project}/${slug}`;
-  const how = useData(doerShown, (all) => all[key] ?? "");
+  const how = useData(doerShown, (all) => all[key]?.how ?? "");
   // the doer over the lead's chat: full screen (a phone), or in the main place (the brief's switch on Doer)
   const full = doer !== undefined && (how === "full" || how === "main");
   // a doer row: on a phone (the chat pane lies over the brief), the doer full screen; wide, docked in the brief
-  const openDoer = (node: HTMLElement) => {
+  const openDoer = (node: HTMLElement, id: string) => {
     const pane = node.closest("[data-chat-pane]");
     const narrow = pane instanceof HTMLElement && getComputedStyle(pane).position === "relative";
-    show.run({ input: { key, how: narrow ? "full" : "dock" } });
+    show.run({ input: { key, id, how: narrow ? "full" : "dock" } });
     if (!narrow) fold.run({ input: true });
   };
   // ⌘F finds in the doer's chat when it is full screen, or docked with the cursor in it; else in the lead's
@@ -597,7 +640,7 @@ function Chats({
           const watch = new ResizeObserver(() => {
             const narrow = getComputedStyle(node.parentElement ?? node).position === "relative";
             if (narrow === (how === "full")) return;
-            show.run({ input: { key, how: narrow ? "full" : "dock" } });
+            show.run({ input: { key, id: doer.id, how: narrow ? "full" : "dock" } });
             if (!narrow) fold.run({ input: true });
           });
           watch.observe(node);
@@ -612,19 +655,21 @@ function Chats({
             phoneAction={openBrief}
             dock={(work) => (
               <AskBar work={work} project={project} slug={slug} lead={lead}>
-                <AtWork
-                  doer={doer}
-                  server={doerServer}
-                  project={project}
-                  slug={slug}
-                  onDoer={openDoer}
-                />
+                <AtWork cards={cards} project={project} slug={slug} onDoer={openDoer} />
                 <OwnedTerms project={project} slug={slug} />
               </AskBar>
             )}
           />
         </div>
-        <DoerOver project={project} slug={slug} lead={lead} doer={doer} how={how} known={known} />
+        <DoerOver
+          project={project}
+          slug={slug}
+          lead={lead}
+          doer={doer}
+          how={how}
+          title={title}
+          known={known}
+        />
       </div>
     </section>
   );
@@ -642,12 +687,22 @@ function DoerOver({
   lead,
   doer,
   how,
+  title,
   known,
-}: Key & { lead: string; doer?: Agent; how: string; known: boolean }) {
-  if (!doer) return how === "main" && known ? <BackToLead project={project} slug={slug} /> : null;
+}: Key & { lead: string; doer?: Agent; how: string; title: string; known: boolean }) {
+  if (!doer) return how && known ? <BackToLead project={project} slug={slug} /> : null;
   if (how !== "full" && how !== "main") return null;
 
-  return <DoerScreen project={project} slug={slug} lead={lead} doer={doer} main={how === "main"} />;
+  return (
+    <DoerScreen
+      project={project}
+      slug={slug}
+      lead={lead}
+      doer={doer}
+      title={title}
+      main={how === "main"}
+    />
+  );
 }
 
 /** The doer is gone from the list (archived) while its chat was in the main place: back to Lead (DoerOver). */
@@ -658,7 +713,14 @@ function BackToLead({ project, slug }: Key) {
 }
 
 /** The doer's chat over the lead's (DoerOver); main: in the main place, wide. */
-function DoerScreen({ project, slug, lead, doer, main }: Key & { lead: string; doer: Agent; main: boolean }) {
+function DoerScreen({
+  project,
+  slug,
+  lead,
+  doer,
+  title,
+  main,
+}: Key & { lead: string; doer: Agent; title: string; main: boolean }) {
   const show = useRun(showDoer);
   const key = `${project}/${slug}`;
 
@@ -694,7 +756,7 @@ function DoerScreen({ project, slug, lead, doer, main }: Key & { lead: string; d
           ‹ Lead
         </button>
         <span className="min-w-0 truncate">
-          Doer · {stateWord.get(doer.status) ?? doer.status}
+          {title} · {stateWord.get(doer.status) ?? doer.status}
         </span>
       </header>
       {/* a newer doer that takes over gets a chat of its own: no scroll place or open line of the old one. In
@@ -724,22 +786,28 @@ const stateWord = new Map([
   ["closed", "at rest"],
 ]);
 
-/**
- * The agents at work, over the lead's box (pair-phone, the human, 12-22): a pair's doer (DoerRow). No lead row: the top
- * bar says the lead's word, and the working line its turn (mediator-2 on slice 2, 12-22). A solo mission: none.
- */
+/** Each card opens its own agent, even while another doer is docked. */
 function AtWork({
   project,
   slug,
-  doer,
-  server,
+  cards,
   onDoer,
-}: Key & { doer?: Agent; server?: string; onDoer: (node: HTMLElement) => void }) {
-  if (!doer) return null;
+}: Key & { cards: DoerCard[]; onDoer: (node: HTMLElement, id: string) => void }) {
+  if (!cards.length) return null;
 
   return (
-    <ol data-at-work aria-label="At work" className="shrink-0">
-      <DoerRow project={project} slug={slug} doer={doer} server={server} onDoer={onDoer} />
+    <ol data-at-work aria-label="At work" className="flex shrink-0 gap-1">
+      {cards.map(({ agent, server, slot }) => (
+        <DoerRow
+          key={agent.id}
+          project={project}
+          slug={slug}
+          doer={agent}
+          slot={slot}
+          server={server || undefined}
+          onDoer={(node) => onDoer(node, agent.id)}
+        />
+      ))}
     </ol>
   );
 }
@@ -764,11 +832,9 @@ function DoerRow({
   slug,
   doer,
   server,
+  slot,
   onDoer,
-}: Key & { doer: Agent; server?: string; onDoer: (node: HTMLElement) => void }) {
-  // the live list's asks and terminal: doerOf keeps an agent until its state or time moves, which a wait does not
-  const live = useData(agents, (list) => list.find((one) => one.id === doer.id)) ?? doer;
-
+}: Key & { doer: Agent; slot: number; server?: string; onDoer: (node: HTMLElement) => void }) {
   return (
     <li>
       <button
@@ -777,14 +843,23 @@ function DoerRow({
         onClick={(event) => onDoer(event.currentTarget)}
         className={cn(chatChip, "max-w-80 text-left text-muted-foreground max-sm:max-w-64")}
       >
-        {live.asks.length > 0 ? (
-          <DoerWait />
-        ) : live.terminal ? (
-          <TermWait term={live.terminal} server={server} dir={server ? live.cwd : undefined} />
-        ) : (
-          <UserRound aria-hidden className="size-3.5 shrink-0" />
-        )}
-        <span className="sr-only">Doer · </span>
+        <span className="sr-only">Doer </span>
+        <span className="relative flex h-4 w-4.5 shrink-0 items-start">
+          <span
+            data-doer-slot={slot}
+            className="absolute -right-0.5 -bottom-0.5 z-10 grid size-2.5 place-items-center rounded-[2px] border border-current bg-card text-[8px] leading-none font-medium text-foreground"
+          >
+            {slot}
+          </span>
+          {doer.asks.length > 0 ? (
+            <DoerWait />
+          ) : doer.terminal ? (
+            <TermWait term={doer.terminal} server={server} dir={server ? doer.cwd : undefined} />
+          ) : (
+            <UserRound aria-hidden className="size-3.5 shrink-0" />
+          )}
+        </span>
+        <span className="sr-only"> · </span>
         <DoerWords card project={project} slug={slug} doer={doer} server={server} />
         <span className="shrink-0"> · </span>
         <Age at={doer.updatedAt} />
@@ -1001,24 +1076,40 @@ const wordField: Record<string, string> = { assistant_message: "text", error: "m
  */
 function DoerBlock({ project, slug, lead }: Key & { lead: string }) {
   return (
-    <DoerOf project={project} slug={slug}>
-      {(doer, server) =>
-        doer ? <DoerSwitch project={project} slug={slug} doer={doer} server={server} lead={lead} /> : null
+    <ChatDoers project={project} slug={slug}>
+      {({ active, title }) =>
+        active ? (
+          <DoerSwitch
+            title={title}
+            project={project}
+            slug={slug}
+            doer={active.agent}
+            server={active.server || undefined}
+            lead={lead}
+          />
+        ) : null
       }
-    </DoerOf>
+    </ChatDoers>
   );
 }
 
 /** The doer's block (DoerBlock): its words, and the switch of the main place. */
-function DoerSwitch({ project, slug, doer, server, lead }: Key & { doer: Agent; server?: string; lead: string }) {
+function DoerSwitch({
+  project,
+  slug,
+  doer,
+  server,
+  lead,
+  title,
+}: Key & { doer: Agent; server?: string; lead: string; title: string }) {
   const key = `${project}/${slug}`;
-  const onDoer = useData(doerShown, (all) => all[key] === "main");
+  const onDoer = useData(doerShown, (all) => all[key]?.how === "main");
   const show = useRun(showDoer);
   const side = "rounded-[5px] px-2 py-0.5 aria-pressed:bg-muted aria-pressed:text-foreground hover:text-foreground";
 
   return (
     <section aria-label="Doer" data-doer-block className="pt-5">
-      <h2 className="px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4">Doer</h2>
+      <h2 className="px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4">{title}</h2>
       <div className="flex items-center gap-1 border-y bg-card px-6 py-2 text-xs text-muted-foreground max-sm:px-4">
         <StateDot status={doer.status} />
         <DoerWords project={project} slug={slug} doer={doer} server={server} />
@@ -1044,7 +1135,7 @@ function DoerSwitch({ project, slug, doer, server, lead }: Key & { doer: Agent; 
             type="button"
             aria-pressed={onDoer}
             className={side}
-            onClick={() => show.run({ input: { key, how: "main" } })}
+            onClick={() => show.run({ input: { key, id: doer.id, how: "main" } })}
           >
             Doer
           </button>
@@ -1061,18 +1152,22 @@ function DoerSwitch({ project, slug, doer, server, lead }: Key & { doer: Agent; 
  */
 function DoerDock({ project, slug }: Key) {
   const key = `${project}/${slug}`;
-  const docked = useData(doerShown, (all) => all[key] === "dock");
+  const docked = useData(doerShown, (all) => all[key]?.how === "dock");
   if (!docked) return null;
 
   return (
-    <DoerOf project={project} slug={slug}>
-      {(doer) => (doer ? <DockedDoer project={project} slug={slug} doer={doer} /> : null)}
-    </DoerOf>
+    <ChatDoers project={project} slug={slug}>
+      {({ active, title }) =>
+        active ? (
+          <DockedDoer title={title} project={project} slug={slug} doer={active.agent} />
+        ) : null
+      }
+    </ChatDoers>
   );
 }
 
 /** The docked doer's state, its chat and its own box (DoerDock). */
-function DockedDoer({ project, slug, doer }: Key & { doer: Agent }) {
+function DockedDoer({ project, slug, doer, title }: Key & { doer: Agent; title: string }) {
   const show = useRun(showDoer);
 
   return (
@@ -1082,7 +1177,7 @@ function DockedDoer({ project, slug, doer }: Key & { doer: Agent }) {
       className="flex h-[55%] min-h-0 shrink-0 flex-col border-t bg-background max-sm:order-1"
     >
       <header className="flex h-8 shrink-0 items-center gap-1 border-b px-3 text-xs text-muted-foreground">
-        <span className="text-foreground">Doer</span>
+        <span className="text-foreground">{title}</span>
         <DoerLeg project={project} slug={slug} doer={doer} className="min-w-0 truncate" />
         <span className="shrink-0">· {stateWord.get(doer.status) ?? doer.status}</span>
         <button

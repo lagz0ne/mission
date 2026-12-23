@@ -1,4 +1,4 @@
-import { resource } from "@tinkered/core";
+import { operation, type Operation, resource } from "@tinkered/core";
 
 import type { Agent } from "./contract";
 import type { FarLead } from "./far";
@@ -17,6 +17,8 @@ export type DoerPick =
   | { kind: "none" }
   | { kind: "unknown" };
 
+export type DoerCard = { agent: Agent; server: string; stale: boolean; slot: number };
+
 export type DoerOfInput = {
   project: string;
   slug: string;
@@ -26,27 +28,58 @@ export type DoerOfInput = {
   reach: "unknown" | "on" | "out";
 };
 
-/** The one picker of a mission's doer: `useResource(doerOf).of({ project, slug, agents, reach })`. */
+/** Deduplicate the current roster once by agent id, whether a chat is open or not. */
+const doerRows = operation({
+  label: "paseo.doerRows",
+  run: (_, { input: { project, slug, agents, far = [] } }: Operation.Ctx<DoerOfInput>) => {
+    const ours = (agent: Agent) =>
+      agent.labels.role === "doer" &&
+      agent.labels.project === project &&
+      agent.labels.mission === slug;
+    const local = agents.filter(ours).map((agent) => ({ agent, server: "", stale: false }));
+    const all = [...local, ...[...far].filter((one) => ours(one.agent))];
+    // An agent listed locally and through a link is still one chat. Prefer the local row.
+    return all.filter((one, at) => all.findIndex((each) => each.agent.id === one.agent.id) === at);
+  },
+});
+
+/** The chat roster and the single default for administration share the same agent identities. */
 export const doerOf = resource({
   label: "paseo.doerOf",
-  factory: () => ({
-    of: ({ project, slug, agents, far = [], reach }: DoerOfInput): DoerPick => {
-      const ours = (agent: Agent) =>
-        agent.labels.role === "doer" &&
-        agent.labels.project === project &&
-        agent.labels.mission === slug;
-      const rows = [
-        ...agents.filter(ours).map((agent) => ({ agent, server: "", stale: false })),
-        ...[...far].filter((one) => ours(one.agent)),
-      ];
-      // one agent counts once: a linked host that is the daemon beside home lists the same agents here and far; the here
-      // row, the first, stays (as leadOf)
+  depends: { rows: doerRows },
+  factory: ({ rows }) => ({
+    /** The CLI numbers current assignments oldest first, including closed agents. */
+    list: (input: DoerOfInput): DoerCard[] =>
+      rows
+        .run({ input })
+        .sort(
+          ({ agent: a }, { agent: b }) =>
+            (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0) ||
+            (a.id < b.id ? -1 : 1),
+        )
+        .map((one, index) => ({ ...one, slot: index + 1 })),
+    sameList: (a: DoerCard[], b: DoerCard[]) =>
+      a.length === b.length &&
+      a.every((one, index) => {
+        const other = b[index];
+        return (
+          one.agent === other?.agent && one.server === other.server && one.stale === other.stale
+        );
+      }),
+    /** The separate default for administration and the mission list is the newest reachable agent. */
+    of: (input: DoerOfInput): DoerPick => {
+      const { reach } = input;
       const all = rows
-        .filter((one, at) => rows.findIndex((each) => each.agent.id === one.agent.id) === at)
-        // one whose host is in reach first (a stale far row never wins over a live one), then the newest, by its start
-        .sort((a, b) => Number(a.stale) - Number(b.stale) || Date.parse(b.agent.createdAt) - Date.parse(a.agent.createdAt));
+        .run({ input })
+        .sort(
+          (a, b) =>
+            Number(a.stale) - Number(b.stale) ||
+            Date.parse(b.agent.createdAt) - Date.parse(a.agent.createdAt),
+        );
       const [first] = all;
-      if (first) return { kind: "one", doer: first.agent, server: first.server, stale: first.stale };
+      if (first) {
+        return { kind: "one", doer: first.agent, server: first.server, stale: first.stale };
+      }
 
       return reach === "on" ? { kind: "none" } : { kind: "unknown" };
     },
