@@ -148,7 +148,7 @@ board.failAdmin exits{value} faults{} reads{} writes{board.adminFailed.set} call
 board.failWords exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?:} own{2} depth{1} reach{0} weight{2}
 board.forgetFoot exits{value} faults{} reads{board.footAsked.get} writes{board.footAsked.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
 board.handOver exits{failed,handed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get,paseo.live.farLeads.where} writes{} calls{paseo.bridge.api/daemon.call} uses{paseo.leadOf} tree{.find ?: .filter(&&) || if paseo.bridge.api/daemon.call if if paseo.bridge.api/daemon.call ?: if paseo.bridge.api/daemon.call} own{8} depth{1} reach{1} weight{8}
-board.keepDoerBrief exits{value} faults{} reads{} writes{board.doerStartBrief.update} calls{} uses{} tree{.update} own{0} depth{1} reach{0} weight{0}
+board.keepDoerBrief exits{value} faults{} reads{} writes{board.doerStartBrief.update} calls{} uses{} tree{.update(||(??) ?:)} own{3} depth{2} reach{0} weight{3}
 board.keepNewDraft exits{value} faults{} reads{} writes{board.newDraft.update} calls{} uses{} tree{.update(?:)} own{2} depth{2} reach{0} weight{2}
 board.letGo exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{} uses{} tree{&& if} own{2} depth{1} reach{0} weight{2}
 board.makeDoer exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/doer.run,board.makeDoerArgs,board.makeDoerTell,board.makeStep} uses{} tree{board.api/doer.run board.makeDoerArgs .catch(?:) && ?: if(board.makeDoerTell) ?: board.makeStep} own{6} depth{4} reach{5} weight{25}
@@ -1010,4 +1010,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3540}
-outside tests files{215} lines{47182}
+outside tests files{215} lines{47186}

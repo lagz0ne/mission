@@ -44,7 +44,7 @@ import { loadModels, models } from "@/paseo/tune";
 import { setBrief, setChat } from "@/shell/state";
 
 import { askFoot, footAsked } from "./admin";
-import { briefMax, type DoerCommand } from "./contract";
+import { briefMax, type DoerCommand, type Ran } from "./contract";
 
 // doer-controls (the human, 12-22 15:20: "Options for doer are not on the new dialog"): a mission's doer from its
 // Actions menu, as the human. With a doer: open its chat, its mode, model and effort (each with its value now), stop its
@@ -319,14 +319,20 @@ const startBrief = data<Readonly<Record<string, string>>>({
   initial: {},
 });
 
-/** Keeps the brief typed in a start form ("" lets it go). */
+/**
+ * Keeps the brief typed in a start form ("" lets it go). With was: only if the brief is still that one, so a brief
+ * edited while its start ran is kept.
+ */
 const keepBrief = operation({
   label: "board.keepDoerBrief",
-  input: z.object({ mission: z.string(), text: z.string() }),
+  input: z.object({ mission: z.string(), text: z.string(), was: z.optional(z.string()) }),
   depends: { briefs: startBrief.controller },
   run: ({ briefs }, { input }) => {
-    briefs.update((all) => ({ ...all, [input.mission]: input.text }));
-    return input.text;
+    const { mission, text, was } = input;
+    briefs.update((all) =>
+      was === undefined || (all[mission] ?? "") === was ? { ...all, [mission]: text } : all,
+    );
+    return text;
   },
 });
 
@@ -423,7 +429,7 @@ export function DoerAsks(props: {
   slug: string;
   /** the lead: its provider's models are offered for a new doer, and its folder reads them */
   lead: Agent | undefined;
-  onRun: (ask: DoerAsk) => void;
+  onRun: (ask: DoerAsk) => Promise<Ran>;
 }) {
   const key = `${props.project}/${props.slug}`;
   const asked = useData(footAsked, (now) => (now.key === key ? now : undefined));
@@ -464,7 +470,7 @@ function DoerQuestions(props: {
   ending: boolean;
   /** Start is open: asked, and no doer is there */
   startOpen: boolean;
-  onRun: (ask: DoerAsk) => void;
+  onRun: (ask: DoerAsk) => Promise<Ran>;
   onShut: () => void;
 }) {
   const { endId, ending, startOpen } = props;
@@ -481,7 +487,7 @@ function DoerQuestions(props: {
           onYes={() => {
             // the yes shuts the question: a second click runs no second stop, and a failure shows in its box
             shut(false);
-            props.onRun({ command: "stop", id: endId });
+            void props.onRun({ command: "stop", id: endId });
           }}
         />
       </AlertDialog>
@@ -491,7 +497,7 @@ function DoerQuestions(props: {
           lead={props.lead}
           onStart={(start) => {
             shut(false);
-            props.onRun({ command: "start", ...start });
+            return props.onRun({ command: "start", ...start });
           }}
         />
       </Dialog>
@@ -595,7 +601,7 @@ export function DoerFields(props: {
 function StartForm(props: {
   mission: string;
   lead: Agent | undefined;
-  onStart: (start: Omit<DoerAsk, "command">) => void;
+  onStart: (start: Omit<DoerAsk, "command">) => Promise<Ran>;
 }) {
   const provider = props.lead?.provider ?? "";
   // the brief as typed before the form folded or shut: read once as it opens (the field keeps it from then on)
@@ -631,13 +637,21 @@ function StartForm(props: {
             const value = form.get(name);
             return typeof value === "string" ? value.trim() : "";
           });
-          keep.run({ input: { mission: props.mission, text: "" } });
-          props.onStart({
-            brief,
-            ...(model ? { model: `${provider}/${model}` } : {}),
-            ...(effort ? { effort } : {}),
-            ...(mode ? { mode } : {}),
-          });
+          // the brief goes only once the doer started (code 0), and only if not edited while it ran: a refusal or a
+          // failure keeps it
+          const was = kept;
+          void props
+            .onStart({
+              brief,
+              ...(model ? { model: `${provider}/${model}` } : {}),
+              ...(effort ? { effort } : {}),
+              ...(mode ? { mode } : {}),
+            })
+            .then((said) => {
+              if (said.kind === "ran" && said.code === 0) {
+                keep.run({ input: { mission: props.mission, text: "", was } });
+              }
+            });
         }}
       >
         <label className="flex flex-col gap-1 text-sm">

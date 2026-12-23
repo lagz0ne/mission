@@ -405,7 +405,7 @@ test("the start form's efforts are the chosen model's: another model starts on t
     ]);
 });
 
-test("a refusal says the command's words in the said box", async () => {
+test("a refusal says the command's words in the said box, and keeps the brief", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await open(undefined, { refuses: "the doer cap says no" });
   onTestFinished(close);
@@ -422,6 +422,12 @@ test("a refusal says the command's words in the said box", async () => {
   await expect
     .poll(() => element.querySelector("[data-admin-said]")?.textContent ?? "")
     .toContain("the doer cap says no");
+
+  // refused: the brief is kept, opened again it is there
+  await startForm(element);
+  expect(form()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']")?.value).toBe(
+    "Build it.",
+  );
 });
 
 test("a mission whose lead runs on another host: the doer items are off, and say why", async () => {

@@ -807,6 +807,12 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const doerRun = useRun(board.api["doer.run"]);
   const doerHalt = useRun(stop);
   const runDoer = (ask: DoerAsk) => doerRun.run({ input: { project, slug, ...ask } });
+  // the questions' commands (DoerAsks) wait for what it said: Start lets its kept brief go only on code 0; a throw
+  // shows in its said box, as with run, and keeps the brief
+  const askDoer = (ask: DoerAsk) =>
+    doerRun
+      .runAsync({ input: { project, slug, ...ask } })
+      .catch((error: unknown) => ({ kind: "failed", why: String(error) }) as const);
 
   const working = lead?.status === "running";
   // a host out of reach: its lead cannot be told anything now
@@ -857,7 +863,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
           doerRun.reset,
         ]}
       />
-      <DoerAsks project={project} slug={slug} lead={lead} onRun={runDoer} />
+      <DoerAsks project={project} slug={slug} lead={lead} onRun={askDoer} />
       <FootAsks
         project={project}
         slug={slug}
