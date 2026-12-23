@@ -127,12 +127,31 @@ test("an agent link opens its chat: here, on its host, or a sub-agent's panel ov
   await close();
 });
 
+test("workspace links keep their server before the host list arrives", async () => {
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  const links = live.resolve(paseoLinks);
+  const place = (open: string) =>
+    links.place(`paseo://h/unseen/workspace/w1${open}`, "a1", origin, "");
+
+  expect(place("?open=terminal:t1")).toEqual({
+    kind: "route",
+    to: "/terminals/t1?space=w1&host=unseen",
+  });
+  expect(place("")).toEqual({ kind: "route", to: "/workspaces/w1/files?host=unseen" });
+  expect(place(`?open=file:${b64("src/a.ts")}`)).toEqual({
+    kind: "route",
+    to: "/workspaces/w1/file?path=src%2Fa.ts&host=unseen",
+  });
+
+  await live.close();
+});
+
 test("a workspace link opens its files, or what its open= names: a terminal, an agent, a file", async () => {
   const { place, close } = await tab();
 
   expect(place("paseo://h/srv1/workspace/w1")).toEqual({
     kind: "route",
-    to: "/workspaces/w1/files",
+    to: "/workspaces/w1/files?host=srv1",
   });
   expect(place("paseo://h/far/workspace/w3")).toEqual({
     kind: "route",
@@ -141,7 +160,7 @@ test("a workspace link opens its files, or what its open= names: a terminal, an 
 
   expect(place("https://app.paseo.sh/h/srv1/workspace/w1?open=terminal%3At1")).toEqual({
     kind: "route",
-    to: "/terminals/t1?space=w1",
+    to: "/terminals/t1?space=w1&host=srv1",
   });
 
   expect(place("/h/srv1/workspace/w1?open=agent:a2")).toEqual({ kind: "route", to: "/agents/a2" });
@@ -154,13 +173,13 @@ test("a workspace link opens its files, or what its open= names: a terminal, an 
 
   expect(place(`/h/srv1/workspace/b64_${b64("/repo/w 2")}?open=file:${b64("src/a.ts")}`)).toEqual({
     kind: "route",
-    to: "/workspaces/%2Frepo%2Fw%202/file?path=src%2Fa.ts",
+    to: "/workspaces/%2Frepo%2Fw%202/file?path=src%2Fa.ts&host=srv1",
   });
 
   // a draft or a setup tab: Mission has neither; the workspace's files
   expect(place("/h/srv1/workspace/w1?open=draft:d1")).toEqual({
     kind: "route",
-    to: "/workspaces/w1/files",
+    to: "/workspaces/w1/files?host=srv1",
   });
 
   // a terminal on another host: its page, through that host (the route and bridge.term take a host)
@@ -297,7 +316,7 @@ test("a path that is another site's address is never a route", async () => {
 
 test("an open= or an agent named as an object's own key maps as any unknown one", async () => {
   const { place, close } = await tab();
-  const files = { kind: "route", to: "/workspaces/w1/files" };
+  const files = { kind: "route", to: "/workspaces/w1/files?host=srv1" };
   for (const open of ["constructor:x", "toString:x", "__proto__:x", "hasOwnProperty:x"]) {
     expect(place(`/h/srv1/workspace/w1?open=${open}`)).toEqual(files);
   }

@@ -186,7 +186,7 @@ test("a terminal link in a reply opens Mission's terminal screen, in the tab", a
   const { host, router, link, end } = await setUp();
 
   const terminal = link("the terminal");
-  expect(terminal.getAttribute("href")).toBe("/terminals/t1?space=w1");
+  expect(terminal.getAttribute("href")).toBe("/terminals/t1?space=w1&host=srv1");
 
   expect(terminal.target).toBe("");
   await act(async () => terminal.click());
@@ -314,7 +314,7 @@ test("the human's own message links its addresses and markdown links as a reply 
 
   // a link Paseo would open goes to Mission's page, in the tab
   const terminal = link("my terminal");
-  expect(terminal.getAttribute("href")).toBe("/terminals/t1?space=w1");
+  expect(terminal.getAttribute("href")).toBe("/terminals/t1?space=w1&host=srv1");
   await act(async () => terminal.click());
   await expect.poll(() => router.state.location.pathname).toBe("/terminals/t1");
 

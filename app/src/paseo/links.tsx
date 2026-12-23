@@ -207,14 +207,14 @@ export const paseoLinks = resource({
     /** A workspace link: the tab its `open` names (`<kind>:<id>`), else the workspace's files. */
     const spacePlace = (part: string, server: string, open: string): Place => {
       const space = spaceOf(part);
-      const host = far(server) ? server : "";
+      // Keep the explicit server even before hosts load. The bridge and Paseo recognize their own id.
+      const host = server;
       const [kind, ...rest] = open.split(":");
       const id = rest.join(":");
 
       const files = `/workspaces/${enc(space)}/files${text.search({ host })}`;
       const tabs: Readonly<Record<string, () => Place>> = {
         agent: () => agentPlace(id, server),
-        // its page; one on another host through that host (the route and bridge.term take a host)
         terminal: () => ({
           kind: "route",
           to: `/terminals/${enc(id)}${text.search({ space, host })}`,
