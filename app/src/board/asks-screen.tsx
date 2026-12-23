@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { data, operation } from "@tinkered/core";
 import { useData, useRun, useResource } from "@tinkered/react";
 import { cn } from "cn";
-import { SendHorizontal } from "lucide-react";
+import { Check, SendHorizontal } from "lucide-react";
 import { memo } from "react";
 import { z } from "zod/mini";
 
@@ -234,6 +234,8 @@ function Ask({
   lead: string;
 }) {
   const ask = { project, slug, leg: leg.leg, since: leg.since, answered: leg.answered };
+  const says = useResource(answerSays);
+  const done = says.shown(ask, useData(unsent));
   return (
     <li
       data-ask={`${project}/${slug} ${leg.leg}`}
@@ -248,10 +250,7 @@ function Ask({
           <span className="text-muted-foreground">{project}/</span>
           <span className="font-medium">{slug}</span>
         </Link>
-        <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-signal-text">
-          <LegIcon state="ask" className="size-4" />
-          <span className="truncate">{leg.leg}</span>
-        </span>
+        <AskLeg name={leg.leg} done={done} className="gap-1.5 text-xs" icon="size-4" />
         <span className="ml-auto flex shrink-0 items-baseline gap-2">
           <AnsweredMark ask={ask} />
           <Age at={leg.since} />
@@ -260,6 +259,30 @@ function Ask({
       <AskText text={leg.text} />
       <Answer ask={ask} agent={lead} />
     </li>
+  );
+}
+
+/**
+ * An ask's leg on its row: red with the ask's mark while it waits on the human; answered, a quiet check and a muted name
+ * (red means it waits on the human, b-answered). Asked again, it is red again.
+ */
+export function AskLeg(props: { name: string; done: boolean; className: string; icon: string }) {
+  return (
+    <span
+      data-ask-leg={props.done ? "answered" : "open"}
+      className={cn(
+        "flex min-w-0 items-center font-mono",
+        props.done ? "text-muted-foreground" : "text-signal-text",
+        props.className,
+      )}
+    >
+      {props.done ? (
+        <Check aria-hidden="true" className={cn("shrink-0", props.icon)} />
+      ) : (
+        <LegIcon state="ask" className={props.icon} />
+      )}
+      <span className="min-w-0 truncate">{props.name}</span>
+    </span>
   );
 }
 

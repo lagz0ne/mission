@@ -71,6 +71,20 @@ test("over the composer, one line an ask; it opens to the question and its box; 
     one(line("logo"), "summary").getBoundingClientRect().right - mark.getBoundingClientRect().right,
   ).toBeLessThan(48);
   expect(one<HTMLTextAreaElement>(line("logo"), "textarea").placeholder).toBe("Answer again");
+  // answered is not red (red means it waits on you): a quiet check and a muted name; the open ask stays red
+  const tone = (name: string) => {
+    const said = one(line(name), "summary [data-ask-leg]");
+    return [
+      said.dataset.askLeg,
+      getComputedStyle(said).color,
+      said.querySelector("svg.lucide-check") !== null,
+    ];
+  };
+  const muted = getComputedStyle(one(line("logo"), "summary")).color;
+  expect(tone("logo")).toEqual(["answered", muted, true]);
+  expect(tone("name")[0]).toBe("open");
+  expect(tone("name")[1]).not.toBe(muted);
+  expect(tone("name")[2]).toBe(false);
   // the answer under the question, labelled
   expect(one(line("logo"), "[data-answer-said] dt").textContent).toBe("Answer");
   expect(one(line("logo"), "[data-answer-said] dd").textContent).toBe("The round one");
@@ -179,6 +193,8 @@ test("one ask open at a time; a send that fails keeps its box and says why; the 
   await expect.poll(() => summary("logo")).toBe("logo waits on you · Answer");
   expect(line("logo").querySelector("textarea")).not.toBeNull();
   expect(line("logo").querySelector("[data-answered-mark]")).toBeNull();
+  // and red again
+  expect(one(line("logo"), "summary [data-ask-leg]").dataset.askLeg).toBe("open");
 
   await close();
 });

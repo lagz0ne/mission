@@ -252,6 +252,9 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
     .poll(() => ask(0).querySelector("[data-answered-mark]"))
     .toHaveProperty("textContent", "Answered");
   expect(ask(0).querySelector("textarea")).toHaveProperty("placeholder", "Answer again");
+  // not red: a quiet check and a muted name; the open ask beside it stays red
+  expect(ask(0).querySelector("[data-ask-leg='answered'] svg.lucide-check")).not.toBeNull();
+  expect(ask(1).querySelector("[data-ask-leg='open']")).not.toBeNull();
   expect(noted).toEqual([["mission/app", "logo", "yes, keep it"]]);
   expect(lead.sent).toEqual([
     "lead-1: Answer to ask logo (on the leg as a human: note): yes, keep it",

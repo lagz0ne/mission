@@ -16,7 +16,7 @@ import { board } from "@/board";
 import { retiring, retiringHold } from "@/board/admin";
 import { answerSays, unsent } from "@/board/answer";
 import { AskText } from "@/board/ask-view";
-import { Answer, AnsweredMark, type AskOf } from "@/board/asks-screen";
+import { Answer, AnsweredMark, AskLeg, type AskOf } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
 import { AdminFailed, NewMission } from "@/board/life";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
@@ -398,8 +398,7 @@ function AskLine(props: { ask: AskOf; text: string; lead: string }) {
       {/* one name for all: the browser opens one at a time, so the bar stays short over the chat */}
       <details name="ask" className="group/ask mx-auto max-w-[30rem] md:max-w-3xl">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-6 py-2 text-xs text-muted-foreground hover:bg-muted max-sm:px-3 [&::-webkit-details-marker]:hidden">
-          <LegIcon state="ask" className="size-3.5" />
-          <span className="min-w-0 truncate font-mono text-signal-text">{props.ask.leg}</span>
+          <AskLeg name={props.ask.leg} done={done} className="gap-2" icon="size-3.5" />
           {done ? (
             <span className="shrink-0"> waits on the lead</span>
           ) : (
