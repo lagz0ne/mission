@@ -577,8 +577,13 @@ test("a far mission's doer (doer-far): answer finds it on the lead's host by its
 });
 
 test("the CLI never manages a withdrawn doer still visible on a connected host", async () => {
-  for (const args of [["stop","proj/one"],["set","proj/one","--mode","auto"],["answer","proj/one","deny","not allowed"]]) {
-    const r = await app(["doer",...args,"--id","withdrawn"],"one-lead",{merged:true});
-    expect(r.err).toContain("manage a remote doer on its own host");
+  const duplicate = ag("withdrawn",{project:"proj",mission:"one",role:"doer"});
+  for (const mirrored of [false,true]) {
+    if (mirrored) agents.push(duplicate);
+    for (const args of [["stop","proj/one"],["set","proj/one","--mode","auto"],["answer","proj/one","deny","not allowed"]]) {
+      const r = await app(["doer",...args,"--id","withdrawn"],"one-lead",{merged:true});
+      expect(r.err).toContain("manage a remote doer on its own host");
+    }
+    if (mirrored) agents.splice(agents.indexOf(duplicate),1);
   }
 });

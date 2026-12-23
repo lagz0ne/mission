@@ -65,11 +65,25 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
   /** each id once, the first that gives it (the home first) */
   const once = <T extends { id: string }>(xs: T[]): T[] => xs.filter((x, i) => xs.findIndex((y) => y.id === x.id) === i);
   const noTerminals = (): Error => new Error("this daemon has no terminals");
+  const uniquelyLocal = new Set<string>();
   const port: PaseoPort = {
     agents: async (view: View) => {
       // one agent can come from two members: the home lists it through its link to a host, and another member is that
       // host's own daemon (--host smith from smith's home). Keep it once, as the first member gives it (the home first).
-      const flat = (await read(agentsAt, (p) => p.agents(view))).flat().filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i);
+      const groups = await read(agentsAt, (p) => p.agents(view));
+      // A merged display can prefer home. Management needs a single source in a complete roster.
+      if (view === "all") {
+        uniquelyLocal.clear();
+        const seen = new Set<string>();
+        if (!down.size) groups.forEach((agents, i) => {
+          for (const { id } of agents) {
+            if (seen.has(id) || members[i - 1]?.serverId) uniquelyLocal.delete(id);
+            else uniquelyLocal.add(id);
+            seen.add(id);
+          }
+        });
+      }
+      const flat = groups.flat().filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i);
       if (view !== "ls") return flat;
       // "ls": the newest first across all, as one daemon gives it; the same time keeps the order (the home first)
       return flat.map((x, i) => ({ x, i })).sort((p, q) => Date.parse(q.x.createdAt) - Date.parse(p.x.createdAt) || p.i - q.i).map((e) => e.x);
@@ -96,10 +110,9 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     // the accounts of the home: a lead starts there, and its usage is the home's to say
     ...(home.providerBases ? { providerBases: () => home.providerBases!() } : {}),
     ...(home.usage ? { usage: () => home.usage?.() ?? Promise.resolve([]) } : {}),
-    // the daemon of one host, for a start there that picks the account (src/mission/lead-cmds.ts hostStart)
     localAgent: async (id) => {
       const p = agentsAt.get(id);
-      return !!p && (p === home ? (home.localAgent ? home.localAgent(id) : true) : !memberOf.get(p)?.serverId);
+      return uniquelyLocal.has(id) && !!p && (p.localAgent ? p.localAgent(id) : true);
     },
     host: async (serverId) => hostAt(serverId),
     // the daemon a run in a workspace goes to: a start picks its account there (src/mission/lead-cmds.ts spawnLead)
