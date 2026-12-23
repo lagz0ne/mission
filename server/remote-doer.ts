@@ -55,14 +55,16 @@ export function doerAccess(cfg: Config, snapshot: (hosts: string[]) => Promise<E
       const [p,s] = mission.split("/") as [string,string];
       const release = await flock(`${cfg.ledgerDir}/${p}/.${s}.lock`, 0, () => { throw new Error("mission busy"); });
       try {
-        const active = (a: Evidence) => !!a.status && !["archived","stopped","retired","deleted","unknown"].includes(a.status);
+        const active = (a: Evidence) => a.status === "idle" || a.status === "running";
         let guard = () => requireFact(false);
         const refresh = async () => {
           const all = await snapshot(grants.hosts());
           const matches = all.filter(a => a.id.slice(0,7) === agentId.slice(0,7));
           const me = matches[0];
           requireFact(matches.length === 1 && me?.id === agentId && me.host === serverId);
-          const ours = all.filter(a => a.labels.project === p && a.labels.mission === s);
+          // agents("all") includes closed predecessors. Keep the identity check above
+          // unfiltered, then exclude only known history from the current roster.
+          const ours = all.filter(a => a.status !== "closed" && a.labels.project === p && a.labels.mission === s);
           const leads = ours.filter(a => a.labels.role === "lead");
           const lead = leads[0];
           requireFact(leads.length === 1 && lead && ["home","beside"].includes(lead.host)

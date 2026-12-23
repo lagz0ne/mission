@@ -99,3 +99,50 @@ test("a remote doer under a home lead writes only while its separate grant and l
     expect(readFileSync(ledger, "utf8")).toBe(before);
   } finally { await server.close(); await scope.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+const statusCases = ["lead", "doer"].flatMap(role =>
+  ["closed", "unexpected", "error", "initializing", ""].flatMap(status =>
+    [1, 2].map(read => ({ role, status, read, allowed: false }))));
+statusCases.push({ role: "replacements", status: "running", read: 1, allowed: true });
+
+test.each(statusCases)("remote write checks $role status '$status' at read $read", async ({ role, status, read, allowed }) => {
+  const dir = mkdtempSync(join(tmpdir(), "doer-status-"));
+  try {
+    const mission = "p/one", serverId = "srv-test", agentId = "ccccccc3-1111-4111-8111-111111111111";
+    const cfg = loadConfig({ HOME: dir });
+    cfg.projects = { p: dir };
+    cfg.ledgerDir = join(dir, "led");
+    mkdirSync(join(dir, "docs/handoff"), { recursive: true });
+    mkdirSync(join(cfg.ledgerDir, "p"), { recursive: true });
+    const ledger = join(cfg.ledgerDir, "p/one.jsonl");
+    const original = JSON.stringify({ kind: "leg", leg: "build", state: "next", text: "build", by: "human", t: "2026-12-20T02:00:00Z" }) + "\n";
+    writeFileSync(ledger, original);
+    writeFileSync(join(dir, "docs/handoff/one.md"), "Doer: " + agentId + " (12-20)");
+    const createdAt = "2026-12-20T01:00:00Z";
+    const agent = (id: string, role: string, host: string, status: string) => ({
+      id, host, status, createdAt, workspaceId: id,
+      labels: { project: "p", mission: "one", role },
+      metadata: { mission: { key: mission, role, workspace: id } },
+    });
+    const token = doerCredentials(cfg.ledgerDir).issue({ mission, serverId, agentId, createdAt });
+    let reads = 0;
+    const access = doerAccess(cfg, async () => {
+      reads++;
+      const state = (which: string) => reads >= read && (role === which || role === "replacements") ? status : "idle";
+      return [
+        ...(allowed ? [agent("old-lead", "lead", "home", "closed"), agent("old-doer", "doer", serverId, "closed")] : []),
+        agent("new-lead", "lead", "home", state("lead")),
+        agent(agentId, "doer", serverId, state("doer")),
+      ];
+    });
+    const write = access.run(token, ["note", mission, "build", "found: fresh"]);
+    if (allowed) {
+      expect((await write).code).toBe(0);
+      expect(readFileSync(ledger, "utf8")).toContain("found: fresh");
+    } else {
+      await expect(write).rejects.toThrow("remote doer unavailable");
+      expect(readFileSync(ledger, "utf8")).toBe(original);
+    }
+    expect(reads).toBeGreaterThanOrEqual(read);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
