@@ -386,12 +386,50 @@ body:has([data-moved]) [data-under] {
   transition: none;
 }
 
-/* An agent at work (src/components/working-ring.tsx): the ring turns, by its transform only, so the compositor draws
-   it and the page does no layout or paint (skills animate, animation-performance); linear, as constant motion is. */
-.working-ring {
-  animation: working-turn 0.8s linear infinite;
+/*! SVG adaptation of LDRS Tail Chase (https://uiball.com/ldrs/).
+MIT License
+
+Copyright (c) 2022 Griffin Johnston
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+[data-slot="spinner"] :is(g, circle) {
+  transform-origin: center;
 }
-@keyframes working-turn {
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="spinner"] > g {
+    animation: spinner-orbit 2.7s linear infinite;
+  }
+  [data-slot="spinner"] circle {
+    animation: spinner-chase 1.5s ease-in-out infinite;
+  }
+}
+@keyframes spinner-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes spinner-chase {
+  from {
+    transform: rotate(0deg);
+  }
+  65%,
   to {
     transform: rotate(360deg);
   }
@@ -440,10 +478,6 @@ body:has([data-moved]) [data-under] {
   /* the next mission in place, at once */
   ::view-transition-old(mission-pane),
   ::view-transition-new(mission-pane) {
-    animation: none;
-  }
-
-  .working-ring {
     animation: none;
   }
 

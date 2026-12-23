@@ -102,7 +102,11 @@ test("while the agent works the strip over the box counts its time and jobs; the
     .poll(() => host.querySelector("[data-working]")?.textContent ?? "")
     .toMatch(/^Working/);
   const strip = host.querySelector("[data-working]");
-  expect(strip?.querySelector("svg.working-ring")).not.toBeNull();
+  const spinner = strip?.querySelector("svg[data-slot=spinner]");
+  expect(spinner?.getAttribute("aria-hidden")).toBe("true");
+  expect(spinner?.querySelectorAll("circle")).toHaveLength(6);
+  expect(spinner?.getBoundingClientRect().width).toBe(14);
+  expect(strip?.querySelector("[role=status]")).toBeNull();
   await expect.poll(() => strip?.textContent ?? "", { timeout: 3_000 }).toMatch(/^Working1m 1\ds$/);
   expect(host.querySelector('[aria-label="Working"]')).toBeNull();
 
@@ -234,7 +238,7 @@ test("a linked mission shows Working without a turn timestamp and stops on its o
   try {
     const box = () => screen.element.querySelector("[data-composer]");
     await expect.poll(() => box()?.querySelector("[data-working]")?.textContent).toBe("Working");
-    expect(box()?.querySelector("[data-working] .working-ring")).toBeTruthy();
+    expect(box()?.querySelector("[data-working] [data-slot=spinner]")).toBeTruthy();
     expect(box()?.querySelector('[name="queue"]')).toBeTruthy();
 
     box()?.querySelector<HTMLButtonElement>('[aria-label="Stop"]')?.click();

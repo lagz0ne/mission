@@ -5,6 +5,7 @@ import { memo, type ComponentType } from "react";
 import { CopyBlock } from "@/components/copy";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 
 import { Elapsed } from "./elapsed";
 import type { Line } from "./feed";
@@ -195,13 +196,7 @@ const views: Record<Detail["type"], ComponentType<{ detail: Detail }>> = {
 
 /** A sub-agent's state in a word, and its icon's look. */
 const said = { running: "running", completed: "done", failed: "failed", canceled: "canceled" };
-
-const spins = {
-  running: "size-3.5 shrink-0 animate-spin",
-  completed: "size-3.5 shrink-0",
-  failed: "size-3.5 shrink-0 text-destructive",
-  canceled: "size-3.5 shrink-0",
-};
+const subagentIcons = { ...icons, running: Spinner };
 
 /** What a sub-agent call tells of its sub-agent. */
 type Sub = Extract<Detail, { type: "sub_agent" }>;
@@ -275,10 +270,14 @@ function Opener({ agent, id }: { agent: string; id: string }) {
  */
 function Head({ call, found, sub }: Omit<Props, "agent">) {
   const status = found ? found.status : call.status;
-  const Icon = icons[status];
+  const Icon = subagentIcons[status];
   return (
     <summary className="work-row focus-visible:outline-2 focus-visible:outline-ring flex cursor-pointer list-none items-center gap-2 text-muted-foreground [&::-webkit-details-marker]:hidden">
-      <Icon className={spins[status]} />
+      <Icon
+        aria-hidden
+        data-status={status}
+        className="size-3.5 shrink-0 data-[status=failed]:text-destructive"
+      />
       <span className="min-w-0 flex-1 truncate text-sm text-foreground">
         {found?.title || sub?.description || call.name}
       </span>

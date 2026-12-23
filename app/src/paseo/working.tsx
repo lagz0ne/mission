@@ -1,7 +1,7 @@
 import { useRun } from "@tinkered/react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { WorkingRing } from "@/components/working-ring";
+import { Spinner } from "@/components/ui/spinner";
 
 import { bridge } from "./bridge";
 import type { Agent } from "./contract";
@@ -11,12 +11,12 @@ import { RingAccounts } from "./usage";
 // What an agent's turn is doing, as Paseo shows it, in Mission's look (the human, 12-13: "The one next to the send
 // button in the original design is the current context metric dialog, not the spinner. The spinner, background,
 // subagents are on top of chat area, use beautiful animation"). Over the box, one line of facets (12-14: "structure the
-// working bars line to include more facade"): a ring that turns while it works, how long the turn has run, its jobs in
+// working bars line to include more facade"): a spinner while it works, how long the turn has run, its jobs in
 // the background, and its sub-agents, a tap that opens their list over the chat. In the box: how full its context is,
 // a ring; a tap shows the provider's own figures.
 
 /**
- * Over the message box, one line: while the agent works the turning ring, the turn's time and its jobs; then its
+ * Over the message box, one line: while the agent works the spinner, the turn's time and its jobs; then its
  * sub-agents, while it works and after. It floats over the foot of the chat from a place of no height (its gap in the
  * column taken back), so a turn that starts or ends, jobs that come or go, or a list that opens, move neither the chat
  * nor the box. Over a mission's ask bar (chats/mission-chat.tsx AskBar), the bar keeps room under its asks (its pb-6)
@@ -41,13 +41,13 @@ export function Working({ agent, since }: { agent: string; since: string | null 
   );
 }
 
-/** The line's facets while a turn runs: the ring, Working, the turn's time. Its jobs are counted once, by the list
+/** The line's facets while a turn runs: the spinner, Working, the turn's time. Its jobs are counted once, by the list
  *  beside it (subagent-list.tsx, p-jobs). */
 function Strip({ since }: { since: string }) {
   const start = Date.parse(since);
   return (
     <div data-working role="status" className="flex items-center gap-2 whitespace-nowrap">
-      <WorkingRing />
+      <Spinner aria-hidden className="size-3.5 text-primary/60" />
       <span className="text-foreground">Working</span>
       {Number.isNaN(start) ? null : (
         <span
