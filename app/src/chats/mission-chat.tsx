@@ -847,7 +847,7 @@ function DoerRow({
         <span className="relative flex h-4 w-4.5 shrink-0 items-start">
           <span
             data-doer-slot={slot}
-            className="absolute -right-0.5 -bottom-0.5 z-10 grid size-2.5 place-items-center rounded-[2px] border border-current bg-card text-[8px] leading-none font-medium text-foreground"
+            className="absolute -right-0.5 -bottom-0.5 z-10 grid size-2.5 place-items-center rounded-[2px] border border-current/55 bg-card text-[8px] leading-none font-medium text-muted-foreground"
           >
             {slot}
           </span>
