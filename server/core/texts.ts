@@ -104,7 +104,7 @@ export function rulesLead(v: TextVars): string {
         "Text is shown as markdown in the app. Use lists and code blocks.\n"
       : "") +
     "\"From the reporter\" carries the human's words. Act on them and log them.\n" +
-    "Answer \"Question from the reporter\" with mission send " + v.p + "/reporter \"<answer>\"" + (v.mail ? " --now" : "") + ".\n" +
+    "Answer \"Question from the reporter\" with mission send " + v.p + "/reporter" + " \"<answer>\".\n" +
     "\n" +
     "Human decisions\n" +
     "Use ask only while waiting on the human. Queue future questions as next.\n" +
