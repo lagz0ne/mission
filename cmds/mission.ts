@@ -19,6 +19,7 @@ import { missionPort } from "../server/mission-port.ts";
 import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
+import { nameStep, parseNames } from "../shared/names.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config, Host } from "../src/mission/types.ts";
@@ -208,7 +209,14 @@ const daemon = resource({
       // now (or one a retire could not archive), and the host a start goes to (server/mission-port.ts; the mediator opens
       // the same port)
       // a command that makes or ends a lead, with the other daemon running but timed out: refused (server/both-port.ts)
-      const l = await missionPort(cfg, otherHome, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: process.argv.slice(2), say: process.stderr.write.bind(process.stderr) });
+      // the port reads the host of the mission the command runs on: a shown name is its key here (names.json, rename;
+      // a refused name never gets here: the command stops first)
+      let named = process.argv.slice(2);
+      try {
+        const nf = join(cfg.ledgerDir, "names.json"), text = existsSync(nf) ? readFileSync(nf, "utf8") : null;
+        named = nameStep(named, parseNames(text), (k) => existsSync(join(cfg.ledgerDir, `${k}.jsonl`)), { agent: Boolean(env.PASEO_AGENT_ID) }).argv;
+      } catch { /* the command says it */ }
+      const l = await missionPort(cfg, otherHome, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: named, say: process.stderr.write.bind(process.stderr) });
       if ("refused" in l) { process.stderr.write(`mission: ${l.refused}\n`); process.exit(1); }
       for (const n of l.offline) process.stderr.write(`mission: host ${n} does not answer: its leads are not in the reads\n`);
       return { port: l.port, close: l.close };

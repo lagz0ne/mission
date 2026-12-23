@@ -4,7 +4,9 @@
 // "create/gym": { "key": "create/tool-max" } }. show: the name people see for that key (one at most). A name with no
 // show is merged: send, note and inbox follow it to its key; road and ledger read its own old ledger, with one line that
 // says where it went; every other command refuses it and names the way. mission new refuses any name in the file.
-// Both cores (src/mission/index.ts, server/core/cli.ts) run each command line through nameStep first.
+// Both cores (src/mission/index.ts, server/core/cli.ts) run each command line through nameStep first. An agent gives the
+// key (its labels, grants and tokens are of keys): a name only is refused for it; a merged name with its own ledger runs
+// as that ledger's key, as before. Only the mission argument of a command is looked at (MISSION_AT).
 
 export interface NameEntry { key: string; show?: boolean }
 export type Names = Record<string, NameEntry>;
@@ -14,11 +16,20 @@ const KEY = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
 export const FOLLOW: readonly string[] = ["send", "note", "inbox"];
 /** the commands that read a merged name's own old ledger, when it has one */
 export const OLD: readonly string[] = ["road", "ledger"];
+/** where a command has its mission: argv[1] for most, after the action for leg show and doer; who, term, terms, board,
+ *  list, doctor and reporter have none here (who takes a path, term a command line) */
+const AT1 = ["open", "log", "close", "ledger", "leg", "note", "road", "rules", "news", "card", "status", "start", "new", "send", "inbox", "retire", "adopt", "worktree", "claim", "free"];
+export function missionAt(argv: readonly string[]): number {
+  const cmd = argv[0] ?? "";
+  if (cmd === "doer" || (cmd === "leg" && argv[1] === "show")) return 2;
+  return AT1.includes(cmd) ? 1 : -1;
+}
 
 /** The names of names.json text; none for no file. A file that is not right stops the command: a guess could send a
  *  command to the wrong mission. */
 export function parseNames(text: string | null): Names {
-  if (text == null || text.trim() === "") return {};
+  if (text == null) return {};
+  if (text.trim() === "") throw new Error("names.json is empty. Mend it by hand, or remove it.");
   let o: unknown;
   try { o = JSON.parse(text); } catch { throw new Error("names.json is not JSON. Mend it by hand."); }
   if (o == null || typeof o !== "object" || Array.isArray(o)) throw new Error("names.json: give { \"<name>\": { \"key\": \"<project>/<slug>\", \"show\": true } }");
@@ -41,12 +52,16 @@ export function shownOf(names: Names, key: string): string {
 
 /** One command line through names.json: argv with a shown or followed name made its key; a line to print first; or why
  *  the command refuses. The mission is the first argument after the command that has the form <project>/<slug>. */
-export function nameStep(argv: readonly string[], names: Names, hasLedger: (key: string) => boolean): { argv: string[]; line?: string; refuse?: string } {
-  const cmd = argv[0] ?? "", i = argv.findIndex((x, k) => k > 0 && KEY.test(x)), name = i === -1 ? "" : argv[i] ?? "", e = names[name];
+export function nameStep(argv: readonly string[], names: Names, hasLedger: (key: string) => boolean, o: { agent: boolean } = { agent: false }): { argv: string[]; line?: string; refuse?: string } {
+  const cmd = argv[0] ?? "", i = missionAt(argv), name = i === -1 ? "" : argv[i] ?? "", e = names[name];
+  // with names in use, a mission written another way (create/./gym, create//gym) could reach a ledger round them
+  if (Object.keys(names).length > 0 && name.includes("/") && !KEY.test(name)) return { argv: [...argv], refuse: `${name}: give <project>/<slug>, such as create/film-to-markets` };
   if (!e) return { argv: [...argv] };
   const to = (key: string) => argv.map((x, k) => (k === i ? key : x)), lead = shownOf(names, e.key);
   if (cmd === "new") return { argv: [...argv], refuse: `${name} is a name of ${e.key} (names.json). Pick another name.` };
+  if (o.agent) return hasLedger(name) ? { argv: [...argv] } : { argv: [...argv], refuse: `${name} is a name of ${e.key}; an agent gives the key: mission ${argv.slice(0, i).join(" ")} ${e.key}` };
   if (e.show === true) return { argv: to(e.key) };
+  if (cmd === "ledger" && argv.includes("--verify")) return { argv: [...argv], refuse: `${name} is merged into ${lead}; --verify runs checks and writes their results. Use: mission ledger ${lead} --verify` };
   if (OLD.includes(cmd) && hasLedger(name)) return { argv: [...argv], line: `${name} is merged into ${lead}${lead === e.key ? "" : ` (${e.key})`}: this is its old ${cmd}. The new one: mission ${cmd} ${lead}` };
   if (OLD.includes(cmd) || FOLLOW.includes(cmd)) return { argv: to(e.key) };
   return { argv: [...argv], refuse: `${name} is merged into ${lead}. Use: mission ${argv.slice(0, i).join(" ")} ${lead}` };

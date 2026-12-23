@@ -56,10 +56,11 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
     const dir = deps.cfg.ledgerDir;
     let text: string | null = null;
-    try { text = readFileSync(`${dir}/names.json`, "utf8"); } catch { /* none */ }
+    try { text = readFileSync(`${dir}/names.json`, "utf8"); } catch (x) { if (!(x instanceof Error && "code" in x && x.code === "ENOENT")) throw new Die("names.json cannot be read. Mend it by hand."); }
     let names = {};
     try { names = parseNames(text); } catch (x) { throw new Die(x instanceof Error ? x.message : String(x)); }
-    const step = nameStep(argv, names, (k) => existsSync(`${dir}/${k}.jsonl`));
+    // an agent gives the key: its labels, grants and tokens are of keys
+    const step = nameStep(argv, names, (k) => existsSync(`${dir}/${k}.jsonl`), { agent: (deps.agentId ?? "") !== "" });
     if (step.refuse) throw new Die(step.refuse);
     if (step.line) c.w(step.line);
     const cmd = Object.hasOwn(COMMANDS, step.argv[0] ?? "") ? COMMANDS[step.argv[0] ?? ""] : null;

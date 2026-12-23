@@ -49,6 +49,25 @@ describe("names.json, read", () => {
     expect(nameStep(["new", "create/agent-talk", "x"], n, has).refuse).toBe("create/agent-talk is a name of create/tool-max (names.json). Pick another name.");
     expect(nameStep(["road", "create/tool-max"], n, has)).toEqual({ argv: ["road", "create/tool-max"] });
   });
+  test("only the mission argument is looked at; another spelling of a mission is refused", () => {
+    const n = parseNames(j(NAMES)), has = (k: string) => k === "create/gym";
+    expect(nameStep(["term", "--", "cat", "create/agent-talk"], n, has)).toEqual({ argv: ["term", "--", "cat", "create/agent-talk"] });
+    expect(nameStep(["who", "create/gym"], n, has)).toEqual({ argv: ["who", "create/gym"] });
+    expect(nameStep(["send", "create/throughput", "see create/gym"], n, has)).toEqual({ argv: ["send", "create/throughput", "see create/gym"] });
+    expect(nameStep(["doer", "stop", "create/production-readiness"], n, has)).toEqual({ argv: ["doer", "stop", "create/throughput"] });
+    expect(nameStep(["leg", "create/./gym", "g1", "next"], n, has).refuse).toBe("create/./gym: give <project>/<slug>, such as create/film-to-markets");
+    expect(nameStep(["leg", "create//gym", "g1", "next"], n, has).refuse).toBe("create//gym: give <project>/<slug>, such as create/film-to-markets");
+    expect(nameStep(["ledger", "create/gym", "--verify"], n, has).refuse).toBe("create/gym is merged into create/agent-talk; --verify runs checks and writes their results. Use: mission ledger create/agent-talk --verify");
+  });
+  test("an agent gives the key: a name only is refused; a merged key with its own ledger runs as before", () => {
+    const n = parseNames(j(NAMES)), has = (k: string) => k === "create/gym", a = { agent: true };
+    expect(nameStep(["send", "create/agent-talk", "hi"], n, has, a).refuse).toBe("create/agent-talk is a name of create/tool-max; an agent gives the key: mission send create/tool-max");
+    expect(nameStep(["send", "create/gym", "hi"], n, has, a)).toEqual({ argv: ["send", "create/gym", "hi"] });
+    expect(nameStep(["retire", "create/gym"], n, has, a)).toEqual({ argv: ["retire", "create/gym"] });
+  });
+  test("an empty names.json is refused, not read as none", () => {
+    expect(() => parseNames("")).toThrow("names.json is empty");
+  });
 });
 
 for (const [core, cmd] of CORES) {

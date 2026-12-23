@@ -32,8 +32,11 @@ const main = operation({
       // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
       const h = d.host.get(), dir = d.cfg.ledgerDir;
       let names = {};
-      try { names = parseNames(h.read(`${dir}/names.json`)); } catch (x) { throw new Die(x instanceof Error ? x.message : String(x)); }
-      const step = nameStep(input.argv, names, (k) => h.exists(`${dir}/${k}.jsonl`));
+      const nf = `${dir}/names.json`, text = h.exists(nf) ? h.read(nf) : null;
+      if (h.exists(nf) && text === null) throw new Die("names.json cannot be read. Mend it by hand.");
+      try { names = parseNames(text); } catch (x) { throw new Die(x instanceof Error ? x.message : String(x)); }
+      // an agent gives the key: its labels, grants and tokens are of keys
+      const step = nameStep(input.argv, names, (k) => h.exists(`${dir}/${k}.jsonl`), { agent: input.agentId !== "" || input.tool === true || input.sender !== undefined || input.remote !== undefined || input.farDoer === true });
       if (step.refuse) throw new Die(step.refuse);
       if (step.line) h.say(step.line);
       const [c = "", ...a] = step.argv;
