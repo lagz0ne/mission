@@ -9,18 +9,23 @@ migrate-to-smith 08:5x: leads run on the home host). Do not resume any. Generati
 The human, 12-23 02:5x, in the chat of mission/app: "consolidate plugin-paseo and bugee to be us". This mission ends and
 mission/app takes the open legs below. The rest of this file is history and how-to.
 
-### In hand, shipped by bugee before the end
-- b-answered, part 1: fae688d9, live. Part 2 (no red on an answered row, in the menu and in the group count): the doer
-  rebases it. Not proven: no real ask had an answer on the live app yet, only tests and their pictures.
-- b-model-touch: the human's words are on the leg. `chooseModel` (app/src/paseo/tune.ts) waits for two daemon calls
-  before the picker shuts; `ChatSettings` (app/src/paseo/composer.tsx) has no tap-outside from 640 px wide.
+### Shipped last by bugee
+- b-answered: fae688d9 and 897aa5b5 are live; 8fdfb5b7 (menu row, folded group count, the brief's Blockers) is on main and
+  goes in the next release. Not proven: no real ask had an answer on the live app yet, only tests and their pictures.
+  Small rest: `stateOf` in app/src/board/answered.ts repeats the rule of `shown` (tinker/plain refuses a shared helper).
+- b-model-touch: 9b0bf821, live in build 2026.12.23-0505. Not proven on a real phone: ask the human. Small rests: a taken
+  pick is shown 1.5 s more, a fixed time; a tap outside while the model picker fades out goes to the picker; a send right
+  after a pick waits for it, at most the Paseo client's own 60 s per call.
+- The last sweep, 12-23 05:15, build 2026.12.23-0505: 29 of 30 steps on phone and on desktop; cold-links is red (leg 1).
 
 ### Open legs, the ones that matter, in this order
 1. **b-chats-cold** (P2). Cold /chats and /chats/{agent} draw the rail after the socket's first data. Likely cause, not
-   proven: both loaders return `ChatsScreen.preload()` (app/src/routes.tsx). Next: prove it, then draw the frame first.
-   The sweep step cold-links is red on these two until then; the other five links pass.
+   proven: the chats and chatsChat loaders both return `ChatsScreen.preload?.()` (app/src/routes.tsx, about lines 370 to
+   388), so the rail waits for the chunk. Next: prove it, then draw the frame first. The sweep step cold-links is red on
+   these two until then; the other five links pass. One rough run on the busy box, 12-23 05:15: the first page of /chats
+   came after 0.8 s on phone and 7.2 s on desktop.
 2. **b-permit-red**. A mission whose lead or doer has a pending permit shows red in the menu. Today only an open ask or a
-   lead waiting in a terminal does. Files: app/src/board/mission-row.tsx, order.ts.
+   lead waiting in a terminal does. Files: app/src/board/answered.ts (`stateOf`), mission-row.tsx, order.ts.
 3. **b-place-live**. f-place (fed0da8b, 84267fd9; the human's yes is under "Waiting on the human") goes live with
    mission/mediator-2's live-8, which asks the human. Next: check that a new lead lands on the picked host. The ledger's last
    "host: " step line says where it went; the "host: picked" line on stderr comes before the start and can be wrong.
@@ -40,6 +45,7 @@ mission/app takes the open legs below. The rest of this file is history and how-
    mission; it needs a release step that the human approves.
 8. **b-newest-flake**. app/tests/browser/newest.test.tsx, "scrolled up a screen, a button goes down to the newest", fails
    under load, also after 7e2838d0, and passes alone. Next: is it the test's wait, or a real late scroll? chat-screen.tsx.
+   Each of these failed once under a full check on 12-23 and passed alone: chat-scroll-shift, doer-switch, file-panel.
 9. **b-asks-step**. A sweep step that opens /asks and compares the asks and the Answered marks with the ledgers. Read only.
 10. **b-<host>-read** (the leg names the linked host). mission status and send sometimes print that a host does not answer, while the link is up and sends
     arrive. Next: find which read times out.
@@ -57,7 +63,7 @@ h-paseo-db (Paseo keeps every timeline row; 1.5 GB on the old host; never read i
 .claude/worktrees/agent-* in the shared checkout; some have commits that are not on main).
 
 ### What runs because of bugee
-- Stops at the end: the heartbeat bugee-hunt (Paseo schedule fee78cea, 17 * * * *), the doer, the lead.
+- Stopped at the handover: the doer and the heartbeat bugee-hunt. The lead stops when the human retires the mission.
 - Keep: nothing of ours runs as a service or a terminal. mission-codex-watch.timer is the old job of leg 5.
 - The live sweep after each release, from a clean checkout of main:
   `cd app && bun install --frozen-lockfile`, then
