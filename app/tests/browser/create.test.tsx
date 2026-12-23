@@ -32,6 +32,7 @@ import {
   waitStep,
 } from "@/board/new-mission";
 import { paseo } from "@/paseo";
+import { agents } from "@/paseo/chat";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 
@@ -134,7 +135,19 @@ const api = board.api({
       input: boardApi["doer.run"].input,
       run: (_, { input }) => {
         doerAsked.push(input);
-        if (input.slug.startsWith("nodoer-")) {
+        if (input.slug === "empty-reply") {
+          return { kind: "ran", code: 0, out: "", err: "" } as const;
+        }
+
+        if (input.slug === "late-reply") {
+          return new Promise<Ran>((done) => held.set(input.slug, done));
+        }
+        if (input.slug === "unknown-start") return { kind: "failed", why: "wire lost" } as const;
+
+        if (
+          input.slug.startsWith("nodoer-") ||
+          (input.slug === "retry-start" && doerAsked.length === 1)
+        ) {
           return { kind: "ran", code: 1, out: "", err: "mission: the doer cap is full\n" } as const;
         }
         return {
@@ -172,10 +185,27 @@ async function mount(
   // the daemon's calls: a message to an agent is kept (sendAgentMessage); any other call is refused, as before
   const fake = fakeLink([], false, {
     call: async (method, args) => {
+      if (method === "buildAgentForkContext") {
+        daemonCalls.push(method);
+        return { attachment: { name: "original.txt" } };
+      }
+      if (method === "archiveAgent") {
+        daemonCalls.push(`${method} ${JSON.stringify(args)}`);
+        return;
+      }
+
       if (method !== "sendAgentMessage") throw new Error("no calls in this test");
       daemonCalls.push(`${method} ${JSON.stringify(args)}`);
       // a lead of a slug that starts "untold-" does not take the message, as one Paseo cannot reach
+      if (
+        typeof args[0] === "string" &&
+        ["lead-retry-tell", "lead-scratch", "lead-closed"].includes(args[0]) &&
+        daemonCalls.length === 1
+      ) {
+        throw new Error("connection lost");
+      }
       if (String(args[0]).startsWith("lead-untold-")) throw new Error("Paseo is down");
+      return undefined;
     },
   });
   const paseoSide = serverSide(fake.link);
@@ -773,7 +803,9 @@ test("the Doer is on by default: once the lead is there the app starts the doer,
   await expect
     .poll(() => daemonCalls)
     .toEqual([
-      'sendAgentMessage ["lead-paired","The human started a doer for this mission: doer-paired. Work as mediator: write Mode and Doer on the page, and send the doer its first leg when the page is ready.",{"activeTurnBehavior":"queue"}]',
+      expect.stringMatching(
+        /^sendAgentMessage \["lead-paired","The human started a doer for this mission: doer-paired\. Work as mediator: write Mode and Doer on the page, and send the doer its first leg when the page is ready\.",\{"activeTurnBehavior":"queue","messageId":"[a-f0-9-]+"\}\]$/,
+      ),
     ]);
 
   server.controller(missions).set(row("paired"));
@@ -923,4 +955,264 @@ test("a doer that started but whose lead could not be told: its id and the words
   element.remove();
   await tab.close();
   await server.close();
+});
+
+for (const slug of ["retry-tell", "retry-start"]) {
+  test(`a partial create resumes only its unfinished step after reopening: ${slug}`, async () => {
+    asked.length = 0;
+    doerAsked.length = 0;
+    daemonCalls.length = 0;
+    const { server, tab, router, element, page, fake } = await mount();
+    try {
+      await open(element);
+      await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).toBeTruthy();
+      await fill(form(), slug, "Keep this exact goal", true);
+      fake.tell({ kind: "upsert", entry: lead(slug) });
+      await expect.poll(steps).toEqual(["new done", "lead done", "doer failed", "board later"]);
+
+      await click(button("Close"));
+      await expect.poll(dialog).toBeNull();
+      await open(element);
+
+      expect(button("Start")).toBeUndefined();
+
+      server.controller(missions).set(row(slug));
+      await click(button(slug === "retry-tell" ? "Retry notification" : "Retry doer"));
+      await expect.poll(() => router.state.location.pathname).toBe(`/m/mission/${slug}`);
+
+      expect(asked).toEqual([`new mission/${slug} "Keep this exact goal"`]);
+      expect(doerAsked).toHaveLength(slug === "retry-tell" ? 1 : 2);
+      expect(doerAsked.at(-1)).toEqual(doerAsked[0]);
+      expect(doerAsked[0]).toMatchObject({
+        brief: expect.stringContaining("Keep this exact goal"),
+      });
+
+      expect(daemonCalls).toHaveLength(slug === "retry-tell" ? 2 : 1);
+      expect(daemonCalls.at(-1)).toEqual(daemonCalls[0]);
+      expect(daemonCalls[0]).toContain(`doer-${slug}`);
+    } finally {
+      await act(async () => page.unmount());
+      element.remove();
+      await tab.close();
+      await server.close();
+    }
+  });
+}
+
+const worker = (
+  slug: string,
+  id: string,
+  workspaceId = "w1",
+  createdAt = "2026-12-14T10:00:04Z",
+) => {
+  const entry = lead(slug);
+  entry.agent = {
+    ...entry.agent,
+    id,
+    workspaceId,
+    createdAt,
+    status: "idle",
+    labels: { ...entry.agent.labels, role: "doer" },
+  };
+  return entry;
+};
+
+for (const slug of ["late-reply", "empty-reply"]) {
+  test(`a fresh matching assignment hands off exactly once with ${slug}`, async () => {
+    asked.length = doerAsked.length = daemonCalls.length = 0;
+    const { server, tab, router, element, page, fake } = await mount();
+    try {
+      await open(element);
+      await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).toBeTruthy();
+      fake.tell({ kind: "upsert", entry: worker(slug, "existing") });
+      await expect
+        .poll(() =>
+          tab
+            .controller(agents)
+            .get()
+            .some((one) => one.id === "existing"),
+        )
+        .toBe(true);
+      await fill(form(), slug, "A brief", true);
+      await expect.poll(steps).toContain("lead waiting");
+
+      fake.tell({ kind: "remove", id: "existing" });
+      fake.tell({ kind: "upsert", entry: worker(slug, "pre-start") });
+      fake.tell({ kind: "upsert", entry: lead(slug) });
+      await expect.poll(() => doerAsked.length).toBe(1);
+
+      server.controller(missions).set(row(slug));
+      fake.tell({ kind: "upsert", entry: worker(slug, "existing") });
+      fake.tell({ kind: "upsert", entry: worker(slug, "stale", "w1", "2026-12-10T10:00:00Z") });
+      fake.tell({ kind: "upsert", entry: worker(slug, "elsewhere", "w2") });
+      fake.tell({ kind: "upsert", entry: worker("other", "different") });
+
+      fake.tell({ kind: "upsert", entry: worker(slug, "fresh") });
+      await expect.poll(() => router.state.location.pathname).toBe(`/m/mission/${slug}`);
+      held.get(slug)?.({
+        kind: "ran",
+        code: 0,
+        out: "doer fresh of mission/late-reply: model claude",
+        err: "",
+      });
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+      expect(daemonCalls).toHaveLength(1);
+      expect(daemonCalls[0]).toContain(
+        `sendAgentMessage ["lead-${slug}","The human started a doer for this mission: fresh.`,
+      );
+      expect(asked).toHaveLength(1);
+      expect(doerAsked).toHaveLength(1);
+    } finally {
+      held.get(slug)?.({ kind: "failed", why: "closed" });
+      held.delete(slug);
+
+      await act(async () => page.unmount());
+      element.remove();
+      await tab.close();
+      await server.close();
+    }
+  });
+}
+
+test("uncertain delivery only checks, never repeats creation, and never redirects to another lead", async () => {
+  const slug = "unknown-start";
+  asked.length = doerAsked.length = daemonCalls.length = 0;
+  const { server, tab, element, page, fake, clock } = await mount();
+  try {
+    await open(element);
+    await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).toBeTruthy();
+    await fill(form(), slug, "Original goal", true);
+    fake.tell({ kind: "upsert", entry: lead(slug) });
+    await expect.poll(() => doerAsked.length).toBe(1);
+
+    await act(async () => clock.advance(6000));
+    await expect.poll(() => button("Check doer")).toBeTruthy();
+
+    await click(button("Check doer"));
+    await expect.poll(steps).toContain("doer failed");
+    expect(doerAsked).toHaveLength(1);
+
+    fake.tell({ kind: "upsert", entry: worker(slug, "first") });
+    fake.tell({ kind: "upsert", entry: worker(slug, "second") });
+    await expect.poll(() => tab.controller(agents).get().length).toBe(3);
+
+    await click(button("Check doer"));
+    await expect.poll(steps).toContain("doer failed");
+
+    fake.tell({ kind: "remove", id: "second" });
+    fake.tell({ kind: "remove", id: "lead-unknown-start" });
+    const other = lead(slug);
+    other.agent.id = "replacement";
+    fake.tell({ kind: "upsert", entry: other });
+    await expect
+      .poll(() =>
+        tab
+          .controller(agents)
+          .get()
+          .some((one) => one.id === "replacement"),
+      )
+      .toBe(true);
+
+    await click(button("Check doer"));
+    await expect.poll(() => dialog()?.textContent).toContain("original lead is unavailable");
+
+    expect(button("Start")).toBeUndefined();
+    expect(daemonCalls).toEqual([]);
+    expect(asked).toHaveLength(1);
+    expect(doerAsked).toHaveLength(1);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("a failed notification keeps scratch until resume sends its attachment and archives once", async () => {
+  asked.length = doerAsked.length = daemonCalls.length = 0;
+  const { server, tab, element, page, fake } = await mount();
+  try {
+    await open(element);
+    const source = lead("source");
+    source.agent.labels = { purpose: "scratch" };
+    fake.tell({ kind: "upsert", entry: source });
+    const result = tab.run(newMission, {
+      input: {
+        project: "mission",
+        slug: "scratch",
+        from: "lead-source",
+        goal: "Keep source",
+        doer: {},
+      },
+    });
+    await expect.poll(steps).toContain("lead waiting");
+    fake.tell({ kind: "upsert", entry: lead("scratch") });
+    await result;
+
+    await expect.poll(steps).toContain("doer failed");
+
+    expect(daemonCalls).toHaveLength(1);
+    await click(button("Retry notification"));
+    await expect.poll(steps).toContain("board waiting");
+    expect(form()).toBeNull();
+
+    expect(daemonCalls).toHaveLength(2);
+    server.controller(missions).set(row("scratch"));
+
+    await expect.poll(() => daemonCalls.at(-1)).toBe('archiveAgent ["lead-source"]');
+
+    expect(daemonCalls).toHaveLength(5);
+    expect(daemonCalls[0]).toBe(daemonCalls[1]);
+    expect(daemonCalls[2]).toBe("buildAgentForkContext");
+    expect(daemonCalls[3]).toContain("original.txt");
+    expect(doerAsked).toHaveLength(1);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("a closed or replaced doer blocks retrying the original notification", async () => {
+  const slug = "closed";
+  asked.length = doerAsked.length = daemonCalls.length = 0;
+  const { server, tab, element, page, fake } = await mount();
+  try {
+    await open(element);
+    await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).toBeTruthy();
+    await fill(form(), slug, "Keep this", true);
+    fake.tell({ kind: "upsert", entry: lead(slug) });
+    await expect.poll(steps).toContain("doer failed");
+
+    const old = worker(slug, "doer-closed");
+    old.agent.status = "closed";
+    fake.tell({ kind: "upsert", entry: old });
+    await expect.poll(() => tab.controller(agents).get().length).toBe(2);
+    await click(button("Retry notification"));
+    await expect.poll(() => dialog()?.textContent).toContain("original doer");
+
+    fake.tell({ kind: "remove", id: "doer-closed" });
+    fake.tell({ kind: "upsert", entry: worker(slug, "replacement") });
+    await expect
+      .poll(() =>
+        tab
+          .controller(agents)
+          .get()
+          .some((one) => one.id === "replacement"),
+      )
+      .toBe(true);
+    await click(button("Retry notification"));
+    await expect.poll(steps).toContain("doer failed");
+
+    expect(daemonCalls).toHaveLength(1);
+    expect(doerAsked).toHaveLength(1);
+    expect(asked).toHaveLength(1);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
 });

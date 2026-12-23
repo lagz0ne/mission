@@ -1,9 +1,9 @@
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
-import type { Called } from "@/paseo/contract";
+import type { Agent, Called } from "@/paseo/contract";
 import { leadOf } from "@/paseo/lead-of";
 import { go } from "@/paseo/state";
 
@@ -44,6 +44,7 @@ export const newMs = (runCapSeconds + 30) * 1000;
  * than slowMs.
  */
 export type Making = {
+  finish?: Finish;
   project: string;
   slug: string;
   step: MakeStep | "ready";
@@ -218,7 +219,7 @@ export const waitStep = operation({
   run: ({ agents, far, rows, making }, { input, clock }) => {
     const { project, slug } = input;
     const late = new AbortController();
-    return new Promise<{ kind: "seen" } | { kind: "let go" }>((done) => {
+    return new Promise<{ kind: "seen"; lead?: Agent } | { kind: "let go" }>((done) => {
       const stops: (() => void)[] = [];
       const candidates = () =>
         input.host
@@ -230,10 +231,10 @@ export const waitStep = operation({
       const look = () => {
         const now = making.get();
         // still the mission being made, and the step seen
-        const mine = now !== null && now.project === project && now.slug === slug;
+        const mine = now?.project === project && now.slug === slug;
         const seen =
           input.step === "lead"
-            ? candidates().some(
+            ? candidates().find(
                 (one) =>
                   one.labels.role === "lead" &&
                   one.labels.project === project &&
@@ -245,10 +246,11 @@ export const waitStep = operation({
             : rows
                 .get()
                 .some((one) => one.project === project && one.slug === slug && !one.retired);
+        const seenLead = () => (typeof seen === "object" ? seen : undefined);
         const out = !mine
           ? ({ kind: "let go" } as const)
           : seen
-            ? ({ kind: "seen" } as const)
+            ? ({ kind: "seen", lead: seenLead() } as const)
             : null;
         if (!out || late.signal.aborted) return;
 
@@ -307,90 +309,213 @@ const runNew = operation({
   },
 });
 
-/**
- * Tells the new mission's lead that a doer started (startDoer), by the app's own send: its one open lead (lead-of.ts),
- * as handOver picks it, and one that came after Start, so an old closed lead of the same mission is never woken.
- * Failed: the doer's step says so, with the words to tell it.
- */
-const tellLead = operation({
-  label: "board.makeDoerTell",
-  input: z.object({
-    project: z.string(),
-    slug: z.string(),
-    known: z.array(z.string()),
-    id: z.string(),
-  }),
-  depends: { tell: bridge.api["daemon.call"], agents: agents.controller, pick: leadOf, stepTo },
-  run: async ({ tell, agents, pick, stepTo }, { input: { project, slug, known, id } }) => {
-    const found = pick.agentOf(
-      pick.of({ project, slug, agents: agents.get(), far: [], reach: "on" }),
-    );
-    // an open one that came after Start: leadOf falls back to the newest closed lead, which is never woken here
-    const lead =
-      found?.status !== "closed" && found && !known.includes(found.id) ? found : undefined;
+/** An unfinished first assignment belongs to one lead and one create, even across dialog closes. */
+type Finish = {
+  project: string;
+  slug: string;
+  lead: string;
+  workspace: string;
+  created: string;
+  known: string[];
+  goal: string;
+  doer: Record<string, string>;
+  messageId: string;
+  from?: string;
+  check?: boolean;
+  id?: string;
+};
+
+/** Local assignments only. Recheck both ends of the handoff after each async boundary. */
+const roster = resource({
+  label: "board.makeRoster",
+  depends: { agents: agents.controller, pick: leadOf },
+  factory: ({ agents, pick }) => {
+    const matches = (task: Finish) =>
+      new Set(
+        agents
+          .get()
+          .filter(
+            (one) =>
+              one.labels.role === "doer" &&
+              one.labels.project === task.project &&
+              one.labels.mission === task.slug &&
+              one.workspaceId === task.workspace &&
+              one.status !== "closed" &&
+              task.workspace !== "" &&
+              !task.known.includes(one.id) &&
+              Date.parse(one.createdAt) >= Date.parse(task.created),
+          )
+          .map((one) => one.id),
+      );
+    return {
+      matches,
+      original: (task: Finish) => {
+        const one = pick.agentOf(
+          pick.of({
+            project: task.project,
+            slug: task.slug,
+            agents: agents.get(),
+            far: [],
+            reach: "on",
+          }),
+        );
+        return (
+          one?.id === task.lead && one.workspaceId === task.workspace && one.status !== "closed"
+        );
+      },
+      safe: (task: Finish, id: string) => {
+        const assigned = agents.get().find((one) => one.id === id);
+        const candidates = matches(task);
+        return assigned ? candidates.size === 1 && candidates.has(id) : candidates.size === 0;
+      },
+    };
+  },
+});
+
+/** A start is acknowledged by its CLI receipt or by a new local assignment while the reply is in flight. */
+const assignment = operation({
+  label: "board.makeAssignment",
+  depends: { agents: agents.controller, run: board.api["doer.run"], doerArgs, roster },
+  run: async ({ agents, run, doerArgs, roster }, { input, clock }: Operation.Ctx<Finish>) => {
+    const { project, slug, known, goal, doer } = input;
+    const unknown = {
+      why: "The mission is made. The doer start is unconfirmed. Check again without starting another.",
+      retry: false,
+    };
+    const current = roster.matches(input);
+    if (current.size > 0 || input.check) {
+      const [id] = current;
+      return current.size === 1 && id ? { id } : unknown;
+    }
+
+    const key = `${project}/${slug}`;
+    const brief = `The goal of ${key}: "${goal}". Your lead writes the mission page first, at the top of docs/handoff/${slug}.md. Do not change files until your lead sends you the first leg.`;
+    // A nonzero exit can follow creation. Only explicit preflight refusals allow another attempt.
+    const preflight =
+      /^mission: (?:the doer cap is full|mode \S+ is above the doer cap|cannot check the doer mode for )/m;
+    const receiptOf = (
+      result: Ran,
+    ): { id: string } | { why: string; retry: boolean } | undefined => {
+      if (result.kind !== "ran") return undefined;
+      const receipt = /^doer (\S+) of (\S+): /m.exec(result.out);
+      const id = receipt?.[1];
+      if (result.code === 0 && id && receipt[2] === key && !known.includes(id)) return { id };
+
+      const refused = () => result.code !== 0 && !result.out.trim() && preflight.test(result.err);
+      if (refused()) {
+        return {
+          why: `${result.err.trim()}\nThe mission is made: Actions can start a doer.`,
+          retry: true,
+        };
+      }
+      return undefined;
+    };
+    const late = new AbortController();
+    const command: Promise<Ran> = run
+      .run({
+        input: { command: "start", project, slug, brief, ...doerArgs.run({ input: doer }) },
+      })
+      .catch((error: unknown) => ({
+        kind: "failed",
+        why: error instanceof Error ? error.message : String(error),
+      }));
+
+    // Register after dispatch, then read once to cover synchronous updates. A delayed CLI reply has no send side effect.
+    const visible = Promise.withResolvers<{ id: string }>();
+    const look = () => {
+      const ids = roster.matches(input);
+      const [id] = ids;
+      if (ids.size === 1 && id) visible.resolve({ id });
+    };
+    const stop = agents.watch(look);
+    look();
+    try {
+      const timeout = clock.sleep(slowMs, late.signal).then(
+        () => unknown,
+        () => unknown,
+      );
+      const result = await Promise.race([command, visible.promise, timeout]);
+      if (!("kind" in result)) return result;
+      const confirmed = receiptOf(result);
+      if (confirmed) return confirmed;
+
+      const words = result.kind === "failed" ? result.why : (result.err + result.out).trim();
+      return await Promise.race([
+        visible.promise,
+        clock.sleep(5000, late.signal).then(
+          () => ({ ...unknown, why: `${words}\n${unknown.why}`.trim() }),
+          () => unknown,
+        ),
+      ]);
+    } finally {
+      stop();
+      late.abort();
+    }
+  },
+});
+
+/** Keep the original lead and the message id across retries. Never redirect a notification to a replacement. */
+const startDoer = operation({
+  label: "board.makeDoer",
+  depends: {
+    making: making.controller,
+    roster,
+    assignment,
+    tell: bridge.api["daemon.call"],
+    stepTo,
+  },
+  run: async (
+    { making, roster, assignment, tell, stepTo },
+    { input: finish }: Operation.Ctx<Finish>,
+  ) => {
+    const { project, slug } = finish;
+    const fail = (why: string, saved: Finish) => {
+      const now = making.get();
+      if (now?.project === project && now.slug === slug) {
+        making.set({ ...now, finish: saved });
+        stepTo.run({
+          input: { project, slug, step: "doer", failed: true, said: { kind: "failed", why } },
+        });
+      }
+      return false;
+    };
+    if (!roster.original(finish)) {
+      return fail("The original lead is unavailable. No message was sent.", finish);
+    }
+
+    const result = finish.id ? { id: finish.id } : await assignment.run({ input: finish });
+    if ("why" in result) return fail(result.why, { ...finish, check: !result.retry });
+    const { id } = result;
     const text = `The human started a doer for this mission: ${id}. Work as mediator: write Mode and Doer on the page, and send the doer its first leg when the page is ready.`;
-    const told: Called = lead
+    if (!roster.safe(finish, id)) {
+      return fail(
+        "The original doer is no longer the only active assignment. No message was sent.",
+        { ...finish, id },
+      );
+    }
+
+    const told: Called = roster.original(finish)
       ? await tell
           .run({
             input: {
               method: "sendAgentMessage",
-              args: [lead.id, text, { activeTurnBehavior: "queue" }],
+              args: [
+                finish.lead,
+                text,
+                { activeTurnBehavior: "queue", messageId: finish.messageId },
+              ],
             },
           })
           .catch((error: unknown) => ({
             kind: "failed",
             error: error instanceof Error ? error.message : String(error),
           }))
-      : { kind: "failed", error: "its lead is not in Paseo's list" };
-    if (told.kind === "done") return { kind: "started", id } as const;
-
-    const why = `The doer ${id} started, but the app could not tell its lead (${told.error}). Tell it: ${text}`;
-    stepTo.run({
-      input: { project, slug, step: "doer", failed: true, said: { kind: "failed", why } },
-    });
-    return { kind: "failed" } as const;
-  },
-});
-
-/**
- * Starts the new mission's doer once its lead is there: `mission doer start` with the brief the lead's page comes
- * first in; then its lead hears of it (tellLead). Failed: what the command said, and that the mission is made and
- * Actions can start a doer.
- */
-const startDoer = operation({
-  label: "board.makeDoer",
-  input: z.object({
-    project: z.string(),
-    slug: z.string(),
-    goal: z.string(),
-    known: z.array(z.string()),
-    doer: doerAsk,
-  }),
-  depends: { run: board.api["doer.run"], doerArgs, stepTo, tellLead },
-  run: async ({ run, doerArgs, stepTo, tellLead }, { input }) => {
-    const { project, slug, goal } = input;
-    const key = `${project}/${slug}`;
-    const brief = `The goal of ${key}: "${goal}". Your lead writes the mission page first, at the top of docs/handoff/${slug}.md. Do not change files until your lead sends you the first leg.`;
-    const ran: Ran = await run
-      .run({
-        input: { command: "start", project, slug, brief, ...doerArgs.run({ input: input.doer }) },
-      })
-      .catch((error: unknown) => ({
-        kind: "failed",
-        why: error instanceof Error ? error.message : String(error),
-      }));
-    // the command line's first line: "doer <id> of <key>: model ..."
-    const id =
-      ran.kind === "ran" && ran.code === 0 ? /^doer (\S+) of /m.exec(ran.out)?.[1] : undefined;
-    if (id) return tellLead.run({ input: { project, slug, known: input.known, id } });
-
-    const words = ran.kind === "failed" ? ran.why : `${ran.err}${ran.out}`.trim();
-    const said = {
-      kind: "failed",
-      why: `${words}\nThe mission is made: Actions can start a doer.`,
-    } as const;
-    stepTo.run({ input: { project, slug, step: "doer", failed: true, said } });
-    return { kind: "failed" } as const;
+      : { kind: "failed", error: "the original lead is unavailable" };
+    if (told.kind === "done") return true;
+    return fail(
+      `The doer ${id} started, but the app could not tell its lead (${told.error}). Tell it: ${text}`,
+      { ...finish, id },
+    );
   },
 });
 
@@ -407,32 +532,64 @@ const waitReady = operation({
     host: z.optional(z.string()),
     goal: z.string(),
     doer: z.optional(doerAsk),
+    from: z.optional(z.string()),
   }),
-  depends: { open: newOpen.controller, newFor: newFor.controller, stepTo, waitStep, startDoer, go },
-  run: async ({ open, newFor, stepTo, waitStep, startDoer, go }, { input }) => {
+  depends: {
+    open: newOpen.controller,
+    newFor: newFor.controller,
+    stepTo,
+    waitStep,
+    startDoer,
+    go,
+    handOver,
+    newFrom: newFrom.controller,
+    making: making.controller,
+    agents: agents.controller,
+  },
+  run: async (
+    { open, newFor, stepTo, waitStep, startDoer, go, handOver, newFrom, making, agents },
+    { input, random },
+  ) => {
     const { project, slug, known, doer } = input;
-    // the doer's step only when its Doer is on
-    const steps = (["lead", "doer", "board"] as const).filter((one) => one !== "doer" || doer);
-    for (const step of steps) {
+    // Open anyway keeps the original scratch behavior. A failed Doer step must leave the source intact.
+    const complete = async () => {
+      if (!input.from) return;
+      await handOver.run({ input: { project, slug, from: input.from, host: input.host } });
+      if (newFrom.get() === input.from) newFrom.set("");
+    };
+    const wait = (step: "lead" | "board") => {
       stepTo.run({ input: { project, slug, step, failed: false } });
-      // the doer, once its lead is there: one that does not start stops here (its step says what was said); the
-      // mission stays
-      if (step === "doer") {
-        const started = await startDoer.run({
-          input: { project, slug, goal: input.goal, known, doer: doer ?? {} },
-        });
-        if (started.kind === "failed") return { kind: "let go" } as const;
-        continue;
-      }
+      return waitStep.run({ input: { project, slug, step, known, host: input.host } });
+    };
+    const prepare = (lead?: Agent): Finish | undefined => {
+      if (!doer || !lead) return;
+      return {
+        project,
+        slug,
+        goal: input.goal,
+        doer,
+        from: input.from,
+        lead: lead.id,
+        workspace: lead.workspaceId,
+        created: lead.createdAt,
+        known: [...new Set([...known, ...agents.get().map((one) => one.id)])],
+        messageId: random.uuid(),
+      };
+    };
 
-      const out = await waitStep.run({ input: { project, slug, step, known, host: input.host } });
-      switch (out.kind) {
-        case "let go":
-          return out;
-        case "seen":
-          break;
-      }
+    let finish = making.get()?.finish;
+    if (!finish) {
+      const out = await wait("lead");
+      if (out.kind === "let go") return complete();
+      finish = prepare(out.lead);
     }
+
+    if (finish) {
+      stepTo.run({ input: { project, slug, step: "doer", failed: false } });
+      if (!(await startDoer.run({ input: finish }))) return;
+    }
+    const listed = await wait("board");
+    if (listed.kind === "let go") return complete();
 
     stepTo.run({ input: { project, slug, step: "ready", failed: false } });
     if (open.get()) {
@@ -440,7 +597,7 @@ const waitReady = operation({
       newFor.set("");
       go(`/m/${project}/${slug}`);
     }
-    return { kind: "ready" } as const;
+    return complete();
   },
 });
 
@@ -484,12 +641,10 @@ export const newMission = operation({
     stepTo,
     waitReady,
     failWords,
-    handOver,
-    newFrom: newFrom.controller,
     draft: newDraft.controller,
   },
   run: async (
-    { making, agents, far, runNew, stepTo, waitReady, failWords, handOver, newFrom, draft },
+    { making, agents, far, runNew, stepTo, waitReady, failWords, draft },
     { input, clock },
   ) => {
     // the scratch chat it is for stays here: mission new is asked only for the mission
@@ -528,13 +683,8 @@ export const newMission = operation({
       // only the draft it was made of: one edited while mission new ran is kept (each edit is a new draft)
       draft.update((now) => (now === sent ? { from: "", slug: "", goal: null } : now));
       await waitReady.run({
-        input: { project, slug, known, host: asking.host, goal: asking.goal, doer },
+        input: { project, slug, known, host: asking.host, goal: asking.goal, doer, from },
       });
-      // from a scratch chat: its lead gets that chat, and the next New mission is for none
-      if (from) {
-        await handOver.run({ input: { project, slug, from, host: asking.host } });
-        newFrom.set("");
-      }
       return { ...told, project, slug };
     } catch (error) {
       const what = error instanceof Error ? error.message : String(error);
@@ -545,6 +695,23 @@ export const newMission = operation({
       stepTo.run({ input: { project, slug, step, failed: true, said } });
       return { ...said, project, slug };
     }
+  },
+});
+
+/** Resume just the unfinished Doer step, using the saved brief and identity even after reopening. */
+export const resumeDoer = operation({
+  label: "board.resumeDoer",
+  input: mission,
+  depends: { making: making.controller, waitReady },
+  run: async ({ making, waitReady }, { input }) => {
+    const now = making.get();
+    if (!now?.failed || !now.finish || now.project !== input.project || now.slug !== input.slug) {
+      return;
+    }
+
+    const { goal, doer, from, known } = now.finish;
+    making.set({ ...now, failed: false, said: null });
+    await waitReady.run({ input: { ...input, known, goal, doer, from } });
   },
 });
 

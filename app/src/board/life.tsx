@@ -62,6 +62,7 @@ import {
   newDraft,
   newHost,
   newMission,
+  resumeDoer,
   newOpen,
   pickNewHost,
   letGo,
@@ -1213,9 +1214,10 @@ function MakingFailed({ now }: { now: Making }) {
   return (
     <>
       {now.said ? <Said ran={now.said} /> : null}
-      {/* the doer did not start: the mission is made, with its lead; it opens from here */}
+      {/* The mission and lead exist even when the doer handoff is incomplete. */}
       {now.step === "doer" ? (
         <Button
+          type="button"
           size="sm"
           className="self-start"
           onClick={() => anyway.run({ input: { project: now.project, slug: now.slug } })}
@@ -1290,7 +1292,9 @@ export function NewMission() {
   const keepDraft = useRun(keepNewDraft);
   // a create on its way: no second Start, and no reset when the dialog opens again
   const going = useData(making, (now) => now !== null && now.step !== "ready" && !now.failed);
-  const busy = going || life.status === "pending";
+  const retry = useRun(resumeDoer);
+  const pending = useData(making, (now) => now?.finish);
+  const busy = going || life.status === "pending" || retry.status === "pending";
 
   return (
     <Dialog
@@ -1322,82 +1326,111 @@ export function NewMission() {
         form="new-mission"
         title="New mission"
         description="A lead will draft the mission page and ask you to review it."
-        action="Start"
+        action={
+          pending
+            ? pending.id
+              ? "Retry notification"
+              : pending.check
+                ? "Check doer"
+                : "Retry doer"
+            : "Start"
+        }
         busy={busy}
       >
-        <Suspense fallback={null}>
-          <NewProject />
-        </Suspense>
-        <form
-          id="new-mission"
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (busy) return;
-            const form = new FormData(event.currentTarget);
-            const [project = "", slug = "", goal = ""] = ["project", "slug", "goal"].map((name) => {
-              const field = form.get(name);
-              return typeof field === "string" ? field.trim() : "";
-            });
+        {pending ? (
+          <form
+            id="new-mission"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy) retry.run({ input: { project: pending.project, slug: pending.slug } });
+            }}
+          >
+            <p className="text-sm font-medium">
+              {pending.project}/{pending.slug}
+            </p>
+            <MakingSteps />
+          </form>
+        ) : (
+          <>
+            <Suspense fallback={null}>
+              <NewProject />
+            </Suspense>
+            <form
+              id="new-mission"
+              className="flex flex-col gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (busy) return;
+                const form = new FormData(event.currentTarget);
+                const [project = "", slug = "", goal = ""] = ["project", "slug", "goal"].map(
+                  (name) => {
+                    const field = form.get(name);
+                    return typeof field === "string" ? field.trim() : "";
+                  },
+                );
 
-            const long = form.get("runs") === "long";
-            const main = form.get("where") === "main";
-            const [from, host] = ["from", "host"].map((name) => {
-              const field = form.get(name);
-              return typeof field === "string" ? field : "";
-            });
-            // the Doer, on: its picks as they are ("": the default)
-            const doer =
-              form.get("doer") === "on"
-                ? Object.fromEntries(
-                    ["provider", "model", "effort", "mode"].map((name) => {
-                      const field = form.get(name);
-                      return [name, typeof field === "string" ? field : ""];
-                    }),
-                  )
-                : undefined;
-            life.run({
-              input: {
-                project,
-                slug,
-                goal,
-                long,
-                main,
-                host: host || undefined,
-                ...(from ? { from } : {}),
-                doer,
-              },
-            });
-          }}
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <ProjectField />
-            <ServerField onPick={(server) => pickHost.run({ input: server })} />
-          </div>
-          <label className="flex flex-col gap-1.5 text-sm">
-            Slug
-            <Input
-              name="slug"
-              required
-              defaultValue={typedSlug}
-              onInput={(event) =>
-                keepDraft.run({ input: { from: draftFrom, field: "slug", text: event.currentTarget.value } })
-              }
-              pattern="[a-z0-9][a-z0-9._\-]{0,63}"
-              placeholder="short-name"
-              autoComplete="off"
-              autoCapitalize="none"
-            />
-          </label>
-          <GoalField />
-          <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
-            {choices.map((one) => (
-              <Choice key={one.name} {...one} />
-            ))}
-          </div>
-          <DoerPart />
-          <MakingSteps />
-        </form>
+                const long = form.get("runs") === "long";
+                const main = form.get("where") === "main";
+                const [from, host] = ["from", "host"].map((name) => {
+                  const field = form.get(name);
+                  return typeof field === "string" ? field : "";
+                });
+                // the Doer, on: its picks as they are ("": the default)
+                const doer =
+                  form.get("doer") === "on"
+                    ? Object.fromEntries(
+                        ["provider", "model", "effort", "mode"].map((name) => {
+                          const field = form.get(name);
+                          return [name, typeof field === "string" ? field : ""];
+                        }),
+                      )
+                    : undefined;
+                life.run({
+                  input: {
+                    project,
+                    slug,
+                    goal,
+                    long,
+                    main,
+                    host: host || undefined,
+                    ...(from ? { from } : {}),
+                    doer,
+                  },
+                });
+              }}
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <ProjectField />
+                <ServerField onPick={(server) => pickHost.run({ input: server })} />
+              </div>
+              <label className="flex flex-col gap-1.5 text-sm">
+                Slug
+                <Input
+                  name="slug"
+                  required
+                  defaultValue={typedSlug}
+                  onInput={(event) =>
+                    keepDraft.run({
+                      input: { from: draftFrom, field: "slug", text: event.currentTarget.value },
+                    })
+                  }
+                  pattern="[a-z0-9][a-z0-9._\-]{0,63}"
+                  placeholder="short-name"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                />
+              </label>
+              <GoalField />
+              <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
+                {choices.map((one) => (
+                  <Choice key={one.name} {...one} />
+                ))}
+              </div>
+              <DoerPart />
+              <MakingSteps />
+            </form>
+          </>
+        )}
       </CreateDialog>
     </Dialog>
   );
