@@ -60,7 +60,9 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     let names = {};
     try { names = parseNames(text); } catch (x) { throw new Die(x instanceof Error ? x.message : String(x)); }
     // an agent gives the key: its labels, grants and tokens are of keys
-    const step = nameStep(argv, names, (k) => existsSync(`${dir}/${k}.jsonl`), { agent: (deps.agentId ?? "") !== "" });
+    const step = nameStep(argv, names, (k) => existsSync(`${dir}/${k}.jsonl`), { agent: (deps.agentId ?? "") !== "",
+      // a mission is a ledger or a handoff file, as split finds it
+      isMission: (k) => { const [p = "", s = ""] = k.split("/"), pd = deps.cfg.projects[p] ?? ""; return existsSync(`${dir}/${k}.jsonl`) || (pd !== "" && existsSync(`${pd}/docs/handoff/${s}.md`)); } });
     if (step.refuse) throw new Die(step.refuse);
     if (step.line) c.w(step.line);
     const cmd = Object.hasOwn(COMMANDS, step.argv[0] ?? "") ? COMMANDS[step.argv[0] ?? ""] : null;

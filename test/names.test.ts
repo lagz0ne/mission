@@ -65,9 +65,24 @@ describe("names.json, read", () => {
     expect(nameStep(["send", "create/gym", "hi"], n, has, a)).toEqual({ argv: ["send", "create/gym", "hi"] });
     expect(nameStep(["retire", "create/gym"], n, has, a)).toEqual({ argv: ["retire", "create/gym"] });
   });
-  test("a shown name that is a mission's own key, and a reporter name, are refused", () => {
+  test("a stdio tool call with no agent id gives the key, and gets no old-ledger key either", () => {
+    const n = parseNames(j(NAMES)), has = (k: string) => k === "create/gym", t = { agent: false, keysOnly: true };
+    expect(nameStep(["retire", "create/gym"], n, has, t).refuse).toBe("create/gym is merged into create/agent-talk. Use: mission retire create/agent-talk");
+    expect(nameStep(["send", "create/gym", "hi"], n, has, t).refuse).toBe("create/gym is a name of create/tool-max; a tool call gives the key: mission send create/tool-max");
+    expect(nameStep(["road", "create/agent-talk"], n, has, t).refuse).toBe("create/agent-talk is a name of create/tool-max; a tool call gives the key: mission road create/tool-max");
+    expect(nameStep(["road", "create/gym"], n, has, t).line).toStartWith("create/gym is merged into create/agent-talk");
+    expect(nameStep(["road", "create/tool-max"], n, has, t)).toEqual({ argv: ["road", "create/tool-max"] });
+  });
+  test("a shown name that is a mission already refuses every command; a reporter name is refused", () => {
     const n = parseNames(j({ "create/gym": { key: "create/tool-max", show: true } })), has = (k: string) => k === "create/gym";
-    expect(nameStep(["retire", "create/gym"], n, has).refuse).toBe("names.json: create/gym is a mission's own key, so it cannot be a shown name of create/tool-max. Mend names.json.");
+    const msg = "names.json: create/gym is a mission already, so it cannot be a shown name of create/tool-max. Mend names.json.";
+    expect(nameStep(["retire", "create/gym"], n, has).refuse).toBe(msg);
+    expect(nameStep(["road", "create/tool-max"], n, has).refuse).toBe(msg);
+    expect(nameStep(["status"], n, has).refuse).toBe(msg);
+    // a mission with only its handoff file counts too
+    const h = parseNames(j({ "create/film": { key: "create/tool-max", show: true } })), none = () => false;
+    expect(nameStep(["road", "create/tool-max"], h, none, { agent: false, isMission: (k) => k === "create/film" }).refuse).toBe("names.json: create/film is a mission already, so it cannot be a shown name of create/tool-max. Mend names.json.");
+    expect(nameStep(["road", "create/tool-max"], h, none)).toEqual({ argv: ["road", "create/tool-max"] });
     expect(() => parseNames(j({ "create/reporter": { key: "create/x" } }))).toThrow("a reporter has no other name");
     expect(() => parseNames(j({ "create/x": { key: "create/reporter" } }))).toThrow("a reporter has no other name");
   });
@@ -111,11 +126,11 @@ for (const [core, cmd] of CORES) {
       expect([readFileSync(join(w.led, "create", "tool-max.jsonl"), "utf8"), readFileSync(join(w.led, "create", "gym.jsonl"), "utf8")]).toEqual(before);
     });
 
-    test("a call of the stdio mission tools gives keys, as an agent", () => {
+    test("a call of the stdio mission tools gives keys", () => {
       const w = world(), r = runAs(cmd, w, { MISSION_VIA: "mcp" }, "road", "create/production-readiness");
       if (cmd[0] === "bun") {
         expect(r.code).not.toBe(0);
-        expect(r.err).toContain("create/production-readiness is a name of create/throughput; an agent gives the key: mission road create/throughput");
+        expect(r.err).toContain("create/production-readiness is a name of create/throughput; a tool call gives the key: mission road create/throughput");
       }
       expect(runAs(cmd, w, { MISSION_VIA: "mcp" }, "road", "create/throughput").code).toBe(0);
     });

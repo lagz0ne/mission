@@ -19,7 +19,7 @@ import { missionPort } from "../server/mission-port.ts";
 import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
-import { nameStep, parseNames } from "../shared/names.ts";
+import { namesFileAt, portArgvOf } from "../server/names-file.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config, Host } from "../src/mission/types.ts";
@@ -221,10 +221,7 @@ const daemon = resource({
 let code = 1, failed = false;
 const argv = process.argv.slice(2);
 // names.json, read once (rename): the command and its port see the same names; the port gets the argv the command ran with
-const namesFile = ((): { text: string | null } | { error: string } => {
-  try { return { text: readFileSync(join(cfg.ledgerDir, "names.json"), "utf8") }; }
-  catch (x) { return x instanceof Error && "code" in x && x.code === "ENOENT" ? { text: null } : { error: "names.json cannot be read. Mend it by hand." }; }
-})();
+const namesFile = namesFileAt(cfg.ledgerDir);
 let portArgv = argv;
 // mission doctor: the dependencies first (server/deps-check.ts). One missing: its lines and exit 2, before the daemon is
 // read; none: no line, and the doctor runs as before.
@@ -271,8 +268,8 @@ else {
     // this program: the server spawned this call with its own binary (and script), so it must be the same (codex round 2)
     me: { exe: procFs.exe(process.pid), script: a1 !== "" && !a1.startsWith("/$bunfs/") && /\.[cm]?[jt]s$/.test(a1) ? procFs.script(process.pid) : "" } });
   // a caller that gives keys, as src/mission/index.ts reads it: an agent, a far lead or doer, a sender, a tool call
-  const keysOnly = env.MISSION_VIA === "mcp", keysCaller = Boolean((farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "") || remote !== undefined || farDoer || viaTool || Boolean(env.MISSION_FAR_SENDER) || keysOnly;
-  if ("text" in namesFile) try { portArgv = nameStep(argv, parseNames(namesFile.text), (k) => existsSync(join(cfg.ledgerDir, `${k}.jsonl`)), { agent: keysCaller }).argv; } catch { /* the command stops with it first */ }
+  const keysOnly = env.MISSION_VIA === "mcp", keysCaller = Boolean((farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "") || remote !== undefined || farDoer || viaTool || Boolean(env.MISSION_FAR_SENDER);
+  portArgv = portArgvOf(argv, namesFile, cfg.ledgerDir, cfg.projects, { agent: keysCaller, keysOnly });
   try {
     code = await live.run(app.main, { input: { argv, namesFile, ...(keysOnly ? { keysOnly: true } : {}), agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(viaTool ? { tool: true } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues

@@ -34,13 +34,19 @@ const main = operation({
       // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
       const h = d.host.get(), dir = d.cfg.ledgerDir;
       let names = {};
-      const nf = `${dir}/names.json`, there = (h.list(dir) ?? []).includes("names.json"), given = input.namesFile;
+      const nf = `${dir}/names.json`, listed = h.list(dir), given = input.namesFile;
       if (given && "error" in given) throw new Die(given.error);
+      // a ledger folder that is there but cannot be listed could hide names.json: stop (codex round 3)
+      if (!given && listed === null && h.isDir(dir)) throw new Die("the ledger folder cannot be read, so names.json cannot be either");
+      const there = (listed ?? []).includes("names.json");
       const text = given ? given.text : there ? h.read(nf) : null;
       if (!given && there && text === null) throw new Die("names.json cannot be read. Mend it by hand.");
       try { names = parseNames(text); } catch (x) { throw new Die(x instanceof Error ? x.message : String(x)); }
       // an agent gives the key: its labels, grants and tokens are of keys
-      const step = nameStep(input.argv, names, (k) => h.exists(`${dir}/${k}.jsonl`), { agent: input.agentId !== "" || input.tool === true || input.sender !== undefined || input.remote !== undefined || input.farDoer === true || input.keysOnly === true });
+      const step = nameStep(input.argv, names, (k) => h.exists(`${dir}/${k}.jsonl`), {
+        agent: input.agentId !== "" || input.tool === true || input.sender !== undefined || input.remote !== undefined || input.farDoer === true, keysOnly: input.keysOnly === true,
+        // a mission is a ledger or a handoff file, as split finds it
+        isMission: (k) => { const [p = "", s = ""] = k.split("/"), pd = d.cfg.projects[p] ?? ""; return h.exists(`${dir}/${k}.jsonl`) || (pd !== "" && h.exists(`${pd}/docs/handoff/${s}.md`)); } });
       if (step.refuse) throw new Die(step.refuse);
       if (step.line) h.say(step.line);
       const [c = "", ...a] = step.argv;
