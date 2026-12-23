@@ -66,9 +66,9 @@ const envOf = (home: string, ledgers: string) => {
   if (process.env.TMPDIR) env.TMPDIR = process.env.TMPDIR;
   return env;
 };
-const join_ = (w: { home: string; dir: string; live: string }, more: string[] = []) => spawnSync("bun",
+const join_ = (w: { home: string; dir: string; live: string }, more: string[] = [], env: Record<string, string> = {}) => spawnSync("bun",
   [join(ROOT, "scripts/join-missions.ts"), w.dir, "--into", "create/a", "--from", "create/b=bx", "--keep-by", "paseo-70fdd9d", "--omit", "create/b:omitme", "--now", NOW, ...more],
-  { cwd: ROOT, env: envOf(w.home, w.live), encoding: "utf8" });
+  { cwd: ROOT, env: { ...envOf(w.home, w.live), ...env }, encoding: "utf8" });
 const lines = (f: string) => readFileSync(f, "utf8").split("\n").filter((x) => x !== "").map((x) => JSON.parse(x) as L);
 const mission = (w: { home: string; dir: string }, ...args: string[]) => spawnSync("bun", [join(ROOT, "cmds/mission.ts"), ...args],
   { cwd: w.home, env: envOf(w.home, w.dir), encoding: "utf8" });
@@ -104,7 +104,9 @@ describe("join-missions", () => {
     expect(notes.map((l) => [l.leg, l.text])).toContainEqual(["bx.work", "decided: (from create/b, 12-20 03:11, paseo-1ca7841) (lead) one slice"]);
     expect(notes.map((l) => [l.leg, l.text])).toContainEqual(["bx.work", "(from create/b, 12-20 03:12, paseo-1ca7841) a plain note"]);
     // human: and decided: notes of done legs go on the parent; other notes of done legs stay
-    expect(notes.map((l) => [l.leg, l.text])).toContainEqual(["bx", "human: (12-20 03:02) (from create/b leg old-done, 12-20 03:02, paseo-1ca7841) keep the blue"]);
+    // a replaced human: note comes without its kind word in front; the replacing one names its mission
+    expect(notes.map((l) => [l.leg, l.text])).toContainEqual(["bx", "(replaced in create/b) human: (12-20 03:02) (from create/b leg old-done, 12-20 03:02, paseo-1ca7841) keep the blue"]);
+    expect(notes.map((l) => [l.leg, l.text])).toContainEqual(["bx.work", "human: (replaced 12-20 03:02 in create/b) (from create/b, 12-20 03:12, paseo-1ca7841) keep the red"]);
     expect(notes.some((l) => String(l.text).includes("a plain fact"))).toBe(false);
     expect(notes.map((l) => [l.leg, l.text])).toContainEqual(["bx", "human: (from create/b leg old-done, 12-20 03:12, paseo-1ca7841) indented words"]);
     // the open stream with its check; a closed one stays
@@ -120,7 +122,7 @@ describe("join-missions", () => {
     const cuts = lines(join(w.dir, "create", "b.jsonl")).slice(SOURCE.length);
     expect(cuts.map((l) => [l.kind, l.leg, l.state, l.text])).toEqual([
       ["leg", "work", "cut", "moved to create/a bx.work"], ["leg", "after-work", "cut", "moved to create/a bx.after-work"],
-      ["leg", "q", "cut", "moved to create/a bx.q"], ["leg", "par", "cut", "moved to create/a bx.par"], ["leg", "kid", "cut", "moved to create/a bx.kid"],
+      ["leg", "q", "cut", "moved to create/a bx.q"], ["leg", "kid", "cut", "moved to create/a bx.kid"], ["leg", "par", "cut", "moved to create/a bx.par"],
     ]);
     expect(r.stdout).toContain("left in create/b: mine, mine-kid, took (paseo-70fdd9d works on it), omitme (--omit)");
     expect(r.stdout).toContain("undo");
@@ -219,18 +221,69 @@ describe("join-missions", () => {
     const r = join_(w);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("finished a join cut short");
+    expect(r.stdout).toContain("truncate -s");
     for (const k of ["a", "b"]) expect(readFileSync(join(w.dir, "create", `${k}.jsonl`), "utf8")).toBe(readFileSync(join(clean.dir, "create", `${k}.jsonl`), "utf8"));
+  });
+
+  test("a run cut short is finished only with the same choices", () => {
+    const w = world();
+    expect(join_(w, [], { MISSION_JOIN_CRASH_AFTER: "1" }).status).toBe(3);
+    const b = readFileSync(join(w.dir, "create", "b.jsonl"), "utf8"), r = join_(w, ["--keep", "create/b:q"]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("cut short with other choices");
+    expect(readFileSync(join(w.dir, "create", "b.jsonl"), "utf8")).toBe(b);
   });
 
   test("a run cut short is refused when a ledger changed after its plan", () => {
     const w = world(), f = join(w.dir, "create", "b.jsonl");
-    const cut = spawnSync("bun", [join(ROOT, "scripts/join-missions.ts"), w.dir, "--into", "create/a", "--from", "create/b=bx", "--now", NOW],
-      { cwd: ROOT, env: { ...envOf(w.home, w.live), MISSION_JOIN_CRASH_AFTER: "1" }, encoding: "utf8" });
-    expect(cut.status).toBe(3);
+    expect(join_(w, [], { MISSION_JOIN_CRASH_AFTER: "1" }).status).toBe(3);
     writeFileSync(f, readFileSync(f, "utf8") + note("2026-12-23T05:30:00Z", LEAD, "work", "written after the plan") + "\n");
     const before = readFileSync(f, "utf8"), r = join_(w);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("changed after the plan");
     expect(readFileSync(f, "utf8")).toBe(before);
+  });
+
+  test("a copied (replaces T) never hides a human: note of the road", () => {
+    const w = world(), f = join(w.dir, "create", "a.jsonl");
+    writeFileSync(f, readFileSync(f, "utf8") + note("2026-12-20T03:02:00Z", "paseo-5e823ed", "own", "human: (12-20 03:02) the road's own word") + "\n");
+    expect(join_(w).status).toBe(0);
+    expect(mission(w, "road", "create/a", "--memory").stdout).toContain("the road's own word");
+  });
+
+  test("two things of one join never get the same name", () => {
+    const w = world();
+    writeFileSync(join(w.dir, "create", "c.jsonl"), leg("2026-12-20T03:00:00Z", LEAD, "y", "next", "one") + "\n");
+    const before = readFileSync(join(w.dir, "create", "a.jsonl"), "utf8"), r = join_(w, ["--from", "create/c=bx.work"]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("get the name bx.work");
+    expect(readFileSync(join(w.dir, "create", "a.jsonl"), "utf8")).toBe(before);
+  });
+
+  test("a new life of a moved leg does not fold into the leg the road got before", () => {
+    const w = world(), f = join(w.dir, "create", "b.jsonl");
+    expect(join_(w).status).toBe(0);
+    writeFileSync(f, readFileSync(f, "utf8") + leg("2026-12-23T06:00:00Z", LEAD, "work", "next", "other work, same name") + "\n");
+    const r = join_(w);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("older life of create/b work");
+  });
+
+  test("a parent with a done leg under it moves: as the command wants, the done leg is taken out first", () => {
+    const w = world(), f = join(w.dir, "create", "b.jsonl");
+    writeFileSync(f, readFileSync(f, "utf8") + leg("2026-12-20T03:30:00Z", LEAD, "kid2", "done", "shipped", { under: "par" }) + "\n");
+    expect(join_(w).status).toBe(0);
+    const cuts = lines(f).slice(SOURCE.length + 1).map((l) => [l.leg, l.state, l.under ?? null]);
+    expect(cuts.slice(-3)).toEqual([["kid2", "done", ""], ["kid", "cut", null], ["par", "cut", null]]);
+    expect(mission(w, "road", "create/b").status).toBe(0);
+  });
+
+  test("the road's lead may change the parent leg; a run again still adds nothing", () => {
+    const w = world(), f = join(w.dir, "create", "a.jsonl");
+    expect(join_(w).status).toBe(0);
+    writeFileSync(f, readFileSync(f, "utf8") + leg("2026-12-23T06:00:00Z", "paseo-5e823ed", "bx", "now", "working the moved legs") + "\n");
+    const a = readFileSync(f, "utf8"), r = join_(w);
+    expect(r.status).toBe(0);
+    expect(readFileSync(f, "utf8")).toBe(a);
   });
 });
