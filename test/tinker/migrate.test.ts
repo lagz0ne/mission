@@ -490,3 +490,27 @@ test("migrate: one stopped in its cutover (a kill) is undone by the next migrate
   expect(W2.held()).toBeUndefined();
   expect(W2.tokens()).toEqual([]);
 }));
+
+test("start with no --host while the lead is on another host: refused, by the host note and without it; nothing placed, nothing started", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  const bLead = W.tokens()[0]?.agentId ?? "";
+  const runs = () => [loadState(W.bState), loadState(W.cState)].flatMap((s) => s.calls.filter((c) => c.op === "run" || c.op === "wt-create"));
+  const before = runs().length, tokens0 = readFileSync(leadTokensFile(W.led), "utf8");
+  const refused = (r: { code: number; out: string }) => {
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`gamma/far has a lead on host hostb: ${bLead.slice(0, 7)}`);
+    expect(r.out).not.toContain("host: picked");
+    expect(runs()).toHaveLength(before);
+    expect(readFileSync(leadTokensFile(W.led), "utf8")).toBe(tokens0);
+  };
+  // the ledger's host note pins hostb: start goes there and finds its lead
+  refused(await W.run("start", "gamma/far"));
+  // no host note (a ledger from before f-place): not a fresh mission, so no pick; the start here finds the far lead
+  const file = join(W.led, "gamma", "far.jsonl");
+  writeFileSync(file, readFileSync(file, "utf8").split("\n").filter((l) => !l.includes('"text":"host: ')).join("\n"));
+  refused(await W.run("start", "gamma/far"));
+  // B's lead shown closed there: its token still holds, so still refused (a plain start never recovers)
+  W.setAgents(W.bState, { status: "closed" });
+  refused(await W.run("start", "gamma/far"));
+}));
