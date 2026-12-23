@@ -239,7 +239,7 @@ outside . files{3} lines{24}
 outside app files{516} lines{97455}
 outside bin files{5} lines{370}
 outside client files{3} lines{160}
-outside scripts files{51} lines{5572}
+outside scripts files{52} lines{5688}
 outside server files{77} lines{10142}
 outside shared files{3} lines{96}
 outside test files{151} lines{19837}
