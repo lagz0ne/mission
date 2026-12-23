@@ -86,18 +86,25 @@ export function survivorLine(live: readonly Agent[], day: string, page: string, 
 }
 
 // Each grant reserves one place until withdrawal. Its timestamp is the verified birth time.
+export function validBinding(b: { mission:string; agentId:string; serverId:string }) {
+  return /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(b.mission)
+    && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(b.agentId)
+    && typeof b.serverId === "string" && /^[A-Za-z0-9_-]+$/.test(b.serverId) && !["home","beside"].includes(b.serverId);
+}
+
 export function remoteSlots(raw: string | null, key: string): Entry[] {
   if (raw === null) return [];
   const entries = JSON.parse(raw).leads;
   if (!entries || typeof entries !== "object" || Array.isArray(entries)) throw new Error("invalid remote doer store");
-  const ids = new Map<string, string>();
-  for (const b of Object.values(entries) as { mission: string; agentId: string; at: string }[]) {
-    if (typeof b.mission !== "string" || !b.agentId || !Number.isFinite(Date.parse(b.at))) throw new Error("invalid remote assignment");
+  const ids = new Map<string, {at:string; serverId:string}>();
+  for (const b of Object.values(entries) as { mission: string; agentId: string; serverId:string; at: string }[]) {
+    if (!validBinding(b) || !Number.isFinite(Date.parse(b.at))) throw new Error("invalid remote assignment");
     if (b.mission !== key) continue;
-    if (ids.has(b.agentId) && ids.get(b.agentId) !== b.at) throw new Error("conflicting remote assignment");
-    ids.set(b.agentId, b.at);
+    const prior = ids.get(b.agentId);
+    if (prior && (prior.at !== b.at || prior.serverId !== b.serverId)) throw new Error("conflicting remote assignment");
+    ids.set(b.agentId, b);
   }
-  return [...ids].map(([id, created]) => ({ id, created }));
+  return [...ids].map(([id, b]) => ({ id, created:b.at }));
 }
 
 export function exactRoster(all: readonly Entry[], page: string) {
@@ -110,7 +117,7 @@ export function exactRoster(all: readonly Entry[], page: string) {
 export function mixedCap(local: readonly Entry[], remote: Entry[], page: string, me: string) {
   if (!remote.length) return null;
   const all = ordered([...local,...remote]);
-  const valid = all.length === local.length + remote.length && local.some(a => a.id === me) && exactRoster(all, page);
+  const valid = all.every(a => !!a.id && Number.isFinite(Date.parse(a.created))) && all.length === local.length + remote.length && local.some(a => a.id === me) && exactRoster(all, page);
   return valid ? "" : "check the complete Doer line and remote assignments: at most 3 doers";
 }
 
@@ -124,4 +131,12 @@ export function managementRefusal(remote: Entry[], sub: string, id = "") {
   if (sub === "start" || !remote.length) return "";
   if (!id) return "give --id for a local doer when a remote doer is assigned";
   return remote.some(x => x.id.startsWith(id)) ? "manage a remote doer on its own host" : "";
+}
+
+
+export function stopLine(live: readonly Agent[], remote: Entry[], day: string, page: string, ledger: readonly Record<string, unknown>[]) {
+  if (remote.some(r => !live.some(a => a.id === r.id && Date.parse(a.createdAt) === Date.parse(r.created)))) {
+    return "Remote roster unavailable. Verify all remaining doers before replacing the Doer line.";
+  }
+  return survivorLine(live, day, page, ledger);
 }

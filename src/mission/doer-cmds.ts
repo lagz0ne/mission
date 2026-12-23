@@ -1,5 +1,5 @@
 import { pageText } from "./doer-cap.ts";
-import { remoteSlots, managementRefusal, doerLine, priorReason, survivorLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
+import { remoteSlots, managementRefusal, doerLine, priorReason, stopLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); up to three with --second and --third. stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
@@ -334,7 +334,7 @@ export const doerStart = operation({
 /** doer stop: log each open stream of the doer's legs, end its turn, revoke it, archive it. */
 export const doerStop = operation({
   label: "doer.stop",
-  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, treeEnd, farGone, pageText, lock },
+  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, treeEnd, farGone, pageText, lock, cfg },
   run: async (d, { input: { m, id, why, far, port }, clock }: Operation.Ctx<{ m: Mission; id: string; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const free = await d.lock.run({ input: m });
     try {
@@ -364,7 +364,7 @@ export const doerStop = operation({
     h.say(`doer ${doer.id} of ${key} stopped: ${open.length} open ${open.length === 1 ? "stream" : "streams"} logged, revoked, archived`);
     await d.treeEnd.run({ input: { m, doer } });
     h.say(`Take it off the page's Doer: line: ${doer.id}`);
-    h.say(survivorLine(d.liveDoers.run({ input: { A, m } }).filter(a => a.id !== doer.id), d.text.iso(clock.currentTimeMillis()).slice(0,10), d.pageText.run({ input: m }), d.readLedger.run({ input: f })));
+    h.say(stopLine(d.liveDoers.run({ input: { A, m } }).filter(a => a.id !== doer.id), remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key), d.text.iso(clock.currentTimeMillis()).slice(0,10), d.pageText.run({ input: m }), d.readLedger.run({ input: f })));
     } finally { await free(); }
   },
 });

@@ -21,6 +21,7 @@ import { loadConfig } from "../../server/core/config.ts";
 import { type Ctx, scope } from "../../server/core/ctx.ts";
 import { doerCapSays } from "../../server/core/pair.ts";
 import { rulesLead } from "../../server/core/texts.ts";
+import { gate } from "../../server/core/who.ts";
 import { doerCap } from "../../src/mission/doer-cap.ts";
 import { rulesLead as appRulesLead } from "../../src/mission/texts.ts";
 
@@ -166,6 +167,10 @@ test("the plugin's core refuses the same at its gate", async () => {
   expect(() => scope(ctx("doer-one3"), m)).not.toThrow();
   expect((await mission(["note", "proj/one", "build", "found: third"], "doer-one3")).status).toBe(0);
   expect(() => scope(ctx("lead-one1"), m)).not.toThrow();
+  agent("helper-four", { project:"proj",mission:"one",role:"helper" }, "2026-12-22T04:00:00Z");
+  handoff("Doer: helper-four (12-22); second: doer-one2 (12-22) app; third: doer-one3 (12-22) CLI");
+  expect(() => gate(ctx("helper-four"),m,{cmd:"note",leg:"build"})).toThrow("at most 3");
+  expect((await mission(["note","proj/one","build","found: fourth"],"helper-four")).stderr).toContain("at most 3");
 });
 
 test("a doer at rest (Paseo says closed: its turn ended) keeps its place until it is archived, in both cores", async () => {
@@ -197,13 +202,16 @@ test("page-only grants need independent reasons and surviving agents are renumbe
   expect(priorReason(b,"",[record,{...record, kind:"note",slotReason:"wrong"}])).toBe("build UI");
 });
 
-import { mixedCap, remoteSlots, managementRefusal } from "../../shared/doer-slots.ts";
+import { stopLine, mixedCap, remoteSlots, managementRefusal } from "../../shared/doer-slots.ts";
 test("a registered remote assignment counts once at home and cannot be managed there", () => {
-  const b = { mission:"p/m", agentId:"ccccccc3",at:"2026-12-23" };
+  const b = { mission:"p/m", serverId:"srv-test",agentId:"ccccccc3-1111-4111-8111-111111111111",at:"2026-12-23" };
   const far = remoteSlots(JSON.stringify({ leads: { first:b, second:b } }), "p/m");
   expect(far).toEqual([{id:b.agentId,created:b.at}]);
   const page = "Doer: aaaaaaa1; second: bbbbbbb2 app; third: ccccccc3 docs";
-  const local = ["aaaaaaa1","bbbbbbb2"].map(id => ({id,created:""}));
+  const local = ["aaaaaaa1","bbbbbbb2"].map(id => ({id,created:"2026-12-22"}));
+  expect(() => remoteSlots(JSON.stringify({ leads: { first:b, second:{...b,serverId:"other"} } }),"p/m")).toThrow("conflicting");
+  expect(mixedCap(local.map(a=>({...a,created:""})),far,page,local[0]!.id)).toContain("at most");
+  expect(stopLine([],far,"2026-12-23",page,[])).toContain("unavailable");
   expect(mixedCap(local, far, page, local[0]!.id)).toBe("");
   expect(mixedCap(local, far, page.replace("aaaaaaa1","ccccccc3"),local[0]!.id)).toContain("at most");
   expect(mixedCap(local, [...far,local[0]!],page,local[0]!.id)).toContain("at most");

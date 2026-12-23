@@ -1,12 +1,12 @@
 import { flock } from "./core/lock.ts";
 // Home-issued doer capabilities. This store is never consulted by lead discovery or by a proxy.
-import { exactRoster, ordered, uniqueDoers } from "../shared/doer-slots.ts";
+import { validBinding, exactRoster, ordered, uniqueDoers } from "../shared/doer-slots.ts";
 import type { Config } from "./core/config.ts";
 import { leadOf } from "./core/who.ts";
 import { worktreeOf } from "./core/ctx.ts";
 import { pageText } from "./core/pair.ts";
 import type { PortAgent } from "./core/port.ts";
-import { MISSION, tokenStore, farLeadIdOf } from "./lead-tokens.ts";
+import { tokenStore, farLeadIdOf } from "./lead-tokens.ts";
 import { runOnApp } from "./send-app.ts";
 
 type Binding = { mission: string; agentId: string; serverId: string };
@@ -15,8 +15,7 @@ function requireFact(ok: unknown): asserts ok {
   if (!ok) throw new Error("remote doer unavailable");
 }
 function checkBinding(b: Binding) {
-  requireFact(MISSION.test(b.mission) && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(b.agentId)
-    && /^[A-Za-z0-9_-]+$/.test(b.serverId) && !["home","beside"].includes(b.serverId));
+  requireFact(validBinding(b));
 }
 
 export function doerCredentials(dir: string) {

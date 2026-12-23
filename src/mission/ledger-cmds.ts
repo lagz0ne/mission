@@ -325,7 +325,15 @@ export const cmdLeg = operation({
     if (d.gate.run({ input: { m, a: act } }).role === "doer" && (state === "now" || d.host.get().refreshDoer)) {
       const free = await d.host.get().flock(`${f}.road.lock`, 20);
       if (free === "busy") throw new Die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`);
-      try { await d.host.get().refreshDoer?.(); d.gate.run({ input: { m, a: act } }); d.append.run({ input: { file: f, line } }); } finally { await free(); }
+      try {
+        await d.host.get().refreshDoer?.();
+        d.gate.run({ input: { m, a: act } });
+        if (!act.text) {
+          const current = d.legs.run({ input: d.readLedger.run({ input: f }) }).find(l => l.leg === id);
+          if (!current || t.S(current.text).replace(/\n+$/, "") !== line.text) throw new Die("the leg changed while waiting. Read the road and try again.");
+        }
+        d.append.run({ input: { file: f, line } });
+      } finally { await free(); }
     } else d.append.run({ input: { file: f, line } });
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}${under ? `, under ${under}` : ""}\n`);
     // a leg that goes now: its 2 newest notes of this life, so the lead starts from what it learned (note-kinds, 12-04)

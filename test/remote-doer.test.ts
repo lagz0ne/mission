@@ -27,8 +27,9 @@ test("a remote doer under a home lead writes only while its separate grant and l
   const token = creds.issue({createdAt:me.createdAt, mission, serverId, agentId });
   expect(tokens.find(token)).toBeNull();
   expect(() => creds.issue({createdAt:me.createdAt,mission,serverId,agentId:agentId.slice(0,7)})).toThrow();
-  let down = false, revoke = false, reads = 0, stale = false;
+  let edit = 0, down = false, revoke = false, reads = 0, stale = false;
   const access = doerAccess(cfg, async () => {
+    if (edit && ++edit === 3) writeFileSync(ledger,entry("build","next","human").replace('"text":"build"','"text":"changed"')+"\n",{flag:"a"});
     if (stale && ++reads > 1) return home;
     if (down) throw new Error("offline");
     if (revoke) creds.withdraw(agentId);
@@ -45,8 +46,14 @@ test("a remote doer under a home lead writes only while its separate grant and l
   };
   const note = { mission, leg: "build", text: "found: allowed" };
   try {
+    edit = 1;
+    expect(await post("leg", { mission, leg: "build", state: "now" })).toBe(false);
+    edit = 0;
     expect(await post("leg", { mission, leg: "build", state: "now" })).toBe(true);
     expect(await post("note", note)).toBe(true);
+    expect(await post("open", { mission, leg:"build", stream:"build.1", text:"docs" })).toBe(true);
+    expect(await post("log", { mission, stream:"build.1", text:"done" })).toBe(true);
+    expect(await post("close", { mission, stream:"build.1", text:"docs" })).toBe(true);
     const stream = (name:string,leg:string,check = "") => JSON.stringify({ kind:"open",stream:name,leg,check,by:"human",text:"work",t:"2026-12-23T00:00:00Z" });
     writeFileSync(ledger, [stream("busy.1","busy"),stream("checked","build","false")].join("\n")+"\n",{flag:"a"});
     const before = readFileSync(ledger, "utf8");

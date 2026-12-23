@@ -1,5 +1,5 @@
 import { pageText } from "./pair.ts";
-import { managementRefusal, doerLine, priorReason, survivorLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
+import { managementRefusal, doerLine, priorReason, stopLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); up to three with --second and --third. stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
@@ -183,7 +183,7 @@ async function doerStop(c: Ctx, m: Mission, idArg: string, why: string): Promise
   c.w(`doer ${d.id} of ${key} stopped: ${open.length} open ${open.length === 1 ? "stream" : "streams"} logged, revoked, archived`);
   await treeEnd(c, P, m, d);
   c.w(`Take it off the page's Doer: line: ${d.id}`);
-  c.w(survivorLine(live.filter(a => a.id !== d.id), day(c.now()), pageText(m), readLedger(f)));
+  c.w(stopLine(live.filter(a => a.id !== d.id), reserved(c.cfg.ledgerDir,key), day(c.now()), pageText(m), readLedger(f)));
 }
 
 /** The worktrees of second doers that the ledger names: each folder, its branch and the doer that went there last; a

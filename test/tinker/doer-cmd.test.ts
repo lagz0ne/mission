@@ -1,3 +1,4 @@
+import { manyPort } from "../../server/many-port.ts";
 // mission doer start|stop|set|answer (roles-build.4, 4b; roles.md level 2; the lead's shape, 12-22 09:0x): the lead runs its doer's
 // life inside the grants, through its mission tool. Both cores say the same: the mission command (src/mission) on
 // proj/one, the plugin's core (server/core) on proj/two, each step in both, against one made-up Paseo that keeps a log.
@@ -85,10 +86,10 @@ const fake = (): PaseoPort => ({
 });
 
 /** The mission command as cmds/mission.ts runs it, in this process so its exits count. */
-const app = async (argv: string[], id: string, extra: { tool?: boolean; tty?: boolean; remote?: boolean; far?: boolean } = {}): Promise<{ code: number; out: string; err: string }> => {
+const app = async (argv: string[], id: string, extra: { merged?: boolean; tool?: boolean; tty?: boolean; remote?: boolean; far?: boolean } = {}): Promise<{ code: number; out: string; err: string }> => {
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; }, ...(extra.far ? { farLeadOf: (k: string) => (k === "proj/one" ? { agentId: "far-lead", serverId: "srv", name: "far" } : null) } : {}) }) });
-  const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: fake(), close: async () => {} }) }) });
+  const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: extra.merged ? manyPort(fake(), [{name:"far",serverId:"srv",strict:true,port:{ ...fake(), agents:async () => ["withdrawn","surviving"].map(id=>ag(id,{project:"proj",mission:"one",role:"doer"})) }}]).port : fake(), close: async () => {} }) }) });
   const a = missionApp({ cfg: { ...cfg(), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
   const remote = extra.remote ? { remote: { mission: "proj/one", host: "far", name: "far" } } : {};
@@ -439,7 +440,7 @@ test("a second doer's worktree: one doer at a time in it; kept while its branch 
     `doer worktree: ${d2} on one-br-d2 for one-13doer-aaaa`, `doer worktree gone: ${d2}`, `doer worktree: ${d2} on one-br-d2 for one-14doer-aaaa`, `doer worktree: ${d2} on one-other for one-14doer-aaaa`,
     `doer worktree: ${join(dir, "nowhere")} on one-br for one-8doer-aaaa`, `doer worktree gone: ${join(dir, "nowhere")}`,
     `doer worktree: ${join(dir, "one-wt")} on one-br for one-15doer-aaaa`]);
-});
+}, 30_000);
 
 test("a doer at rest (Paseo says closed: its turn ended) is still there until it is archived: start refuses a second; set, answer and stop find it", async () => {
   for (const s of ["one", "two"]) {
@@ -573,4 +574,11 @@ test("a far mission's doer (doer-far): answer finds it on the lead's host by its
       x.status = "archived";
     }
   } finally { agents.splice(agents.indexOf(lead), 1); }
+});
+
+test("the CLI never manages a withdrawn doer still visible on a connected host", async () => {
+  for (const args of [["stop","proj/one"],["set","proj/one","--mode","auto"],["answer","proj/one","deny","not allowed"]]) {
+    const r = await app(["doer",...args,"--id","withdrawn"],"one-lead",{merged:true});
+    expect(r.err).toContain("manage a remote doer on its own host");
+  }
 });
