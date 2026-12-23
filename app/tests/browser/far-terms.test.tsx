@@ -1,3 +1,4 @@
+import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -5,7 +6,6 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { makeTestClock, preset } from "@tinkered/core/testing";
@@ -21,10 +21,10 @@ import { followVia, inputVia, type Told } from "@/paseo/bridge.server";
 import type { TermInput, TermSeen } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { Permits } from "@/paseo/permits";
-import { terminalList } from "@/paseo/terminals";
 import { TerminalScreen } from "@/paseo/terminal-screen";
-import { TermsScreen } from "@/terms/terms-screen";
+import { terminalList } from "@/paseo/terminals";
 import { endTerm, liveTerms, loadAll } from "@/terms/terms";
+import { TermsScreen } from "@/terms/terms-screen";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -83,7 +83,15 @@ const lead = (id: string, slug: string, terminal: string, space: string, cwd: st
 /** The daemon's hosts: one linked host, online. */
 const farHosts = {
   self: { label: "home" },
-  hosts: [{ serverId: "srv-far", label: "far", targetDescription: "ssh://far", status: "online", enabled: true }],
+  hosts: [
+    {
+      serverId: "srv-far",
+      label: "far",
+      targetDescription: "ssh://far",
+      status: "online",
+      enabled: true,
+    },
+  ],
 };
 
 /** The two words made from each terminal's id (src/terms/name.ts): no name was given. */
@@ -295,7 +303,11 @@ test("a far lead's waiting terminal is asked of its host, not home: its link sta
 });
 
 test("a home lead's waiting terminal is still asked of home", async () => {
-  const { calls, follows, host, close } = await setUp("/a/a1", { listed: [], dead: [], out: false });
+  const { calls, follows, host, close } = await setUp("/a/a1", {
+    listed: [],
+    dead: [],
+    out: false,
+  });
 
   await expect.poll(() => host.querySelector("[data-term-wait=t1]")?.textContent).toBe(waits("t1"));
   await expect
@@ -346,10 +358,16 @@ test("every terminal: home's and each far lead's host's; one ended on its host",
 });
 
 test("every terminal: a far lead waiting in its host's terminal marks its row, as at home", async () => {
-  const { host, router, close } = await setUp("/terminals", { listed: ["t7"], dead: [], out: false });
+  const { host, router, close } = await setUp("/terminals", {
+    listed: ["t7"],
+    dead: [],
+    out: false,
+  });
 
   await expect
-    .poll(() => host.querySelector("[data-terminal=t7] [data-term-waits]")?.textContent, { timeout: 15_000 })
+    .poll(() => host.querySelector("[data-terminal=t7] [data-term-waits]")?.textContent, {
+      timeout: 15_000,
+    })
     .toBe("waits on you");
   expect(host.querySelector("[data-terminal=t7] [data-term-name]")?.textContent).toBe("Far t7");
 
@@ -490,12 +508,17 @@ function daemonClient(name: string, has: string[], opened: string[], replays = t
       held.on = false;
       status.forEach((one) => one({ status: "disconnected" }));
     },
-    observeTerminal: (terminal: string, receive: Parameters<DaemonClient["observeTerminal"]>[1]) => {
+    observeTerminal: (
+      terminal: string,
+      receive: Parameters<DaemonClient["observeTerminal"]>[1],
+    ) => {
       opened.push(`${name} ${terminal}`);
       if (!has.includes(terminal)) {
         return {
           subscriptionId: null,
-          ready: Promise.reject(Object.assign(new Error("rpc"), { userMessage: "Terminal not found" })),
+          ready: Promise.reject(
+            Object.assign(new Error("rpc"), { userMessage: "Terminal not found" }),
+          ),
           subscribe: () => () => undefined,
           release: async () => undefined,
         };
@@ -510,13 +533,17 @@ function daemonClient(name: string, has: string[], opened: string[], replays = t
       return {
         subscriptionId: "s1",
         ready: Promise.resolve(
-          JSON.parse(JSON.stringify({ subscriptionId: "s1", terminalId: terminal, slot: 1, error: null })),
+          JSON.parse(
+            JSON.stringify({ subscriptionId: "s1", terminalId: terminal, slot: 1, error: null }),
+          ),
         ),
         subscribe: () => () => undefined,
         release: async () => undefined,
       };
     },
-    subscribeConnectionStatus: (listener: Parameters<DaemonClient["subscribeConnectionStatus"]>[0]) => {
+    subscribeConnectionStatus: (
+      listener: Parameters<DaemonClient["subscribeConnectionStatus"]>[0],
+    ) => {
       status.add(listener);
       listener(held.on ? { status: "connected" } : { status: "disconnected" });
       return () => void status.delete(listener);
@@ -563,7 +590,9 @@ test("the server follows a terminal on the daemon that has it: a host's through 
 
   // t7 is the host's: its stream comes through the route, and home is not asked
   const there = await follow("t7", "srv-far");
-  await expect.poll(() => there.seen).toEqual([{ kind: "begin", rows: 24, cols: 80 }, { kind: "ready" }]);
+  await expect
+    .poll(() => there.seen)
+    .toEqual([{ kind: "begin", rows: 24, cols: 80 }, { kind: "ready" }]);
   expect(opened).toEqual(["srv-far t7"]);
   there.stop();
 

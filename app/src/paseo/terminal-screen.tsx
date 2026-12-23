@@ -11,8 +11,8 @@ import { TermAbout, TermName } from "@/terms/term-label";
 import { liveTerms } from "@/terms/terms";
 
 import { bridge } from "./bridge";
-import { holdTerminal, terminalHeld } from "./term-keys";
 import { Heading } from "./screens";
+import { holdTerminal, terminalHeld } from "./term-keys";
 import {
   killTerminal,
   newTerminal,
@@ -141,7 +141,12 @@ function TerminalRows({
             >
               <SquareTerminal className="size-4 shrink-0 text-muted-foreground" />
               <span className="flex min-w-0 flex-1 flex-col">
-                <TermName id={one.id} name={one.name} title={one.title} className="truncate text-sm" />
+                <TermName
+                  id={one.id}
+                  name={one.name}
+                  title={one.title}
+                  className="truncate text-sm"
+                />
                 <TermAbout id={one.id} name={one.name} title={one.title} />
               </span>
             </Link>
@@ -230,51 +235,51 @@ export function TerminalScreen({
   return (
     <>
       <div data-terminal-head className="min-w-0 shrink-0">
-      <PlaceTitle
-        actions={
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="End this terminal"
-            disabled={kill.status === "pending"}
-            onClick={() =>
-              void kill
-                .runAsync({
-                  input: {
-                    workspace: workspace?.id ?? "",
-                    dir: workspace?.dir ?? "",
-                    terminal,
-                    server: kit.host(terminal) ?? host,
-                  },
-                })
-                .then((done) =>
-                  done.kind !== "killed"
-                    ? undefined
-                    : workspace && !host
-                      ? navigate({
-                          to: "/workspaces/$space/terminals",
-                          params: { space },
-                          replace: true,
-                        })
-                      : navigate({ to: "/terminals", replace: true }),
-                )
-            }
-          >
-            <Trash2 />
-          </Button>
-        }
-      >
-        <Heading>
-          <TermTitle terminal={terminal} space={space} host={host} />
-          <span
-            data-terminal-state={state}
-            className="shrink-0 font-mono text-xs text-muted-foreground"
-          >
-            {state}
-          </span>
-        </Heading>
-      </PlaceTitle>
-      <TermHeadAbout terminal={terminal} space={space} />
+        <PlaceTitle
+          actions={
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="End this terminal"
+              disabled={kill.status === "pending"}
+              onClick={() =>
+                void kill
+                  .runAsync({
+                    input: {
+                      workspace: workspace?.id ?? "",
+                      dir: workspace?.dir ?? "",
+                      terminal,
+                      server: kit.host(terminal) ?? host,
+                    },
+                  })
+                  .then((done) =>
+                    done.kind !== "killed"
+                      ? undefined
+                      : workspace && !host
+                        ? navigate({
+                            to: "/workspaces/$space/terminals",
+                            params: { space },
+                            replace: true,
+                          })
+                        : navigate({ to: "/terminals", replace: true }),
+                  )
+              }
+            >
+              <Trash2 />
+            </Button>
+          }
+        >
+          <Heading>
+            <TermTitle terminal={terminal} space={space} host={host} />
+            <span
+              data-terminal-state={state}
+              className="shrink-0 font-mono text-xs text-muted-foreground"
+            >
+              {state}
+            </span>
+          </Heading>
+        </PlaceTitle>
+        <TermHeadAbout terminal={terminal} space={space} />
       </div>
       {problem ? (
         <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">

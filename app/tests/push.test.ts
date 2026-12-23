@@ -293,7 +293,7 @@ test("a lead on a linked host tells the same: its ended turn, a new permission, 
 test("a lead's wait in a terminal names it as every screen does: the name given, else its two words, never the command", async () => {
   const scope = createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] });
   await scope.ready;
-  const notes = await scope.resolve(seen);
+  const notes = scope.resolve(seen);
 
   const bare = notes.terminal(
     lead("idle", 0, { id: "t1", workspace: "w1", name: "For you: sudo apt update" }),
@@ -313,4 +313,5 @@ test("a lead's wait in a terminal names it as every screen does: the name given,
     "Build",
   );
   expect(owned.map((one) => one.body)).toEqual(["The lead waits for you in a terminal: Build"]);
+  await scope.close();
 });

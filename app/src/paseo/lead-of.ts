@@ -70,7 +70,9 @@ export const leadOf = resource({
       // one agent counts once: a linked host that is the daemon beside home (Mission's own links the live one) lists the
       // same agents here and far; its first row, the here one, stays (live 12-22: "2 leads run (here, smith)")
       const running = all.filter((one) => one.agent.status !== "closed");
-      const open = running.filter((one, at) => running.findIndex((each) => each.agent.id === one.agent.id) === at);
+      const open = running.filter(
+        (one, at) => running.findIndex((each) => each.agent.id === one.agent.id) === at,
+      );
       if (open.length > 1) return { kind: "many", leads: open };
 
       // one not closed; else the newest closed (an old one of a gone generation never wins over it). Its host not read:

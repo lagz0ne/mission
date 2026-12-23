@@ -133,7 +133,17 @@ test("a mission whose ledger names a host: its lead is not known while that host
   // named by its server id: the same host
   expect(pick.of({ ...base, host: "srv_b", hosts: b("on") })).toEqual({ kind: "none" });
   // a name first, as findHost: a host whose server id is another's name never stands in for it
-  expect(pick.of({ ...base, host: "srv-x", hosts: { ...b("out"), "srv-x": { server: "srv-y", listed: true, reach: "out" }, x: { server: "srv-x", listed: true, reach: "on" } } })).toEqual({
+  expect(
+    pick.of({
+      ...base,
+      host: "srv-x",
+      hosts: {
+        ...b("out"),
+        "srv-x": { server: "srv-y", listed: true, reach: "out" },
+        x: { server: "srv-x", listed: true, reach: "on" },
+      },
+    }),
+  ).toEqual({
     kind: "unknown",
   });
   // the lead its host showed last is still the lead
@@ -179,13 +189,23 @@ test("the same agent here and as a far row (a linked host that is the daemon bes
   expect(two.kind).toBe("many");
 
   // one watch says closed, the other running: the running row counts, so with another open lead it is many (codex)
-  const lagging = pick.of({ ...base, agents: [agent("a1", "closed")], far: [far(agent("a1", "running")), far(other)] });
+  const lagging = pick.of({
+    ...base,
+    agents: [agent("a1", "closed")],
+    far: [far(agent("a1", "running")), far(other)],
+  });
   expect(lagging.kind).toBe("many");
 
   // a closed lead here and far, its ledger's host out of reach: the far row that host showed last is its lead (codex)
   const slept = agent("a3", "closed");
   const out = { b: { server: "srv_b", listed: true, reach: "out" } } as const;
-  const sleeping = pick.of({ ...base, agents: [slept], far: [far(slept, true)], host: "b", hosts: out });
+  const sleeping = pick.of({
+    ...base,
+    agents: [slept],
+    far: [far(slept, true)],
+    host: "b",
+    hosts: out,
+  });
   expect(sleeping.kind).toBe("one");
   expect(pick.farOf(sleeping)?.agent.id).toBe("a3");
   await scope.close();
