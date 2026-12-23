@@ -198,7 +198,7 @@ test("placeHost alone: a mission with a lead before stays home; no clone anywher
     expect(await live.run(placeHost, { input: { m, pin: "hostb", fresh: false } })).toEqual({ name: "hostb", picked: false });
     expect(said).toBe("host: hostb (pinned)\n");
     loads = [home(1)];
-    await expect(live.run(placeHost, { input: { m, pin: null, fresh: true } })).rejects.toThrow("no host has a clone of gamma; clone it once or pass --host here");
+    await expect(live.run(placeHost, { input: { m, pin: null, fresh: true } })).rejects.toThrow("no host has a clone of gamma, home neither: clone it once");
   } finally { await live.close(); }
 });
 

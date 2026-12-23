@@ -34,7 +34,7 @@ export const placeHost = operation({
     // each machine's load per CPU, with a tenth for each agent running there
     const all = (await h.hostLoads(m.p)).map((x) => ({ ...x, score: x.load / Math.max(1, x.cpus) + 0.1 * x.agents }));
     const home = all.find((x) => x.home), far = all.filter((x) => !x.home);
-    if (far.length === 0 && !h.exists(m.dir)) throw new Die("no host has a clone of " + m.p + "; clone it once or pass --host here");
+    if (far.length === 0 && !h.exists(m.dir)) throw new Die("no host has a clone of " + m.p + ", home neither: clone it once");
 
     // no lead can start on another host from here (no host start, or the config's lead cannot run there): home
     if (!h.hostLead || !TAKES_SYSTEM.includes(d.cfg.lead.split("/")[0] ?? "")) return { name: "", picked: false };
