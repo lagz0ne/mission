@@ -4,7 +4,9 @@ import { projectChatRules } from "../../shared/project-chat.ts";
 /** mail: the mediator's window in minutes when the config word mediator is "on"; else none, and the rules are as before. */
 export interface TextVars { p: string; s: string; dir: string; hd: string; id: string; wt?: string; br?: string; mail?: number }
 
-export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug> | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
+const FILE_USAGE = " | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
+export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug>" + FILE_USAGE;
+export const AGENT_USAGE = USAGE.replace(FILE_USAGE, "");
 
 /** The rules of a lead of a mission: the agreed text of docs/research/mediator-2/prompt-next.md (the human's yes 12-21
  *  08:55), the same as src/mission/texts.ts prints (test/session.test.ts). */

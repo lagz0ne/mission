@@ -187,7 +187,7 @@ describe("what a lead may do", () => {
   });
   test("a write to another mission is refused and runs nothing", async () => {
     ran.length = 0;
-    for (const [name, args] of [["log", { mission: "proj/other", stream: "s", text: "x" }], ["claim", { mission: "proj/other", paths: ["a.ts"] }], ["leg", { mission: "proj/other", leg: "l", state: "done" }], ["note", { mission: "proj/other", leg: "l", text: "found: x" }]] as const) {
+    for (const [name, args] of [["log", { mission: "proj/other", stream: "s", text: "x" }], ["leg", { mission: "proj/other", leg: "l", state: "done" }], ["note", { mission: "proj/other", leg: "l", text: "found: x" }]] as const) {
       const r = await call(name, args);
       expect(r.result.isError).toBe(true);
       expect(r.result.content[0]?.text).toContain("writes only its own mission, proj/remote");

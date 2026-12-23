@@ -11,7 +11,7 @@ import { cmdClose, cmdLedger, cmdLeg, cmdLog, cmdOpen, cmdRoad } from "./ledger-
 import { cmdCard, cmdNews } from "./news-card.ts";
 import { connect, PaseoFail, type PaseoPort, remember } from "./port.ts";
 import { cmdRules } from "./rules.ts";
-import { USAGE } from "./texts.ts";
+import { AGENT_USAGE, USAGE } from "./texts.ts";
 import { ledgerIdAt, namesFileAt, nodeLook } from "../names-file.ts";
 import { existsSync, realpathSync } from "node:fs";
 import { missionCheck, type Names, nameStep, parseNames } from "../../shared/names.ts";
@@ -76,7 +76,7 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     if (step.refuse) throw new Die(step.refuse);
     if (step.line) c.w(step.line);
     const cmd = Object.hasOwn(COMMANDS, step.argv[0] ?? "") ? COMMANDS[step.argv[0] ?? ""] : null;
-    if (!cmd) throw new Die(USAGE);
+    if (!cmd) throw new Die(deps.agentId || deps.linkedMission || deps.keysOnly ? AGENT_USAGE : USAGE);
     const code = await cmd(c, step.argv.slice(1));
     return { stdout, stderr, code: typeof code === "number" ? code : 0 };
   } catch (e) {

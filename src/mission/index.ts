@@ -14,7 +14,7 @@ import { cmdCard, cmdNews } from "./news-card.ts";
 import { cmdRules } from "./rules.ts";
 import { cmdTerm } from "./term.ts";
 import { cmdTerms } from "./terms.ts";
-import { USAGE } from "./texts.ts";
+import { AGENT_USAGE, USAGE } from "./texts.ts";
 import { missionCheck, type Names, nameStep, parseNames } from "../../shared/names.ts";
 
 /** keysOnly: a call of the stdio mission tools (MISSION_VIA=mcp), which gives keys as an agent does, with no more
@@ -80,7 +80,7 @@ const main = operation({
         case "reporter": code = await d.cmdReporter.run({ input: a }); break;
         case "term": code = await d.cmdTerm.run({ input: a }); break;
         case "terms": code = await d.cmdTerms.run({ input: a }); break;
-        default: throw new Die(USAGE);
+        default: throw new Die(input.agentId || input.remote || input.sender || input.farDoer || input.tool || input.keysOnly ? AGENT_USAGE : USAGE);
       }
       return typeof code === "number" ? code : 0;
     } catch (e) {

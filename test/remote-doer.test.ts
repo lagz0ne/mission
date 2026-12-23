@@ -46,6 +46,17 @@ test("a remote doer under a home lead writes only while its separate grant and l
   };
   const note = { mission, leg: "build", text: "found: allowed" };
   try {
+    const list = await fetch(`http://127.0.0.1:${server.port}/doer`, {
+      method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ id: ++seq, jsonrpc: "2.0", method: "tools/list" }),
+    });
+    const catalog = await list.json() as { result: { tools: { name: string }[] } };
+    const names = catalog.result.tools.map(t => t.name);
+    expect(names).toContain("leg");
+    for (const name of ["claim", "free", "who"]) {
+      expect(names).not.toContain(name);
+      expect(await post(name, { mission, paths: ["a.ts"], leg: "build" })).toBe(false);
+    }
     edit = 1;
     expect(await post("leg", { mission, leg: "build", state: "now" })).toBe(false);
     edit = 0;

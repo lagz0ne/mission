@@ -174,13 +174,13 @@ mail.ackOnly exits{value} faults{} reads{} writes{} calls{} uses{} tree{if .filt
 mail.block exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map(.filter) .filter .map fn(?:) ?: for(?: ?:) .some if(?:)} own{11} depth{2} reach{0} weight{11}
 mail.of exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{.filter .flatMap(?:(.map)) .filter .map for(if) fn(??) .filter(&&) .map(?:(.map) ?: ?: ?:) .flatMap .flatMap(&& ?:) .filter(&&) .map .filter(.some) .filter .filter} own{18} depth{3} reach{0} weight{18}
 mail.plan exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:(.filter(||))} own{2} depth{2} reach{0} weight{2}
-mcp.answer exits{value} faults{} reads{} writes{} calls{mcp.handle} uses{mcp.calls,mcp.words} tree{if if(|| ?:(?:)) if(if(?: if)) || if ?: if(mcp.handle) if || ?: .queue(mcp.handle)} own{24} depth{6} reach{3} weight{193}
-mcp.argv exits{value} faults{} reads{} writes{} calls{} uses{mcp.words} tree{switch(case(?:) case(?:) case(?: ?:) case case case case case case case(?:) case case case(if ?:) case(?: ?: ?:) case(||) case(?:(?:(?:))) case)} own{31} depth{4} reach{0} weight{31}
-mcp.handle exits{value} faults{} reads{} writes{} calls{mcp.argv,mcp.wrong} uses{mcp.runner,mcp.words} tree{switch(case(?:) case case(?:) case(?? .find if ?? if mcp.wrong if &&(&&) if ?? mcp.argv .filter || ?: ?:) case case)} own{20} depth{5} reach{2} weight{127}
-mcp.line exits{value} faults{} reads{} writes{} calls{mcp.answer} uses{mcp.wire,mcp.words} tree{if catch if(mcp.answer if) if .map(mcp.answer) .filter if} own{7} depth{7} reach{4} weight{256}
+mcp.answer exits{value} faults{} reads{} writes{} calls{mcp.handle} uses{mcp.calls,mcp.words} tree{if if(|| ?:(?:)) if(if(?: if)) || if ?: if(mcp.handle) if || ?: .queue(mcp.handle)} own{24} depth{6} reach{3} weight{179}
+mcp.argv exits{value} faults{} reads{} writes{} calls{} uses{mcp.words} tree{switch(case(?:) case(?:) case(?: ?:) case case case case case case case(if ?:) case(?: ?: ?:) case(||) case(?:(?:(?:))) case)} own{29} depth{4} reach{0} weight{29}
+mcp.handle exits{value} faults{} reads{} writes{} calls{mcp.argv,mcp.wrong} uses{mcp.runner,mcp.words} tree{switch(case(?:) case case(?:) case(?? .find if ?? if mcp.wrong if &&(&&) if ?? mcp.argv .filter || ?: ?:) case case)} own{20} depth{5} reach{2} weight{116}
+mcp.line exits{value} faults{} reads{} writes{} calls{mcp.answer} uses{mcp.wire,mcp.words} tree{if catch if(mcp.answer if) if .map(mcp.answer) .filter if} own{7} depth{7} reach{4} weight{239}
 mcp.refusal exits{badMission,notOwn,notSender,ok,toolLine} faults{} reads{} writes{} calls{} uses{mcp.words} tree{?: if(?? if(|| ?:) if ||(??) if(??)) if .find if && || if || && if && if(??) && if} own{25} depth{3} reach{0} weight{25}
-mcp.serve exits{value} faults{} reads{} writes{} calls{mcp.line} uses{mcp.calls,mcp.runner,mcp.wire} tree{?? ?? .map(fn(.then .then)) if(for) for(?: while(mcp.line)) mcp.line Promise for} own{9} depth{7} reach{5} weight{265}
-mcp.wrong exits{value} faults{} reads{} writes{} calls{} uses{mcp.words} tree{for(?: if ?:(&&(.every)) if(?:) && || if) .filter(|| &&) if switch(case(&& ?:(.some ?:)) case(?:(&& ?:)) case(&&(&&) ?:) case(&& ?:(&& ?:)) case)} own{44} depth{3} reach{0} weight{44}
+mcp.serve exits{value} faults{} reads{} writes{} calls{mcp.line} uses{mcp.calls,mcp.runner,mcp.wire} tree{?? ?? .map(fn(.then .then)) if(for) for(?: while(mcp.line)) mcp.line Promise for} own{9} depth{7} reach{5} weight{248}
+mcp.wrong exits{value} faults{} reads{} writes{} calls{} uses{mcp.words} tree{for(?: if ?:(&&(.every)) if(?:) && || if) .filter(|| &&) if switch(case(?:(&& ?:)) case(&&(&&) ?:) case(&& ?:(&& ?:)) case)} own{38} depth{3} reach{0} weight{38}
 memory.fit exits{value} faults{} reads{} writes{} calls{memory.notice} uses{} tree{.reduce .reduce fn(memory.notice ?: ?: .reduce) fn(??) && while && for(|| if) && while} own{13} depth{3} reach{1} weight{24}
 memory.gone exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{.forEach(?: if .filter(&&(??)) && if)} own{8} depth{2} reach{0} weight{8}
 memory.kinds exits{value} faults{} reads{} writes{} calls{} uses{} tree{.forEach(&&(?:) ?: && if && else && ?: ?? if(?: ?:))} own{21} depth{3} reach{0} weight{21}
@@ -189,7 +189,7 @@ memory.notice exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:(?:) 
 memory.text exits{value} faults{} reads{?} writes{} calls{memory.fit,memory.notes,memory.notice} uses{mission.text} tree{memory.notes && if .map fn fn ?:(memory.fit) memory.notice ?:(.map) ?:(.map)} own{5} depth{3} reach{6} weight{108}
 migrate.idleSays exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:(?:(|| ?:(?:)))} own{11} depth{4} reach{0} weight{11}
 migrate.lastLine exits{value} faults{} reads{} writes{} calls{} uses{} tree{||} own{1} depth{0} reach{0} weight{1}
-mission.main exits{value} faults{} reads{?} writes{?,mission.caller.set,mission.names.set} calls{cmd.adopt,cmd.board,cmd.card,cmd.claim,cmd.doctor,cmd.doer,cmd.free,cmd.inbox,cmd.ledger,cmd.leg,cmd.legShow,cmd.list,cmd.migrate,cmd.new,cmd.news,cmd.note,cmd.reporter,cmd.retire,cmd.road,cmd.rules,cmd.send,cmd.start,cmd.status,cmd.term,cmd.terms,cmd.who,cmd.worktree,ledger.add} uses{?} tree{?: ?: ?: ?: ?: && if && if ?: catch catch(?:) nameStep || fn(?:) fn fn if if switch(case case case(ledger.add ?:) case(cmd.ledger) case(if(cmd.legShow) else(cmd.leg)) case(cmd.note) case(cmd.road) case(cmd.rules) case(cmd.news) case(cmd.card) case(cmd.claim) case(cmd.free) case(cmd.who) case(cmd.board) case(cmd.status) case(cmd.list) case(cmd.doctor) case(cmd.start) case(cmd.migrate) case(cmd.worktree) case(cmd.new) case(cmd.send) case(cmd.inbox) case(cmd.retire) case(cmd.doer) case(cmd.adopt) case(cmd.reporter) case(cmd.term) case(cmd.terms) case) ?: catch(if(if) if)} own{34} depth{8} reach{201} weight{6140}
+mission.main exits{value} faults{} reads{?} writes{?,mission.caller.set,mission.names.set} calls{cmd.adopt,cmd.board,cmd.card,cmd.claim,cmd.doctor,cmd.doer,cmd.free,cmd.inbox,cmd.ledger,cmd.leg,cmd.legShow,cmd.list,cmd.migrate,cmd.new,cmd.news,cmd.note,cmd.reporter,cmd.retire,cmd.road,cmd.rules,cmd.send,cmd.start,cmd.status,cmd.term,cmd.terms,cmd.who,cmd.worktree,ledger.add} uses{?} tree{?: ?: ?: ?: ?: && if && if ?: catch catch(?:) nameStep || fn(?:) fn fn if if switch(case case case(ledger.add ?:) case(cmd.ledger) case(if(cmd.legShow) else(cmd.leg)) case(cmd.note) case(cmd.road) case(cmd.rules) case(cmd.news) case(cmd.card) case(cmd.claim) case(cmd.free) case(cmd.who) case(cmd.board) case(cmd.status) case(cmd.list) case(cmd.doctor) case(cmd.start) case(cmd.migrate) case(cmd.worktree) case(cmd.new) case(cmd.send) case(cmd.inbox) case(cmd.retire) case(cmd.doer) case(cmd.adopt) case(cmd.reporter) case(cmd.term) case(cmd.terms) case(|| ?:)) ?: catch(if(if) if)} own{37} depth{8} reach{201} weight{6143}
 pair.doerCap exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 pair.doerCell exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
 pair.doerK exits{value} faults{} reads{} writes{} calls{} uses{} tree{|| ?:} own{2} depth{1} reach{0} weight{2}
@@ -245,10 +245,10 @@ copy if(ledger.append ctx.actor) cmd.new cmd.new cmd.new
 copy if(ledger.append ctx.lfile ctx.actor) cmd.start cmd.start cmd.worktree doer.start lead.hostStart
 outside . files{3} lines{24}
 outside app files{519} lines{98671}
-outside bin files{5} lines{398}
+outside bin files{5} lines{397}
 outside client files{3} lines{160}
-outside scripts files{54} lines{6595}
-outside server files{81} lines{10713}
-outside shared files{9} lines{440}
-outside test files{161} lines{21949}
+outside scripts files{54} lines{6592}
+outside server files{81} lines{10705}
+outside shared files{9} lines{434}
+outside test files{162} lines{21945}
 outside tla files{10} lines{324}

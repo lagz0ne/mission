@@ -67,7 +67,7 @@ const MAX_BATCH = 16;
 /** The reads of one lead that may run at once (writes run one at a time). */
 const MAX_READS = 4;
 /** The tools a doer of a far lead calls (server/lead-shim.ts DOER_WRITES and READS): its mission's ledger, read and written. */
-export const DOER_TOOLS = ["road", "ledger", "who", "rules", "leg", "open", "log", "close", "note", "claim", "free"];
+export const DOER_TOOLS = ["road", "ledger", "rules", "leg", "open", "log", "close", "note"];
 const DOER_ID = /^[A-Za-z0-9-]{1,80}$/;
 
 /** Where the running lead MCP says its port and each host's tunnel (mission start reads it for a lead on a host). */
@@ -657,11 +657,11 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
           const m: Msg = JSON.parse(await body(req) ?? "");
           if (m.method === "notifications/initialized") { send(res, 202); return; }
           if (m.method === "tools/list") {
-            send(res, 200, { jsonrpc: "2.0", id: m.id, result: { tools: toolList.filter(t => DOER_TOOLS.includes(t.name) && t.name !== "who") } });
+            send(res, 200, { jsonrpc: "2.0", id: m.id, result: { tools: toolList.filter(t => DOER_TOOLS.includes(t.name)) } });
             return;
           }
           if (m.method === "tools/call") {
-            if (!DOER_TOOLS.includes(String(m.params?.name)) || m.params?.name === "who") throw new Error();
+            if (!DOER_TOOLS.includes(String(m.params?.name))) throw new Error();
           } else if (!["initialize","ping"].includes(String(m.method))) throw new Error();
           const result = await inTurn("doer " + binding.mission, () => scope.run(mcpTool.handle, {
             input: { m, transport: "http", env: { PASEO_AGENT_ID: binding.agentId }, run: (argv: string[]) => access.run(secret, argv) },

@@ -2,7 +2,7 @@
 export const missionIntro = `# Mission
 
 A mission is one piece of work, key \`<project>/<slug>\`, held by one lead. Its road (legs: done, now, next, ask,
-cut), its ledger (streams with checks) and its claims (files it changes) are kept by the \`mission\` command.`;
+cut) and its ledger (streams with checks) are kept by the \`mission\` command.`;
 
 export const linkedLeadSkill = `${missionIntro}
 

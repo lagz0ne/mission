@@ -2,7 +2,7 @@ import { table, SEND } from "../server/core/table.ts";
 import { projectChatPrompt, projectChatRules, REPORTER_README } from "../shared/project-chat.ts";
 // The changes of output the human said yes to (docs/handoff/road-loop.md, "Decisions"), applied to what the bash CLI
 // printed when its golden files were recorded. The golden files stay as bash wrote them.
-import { DONE_HINT, USAGE, FENCE, VISUAL_CARD } from "../src/mission/texts.ts";
+import { DONE_HINT, AGENT_USAGE, FENCE, VISUAL_CARD } from "../src/mission/texts.ts";
 import { rulesLead } from "../server/core/texts.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -208,4 +208,4 @@ export const paired = (s: string, _argv: readonly string[] = []): string => {
     return l;
   }).join("\n");
 };
-export const delta = (s: string, argv: readonly string[] = []): string => asWritten(questioned(smokeWord(hinted(fenced(visual(s.split(BASH_USAGE).join(USAGE))), argv), argv), argv));
+export const delta = (s: string, argv: readonly string[] = []): string => asWritten(questioned(smokeWord(hinted(fenced(visual(s.split(BASH_USAGE).join(AGENT_USAGE))), argv), argv), argv));

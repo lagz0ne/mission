@@ -49,9 +49,9 @@ describe("mission mcp: the messages", () => {
     expect(await handle({ jsonrpc: "2.0", id: 2, method: "whatever" }, f.run, AGENT)).toEqual({ jsonrpc: "2.0", id: 2, error: { code: -32601, message: "no method whatever" } });
     expect(await handle({ jsonrpc: "2.0", id: 3, method: "ping" }, f.run, AGENT)).toEqual({ jsonrpc: "2.0", id: 3, result: {} });
   });
-  test("tools/list: the tools the human said yes to (the eight, then rules, free and send), each with a schema", async () => {
+  test("tools/list: the agent tools, each with a schema", async () => {
     const r: any = await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, fake().run, AGENT);
-    expect(r.result.tools.map((t: any) => t.name)).toEqual(["road", "leg", "open", "log", "close", "note", "claim", "free", "who", "rules", "send", "doer", "term", "terms"]);
+    expect(r.result.tools.map((t: any) => t.name)).toEqual(["road", "leg", "open", "log", "close", "note", "rules", "send", "doer", "term", "terms"]);
     for (const t of r.result.tools) { expect(t.inputSchema.type).toBe("object"); for (const k of t.inputSchema.required) expect(Object.keys(t.inputSchema.properties)).toContain(k); }
   });
   test("each tool is the words of its command", async () => {
@@ -67,11 +67,6 @@ describe("mission mcp: the messages", () => {
     await handle(call("log", { mission: m, stream: "-", text: "note: n" }), f.run, AGENT);
     await handle(call("close", { mission: m, stream: "a.1", text: "done abc" }), f.run, AGENT);
     await handle(call("note", { mission: m, leg: "a", text: "found: f" }), f.run, AGENT);
-    await handle(call("claim", { mission: m, paths: ["a.ts", "b/"] }), f.run, AGENT);
-    await handle(call("who", {}), f.run, AGENT);
-    await handle(call("who", { paths: ["a.ts"] }), f.run, AGENT);
-    await handle(call("free", { mission: m, paths: ["a.ts"] }), f.run, AGENT);
-    await handle(call("free", { mission: m, all: true }), f.run, AGENT);
     await handle(call("rules", { mission: m }), f.run, AGENT);
     await handle(call("send", { mission: "p/t", text: "hi" }), f.run, AGENT);
     await handle(call("send", { mission: "p/t", text: "why?", ask: true }), f.run, AGENT);
@@ -96,8 +91,7 @@ describe("mission mcp: the messages", () => {
       ["leg", m, "a", "next", "x y", "--after", "b", "--under", "c", "--waits", "d,e"], ["leg", m, "a", "done", "w (abc123)"], ["leg", m, "a", "done", ""], ["leg", m, "a", "next", "", "--under", "", "--waits", ""],
       ["open", m, "a.1", "t", "--check", "bun test x", "--leg", "a", "--baseline-ok", "tracked"],
       ["log", m, "-", "note: n"], ["close", m, "a.1", "done abc"], ["note", m, "a", "found: f"],
-      ["claim", m, "a.ts", "b/"], ["who"], ["who", "a.ts"],
-      ["free", m, "a.ts"], ["free", m, "--all"], ["rules", m], ["send", "p/t", "hi"], ["send", "p/t", "why?", "--ask"],
+      ["rules", m], ["send", "p/t", "hi"], ["send", "p/t", "why?", "--ask"],
       ["doer", "start", m, "docs", "--third", "docs work"],
       ["doer", "start", m, "build a", "--model", "codex/gpt-5", "--mode", "auto-review", "--second", "two legs", "--why", "w"],
       ["doer", "stop", m, "--id", "abc", "--why", "moved"], ["doer", "set", m, "--effort", "low"],
@@ -110,8 +104,11 @@ describe("mission mcp: the messages", () => {
     const f = fake();
     const m: any = await handle(call("leg", { mission: "p/s", leg: "a" }), f.run, AGENT);
     expect(m.result).toEqual({ content: [{ type: "text", text: "missing: state" }], isError: true });
-    const c: any = await handle(call("claim", { mission: "p/s", paths: [] }), f.run, AGENT);
-    expect(c.result.isError).toBe(true);
+    expect(f.calls).toEqual([]);
+    for (const name of ["claim", "free", "who"]) {
+      const r: any = await handle(call(name, { mission: "p/s", paths: ["a.ts"] }), f.run, AGENT);
+      expect(r.error.code).toBe(-32602);
+    }
     expect(f.calls).toEqual([]);
     expect(await handle(call("rm", {}), f.run, AGENT)).toEqual({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "no tool rm" } });
   });
@@ -120,13 +117,10 @@ describe("mission mcp: the messages", () => {
     const say = async (name: string, a: unknown) => ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: a } } as any, f.run, AGENT)) as any);
     expect((await say("road", { mission: ["p/s"] })).result).toEqual({ content: [{ type: "text", text: "mission must be a string" }], isError: true });
     expect((await say("road", { mission: "p/s", all: "true" })).result.content[0].text).toBe("all must be a boolean");
-    expect((await say("claim", { mission: "p/s", paths: [1] })).result.content[0].text).toBe("paths must be a list of strings");
     expect((await say("road", { mission: "p/s", force: true })).result.content[0].text).toBe("no argument force");
     expect((await say("road", { mission: "p/s", constructor: "x" })).result.content[0].text).toBe("no argument constructor");
     expect((await say("leg", { mission: "p/s", leg: "a", state: "sideways" })).result.content[0].text).toBe("state: one of done, now, next, ask, cut");
     expect((await say("road", [1])).error.code).toBe(-32602);
-    expect((await say("free", { mission: "p/s", paths: ["a.ts"], all: true })).result.content[0].text).toBe("give paths or all, not both");
-    expect((await say("free", { mission: "p/s", paths: ["--all"] })).result.content[0].text).toBe("a path does not start with --");
     expect((await say("send", { mission: "p/t", text: "--ask" })).result.content[0].text).toBe("the text cannot be --ask");
     expect((await say("term", { command: ["true"], wait: "15" })).result.content[0].text).toBe("wait: minutes, more than 0 and at most 9");
     expect((await say("term", { command: ["true"], wait: "soon" })).result.content[0].text).toBe("wait: minutes, more than 0 and at most 9");
@@ -141,13 +135,12 @@ describe("mission mcp: the messages", () => {
     const w: any = await handle(call("note", { mission: "p/s", leg: "a", text: "found: x" }), f.run, {});
     expect(w.result.isError).toBe(true);
     expect(w.result.content[0].text).toContain("no PASEO_AGENT_ID");
-    for (const [n, a] of [["send", { mission: "p/t", text: "hi" }], ["free", { mission: "p/s", all: true }], ["doer", { mission: "p/s", action: "stop" }]] as const) expect(((await handle(call(n, a), f.run, {})) as any).result.isError).toBe(true);
+    for (const [n, a] of [["send", { mission: "p/t", text: "hi" }], ["doer", { mission: "p/s", action: "stop" }]] as const) expect(((await handle(call(n, a), f.run, {})) as any).result.isError).toBe(true);
     await handle(call("road", { mission: "p/s" }), f.run, {});
-    await handle(call("who", {}), f.run, {});
     await handle(call("rules", { mission: "p/s" }), f.run, {});
-    expect(f.calls).toEqual([["road", "p/s"], ["who"], ["rules", "p/s"]]);
+    expect(f.calls).toEqual([["road", "p/s"], ["rules", "p/s"]]);
   });
-  test("the tools are the ones in TOOLS, no more", () => { expect(TOOLS.length).toBe(14); });
+  test("the tools are the ones in TOOLS, no more", () => { expect(TOOLS.length).toBe(11); });
 });
 
 describe("mission mcp: the framing", () => {
@@ -165,13 +158,13 @@ describe("mission mcp: the framing", () => {
   });
   test("a batch gets one array back, without the notifications", async () => {
     const f = fake();
-    const got = await serve([line([{ jsonrpc: "2.0", id: 1, method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }, call("who", {}, 2)])], f.run);
+    const got = await serve([line([{ jsonrpc: "2.0", id: 1, method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }, call("rules", { mission: "p/s" }, 2)])], f.run);
     expect(got).toEqual([[{ jsonrpc: "2.0", id: 1, result: {} }, { jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "ok" }], isError: false } }]]);
   });
   test("a tool call with an id that is pending already is refused", async () => {
     let free = () => {};
     const run: Run = (argv) => new Promise((done) => { if (argv[0] === "road") free = () => done({ code: 0, out: "road", err: "" }); else done({ code: 0, out: "x", err: "" }); });
-    const p = serve([line(call("road", { mission: "p/s" }, 1)), line(call("who", {}, 1)), line({ jsonrpc: "2.0", id: 2, method: "ping" })], run);
+    const p = serve([line(call("road", { mission: "p/s" }, 1)), line(call("rules", { mission: "p/s" }, 1)), line({ jsonrpc: "2.0", id: 2, method: "ping" })], run);
     await Bun.sleep(30);
     free();
     const got = await p;
@@ -179,13 +172,13 @@ describe("mission mcp: the framing", () => {
   });
   test("a cancel for an id that is not pending changes nothing", async () => {
     const f = fake();
-    const got = await serve([line({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }), line(call("who", {}, 7))], f.run);
+    const got = await serve([line({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }), line(call("rules", { mission: "p/s" }, 7))], f.run);
     expect(got.map((g) => g.id)).toEqual([7]);
-    expect(f.calls).toEqual([["who"]]);
+    expect(f.calls).toEqual([["rules", "p/s"]]);
   });
   test("a notification runs nothing and gets no answer, a tools/call one too; an answer from the client is dropped", async () => {
     const f = fake();
-    const got = await serve([line({ jsonrpc: "2.0", method: "notifications/initialized" }), line({ jsonrpc: "2.0", method: "tools/call", params: { name: "who", arguments: {} } }),
+    const got = await serve([line({ jsonrpc: "2.0", method: "notifications/initialized" }), line({ jsonrpc: "2.0", method: "tools/call", params: { name: "rules", arguments: { mission: "p/s" } } }),
       line({ jsonrpc: "2.0", id: 5, result: {} }), line({ jsonrpc: "2.0", id: 6, method: "ping" })], f.run);
     expect(got).toEqual([{ jsonrpc: "2.0", id: 6, result: {} }]);
     expect(f.calls).toEqual([]);
@@ -205,10 +198,10 @@ describe("mission mcp: the framing", () => {
       if (argv[0] !== "road") { done({ code: 0, out: "fast", err: "" }); return; }
       signal?.addEventListener("abort", () => done({ code: 1, out: "", err: "cancelled" }));
     });
-    const got = await serve([line(call("road", { mission: "p/s" }, 1)), line(call("who", {}, 2)), line({ jsonrpc: "2.0", id: 3, method: "ping" }),
+    const got = await serve([line(call("road", { mission: "p/s" }, 1)), line(call("rules", { mission: "p/s" }, 2)), line({ jsonrpc: "2.0", id: 3, method: "ping" }),
       line({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } })], run);
     expect(got.map((g) => g.id)).toEqual([3, 2]);
-    expect(calls).toEqual([["road", "p/s"], ["who"]]);
+    expect(calls).toEqual([["road", "p/s"], ["rules", "p/s"]]);
   });
   test("a term that waits for the human holds back no other call; a second term and terms wait for it", async () => {
     const calls: string[] = [];
@@ -234,9 +227,9 @@ describe("mission mcp: the framing", () => {
       signal?.addEventListener("abort", () => done({ code: 1, out: "", err: "cancelled" }));
     });
     const got = await serve([line(call("term", { command: ["x"] }, 1)), line(call("road", { mission: "p/s" }, 2)),
-      line({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } }), line(call("who", {}, 3))], run);
+      line({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } }), line(call("rules", { mission: "p/s" }, 3))], run);
     expect(got.map((g) => g.id)).toEqual([2, 3]);
-    expect(calls).toEqual(["term", "road", "who"]);
+    expect(calls).toEqual(["term", "road", "rules"]);
   });
   test("many answers, then the end: every one is out", async () => {
     const got = await serve(Array.from({ length: 300 }, (_, i) => line({ jsonrpc: "2.0", id: i, method: "tools/list" })));
@@ -245,7 +238,7 @@ describe("mission mcp: the framing", () => {
 });
 
 describe("mission mcp: the real program over stdio", () => {
-  test("open, leg, road and who through the tools give what the commands give", async () => {
+  test("open, leg and road through the tools give what the commands give", async () => {
     const d = mkdtempSync(join(tmpdir(), "mission-mcp-")), proj = join(d, "proj");
     mkdirSync(proj, { recursive: true });
     writeFileSync(join(d, "config.json"), JSON.stringify({ projects: { demo: proj }, ledgerDir: join(d, "led"), paseoHome: join(d, "ph") }));
@@ -279,7 +272,7 @@ describe("mission mcp: the real program over stdio", () => {
     expect(code).toBe(0);
     const out = got.trim().split("\n").map((l) => JSON.parse(l));
     expect(out.map((o) => o.id)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    expect(out[1].result.tools.length).toBe(14);
+    expect(out[1].result.tools.length).toBe(11);
     expect(out[2].result).toEqual({ content: [{ type: "text", text: "ledger demo/one: open s1 (check: proxy, fails first: yes)" }], isError: false });
     expect(out[3].result.isError).toBe(false);
     const road = spawnSync(process.execPath, [main, "road", "demo/one"], { env, cwd: proj, encoding: "utf8" });

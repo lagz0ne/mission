@@ -269,10 +269,10 @@ export async function hostSetup(term: TermRun, o: { dryRun?: boolean; remove?: b
 }
 
 /** Shared by the broker launcher and the socket launcher. */
-export const SHIM_PARSE = String.raw`const READS = ["road", "ledger", "who", "rules"];
-const WRITES = ["leg", "open", "log", "close", "note", "claim", "free", "send", "term", "terms"];
+export const SHIM_PARSE = String.raw`const READS = ["road", "ledger", "rules"];
+const WRITES = ["leg", "open", "log", "close", "note", "send", "term", "terms"];
 /** What a doer writes (server/lead-mcp.ts DOER_TOOLS, with the reads): its mission's ledger, not a send or a terminal. */
-const DOER_WRITES = ["leg", "open", "log", "close", "note", "claim", "free"];
+const DOER_WRITES = ["leg", "open", "log", "close", "note"];
 class Stop extends Error { constructor(msg, code) { super(msg); this.code = code; } }
 const stop = (msg, code) => { throw new Stop(msg, code); };
 /** No answer from home: 75, and the mark a check reads (server/remote-check.ts), so the check is "not run". */
@@ -292,8 +292,8 @@ function parse(argv) {
     if (v === "--keys" && (rest.length === 3 || (rest.length === 4 && e === "--enter"))) return { keys: id, text, ...(e ? { enter: true } : {}) };
     stop("usage: mission terms [--read <terminal> | --keys <terminal> \"<text>\" [--enter]] (quote a text with spaces)", 2);
   }
-  const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"], claim: ["--leg"], free: ["--leg"], term: ["--name", "--wait"] }[cmd] || [];
-  const bools = { road: ["--all", "--memory"], ledger: ["--all"], free: ["--all"], send: ["--ask", "--fyi", "--now"] }[cmd] || [];
+  const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"], term: ["--name", "--wait"] }[cmd] || [];
+  const bools = { road: ["--all", "--memory"], ledger: ["--all"], send: ["--ask", "--fyi", "--now"] }[cmd] || [];
   const f = {}, p = [];
   let words = false;
   for (let i = 0; i < rest.length; i++) {
@@ -327,16 +327,6 @@ function parse(argv) {
     }
     case "log": case "close": n(3, 3, "<project>/<slug> <stream> \"<text>\""); return { mission: p[0], stream: p[1], text: p[2] };
     case "note": n(3, 3, "<project>/<slug> <leg> \"<kind>: <fact>\""); return { mission: p[0], leg: p[1], text: p[2] };
-    // a leg's claims (mission-mediator-2): --leg goes on to home as the leg
-    case "claim": n(2, Infinity, "<project>/<slug> <file or folder>... [--leg <leg>]"); return { mission: p[0], paths: p.slice(1), ...(f["--leg"] ? { leg: f["--leg"] } : {}) };
-    case "free": {
-      const leg = f["--leg"] ? { leg: f["--leg"] } : {};
-      if (f["--all"]) { n(1, 1, "<project>/<slug> --all [--leg <leg>]"); return { mission: p[0], all: true, ...leg }; }
-      // --leg alone frees every claim of that leg
-      if (leg.leg) { n(1, Infinity, "<project>/<slug> [<file or folder>...] --leg <leg>"); return { mission: p[0], ...(p.length > 1 ? { paths: p.slice(1) } : {}), ...leg }; }
-      n(2, Infinity, "<project>/<slug> <file or folder>... | --all | --leg <leg>"); return { mission: p[0], paths: p.slice(1) };
-    }
-    case "who": return p.length > 0 ? { paths: p } : {};
     case "rules": n(1, 1, "<project>/<slug>"); return { mission: p[0] };
     // a terminal on this host for the human (home opens it in the lead's workspace here, through Paseo's link)
     case "term": {

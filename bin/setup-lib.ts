@@ -152,13 +152,12 @@ export interface SetupOptions {
  *  (docs/research/embed.md, Skill). It only points: the rules and the tools are the command's, at its version. */
 export const SKILL_TEXT = `---
 name: mission
-description: Mission-based work with Paseo. Use when you lead a mission (a key such as shop/checkout), or when asked about a mission's road, ledger, claims, handoff or lead rules.
+description: Mission-based work with Paseo. Use when you lead a mission (a key such as shop/checkout), or when asked about a mission's road, ledger, handoff or lead rules.
 ---
 
 ${missionIntro}
 
-- With the \`mission\` MCP server in this session: use its tools (road, leg, open, log, close, note, claim, free, who,
-  rules, send).
+- With the \`mission\` MCP server in this session: use its tools (road, leg, open, log, close, note, rules, send, doer, term, terms).
 - Else the command line: \`mission rules <project>/<slug>\` prints the lead rules; follow them. \`mission road
   <project>/<slug>\` shows the road.
 - A lead started by Mission has its rules in its system prompt already.
