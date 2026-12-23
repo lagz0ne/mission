@@ -286,8 +286,8 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 - The workspace in the brief (12-13, p2-rest): spaces-screen.tsx MissionSpace, under the progress: the workspace whose
   metadata names the mission (the newest), its PR, branch, lines and labels in one line, the label menu beside it.
 - Polish (12-13, polish): the lead's chat has no line over it (no find, no agent menu, no panels there); a Brief
-  toggle in the mission's bar below xl. Working now uses the six dots of LDRS Tail Chase in faded primary
-  (src/components/ui/spinner.tsx, transform only). A swipe left on the open menu takes the chat back
+  toggle in the mission's bar below xl. Working uses the shared SVG loader in faded primary
+  (src/components/ui/spinner.tsx). Two rounded bars press incoming dots and stay open with reduced motion. A swipe left on the open menu takes the chat back
   (swipe.ts pull/drop). A phone has no bottom bar: every other screen's TopBar starts with ‹ back to "/".
 - Find, out of sight (12-13, polish.find, d260f99): ⌘F (Ctrl+F) on a mission's chat opens the chat's find bar
   (mission-chat.tsx ChatPane, a window keydown); open, the keys put the cursor back in its field. Held, a mission's

@@ -386,52 +386,56 @@ body:has([data-moved]) [data-under] {
   transition: none;
 }
 
-/*! SVG adaptation of LDRS Tail Chase (https://uiball.com/ldrs/).
-MIT License
-
-Copyright (c) 2022 Griffin Johnston
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-*/
-[data-slot="spinner"] :is(g, circle) {
-  transform-origin: center;
-}
+/* Advance by one dot spacing, then close the two bars on the leading dot. */
 @media (prefers-reduced-motion: no-preference) {
+  [data-slot="spinner"] {
+    overflow: hidden;
+    --press-beat: 720ms;
+  }
+  [data-slot="spinner"] rect {
+    --press-travel: 4px;
+    animation: press-bars var(--press-beat) ease-in-out infinite;
+  }
+  [data-slot="spinner"] rect + rect {
+    --press-travel: -4px;
+  }
   [data-slot="spinner"] > g {
-    animation: spinner-orbit 2.7s linear infinite;
+    animation: feed-dots var(--press-beat) ease-out infinite;
   }
-  [data-slot="spinner"] circle {
-    animation: spinner-chase 1.5s ease-in-out infinite;
-  }
-}
-@keyframes spinner-orbit {
-  to {
-    transform: rotate(360deg);
+  [data-slot="spinner"] circle:first-child {
+    transform-origin: center;
+    transform-box: fill-box;
+    animation: press-dot var(--press-beat) ease-in-out infinite;
   }
 }
-@keyframes spinner-chase {
+@keyframes press-bars {
+  0%,
+  44%,
+  100% {
+    transform: translateY(0);
+  }
+  68%,
+  74% {
+    transform: translateY(var(--press-travel));
+  }
+}
+@keyframes feed-dots {
   from {
-    transform: rotate(0deg);
+    transform: translateX(7px);
   }
-  65%,
-  to {
-    transform: rotate(360deg);
+  60%,
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes press-dot {
+  0%,
+  56% {
+    transform: scaleY(1);
+  }
+  68%,
+  100% {
+    transform: scaleY(0);
   }
 }
 
