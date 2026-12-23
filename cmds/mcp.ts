@@ -20,7 +20,7 @@ export const CALL_MS = 600_000;
 /** What the server says it is for; a client may put it in the agent's prompt. */
 export const INSTRUCTIONS = "The mission tools: the road, the ledger and the claims of a mission (<project>/<slug>). Start with road. "
   + "Claim a file before you change it. Keep the ledger current: open a stream with a check, log its state, close it with the sha. "
-  + "A fact you learn goes on its leg with note. Talk to another lead with send. The lead rules of a mission: rules.";
+  + "A fact you learn goes on its leg with note. Coordinate through the project manager with send. The lead rules of a mission: rules.";
 
 import { HTTP_TOOLS, LINK_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
 

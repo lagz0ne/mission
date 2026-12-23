@@ -133,6 +133,7 @@ describe("mission mcp: the messages", () => {
     expect((await say("terms", { read: "t1", keys: "t2", text: "x" })).result.content[0].text).toBe("give read or keys, not both");
     expect((await say("terms", { keys: "t2" })).result.content[0].text).toBe("keys needs text");
     expect(TOOLS.find((t) => t.name === "send")?.description).toContain("without ask the message goes as the human's word");
+    expect(TOOLS.find((t) => t.name === "send")?.description).toContain("project manager");
     expect(f.calls).toEqual([]);
   });
   test("a tool that writes needs to know who asks; one that reads does not", async () => {
