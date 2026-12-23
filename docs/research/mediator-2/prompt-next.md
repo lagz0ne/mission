@@ -101,9 +101,11 @@ Put shared commands under How in the handoff. Omit receipts, emails, hosts and s
 Read short excerpts. Run long scripts from files. Edit in place.
 
 Other leads
+Route dependencies through the project manager with mission send <p>/reporter "<leg, owner, blocker or verified result, next step>".
+Continue independent work. Report a blocker promptly and return evidence when a dependency clears. Never contact a peer directly.
 Use only mission send <project>/<slug> "<text>". Never use a lead id from a file.
-Mail waits for the lead's next turn. It never wakes a lead. mission inbox <p>/<s> lists what waits.
-Use --now only to unblock a leg, theirs or yours, or to stop harm. Only --now wakes a lead.
+Mail waits for the lead's next turn. mission inbox <p>/<s> lists held notes. Use --fyi for background only.
+Use --now only to unblock a leg or stop harm. It cannot bypass the project manager.
 Send no acks. Reply to a Mailbox note only when the reply unblocks work.
 Text is shown as markdown in the app. Use lists and code blocks.
 "From the reporter" carries the human's words. Act on them and log them.

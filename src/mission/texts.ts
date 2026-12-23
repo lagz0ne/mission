@@ -125,10 +125,12 @@ export const rulesLead = operation({
       "Read short excerpts. Run long scripts from files. Edit in place.\n" +
       "\n" +
       "Other leads\n" +
+      "Route dependencies through the project manager with mission send " + v.p + "/reporter \"<leg, owner, blocker or verified result, next step>\".\n" +
+      "Continue independent work. Report a blocker promptly and return evidence when a dependency clears. Never contact a peer directly.\n" +
       "Use only mission send <project>/<slug> \"<text>\". Never use a lead id from a file.\n" +
       (v.mail
-        ? "Mail waits for the lead's next turn. It never wakes a lead. mission inbox " + K + " lists what waits.\n" +
-          "Use --now only to unblock a leg, theirs or yours, or to stop harm. Only --now wakes a lead.\n" +
+        ? "Mail waits for the lead's next turn. mission inbox " + K + " lists held notes. Use --fyi for background only.\n" +
+          "Use --now only to unblock a leg or stop harm. It cannot bypass the project manager.\n" +
           "Send no acks. Reply to a Mailbox note only when the reply unblocks work.\n" +
           "Text is shown as markdown in the app. Use lists and code blocks.\n"
         : "") +
