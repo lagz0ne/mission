@@ -7,11 +7,11 @@ import {
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
 import { preset } from "@tinkered/core/testing";
-import { ScopeProvider } from "@tinkered/react";
+import { ScopeProvider, useResource } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser/context";
+import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
 import type { TermInput, TermSeen } from "@/paseo/contract";
@@ -19,6 +19,7 @@ import type { Daemon } from "@/paseo/daemon";
 import { Permits } from "@/paseo/permits";
 import { terminalList } from "@/paseo/terminals";
 import { TerminalScreen, TerminalsScreen } from "@/paseo/terminal-screen";
+import { termsKit } from "@/terms/terms";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -60,11 +61,16 @@ const workspace = JSON.parse(
  * `follows`: each terminal followed, and `screens` holds it until it is let go. `heard`: what the page heard of each
  * lead's terminal.
  */
+/** The Terminals list's read of every live terminal (src/terms), with no list drawn: once, as the route opens. */
+function ReadsAll() {
+  return <span hidden ref={useResource(termsKit).once} />;
+}
+
 async function setUp(
   first: string,
   fails: string[] = [],
   entries: unknown[] = [],
-  listed = [{ id: "t1", name: "Terminal 1" }],
+  listed: { id: string; name: string; title?: string }[] = [{ id: "t1", name: "Terminal 1" }],
   dead: string[] = [],
 ) {
   const calls: string[] = [];
@@ -135,7 +141,13 @@ async function setUp(
     validateSearch: (search: Record<string, unknown>) => ({
       space: typeof search.space === "string" ? search.space : "",
     }),
-    component: () => <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />,
+    // as the app has it (routes.tsx): the Terminals list beside it reads every live terminal
+    component: () => (
+      <>
+        <ReadsAll />
+        <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />
+      </>
+    ),
   });
   const list = createRoute({
     getParentRoute: () => root,
@@ -186,6 +198,12 @@ async function setUp(
   };
 }
 
+/** The two words made from each terminal's id (src/terms/name.ts): no name was given. */
+const named: Readonly<Record<string, string>> = { t1: "honest-stork", t7: "warm-yak" };
+
+/** A lead's wait in a terminal, as its row says it: the terminal's one name. */
+const waits = (id: string) => `Waits for you in a terminal: ${named[id] ?? id}Open`;
+
 /** What a terminal's screen shows, as text. */
 const shown = (host: HTMLElement) => host.querySelector(".xterm-rows")?.textContent ?? "";
 
@@ -193,9 +211,12 @@ test("a workspace's terminals: one opens live, takes keys and the key bar's, end
   const { calls, typed, screens, host, router, close } = await setUp("/workspaces/w1/terminals");
 
   // the list, read by the workspace's id and folder (its route's chunk loads first: slow when the box is busy)
+  // no name given: two words made from its id, never Paseo's "Terminal 1"
   await expect
-    .poll(() => host.querySelector("[data-terminal=t1]")?.textContent, { timeout: 15_000 })
-    .toBe("Terminal 1");
+    .poll(() => host.querySelector("[data-terminal=t1] [data-term-name]")?.textContent, {
+      timeout: 15_000,
+    })
+    .toBe("honest-stork");
   expect(calls[0]).toBe('listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]');
 
   // one opens whole: its screen as the daemon replays it, then live at this box's size
@@ -237,6 +258,58 @@ test("a workspace's terminals: one opens live, takes keys and the key bar's, end
   await expect.poll(() => router.state.location.pathname).toBe("/terminals/t2");
   expect(calls).toContain('createTerminal ["/mission/w1","Terminal 1",null,{"workspaceId":"w1"}]');
   await expect.poll(() => shown(host)).toContain("hello from t2");
+
+  await close();
+});
+
+test("a terminal's own page: its one name in its head and the tab's title; the command whole on a tap, with Copy", async () => {
+  const long = "ssh -t deploy@example.invalid 'cd /srv/app && git pull --rebase && bun install && systemctl restart app'";
+  const { host, close } = await setUp("/terminals/t1?space=w1", [], [], [
+    { id: "t1", name: "Terminal 1", title: long },
+  ]);
+
+  await expect
+    .poll(() => host.querySelector("[data-terminal-head] [data-term-name]")?.textContent, {
+      timeout: 15_000,
+    })
+    .toBe("honest-stork");
+  await expect.poll(() => document.title).toContain("honest-stork");
+  await expect.poll(() => host.querySelector("[data-term-command] summary")?.textContent).toContain("…");
+  const command = host.querySelector<HTMLElement>("[data-term-command] summary");
+  await userEvent.click(command ?? host);
+  expect(host.querySelector("[data-term-command-whole]")?.textContent).toBe(long);
+  expect(host.querySelector("[aria-label='Copy the command']")).not.toBeNull();
+  // a tap on it again folds it away
+  await userEvent.click(host.querySelector<HTMLElement>("[data-term-command] summary") ?? host);
+  expect(host.querySelector<HTMLDetailsElement>("details[data-term-command]")?.open).toBe(false);
+
+  // a phone: the head stays inside the screen
+  await browser.viewport(390, 844);
+  const head = host.querySelector<HTMLElement>("[data-terminal-head]");
+  expect(head && head.scrollWidth <= head.clientWidth + 1).toBe(true);
+  await browser.viewport(1280, 800);
+
+  await close();
+});
+
+test("a terminal's head: the page's own read wins over an older list; a cut \"For you:\" name is a preview, with no Copy", async () => {
+  const one = { id: "t1", name: "For you: sudo apt update", title: "bun test" };
+  const { host, router, close } = await setUp("/workspaces/w1/terminals", [], [], [one]);
+
+  await expect
+    .poll(() => host.querySelector("[data-terminal=t1] [data-term-command]")?.textContent, { timeout: 15_000 })
+    .toBe("bun test");
+
+  // the command ran on, and its shell is back: the workspace's list is older than the page's own read
+  one.title = "zsh";
+  await act(async () => router.navigate({ to: "/terminals/$terminal", params: { terminal: "t1" }, search: { space: "w1" } }));
+  await expect
+    .poll(() => host.querySelector("[data-terminal-head] [data-term-command]")?.textContent, {
+      timeout: 15_000,
+    })
+    .toBe("sudo apt update");
+  expect(host.querySelector("details[data-term-command]")).toBeNull();
+  expect(host.querySelector("[aria-label='Copy the command']")).toBeNull();
 
   await close();
 });
@@ -298,7 +371,8 @@ test("End requires daemon confirmation and works without a workspace", async () 
     await userEvent.click(end ?? host);
     await expect.poll(() => router.state.location.pathname).toBe("/terminals");
     expect(calls).toContain('killTerminal ["t1"]');
-    expect(calls.some((call) => call.startsWith("listTerminals"))).toBe(false);
+    // only the page's one read of every terminal (its name), never the workspace's list
+    expect(calls.some((call) => call.startsWith('listTerminals ["'))).toBe(false);
   } finally {
     await close();
   }
@@ -378,7 +452,7 @@ test("a lead that waits for the human in a terminal says so where it asks, and t
 
   await expect
     .poll(() => host.querySelector("[data-term-wait=t1]")?.textContent)
-    .toBe("Waits for you in a terminal: For you: sudo trueOpen");
+    .toBe(waits("t1"));
   await userEvent.click(host.querySelector("[data-term-wait=t1]") ?? host);
   await expect.poll(() => router.state.location.href).toBe("/terminals/t1?space=w1");
   await expect.poll(() => shown(host)).toContain("hello from t1");
@@ -423,7 +497,7 @@ test("a lead's terminal that is gone shows no Open link; one that is listed stil
   await act(async () => router.history.push("/a/a1"));
   await expect
     .poll(() => host.querySelector("[data-term-wait=t1]")?.textContent)
-    .toBe("Waits for you in a terminal: For you: sudo trueOpen");
+    .toBe(waits("t1"));
   await close();
 
   // Paseo cannot list them: the app cannot know, so the link stays
@@ -433,7 +507,7 @@ test("a lead's terminal that is gone shows no Open link; one that is listed stil
     .toContain('listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]');
   await expect
     .poll(() => down.host.querySelector("[data-term-wait=t7]")?.textContent)
-    .toBe("Waits for you in a terminal: For you: sudo trueOpen");
+    .toBe(waits("t7"));
   await down.close();
 });
 
@@ -457,21 +531,20 @@ test("an empty list keeps a lead's Open link; a list read before its terminal wa
   });
   const leads = [lead("a1", "t1"), lead("a2", "t7")];
   const listing = 'listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]';
-  const waits = "Waits for you in a terminal: For you: sudo trueOpen";
 
   // Paseo answers no terminals and no error (no terminal manager, or its list failed): the app cannot know, so the
   // link stays
   const empty = await setUp("/a/a2", [], leads, []);
   await expect.poll(() => empty.calls).toContain(listing);
   await act(async () => new Promise((done) => setTimeout(done, 500)));
-  expect(empty.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  expect(empty.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits("t7"));
   await empty.close();
 
   // the workspace's terminals are read before t7 is made
   const late = await setUp("/workspaces/w1/terminals", [], leads);
   await expect
-    .poll(() => late.host.querySelector("[data-terminal=t1]")?.textContent, { timeout: 15_000 })
-    .toBe("Terminal 1");
+    .poll(() => late.host.querySelector("[data-terminal=t1] [data-term-name]")?.textContent, { timeout: 15_000 })
+    .toBe("honest-stork");
 
   // t7 is made, and its lead's wait shows: the old list does not hide it while the new read is on its way
   let land = () => {};
@@ -481,12 +554,12 @@ test("an empty list keeps a lead's Open link; a list read before its terminal wa
   late.terms.push({ id: "t7", name: "For you: sudo true" });
   await act(async () => late.router.history.push("/a/a2"));
   await expect.poll(() => late.calls.filter((one) => one === listing).length).toBe(2);
-  await expect.poll(() => late.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  await expect.poll(() => late.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits("t7"));
 
   // the new read lists it: the link stays
   await act(async () => land());
   await act(async () => new Promise((done) => setTimeout(done, 500)));
-  expect(late.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  expect(late.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits("t7"));
   await late.close();
 });
 
@@ -508,7 +581,6 @@ test("a lead's terminal that was its workspace's only terminal and is gone shows
     },
     project: { projectName: "mission" },
   };
-  const waits = "Waits for you in a terminal: For you: sudo trueOpen";
 
   // t7 was the workspace's only terminal and is gone: the list is empty, the daemon has no t7, and the link goes
   const gone = await setUp("/a/a2", [], [lead], [], ["t7"]);
@@ -521,13 +593,13 @@ test("a lead's terminal that was its workspace's only terminal and is gone shows
   await expect.poll(() => live.heard()["w1 t7"]).toBe("here");
   await expect.poll(() => live.screens.has("t7")).toBe(false);
   expect(live.follows).toEqual(["t7"]);
-  expect(live.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  expect(live.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits("t7"));
   await live.close();
 
   // the ask fails: the app cannot know, so the link stays
   const down = await setUp("/a/a2", ["follow"], [lead], []);
   await expect.poll(() => down.heard()["w1 t7"]).toBe("unknown");
-  expect(down.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  expect(down.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits("t7"));
   await down.close();
 
   // the daemon says nothing: past the ask's time limit it cannot know, lets t7's stream go, and the link stays
@@ -535,7 +607,7 @@ test("a lead's terminal that was its workspace's only terminal and is gone shows
   await expect.poll(() => quiet.screens.has("t7")).toBe(true);
   await expect.poll(() => quiet.heard()["w1 t7"], { timeout: 10_000 }).toBe("unknown");
   await expect.poll(() => quiet.screens.has("t7")).toBe(false);
-  expect(quiet.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  expect(quiet.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits("t7"));
 
   await quiet.close();
 });
