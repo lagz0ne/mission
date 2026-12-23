@@ -495,8 +495,9 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     // one doer on a far host: a second waits on a later leg; a first again is refused as at home
     expect(await app1(["doer", "start", "proj/one", "more", "--second", "the phone app is its own leg"], { remote: true })).toEqual({ code: 1, out: "", err: "mission: a second doer of proj/one on host far waits on a later leg: go on with one doer\n" });
     expect((await app1(["doer", "start", "proj/one", "more"], { remote: true })).err).toBe("mission: proj/one has a doer (one-21d): stop it first: mission doer stop proj/one, or start a second with --second \"<why>\"\n");
-    // a start runs under the mission's start lock: one that another start holds is refused
-    const held = Bun.spawn(["flock", "-x", "-o", join(ledgers, "proj", ".one.lock"), "sleep", "5"]);
+    // a start runs under the mission's start lock: one that another start holds is refused (the lock waits 5 s for a
+    // send, so the holder holds it longer)
+    const held = Bun.spawn(["flock", "-x", "-o", join(ledgers, "proj", ".one.lock"), "sleep", "30"], { stdio: ["ignore", "ignore", "ignore"] });
     try {
       for (let i = 0; i < 40 && !(spawnSync("flock", ["-n", join(ledgers, "proj", ".one.lock"), "true"]).status === 1); i++) await Bun.sleep(50);
       expect(await app1(["doer", "start", "proj/one", "more"], { remote: true })).toEqual({ code: 1, out: "", err: "mission: another start of proj/one runs now. Wait a minute, then: mission status proj/one\n" });
@@ -540,7 +541,7 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     agents.splice(agents.indexOf(lead), 1);
     for (const w of spaces) if (w.metadata["mission.onHost"] !== undefined) w.gone = true;
   }
-});
+}, 30_000);
 
 test("a far mission's doer (doer-far): answer finds it on the lead's host by its tag or its far lead as parent; an allow of a file is the human's; a doer here is not the far lead's", async () => {
   const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1" };
