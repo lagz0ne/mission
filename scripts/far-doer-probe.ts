@@ -5,9 +5,9 @@
 // shim's childOf reads it); its birth tag; its provider as the port lists it (the far lead's pick of a model); set, cancel
 // and archive by its id. The agent is Paseo's "mock" provider (no login), B is started by Paseo's own command in its dev
 // mode, as in scripts/hosts-probe.ts. Run: bun run build, then this. One line per call, then PASS or FAIL: n. Nothing it
-// prints names a folder here.
+// prints names a folder here. Each run has its own folder (removed at its end, also on Ctrl-C), so two runs share nothing.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -16,7 +16,9 @@ import { HOST_KEY, manyPort } from "../server/many-port.ts";
 
 const BIN = join(import.meta.dir, "..", "dist", "mission");
 const env = process.env;
-const base = join(env.XDG_CACHE_HOME || join(env.HOME || homedir(), ".cache"), "mission", "far-doer-probe");
+const cache = join(env.XDG_CACHE_HOME || join(env.HOME || homedir(), ".cache"), "mission");
+mkdirSync(cache, { recursive: true });
+const base = mkdtempSync(join(cache, "far-doer-probe-"));
 const fakeHome = join(base, "home"), cfg = join(base, "config.json");
 const homes = { a: join(base, "a"), b: join(base, "b") };
 const fromPaseo = (): string => {
@@ -24,8 +26,7 @@ const fromPaseo = (): string => {
   return p === "" ? "" : dirname(dirname(realpathSync(p)));
 };
 const server = env.MISSION_DAEMON_SERVER || fromPaseo();
-if (!existsSync(BIN)) { console.log("FAIL: no dist/mission: bun run build"); process.exit(1); }
-if (server === "") { console.log("FAIL: no server: set MISSION_DAEMON_SERVER"); process.exit(1); }
+if (!existsSync(BIN) || server === "") { rmSync(base, { recursive: true, force: true }); console.log(existsSync(BIN) ? "FAIL: no server: set MISSION_DAEMON_SERVER" : "FAIL: no dist/mission: bun run build"); process.exit(1); }
 mkdirSync(fakeHome, { recursive: true });
 // the controller of A writes its log in the ledger folder
 mkdirSync(join(base, "ledgers"), { recursive: true });
@@ -58,16 +59,23 @@ const recordOnB = (id: string): Record<string, unknown> | null => {
   return null;
 };
 const git = (cwd: string, ...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8", env: { ...env, HOME: fakeHome, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "probe", GIT_AUTHOR_EMAIL: "probe@invalid", GIT_COMMITTER_NAME: "probe", GIT_COMMITTER_EMAIL: "probe@invalid" } });
-for (const h of Object.values(homes)) { daemon(h, "stop"); rmSync(join(h, "hosts.json"), { force: true }); }
 const repo = join(base, "repo-on-b");
-rmSync(repo, { recursive: true, force: true });
 mkdirSync(repo, { recursive: true });
 git(repo, "init", "-q", "-b", "main"); writeFileSync(join(repo, "README"), "probe\n"); git(repo, "add", "README"); git(repo, "commit", "-q", "-m", "probe");
 const KEY = "probe/far", LEAD = "far-lead-0000-probe";
 const opened: { c: { close(): Promise<void> } }[] = [];
 const cleanup: [string, () => Promise<unknown>][] = [];
+/** the end of a run, once: undo its calls, stop both daemons, remove its folder */
+let ended: Promise<void> | null = null;
+const end = (): Promise<void> => (ended ??= (async () => {
+  for (const [what, f] of cleanup) await f().catch((e: Error) => line(false, `${what}: ${e.message}`));
+  for (const o of opened) await o.c.close().catch(() => {});
+  for (const [name, h] of Object.entries(homes)) { const r = daemon(h, "stop"); line(r.status === 0, `daemon ${name} stop -> ${r.status}`); }
+  rmSync(base, { recursive: true, force: true });
+})());
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { bad++; line(false, `stopped by ${sig}`); void end().finally(() => process.exit(130)); });
 try {
-  if (!existsSync(join(homes.b, "config.json"))) { daemon(homes.b, "start"); daemon(homes.b, "stop"); }
+  daemon(homes.b, "start"); daemon(homes.b, "stop");
   for (const [name, h] of Object.entries(homes)) {
     const r = name === "b" ? paseoStart(h) : daemon(h, "start");
     line(r.status === 0, `daemon ${name} start -> ${r.status}`);
@@ -122,10 +130,7 @@ try {
   bad++;
   console.log(say(`FAIL ${(e as Error).message ?? e}`));
 } finally {
-  for (const [what, f] of cleanup) await f().catch((e: Error) => line(false, `${what}: ${e.message}`));
-  for (const o of opened) await o.c.close().catch(() => {});
-  for (const [name, h] of Object.entries(homes)) { const r = daemon(h, "stop"); line(r.status === 0, `daemon ${name} stop -> ${r.status}`); }
-  rmSync(repo, { recursive: true, force: true });
+  await end();
 }
 console.log(bad === 0 ? "PASS" : `FAIL: ${bad}`);
 process.exit(bad === 0 ? 0 : 1);
