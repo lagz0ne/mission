@@ -28,7 +28,7 @@ describe("the rules of a mission name one doer", () => {
     for (const mail of [undefined, 15]) {
       const core = rulesLead({ ...v, mail }), app = await appRules({ ...v, mail });
       expect(app).toBe(core);
-      expect(core).toContain("\nYour lead on another host: mission_doer refuses. Use Paseo there, label it {project: gamma, mission: busy, role: doer}, and note each decision: mission note gamma/busy <leg> \"decided: <what>\".\nWrite its id on the page: Doer: <id> (<date>).\n");
+      expect(core).toContain("\nYour lead on another host: mission_doer starts your doer on this host, as at home. One doer: no second one here yet.\nWrite its id on the page: Doer: <id> (<date>).\n");
       expect(core).toContain("\nTwo roles: the doer reaches the goal; you talk and watch.\n");
       // round 3 (the human 12-21 13:15, from Claude Code Projects): the five-part brief, corrections on the page, reports only on ship or block
       expect(core).toContain("\nBrief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n");

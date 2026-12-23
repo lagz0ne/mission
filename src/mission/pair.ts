@@ -5,14 +5,16 @@
 import { type Operation, operation } from "@tinkered/core";
 
 import { contextTokens } from "./agents.ts";
+import { agentRecords } from "./ctx.ts";
 import type { PortAgent } from "./types.ts";
 
 export interface Doer {
   id: string;
   /** Paseo's status of it; "unknown" when only the page names it and Paseo here does not list it (a doer on a far host) */
   status: string;
-  /** the tokens in its context at its last model call; 0 when it cannot be read */
-  ctx: number;
+  /** the tokens in its context at its last model call; 0 when it cannot be read; null when its record is not on this
+   *  machine (a doer on a far host: its context is on its host, doer-far) */
+  ctx: number | null;
   /** the leg label Paseo has on it ("" for none) */
   leg: string;
   /** where it was found */
@@ -33,7 +35,7 @@ export const doerCell = operation({
 /** The doer's half of a CTX cell: its k, "-" for none or one only the page names that Paseo here does not list. */
 export const doerK = operation({
   label: "pair.doerK",
-  run: (_, { input: d }: Operation.Ctx<Doer | null>): number | null => (d === null || d.status === "unknown" ? null : Math.trunc(d.ctx / 1000)),
+  run: (_, { input: d }: Operation.Ctx<Doer | null>): number | null => (d === null || d.status === "unknown" || d.ctx === null ? null : Math.trunc(d.ctx / 1000)),
 });
 
 /** The one agent an id from a page names: the same id, or the only one it starts; none for two (not sure which). */
@@ -66,7 +68,7 @@ export const doersToRetire = operation({
 /** A mission's doer among the agents Paseo lists (A, not archived) and on its page; null when it has none. */
 export const doerOf = operation({
   label: "pair.doerOf",
-  depends: { contextTokens, pageDoer, only },
+  depends: { contextTokens, agentRecords, pageDoer, only },
   run: (d, { input }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string }; page: string }>): Doer | null => {
     const { A, m, page } = input;
     const mine = A.map((a, i) => ({ a, i }))
@@ -76,6 +78,7 @@ export const doerOf = operation({
     if (id === "") return null;
     const a = mine ?? d.only.run({ input: { A, id } });
     if (!a) return { id, status: "unknown", ctx: 0, leg: "", from: "page" };
-    return { id: a.id, status: a.status, ctx: d.contextTokens.run({ input: a.id }), leg: a.labels.leg ?? "", from: mine ? "paseo" : "page" };
+    const here = d.agentRecords.run({ input: { id: a.id, exact: true } }).length > 0;
+    return { id: a.id, status: a.status, ctx: here ? d.contextTokens.run({ input: a.id }) : null, leg: a.labels.leg ?? "", from: mine ? "paseo" : "page" };
   },
 });

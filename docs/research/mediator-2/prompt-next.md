@@ -43,7 +43,7 @@ The doer is one Paseo agent for the whole mission, in this worktree.
 Run it with the mission_doer tool; your shell may not. Each action writes a decided: note.
   start: the mission and the brief; for a second doer, also second (its reason). Then subscribe to it with Paseo's subscribe_agent.
   stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With two doers, give id.
-Your lead on another host: mission_doer refuses. Use Paseo there, label it {project: <p>, mission: <s>, role: doer}, and note each decision: mission note <p>/<s> <leg> "decided: <what>".
+Your lead on another host: mission_doer starts your doer on this host, as at home. One doer: no second one here yet.
 Write its id on the page: Doer: <id> (<date>).
 One doer. A second only with a reason on the Doer line: Doer: <id> (<date>); second: <id> (<date>) <why>.
 mission refuses a third doer's writes.

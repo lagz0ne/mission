@@ -9,12 +9,12 @@ import { createScope, resource } from "@tinkered/core";
 
 import { type Opener, paseoLink } from "../cmds/link.ts";
 import { loadConfig } from "../server/core/config.ts";
-import { doerOf as coreDoerOf, pageDoer } from "../server/core/pair.ts";
+import { doerK as coreDoerK, doerOf as coreDoerOf, pageDoer } from "../server/core/pair.ts";
 import type { PortAgent } from "../server/core/port.ts";
 import { disk } from "../server/disk.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
-import { doerOf as appDoerOf } from "../src/mission/pair.ts";
+import { doerK as appDoerK, doerOf as appDoerOf } from "../src/mission/pair.ts";
 import type { Host, PaseoPort } from "../src/mission/types.ts";
 
 const root = mkdtempSync(join(tmpdir(), "pair-")), home = join(root, "home");
@@ -73,4 +73,17 @@ test("none: no doer in Paseo, no line on the page (a line that only names a doer
 test("a page id that starts two agents' ids names neither: unknown", async () => {
   const twin = agent("abcdef12-1111", { project: "proj", mission: "one" }, "2026-12-21T09:30:00Z", "idle");
   expect(await both([lead, plain, twin], "Doer: abcdef12 (2026-12-21)\n")).toEqual({ id: "abcdef12", status: "unknown", ctx: 0, leg: "", from: "page" });
+});
+
+// doer-far: a doer on a far host is listed through the port, but its record (and its transcript) is on its host
+test("a doer whose record is not on this machine (a far doer): its context is not known here, so its CTX half is '-'", async () => {
+  const far: PortAgent = { id: "doer0009-0000", title: null, status: "running", labels: { project: "proj", mission: "one", role: "doer" }, metadata: {}, workspaceId: null, cwd: "/", createdAt: "2026-12-22T12:00:00Z", background: false };
+  const d = await both([lead, old, far]);
+  expect(d).toEqual({ id: "doer0009-0000", status: "running", ctx: null, leg: "", from: "paseo" });
+  expect(coreDoerK(d)).toBeNull();
+  const live = createScope({});
+  await live.ready;
+  try { expect(await live.run(appDoerK, { input: d })).toBeNull(); } finally { await live.close(); }
+  // one with a record here keeps its number
+  expect(coreDoerK(await both([lead, old]))).toBe(50);
 });

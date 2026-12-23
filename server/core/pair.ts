@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 
 import { contextTokens } from "./budget.ts";
+import { agentRecord } from "./ctx.ts";
 import type { Config } from "./config.ts";
 import type { PortAgent } from "./port.ts";
 
@@ -13,8 +14,9 @@ export interface Doer {
   id: string;
   /** Paseo's status of it; "unknown" when only the page names it and Paseo here does not list it (a doer on a far host) */
   status: string;
-  /** the tokens in its context at its last model call; 0 when it cannot be read */
-  ctx: number;
+  /** the tokens in its context at its last model call; 0 when it cannot be read; null when its record is not on this
+   *  machine (a doer on a far host: its context is on its host, doer-far) */
+  ctx: number | null;
   /** the leg label Paseo has on it ("" for none) */
   leg: string;
   /** where it was found */
@@ -56,7 +58,7 @@ export function doerCapSays({ key, doers, me, page }: { key: string; doers: read
 /** The DOER cell of status and board: "<id7> <status>", or "-" for none. */
 export const doerCell = (d: Doer | null): string => (d ? `${d.id.slice(0, 7)} ${d.status}` : "-");
 /** The doer's half of a CTX cell: its k, "-" for none or one only the page names that Paseo here does not list. */
-export const doerK = (d: Doer | null): number | null => (d === null || d.status === "unknown" ? null : Math.trunc(d.ctx / 1000));
+export const doerK = (d: Doer | null): number | null => (d === null || d.status === "unknown" || d.ctx === null ? null : Math.trunc(d.ctx / 1000));
 
 /** The one agent an id from a page names: the same id, or the only one it starts; none for two (not sure which). */
 export const only = <T extends { id: string }>(A: readonly T[], id: string): T | undefined => {
@@ -86,5 +88,5 @@ export function doerOf(cfg: Config, A: readonly PortAgent[], m: { p: string; s: 
   if (id === "") return null;
   const a = mine ?? only(A, id);
   if (!a) return { id, status: "unknown", ctx: 0, leg: "", from: "page" };
-  return { id: a.id, status: a.status, ctx: contextTokens(cfg, a.id), leg: a.labels.leg ?? "", from: mine ? "paseo" : "page" };
+  return { id: a.id, status: a.status, ctx: agentRecord(cfg, a.id) === null ? null : contextTokens(cfg, a.id), leg: a.labels.leg ?? "", from: mine ? "paseo" : "page" };
 }
