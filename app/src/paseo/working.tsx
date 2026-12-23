@@ -36,7 +36,7 @@ function Strip({ since }: { since: string }) {
   return (
     <div data-working role="status" className={chatCard}>
       <WorkingRing />
-      <span className="text-foreground">Working</span>
+      <span className="sr-only">Working</span>
       {Number.isNaN(start) ? null : (
         <span
           className="tabular-nums"

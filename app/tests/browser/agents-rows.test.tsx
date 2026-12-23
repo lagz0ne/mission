@@ -157,11 +157,11 @@ test("a terminal wait replaces the user icon only until the terminal is gone", a
   expect(count(element, "[data-work-row=doer] [data-waits]")).toBe(0);
 });
 
-test("the Doer label signals an error and retains its user icon", async () => {
+test("the status signals an error and retains its user icon", async () => {
   const { element, close } = await open("idle", { status: "error" });
   onTestFinished(close);
   await expect.poll(() => count(element, "[data-work-row=doer] .lucide-user-round")).toBe(1);
-  expect(text(element, "[data-work-row=doer] .text-signal-text")).toBe("Doer");
+  expect(text(element, "[data-work-row=doer] .text-signal-text")).toBe("error");
 });
 
 test("the doer open as the mission narrows goes full screen, the lead's chat under it out of reach; widened, docked again", async () => {
@@ -206,6 +206,27 @@ test("with no ask, the doer shares the lead's working line", async () => {
   const band = element.querySelector("[data-work-line]")?.getBoundingClientRect();
   expect(doer && band ? doer.top >= band.top && doer.bottom <= band.bottom : false).toBe(true);
 });
+
+for (const [leg, start] of [["build", "build · at work"], ["fence", "at work"]] as const) {
+  test(`Doer stays in the accessible name while the card starts with ${start}`, async () => {
+    await browser.viewport(390, 844);
+    const { element, close } = await open("idle", "running", [held(leg)]);
+    onTestFinished(close);
+    await expect.poll(() => row(element, "doer")?.textContent).toContain("Doer line 12.");
+    const button = row(element, "doer");
+    const label = button?.querySelector(".sr-only");
+    if (!button || !label) throw new Error("missing screen reader label");
+
+    expect(label.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+    expect(getComputedStyle(label).position).toBe("absolute");
+    expect(button).toHaveAccessibleName(new RegExp(`^Doer · ${start} · Doer line 12`));
+    const visible = [...button.children]
+      .filter((child) => child !== label)
+      .map((child) => child.textContent)
+      .join("");
+    expect(visible.startsWith(start + " · Doer line 12.")).toBe(true);
+  });
+}
 
 test("the doer's leg is the now leg its open stream is on: an old label, a stream on a next leg, or none show no leg", async () => {
   await browser.viewport(1440, 900);

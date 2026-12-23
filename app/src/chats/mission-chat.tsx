@@ -784,15 +784,8 @@ function DoerRow({
         ) : (
           <UserRound aria-hidden className="size-3.5 shrink-0" />
         )}
-        <span
-          className={cn(
-            "shrink-0 font-medium text-foreground",
-            doer.status === "error" && "text-signal-text",
-          )}
-        >
-          Doer
-        </span>
-        <DoerWords project={project} slug={slug} doer={doer} server={server} />
+        <span className="sr-only">Doer · </span>
+        <DoerWords card project={project} slug={slug} doer={doer} server={server} />
         <span className="shrink-0"> · </span>
         <Age at={doer.updatedAt} />
         <ChevronRight aria-hidden className="ml-auto size-3.5 shrink-0" />
@@ -838,8 +831,14 @@ function TermWait({
   );
 }
 
-/** A doer row's words after "Doer": the leg it holds (DoerLeg), its state, and its newest chat line (DoerLine). */
-function DoerWords({ project, slug, doer, server }: Key & { doer: Agent; server?: string }) {
+/** In the work card the first visible word is the current leg, or the state if no leg is held. */
+function DoerWords({
+  project,
+  slug,
+  doer,
+  server,
+  card,
+}: Key & { doer: Agent; server?: string; card?: boolean }) {
   // how its daemon is reached: a line read while it was out is read again as it comes back
   const far = useData(bridge.live.farReach);
   const here = useData(bridge.live.reach);
@@ -847,8 +846,17 @@ function DoerWords({ project, slug, doer, server }: Key & { doer: Agent; server?
 
   return (
     <>
-      <DoerLeg project={project} slug={slug} doer={doer} className="max-w-32 min-w-0 truncate text-foreground" />
-      <span className="shrink-0">{` · ${stateWord.get(doer.status) ?? doer.status}`}</span>
+      <DoerLeg
+        project={project}
+        slug={slug}
+        doer={doer}
+        first={card}
+        className="max-w-32 min-w-0 truncate text-foreground"
+      />
+      <span className={cn("shrink-0", card && doer.status === "error" && "text-signal-text")}>
+        {card ? null : " · "}
+        {stateWord.get(doer.status) ?? doer.status}
+      </span>
       {/* a newer doer that takes over gets a line of its own: none of the old one's kept */}
       <DoerLine key={`${server} ${doer.id}`} doer={doer} server={server} up={up} />
     </>
@@ -860,7 +868,13 @@ function DoerWords({ project, slug, doer, server }: Key & { doer: Agent; server?
  * its id, and its host's name after an @ for one on a linked host). A stream on a leg that is not now, another agent's, or none: no leg (not its label, which says only what it
  * was made for).
  */
-function DoerLeg({ project, slug, doer, className }: Key & { doer: Agent; className?: string }) {
+function DoerLeg({
+  project,
+  slug,
+  doer,
+  className,
+  first,
+}: Key & { doer: Agent; className?: string; first?: boolean }) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const by = `paseo-${doer.id.slice(0, 7)}`;
   const now = new Set((mission?.legs ?? []).filter((one) => one.state === "now").map((one) => one.leg));
@@ -869,7 +883,15 @@ function DoerLeg({ project, slug, doer, className }: Key & { doer: Agent; classN
     .filter((one) => one.by.split("@")[0] === by && now.has(one.leg))
     .toSorted((a, b) => b.at.localeCompare(a.at))[0];
 
-  return held ? <span className={className}>{` · ${held.leg}`}</span> : null;
+  if (!held) return null;
+  if (!first) return <span className={className}>{` · ${held.leg}`}</span>;
+
+  return (
+    <>
+      <span className={className}>{held.leg}</span>
+      <span className="shrink-0"> · </span>
+    </>
+  );
 }
 
 /**

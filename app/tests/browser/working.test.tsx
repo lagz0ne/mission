@@ -57,6 +57,20 @@ const daemon: Daemon = {
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
 
+function checkStatus(host: HTMLElement) {
+  const strip = host.querySelector("[data-working]");
+  const word = strip?.querySelector(".sr-only");
+  if (!strip || !word) throw new Error("missing working status");
+  expect(strip.getAttribute("role")).toBe("status");
+  expect(word.textContent).toBe("Working");
+  expect(word.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+  expect(getComputedStyle(word).position).toBe("absolute");
+
+  expect(strip.querySelector("svg.working-ring")?.checkVisibility()).toBe(true);
+  expect(strip.querySelector(".tabular-nums")?.getBoundingClientRect().width).toBeGreaterThan(1);
+  return strip;
+}
+
 test("while the agent works the strip over the box counts its time and jobs; the ring by send opens its context", async () => {
   const since = new Date(Date.now() - 75_000).toISOString();
   const calls: string[] = [];
@@ -97,13 +111,12 @@ test("while the agent works the strip over the box counts its time and jobs; the
     ),
   );
 
-  // over the box: the dot, Working, the turn's time (by the second); the jobs are counted by the list beside it (p-jobs)
+  // The ring and elapsed time stay visible. Only screen readers need the status word.
   await expect
     .poll(() => host.querySelector("[data-working]")?.textContent ?? "")
     .toMatch(/^Working/);
-  const strip = host.querySelector("[data-working]");
-  expect(strip?.querySelector("svg.working-ring")).not.toBeNull();
-  await expect.poll(() => strip?.textContent ?? "", { timeout: 3_000 }).toMatch(/^Working1m 1\ds$/);
+  const strip = checkStatus(host);
+  await expect.poll(() => strip.textContent, { timeout: 3_000 }).toMatch(/^Working1m 1\ds$/);
   expect(host.querySelector('[aria-label="Working"]')).toBeNull();
 
   // beside send: the ring; a tap shows the context in tokens and the provider's own figures
@@ -203,7 +216,7 @@ test("one line over the box: the turn's facets, then its sub-agents, whose rows 
   await live.close();
 });
 
-test("a linked mission shows Working without a turn timestamp and stops on its own host", async () => {
+test("a linked mission shows the ring without a turn timestamp and stops on its own host", async () => {
   const screen = await openMission("/m/mission/design", {
     missions: [mission("design", [leg("build", "now")])],
     farLeads: { design: "running" },
