@@ -1,5 +1,5 @@
 import { pageText } from "./doer-cap.ts";
-import { doerLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
+import { remoteSlots, managementRefusal, doerLine, priorReason, survivorLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); up to three with --second and --third. stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
@@ -82,17 +82,17 @@ export const pickDoer = operation({
 export const decided = operation({
   label: "doer.decided",
   depends: { text, lfile, actor, append },
-  run: (d, { input: { m, said }, clock }: Operation.Ctx<{ m: Mission; said: string }>): void => {
-    d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `decided: ${said}` } } });
+  run: (d, { input: { m, said, slotReason }, clock }: Operation.Ctx<{ m: Mission; said: string; slotReason?: string }>): void => {
+    d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", ...(slotReason ? { slotReason } : {}), text: `decided: ${said}` } } });
   },
 });
 
 /** The refusals of a start: no brief; wrong slot, missing reason or fourth doer. */
 export const startSays = operation({
   label: "doer.startSays",
-  run: (_, { input: { key, brief, live, second, third } }: Operation.Ctx<{ key: string; brief: string; live: readonly PortAgent[]; second?: string; third?: string }>): void => {
+  run: (_, { input: { key, brief, live, second, third, prior } }: Operation.Ctx<{ key: string; brief: string; live: readonly PortAgent[]; second?: string; third?: string; prior?: string }>): void => {
     if (brief.trim() === "") throw new Die(`give the brief: mission doer start ${key} "<brief>"`);
-    const refusal = startRefusal(key, live, second, third);
+    const refusal = startRefusal(key, live, second, third, prior);
     if (refusal) throw new Die(refusal);
   },
 });
@@ -290,7 +290,9 @@ export const doerStart = operation({
     let A: PortAgent[] = [];
     try { A = await P.agents("all"); } catch (err) { if (far === null) throw err; throw new Die(d.farGone.run({ input: { key, name: far.name } })); }
     const live = d.liveDoers.run({ input: { A, m } }), extra = f.third ?? f.second ?? "";
-    d.startSays.run({ input: { key, brief, live, second: f.second, third: f.third } });
+    const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
+    if (remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key).some(id => !live.some(a => a.id === id))) throw new Die("remote doer roster unavailable");
+    d.startSays.run({ input: { key, brief, live, prior: priorReason(live[1], d.pageText.run({ input: m }), lines), second: f.second, third: f.third } });
     // a second doer's worktree is made by git here, on this machine's paths: not on a far host yet
     if (far !== null && extra !== "") throw new Die(`a second doer of ${key} on host ${far.name} waits on a later leg: go on with one doer`);
     // on a far host: the account its lead runs on there (the config's doer may be an account of this machine only)
@@ -300,7 +302,6 @@ export const doerStart = operation({
     const provider = f.model ?? (leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), thinking = f.effort ?? d.cfg.thinking;
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
     const request: DoerMode = { provider, firstMode, explicit: f.mode, cap: d.cfg.doerModes ?? DOER_MODES, key };
-    const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
     const slot = extra ? siblingSlot(live, d.doerTrees.run({ input: lines }), m.br ?? "") : 1;
     const tree = slot > 1 ? await d.secondTree.run({ input: { m, live, request, slot } }) : undefined;
     // a far mission's workspace is its lead's there, the one hostStart made and tagged (src/mission/lead-cmds.ts hostStart):
@@ -321,7 +322,7 @@ export const doerStart = operation({
     const { ok } = await d.meta.run({ input: { kind: "tagAgent", id, metadata: { mission: { key, project: m.p, slug: m.s, role: "doer", by: d.caller.agentId, workspace: w } }, ...(port !== undefined ? { port } : {}) } });
     if (!ok) h.err(`mission: could not tag ${id} as a doer of ${key}\n`);
     if (tree !== undefined) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(now), by: d.actor.run(), stream: "-", kind: "step", text: `doer worktree: ${tree.dir} on ${tree.br} for ${id}` } } });
-    d.decided.run({ input: { m, said: `doer ${id} start: model ${provider}, effort ${thinking}, mode ${mode}${extra ? `; ${f.third ? "third" : "second"}: ${extra}` : ""}: ${why}` } });
+    d.decided.run({ input: { m, slotReason: extra, said: `doer ${id} start: model ${provider}, effort ${thinking}, mode ${mode}${extra ? `; ${f.third ? "third" : "second"}: ${extra}` : ""}: ${why}` } });
     h.say(`doer ${id} of ${key}: model ${provider}, effort ${thinking}, mode ${mode}${tree !== undefined ? `; its worktree: ${tree.dir} on ${tree.br} (${tree.how})` : ""}`);
     h.say(doerLine(live, id, day(now), extra, d.pageText.run({ input: m }), lines));
     // Paseo's client makes no subscription for an agent it starts (only its create_agent tool subscribes the caller)
@@ -333,8 +334,10 @@ export const doerStart = operation({
 /** doer stop: log each open stream of the doer's legs, end its turn, revoke it, archive it. */
 export const doerStop = operation({
   label: "doer.stop",
-  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, treeEnd, farGone },
+  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, treeEnd, farGone, pageText, lock },
   run: async (d, { input: { m, id, why, far, port }, clock }: Operation.Ctx<{ m: Mission; id: string; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
+    const free = await d.lock.run({ input: m });
+    try {
     // a far mission: its host's own port, so only a doer there is found; a read there that fails is line 1
     const key = `${m.p}/${m.s}`, h = d.host.get(), P = port ?? await d.paseo.get().open();
     const A = await P.agents("all").catch((e: unknown) => { throw far !== null ? new Die(d.farGone.run({ input: { key, name: far.name } })) : e; });
@@ -360,6 +363,8 @@ export const doerStop = operation({
     h.say(`doer ${doer.id} of ${key} stopped: ${open.length} open ${open.length === 1 ? "stream" : "streams"} logged, revoked, archived`);
     await d.treeEnd.run({ input: { m, doer } });
     h.say(`Take it off the page's Doer: line: ${doer.id}`);
+    h.say(survivorLine(d.liveDoers.run({ input: { A, m } }).filter(a => a.id !== doer.id), d.text.iso(clock.currentTimeMillis()).slice(0,10), d.pageText.run({ input: m }), d.readLedger.run({ input: f })));
+    } finally { await free(); }
   },
 });
 
@@ -492,6 +497,8 @@ export const cmdDoer = operation({
       port = await P.host?.(far.serverId).catch(() => undefined);
       if (port === undefined) throw new Die(d.farGone.run({ input: { key, name: far.name } }));
     }
+    const no = managementRefusal(remoteSlots(d.host.get().read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key), sub, f.id);
+    if (no) throw new Die(no);
     const why = f.why ?? (sub === "stop" && said !== "" ? said : "by the lead"), on = port !== undefined ? { port } : {};
     if (sub === "start") await d.doerStart.run({ input: { m, brief: said, f, why, firstMode: cap[0] ?? "auto", far, ...on } });
     else if (sub === "stop") await d.doerStop.run({ input: { m, id: f.id ?? "", why, far, ...on } });

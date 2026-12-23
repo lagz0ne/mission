@@ -7,7 +7,7 @@ export function uniqueDoers<T extends { id: string }>(agents: readonly T[]): T[]
 
 export function slots(page: string) {
   const line = /^Doer:.*$/m.exec(page)?.[0] ?? "";
-  const parts = line.split(/;\s*(?=(?:second|third):)/i);
+  const parts = line.split(/(?:[;,]\s*|\s+)(?=(?:second|third):)/i);
   return ["Doer", "second", "third"].map(label => {
     const items = parts.filter(p => p.toLowerCase().startsWith(label.toLowerCase() + ":"));
     const m = items.length === 1 ? /^[^:]+:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})`?\s*(?:\((?:\d{4}-)?\d\d-\d\d(?:[ T]\d\d:\d\d)?\)|\(<date>\))?\s*(.*)$/i.exec(items[0] ?? "") : null;
@@ -15,8 +15,13 @@ export function slots(page: string) {
   });
 }
 
+const normalized = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+export function pageIds(page: string) {
+  return slots(page).map((s,i,a) => i === 0 || (reason(s.reason) && (i === 1 || (reason(a[1]!.reason) && normalized(s.reason) !== normalized(a[1]!.reason)))) ? s.id : "");
+}
+
 function reason(text: string) {
-  return !/[\r\n]|;\s*(second|third):/i.test(text) && (text.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length >= 2;
+  return !/[\r\n]|(?:[;,]|\s)\s*(second|third):/i.test(text) && (text.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length >= 2;
 }
 
 export function ordered(doers: readonly Entry[]) {
@@ -25,7 +30,7 @@ export function ordered(doers: readonly Entry[]) {
 
 export function assigned(page: string, all: readonly Entry[], i: number): boolean {
   const slot = slots(page)[i];
-  return !!slot?.id && !!all[i]?.id.startsWith(slot.id) && all.filter(a => a.id.startsWith(slot.id)).length === 1 && (!i || reason(slot.reason));
+  return !!slot?.id && !!all[i]?.id.startsWith(slot.id) && all.filter(a => a.id.startsWith(slot.id)).length === 1 && pageIds(page)[i] === slot.id;
 }
 
 export function doerCapSays({ key, doers, me, page }: { key: string; doers: readonly Entry[]; me: string; page: string }): string {
@@ -37,8 +42,9 @@ export function doerCapSays({ key, doers, me, page }: { key: string; doers: read
   return `${key} has a doer (${a.slice(0, 7)}). A second (${me.slice(0, 7)}) needs a reason on the page's Doer line: Doer: ${a.slice(0, 8)} (<date>); second: ${me.slice(0, 8)} (<date>) <why>. Ask the lead to write it.`;
 }
 
-export function startRefusal(key: string, live: readonly Agent[], second?: string, third?: string): string {
+export function startRefusal(key: string, live: readonly Agent[], second?: string, third?: string, prior = ""): string {
   const first = live[0];
+  if (third && prior && normalized(third) === normalized(prior)) return "give a distinct reason for the third doer";
   if (live.length >= 3) return `${key} has ${live.length} doers (${live.map(a => a.id.slice(0, 7)).join(", ")}): at most 3. Stop one first: mission doer stop ${key} --id <id>`;
   if (second !== undefined && third !== undefined) return "give only one of --second and --third";
   if (third !== undefined && live.length !== 2) return `${key} needs two active doers before --third`;
@@ -58,15 +64,53 @@ export function siblingSlot(live: readonly Agent[], trees: Map<string, { br: str
 }
 
 export function doerLine(live: readonly Agent[], id: string, day: string, why: string, page: string, ledger: readonly Record<string, unknown>[]) {
-  const current = slots(page);
+  const prefix = live.length === 2 ? "third: " : live.length ? "second: " : "";
+  return survivorLine(live, day, page, ledger) + (live.length ? "; " : " ") + `${prefix}${id} (${day})${why ? " " + why : ""}`;
+}
+
+export function priorReason(a: Agent | undefined, page: string, ledger: readonly Record<string, unknown>[]) {
+  if (!a) return "";
+  const onPage = slots(page).find(x => x.id && a.id.startsWith(x.id) && reason(x.reason));
+  const previous = ledger.findLast(l => l.kind === "step" && l.stream === "-" && typeof l.text === "string" && l.text.startsWith(`decided: doer ${a.id} start:`));
+  const saved = typeof previous?.slotReason === "string" ? previous.slotReason : /; (?:second|third): (.+?): /.exec(String(previous?.text ?? ""))?.[1];
+  return onPage?.reason ?? saved ?? "";
+}
+
+export function survivorLine(live: readonly Agent[], day: string, page: string, ledger: readonly Record<string, unknown>[]) {
   const prior = live.map((a, i) => {
     const date = new Date(Date.parse(a.createdAt) || Date.parse(day)).toISOString().slice(0, 10);
-    if (!i) return `${a.id} (${date})`;
-    const onPage = current.find(x => x.id && a.id.startsWith(x.id) && reason(x.reason));
-    const previous = ledger.findLast(l => typeof l.text === "string" && l.text.startsWith(`decided: doer ${a.id} start:`));
-    const saved = /; (?:second|third): (.+): /.exec(String(previous?.text ?? ""))?.[1];
-    return `second: ${a.id} (${date}) ${onPage?.reason ?? saved ?? "<why>"}`;
+    const why = priorReason(a, page, ledger);
+    return `${i ? "second: " : ""}${a.id} (${date})${why ? " " + why : i ? " <why>" : ""}`;
   });
-  const prefix = live.length === 2 ? "third: " : live.length ? "second: " : "";
-  return "Put on the page: Doer: " + [...prior, `${prefix}${id} (${day})${why ? " " + why : ""}`].join("; ");
+  return "Put on the page: Doer:" + (prior.length ? " " + prior.join("; ") : "");
+}
+
+// An issued grant reserves its agent's place until withdrawal. It never grants a local role.
+// Only full IDs leave the parser. Count repeated credentials for one agent once.
+export function remoteSlots(raw: string | null, key: string): string[] {
+  if (raw === null) return [];
+  const entries = JSON.parse(raw).leads;
+  if (!entries || typeof entries !== "object" || Array.isArray(entries)) throw new Error("invalid remote doer store");
+  const ids = new Set<string>();
+  for (const b of Object.values(entries) as { mission: string; agentId: string }[]) {
+    if (typeof b.mission !== "string" || !b.agentId) throw new Error("invalid remote assignment");
+    if (b.mission === key) ids.add(b.agentId);
+  }
+  return [...ids];
+}
+
+export function mixedCap(local: readonly Entry[], remote: string[], page: string, me: string) {
+  if (!remote.length) return null;
+  const all = uniqueDoers([...local, ...remote.map(id => ({ id, created: "" }))]);
+  const ids = pageIds(page).filter(Boolean);
+  const valid = all.length <= 3 && !remote.includes(me) && local.some(a => a.id === me)
+    && ids.length === all.length && all.every(a => ids.filter(id => a.id.startsWith(id)).length === 1)
+    && ids.every(id => all.filter(a => a.id.startsWith(id)).length === 1);
+  return valid ? "" : "check the complete Doer line and remote assignments: at most 3 doers";
+}
+
+export function managementRefusal(remote: string[], sub: string, id = "") {
+  if (sub === "start" || !remote.length) return "";
+  if (!id) return "give --id for a local doer when a remote doer is assigned";
+  return remote.some(x => x.startsWith(id)) ? "manage a remote doer on its own host" : "";
 }

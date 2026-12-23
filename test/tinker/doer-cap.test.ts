@@ -184,3 +184,27 @@ test("a doer at rest (Paseo says closed: its turn ended) keeps its place until i
     expect((await mission(["note", "proj/one", "build", "found: rest gone"], "doer-one1")).status).toBe(0);
   } finally { rmSync(join(lph, "agents", "w", "doer-rest.json"), { force: true }); }
 });
+
+import { pageIds, priorReason, startRefusal, survivorLine } from "../../shared/doer-slots.ts";
+type AgentSlot = { id: string; createdAt: string };
+test("page-only grants need independent reasons and surviving agents are renumbered", () => {
+  const [a,b,c] = ["aaaaaaa1","bbbbbbb2","ccccccc3"].map(id => ({ id, createdAt: "2026-12-22" })) as [AgentSlot,AgentSlot,AgentSlot];
+  const line = "Doer: aaaaaaa1, second: bbbbbbb2 (12-22) build UI; third: ccccccc3 (12-22) ";
+  for (const why of ["", "<why>", "Build   ui"]) expect(pageIds(line + why)).toEqual([a.id,b.id,""]);
+  expect(startRefusal("p/m",[a,b],undefined,"Build UI","build ui")).toContain("distinct");
+  for (const x of [a,b]) expect(survivorLine([x,c],"2026-12-22",line + "docs",[])).toContain("Doer: " + x.id + " (2026-12-22)" + (x===b ? " build UI" : "") + "; second: ccccccc3 (2026-12-22) docs");
+  const record = { kind: "step", stream: "-", text: "decided: doer bbbbbbb2 start: mode auto; second: build UI: ship: ready now", slotReason: "build UI" };
+  expect(priorReason(b,"",[record,{...record, kind:"note",slotReason:"wrong"}])).toBe("build UI");
+});
+
+import { mixedCap, remoteSlots, managementRefusal } from "../../shared/doer-slots.ts";
+test("a registered remote assignment counts once at home and cannot be managed there", () => {
+  const b = { mission:"p/m", agentId:"ccccccc3" };
+  const far = remoteSlots(JSON.stringify({ leads: { first:b, second:b } }), "p/m");
+  expect(far).toEqual([b.agentId]);
+  const page = "Doer: aaaaaaa1; second: bbbbbbb2 app; third: ccccccc3 docs";
+  const local = ["aaaaaaa1","bbbbbbb2"].map(id => ({id,created:""}));
+  expect(mixedCap(local, far, page, local[0]!.id)).toBe("");
+  expect(mixedCap([...local,{ id:"ddddddd4", created:"" }], far, page, "ddddddd4")).toContain("at most 3");
+  expect(managementRefusal(far, "stop", "cccc")).toContain("own host");
+});

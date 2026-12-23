@@ -74,7 +74,7 @@ export async function ws(c: Ctx, P: PaseoPort, m: Mission): Promise<string> {
 }
 
 /** Only one start of a mission runs at a time. The lock is the one the bash CLI takes (flock on the same file). */
-async function lock(c: Ctx, m: Mission): Promise<() => Promise<void>> {
+export async function lock(c: Ctx, m: Mission): Promise<() => Promise<void>> {
   const dir = join(c.cfg.ledgerDir, m.p);
   mkdirSync(dir, { recursive: true });
   return flock(join(dir, `.${m.s}.lock`), 0, () => die(`another start of ${m.p}/${m.s} runs now. Wait a minute, then: mission status ${m.p}/${m.s}`));

@@ -1,3 +1,4 @@
+import { doerAccess } from "./remote-doer.ts";
 // The mission tools over HTTP for leads on other machines (docs/research/hosts.md, Ledger and Trust): MCP's Streamable
 // HTTP transport with JSON answers (no stream from the server), on this machine's loopback only; a lead on another
 // machine reaches it through Paseo's host link and a broker there (server/host-broker.ts). Each request carries a
@@ -20,7 +21,7 @@ import { linkedMcp, type Deliver } from "./linked-mcp.ts";
 import type { Call } from "./mission-link.ts";
 import { LINK_TOOLS, TOOLS } from "../shared/lead-tools.ts";
 import { keepHost } from "./host-broker.ts";
-import type { MailPort } from "./mediator.ts";
+
 import type { missionPort } from "./mission-port.ts";
 import { brokerHosts, findHost, hostWordsOf, joinHosts, type PaseoHost, paseoHosts } from "./host-list.ts";
 import { grantedTo, grantOf, type McpList, type McpServer, mcpServersOf } from "./mcp-list.ts";
@@ -34,6 +35,7 @@ import { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-token
 
 type Scope = Awaited<ReturnType<typeof createScope>["ready"]>;
 export interface LeadMcpOptions {
+  doers?: ReturnType<typeof doerAccess>;
   tokens: Tokens;
   /** 0: any free port */
   port?: number;
@@ -85,7 +87,7 @@ export type BridgeAt = { serverId: string; cwd: string } | null;
 /** How often the controller asks Paseo for its hosts again (a host linked or dropped, a config change). */
 const HOSTS_MS = 60_000;
 
-export async function startLeadMcp(o: { ledgerDir: string; configFile: string; port?: number; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart; hold?: LeadMcpOptions["hold"] }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
+export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerDir: string; configFile: string; port?: number; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart; hold?: LeadMcpOptions["hold"] }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
   const file = leadStateFile(o.ledgerDir);
   // one at a time across processes: two starts at once would both find no other (a folder is the lock, as the tokens),
   // held until the state file is written; one older than a minute was left by a start that died (Fable 12-15)
@@ -133,7 +135,7 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
   try {
     const other = readLeadState(o.ledgerDir);
     if (other && other.pid !== process.pid) throw new Error(`a lead MCP already runs for this ledger dir (pid ${other.pid})`);
-    s = await serveLeadMcp({ tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, bridge: bridgeOf, record: callLog(o.ledgerDir), ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}), ...(o.hold ? { hold: o.hold } : {}) });
+    s = await serveLeadMcp({ doers: o.doers, tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, bridge: bridgeOf, record: callLog(o.ledgerDir), ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}), ...(o.hold ? { hold: o.hold } : {}) });
   } catch (e) { free(); throw e; }
   let hosts: TunnelState = {};
   let linked: string[] = [];
@@ -347,7 +349,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     return { c, close: async () => { await Promise.resolve().then(() => c.close()).catch(() => {}); } };
   };
   let s: Awaited<ReturnType<typeof startLeadMcp>>;
-  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile) }); }
+  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, doers: mail ? homeDoers(mail,ledgerDir,configFile) : undefined, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile) }); }
   catch (e) {
     // another one runs: its own code (3), so systemd does not start this one again and again (server/controller.ts)
     if (e instanceof Error && /already runs/.test(e.message)) { say(`lead-mcp: ${e.message}\n`); return 3; }
@@ -501,12 +503,29 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
 export interface MailWhere { cfg: Parameters<typeof missionPort>[0]; besideHome: string; env: Record<string, string | undefined> }
 /** The mediator's port (server/mission-port.ts), opened at each look: a daemon beside the home that started since is in;
  *  one that runs but does not answer stops the look, as a lead there would not be seen. */
-async function mailPort(w: MailWhere, ledgerDir: string, configFile: string, also: string[]): Promise<MailPort> {
+async function mailPort(w: MailWhere, ledgerDir: string, configFile: string, also: string[]): Promise<import("./mission-port.ts").MissionPort> {
   const [{ missionPort: open }, { running }] = await Promise.all([import("./mission-port.ts"), import("./daemon-port.ts")]);
   const other = w.env.PASEO_HOST || !running(w.besideHome) ? "" : w.besideHome;
   const l = await open(w.cfg, other, w.env, { ledgerDir, configFile, argv: [], strict: true, also });
   if ("refused" in l) throw new Error(l.refused);
   return l;
+}
+
+function homeDoers(w: MailWhere, ledgerDir: string, configFile: string) {
+  return doerAccess({ ...w.cfg, socket: "" }, async hosts => {
+    const port = await mailPort(w, ledgerDir, configFile, hosts);
+    try {
+      if (port.offline.length) throw new Error("offline");
+      const ids = new Set(["home", ...hosts, ...port.hosts.map(h => h.serverId)]);
+      if (port.at("beside")) ids.add("beside");
+      return (await Promise.all([...ids].map(async host => {
+        if (!host) throw new Error("missing server id");
+        const p = port.at(host);
+        if (!p) throw new Error("host unavailable");
+        return (await p.agents("all")).map(a => ({ ...a, host }));
+      }))).flat();
+    } finally { await port.close(); }
+  });
 }
 
 /** The lead on another host that the environment names (MISSION_FAR_MISSION, MISSION_FAR_HOST, PASEO_AGENT_ID), when the
@@ -629,6 +648,28 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       const origin = req.headers.origin, host = req.headers.host ?? "";
       if (!LOCAL.test(host) || (origin !== undefined && !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(origin))) { send(res, 403, { error: "not a local request" }); return; }
       const path = (req.url ?? "").split("?")[0] ?? "";
+      if (path === "/doer") {
+        const access = o.doers;
+        try {
+          if (!access || req.method !== "POST" || Object.keys(req.headers).some(h => h.startsWith("x-mission-"))) throw new Error();
+          const secret = /^Bearer ([A-Za-z0-9_-]+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
+          const binding = access.find(secret);
+          const m: Msg = JSON.parse(await body(req) ?? "");
+          if (m.method === "notifications/initialized") { send(res, 202); return; }
+          if (m.method === "tools/list") {
+            send(res, 200, { jsonrpc: "2.0", id: m.id, result: { tools: toolList.filter(t => DOER_TOOLS.includes(t.name) && t.name !== "who") } });
+            return;
+          }
+          if (m.method === "tools/call") {
+            if (!DOER_TOOLS.includes(String(m.params?.name)) || m.params?.name === "who") throw new Error();
+          } else if (!["initialize","ping"].includes(String(m.method))) throw new Error();
+          const result = await inTurn("doer " + binding.mission, () => scope.run(mcpTool.handle, {
+            input: { m, transport: "http", env: { PASEO_AGENT_ID: binding.agentId }, run: (argv: string[]) => access.run(secret, argv) },
+          }));
+          send(res, 200, result);
+        } catch { send(res, 403, { error: "remote doer denied" }); }
+        return;
+      }
       const served = path.startsWith("/s/") ? path.slice(3) : null;
       if (path !== "/mcp" && served === null) { send(res, 404, { error: "no such path: /mcp, or /s/<name> for an MCP server of Mission's config" }); return; }
       if (served === null && req.method !== "POST") { send(res, 405, { error: "POST only" }, { allow: "POST" }); return; }

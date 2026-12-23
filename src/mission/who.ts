@@ -1,4 +1,4 @@
-import { slots } from "../../shared/doer-slots.ts";
+import { pageIds } from "../../shared/doer-slots.ts";
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md): the caller's role in a mission, by
 // birth, not by a label it can set on itself. mission start tags its lead (Paseo metadata mission.key, lead-cmds.ts
 // mtag); the page's Doer: line names a doer, or mission doer start tags one (metadata mission.role doer), or the lead
@@ -24,7 +24,7 @@ export interface WhoFacts { key: string; id: string; tty: boolean; record: unkno
 export const pageDoers = operation({
   label: "who.pageDoers",
   run: (_d, { input: page }: Operation.Ctx<string>): string[] => {
-    return slots(page).map(x => x.id).filter(Boolean);
+    return pageIds(page).filter(Boolean);
   },
 });
 

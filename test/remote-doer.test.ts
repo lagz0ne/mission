@@ -1,0 +1,76 @@
+import { createScope } from "@tinkered/core";
+import { mcpTool } from "../cmds/mcp.ts";
+import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { loadConfig } from "../server/core/config.ts";
+import { serveLeadMcp, tokenStore, leadTokensFile } from "../server/lead-mcp.ts";
+import { doerAccess, doerCredentials } from "../server/remote-doer.ts";
+
+test("a remote doer under a home lead writes only while its separate grant and live assignment agree", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "remote-doer-")), mission = "p/one", serverId = "srv-test", agentId = "ccccccc3-1111-4111-8111-111111111111";
+  const cfg = loadConfig({ HOME: dir });
+  cfg.projects = { p: dir }; cfg.ledgerDir = join(dir, "led");
+  mkdirSync(join(dir, "docs/handoff"), { recursive: true });
+  mkdirSync(join(cfg.ledgerDir, "p"), { recursive: true });
+  const ledger = join(cfg.ledgerDir, "p/one.jsonl"), page = join(dir, "docs/handoff/one.md");
+  const entry = (leg: string, state: string, by: string) => JSON.stringify({ kind: "leg", stream: "-", leg, state, by, text: leg, t: "2026-12-20T02:00:00Z" });
+  writeFileSync(ledger, entry("build", "next", "human") + "\n" + entry("busy", "now", "paseo-aaaaaaa") + "\n");
+  const line = "Doer: aaaaaaa1 (12-20); second: bbbbbbb2 (12-20) app; third: " + agentId + " (12-20) docs";
+  writeFileSync(page, line);
+  const record = (id: string, host: string, day: number, role = "doer") => ({ host, id, createdAt: `2026-12-0${day}T02:00:00Z`, labels: { project: "p", mission: "one", role }, metadata: { mission: { key: mission, role, workspace: "w-" + id } }, workspaceId: "w-" + id, status: "idle" });
+  const me = record(agentId, serverId, 4);
+  const home = [record("lead0001", "home", 1, "lead"), record("aaaaaaa1", "home", 2), record("bbbbbbb2", "home", 3)];
+  let roster = [...home, me];
+  const creds = doerCredentials(cfg.ledgerDir), tokens = tokenStore(leadTokensFile(cfg.ledgerDir));
+  const token = creds.issue({ mission, serverId, agentId });
+  expect(tokens.find(token)).toBeNull();
+  expect(() => creds.issue({mission,serverId,agentId:agentId.slice(0,7)})).toThrow();
+  let down = false, revoke = false;
+  const access = doerAccess(cfg, async () => {
+    if (down) throw new Error("offline");
+    if (revoke) creds.withdraw(agentId);
+    return roster;
+  });
+  const scope = await createScope({ capsules: [mcpTool] }).ready;
+  const server = await serveLeadMcp({ scope, tokens, doers: access });
+  let seq = 0;
+  const post = async (name: string, args: Record<string, unknown>, headers: Record<string, string> = {}, path = "/doer", secret = token) => {
+    const r = await fetch(`http://127.0.0.1:${server.port}${path}`, { method: "POST", headers: { authorization: "Bearer " + secret, "content-type": "application/json", ...headers },
+      body: JSON.stringify({ id: ++seq, jsonrpc: "2.0", method: "tools/call", params: { name, arguments: args } }) });
+    const body = await r.json() as any;
+    return r.ok && body.result?.isError === false;
+  };
+  const note = { mission, leg: "build", text: "found: allowed" };
+  try {
+    expect(await post("leg", { mission, leg: "build", state: "now" })).toBe(true);
+    expect(await post("note", note)).toBe(true);
+    const before = readFileSync(ledger, "utf8");
+    expect(before).toContain("paseo-ccccccc@srv-test");
+    expect(await post("open", { mission, leg: "busy", stream: "busy.1", text: "wrong owner" })).toBe(false);
+    expect(await post("leg", { mission, leg: "build", state: "cut", what: "no" })).toBe(false);
+    expect(await post("doer", { mission, action: "stop" })).toBe(false);
+    expect(await post("note", { ...note, mission: "p/two" })).toBe(false);
+    expect(await post("note", { ...note, agentId:"wrong" })).toBe(false);
+    expect(await post("note", note, {}, "/doer", tokens.mint({ mission, serverId, agentId }))).toBe(false);
+    tokens.revoke(() => true);
+    for (const key of ["x-mission-doer", "x-mission-host", "x-mission-mission"]) expect(await post("note", note, { [key]: "wrong" })).toBe(false);
+    for (const path of ["/mcp", "/s/tools"]) expect(await post("note", note, {}, path)).toBe(false);
+    expect(await post("note", note, { "x-mission-doer": agentId }, "/doer", "unknown")).toBe(false);
+    writeFileSync(page, line.split("; third:")[0]!);
+    expect(await post("note", note)).toBe(false);
+    writeFileSync(page, line);
+    for (const bad of [home, [...home,{...me,id:agentId+"a"}], [...home,{...me,workspaceId:"other"}], [...home,{...me,status:"stopped"}], [...home, { ...me, host: "moved" }], [...home, { ...me, status: "archived" }], [...home, { ...me, metadata: { mission: { ...me.metadata.mission, role: "retired" } } }], [...home, me, me], [...home, me, record("other000", "home", 2)]]) {
+      roster = bad;
+      expect(await post("note", note)).toBe(false);
+    }
+    roster = [...home, me];
+    down = true;
+    expect(await post("note", note)).toBe(false);
+    down = false; revoke = true;
+    expect(await post("note", note)).toBe(false);
+    expect(await post("note", note)).toBe(false);
+    expect(readFileSync(ledger, "utf8")).toBe(before);
+  } finally { await server.close(); await scope.close(); rmSync(dir, { recursive: true, force: true }); }
+});

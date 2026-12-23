@@ -191,7 +191,7 @@ const runner = resource({
 const handle = operation({
   label: "mcp.handle",
   depends: { words, argv, wrong, runner },
-  run: async (d, { input }: Operation.Ctx<{ m: Msg; env: Record<string, string | undefined>; signal?: AbortSignal; transport?: keyof typeof tools }>): Promise<object> => {
+  run: async (d, { input }: Operation.Ctx<{ m: Msg; env: Record<string, string | undefined>; signal?: AbortSignal; run?: Run; transport?: keyof typeof tools }>): Promise<object> => {
     const { m, env, signal } = input, { str, reply, error, said, isRecord } = d.words;
     switch (m.method) {
       case "initialize": {
@@ -211,7 +211,7 @@ const handle = operation({
         // writes needs the harness to pass who it is (Claude Code passes its environment; others take an env list)
         // a sender's send (server/lead-mcp.ts, MISSION_FAR_SENDER) goes with no agent id: never as a lead
         if (t.writes && !env.PASEO_AGENT_ID && !(t.name === "send" && env.MISSION_FAR_SENDER)) return reply(m.id, said("mission mcp: no PASEO_AGENT_ID in this server's environment, so it cannot tell whose mission this is. The harness must pass it to the MCP server (its env). Read with road and who.", true));
-        const r = await d.runner(d.argv.run({ input: { name: t.name, a } }), signal, env);
+        const r = await (input.run ?? d.runner)(d.argv.run({ input: { name: t.name, a } }), signal, env);
         const text = [r.out.replace(/\n+$/, ""), r.err.replace(/\n+$/, "")].filter((x) => x !== "").join("\n");
         // a lead on another host (server/lead-mcp.ts) gets the run as it was too: the mission command there prints both
         // streams and ends with the code, as the command here does (mission/hosts, the shim)

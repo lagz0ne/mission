@@ -318,6 +318,10 @@ export function placementHosts(cfg: Pick<Config, "lead" | "place">, argv: readon
 export async function hostMembers(cfg: Config, env: Record<string, string | undefined>, o: { ledgerDir: string; configFile: string; argv: string[]; also?: string[] }): Promise<{ members: Member[]; offline: string[]; close: () => Promise<void> }> {
   // also: hosts a caller must read though no lead there has a token now (the mediator: a host its unfinished deliveries name)
   const conf = knownHosts(o.ledgerDir, o.configFile), want = new Set([...hostsWithLeads(o.ledgerDir), ...(o.also ?? [])]);
+  if (o.argv[0] === "doer") {
+    const store = tokenStore(o.ledgerDir + "/.doer-tokens.json");
+    store.has(b => { if (b.mission === o.argv[2]) want.add(b.serverId); return false; });
+  }
   // An unpinned profile needs the candidate daemons before the first token exists. The command
   // keeps one port, so include them on its first open for placement and for the eventual start.
   for (const id of placementHosts(cfg, o.argv, conf)) want.add(id);

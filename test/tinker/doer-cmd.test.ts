@@ -264,7 +264,7 @@ test("stop: each open stream of the doer's legs gets a line, then its turn ends,
   canCancel = false;
   try { await said("one-lead", ["doer", "stop", "proj/one", "--id", "one-1"], "this link to Paseo cannot end a doer's turn"); } finally { canCancel = true; }
   const r = await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-1", "the leg moved"]);
-  expect(r.out).toBe("doer one-1doer-aaaa of proj/one stopped: 3 open streams logged, revoked, archived\nTake it off the page's Doer: line: one-1doer-aaaa\n");
+  expect(r.out).toBe("doer one-1doer-aaaa of proj/one stopped: 3 open streams logged, revoked, archived\nTake it off the page's Doer: line: one-1doer-aaaa\nPut on the page: Doer: one-2doer-aaaa (2026-12-22) the phone app is its own leg\n");
   expect(r.calls).toEqual(["cancel one-1doer-aaaa", "archive one-1doer-aaaa", 'update one-1doer-aaaa {"labels":{"role":"retired"}}', 'tag one-1doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"retired"}}']);
   expect(lines("one").filter((l) => l.stream === "a.1").map((l) => l.text)).toEqual(["build a", "stopped by the lead: the leg moved"]);
   expect(lines("one").filter((l) => l.stream === "l.1").length).toBe(1);
@@ -499,6 +499,7 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     try {
       for (let i = 0; i < 40 && !(spawnSync("flock", ["-n", join(ledgers, "proj", ".one.lock"), "true"]).status === 1); i++) await Bun.sleep(50);
       expect(await app1(["doer", "start", "proj/one", "more"], { remote: true })).toEqual({ code: 1, out: "", err: "mission: another start of proj/one runs now. Wait a minute, then: mission status proj/one\n" });
+      for (const action of ["start","stop"]) expect((await core(["doer",action,"proj/one","more"],"one-lead")).err).toContain("another start");
     } finally {
       held.kill();
       await held.exited;
@@ -515,7 +516,7 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     expect((await app1(["doer", "set", "proj/one", "--effort", "low"], { remote: true })).out).toBe("doer one-21doer-aaaa of proj/one: model m0, effort low, mode auto\n");
     expect(log.slice(set)).toEqual(['set one-21doer-aaaa {"thinking":"low"}']);
     const stop = log.length, r = await app1(["doer", "stop", "proj/one", "the leg moved"], { remote: true });
-    expect(r.out).toBe("doer one-21doer-aaaa of proj/one stopped: 0 open streams logged, revoked, archived\nTake it off the page's Doer: line: one-21doer-aaaa\n");
+    expect(r.out).toBe("doer one-21doer-aaaa of proj/one stopped: 0 open streams logged, revoked, archived\nTake it off the page's Doer: line: one-21doer-aaaa\nPut on the page: Doer:\n");
     expect(tagsOn.at(-1)).toBe("far one-21doer-aaaa retired");
     expect(log.slice(stop)).toEqual(["cancel one-21doer-aaaa", "archive one-21doer-aaaa", 'update one-21doer-aaaa {"labels":{"role":"retired"}}', 'tag one-21doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"retired"}}']);
     // the human at home: its lead on another host (the tokens file here names it on host srv); the far lead's id is the parent
