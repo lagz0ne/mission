@@ -18,7 +18,7 @@ export const FOLLOW: readonly string[] = ["send", "note", "inbox"];
 export const OLD: readonly string[] = ["road", "ledger"];
 /** where a command has its mission: argv[1] for most, after the action for leg show and doer; who, term, terms, board,
  *  list, doctor and reporter have none here (who takes a path, term a command line) */
-const AT1 = ["open", "log", "close", "ledger", "leg", "note", "road", "rules", "news", "card", "status", "start", "new", "send", "inbox", "retire", "adopt", "worktree", "claim", "free"];
+const AT1 = ["open", "log", "close", "ledger", "leg", "note", "road", "rules", "news", "card", "status", "start", "migrate", "new", "send", "inbox", "retire", "adopt", "worktree", "claim", "free"];
 export function missionAt(argv: readonly string[]): number {
   const cmd = argv[0] ?? "";
   if (cmd === "doer") return 2;

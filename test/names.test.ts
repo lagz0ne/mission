@@ -42,6 +42,8 @@ describe("names.json, read", () => {
   test("one step: a shown name runs as its key; a merged one follows, reads its old ledger or is refused", () => {
     const n = parseNames(j(NAMES)), has = (k: string) => k === "create/gym";
     expect(nameStep(["road", "create/production-readiness"], n, has)).toEqual({ argv: ["road", "create/throughput"] });
+    expect(nameStep(["migrate", "create/production-readiness", "--host", "c"], n, has)).toEqual({ argv: ["migrate", "create/throughput", "--host", "c"] });
+    expect(nameStep(["migrate", "create/gym", "--host", "c"], n, has).refuse).toContain("create/gym is merged into create/agent-talk");
     expect(nameStep(["send", "create/gym", "hi"], n, has)).toEqual({ argv: ["send", "create/tool-max", "hi"] });
     expect(nameStep(["road", "create/gym"], n, has).line).toBe("create/gym is merged into create/agent-talk (create/tool-max): this is its old road. The new one: mission road create/agent-talk");
     expect(nameStep(["retire", "create/gym"], n, has).refuse).toBe("create/gym is merged into create/agent-talk. Use: mission retire create/agent-talk");
