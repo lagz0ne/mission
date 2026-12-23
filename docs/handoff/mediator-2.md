@@ -36,6 +36,16 @@ A fourth cannot write. The first can still work from a legacy page. The other tw
 ## Mission
 The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief. The human can explicitly choose solo work.
 
+## Project chat
+
+On 2026-12-23 the human asked to build one primary conversation per project, starting with Create. This extends the scope below to the reporter's rules. Keep the existing `<project>/reporter` lead, ledger and handoff as its identity and memory. Opening the same project twice must return the same chat. Refresh the board before relying on a previous handoff. Record durable preferences and decisions with their source, and keep projects separate.
+
+The talker answers from project evidence, asks when the destination is unclear, and queues work to the owning mission lead. Only the human's instructions travel as their word. A question from the talker uses `--ask`. A successful queue means the message was accepted. Check the receiving mission's evidence before reporting progress or completion. The mission lead assigns implementation to its Mission doers.
+
+The app owns the sidebar. Keep the project chevron and add button, remove the left selection stripe from the heading and pin **Project chat** first in each expanded group. Give it a conversation icon, message preview, time and unread state. Keep ordinary mission rows and their ordering. Opening a group alone must never start an agent.
+
+Verify with `bun test test/project-chat.test.ts test/session.test.ts test/send-mediator.test.ts test/plugin-send.test.ts --timeout 30000` and the app's phone and desktop checks. Check first open, concurrent opens, return after reload, a failed start, an ambiguous owner, and queued routing to a busy lead. Use a compatible app CLI pin before enabling creation. Keep live installs separate from the build.
+
 ## Done when
 (Rewritten 12-21 14:35 for the doer model. The first list, with workers per leg and claims per leg, is in git history.)
 - `mission rules <p>/<s>` prints the pair: one doer builds, the lead talks; --long starts as mediator; any mission
@@ -63,7 +73,7 @@ The lead assigns the work, handles interruptions and checks the result. The doer
 - A new command to start a worker. The lead uses the tool its harness gives (sub-agent or Paseo agent).
   Back when the day count shows leads cannot start workers.
 - The goal-loop hold for Codex leads (no Stop hook there; the plugin would send it). Back when a Codex lead runs a long mission.
-- The mailbox (mission-mediator, done). The reporter's rules.
+- The mailbox (mission-mediator, done). The project chat work above includes the reporter's rules.
 
 ## Must not
 - Change the live tools in `~/.local/bin`, `~/.claude/settings.json` or a far host's files without the human's yes (each go-live so far: 10:33, 12:38, 13:05, 13:56, 14:31).
