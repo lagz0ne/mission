@@ -202,3 +202,40 @@ test("an archiving workspace blocks its Project chat", async () => {
   expect(chat(element)).toBeUndefined();
   expect(asked).toEqual([]);
 });
+
+test("Project chat uses a subtle tint without an icon and keeps the selected mission color in both themes", async () => {
+  await browser.viewport(1280, 844);
+  const screen = await openMission("/m/mission/app#missions", {
+    ...base,
+    store: memoryStore(),
+    reporters: [reporter("create", "full-id")],
+  });
+  onTestFinished(screen.close);
+  const { element } = screen;
+  await expect.poll(() => row(element, "create")).toBeTruthy();
+
+  const background = (selector: string) => {
+    const item = element.querySelector(selector);
+    if (!item) throw new Error("missing row " + selector);
+    return getComputedStyle(item).backgroundColor;
+  };
+  const pinned = '[data-project-chat="create"]';
+  expect(element.querySelector(pinned + " svg")).toBeNull();
+  expect(element.querySelector(pinned)?.classList.contains("hover:bg-muted/60")).toBe(true);
+
+  const accent = [];
+  for (const dark of [false, true]) {
+    element.classList.toggle("dark", dark);
+    const active = background('[data-mission="mission/app"]');
+    expect(background(pinned)).not.toBe(background('[data-mission="create/demo"]'));
+    expect(background(pinned)).not.toBe(active);
+    accent.push(active);
+  }
+
+  await click(row(element, "create"));
+  await expect.poll(() => chat(element)).toBe("full-id");
+  for (const dark of [false, true]) {
+    element.classList.toggle("dark", dark);
+    expect(background(pinned)).toBe(accent[Number(dark)]);
+  }
+});

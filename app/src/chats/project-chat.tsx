@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { data, operation, resource, tag } from "@tinkered/core";
 import { useData, useRun } from "@tinkered/react";
-import { MessageCircle } from "lucide-react";
 import { useCallback } from "react";
 import { z } from "zod/mini";
 
@@ -211,7 +210,7 @@ export function ProjectChatRow({ project }: { project: string }) {
   const picked = useData(current({ project }));
   const launch = useRun(openReporter);
   return (
-    <li data-project-chat={project} className={`border-b hover:bg-muted/60 ${selectedRow}`}>
+    <li data-project-chat={project} className={`border-b bg-muted/40 hover:bg-muted/60 ${selectedRow}`}>
       <Link
         to="/m/$project/$slug"
         params={{ project, slug: "reporter" }}
@@ -225,7 +224,6 @@ export function ProjectChatRow({ project }: { project: string }) {
           launch.run({ input: project });
         }}
       >
-        <MessageCircle aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         Project chat
         {typeof picked === "string" ? null : (
           <Latest key={picked.id} project={project} agent={picked} />
