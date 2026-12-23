@@ -135,6 +135,8 @@ export const missionChat = createRoute({
   // them after the wait.
   beforeLoad: ({ context, params, preload }) => {
     void MissionChat.preload?.();
+    // A reporter is resolved only by the verified Project chat picker.
+    if (params.slug === "reporter") return undefined;
     void import("@/paseo/warm")
       .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
       .catch(() => undefined);

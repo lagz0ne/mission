@@ -196,13 +196,13 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
   );
   expect(projects()).toEqual(["alpha", "gamma"]);
 
-  // each head starts its area in primary (menu-tint): its name, a faint band, an edge on the left; light and dark
+  // each head starts its area in primary (menu-tint): its name and a faint band, without an inset edge; light and dark
   const head = at("[data-group-of='alpha'] [data-project-head]");
   for (const dark of [false, true]) {
     document.documentElement.classList.toggle("dark", dark);
     expect(getComputedStyle(head).color).toBe(computed("text-primary").color);
     expect(getComputedStyle(head).backgroundColor).toBe(computed("bg-primary/5").backgroundColor);
-    expect(getComputedStyle(head).boxShadow).toContain(computed("text-primary").color);
+    expect(getComputedStyle(head).boxShadow).not.toContain("inset");
   }
   document.documentElement.classList.remove("dark");
 

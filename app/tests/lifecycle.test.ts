@@ -326,3 +326,67 @@ test("a stopped command that traps the stop and ends with a code is still stoppe
   await tab.close();
   await server.close();
 });
+
+test("reporter refuses a missing or relative override even with a normal mission command", async () => {
+  for (const bin of ["", "relative/mission"]) {
+    const { server, tab } = await joined({
+      env: { APP_MISSION_BIN: "/old/mission", APP_REPORTER_BIN: bin },
+    });
+    const answer = await tab.run(board.api["mission.run"], {
+      input: { ...call, command: "reporter", slug: "reporter" },
+    });
+    expect(answer).toMatchObject({
+      kind: "failed",
+      why: expect.stringContaining("APP_REPORTER_BIN"),
+    });
+
+    const wrong = await tab.run(board.api["mission.run"], {
+      input: { ...call, command: "reporter" },
+    });
+    expect(wrong).toMatchObject({ kind: "failed", why: expect.stringContaining("reserved") });
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("two simultaneous opens use one trusted reporter executable with both self pins and no agent identity", async () => {
+  const home = mkdtempSync(`${tmpdir()}/project-chat-`);
+  const bin = home + "/mission";
+  await Bun.write(
+    bin,
+    `#!/bin/sh
+echo call >> "$0.count"
+sleep 0.1
+echo "$* $APP_MISSION_BIN $MISSION_SELF $MISSION_HUMAN [$PASEO_AGENT_ID]"
+`,
+  );
+  chmodSync(bin, 0o755);
+
+  const { server, tab } = await joined({
+    env: {
+      ...process.env,
+      APP_MISSION_BIN: "/old/mission",
+      PASEO_AGENT_ID: "other",
+      MISSION_SELF: "old",
+      APP_REPORTER_BIN: bin,
+    },
+  });
+  try {
+    const launch = () =>
+      tab.run(board.api["mission.run"], {
+        input: { ...call, command: "reporter", slug: "reporter" },
+      });
+    const replies = await Promise.all([launch(), launch()]);
+    expect(replies[0]).toMatchObject({
+      kind: "ran",
+      code: 0,
+      out: `reporter mission ${bin} ${bin} 1 []\n`,
+    });
+    expect(replies[1]).toEqual(replies[0]);
+    expect(await Bun.file(bin + ".count").text()).toBe("call\n");
+  } finally {
+    await tab.close();
+    await server.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

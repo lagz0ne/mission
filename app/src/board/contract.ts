@@ -285,7 +285,7 @@ export const boardApi = rpc({
   },
   "mission.run": {
     input: z.object({
-      command: z.enum(lifecycle),
+      command: z.enum([...lifecycle, "reporter"]),
       project: word,
       slug: word,
       goal: z.string().check(z.trim(), z.maxLength(goalMax)),

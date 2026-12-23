@@ -1,7 +1,7 @@
-import { capsule, operation, type Operation, tag } from "@tinkered/core";
+import { capsule, operation, type Operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { boardApi } from "./contract";
+import { boardApi, type Ran } from "./contract";
 
 // A mission's lifecycle from the app: new, start, retire, worktree. The server runs the command line the human runs
 // (`mission`), so a lead starts, a mission retires and a worktree is made through the same core: the same locks, the
@@ -151,7 +151,12 @@ export const runArgv = operation({
     try {
       const run = Bun.spawn([...argv], {
         // a person clicked it: the command line takes no terminal and no agent id as the human only with this
-        env: { ...cli.env, PASEO_AGENT_ID: undefined, MISSION_HUMAN: "1" },
+        env: {
+          ...cli.env,
+          PASEO_AGENT_ID: undefined,
+          MISSION_HUMAN: "1",
+          ...(command === "reporter" ? { APP_MISSION_BIN: argv[0], MISSION_SELF: argv[0] } : {}),
+        },
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -211,6 +216,38 @@ export const runArgv = operation({
   },
 });
 
+/** Concurrent tabs share the same command. The pinned CLI also locks and checks reuse across processes. */
+const reporters = resource({
+  label: "lifecycle.reporters",
+  depends: { cli, runArgv },
+  factory: ({ cli, runArgv }) => {
+    const running = new Map<string, Promise<Ran>>();
+    return {
+      open: async (project: string): Promise<Ran> => {
+        const bin = cli.env.APP_REPORTER_BIN;
+        if (!bin?.startsWith("/")) {
+          return {
+            kind: "failed",
+            why: "Project chat needs an absolute APP_REPORTER_BIN on the app server.",
+          };
+        }
+        const current = running.get(project);
+        if (current) return current;
+
+        const command = runArgv.run({
+          input: { argv: [bin, "reporter", project], command: "reporter" },
+        });
+        running.set(project, command);
+        try {
+          return await command;
+        } finally {
+          running.delete(project);
+        }
+      },
+    };
+  },
+});
+
 /**
  * Runs `mission <command> <project>/<slug> [goal] [--long] [--main]` as the human: with no agent id, so the ledger says `by: human`,
  * and MISSION_HUMAN=1, so its role check (src/mission/who.ts) lets the human retire.
@@ -221,8 +258,15 @@ export const runArgv = operation({
 export const runMission = operation({
   label: "lifecycle.run",
   input: boardApi["mission.run"].input,
-  depends: { programOf, runArgv },
-  run: ({ programOf, runArgv }, { input }) => {
+  depends: { programOf, runArgv, reporters },
+  run: async ({ programOf, runArgv, reporters }, { input }): Promise<Ran> => {
+    if (input.command === "reporter" && input.slug === "reporter") {
+      return reporters.open(input.project);
+    }
+    if (input.command === "reporter" || input.slug === "reporter") {
+      return { kind: "failed", why: "The reporter name is reserved for Project chat." };
+    }
+
     const flags = (
       [
         ["--long", input.long],

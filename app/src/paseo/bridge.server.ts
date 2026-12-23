@@ -1064,11 +1064,46 @@ export const usageOf = operation({
   },
 });
 
+const reporterTag = z.object({
+  id: z.string().check(z.regex(/^(?!null$|undefined$)\S+$/)),
+  archivingAt: z.optional(z.null()),
+  metadata: z.nullish(
+    z.object({
+      mission: z.optional(
+        z.object({
+          key: z.optional(z.string()),
+          role: z.optional(z.literal("lead")),
+        }),
+      ),
+    }),
+  ),
+});
+
+/** A title, workspace or labels alone cannot authorize a Project chat. */
+const reporterOf = operation({
+  label: "paseo.server.reporter",
+  run: (_, { input: { agent } }: Operation.Ctx<Entry>): Pick<Agent, "reporter"> => {
+    if (agent.labels?.mission !== "reporter") return {};
+    if (agent.archivedAt != null) return { reporter: "archived" };
+
+    const tag = reporterTag.safeParse(agent);
+    if (!tag.success) return { reporter: "invalid" };
+    const keyOf = () => tag.data.metadata?.mission?.key;
+    const key = keyOf();
+    if (key === undefined) return { reporter: "pending" };
+    const valid = key === `${agent.labels.project}/reporter`;
+    return { reporter: valid ? "verified" : "invalid" };
+  },
+});
+
 /** An agent as a row shows it, from the daemon's entry. */
 export const agentOf = operation({
   label: "paseo.server.agent",
-  depends: { usageOf, waitOf },
-  run: ({ usageOf, waitOf }, { input: { agent, project } }: Operation.Ctx<Entry>): Agent => ({
+  depends: { usageOf, waitOf, reporterOf },
+  run: (
+    { usageOf, waitOf, reporterOf },
+    { input: { agent, project } }: Operation.Ctx<Entry>,
+  ): Agent => ({
     id: agent.id,
     title: agent.title ?? "",
     status: agent.status,
@@ -1086,6 +1121,7 @@ export const agentOf = operation({
     attention: agent.requiresAttention ?? false,
     labels: agent.labels ?? {},
     asks: agent.pendingPermissions,
+    ...reporterOf.run({ input: { agent, project } }),
     ...waitOf.run({ input: agent.metadata }),
     ...usageOf.run({ input: agent }),
   }),
@@ -1359,6 +1395,7 @@ export const workspaceOf = operation({
     const meta = missionMeta.safeParse(space.metadata);
     return {
       id: space.id,
+      archiving: space.archivingAt != null,
       project: space.projectDisplayName ?? "",
       name: space.title ?? space.name,
       kind: space.workspaceKind,

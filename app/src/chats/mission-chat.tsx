@@ -60,6 +60,7 @@ import { BriefMore, HowItRuns } from "./brief-more";
 import { MenuGroups } from "./menu-groups";
 import { doerShown, plainLine, showDoer } from "./pair";
 import { PlaceFrame, PlaceMenu } from "./place-panes";
+import { ProjectChat, ProjectChatRow } from "./project-chat";
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
 
@@ -1387,6 +1388,7 @@ function Menu({ lead }: { lead: string }) {
   const fold = useData(menu);
   const shape = fold === "auto" ? (lead ? "split" : "narrow") : fold;
   const groups = useData(groupsOf({}));
+  const pinned = (project: string) => <ProjectChatRow project={project} />;
   const row = (project: string, slug: string) => (
     <MissionRow project={project} slug={slug} grouped />
   );
@@ -1411,11 +1413,20 @@ function Menu({ lead }: { lead: string }) {
     >
       {/* in groups by project, each mission at its place (menu-groups.tsx); the older ones, when shown, under their row */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <MenuGroups groups={groups.active} all={groups.all} row={row} />
+        <MenuGroups groups={groups.active} all={groups.all} row={row} pinned={pinned} />
         <ul>
           <OlderRow hidden={groups.hidden} />
         </ul>
-        <MenuGroups groups={groups.older} all={groups.all} row={row} />
+        <MenuGroups
+          groups={groups.older}
+          all={groups.all}
+          row={row}
+          pinned={(project) =>
+            groups.active.some((one) => one.project === project) ? null : (
+              <ProjectChatRow project={project} />
+            )
+          }
+        />
       </div>
       {/* why a command from a mission's held menu failed, after the menu shut (src/board/row-menu.tsx) */}
       <AdminFailed />
@@ -1469,6 +1480,33 @@ function Paged({ lead, children }: { lead: string; children: ReactNode }) {
  * (far-homes.ts), so the chat never reads here first (the human, 12-17: "i just want to always talk to the chat lead").
  */
 export function MissionChat({ project, slug }: Key) {
+  if (slug === "reporter") return <ProjectPage key={project} project={project} />;
+  return <MissionPage project={project} slug={slug} />;
+}
+
+function ProjectPage({ project }: { project: string }) {
+  const swiper = useResource(swipe);
+  return (
+    <Paged lead="reporter">
+      <ProjectChat
+        project={project}
+        menu={
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Open the missions"
+            className="-ml-1.5 text-muted-foreground md:hidden"
+            onClick={(event) => swiper.open(event.currentTarget.closest("[data-swipe]"))}
+          >
+            <MenuIcon />
+          </Button>
+        }
+      />
+    </Paged>
+  );
+}
+
+function MissionPage({ project, slug }: Key) {
   const routed = useData(homes);
   // one lead (leadOf): here, or on a host once homes routes to it; many, none: no chat, the foot says why
   const leads = useResource(leadOf);

@@ -43,6 +43,8 @@ export type Feature = NonNullable<
 
 /** An agent in the list: what a row and the chat's bar show, and what a slash command is told. */
 export type Agent = {
+  /** Only the checked reporter marker is exposed. Other agent metadata stays on the server. */
+  reporter?: "pending" | "verified" | "invalid" | "archived";
   id: string;
   title: string;
   status: string;
@@ -89,6 +91,7 @@ export const agents = data({
 
 /** A workspace: a folder agents work in (a checkout or a worktree), its git state, and the labels on it. */
 export type Workspace = {
+  archiving?: boolean;
   id: string;
   project: string;
   /** Its name in Paseo; a mission's lead names it `m: <project>/<slug>`. */

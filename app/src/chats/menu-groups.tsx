@@ -68,10 +68,10 @@ const moves = resource({
 
 /**
  * A project's head, the start of its area (the human, 12-14: "colored of primary to help separating areas"): its name
- * in primary on a faint primary band, with a primary edge on the left.
+ * in primary on a faint primary band.
  */
 export const projectHead =
-  "flex h-8 cursor-grab items-center gap-2 border-b bg-primary/5 pr-4 pl-2.5 pt-1 font-mono text-xs font-medium text-primary shadow-[inset_2px_0_0_var(--color-primary)] outline-none select-none active:cursor-grabbing";
+  "flex h-8 cursor-grab items-center gap-2 border-b bg-primary/5 pr-4 pl-2.5 pt-1 font-mono text-xs font-medium text-primary outline-none select-none active:cursor-grabbing";
 
 /** Where a drop lands on a line, by the pointer's half: a line over it, or under it; the one carried, faded. */
 const drops =
@@ -87,6 +87,7 @@ function ProjectLines({
   project,
   shown,
   full,
+  pinned,
   row,
 }: {
   id: string;
@@ -94,6 +95,7 @@ function ProjectLines({
   project: string;
   shown: readonly string[];
   full: readonly string[];
+  pinned?: ReactNode;
   row: (project: string, slug: string) => ReactNode;
 }) {
   const move = useRun(moveMission);
@@ -152,6 +154,7 @@ function ProjectLines({
         move.run({ input: { project, slug, to: kit.place(full, slug, next, by > 0) } });
       }}
     >
+      {shut ? null : pinned}
       {shown.map((slug) => (
         <Fragment key={slug}>{row(project, slug)}</Fragment>
       ))}
@@ -264,12 +267,14 @@ function ProjectGroup({
   full,
   projects,
   allProjects,
+  pinned,
   row,
 }: {
   group: Group;
   full: readonly string[];
   projects: readonly string[];
   allProjects: readonly string[];
+  pinned?: ReactNode;
   row: (project: string, slug: string) => ReactNode;
 }) {
   const lift = useRun(moveProject);
@@ -341,6 +346,7 @@ function ProjectGroup({
         id={id}
         shut={shut}
         project={group.project}
+        pinned={pinned}
         shown={group.missions}
         full={full}
         row={row}
@@ -356,10 +362,12 @@ function ProjectGroup({
 export function MenuGroups({
   groups,
   all,
+  pinned,
   row,
 }: {
   groups: readonly Group[];
   all: readonly Group[];
+  pinned?: (project: string) => ReactNode;
   row: (project: string, slug: string) => ReactNode;
 }) {
   const kit = useResource(moves);
@@ -371,6 +379,7 @@ export function MenuGroups({
       {groups.map((group) => (
         <ProjectGroup
           key={group.project}
+          pinned={pinned?.(group.project)}
           group={group}
           full={all.find((one) => one.project === group.project)?.missions ?? group.missions}
           projects={projects}

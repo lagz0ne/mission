@@ -29,7 +29,9 @@ export const order = resource({
     if (now === "fault") return "fault";
     if (now !== "ready") return "loading";
 
-    const sorted = [...rows.get()].sort((a, b) => (a.last < b.last ? 1 : -1));
+    const sorted = [...rows.get()]
+      .filter((one) => one.slug !== "reporter")
+      .sort((a, b) => (a.last < b.last ? 1 : -1));
     const projects = [...new Set(sorted.map((one) => one.project))].sort();
     const lines = bands.flatMap((band) =>
       sorted

@@ -48,12 +48,16 @@ export const ordered = resource({
   factory: ({ says }) => ({
     /** open: the asks this tab has not sent yet (unsent); answered on the leg, they still wait on the human. */
     groups: (all: readonly Mission[], kept: MenuOrder, open: readonly string[] = []): Group[] =>
-      [...new Set(all.filter((one) => !one.retired).map((one) => one.project))]
+      [
+        ...new Set(
+          all.filter((one) => !one.retired && one.slug !== "reporter").map((one) => one.project),
+        ),
+      ]
         .sort((a, b) => kept.projects.indexOf(a) - kept.projects.indexOf(b) || a.localeCompare(b))
         .map((project) => ({
           project,
           missions: all
-            .filter((one) => one.project === project && !one.retired)
+            .filter((one) => one.project === project && !one.retired && one.slug !== "reporter")
             .sort(
               (a, b) =>
                 (kept.missions[project] ?? []).indexOf(a.slug) -
@@ -82,12 +86,13 @@ export const menuOf = resource({
   depends: { ordered },
   factory: ({ ordered }) => ({
     of: (
-      missions: readonly Mission[],
+      rows: readonly Mission[],
       kept: MenuOrder,
       days: number,
       wide: boolean,
       open: readonly string[] = [],
     ) => {
+      const missions = rows.filter((one) => one.slug !== "reporter");
       const newest =
         Date.parse(missions.reduce((last, one) => (one.last > last ? one.last : last), "")) || 0;
       const since = new Date(newest - days * 86_400_000).toISOString();

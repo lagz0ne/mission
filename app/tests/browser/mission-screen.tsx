@@ -217,6 +217,8 @@ export async function openMission(
   given: {
     missions: Mission[];
     leads?: Record<string, string>;
+    reporters?: object[];
+    reporterRun?: (project: string) => Promise<{ code: number; out: string; err: string }>;
     /** The missions' doers (the pair), by slug: their status; the doer's id `doer-<slug>`. */
     doers?: Record<string, string | DoerGiven>;
     assigned?: Assigned[];
@@ -322,8 +324,9 @@ export async function openMission(
         }),
       ),
     );
+  const reporters = (rows: object[] = []) => [...listed(given.leads ?? {}), ...rows];
   const fake = fakeLink(
-    [...listed(given.leads ?? {}), ...doersListed(given.doers), ...assigned(given.assigned)],
+    [...reporters(given.reporters), ...doersListed(given.doers), ...assigned(given.assigned)],
     false,
     {
       call: async (method, args, server) => {
@@ -431,6 +434,10 @@ export async function openMission(
         input: boardApi["mission.run"].input,
         run: async (_, { input }) => {
           asked.push(`${input.command} ${input.project}/${input.slug}`);
+          if (input.command === "reporter" && given.reporterRun) {
+            return { kind: "ran", ...(await given.reporterRun(input.project)) } as const;
+          }
+
           if (input.command === "retire") await given.runHold?.held;
           if (input.slug === "broken") throw new Error("the link dropped");
           if (input.slug === "stuck") {
@@ -576,6 +583,7 @@ export async function openMission(
     answers,
     /** How many answers on the workspaces came late, and how many reads of them were refused. */
     told: slow.told,
+    reportersNow: (rows: object[]) => fake.tell({ kind: "all", entries: reporters(rows) }),
     assignedNow: (rows: Assigned[]) =>
       fake.tell({ kind: "all", entries: [...listed(given.leads ?? {}), ...assigned(rows)] }),
     /** The daemon lists these leads now, in place of the ones before (a lead gone, or a new one). */
