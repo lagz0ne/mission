@@ -12,6 +12,8 @@ import { cmdCard, cmdNews } from "./news-card.ts";
 import { connect, PaseoFail, type PaseoPort, remember } from "./port.ts";
 import { cmdRules } from "./rules.ts";
 import { USAGE } from "./texts.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { nameStep, parseNames } from "../../shared/names.ts";
 
 export interface Deps {
   cfg: Config;
@@ -51,9 +53,18 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     check: deps.check, paseo: async () => (port ??= remember(await connect(deps.paseo))),
   };
   try {
-    const cmd = Object.hasOwn(COMMANDS, argv[0] ?? "") ? COMMANDS[argv[0]] : null;
+    // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
+    const dir = deps.cfg.ledgerDir;
+    let text: string | null = null;
+    try { text = readFileSync(`${dir}/names.json`, "utf8"); } catch { /* none */ }
+    let names = {};
+    try { names = parseNames(text); } catch (x) { throw new Die(x instanceof Error ? x.message : String(x)); }
+    const step = nameStep(argv, names, (k) => existsSync(`${dir}/${k}.jsonl`));
+    if (step.refuse) throw new Die(step.refuse);
+    if (step.line) c.w(step.line);
+    const cmd = Object.hasOwn(COMMANDS, step.argv[0] ?? "") ? COMMANDS[step.argv[0] ?? ""] : null;
     if (!cmd) throw new Die(USAGE);
-    const code = await cmd(c, argv.slice(1));
+    const code = await cmd(c, step.argv.slice(1));
     return { stdout, stderr, code: typeof code === "number" ? code : 0 };
   } catch (e) {
     if (e instanceof Die && e.silent) return { stdout, stderr, code: e.code };

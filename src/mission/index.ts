@@ -15,6 +15,7 @@ import { cmdRules } from "./rules.ts";
 import { cmdTerm } from "./term.ts";
 import { cmdTerms } from "./terms.ts";
 import { USAGE } from "./texts.ts";
+import { nameStep, parseNames } from "../../shared/names.ts";
 
 export interface Call extends Caller { argv: string[] }
 
@@ -22,13 +23,20 @@ export interface Call extends Caller { argv: string[] }
 const main = operation({
   label: "mission.main",
   depends: {
-    caller: caller.controller, host: host.required, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
+    caller: caller.controller, host: host.required, cfg, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
     cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
     d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}), ...(input.tool ? { tool: true } : {}) });
-    const [c = "", ...a] = input.argv;
     try {
+      // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
+      const h = d.host.get(), dir = d.cfg.ledgerDir;
+      let names = {};
+      try { names = parseNames(h.read(`${dir}/names.json`)); } catch (x) { throw new Die(x instanceof Error ? x.message : String(x)); }
+      const step = nameStep(input.argv, names, (k) => h.exists(`${dir}/${k}.jsonl`));
+      if (step.refuse) throw new Die(step.refuse);
+      if (step.line) h.say(step.line);
+      const [c = "", ...a] = step.argv;
       let code: number | void = 0;
       switch (c) {
         case "open": case "log": case "close": await d.ladd.run({ input: { kind: c === "log" ? "step" : c, argv: a } }); break;

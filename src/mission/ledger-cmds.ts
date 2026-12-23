@@ -12,6 +12,7 @@ import { memoryText } from "./memory.ts";
 import { text } from "./text.ts";
 import type { CheckRun, FarLeadInfo } from "./types.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
+import { parseNames, shownOf } from "../../shared/names.ts";
 import { gate } from "./who.ts";
 
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as a six-sign escape), added to the file. */
@@ -498,12 +499,16 @@ export const roadLines = operation({
     }
     if (hide.length < 2) hide.length = 0;
     const ps = `${m.p}/${m.s}`;
+    // the name people see (names.json, rename), with the key after it; a file the command line refused is no name
+    let shown = ps;
+    try { shown = shownOf(parseNames(d.host.get().read(`${d.cfg.ledgerDir}/names.json`)), ps); } catch { /* the key */ }
+    const shownHead = shown === ps ? ps : `${shown} (${ps})`;
     // how long an ask has waited, from when the leg became ask (leg six, 12-08)
     const asked = (g: Leg): string => { const a = t.askedAgo(g.since, clock.currentTimeMillis()); return a === "" ? "" : ` · asked ${a} ago`; };
     const ho = d.host.get().read(`${m.hd}/docs/handoff/${m.s}.md`) ?? "", hit = /Mission page: `([^`\n]*)`/.exec(ho);
     const mp = INLINE.test(ho) ? `docs/handoff/${m.s}.md` : hit?.[1] ? hit[1] : "the mission page";
     const out: string[] = [
-      `${ps} · road · ${t.mdhm(clock.currentTimeMillis())} UTC`,
+      `${shownHead} · road · ${t.mdhm(clock.currentTimeMillis())} UTC`,
       `${t.rep("█", bd)}${t.rep("░", bar.length - bd)}  ${round ? `${round.leg}: ` : ""}${bd} of ${bar.length} legs done · ${[...pv].filter(inBar).length} proven by a run`
         + ([...hw].filter(inBar).length > 0 ? ` · ${[...hw].filter(inBar).length} your word` : "")
         + (cur !== "" ? ` · now: ${R.filter((l) => l.state === "now").map((l) => l.leg).join(", ")}` : "")
