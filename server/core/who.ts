@@ -7,7 +7,7 @@ import { pageIds } from "../../shared/doer-slots.ts";
 // 0 anyone (read), 1 doer (work), 2 lead (steer), 3 human (gate). The same as src/mission/who.ts.
 import { basename, join } from "node:path";
 
-import { type Ctx, actor, agentFiles, agentRecord, die, lfile, missionLeads } from "./ctx.ts";
+import { type Ctx, actor, agentFiles, agentRecord, die, lfile, localCap, missionLeads } from "./ctx.ts";
 import { type Line, legs, lstate, proven, readLedger } from "./ledger.ts";
 import { pageText } from "./pair.ts";
 
@@ -175,6 +175,7 @@ export function gate(c: Ctx, m: { p: string; s: string; hd?: string }, a: Act): 
   const key = `${m.p}/${m.s}`, w = whoCalls(c, m), says = levelSays(w, key, a);
   if (says !== "") die(says);
   if (w.role !== "doer") return w;
+  if (!c.linkedMission) localCap(c, m, key);
   const own = doerSays(key, a, readLedger(lfile(c, m)), actor(c));
   if (own !== "") die(own);
   return w;

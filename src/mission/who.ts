@@ -7,7 +7,7 @@ import { pageIds } from "../../shared/doer-slots.ts";
 // (read), 1 doer (work), 2 lead (steer), 3 human (gate). The same as server/core/who.ts.
 import { type Operation, operation } from "@tinkered/core";
 
-import { actor, lfile, liveAgentFiles, missionLeads } from "./ctx.ts";
+import { actor, doerGate, lfile, liveAgentFiles, missionLeads } from "./ctx.ts";
 import { caller, cfg, host } from "./deps.ts";
 import { pageText } from "./doer-cap.ts";
 import { Die } from "./fail.ts";
@@ -258,7 +258,7 @@ export const doerSays = operation({
 /** The level gate of a write to mission m: refuses with one line, else gives who calls. */
 export const gate = operation({
   label: "who.gate",
-  depends: { caller, whoCalls, levelSays, needOf, doerSays, readLedger, lfile, actor },
+  depends: { caller, doerGate, whoCalls, levelSays, needOf, doerSays, readLedger, lfile, actor },
   run: (d, { input: { m, a } }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; a: Act }>): Who => {
     const key = `${m.p}/${m.s}`, w = d.whoCalls.run({ input: m }), says = d.levelSays.run({ input: { w, key, a } });
     if (says !== "") throw new Die(says);
@@ -268,6 +268,10 @@ export const gate = operation({
     const n = d.needOf.run({ input: a }), c = d.caller;
     if (n.need >= 2 && a.cmd === "doer" && c.agentId !== "" && !c.remote && c.tool !== true) throw new Die(`an agent's shell cannot ${WHAT[n.key] ?? n.key} of ${key}: use the mission tool mission_${a.cmd}.`);
     if (w.role !== "doer") return w;
+    if (!c.remote) {
+      const cap = d.doerGate.run({ input: { m, key, me: c.agentId } });
+      if (cap) throw new Die(cap);
+    }
     const own = d.doerSays.run({ input: { key, a, lines: d.readLedger.run({ input: d.lfile.run({ input: { p: m.p, s: m.s } }) }), me: d.actor.run() } });
     if (own !== "") throw new Die(own);
     return w;

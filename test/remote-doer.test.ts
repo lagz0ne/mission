@@ -24,11 +24,12 @@ test("a remote doer under a home lead writes only while its separate grant and l
   const home = [record("lead0001", "home", 1, "lead"), record("aaaaaaa1", "home", 2), record("bbbbbbb2", "home", 3)];
   let roster = [...home, me];
   const creds = doerCredentials(cfg.ledgerDir), tokens = tokenStore(leadTokensFile(cfg.ledgerDir));
-  const token = creds.issue({ mission, serverId, agentId });
+  const token = creds.issue({createdAt:me.createdAt, mission, serverId, agentId });
   expect(tokens.find(token)).toBeNull();
-  expect(() => creds.issue({mission,serverId,agentId:agentId.slice(0,7)})).toThrow();
-  let down = false, revoke = false;
+  expect(() => creds.issue({createdAt:me.createdAt,mission,serverId,agentId:agentId.slice(0,7)})).toThrow();
+  let down = false, revoke = false, reads = 0, stale = false;
   const access = doerAccess(cfg, async () => {
+    if (stale && ++reads > 1) return home;
     if (down) throw new Error("offline");
     if (revoke) creds.withdraw(agentId);
     return roster;
@@ -46,9 +47,26 @@ test("a remote doer under a home lead writes only while its separate grant and l
   try {
     expect(await post("leg", { mission, leg: "build", state: "now" })).toBe(true);
     expect(await post("note", note)).toBe(true);
+    const stream = (name:string,leg:string,check = "") => JSON.stringify({ kind:"open",stream:name,leg,check,by:"human",text:"work",t:"2026-12-23T00:00:00Z" });
+    writeFileSync(ledger, [stream("busy.1","busy"),stream("checked","build","false")].join("\n")+"\n",{flag:"a"});
     const before = readFileSync(ledger, "utf8");
     expect(before).toContain("paseo-ccccccc@srv-test");
-    expect(await post("open", { mission, leg: "busy", stream: "busy.1", text: "wrong owner" })).toBe(false);
+    expect(await post("log", { mission, stream:"-", text:"worktree: /tmp/foo on main" })).toBe(false);
+    expect(await post("log", { mission, stream:"busy.1", text:"wrong owner" })).toBe(false);
+    expect(await post("close", { mission, stream:"checked", text:"no" })).toBe(false);
+    stale = true;
+    expect(await post("note", note)).toBe(false);
+    stale = false;
+    const absent = "ddddddd4-1111-4111-8111-111111111111";
+    creds.issue({ mission, serverId, agentId:absent, createdAt:me.createdAt });
+    expect(await post("note", note)).toBe(false);
+    creds.withdraw(absent);
+    for (const lead of [{...home[0]!,status:"stopped"},{...home[0]!,metadata:me.metadata}]) {
+      roster = [lead,...home.slice(1),me];
+      expect(await post("note", note)).toBe(false);
+    }
+    roster = [...home,me];
+    expect(await post("open", { mission, leg: "busy", stream: "busy.2", text: "wrong owner" })).toBe(false);
     expect(await post("leg", { mission, leg: "build", state: "cut", what: "no" })).toBe(false);
     expect(await post("doer", { mission, action: "stop" })).toBe(false);
     expect(await post("note", { ...note, mission: "p/two" })).toBe(false);

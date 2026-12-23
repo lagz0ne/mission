@@ -98,6 +98,8 @@ export interface Host {
   /** realpath of an existing path, or null */
   realpath(path: string): string | null;
   /** adds text to a file; makes its folders */
+  /** Revalidate a remote doer after asynchronous work, before committing a write. */
+  refreshDoer?(): Promise<void>;
   append(path: string, text: string): void;
   write(path: string, text: string): void;
   mkdir(path: string): void;
@@ -275,6 +277,7 @@ export interface PaseoPort {
   providerModes?(providers: string[]): Promise<Record<string, string[]>>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
+  localAgent?(id: string): Promise<boolean>;
   host?(serverId: string): Promise<PaseoPort>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
   workspacePort?(workspace: string): Promise<PaseoPort>;

@@ -97,6 +97,10 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     ...(home.providerBases ? { providerBases: () => home.providerBases!() } : {}),
     ...(home.usage ? { usage: () => home.usage?.() ?? Promise.resolve([]) } : {}),
     // the daemon of one host, for a start there that picks the account (src/mission/lead-cmds.ts hostStart)
+    localAgent: async (id) => {
+      const p = agentsAt.get(id);
+      return !!p && (p === home ? (home.localAgent ? home.localAgent(id) : true) : !memberOf.get(p)?.serverId);
+    },
     host: async (serverId) => hostAt(serverId),
     // the daemon a run in a workspace goes to: a start picks its account there (src/mission/lead-cmds.ts spawnLead)
     // a member that is itself several daemons (the home and the one beside it) names its own

@@ -1,4 +1,4 @@
-import { mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
+import { pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
 // What a command needs from the outside: the config, the clock, who calls, how to run a check, how to reach Paseo.
 import type { Names } from "../../shared/names.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -221,10 +221,18 @@ export function scope(c: Ctx, m: { p: string; s: string; hd?: string }): void {
   if (mine !== `${m.p}/${m.s}`) die(`this ledger is ${m.p}/${m.s}. Your mission is ${mine || "none"}. Do not take its work. Ask its lead: mission send ${m.p}/${m.s} "..."`);
   // a doer here (a far one goes by its lead's token, and its record is on its host): at most 3, additional doers with reasons
   if (c.linkedMission !== undefined || agentRecord(c.cfg, c.agentId)?.labels?.role !== "doer") return;
-  // the page's folder: m.hd, or, when the command gave none (a reporter's news and card), where split puts it
+  localCap(c, m, mine);
+}
+
+export function localCap(c: Ctx, m: {p:string; s:string; hd?:string}, mine: string) {
   const hd = m.hd ?? (m.s === "reporter" ? join(c.cfg.ledgerDir, "_reporter", m.p) : c.cfg.projects[m.p] ?? "");
   const remote = reserved(c.cfg.ledgerDir, mine);
-  const doers = missionDoers(c.cfg, m), page = !remote.length && doers.length < 2 ? "" : pageText({ hd, s: m.s });
+  const doers = missionDoers(c.cfg, m), page = pageText({ hd, s: m.s });
+  if (!remote.length && !doers.some(a => a.id === c.agentId)) {
+    const refusal = pageOnlyCap(doers,page,c.agentId);
+    if (refusal) die(refusal);
+    return;
+  }
   const says = mixedCap(doers, remote, page, c.agentId) ?? doerCapSays({ key: mine, doers, me: c.agentId, page });
   if (says !== "") die(says);
 }

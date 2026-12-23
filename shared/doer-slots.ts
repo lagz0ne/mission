@@ -21,7 +21,7 @@ export function pageIds(page: string) {
 }
 
 function reason(text: string) {
-  return !/[\r\n]|(?:[;,]|\s)\s*(second|third):/i.test(text) && (text.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length >= 2;
+  return !/[\r\n]|(?:^|[;,]|\s)\s*(second|third):/i.test(text) && (text.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length >= 2;
 }
 
 export function ordered(doers: readonly Entry[]) {
@@ -85,32 +85,43 @@ export function survivorLine(live: readonly Agent[], day: string, page: string, 
   return "Put on the page: Doer:" + (prior.length ? " " + prior.join("; ") : "");
 }
 
-// An issued grant reserves its agent's place until withdrawal. It never grants a local role.
-// Only full IDs leave the parser. Count repeated credentials for one agent once.
-export function remoteSlots(raw: string | null, key: string): string[] {
+// Each grant reserves one place until withdrawal. Its timestamp is the verified birth time.
+export function remoteSlots(raw: string | null, key: string): Entry[] {
   if (raw === null) return [];
   const entries = JSON.parse(raw).leads;
   if (!entries || typeof entries !== "object" || Array.isArray(entries)) throw new Error("invalid remote doer store");
-  const ids = new Set<string>();
-  for (const b of Object.values(entries) as { mission: string; agentId: string }[]) {
-    if (typeof b.mission !== "string" || !b.agentId) throw new Error("invalid remote assignment");
-    if (b.mission === key) ids.add(b.agentId);
+  const ids = new Map<string, string>();
+  for (const b of Object.values(entries) as { mission: string; agentId: string; at: string }[]) {
+    if (typeof b.mission !== "string" || !b.agentId || !Number.isFinite(Date.parse(b.at))) throw new Error("invalid remote assignment");
+    if (b.mission !== key) continue;
+    if (ids.has(b.agentId) && ids.get(b.agentId) !== b.at) throw new Error("conflicting remote assignment");
+    ids.set(b.agentId, b.at);
   }
-  return [...ids];
+  return [...ids].map(([id, created]) => ({ id, created }));
 }
 
-export function mixedCap(local: readonly Entry[], remote: string[], page: string, me: string) {
+export function exactRoster(all: readonly Entry[], page: string) {
+  const line = /^Doer:.*$/gm;
+  if (page.match(line)?.length !== 1 || !all.length || all.length > 3 || uniqueDoers(all).length !== all.length) return false;
+  const marks = page.match(line)![0]!.match(/(?:^Doer|\bsecond|\bthird):/gi);
+  return marks?.length === all.length && all.every((_,i) => assigned(page, all, i));
+}
+
+export function mixedCap(local: readonly Entry[], remote: Entry[], page: string, me: string) {
   if (!remote.length) return null;
-  const all = uniqueDoers([...local, ...remote.map(id => ({ id, created: "" }))]);
-  const ids = pageIds(page).filter(Boolean);
-  const valid = all.length <= 3 && !remote.includes(me) && local.some(a => a.id === me)
-    && ids.length === all.length && all.every(a => ids.filter(id => a.id.startsWith(id)).length === 1)
-    && ids.every(id => all.filter(a => a.id.startsWith(id)).length === 1);
+  const all = ordered([...local,...remote]);
+  const valid = all.length === local.length + remote.length && local.some(a => a.id === me) && exactRoster(all, page);
   return valid ? "" : "check the complete Doer line and remote assignments: at most 3 doers";
 }
 
-export function managementRefusal(remote: string[], sub: string, id = "") {
+// A page-only grant cannot take a position already occupied by a labelled doer.
+export function pageOnlyCap(local: readonly Entry[], page: string, me: string) {
+  const i = pageIds(page).findIndex(id => id && me.startsWith(id));
+  return i >= local.length ? "" : "the Doer line conflicts with the active doers: at most 3 doers";
+}
+
+export function managementRefusal(remote: Entry[], sub: string, id = "") {
   if (sub === "start" || !remote.length) return "";
   if (!id) return "give --id for a local doer when a remote doer is assigned";
-  return remote.some(x => x.startsWith(id)) ? "manage a remote doer on its own host" : "";
+  return remote.some(x => x.id.startsWith(id)) ? "manage a remote doer on its own host" : "";
 }

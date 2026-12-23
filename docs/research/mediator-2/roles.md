@@ -11,7 +11,7 @@ Four levels. Each level holds every power of the levels below it.
 |---|---|
 | 0. Anyone (a helper, another mission) | Read: road, ledger, rules, who, status, board (no --verify). A helper logs to the one stream it was given. Another mission's lead sends to the lead. |
 | 1. Doer | A note on any leg of its mission. Takes the next ready leg with now: a leg that exists, is next, has its waits done and has no owner. One atomic step: one doer wins. now and done never add or move a leg: no new id, no --after, --waits or --under. On a leg it owns: open, log, close (and open again after a failed close); claim and free only with --leg; done only after a passing check. Goes on to the next ready leg in the same turn. Stops on a block, an ask leg, or no ready leg. |
-| 2. Lead | All of the road: leg add, next, cut, ask, --waits; ledger --verify. send, inbox. mission doer start, stop, replace (stop and revoke first), set model, effort and mode inside the grants. Interrupts its doer. Answers a doer's permission prompt only when the grants cover it; each answer is a decided: note. One doer; a second with a reason on the Doer line, in its own worktree and branch; never a third. |
+| 2. Lead | All of the road: leg add, next, cut, ask, --waits; ledger --verify. send, inbox. mission doer start, stop, replace (stop and revoke first), set model, effort and mode inside the grants. Interrupts its doer. Answers a doer's permission prompt only when the grants cover it; each answer is a decided: note. Start with one doer. Add a second and a third only for independent ready legs. Give each a distinct reason on the Doer line and a separate worktree and branch. |
 | 3. Human | A grant or a mode above the cap. Lift a Must not. go-live, retire, "send at once": a held message that skips the 10-min window (not the mail flag --now, which a lead may use). A prompt outside the grants comes as an ask leg that carries the pending action. |
 
 The owner of a leg is the writer of its winning now line. No assign step.
@@ -36,8 +36,9 @@ The lead cannot widen the grants by changing the doer's mode.
 ## Worktrees
 
 - The lead and the first doer share the mission's worktree. The lead mostly reads.
-- A second doer gets its own worktree and branch. An overlap then shows as a merge conflict, as in Projects.
-  `mission doer start --second` makes it beside the mission's, on `<mission branch>-d2`. A stop removes it only when it holds no uncommitted change and its branch is merged; else it stays for the next second doer.
+- Use `--second "<why>"` with one active doer and `--third "<why>"` with two. The additional branches normally end in `-d2` and `-d3`. After a stop, use the new Doer line printed by the command. The surviving agents keep their worktrees. A new doer fills an available tree.
+- Stop removes a sibling tree only when it is clean, merged and unoccupied. Otherwise it stays for the next doer.
+- An already placed doer on another host under a home lead needs a [separate credential](home-lead-remote-doer.md). It counts toward the same limit of three. Deployment awaits approval.
 - A worktree is no wall for roles: same Unix user, and the ledger is outside every worktree.
 - A far mission (its lead on another host; doer-far, far-doer.md): the first doer works in the lead's workspace on that host.
   `mission doer start` runs it there from home, labelled as the lead's child (`paseo.parent-agent-id`). One doer only:

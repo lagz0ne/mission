@@ -199,12 +199,15 @@ test("page-only grants need independent reasons and surviving agents are renumbe
 
 import { mixedCap, remoteSlots, managementRefusal } from "../../shared/doer-slots.ts";
 test("a registered remote assignment counts once at home and cannot be managed there", () => {
-  const b = { mission:"p/m", agentId:"ccccccc3" };
+  const b = { mission:"p/m", agentId:"ccccccc3",at:"2026-12-23" };
   const far = remoteSlots(JSON.stringify({ leads: { first:b, second:b } }), "p/m");
-  expect(far).toEqual([b.agentId]);
+  expect(far).toEqual([{id:b.agentId,created:b.at}]);
   const page = "Doer: aaaaaaa1; second: bbbbbbb2 app; third: ccccccc3 docs";
   const local = ["aaaaaaa1","bbbbbbb2"].map(id => ({id,created:""}));
   expect(mixedCap(local, far, page, local[0]!.id)).toBe("");
+  expect(mixedCap(local, far, page.replace("aaaaaaa1","ccccccc3"),local[0]!.id)).toContain("at most");
+  expect(mixedCap(local, [...far,local[0]!],page,local[0]!.id)).toContain("at most");
+  expect(startRefusal("p/m",local.map(x=>({...x,createdAt:x.created})),undefined,"third: docs")).toContain("reason");
   expect(mixedCap([...local,{ id:"ddddddd4", created:"" }], far, page, "ddddddd4")).toContain("at most 3");
   expect(managementRefusal(far, "stop", "cccc")).toContain("own host");
 });

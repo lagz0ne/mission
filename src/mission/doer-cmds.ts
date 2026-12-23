@@ -291,7 +291,7 @@ export const doerStart = operation({
     try { A = await P.agents("all"); } catch (err) { if (far === null) throw err; throw new Die(d.farGone.run({ input: { key, name: far.name } })); }
     const live = d.liveDoers.run({ input: { A, m } }), extra = f.third ?? f.second ?? "";
     const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
-    if (remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key).some(id => !live.some(a => a.id === id))) throw new Die("remote doer roster unavailable");
+    if (remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key).some(({id}) => !live.some(a => a.id === id))) throw new Die("remote doer roster unavailable");
     d.startSays.run({ input: { key, brief, live, prior: priorReason(live[1], d.pageText.run({ input: m }), lines), second: f.second, third: f.third } });
     // a second doer's worktree is made by git here, on this machine's paths: not on a far host yet
     if (far !== null && extra !== "") throw new Die(`a second doer of ${key} on host ${far.name} waits on a later leg: go on with one doer`);
@@ -342,6 +342,7 @@ export const doerStop = operation({
     const key = `${m.p}/${m.s}`, h = d.host.get(), P = port ?? await d.paseo.get().open();
     const A = await P.agents("all").catch((e: unknown) => { throw far !== null ? new Die(d.farGone.run({ input: { key, name: far.name } })) : e; });
     const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A, m } }), id, key } });
+    if (!far && P.localAgent && !await P.localAgent(doer.id)) throw new Die("manage a remote doer on its own host");
     if (P.cancelAgent === undefined) throw new Die("this link to Paseo cannot end a doer's turn");
     // the ledger reads before Paseo changes: one it cannot read stops here, with the doer still live
     const f = d.lfile.run({ input: m });
@@ -380,6 +381,7 @@ export const doerSet = operation({
     const P = port ?? await d.paseo.get().open();
     const A = await P.agents("all").catch((e: unknown) => { throw far !== null ? new Die(d.farGone.run({ input: { key, name: far.name } })) : e; });
     const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A, m } }), id: f.id ?? "", key } });
+    if (!far && P.localAgent && !await P.localAgent(doer.id)) throw new Die("manage a remote doer on its own host");
     if (P.setAgent === undefined) throw new Die("this link to Paseo cannot set a doer's model, effort or mode");
     await P.setAgent(doer.id, { ...(f.model !== undefined ? { model: f.model } : {}), ...(f.effort !== undefined ? { thinking: f.effort } : {}), ...(f.mode !== undefined ? { mode: f.mode } : {}) }).catch((e: unknown) => { throw new PaseoFail(e); });
     const now = `model ${f.model ?? doer.model ?? "?"}, effort ${f.effort ?? doer.thinking ?? "?"}, mode ${f.mode ?? doer.mode ?? "?"}`;
@@ -463,6 +465,7 @@ export const doerAnswer = operation({
     const P = port ?? await d.paseo.get().open();
     const A = await P.agents("all").catch((e: unknown) => { throw far !== null ? new Die(d.farGone.run({ input: { key, name: far.name } })) : e; });
     const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A, m } }), id: f.id ?? "", key } });
+    if (!far && P.localAgent && !await P.localAgent(doer.id)) throw new Die("manage a remote doer on its own host");
     // labels are the agent's own to set: only a doer who.ts knows (its tag, the Doer: line, or its lead made it) gets an answer
     // a far doer's record is on its host: what the port lists of it says, its birth tag or its far lead as its parent
     const tag = d.text.get(doer.metadata, "mission"), farKnown = far !== null && ((d.text.get(tag, "key") === key && d.text.get(tag, "role") === "doer") || doer.labels["paseo.parent-agent-id"] === far.lead);

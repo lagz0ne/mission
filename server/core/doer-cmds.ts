@@ -137,7 +137,7 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   if (brief.trim() === "") die(`give the brief: mission doer start ${key} "<brief>"`);
   const P = await c.paseo(), live = liveDoers(await P.agents("all"), m), extra = f.third ?? f.second ?? "";
   const lines = readLedger(lfile(c, m));
-  if (reserved(c.cfg.ledgerDir,key).some(id => !live.some(a => a.id === id))) die("remote doer roster unavailable");
+  if (reserved(c.cfg.ledgerDir,key).some(({id}) => !live.some(a => a.id === id))) die("remote doer roster unavailable");
   const refusal = startRefusal(key, live, f.second, f.third, priorReason(live[1], pageText(m), lines));
   if (refusal) die(refusal);
   const provider = f.model ?? c.cfg.doer ?? c.cfg.lead, thinking = f.effort ?? c.cfg.thinking;
@@ -162,6 +162,7 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
 
 async function doerStop(c: Ctx, m: Mission, idArg: string, why: string): Promise<void> {
   const key = `${m.p}/${m.s}`, P = await c.paseo(), live = liveDoers(await P.agents("all"), m), d = pickDoer(live, idArg, key);
+  if (P.localAgent && !await P.localAgent(d.id)) die("manage a remote doer on its own host");
   if (P.cancelAgent === undefined) return die("this link to Paseo cannot end a doer's turn");
   // the ledger reads before Paseo changes: one it cannot read stops here, with the doer still live
   const f = lfile(c, m);
@@ -305,6 +306,7 @@ async function doerSet(c: Ctx, m: Mission, f: Record<string, string>, why: strin
   // Paseo sets a model of the doer's own provider: a provider/ part would go to it as part of the model's name
   if (f.model?.includes("/") === true) die(`give the model without its provider: mission doer set ${key} --model <model>`);
   const P = await c.paseo(), d = pickDoer(liveDoers(await P.agents("all"), m), f.id ?? "", key);
+  if (P.localAgent && !await P.localAgent(d.id)) die("manage a remote doer on its own host");
   if (P.setAgent === undefined) return die("this link to Paseo cannot set a doer's model, effort or mode");
   await P.setAgent(d.id, { ...(f.model !== undefined ? { model: f.model } : {}), ...(f.effort !== undefined ? { thinking: f.effort } : {}), ...(f.mode !== undefined ? { mode: f.mode } : {}) });
   const now = `model ${f.model ?? d.model ?? "?"}, effort ${f.effort ?? d.thinking ?? "?"}, mode ${f.mode ?? d.mode ?? "?"}`;
@@ -318,6 +320,7 @@ async function doerAnswer(c: Ctx, m: Mission, verdict: string, why: string, f: R
   // each answer is a decided: note with its reason (roles.md)
   if ((why.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length < 2) die(`give the reason: mission doer answer ${key} ${verdict} "<why>"`);
   const P = await c.paseo(), d = pickDoer(liveDoers(await P.agents("all"), m), f.id ?? "", key);
+  if (P.localAgent && !await P.localAgent(d.id)) die("manage a remote doer on its own host");
   // labels are the agent's own to set: only a doer who.ts knows (its tag, the Doer: line, or its lead made it) gets an answer
   if (whoIs(c, m, { id: d.id, tty: false }).role !== "doer") die(`agent ${short(d.id)} of ${key} is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first`);
   if (P.answerAgent === undefined) return die("this link to Paseo cannot answer a doer's prompt");

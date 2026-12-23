@@ -28,10 +28,11 @@ const linkOf = resource({ label: "plugin.paseoLink", config: { o: opener.require
 /** One command of the app (send), with the plugin's config, Paseo and caller; its output and code as runCli gives them. */
 /** tool: false for the command line (bin/run.ts), which runs it as the bin does: as its caller, at its terminal or not;
  *  sender: MISSION_FAR_SENDER, a sender-only process on another host (as cmds/mission.ts gives it). */
-export async function runOnApp(argv: string[], deps: Deps, o: { tool: boolean; sender?: string; doer?: { mission: string; host: string; name: string; guard(): void } } = { tool: true }): Promise<Result> {
+export async function runOnApp(argv: string[], deps: Deps, o: { tool: boolean; sender?: string; doer?: { mission: string; host: string; name: string; guard(): void; refresh(): Promise<void> } } = { tool: true }): Promise<Result> {
   const said = { out: "", err: "" };
   const host = resource({ label: "plugin.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk,
     ...(o.doer ? {
+      refreshDoer: o.doer.refresh,
       append(path: string, text: string) { o.doer!.guard(); disk.append(path, text); },
       check: async () => { throw new Error("a remote doer cannot execute checks at home"); },
     } : {}),

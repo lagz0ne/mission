@@ -1,4 +1,4 @@
-import { mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
+import { pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
 // What each command needs to know: which mission a key names, who calls, which agent records Paseo keeps.
 import { type Operation, operation } from "@tinkered/core";
 
@@ -312,7 +312,8 @@ export const doerGate = operation({
     const { m } = input, doers = d.missionDoers.run({ input: m });
     const hd = m.hd ?? (m.s === "reporter" ? `${d.cfg.ledgerDir}/_reporter/${m.p}` : d.cfg.projects[m.p] ?? "");
     const remote = remoteSlots(d.host.get().read(d.cfg.ledgerDir + "/.doer-tokens.json", true), input.key);
-    const page = !remote.length && doers.length < 2 ? "" : d.pageText.run({ input: { hd, s: m.s } });
+    const page = d.pageText.run({ input: { hd, s: m.s } });
+    if (!remote.length && !doers.some(a => a.id === input.me)) return pageOnlyCap(doers, page, input.me);
     return mixedCap(doers, remote, page, input.me) ?? d.doerCap.run({ input: { key: input.key, doers, me: input.me, page } });
   },
 });

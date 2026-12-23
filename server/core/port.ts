@@ -119,6 +119,7 @@ export interface PaseoPort {
   providerModes?(providers: string[]): Promise<Record<string, string[]>>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
+  localAgent?(id: string): Promise<boolean>;
   host?(serverId: string): Promise<PaseoPort>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
   workspacePort?(workspace: string): Promise<PaseoPort>;
@@ -153,6 +154,7 @@ export function remember(p: PaseoPort): PaseoPort {
   const change = <A extends unknown[], T>(f: (...a: A) => Promise<T>) => async (...a: A): Promise<T> => { try { return await f(...a); } finally { kept.clear(); } };
   const cancel = p.cancelAgent, setA = p.setAgent, answer = p.answerAgent;
   return {
+    ...(p.localAgent ? { localAgent: p.localAgent.bind(p) } : {}),
     ...(p.workspacePort ? { workspacePort: p.workspacePort.bind(p) } : {}),
     ...(p.providerBases ? { providerBases: p.providerBases.bind(p) } : {}),
     agents: (v) => read("a:" + v, () => p.agents(v)), workspaces: (v) => read("w:" + v, () => p.workspaces(v)), schedules: () => read("s", () => p.schedules()),

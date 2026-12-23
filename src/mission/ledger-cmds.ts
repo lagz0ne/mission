@@ -136,8 +136,13 @@ export const ladd = operation({
     if (leg !== "" && !d.legs.run({ input: d.readLedger.run({ input: f }) }).some((l) => l.leg === leg)) throw new Die(`no leg ${leg} on the road. Add it: mission leg ${m.p}/${m.s} ${leg} next "<what>"`);
     d.scope.run({ input: m });
     // the level gate (roles-build.2): a log goes on any stream; open and close, for a doer, only on a leg it took
+    const refresh = d.host.get().refreshDoer;
+    if (refresh) {
+      if (stream === "-") throw new Die("a remote doer uses note for a mission update");
+      await refresh();
+    }
     const on = d.lstate.run({ input: d.readLedger.run({ input: f }) }).find((x) => x.stream === stream)?.leg ?? "";
-    d.gate.run({ input: { m, a: { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] } } });
+    d.gate.run({ input: { m, a: { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(refresh ? ["--leg"] : []), ...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] } } });
     let cur = "", pk: Proof | "" = "", base = "", offline = "";
     if (stream === "-") {
       if (kind !== "step") throw new Die(`stream - is the mission note. Use: mission log ${m.p}/${m.s} - "<text>"`);
@@ -146,6 +151,7 @@ export const ladd = operation({
       if (kind === "open" && row?.open) throw new Die(`${stream} is open already. Use: mission log ${m.p}/${m.s} ${stream} "..."`);
       if (kind !== "open" && !row?.open) throw new Die(`${stream} is not open. Use: mission open ${m.p}/${m.s} ${stream} "..." --check "..."`);
       cur = (row?.check ?? "").replace(/\n+$/, "");  // bash reads it with $(...), which drops the newlines at the end
+      if (refresh && kind === "close" && cur) throw new Die("a checked stream must close on the host of its check");
       if (chk !== "" && kind !== "close" && (kind === "open" || chk !== cur)) {
         pk = d.pkind.run({ input: chk });
         if (pk === "todo") base = "todo";
@@ -316,10 +322,10 @@ export const cmdLeg = operation({
     const act = { cmd: "leg", state, leg: id, text: a[3] ?? "", flags: [...(all.some((l) => l.leg === id) ? [] : ["add"]), ...(after !== "" ? ["--after"] : []), ...(waits !== undefined ? ["--waits"] : []), ...(under !== undefined ? ["--under"] : [])] };
     const line = { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}), ...(under !== undefined ? { under } : {}) };
     // a doer's now is one atomic step: under the road's lock, the leg is still next with no owner, so one doer wins
-    if (d.gate.run({ input: { m, a: act } }).role === "doer" && state === "now") {
+    if (d.gate.run({ input: { m, a: act } }).role === "doer" && (state === "now" || d.host.get().refreshDoer)) {
       const free = await d.host.get().flock(`${f}.road.lock`, 20);
       if (free === "busy") throw new Die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`);
-      try { d.gate.run({ input: { m, a: act } }); d.append.run({ input: { file: f, line } }); } finally { await free(); }
+      try { await d.host.get().refreshDoer?.(); d.gate.run({ input: { m, a: act } }); d.append.run({ input: { file: f, line } }); } finally { await free(); }
     } else d.append.run({ input: { file: f, line } });
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}${under ? `, under ${under}` : ""}\n`);
     // a leg that goes now: its 2 newest notes of this life, so the lead starts from what it learned (note-kinds, 12-04)
