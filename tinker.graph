@@ -185,7 +185,7 @@ memory.kinds exits{value} faults{} reads{} writes{} calls{} uses{} tree{.forEach
 memory.notes exits{value} faults{} reads{} writes{} calls{ledger.legs,memory.gone,memory.kinds} uses{} tree{memory.kinds memory.gone ledger.legs .filter(|| &&(?:)) .map fn(?: ||(??) if || &&) .filter(|| &&) .filter(?:(&&))} own{16} depth{3} reach{3} weight{77}
 memory.notice exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:(?:) ?:(?:)} own{6} depth{2} reach{0} weight{6}
 memory.text exits{value} faults{} reads{?} writes{} calls{memory.fit,memory.notes,memory.notice} uses{mission.text} tree{memory.notes && if .map fn fn ?:(memory.fit) memory.notice ?:(.map) ?:(.map)} own{5} depth{3} reach{6} weight{108}
-mission.main exits{value} faults{} reads{?} writes{?,mission.caller.set,mission.names.set} calls{cmd.adopt,cmd.board,cmd.card,cmd.claim,cmd.doctor,cmd.doer,cmd.free,cmd.inbox,cmd.ledger,cmd.leg,cmd.legShow,cmd.list,cmd.new,cmd.news,cmd.note,cmd.reporter,cmd.retire,cmd.road,cmd.rules,cmd.send,cmd.start,cmd.status,cmd.term,cmd.terms,cmd.who,cmd.worktree,ledger.add} uses{?} tree{?: ?: ?: ?: ?: && if && if ?? ?:(?:) && if catch(?:) nameStep || fn fn if if switch(case case case(ledger.add ?:) case(cmd.ledger) case(if(cmd.legShow) else(cmd.leg)) case(cmd.note) case(cmd.road) case(cmd.rules) case(cmd.news) case(cmd.card) case(cmd.claim) case(cmd.free) case(cmd.who) case(cmd.board) case(cmd.status) case(cmd.list) case(cmd.doctor) case(cmd.start) case(cmd.worktree) case(cmd.new) case(cmd.send) case(cmd.inbox) case(cmd.retire) case(cmd.doer) case(cmd.adopt) case(cmd.reporter) case(cmd.term) case(cmd.terms) case) ?: catch(if(if) if)} own{35} depth{8} reach{197} weight{5605}
+mission.main exits{value} faults{} reads{?} writes{?,mission.caller.set,mission.names.set} calls{cmd.adopt,cmd.board,cmd.card,cmd.claim,cmd.doctor,cmd.doer,cmd.free,cmd.inbox,cmd.ledger,cmd.leg,cmd.legShow,cmd.list,cmd.new,cmd.news,cmd.note,cmd.reporter,cmd.retire,cmd.road,cmd.rules,cmd.send,cmd.start,cmd.status,cmd.term,cmd.terms,cmd.who,cmd.worktree,ledger.add} uses{?} tree{?: ?: ?: ?: ?: && if && if ?: catch catch(?:) nameStep || fn(?:) fn fn if if switch(case case case(ledger.add ?:) case(cmd.ledger) case(if(cmd.legShow) else(cmd.leg)) case(cmd.note) case(cmd.road) case(cmd.rules) case(cmd.news) case(cmd.card) case(cmd.claim) case(cmd.free) case(cmd.who) case(cmd.board) case(cmd.status) case(cmd.list) case(cmd.doctor) case(cmd.start) case(cmd.worktree) case(cmd.new) case(cmd.send) case(cmd.inbox) case(cmd.retire) case(cmd.doer) case(cmd.adopt) case(cmd.reporter) case(cmd.term) case(cmd.terms) case) ?: catch(if(if) if)} own{34} depth{8} reach{197} weight{5604}
 pair.doerCap exits{value} faults{} reads{} writes{} calls{} uses{} tree{.sort(||(|| || ?:(?:))) .findIndex ?? ?? if if ?? &&(?? ??(??)) ?:} own{12} depth{3} reach{0} weight{12}
 pair.doerCell exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
 pair.doerK exits{value} faults{} reads{} writes{} calls{} uses{} tree{|| ?:} own{2} depth{1} reach{0} weight{2}
@@ -240,11 +240,11 @@ copy if(ledger.append catch(?:)) cmd.send cmd.send
 copy if(ledger.append ctx.actor) cmd.new cmd.new cmd.new
 copy if(ledger.append ctx.lfile ctx.actor) cmd.start cmd.start cmd.worktree doer.start lead.hostStart
 outside . files{3} lines{24}
-outside app files{518} lines{98580}
+outside app files{519} lines{98671}
 outside bin files{5} lines{398}
 outside client files{3} lines{160}
-outside scripts files{53} lines{6049}
-outside server files{79} lines{10254}
-outside shared files{4} lines{164}
-outside test files{154} lines{20490}
+outside scripts files{53} lines{6050}
+outside server files{79} lines{10265}
+outside shared files{4} lines{173}
+outside test files{154} lines{20522}
 outside tla files{10} lines{320}

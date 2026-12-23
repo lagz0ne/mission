@@ -112,6 +112,13 @@ describe("names.json, read", () => {
     expect(nameStep(["leg", "show", "--all", "create/production-readiness", "t1"], n, has)).toEqual({ argv: ["leg", "show", "--all", "create/throughput", "t1"] });
     expect(nameStep(["road", "create/QA"], n, has)).toEqual({ argv: ["road", "create/QA"] });
   });
+  test("shown and followed names cannot write through a link to a merged ledger", () => {
+    const n = parseNames(j(NAMES)), opts = { agent: false, ledgerId: (k: string) => ["create/gym", "create/tool-max"].includes(k) ? "1:2" : undefined };
+    const has = (k: string) => opts.ledgerId(k) !== undefined;
+    expect(nameStep(["ledger", "create/agent-talk", "--verify"], n, has, opts).refuse).toContain("create/gym");
+    expect(nameStep(["note", "create/gym"], n, has, opts).refuse).toContain("create/gym");
+    expect(nameStep(["road", "create/gym"], n, has, { ...opts, agent: true }).refuse).toBeUndefined();
+  });
   test("an empty names.json is refused, not read as none", () => {
     expect(() => parseNames("")).toThrow("names.json is empty");
   });
@@ -119,6 +126,11 @@ describe("names.json, read", () => {
 
 for (const [core, cmd] of CORES) {
   describe(`names.json through ${core}`, () => {
+    test("a missing directory before .. cannot redirect ledger access", () => {
+      const w = world();
+      const r = runAs(cmd, w, { MISSION_LEDGER_DIR: `${w.led}/missing/..` }, "road", "create/gym");
+      expect(r.err).toContain("ledger folder");
+    });
     test("parent traversal follows a symlink to the ledger directory", () => {
       const w = world();
       mkdirSync(join(w.home, "other"));

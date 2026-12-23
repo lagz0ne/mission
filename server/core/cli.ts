@@ -59,8 +59,9 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
     // Resolve parents through the filesystem before any ledger helper uses path.join.
     let dir = deps.cfg.ledgerDir;
-    if (dir.split("/").includes("..") && existsSync(dir)) {
-      dir = realpathSync.native(dir);
+    if (dir.split("/").includes("..")) {
+      try { dir = realpathSync.native(dir); }
+      catch { throw new Die("the ledger folder cannot be resolved through .."); }
       c.cfg = { ...c.cfg, ledgerDir: dir };
     }
     const file = namesFileAt(dir);

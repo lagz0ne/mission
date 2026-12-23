@@ -67,10 +67,13 @@ export function nameStep(argv: readonly string[], names: Names, hasLedger: (key:
   // with names in use, a mission written another way (create/./gym, create//gym) could reach a ledger round them
   const parts = name.split("/");
   if (Object.keys(names).length > 0 && name.includes("/") && (parts.length !== 2 || parts.some((x) => x === "" || x === "." || x === ".."))) return { argv: [...argv], refuse: `${name}: give <project>/<slug>, such as create/film-to-markets` };
-  if (!e && name.includes("/") && o.ledgerId && Object.keys(names).length) {
-    const id = o.ledgerId(name);
+  // Check the actual destination, including a link from a shown or followed key to an old ledger.
+  const follows = e && !o.agent && (e.show || FOLLOW.includes(cmd) || (OLD.includes(cmd) && !hasLedger(name)));
+  const destination = follows ? e.key : name;
+  if ((!e || follows) && destination.includes("/") && o.ledgerId && Object.keys(names).length) {
+    const id = o.ledgerId(destination);
     const alias = id === undefined ? undefined : Object.keys(names).find((k) => o.ledgerId?.(k) === id);
-    if (alias) return { argv: [...argv], refuse: `${name} reaches the ledger of ${alias}. Give its exact name: ${alias}` };
+    if (alias) return { argv: [...argv], refuse: `${destination} reaches the ledger of ${alias}. Give its exact name: ${alias}` };
   }
   if (!e) return { argv: [...argv] };
   const to = (key: string) => argv.map((x, k) => (k === i ? key : x)), lead = shownOf(names, e.key);

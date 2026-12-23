@@ -34,6 +34,7 @@ const main = operation({
       // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
       const h = d.host.get(), dir = d.cfg.ledgerDir;
       let names: Names = {};
+      if (dir.split("/").includes("..") && !h.isDir(dir)) throw new Die("the ledger folder cannot be resolved through ..");
       const given = input.namesFile;
       if (given && "error" in given) throw new Die(given.error);
       let text: string | null;
