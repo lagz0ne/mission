@@ -5,6 +5,75 @@ Leads so far: paseo-6f70285 (generation 1), the daemon lead of 12-15 18:22 (gene
 move of Mission's home to the home host; generation 3 (12-16 07:03-08:53, on the old host) parked at the human's word (via
 migrate-to-smith 08:5x: leads run on the home host). Do not resume any. Generation 4 started on the home host 12-16 09:05.
 
+## Handover to mission/app (12-23)
+The human, 12-23 02:5x, in the chat of mission/app: "consolidate plugin-paseo and bugee to be us". This mission ends and
+mission/app takes the open legs below. The rest of this file is history and how-to.
+
+### In hand, shipped by bugee before the end
+- b-answered, part 1: fae688d9, live. Part 2 (no red on an answered row, in the menu and in the group count): the doer
+  rebases it. Not proven: no real ask had an answer on the live app yet, only tests and their pictures.
+- b-model-touch: the human's words are on the leg. `chooseModel` (app/src/paseo/tune.ts) waits for two daemon calls
+  before the picker shuts; `ChatSettings` (app/src/paseo/composer.tsx) has no tap-outside from 640 px wide.
+
+### Open legs, the ones that matter, in this order
+1. **b-chats-cold** (P2). Cold /chats and /chats/{agent} draw the rail after the socket's first data. Likely cause, not
+   proven: both loaders return `ChatsScreen.preload()` (app/src/routes.tsx). Next: prove it, then draw the frame first.
+   The sweep step cold-links is red on these two until then; the other five links pass.
+2. **b-permit-red**. A mission whose lead or doer has a pending permit shows red in the menu. Today only an open ask or a
+   lead waiting in a terminal does. Files: app/src/board/mission-row.tsx, order.ts.
+3. **b-place-live**. f-place (fed0da8b, 84267fd9; the human's yes is under "Waiting on the human") goes live with
+   mission/mediator-2's live-8, which asks the human. Next: check that a new lead lands on the picked host. The ledger's last
+   "host: " step line says where it went; the "host: picked" line on stderr comes before the start and can be wrong.
+4. **f-offload**. The human, 12-22 06:4x: use the fleet, "agreed" to place agents by load, then spread offload. This is
+   also the yes to change the live offload tool. Not started. Next: pick the check host by load as src/mission/place.ts
+   does; the code goes there and the results come back.
+5. **b-codex-switch**. The Codex usage watch runs in lead-mcp (ec143124, 9fb027ca) and is in the live bin since 12-23
+   02:49, off. Next: config `codexWatch` with `dry: true`, compare its lines with the old timer mission-codex-watch, stop
+   the timer, set dry false, delete the old script. Never run both without dry: they would move a lead twice.
+6. **b-idle-compact-tk**. The human, 12-21: move the box's five Paseo jobs into the mission daemon one by one and delete
+   the dead scripts. Done: idle compaction. Built: the Codex watch (above). Left: paseo-clean, paseo-garden,
+   agent-cli-update.
+7. **x-w1, x-w2, x-w3, x-integrity, x-r3** (one lead per mission, no matter what; the human, 12-17). Seven commits never
+   reached main: ref keep/bugee/x-w1-safety (be6ba4a0): doctor and retire never touch a workspace on a host, retire parks a
+   far lead until proof, who reads both names. xr-s4, xr-s5 and lead-dup did much of this later in the app. Next: compare
+   these seven with main and take only what is missing in src/mission. Known gap: a host that never comes back blocks its
+   mission; it needs a release step that the human approves.
+8. **b-newest-flake**. app/tests/browser/newest.test.tsx, "scrolled up a screen, a button goes down to the newest", fails
+   under load, also after 7e2838d0, and passes alone. Next: is it the test's wait, or a real late scroll? chat-screen.tsx.
+9. **b-asks-step**. A sweep step that opens /asks and compares the asks and the Answered marks with the ledgers. Read only.
+10. **b-<host>-read** (the leg names the linked host). mission status and send sometimes print that a host does not answer, while the link is up and sends
+    arrive. Next: find which read times out.
+11. **b-reconnect**. The Reconnecting banner. Shipped 0e2866e..5348861. Next: read mission.linkLog in the human's tab.
+    Known low: one key per origin, so tabs mix rows.
+12. **b-far-chat-slow** (the human, 12-17). A linked server's chat came late: the timeline read starts after the pane mounts.
+    b-first-rest (a8fe12f8) gave /chats/{agent} its first data. Next: measure again before any change.
+
+Small, take them when you are near: b-feed-slow (feed.replace: one setMany, once @tinkered/core has it),
+b-observer-microtask (app/tinker/components/telemetry/queue.ts:137), b-mobile-chat-shift (a phone mission switch can move the
+next chat row; intermittent), b-main-style (about 88 files unformatted), h-journal-time (scripts/health.ts can time out),
+b-who-host (mission who with no argument in a host's worktree; not checked since 12-16), b-new-flow (the lead rules do not say
+how to start another mission: mission new, then mission send), b-file-names (images sent inline lose their name),
+h-paseo-db (Paseo keeps every timeline row; 1.5 GB on the old host; never read it whole there), h-worktrees (about 35
+.claude/worktrees/agent-* in the shared checkout; some have commits that are not on main).
+
+### What runs because of bugee
+- Stops at the end: the heartbeat bugee-hunt (Paseo schedule fee78cea, 17 * * * *), the doer, the lead.
+- Keep: nothing of ours runs as a service or a terminal. mission-codex-watch.timer is the old job of leg 5.
+- The live sweep after each release, from a clean checkout of main:
+  `cd app && bun install --frozen-lockfile`, then
+  `SWEEP_URL=http://<HOST>:<PORT> SWEEP_ORIGIN=<PUBLIC_ORIGIN> offload -- bun scripts/sweep.ts`.
+  HOST, PORT and PUBLIC_ORIGIN are in the environment of the mission-app service's main process. It takes about 7 minutes.
+  `--steps a,b` runs single steps. The report is report.json in the newest mission-sweep-* folder of the temp folder:
+  build, failed, dropped, and each step per view. It keeps the last five folders. Exit 1 = a failed step or a drop.
+- A drop means that the app makes a call the sweep does not know. Read the call's server code. If it only reads, add it to
+  `reads`, `daemonReads` or the watched set in app/scripts/sweep.ts. If it writes, hold it, as doer.run is held.
+- A browser on the service's own address shows only an error, and the public address wants a sign-in: look through the sweep.
+
+### Kept work
+46 old bugee worktrees were removed on 12-23. What was not on main is under refs/keep/bugee/ in the home repo (33 refs; not
+pushed). The commit "keep: uncommitted work of ..." holds files that were never committed. Look with
+`git for-each-ref refs/keep/bugee`. Delete a ref when you know that its work is not needed.
+
 ## Goal
 Use orchestration mode for this long run. The lead stays available to the human, assigns bounded fixes and
 reviews the results. Give each worker a separate scope and check. Log the owner, worktree, evidence, blockers
