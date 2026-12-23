@@ -29,9 +29,10 @@ export const doerFix = operation({
   label: "doctor.doerFix",
   run: (_, { input: x }: Operation.Ctx<{ key: string; id: string; parent: string; at: number; first: string; second: string }>): AuditRow => {
     const why = x.parent === "" ? "no parent" : `its parent ${x.parent.slice(0, 7)} is not the tagged lead of ${x.key}`;
-    const use = x.at === 0 ? `start the Doer: line of the page of ${x.key} with "Doer: ${x.id} (<date>)"`
-      : x.at === 1 ? `write the Doer: line of the page of ${x.key}: "Doer: ${x.first} (<date>); second: ${x.id} (<date>) <why>"`
-      : x.at === 2 ? `write the Doer: line of the page of ${x.key}: "Doer: ${x.first} (<date>); second: ${x.second} (<date>) <why>; third: ${x.id} (<date>) <why>"`
+    const handoff = `docs/handoff/${x.key.split("/")[1]}.md`;
+    const use = x.at === 0 ? `start the Doer: line in ${handoff} with "Doer: ${x.id} (<date>)"`
+      : x.at === 1 ? `write the Doer: line in ${handoff}: "Doer: ${x.first} (<date>); second: ${x.id} (<date>) <why>"`
+      : x.at === 2 ? `write the Doer: line in ${handoff}: "Doer: ${x.first} (<date>); second: ${x.second} (<date>) <why>; third: ${x.id} (<date>) <why>"`
       : `the doer cap lets 3 doers of ${x.key} write: ask the lead to close one`;
     return { level: "warn", key: x.key, what: `doer ${x.id.slice(0, 7)} would read only: no tag, no Doer: line, and ${why}`, use };
   },

@@ -46,13 +46,13 @@ test("doctor: each live doer who.ts would not know, with its place on the Doer: 
   const known = { "doer-0001-aaaa": "unknown", "doer-0002-bbbb": "known", "doer-0003-cccc": "unknown", "doer-0004-dddd": "unknown", "doer-0005-eeee": "unknown", "doer-0006-ffff": "unknown", "doer-0007-gggg": "known", "doer-0009-iiii": "no record", "doer-0010-jjjj": "unknown" } as const;
   const row = (key: string, id: string, why: string, use: string) => ({ level: "warn", key, what: `doer ${id.slice(0, 7)} would read only: no tag, no Doer: line, and ${why}`, use });
   const want = [
-    row("proj/one", "doer-0001-aaaa", "no parent", "write the Doer: line of the page of proj/one: \"Doer: doer-0007-gggg (<date>); second: doer-0001-aaaa (<date>) <why>\""),
-    row("proj/two", "doer-0003-cccc", "its parent lead-00 is not the tagged lead of proj/two", "write the Doer: line of the page of proj/two: \"Doer: doer-0002-bbbb (<date>); second: doer-0003-cccc (<date>) <why>\""),
-    row("proj/three", "doer-0006-ffff", "its parent lead-00 is not the tagged lead of proj/three", "write the Doer: line of the page of proj/three: \"Doer: doer-0004-dddd (<date>); second: doer-0005-eeee (<date>) <why>; third: doer-0006-ffff (<date>) <why>\""),
-    row("proj/three", "doer-0005-eeee", "its parent lead-00 is not the tagged lead of proj/three", "write the Doer: line of the page of proj/three: \"Doer: doer-0004-dddd (<date>); second: doer-0005-eeee (<date>) <why>\""),
-    row("proj/three", "doer-0004-dddd", "its parent lead-00 is not the tagged lead of proj/three", "start the Doer: line of the page of proj/three with \"Doer: doer-0004-dddd (<date>)\""),
+    row("proj/one", "doer-0001-aaaa", "no parent", "write the Doer: line in docs/handoff/one.md: \"Doer: doer-0007-gggg (<date>); second: doer-0001-aaaa (<date>) <why>\""),
+    row("proj/two", "doer-0003-cccc", "its parent lead-00 is not the tagged lead of proj/two", "write the Doer: line in docs/handoff/two.md: \"Doer: doer-0002-bbbb (<date>); second: doer-0003-cccc (<date>) <why>\""),
+    row("proj/three", "doer-0006-ffff", "its parent lead-00 is not the tagged lead of proj/three", "write the Doer: line in docs/handoff/three.md: \"Doer: doer-0004-dddd (<date>); second: doer-0005-eeee (<date>) <why>; third: doer-0006-ffff (<date>) <why>\""),
+    row("proj/three", "doer-0005-eeee", "its parent lead-00 is not the tagged lead of proj/three", "write the Doer: line in docs/handoff/three.md: \"Doer: doer-0004-dddd (<date>); second: doer-0005-eeee (<date>) <why>\""),
+    row("proj/three", "doer-0004-dddd", "its parent lead-00 is not the tagged lead of proj/three", "start the Doer: line in docs/handoff/three.md with \"Doer: doer-0004-dddd (<date>)\""),
     { level: "warn", key: "proj/four", what: "doer doer-00 would read only: who.ts finds no record of it in the Paseo homes here", use: "check paseoHome in the mission config" },
-    row("proj/four", "doer-0010-jjjj", "no parent", "start the Doer: line of the page of proj/four with \"Doer: doer-0010-jjjj (<date>)\""),
+    row("proj/four", "doer-0010-jjjj", "no parent", "start the Doer: line in docs/handoff/four.md with \"Doer: doer-0010-jjjj (<date>)\""),
   ];
   expect(coreDoerRows({ agents, known })).toEqual(want);
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;

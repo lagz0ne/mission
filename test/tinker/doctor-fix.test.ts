@@ -80,7 +80,33 @@ test("doctor: a doer at rest that who.ts would not know is listed, through the c
     const a = await app(["doctor"], "", { tty: true }), c = await core(["doctor"], "", { tty: true });
     expect(a).toEqual(c);
     expect(a.out).toContain("doer doer-00 would read only");
-    expect(a.out).toContain('start the Doer: line of the page of proj/one with "Doer: doer-0002-bbbb (<date>)"');
+    expect(a.out).toContain('start the Doer: line in docs/handoff/one.md with "Doer: doer-0002-bbbb (<date>)"');
     expect(a.out).not.toContain("doer-0001-aaaa");
+  } finally { listed = []; }
+});
+
+test("doctor: all three fixes name the key's handoff even with a different shown name", async () => {
+  const file = join(proj, "docs", "handoff", "original.md");
+  const agents = join(dir, "ph", "agents", "renamed");
+  mkdirSync(agents, { recursive: true });
+  mkdirSync(cfg().ledgerDir, { recursive: true });
+  writeFileSync(join(cfg().ledgerDir, "names.json"), JSON.stringify({ "proj/shown": { key: "proj/original", show: true } }));
+  writeFileSync(file, "# original\n");
+  listed = ["first000", "second00", "third000"].map((id, i) => ({
+    id, title: null, status: "idle", labels: { project: "proj", mission: "original", role: "doer" },
+    metadata: {}, workspaceId: null, cwd: proj, createdAt: new Date(i + 1).toISOString(), background: false,
+  }));
+  for (const a of listed) writeFileSync(join(agents, a.id + ".json"), JSON.stringify({ ...a, lastStatus: "idle", archivedAt: null }));
+  try {
+    const check = async () => {
+      const a = await app(["doctor"], "", { tty: true });
+      expect(a).toEqual(await core(["doctor"], "", { tty: true }));
+      return a.out;
+    };
+    const before = await check();
+    expect(before.match(/line in docs\/handoff\/original\.md/g)).toHaveLength(3);
+    expect(before).not.toContain("shown.md");
+    writeFileSync(file, "Doer: first000 (12-23); second: second00 (12-23) tests; third: third000 (12-23) docs\n");
+    expect(await check()).not.toContain("would read only");
   } finally { listed = []; }
 });
