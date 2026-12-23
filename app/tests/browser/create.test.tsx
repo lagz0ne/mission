@@ -12,7 +12,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { page as browser } from "vite-plus/test/browser/context";
+import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import "@/style.css";
 
@@ -22,7 +22,9 @@ import { NewMission } from "@/board/life";
 import { newFor, pickNewFor } from "@/board/new-for";
 import {
   failWords,
+  keepNewDraft,
   making,
+  newDraft,
   newMission,
   pickNewHost,
   openAnyway,
@@ -312,6 +314,49 @@ test("a mission made: the dialog shows each step, waits for its lead and the boa
   expect(form()?.querySelector("[data-said]")).toBeNull();
   expect(steps()).toEqual([]);
   expect(button("Start")?.disabled).toBe(false);
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+test("a typed slug and goal stay over a shut dialog; once the mission is made the form is blank", async () => {
+  const { server, tab, router, element, page, fake } = await mount();
+  await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
+  await open(element);
+  await expect
+    .poll(() => form()?.querySelector("select")?.value, { timeout: 10_000 })
+    .toBe("mission");
+  const field = (name: string) => form()?.querySelector<HTMLInputElement>(`[name="${name}"]`);
+  field("slug")?.focus();
+  await userEvent.keyboard("kept");
+  field("goal")?.focus();
+  await userEvent.keyboard("a kept goal");
+
+  // shut (as a daemon drop folds it): opened again, the text is there
+  await act(async () => expect(await tab.run(setNewOpen, { input: false })).toBe(false));
+  await expect.poll(dialog).toBeNull();
+  await open(element);
+  await expect.poll(() => field("slug")?.value).toBe("kept");
+  expect(field("goal")?.value).toBe("a kept goal");
+
+  // made: the next form is blank
+  await act(async () => form()?.requestSubmit());
+  await expect.poll(() => asked.at(-1)).toBe('new mission/kept "a kept goal"');
+  fake.tell({ kind: "upsert", entry: lead("kept") });
+  server.controller(missions).set(row("kept"));
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/kept");
+  expect(tab.controller(newDraft).get()).toEqual({ from: "", slug: "", goal: null });
+  await expect.poll(dialog).toBeNull();
+  await open(element);
+  await expect.poll(() => field("slug")?.value).toBe("");
+  expect(field("goal")?.value).toBe("");
+
+  // a draft is for one scratch chat: typed for another, the old one goes
+  await tab.run(keepNewDraft, { input: { from: "scratch-a", field: "goal", text: "for a" } });
+  await tab.run(keepNewDraft, { input: { from: "scratch-b", field: "slug", text: "b-slug" } });
+  expect(tab.controller(newDraft).get()).toEqual({ from: "scratch-b", slug: "b-slug", goal: null });
 
   await act(async () => page.unmount());
   element.remove();
@@ -765,15 +810,29 @@ test("a doer that does not start: the mission stays; its words show, with Open t
   await server.close();
 });
 
-test("the Doer off: its fields hide, and no doer starts", async () => {
+test("the Doer off: its fields hide, its words say off, and no doer starts; the box sits right beside its words", async () => {
   doerAsked.length = 0;
   daemonCalls.length = 0;
+  await browser.viewport(1440, 900);
   const { server, tab, element, page, fake } = await mount();
 
   await open(element);
   const box = () => doerPart()?.querySelector<HTMLInputElement>('[name="doer"]');
+  // the words shown: one label says on, the other off, by the box
+  const words = () =>
+    [...(doerPart()?.querySelectorAll<HTMLElement>("label[for='new-doer']") ?? [])]
+      .filter((one) => getComputedStyle(one).display !== "none")
+      .map((one) => one.textContent);
   await expect.poll(box, { timeout: 10_000 }).not.toBeNull();
+  expect(words()).toEqual(["On: a doer starts once its lead is there"]);
+  // the box right beside its words, on one line: no gap of more than 16 px, the middles within 8 px
+  const rect = (one: Element | null | undefined) => one?.getBoundingClientRect() ?? new DOMRect();
+  const at = rect(box());
+  const on = rect(doerPart()?.querySelector("[data-doer-on]"));
+  expect(on.left - at.right).toBeLessThan(16);
+  expect(Math.abs(on.top + on.height / 2 - at.top - at.height / 2)).toBeLessThan(8);
   await act(async () => box()?.click());
+  expect(words()).toEqual(["Off: no doer"]);
   const fields = doerPart()?.querySelector<HTMLElement>('[name="model"]')?.closest("div.grid");
   expect(fields ? getComputedStyle(fields).display : "").toBe("none");
   await fill(form(), "solo", "a goal");

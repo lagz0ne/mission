@@ -310,6 +310,26 @@ function ModeChoice({
 
 const noModes: readonly string[] = [];
 
+/**
+ * The brief typed in a mission's start form, by mission: kept while the form folds (a daemon drop shuts it) or is shut,
+ * so a person's typed text does not go away; it goes once the doer is asked to start.
+ */
+const startBrief = data<Readonly<Record<string, string>>>({
+  label: "board.doerStartBrief",
+  initial: {},
+});
+
+/** Keeps the brief typed in a start form ("" lets it go). */
+const keepBrief = operation({
+  label: "board.keepDoerBrief",
+  input: z.object({ mission: z.string(), text: z.string() }),
+  depends: { briefs: startBrief.controller },
+  run: ({ briefs }, { input }) => {
+    briefs.update((all) => ({ ...all, [input.mission]: input.text }));
+    return input.text;
+  },
+});
+
 /** The model picked in a mission's start form, by mission (""): its efforts are the ones offered. */
 const startModel = data<Readonly<Record<string, string>>>({
   label: "board.doerStartModel",
@@ -578,6 +598,13 @@ function StartForm(props: {
   onStart: (start: Omit<DoerAsk, "command">) => void;
 }) {
   const provider = props.lead?.provider ?? "";
+  // the brief as typed before the form folded or shut: read once as it opens (the field keeps it from then on)
+  const kept = useData(startBrief, (all) => all[props.mission] ?? "");
+  const keep = useRun(keepBrief);
+  // as it opens, the brief is checked as if typed: a kept brief is checked before a Start with no edit
+  const checkKept = useCallback((field: HTMLTextAreaElement | null) => {
+    field?.dispatchEvent(new Event("input", { bubbles: true }));
+  }, []);
 
   return (
     <DialogContent
@@ -592,20 +619,6 @@ function StartForm(props: {
       <form
         id="doer-start"
         className="flex flex-col gap-3"
-        onChange={(event) => {
-          const field = event.target;
-          // spaces alone are no brief: the form does not go, and says so
-          if (field instanceof HTMLTextAreaElement) {
-            const text = field.value.trim();
-            field.setCustomValidity(
-              !text
-                ? "Write the doer's brief."
-                : text.startsWith("--")
-                  ? "A brief cannot start with --: mission doer reads it as an option."
-                  : "",
-            );
-          }
-        }}
         onSubmit={(event: FormEvent<HTMLFormElement>) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
@@ -618,6 +631,7 @@ function StartForm(props: {
             const value = form.get(name);
             return typeof value === "string" ? value.trim() : "";
           });
+          keep.run({ input: { mission: props.mission, text: "" } });
           props.onStart({
             brief,
             ...(model ? { model: `${provider}/${model}` } : {}),
@@ -633,6 +647,21 @@ function StartForm(props: {
             required
             maxLength={briefMax}
             rows={4}
+            defaultValue={kept}
+            ref={checkKept}
+            onInput={(event) => {
+              const field = event.currentTarget;
+              const text = field.value.trim();
+              // spaces alone are no brief, nor one that starts with --: the form does not go, and says so
+              field.setCustomValidity(
+                !text
+                  ? "Write the doer's brief."
+                  : text.startsWith("--")
+                    ? "A brief cannot start with --: mission doer reads it as an option."
+                    : "",
+              );
+              keep.run({ input: { mission: props.mission, text: field.value } });
+            }}
             className="rounded-md border bg-background px-2 py-1.5"
           />
         </label>

@@ -62,6 +62,31 @@ export const making = data<Making | null>({ label: "board.making", initial: null
 /** The New mission dialog: open or shut. */
 export const newOpen = data({ label: "board.newOpen", initial: false });
 
+/**
+ * The slug and goal typed in the New mission dialog: kept while it folds or is shut, so a person's typed text does not
+ * go away; they go once mission new made the mission.
+ */
+export const newDraft = data<{ from: string; slug: string; goal: string | null }>({
+  label: "board.newDraft",
+  // goal null: not typed (a scratch chat's name shows); "" is a goal put away
+  initial: { from: "", slug: "", goal: null },
+});
+
+/** Keeps a field typed in the New mission dialog. */
+export const keepNewDraft = operation({
+  label: "board.keepNewDraft",
+  input: z.object({ from: z.string(), field: z.enum(["slug", "goal"]), text: z.string() }),
+  depends: { draft: newDraft.controller },
+  run: ({ draft }, { input }) => {
+    // a draft is for one scratch chat ("" none): typed for another, the old one goes
+    const { from, field, text } = input;
+    draft.update((now) =>
+      now.from === from ? { ...now, [field]: text } : { from, slug: "", goal: null, [field]: text },
+    );
+    return input.text;
+  },
+});
+
 /** The Paseo server the New mission dialog picked ("": home): a doer starts at home only (its Doer is off there). */
 export const newHost = data({ label: "board.newHost", initial: "" });
 
@@ -461,9 +486,10 @@ export const newMission = operation({
     failWords,
     handOver,
     newFrom: newFrom.controller,
+    draft: newDraft.controller,
   },
   run: async (
-    { making, agents, far, runNew, stepTo, waitReady, failWords, handOver, newFrom },
+    { making, agents, far, runNew, stepTo, waitReady, failWords, handOver, newFrom, draft },
     { input, clock },
   ) => {
     // the scratch chat it is for stays here: mission new is asked only for the mission
@@ -490,6 +516,7 @@ export const newMission = operation({
     // mission new made the mission: a throw after that says it is there, and where to find it
     let made = false;
     try {
+      const sent = draft.get();
       const told = await runNew.run({ input: asking });
       if (told.kind !== "ran" || told.code !== 0) {
         stepTo.run({ input: { project, slug, step: "new", failed: true, said: told } });
@@ -497,6 +524,9 @@ export const newMission = operation({
       }
 
       made = true;
+      // made: what was typed for it goes, so the next New mission is blank
+      // only the draft it was made of: one edited while mission new ran is kept (each edit is a new draft)
+      draft.update((now) => (now === sent ? { from: "", slug: "", goal: null } : now));
       await waitReady.run({
         input: { project, slug, known, host: asking.host, goal: asking.goal, doer },
       });

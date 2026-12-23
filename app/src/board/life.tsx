@@ -58,6 +58,8 @@ import { newFor, newFrom } from "./new-for";
 import {
   making,
   makeSteps,
+  keepNewDraft,
+  newDraft,
   newHost,
   newMission,
   newOpen,
@@ -964,6 +966,9 @@ function ProjectField() {
 function GoalField() {
   const from = useData(newFrom);
   const title = useData(agents, (list) => list.find((one) => one.id === from)?.title ?? "");
+  // the goal typed before the dialog folded or shut (newDraft), else the scratch chat's name
+  const typed = useData(newDraft, (now) => (now.from === from ? now.goal : null));
+  const keep = useRun(keepNewDraft);
 
   return (
     <>
@@ -982,7 +987,8 @@ function GoalField() {
           required
           rows={3}
           maxLength={goalMax}
-          defaultValue={title}
+          defaultValue={typed ?? title}
+          onInput={(event) => keep.run({ input: { from, field: "goal", text: event.currentTarget.value } })}
           placeholder="What it is for, in a line"
         />
       </label>
@@ -1072,20 +1078,19 @@ function DoerPart() {
           {off}
         </p>
       ) : (
-        <>
-          {/* the box, its words and the fields side by side: off (not checked), the fields hide */}
-          <input
-            id="new-doer"
-            type="checkbox"
-            name="doer"
-            defaultChecked
-            className="peer clear-left float-left mt-1 mr-2"
-          />
-          <label htmlFor="new-doer">On: a doer starts once its lead is there</label>
-          <div className="grid gap-3 peer-not-checked:hidden sm:grid-cols-3">
+        <div className="clear-left flex flex-wrap items-center gap-x-2 gap-y-3">
+          {/* the box right beside its words, which say on or off; off (not checked), the fields hide */}
+          <input id="new-doer" type="checkbox" name="doer" defaultChecked className="peer" />
+          <label data-doer-on htmlFor="new-doer" className="peer-not-checked:hidden">
+            On: a doer starts once its lead is there
+          </label>
+          <label data-doer-no htmlFor="new-doer" className="peer-checked:hidden">
+            Off: no doer
+          </label>
+          <div className="grid basis-full gap-3 peer-not-checked:hidden sm:grid-cols-3">
             <DoerFields mission="new" provider={engines.lead.provider} cwd="" />
           </div>
-        </>
+        </div>
       )}
     </fieldset>
   );
@@ -1273,6 +1278,10 @@ export function NewMission() {
   const open = useData(newOpen);
   const set = useRun(setNewOpen);
   const pickHost = useRun(pickNewHost);
+  // the slug typed before the dialog folded or shut (newDraft)
+  const draftFrom = useData(newFrom);
+  const typedSlug = useData(newDraft, (now) => (now.from === draftFrom ? now.slug : ""));
+  const keepDraft = useRun(keepNewDraft);
   // a create on its way: no second Start, and no reset when the dialog opens again
   const going = useData(making, (now) => now !== null && now.step !== "ready" && !now.failed);
   const busy = going || life.status === "pending";
@@ -1364,6 +1373,10 @@ export function NewMission() {
             <Input
               name="slug"
               required
+              defaultValue={typedSlug}
+              onInput={(event) =>
+                keepDraft.run({ input: { from: draftFrom, field: "slug", text: event.currentTarget.value } })
+              }
               pattern="[a-z0-9][a-z0-9._\-]{0,63}"
               placeholder="short-name"
               autoComplete="off"

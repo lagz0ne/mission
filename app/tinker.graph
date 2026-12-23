@@ -148,13 +148,15 @@ board.failAdmin exits{value} faults{} reads{} writes{board.adminFailed.set} call
 board.failWords exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?:} own{2} depth{1} reach{0} weight{2}
 board.forgetFoot exits{value} faults{} reads{board.footAsked.get} writes{board.footAsked.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
 board.handOver exits{failed,handed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get,paseo.live.farLeads.where} writes{} calls{paseo.bridge.api/daemon.call} uses{paseo.leadOf} tree{.find ?: .filter(&&) || if paseo.bridge.api/daemon.call if if paseo.bridge.api/daemon.call ?: if paseo.bridge.api/daemon.call} own{8} depth{1} reach{1} weight{8}
+board.keepDoerBrief exits{value} faults{} reads{} writes{board.doerStartBrief.update} calls{} uses{} tree{.update} own{0} depth{1} reach{0} weight{0}
+board.keepNewDraft exits{value} faults{} reads{} writes{board.newDraft.update} calls{} uses{} tree{.update(?:)} own{2} depth{2} reach{0} weight{2}
 board.letGo exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{} uses{} tree{&& if} own{2} depth{1} reach{0} weight{2}
 board.makeDoer exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/doer.run,board.makeDoerArgs,board.makeDoerTell,board.makeStep} uses{} tree{board.api/doer.run board.makeDoerArgs .catch(?:) && ?: if(board.makeDoerTell) ?: board.makeStep} own{6} depth{4} reach{5} weight{25}
 board.makeDoerArgs exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& .filter} own{1} depth{1} reach{0} weight{1}
 board.makeDoerTell exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{board.makeStep,paseo.bridge.api/daemon.call} uses{paseo.leadOf} tree{&& ?: ?:(paseo.bridge.api/daemon.call .catch(?:)) if board.makeStep} own{7} depth{3} reach{2} weight{12}
 board.makeStep exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{} uses{} tree{|| if ?: ?: ??} own{4} depth{1} reach{0} weight{4}
 board.makeWait exits{let go,seen} faults{} reads{?,board.making.get,board.missions.where,paseo.agents.get,paseo.live.farLeads.where} writes{?,board.making.set} calls{} uses{} tree{Promise(fn(?:(.filter(&&) .map)) fn(&& ?:(.some(&&) .some(&&)) ?:(?:) || if .forEach) for(if) .then(&& if) .then)} own{30} depth{4} reach{0} weight{30}
-board.newMission exits{failed,ran} faults{} reads{board.making.get,paseo.agents.get,paseo.live.farLeads.where} writes{board.making.set,board.newFrom.set} calls{board.failWords,board.handOver,board.makeStep,board.runNew,board.waitReady} uses{} tree{.map .map board.runNew || if(board.makeStep) board.waitReady if(board.handOver) catch(?: ?? board.failWords board.makeStep)} own{6} depth{6} reach{12} weight{125}
+board.newMission exits{failed,ran} faults{} reads{board.making.get,board.newDraft.get,paseo.agents.get,paseo.live.farLeads.where} writes{board.making.set,board.newDraft.update,board.newFrom.set} calls{board.failWords,board.handOver,board.makeStep,board.runNew,board.waitReady} uses{} tree{.map .map board.runNew || if(board.makeStep) .update(?:) board.waitReady if(board.handOver) catch(?: ?? board.failWords board.makeStep)} own{8} depth{6} reach{12} weight{127}
 board.openAnyway exits{value} faults{} reads{} writes{board.making.set,board.newFor.set,board.newOpen.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 board.order.kept exits{value} faults{} reads{board.order.get} writes{board.order.set} calls{} uses{board.order.file} tree{?:(.then .catch) if} own{2} depth{2} reach{0} weight{2}
 board.order.moveMission exits{value} faults{?} reads{?,board.order.get} writes{} calls{?} uses{board.order.view} tree{.map ?? .filter .map ?} own{0} depth{1} reach{0} weight{0}
@@ -655,15 +657,16 @@ view src/board/doer-admin.tsx#EffortChoice reads{paseo.chat.models.get} runs{}
 view src/board/doer-admin.tsx#ModeChoice reads{engines.defaults.get} runs{engines.defaults.read}
 view src/board/doer-admin.tsx#ModePick reads{engines.defaults.get} runs{}
 view src/board/doer-admin.tsx#ModelChoice reads{paseo.chat.models.get} runs{paseo.chat.models.load}
+view src/board/doer-admin.tsx#StartForm reads{board.doerStartBrief.get} runs{board.keepDoerBrief}
 view src/board/life.tsx#AdminFailed reads{board.adminFailed.get} runs{board.failAdmin}
 view src/board/life.tsx#DoerPart reads{board.newHost.get,engines.defaults.get} runs{engines.defaults.read}
 view src/board/life.tsx#FootAsks reads{board.footAsked.get} runs{board.askFoot}
-view src/board/life.tsx#GoalField reads{board.newFrom.get,paseo.agents.get} runs{}
+view src/board/life.tsx#GoalField reads{board.newDraft.get,board.newFrom.get,paseo.agents.get} runs{board.keepNewDraft}
 view src/board/life.tsx#LeadAdmin reads{board.missions.of,board.retiring.get,paseo.agents.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{board.api/doer.run,board.api/mission.run,board.askFoot,board.retire,paseo.chat.stop}
 view src/board/life.tsx#LeadControls reads{board.missions.of,paseo.agents.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{board.askRetire,board.askStop,board.startFromMenu}
 view src/board/life.tsx#MakingFailed reads{} runs{board.letGo,board.openAnyway}
 view src/board/life.tsx#MakingSteps reads{board.making.get} runs{}
-view src/board/life.tsx#NewMission reads{board.making.get,board.newOpen.get} runs{board.newMission,board.pickNewHost,board.projects.read,board.setNewOpen,paseo.hosts.load}
+view src/board/life.tsx#NewMission reads{board.making.get,board.newDraft.get,board.newFrom.get,board.newOpen.get} runs{board.keepNewDraft,board.newMission,board.pickNewHost,board.projects.read,board.setNewOpen,paseo.hosts.load}
 view src/board/life.tsx#ProjectField reads{?,board.newFor.get,board.projects.get} runs{}
 view src/board/life.tsx#RetireAsk reads{board.retireAsked.get,paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{board.askRetire,board.failAdmin,board.retire}
 view src/board/life.tsx#SlowWait reads{} runs{board.openAnyway}
@@ -1007,4 +1010,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3540}
-outside tests files{215} lines{47098}
+outside tests files{215} lines{47182}

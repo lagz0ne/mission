@@ -269,6 +269,49 @@ test("with no doer, Start a doer opens a form: Start runs mission doer start, wi
   await expect.poll(startShown).toBeNull();
 });
 
+test("a typed brief stays over a shut start form, checked again as it opens; once started it goes", async () => {
+  await browser.viewport(1440, 900);
+  const { element, doerRan, close } = await open();
+  onTestFinished(close);
+  const brief = () =>
+    startShown()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']") ??
+    document.createElement("textarea");
+
+  // a kept brief that starts with -- does not go after a shut, with no edit
+  await startForm(element);
+  brief().focus();
+  await userEvent.keyboard("--x");
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(startShown).toBeNull();
+  await startForm(element);
+  expect(brief().value).toBe("--x");
+  await startGo();
+  expect(brief().validationMessage).toContain("cannot start with --");
+  expect(doerRan).toEqual([]);
+
+  brief().focus();
+  await userEvent.keyboard("{Control>}a{/Control}Keep this.");
+
+  // shut (as a daemon drop folds it): opened again, the brief is there
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(startShown).toBeNull();
+  await startForm(element);
+  expect(startShown()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']")?.value).toBe(
+    "Keep this.",
+  );
+
+  // started: the next form is blank
+  await startGo();
+  await expect
+    .poll(() => doerRan)
+    .toEqual([{ command: "start", project: "mission", slug: "pair", brief: "Keep this." }]);
+  await expect.poll(startShown).toBeNull();
+  await startForm(element);
+  expect(startShown()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']")?.value).toBe(
+    "",
+  );
+});
+
 test("the start form does not go with no brief, spaces alone, or a brief that starts with --", async () => {
   await browser.viewport(1440, 900);
   const { element, doerRan, close } = await open();
