@@ -12,6 +12,20 @@ State: agreed (2026-12-17 14:55 UTC). astra (codex/gpt-6.3-astra) and fable (cla
 rounds; the human's word 14:46: "those two agreed then we can go". This is also the yes for `--fyi`, `--now`,
 `mission inbox`, the `held` status and the new lead rule lines.
 
+Quiet mail (the human, 2026-12-23: "Let's not having mission interconnection unless it is improving the velocity,
+otherwise let those wait in queue, strictly prohibit no ack"; leg quiet-mail of mission/mediator-2). This replaces
+the window of Design 3 and the `--fyi` rule of Design 4, and the "no ack filter" of Design 8:
+- With `mediator: on`, a plain or `--fyi` note never starts a turn and never breaks into one. It goes with the
+  lead's next turn, whatever starts it: the Claude Code prompt hook (`mission-hook prompt`, a `delivered` line with
+  `via: "turn"`), or the same Paseo message as a `--now` note or the reporter's word (`with: <its id>`). Not the human's steer: it joins
+  a running turn. The three take notes under one mail lock of the ledger, so one takes a note, once.
+- Only `--now` wakes a lead: to unblock a leg, either side's, or to stop harm.
+- `mission send` refuses a text that is only an ack ("thanks", "ok", "got it", "noted"). A text with a fact, a sha,
+  a path or a question goes. The reporter's notes and the human's word are never refused.
+- The Mailbox block asks for no answer; its last line: reply only if it unblocks work. No acks.
+- Kill switch (`off`, `shadow`): what waits goes out once, now `--fyi` too. A Codex lead, a far lead and a lead
+  in a private home have no prompt hook: their notes wait for a `--now` note, the reporter's word or `mission inbox`.
+
 ## Today
 - `mission send` calls Paseo at once (`src/mission/lead-cmds.ts:684-724`): to an idle lead it starts a turn.
 - Only the reporter's sends get a ledger line (`lead-cmds.ts:713`). A same-host lead send carries no sender mark, and

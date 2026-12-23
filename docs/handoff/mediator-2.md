@@ -60,6 +60,11 @@ the lead talks with the human and the other leads, reads, and takes every interr
 ## Must not
 - Change the live tools in `~/.local/bin`, `~/.claude/settings.json` or a far host's files without the human's yes (each go-live so far: 10:33, 12:38, 13:05, 13:56, 14:31).
 - Break old ledgers: a stream with no owner still reads.
+- Send another mission a message that does not speed work up. Human 2026-12-23: "Let's not having mission interconnection unless it is improving the velocity, otherwise let those wait in queue, strictly prohibit no ack, btw".
+  Read as: a message wakes a lead only when it unblocks work or stops harm; any other waits in the queue; no acks ("thanks", "got it", "noted").
+
+## Way of work (trial for one day from 2026-12-23)
+- The lead holds the process and the check. Human 2026-12-23: "the mission manager should hold and enforce the process, quality check etc, and it'll orchestrate the message / task / or change the mission to doer". The doer ships to main, sets its leg's text to "ready for check <sha>" (state stays now) with the proof, and never sets its own leg done; the lead sets it done or sends it back once. The doer uses no mission send: a question for another mission goes to the lead.
 
 ## Verify
 - `bun test` and the golden tests pass; `mission rules` from this worktree shows the new lines.
