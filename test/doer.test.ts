@@ -35,6 +35,9 @@ describe("the rules of a mission name one doer", () => {
       expect(core).toContain("Delegate even small fixes");
       expect(core).toContain("Queue routine changes for the next checkpoint");
       expect(core).toContain("Only you mark a leg done");
+      expect(core).toContain("Never substitute a session subagent");
+      expect(core).toContain("Verify its live Mission doer role, mission key and id before reporting a handoff.");
+      expect(core).not.toContain("try an authorized alternative");
       expect(core).toContain("Never report a job as running without a live owner.");
       // round 3 (the human 12-21 13:15, from Claude Code Projects): the five-part brief, corrections on the page, reports only on ship or block
       expect(core).toContain("\nBrief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n");

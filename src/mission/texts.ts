@@ -81,7 +81,7 @@ export const rulesLead = operation({
       "The doer opens, logs and closes its streams. It leaves the leg now with ready for check <sha>, proof and risks.\n" +
       "It can continue with the next independent assigned leg while you review. Check the road before each handoff.\n" +
       "You keep the page, the road and all contact with the human and other leads.\n" +
-      "If dispatch fails, record the blocker, try an authorized alternative and advance independent work. If blocked, open an ask leg for access or explicit solo. Never report a job as running without a live owner.\n" +
+      "Never substitute a session subagent for a Mission doer. Verify its live Mission doer role, mission key and id before reporting a handoff. If dispatch fails, record the exact error, keep existing owners and leave new implementation unassigned. Continue independent lead work. If blocked, open an ask leg for access or explicit solo. Never report a job as running without a live owner.\n" +
       "\n" +
       "Answer questions from existing evidence. Put new work on the road and route it to one owner.\n" +
       "Queue routine changes for the next checkpoint. Batch them by owner. Interrupt only to stop harm or work made invalid. Deliver a cleared blocker to the waiting owner promptly.\n" +
