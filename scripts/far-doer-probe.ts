@@ -9,7 +9,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { homeReach, hostPort, portOn } from "../server/daemon-port.ts";
 import { HOST_KEY, manyPort } from "../server/many-port.ts";
@@ -70,8 +70,11 @@ let ended: Promise<void> | null = null;
 const end = (): Promise<void> => (ended ??= (async () => {
   for (const [what, f] of cleanup) await f().catch((e: Error) => line(false, `${what}: ${e.message}`));
   for (const o of opened) await o.c.close().catch(() => {});
-  for (const [name, h] of Object.entries(homes)) { const r = daemon(h, "stop"); line(r.status === 0, `daemon ${name} stop -> ${r.status}`); }
-  rmSync(base, { recursive: true, force: true });
+  let stopped = true;
+  for (const [name, h] of Object.entries(homes)) { const r = daemon(h, "stop"); stopped &&= r.status === 0; line(r.status === 0, `daemon ${name} stop -> ${r.status}`); }
+  // a daemon that did not stop keeps its folder (its pid file is how a stop finds it again)
+  if (stopped) rmSync(base, { recursive: true, force: true });
+  else console.log(`kept its folder ${basename(base)} in the mission cache folder: stop its daemons (mission daemon stop, with MISSION_DAEMON_HOME), then remove it`);
 })());
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { bad++; line(false, `stopped by ${sig}`); void end().finally(() => process.exit(130)); });
 try {
