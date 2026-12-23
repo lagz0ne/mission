@@ -76,7 +76,11 @@ const loadHost = operation({
 
     const fresh = got.data.terminals.map((each) => ({ ...each, server }));
     const now = list.get();
-    list.set({ ...now, terms: [...now.terms.filter((each) => each.server !== server), ...fresh] });
+    // Each host owns a contiguous group. Appending it again would move every later row on each reply.
+    const start = now.terms.findIndex((each) => each.server === server);
+    const terms = now.terms.filter((each) => each.server !== server);
+    terms.splice(start < 0 ? terms.length : start, 0, ...fresh);
+    list.set({ ...now, terms });
     hosts.set({ ...hosts.get(), ...Object.fromEntries(fresh.map((each) => [each.id, server])) });
     return "";
   },
@@ -118,7 +122,8 @@ export const loadAll = operation({
     // Keep hosts with no lead too, as long as the directory lists them.
     const there = () =>
       list.get().terms.filter((each) => each.server !== undefined && servers.includes(each.server));
-    list.set({ terms: [...read.data.terminals, ...there()], read: true, error: "" });
+    // Keep the last warning above the rows until all hosts have had a chance to clear it.
+    list.set({ ...list.get(), terms: [...read.data.terminals, ...there()], read: true });
 
     const errors = (await away).filter((error) => error !== "");
     list.set({ ...list.get(), error: errors.join("; ") });
