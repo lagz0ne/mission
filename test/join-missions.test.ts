@@ -316,6 +316,14 @@ describe("join-missions", () => {
     expect(r.stdout).toContain("work, mine, mine-kid, took (paseo-70fdd9d works on it)");
   });
 
+  test("a check given again unchanged keeps the proof and baseline of the line that set it", () => {
+    const w = world(), f = join(w.dir, "create", "b.jsonl");
+    writeFileSync(f, readFileSync(f, "utf8") + j({ t: "2026-12-20T03:42:00Z", by: LEAD, kind: "step", stream: "work.ship", text: "same check", check: "test -f /nonexistent" }) + "\n");
+    expect(join_(w).status).toBe(0);
+    const o = lines(join(w.dir, "create", "a.jsonl")).find((l) => l.kind === "open" && l.stream === "bx.work.ship");
+    expect(o).toMatchObject({ check: "test -f /nonexistent", proof: "proxy", baseline: "fail" });
+  });
+
   test("proof and baseline come from the line that set the check", () => {
     const w = world(), f = join(w.dir, "create", "b.jsonl");
     writeFileSync(f, readFileSync(f, "utf8") + j({ t: "2026-12-20T03:42:00Z", by: LEAD, kind: "step", stream: "work.ship", text: "new check", check: "bun test x" }) + "\n");
