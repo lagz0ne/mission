@@ -4,11 +4,11 @@ Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: p
 Mode: mediator (2026-12-21).
 ### Resume on 2026-12-23
 
-The live command and controller use `4d54bddb`. Keep `live-9` blocked on `hold-doer-auto` and `manager-tool`. The permission change in `c273251e` is on main only. Resolve `ask-doer-paths` and check the actual provider mode before installation.
+The live command and controller use `4d54bddb`. Keep `live-9` blocked on `hold-doer-auto`. The permission change in `c273251e` is on main only. Resolve `ask-doer-paths`, check the actual provider mode and obtain release approval before installation.
 
 Accepted on main, pending installation. `4650903c` removes file tracking from agent instructions and tool lists while preserving human CLI commands and historical ledgers. `14bbad82` names the original handoff file for all three doer slots after a rename.
 
-Manager review in `0159182b` needs a retry fix before acceptance. The same doer owns the return on `manager-tool`. After a rejected push and rebase, verify that the new shipping SHA replaces the first and stale evidence cannot finish the leg. See docs/research/mediator-2/manager-tool.md for the limits of correction capture and cut handling.
+Accepted manager review in `0159182b` with the retry fix in `1f00ab3b`. After a rejected push, the current owner can retry the same SHA or rebase and register a new SHA. A changed SHA requires fresh passing proof. See docs/research/mediator-2/manager-tool.md for the limits of correction capture and cut handling.
 
 ### Earlier decisions
 Pilot (12-23): A requested doer is a Mission doer. Verify role, mission and live id. On failed dispatch leave new implementation unassigned and report the error. Preserve existing work. The approved noninteractive launcher fix is live. Only tool-max was reloaded and verified. Older providers still need a fresh launch at a safe checkpoint. Check with bun scripts/tool-path-probe.ts --need <lead-id> after a fresh provider launch.
