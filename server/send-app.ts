@@ -44,7 +44,7 @@ export async function runOnApp(argv: string[], deps: Deps, o: { tool: boolean; s
   const live = await createScope({ clock: deps.now ? makeTestClock({ now: deps.now() }) : undefined, capsules: [app] }).ready;
   try {
     // tool: the mission tool, whose agent id the daemon gives: steer and gate may run (roles-build.3)
-    const code = await live.run(app.main, { input: { argv, agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), ...(o.tool ? { tool: true } : {}), ...(o.sender ? { sender: o.sender } : {}), ...(deps.tty !== undefined ? { tty: deps.tty } : {}) } });
+    const code = await live.run(app.main, { input: { argv, ...(deps.keysOnly ? { keysOnly: true } : {}), agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), ...(o.tool ? { tool: true } : {}), ...(o.sender ? { sender: o.sender } : {}), ...(deps.tty !== undefined ? { tty: deps.tty } : {}) } });
     return { stdout: said.out, stderr: said.err, code };
   } finally { await live.close(); }
 }

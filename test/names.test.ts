@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { nameStep, parseNames } from "../shared/names.ts";
+import { maybeThere, missionCheck, nameStep, parseNames } from "../shared/names.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const j = (o: Record<string, unknown>) => JSON.stringify(o);
@@ -67,10 +67,11 @@ describe("names.json, read", () => {
   });
   test("a stdio tool call with no agent id gives the key, and gets no old-ledger key either", () => {
     const n = parseNames(j(NAMES)), has = (k: string) => k === "create/gym", t = { agent: false, keysOnly: true };
-    expect(nameStep(["retire", "create/gym"], n, has, t).refuse).toBe("create/gym is merged into create/agent-talk. Use: mission retire create/agent-talk");
+    expect(nameStep(["retire", "create/gym"], n, has, t).refuse).toBe("create/gym is merged into create/agent-talk. Use: mission retire create/tool-max");
     expect(nameStep(["send", "create/gym", "hi"], n, has, t).refuse).toBe("create/gym is a name of create/tool-max; a tool call gives the key: mission send create/tool-max");
     expect(nameStep(["road", "create/agent-talk"], n, has, t).refuse).toBe("create/agent-talk is a name of create/tool-max; a tool call gives the key: mission road create/tool-max");
-    expect(nameStep(["road", "create/gym"], n, has, t).line).toStartWith("create/gym is merged into create/agent-talk");
+    expect(nameStep(["road", "create/gym"], n, has, t).line).toBe("create/gym is merged into create/agent-talk (create/tool-max): this is its old road. The new one: mission road create/tool-max");
+    expect(nameStep(["ledger", "create/gym", "--verify"], n, has, t).refuse).toBe("create/gym is merged into create/agent-talk; --verify runs checks and writes their results. Use: mission ledger create/tool-max --verify");
     expect(nameStep(["road", "create/tool-max"], n, has, t)).toEqual({ argv: ["road", "create/tool-max"] });
   });
   test("a shown name that is a mission already refuses every command; a reporter name is refused", () => {
@@ -83,6 +84,13 @@ describe("names.json, read", () => {
     const h = parseNames(j({ "create/film": { key: "create/tool-max", show: true } })), none = () => false;
     expect(nameStep(["road", "create/tool-max"], h, none, { agent: false, isMission: (k) => k === "create/film" }).refuse).toBe("names.json: create/film is a mission already, so it cannot be a shown name of create/tool-max. Mend names.json.");
     expect(nameStep(["road", "create/tool-max"], h, none)).toEqual({ argv: ["road", "create/tool-max"] });
+    // a folder on the way that cannot be listed cannot rule a mission out: it counts (codex round 4)
+    const fs: Record<string, string[] | null> = { "/p": ["docs"], "/p/docs": null, "/led": ["create"], "/led/create": ["tool-max.jsonl"] };
+    const look = { exists: (p: string) => p in fs, list: (p: string) => fs[p] ?? null };
+    const isM = missionCheck(look, "/led", { create: "/p" });
+    expect([isM("create/film"), isM("create/tool-max")]).toEqual([true, true]);
+    expect(missionCheck({ ...look, list: (p: string) => (p === "/p/docs" ? ["other"] : fs[p] ?? null) }, "/led", { create: "/p" })("create/film")).toBe(false);
+    expect(maybeThere(look, "/none", ["x"])).toBe(false);
     expect(() => parseNames(j({ "create/reporter": { key: "create/x" } }))).toThrow("a reporter has no other name");
     expect(() => parseNames(j({ "create/x": { key: "create/reporter" } }))).toThrow("a reporter has no other name");
   });
@@ -128,10 +136,10 @@ for (const [core, cmd] of CORES) {
 
     test("a call of the stdio mission tools gives keys", () => {
       const w = world(), r = runAs(cmd, w, { MISSION_VIA: "mcp" }, "road", "create/production-readiness");
-      if (cmd[0] === "bun") {
-        expect(r.code).not.toBe(0);
-        expect(r.err).toContain("create/production-readiness is a name of create/throughput; a tool call gives the key: mission road create/throughput");
-      }
+      expect(r.code).not.toBe(0);
+      expect(r.err).toContain("create/production-readiness is a name of create/throughput; a tool call gives the key: mission road create/throughput");
+      const g = runAs(cmd, w, { MISSION_VIA: "mcp" }, "road", "create/gym");
+      expect(g.out.split("\n")[0]).toBe("create/gym is merged into create/agent-talk (create/tool-max): this is its old road. The new one: mission road create/tool-max");
       expect(runAs(cmd, w, { MISSION_VIA: "mcp" }, "road", "create/throughput").code).toBe(0);
     });
 

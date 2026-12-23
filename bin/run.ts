@@ -26,8 +26,11 @@ export async function runCommand(argv: string[], env: Env, out: (text: string) =
     const o = (t: string): void => { wrote = true; out(t); }, e = (t: string): void => { wrote = true; err(t); };
     // doctor --fix is the human's: only a real terminal, or MISSION_HUMAN=1 with no agent id, is the human (as cmds/mission.ts)
     const fix = argv[0] === "doctor" && argv[1] === "--fix" ? { tty: process.stdin.isTTY === true || (env.MISSION_HUMAN === "1" && !env.PASEO_AGENT_ID) } : {};
-    const who = { agentId: env.PASEO_AGENT_ID ?? "", taskActor: env.TASK_ACTOR ?? "", ...fix };
-    if (!fixed && readsOnly(argv) && fullPaths(cfg) && (await ask())?.sameCode) {
+    // a call of the stdio mission tools with no agent id gives keys, with no more rights (rename; as cmds/mission.ts).
+    // The plugin does not know it, so such a call runs here.
+    const keysOnly = env.MISSION_VIA === "mcp" && !env.PASEO_AGENT_ID;
+    const who = { agentId: env.PASEO_AGENT_ID ?? "", taskActor: env.TASK_ACTOR ?? "", ...fix, ...(keysOnly ? { keysOnly: true } : {}) };
+    if (!fixed && !keysOnly && readsOnly(argv) && fullPaths(cfg) && (await ask())?.sameCode) {
       try { return await plugin!.run({ argv, cfg, ...who }, o, e); }
       catch (x) {
         if (wrote) throw x;

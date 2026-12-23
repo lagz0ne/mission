@@ -1,4 +1,5 @@
 // What a command needs from the outside: the config, the clock, who calls, how to run a check, how to reach Paseo.
+import type { Names } from "../../shared/names.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
@@ -25,6 +26,8 @@ export interface Ctx {
   agentId: string;
   /** Trusted binding from home for a lead whose agent record lives on another host. */
   linkedMission?: string;
+  /** names.json as this command read and checked it once (rename); the road shows a name from it, not from a new read */
+  names?: Names;
   /** false: no real terminal, so a caller with no agent id reads only (roles-build); unset: code in this process */
   tty?: boolean;
   /** a far doer's call on its lead's token (x-mission-doer): a doer, not the lead */

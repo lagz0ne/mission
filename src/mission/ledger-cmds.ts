@@ -4,7 +4,7 @@ import { type Operation, operation } from "@tinkered/core";
 
 import { accountWait } from "./account-wait.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
-import { cfg, host } from "./deps.ts";
+import { cfg, host, names } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
 import { landed } from "./landed.ts";
@@ -12,7 +12,7 @@ import { memoryText } from "./memory.ts";
 import { text } from "./text.ts";
 import type { CheckRun, FarLeadInfo } from "./types.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
-import { parseNames, shownOf } from "../../shared/names.ts";
+import { shownOf } from "../../shared/names.ts";
 import { gate } from "./who.ts";
 
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as a six-sign escape), added to the file. */
@@ -465,7 +465,7 @@ export const homeOf = operation({
  *  Without all, only the 3 last done legs show (and done legs with open streams). */
 export const roadLines = operation({
   label: "ledger.road",
-  depends: { cfg, accountWait, host: host.required, text, lfile, readLedger, legs, lstate, homeOf, proven, humanWord },
+  depends: { cfg, accountWait, host: host.required, text, lfile, readLedger, legs, lstate, homeOf, proven, humanWord, names },
   run: (d, { input, clock }: Operation.Ctx<{ m: Mission; all: boolean }>): string[] => {
     const t = d.text, { m, all } = input;
     const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) }), every = d.legs.run({ input: lines }), R = every.filter((l) => l.state !== "cut");
@@ -499,9 +499,8 @@ export const roadLines = operation({
     }
     if (hide.length < 2) hide.length = 0;
     const ps = `${m.p}/${m.s}`;
-    // the name people see (names.json, rename), with the key after it; a file the command line refused is no name
-    let shown = ps;
-    try { shown = shownOf(parseNames(d.host.get().read(`${d.cfg.ledgerDir}/names.json`)), ps); } catch { /* the key */ }
+    // the name people see (names.json as main checked it, rename), with the key after it
+    const shown = shownOf(d.names, ps);
     const shownHead = shown === ps ? ps : `${shown} (${ps})`;
     // how long an ask has waited, from when the leg became ask (leg six, 12-08)
     const asked = (g: Leg): string => { const a = t.askedAgo(g.since, clock.currentTimeMillis()); return a === "" ? "" : ` · asked ${a} ago`; };

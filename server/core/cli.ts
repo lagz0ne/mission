@@ -12,12 +12,14 @@ import { cmdCard, cmdNews } from "./news-card.ts";
 import { connect, PaseoFail, type PaseoPort, remember } from "./port.ts";
 import { cmdRules } from "./rules.ts";
 import { USAGE } from "./texts.ts";
-import { existsSync, readFileSync } from "node:fs";
-import { nameStep, parseNames } from "../../shared/names.ts";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { missionCheck, type Names, nameStep, parseNames } from "../../shared/names.ts";
 
 export interface Deps {
   cfg: Config;
   agentId?: string;
+  /** a call of the stdio mission tools (MISSION_VIA=mcp) with no agent id: it gives keys, with no more rights (rename) */
+  keysOnly?: boolean;
   /** Trusted binding from home for a lead whose agent record lives on another host. */
   linkedMission?: string;
   /** the id of the mission's lead when it runs on another host (server/lead-tokens.ts farLeadIdOf), else null; unset: none */
@@ -57,12 +59,13 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     const dir = deps.cfg.ledgerDir;
     let text: string | null = null;
     try { text = readFileSync(`${dir}/names.json`, "utf8"); } catch (x) { if (!(x instanceof Error && "code" in x && x.code === "ENOENT")) throw new Die("names.json cannot be read. Mend it by hand."); }
-    let names = {};
+    let names: Names = {};
     try { names = parseNames(text); } catch (x) { throw new Die(x instanceof Error ? x.message : String(x)); }
     // an agent gives the key: its labels, grants and tokens are of keys
-    const step = nameStep(argv, names, (k) => existsSync(`${dir}/${k}.jsonl`), { agent: (deps.agentId ?? "") !== "",
-      // a mission is a ledger or a handoff file, as split finds it
-      isMission: (k) => { const [p = "", s = ""] = k.split("/"), pd = deps.cfg.projects[p] ?? ""; return existsSync(`${dir}/${k}.jsonl`) || (pd !== "" && existsSync(`${pd}/docs/handoff/${s}.md`)); } });
+    c.names = names;
+    // keysOnly: a call of the stdio mission tools with no agent id (bin/run.ts): it gives keys, with no more rights
+    const look = { exists: existsSync, list: (p: string): string[] | null => { try { return readdirSync(p); } catch { return null; } } };
+    const step = nameStep(argv, names, (k) => existsSync(`${dir}/${k}.jsonl`), { agent: (deps.agentId ?? "") !== "", keysOnly: deps.keysOnly === true, isMission: missionCheck(look, dir, deps.cfg.projects) });
     if (step.refuse) throw new Die(step.refuse);
     if (step.line) c.w(step.line);
     const cmd = Object.hasOwn(COMMANDS, step.argv[0] ?? "") ? COMMANDS[step.argv[0] ?? ""] : null;

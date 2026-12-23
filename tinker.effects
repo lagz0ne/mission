@@ -194,7 +194,7 @@ memory.kinds value writes{}
 memory.notes value writes{}
 memory.notice value writes{}
 memory.text value writes{}
-mission.main value writes{mission.caller}
+mission.main value writes{mission.caller,mission.names}
 mission.main value writes{}
 pair.doerCap value writes{}
 pair.doerCell value writes{}

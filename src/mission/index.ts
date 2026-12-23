@@ -3,7 +3,7 @@ import { capsule, type Operation, operation } from "@tinkered/core";
 
 import { cmdBoard, cmdList, cmdStatus } from "./board.ts";
 import { cmdClaim, cmdFree, cmdWho } from "./claims.ts";
-import { type Caller, caller, cfg, host, paseo } from "./deps.ts";
+import { type Caller, caller, cfg, host, names as namesData, paseo } from "./deps.ts";
 import { cmdDoer } from "./doer-cmds.ts";
 import { cmdDoctor } from "./doctor.ts";
 import { cmdInbox } from "./inbox.ts";
@@ -15,7 +15,7 @@ import { cmdRules } from "./rules.ts";
 import { cmdTerm } from "./term.ts";
 import { cmdTerms } from "./terms.ts";
 import { USAGE } from "./texts.ts";
-import { nameStep, parseNames } from "../../shared/names.ts";
+import { missionCheck, type Names, nameStep, parseNames } from "../../shared/names.ts";
 
 /** keysOnly: a call of the stdio mission tools (MISSION_VIA=mcp), which gives keys as an agent does, with no more
  *  rights; namesFile: names.json as the command line read it once, so its port reads the same names (rename) */
@@ -25,7 +25,7 @@ export interface Call extends Caller { argv: string[]; keysOnly?: boolean; names
 const main = operation({
   label: "mission.main",
   depends: {
-    caller: caller.controller, host: host.required, cfg, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
+    caller: caller.controller, names: namesData.controller, host: host.required, cfg, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
     cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
@@ -33,7 +33,7 @@ const main = operation({
     try {
       // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
       const h = d.host.get(), dir = d.cfg.ledgerDir;
-      let names = {};
+      let names: Names = {};
       const nf = `${dir}/names.json`, listed = h.list(dir), given = input.namesFile;
       if (given && "error" in given) throw new Die(given.error);
       // a ledger folder that is there but cannot be listed could hide names.json: stop (codex round 3)
@@ -46,8 +46,9 @@ const main = operation({
       const step = nameStep(input.argv, names, (k) => h.exists(`${dir}/${k}.jsonl`), {
         agent: input.agentId !== "" || input.tool === true || input.sender !== undefined || input.remote !== undefined || input.farDoer === true, keysOnly: input.keysOnly === true,
         // a mission is a ledger or a handoff file, as split finds it
-        isMission: (k) => { const [p = "", s = ""] = k.split("/"), pd = d.cfg.projects[p] ?? ""; return h.exists(`${dir}/${k}.jsonl`) || (pd !== "" && h.exists(`${pd}/docs/handoff/${s}.md`)); } });
+        isMission: missionCheck({ exists: (p) => h.exists(p), list: (p) => h.list(p) }, dir, d.cfg.projects) });
       if (step.refuse) throw new Die(step.refuse);
+      d.names.set(names);
       if (step.line) h.say(step.line);
       const [c = "", ...a] = step.argv;
       let code: number | void = 0;

@@ -71,10 +71,34 @@ export function nameStep(argv: readonly string[], names: Names, hasLedger: (key:
   const to = (key: string) => argv.map((x, k) => (k === i ? key : x)), lead = shownOf(names, e.key);
   if (cmd === "new") return { argv: [...argv], refuse: `${name} is a name of ${e.key} (names.json). Pick another name.` };
   if (o.agent) return hasLedger(name) ? { argv: [...argv] } : { argv: [...argv], refuse: `${name} is a name of ${e.key}; an agent gives the key: mission ${argv.slice(0, i).join(" ")} ${e.key}` };
+  // a stdio tool call gives keys: what it is told to run next is a key too (codex round 4)
+  const use = o.keysOnly ? e.key : lead;
   if (o.keysOnly && (e.show === true || FOLLOW.includes(cmd) || !hasLedger(name))) return { argv: [...argv], refuse: `${name} is a name of ${e.key}; a tool call gives the key: mission ${argv.slice(0, i).join(" ")} ${e.key}` };
   if (e.show === true) return { argv: to(e.key) };
-  if (cmd === "ledger" && argv.includes("--verify")) return { argv: [...argv], refuse: `${name} is merged into ${lead}; --verify runs checks and writes their results. Use: mission ledger ${lead} --verify` };
-  if (OLD.includes(cmd) && hasLedger(name)) return { argv: [...argv], line: `${name} is merged into ${lead}${lead === e.key ? "" : ` (${e.key})`}: this is its old ${cmd}. The new one: mission ${cmd} ${lead}` };
+  if (cmd === "ledger" && argv.includes("--verify")) return { argv: [...argv], refuse: `${name} is merged into ${lead}; --verify runs checks and writes their results. Use: mission ledger ${use} --verify` };
+  if (OLD.includes(cmd) && hasLedger(name)) return { argv: [...argv], line: `${name} is merged into ${lead}${lead === e.key ? "" : ` (${e.key})`}: this is its old ${cmd}. The new one: mission ${cmd} ${use}` };
   if (OLD.includes(cmd) || FOLLOW.includes(cmd)) return { argv: to(e.key) };
-  return { argv: [...argv], refuse: `${name} is merged into ${lead}. Use: mission ${argv.slice(0, i).join(" ")} ${lead}` };
+  return { argv: [...argv], refuse: `${name} is merged into ${lead}. Use: mission ${argv.slice(0, i).join(" ")} ${use}` };
+}
+
+/** Is root/rel... there? false only when a folder on the way lists without the next name; a folder that cannot be
+ *  listed cannot rule it out, so it counts as there (codex round 4). */
+export function maybeThere(look: { exists(p: string): boolean; list(p: string): string[] | null }, root: string, rel: readonly string[]): boolean {
+  if (!look.exists(root)) return false;
+  let at = root;
+  for (const part of rel) {
+    const l = look.list(at);
+    if (l === null) return true;
+    if (!l.includes(part)) return false;
+    at = `${at}/${part}`;
+  }
+  return true;
+}
+
+/** A mission is a ledger or a handoff file, as split finds it; one that cannot be ruled out counts. */
+export function missionCheck(look: { exists(p: string): boolean; list(p: string): string[] | null }, dir: string, projects: Readonly<Record<string, string>>): (key: string) => boolean {
+  return (k) => {
+    const [p = "", s = ""] = k.split("/"), pd = projects[p] ?? "";
+    return maybeThere(look, dir, [p, `${s}.jsonl`]) || (pd !== "" && maybeThere(look, pd, ["docs", "handoff", `${s}.md`]));
+  };
 }

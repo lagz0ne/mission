@@ -8,7 +8,7 @@ import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, r
 import { appendLines } from "./append.ts";
 import { flock } from "./lock.ts";
 import { memoryText } from "./memory.ts";
-import { parseNames, shownOf } from "../../shared/names.ts";
+import { shownOf } from "../../shared/names.ts";
 import { gate } from "./who.ts";
 
 const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
@@ -242,9 +242,8 @@ export function roadLines(c: Ctx, m: Mission, all = false): string[] {
   const old = sortBy(R.filter((l) => done(l) && !busy.includes(l.leg)), (l) => l.at).slice(0, -3).map((l) => l.leg);
   const hide = all || old.length < 2 ? [] : old;
   const ps = `${m.p}/${m.s}`;
-  // the name people see (names.json, rename), with the key after it; a file the command line refused is no name
-  let shown = ps;
-  try { shown = shownOf(parseNames(readFileSync(`${c.cfg.ledgerDir}/names.json`, "utf8")), ps); } catch { /* the key */ }
+  // the name people see (names.json as runCli checked it, rename), with the key after it
+  const shown = shownOf(c.names ?? {}, ps);
   // how long an ask has waited, from when the leg became ask (leg six, 12-08)
   const asked = (g: Leg): string => { const a = askedAgo(g.since, c.now()); return a === "" ? "" : ` · asked ${a} ago`; };
   const out: string[] = [
