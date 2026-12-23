@@ -322,7 +322,18 @@ test("a project's head folds its group: a chevron, a click or Enter, aria-expand
 test("a folded group hides the missions that wait on you, and its head counts them in the red", async () => {
   // a project folded once that has no missions now: dropped at the next write
   localStorage.setItem("mission.folded", JSON.stringify(["gone"]));
-  const { element, close } = await open([{ ...mission("alpha", "c"), state: "ask" }]);
+  // alpha/d's one ask is answered: it does not wait on you, so the count leaves it out (b-answered)
+  const answered = {
+    leg: "logo",
+    state: "ask" as const,
+    text: "Which logo?",
+    since: "2026-12-14T05:00:00Z",
+    answered: "2026-12-14T05:30:00Z",
+  };
+  const { element, close } = await open([
+    { ...mission("alpha", "c"), state: "ask" },
+    { ...mission("alpha", "d"), state: "ask", legs: [answered] },
+  ]);
   const head = (project: string) =>
     element.querySelector(`[data-group-of='${project}'] [data-group-toggle]`);
   const shown = (project: string) =>
@@ -345,7 +356,7 @@ test("a folded group hides the missions that wait on you, and its head counts th
   const asks = element.querySelector("[data-group-of='alpha'] [data-group-asks]");
   expect(asks?.textContent).toBe("1");
   expect(getComputedStyle(asks ?? document.body).color).toBe(computed("text-signal-text").color);
-  expect(head("alpha")?.getAttribute("aria-label")).toBe("alpha, 3 missions, 1 waits on you");
+  expect(head("alpha")?.getAttribute("aria-label")).toBe("alpha, 4 missions, 1 waits on you");
 
   // one with none that asks: no red count; one mission, said so
   await act(async () => {

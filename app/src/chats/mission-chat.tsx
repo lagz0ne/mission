@@ -14,7 +14,7 @@ import { z } from "zod/mini";
 
 import { board } from "@/board";
 import { retiring, retiringHold } from "@/board/admin";
-import { answerSays, unsent } from "@/board/answer";
+import { answerSays, unsent } from "@/board/answered";
 import { AskText } from "@/board/ask-view";
 import { Answer, AnsweredMark, AskLeg, type AskOf } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
@@ -102,6 +102,17 @@ function Head({ project, slug, lead }: Key & { lead: string }) {
   );
 }
 
+/** A blocker's name: red while it waits on the human; answered, a quiet check mark and a muted name (b-answered). */
+function WaitLeg({ project, slug, leg }: Key & { leg: Leg }) {
+  const says = useResource(answerSays);
+  const open = useData(unsent);
+  const done = says.shown(
+    { project, slug, leg: leg.leg, since: leg.since, answered: leg.answered },
+    open,
+  );
+  return <AskLeg name={leg.leg} done={done} className="gap-2" icon="size-4" />;
+}
+
 /**
  * The blockers: what waits on you, each ask with its box, in a flat stack as the road's groups (the human, 12-14: "the
  * ask-area right now is a little bit too big and bordered, rather use a horizontal border to split the area"); none,
@@ -123,10 +134,7 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
             className="flex flex-col gap-2.5 px-6 py-3 max-sm:px-4"
           >
             <span className="flex items-center gap-3 text-xs">
-              <span className="flex min-w-0 items-center gap-2 font-mono text-signal-text">
-                <LegIcon state="ask" />
-                <span className="truncate">{leg.leg}</span>
-              </span>
+              <WaitLeg project={project} slug={slug} leg={leg} />
               <span className="ml-auto flex shrink-0 items-baseline gap-1 text-muted-foreground">
                 asked <Age at={leg.since} />
               </span>

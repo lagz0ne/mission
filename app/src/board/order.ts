@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { activeDays, older } from "@/shell/state";
 
+import { answerSays, unsent } from "./answered";
 import { type Mission } from "./contract";
 import { board } from "./index";
 
@@ -43,9 +44,10 @@ export type Group = { project: string; missions: string[]; asks: string[] };
 /** Sorts what is shown by the kept order: the projects, then each project's missions; one not in it yet first. */
 export const ordered = resource({
   label: "board.order.view",
-  depends: {},
-  factory: () => ({
-    groups: (all: readonly Mission[], kept: MenuOrder): Group[] =>
+  depends: { says: answerSays },
+  factory: ({ says }) => ({
+    /** open: the asks this tab has not sent yet (unsent); answered on the leg, they still wait on the human. */
+    groups: (all: readonly Mission[], kept: MenuOrder, open: readonly string[] = []): Group[] =>
       [...new Set(all.filter((one) => !one.retired).map((one) => one.project))]
         .sort((a, b) => kept.projects.indexOf(a) - kept.projects.indexOf(b) || a.localeCompare(b))
         .map((project) => ({
@@ -60,8 +62,9 @@ export const ordered = resource({
                 a.slug.localeCompare(b.slug),
             )
             .map((one) => one.slug),
+          // a mission whose asks are all answered does not wait on the human (b-answered)
           asks: all
-            .filter((one) => one.project === project && one.state === "ask")
+            .filter((one) => one.project === project && says.stateOf(one, open) === "ask")
             .map((one) => one.slug),
         })),
   }),
@@ -78,14 +81,20 @@ export const menuOf = resource({
   label: "board.order.menu",
   depends: { ordered },
   factory: ({ ordered }) => ({
-    of: (missions: readonly Mission[], kept: MenuOrder, days: number, wide: boolean) => {
+    of: (
+      missions: readonly Mission[],
+      kept: MenuOrder,
+      days: number,
+      wide: boolean,
+      open: readonly string[] = [],
+    ) => {
       const newest =
         Date.parse(missions.reduce((last, one) => (one.last > last ? one.last : last), "")) || 0;
       const since = new Date(newest - days * 86_400_000).toISOString();
       const fresh = new Set(
         missions.filter((one) => one.last >= since).map((one) => `${one.project}/${one.slug}`),
       );
-      const groups = ordered.groups(missions, kept);
+      const groups = ordered.groups(missions, kept, open);
 
       const active = groups
         .map((one) => ({
@@ -115,8 +124,16 @@ export const menuOf = resource({
 export const groupsOf = resource({
   label: "board.order.groups",
   config: {},
-  depends: { rows: all, kept: orderLive.order, days: activeDays, wide: older, menu: menuOf },
-  factory: ({ rows, kept, days, wide, menu }) => menu.of([...rows.get()], kept.get(), days, wide),
+  depends: {
+    rows: all,
+    kept: orderLive.order,
+    days: activeDays,
+    wide: older,
+    open: unsent,
+    menu: menuOf,
+  },
+  factory: ({ rows, kept, days, wide, open, menu }) =>
+    menu.of([...rows.get()], kept.get(), days, wide, open),
 });
 
 /** A mission to a place in its project (0 is the top; past the end is the end). The server keeps the new order. */

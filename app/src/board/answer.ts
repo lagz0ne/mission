@@ -1,36 +1,12 @@
-import { data, operation, resource } from "@tinkered/core";
+import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { say } from "@/paseo/feed";
 
+import { answerSays, unsent } from "./answered";
 import { board } from "./index";
 
 // The human's answer to an ask: kept on the leg first, so it lasts; then told to the lead, if one runs.
-
-/**
- * The asks whose answer is on the leg but not with the lead in this tab, as `<project>/<slug> <leg> <since>`: on its way
- * to the lead, or its send failed. The ledger says answered (a human: note), yet this tab keeps the ask open, its box
- * and the error, for a second try (b-answered).
- */
-export const unsent = data<readonly string[]>({ label: "board.unsent", initial: [] });
-
-/** An ask as its leg says it: its key, and when its answer came (the server's answered; none when none). */
-type AskOf = { project: string; slug: string; leg: string; since: string; answered?: string };
-
-/**
- * How an ask's answer reads: `key`, its key in unsent; `shown`, whether it shows as answered: its leg says so (the
- * server's answered, from the ledger: after a reload, on another device, by the chat or another lead), and no send of
- * it is on its way or failed in this tab. Answered leaves the red count only: the ask and its box stay.
- */
-export const answerSays = resource({
-  label: "board.answerSays",
-  factory: () => ({
-    key: (ask: AskOf) => `${ask.project}/${ask.slug} ${ask.leg} ${ask.since}`,
-    shown: (ask: AskOf, open: readonly string[]) =>
-      ask.answered !== undefined &&
-      !open.includes(`${ask.project}/${ask.slug} ${ask.leg} ${ask.since}`),
-  }),
-});
 
 /**
  * Keeps the answer on its leg as `mission note` would, then sends it to the mission's lead (`agent`,

@@ -13,7 +13,7 @@ import { leadOf } from "@/paseo/lead-of";
 import { Permits } from "@/paseo/permits";
 import { TopBar } from "@/shell/top-bar";
 
-import { answerSays, unsent } from "./answer";
+import { answerSays, unsent } from "./answered";
 import { answerAndKeep, keptAnswers } from "./answer-kept";
 import { AnswerSaid, AskText } from "./ask-view";
 import { answerMax, type Leg } from "./contract";

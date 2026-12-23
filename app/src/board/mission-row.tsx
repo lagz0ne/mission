@@ -12,6 +12,7 @@ import { doerOf } from "@/paseo/doer-of";
 import { leadOf } from "@/paseo/lead-of";
 import { selectedRow } from "@/shell/selected";
 
+import { answerSays, unsent } from "./answered";
 import type { Leg, Mission } from "./contract";
 import { board } from "./index";
 import { LegIcon } from "./road";
@@ -456,12 +457,16 @@ type RowProps = { project: string; slug: string; grouped?: boolean };
  */
 export const MissionRow = memo(function MissionRow({ project, slug, grouped = false }: RowProps) {
   const mission = useData(board.live.missions.of({ project, slug }));
+  // red means it waits on the human: a mission whose asks are all answered is not red (b-answered)
+  const says = useResource(answerSays);
+  const unsentAsks = useData(unsent);
   if (!mission) return null;
 
-  const quiet = mission.state !== "ask" && mission.state !== "now";
+  const state = says.stateOf(mission, unsentAsks);
+  const quiet = state !== "ask" && state !== "now";
   const cells = (
     <>
-      <Key project={project} slug={slug} state={mission.state} grouped={grouped} />
+      <Key project={project} slug={slug} state={state} grouped={grouped} />
       {/* over the line's link on a wide screen, so the road keeps its hover; a phone has none */}
       <span className="h-4 min-w-0 justify-self-end overflow-hidden sm:relative sm:z-10 sm:max-w-[45vw] md:max-w-20">
         <RoadCount mission={mission} />

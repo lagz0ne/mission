@@ -679,7 +679,7 @@ view src/board/life.tsx#StopAsk reads{board.stopAsked.get,paseo.agents.get,paseo
 view src/board/life.tsx#Worktree reads{} runs{board.api/mission.run}
 view src/board/mission-row.tsx#Key reads{board.missions.of,paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{}
 view src/board/mission-row.tsx#Marks reads{board.missions.of} runs{}
-view src/board/mission-row.tsx#MissionRow reads{board.missions.of} runs{}
+view src/board/mission-row.tsx#MissionRow reads{board.missions.of,board.unsent.get} runs{}
 view src/board/new-project.tsx#NewProject reads{board.projects.get} runs{board.project.make}
 view src/board/row-menu.tsx#MoveItems reads{?} runs{board.order.moveMission}
 view src/board/row-menu.tsx#RowMenu reads{board.missions.of,paseo.agents.get,paseo.chat.finds.of,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{chats.showDoer,paseo.chat.find.toggle,shell.setChat}
@@ -722,6 +722,7 @@ view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#TermDot reads{paseo.live.workspaces.where,paseo.terminals.get} runs{}
+view src/chats/mission-chat.tsx#WaitLeg reads{board.unsent.get} runs{}
 view src/chats/mission-chat.tsx#Waits reads{board.missions.of} runs{}
 view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.providers.get,paseo.new.unprovided.get} runs{harness.rows.read,paseo.new.default,paseo.new.pick,paseo.new.providers.load,paseo.new.scratch}
 view src/chats/place-panes.tsx#PlaceFrame reads{shell.panes.get} runs{}
@@ -1015,4 +1016,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3540}
-outside tests files{216} lines{47673}
+outside tests files{216} lines{47725}

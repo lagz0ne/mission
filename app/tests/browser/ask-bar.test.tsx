@@ -123,6 +123,55 @@ test("after a reload or on another device: the leg's answered alone says Answere
   await close();
 });
 
+test("red means it waits on you: a mission whose asks are all answered is not red in the menu; in Blockers, an answered ask is quiet", async () => {
+  const { element, close } = await openMission("/m/mission/app", {
+    missions: [
+      mission("app", [
+        leg("logo", "ask", "Which logo?", { answered: answeredAt }),
+        leg("name", "ask", "Which name?"),
+      ]),
+      mission("calm", [leg("tone", "ask", "Which tone?", { answered: answeredAt })]),
+    ],
+    leads: { app: "idle", calm: "idle" },
+    brief: "first",
+  });
+  const row = (slug: string) =>
+    element.querySelector(`[aria-label='Missions menu'] [data-lead-of='${slug}']`);
+  await expect.poll(() => row("calm"), { timeout: 10_000 }).not.toBeNull();
+  // one ask open: red; every ask answered: not red, as a mission at work
+  expect(row("app")?.className).toContain("text-signal-text");
+  expect(row("calm")?.className).not.toContain("text-signal-text");
+  expect(row("calm")?.className).toContain("text-foreground");
+  // Blockers in the brief: the answered ask has a quiet check and a muted name; the open one stays red
+  const blocker = (name: string) =>
+    one(element, `section[aria-label='Blockers'] [data-ask='${name}'] [data-ask-leg]`);
+  await expect.poll(() => blocker("logo").dataset.askLeg).toBe("answered");
+  expect(blocker("logo").querySelector("svg.lucide-check")).not.toBeNull();
+  expect(blocker("name").dataset.askLeg).toBe("open");
+  expect(blocker("name").className).toContain("text-signal-text");
+
+  await close();
+});
+
+test("answered, then a send of it fails: it waits on you again, red in the menu", async () => {
+  const { element, close } = await openMission("/m/mission/calm", {
+    missions: [mission("calm", [leg("tone", "ask", "Which tone?", { answered: answeredAt })])],
+    leads: { calm: "idle" },
+    brief: "first",
+  });
+  const row = () => element.querySelector("[aria-label='Missions menu'] [data-lead-of='calm']");
+  const box = () =>
+    one<HTMLTextAreaElement>(element, "section[aria-label='Blockers'] [data-ask='tone'] textarea");
+  await expect.poll(() => row(), { timeout: 10_000 }).not.toBeNull();
+  expect(row()?.className).not.toContain("text-signal-text");
+  // a text that ends "unsent" fails, as a lead out of reach
+  box().value = "The warm one, unsent";
+  await act(async () => box().form?.requestSubmit());
+  await expect.poll(() => row()?.className).toContain("text-signal-text");
+
+  await close();
+});
+
 test("no ask: no bar over the composer", async () => {
   const { element, close } = await openMission("/m/mission/calm", {
     missions: [mission("calm", [leg("build", "now")])],
