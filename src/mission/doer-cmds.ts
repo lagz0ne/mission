@@ -7,7 +7,7 @@
 // A mission whose lead runs on another host (doer-far; docs/research/mediator-2/far-doer.md): its doer starts there, in the
 // mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); one doer
 // only. The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
-import { startMode } from "../../shared/provider-mode.ts";
+import { doerMode, type DoerMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
 import { canon } from "./claims.ts";
@@ -187,12 +187,13 @@ export const treeFind = operation({
 export const secondTree = operation({
   label: "doer.secondTree",
   depends: { host: host.required, paseo: paseo.required, git: worktreeGit, treeFind, treeAgain },
-  run: async (d, { input: { m, live } }: Operation.Ctx<{ m: Mission; live: readonly PortAgent[] }>): Promise<{ id: string; dir: string; br: string; how: string }> => {
+  run: async (d, { input: { m, live, request } }: Operation.Ctx<{ m: Mission; live: readonly PortAgent[]; request: DoerMode }>): Promise<{ id: string; dir: string; br: string; how: string; mode?: string }> => {
     const key = `${m.p}/${m.s}`, h = d.host.get(), base = m.wt ? m.br ?? "" : "", br0 = `${base}-d2`;
     if (base === "") throw new Die(`${key} has no worktree of its own: a second doer works on a branch beside the mission's branch (roles.md Worktrees). Go on with one doer`);
     const on = await d.treeFind.run({ input: { m, br0 } });
     if (on !== undefined) return { id: await d.treeAgain.run({ input: { m, id: on.id, dir: on.dir, br: br0, live } }), dir: on.dir, br: br0, how: "there already" };
     const P = await d.paseo.get().open();
+    const mode = await doerMode(P, "", request, (message) => { throw new Die(message); });
     let r = { id: "", dir: "" };
     try { r = await P.createWorktree({ repo: m.dir, branch: br0, base: `refs/heads/${base}`, fresh: true }); }
     catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not make the worktree of the second doer of ${key}`); }
@@ -200,7 +201,7 @@ export const secondTree = operation({
     if (head !== `refs/heads/${br0}`) throw new Die(`Paseo made ${r.dir} on ${head || "no branch"}, not ${br0}: remove it when nothing in it is needed, then start again`);
     const tagged = await P.setWorkspaceMetadata(r.id, { doerTree: { key, branch: br0 } }).then(() => P.setWorkspaceTitle(r.id, `d2: ${key}`)).then(() => true, (err: unknown) => { h.err(`mission-meta: ${err instanceof Error ? err.message : String(err)}\n`); return false; });
     if (!tagged) throw new Die(`could not tag workspace ${r.id} of ${r.dir} as the second doer's of ${key}. Remove it when nothing in it is needed, then start again`);
-    return { id: r.id, dir: r.dir, br: br0, how: `new, from ${base}` };
+    return { id: r.id, dir: r.dir, br: br0, mode, how: `new, from ${base}` };
   },
 });
 
@@ -300,13 +301,8 @@ export const doerStart = operation({
     const leadsOwn = lead?.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
     const provider = f.model ?? (leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), thinking = f.effort ?? d.cfg.thinking;
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
-    // A new sibling tree is created on the home daemon. Check its mode before creating anything.
-    const cap = d.cfg.doerModes ?? DOER_MODES;
-    if (second && f.mode === undefined && !cap.includes("auto-review")) {
-      const requested = await startMode(P, "", provider, firstMode) ?? firstMode;
-      if (!cap.includes(requested)) throw new Die(`mode ${requested} is above the doer cap (${cap.join(", ")}): it is the human's. Add an ask leg: mission leg ${key} ask-mode ask "doer mode ${requested}: <why>"`);
-    }
-    const tree = second !== "" ? await d.secondTree.run({ input: { m, live } }) : undefined;
+    const request: DoerMode = { provider, firstMode, explicit: f.mode, cap: d.cfg.doerModes ?? DOER_MODES, key };
+    const tree = second !== "" ? await d.secondTree.run({ input: { m, live, request } }) : undefined;
     // a far mission's workspace is its lead's there, the one hostStart made and tagged (src/mission/lead-cmds.ts hostStart):
     // never one made here, nor another tagged one
     let there: { id: string } | undefined;
@@ -316,8 +312,7 @@ export const doerStart = operation({
     }
     const w = tree?.id ?? there?.id ?? await d.ws.run({ input: m });
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: "doer", ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
-    const mode = f.mode ?? await startMode(P, w, provider, firstMode) ?? firstMode;
-    if (!cap.includes(mode)) throw new Die(`mode ${mode} is above the doer cap (${cap.join(", ")}): it is the human's. Add an ask leg: mission leg ${key} ask-mode ask "doer mode ${mode}: <why>"`);
+    const mode = tree?.mode ?? await doerMode(P, w, request, (message) => { throw new Die(message); });
     let id = "";
     try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels, prompt: brief }); }
     catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for the doer of ${key}`); }

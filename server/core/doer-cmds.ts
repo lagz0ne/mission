@@ -6,7 +6,7 @@
 // prompt (roles.md: the lead answers routine prompts; a mode change is the human's). Each writes one decided: line.
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
 // src/mission/doer-cmds.ts.
-import { startMode } from "../../shared/provider-mode.ts";
+import { doerMode, type DoerMode } from "../../shared/provider-mode.ts";
 import { canon } from "./claims.ts";
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { DOER_MODES } from "./config.ts";
@@ -133,16 +133,9 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   if (second !== "" && (second.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length < 2) die(`give the reason of the second: mission doer start ${key} "<brief>" --second "<why>"`);
   const provider = f.model ?? c.cfg.doer ?? c.cfg.lead, thinking = f.effort ?? c.cfg.thinking;
   // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
-  // A new sibling tree is created on the home daemon. Check its mode before creating anything.
-  if (second && f.mode === undefined) {
-    const requested = await startMode(P, "", provider, firstMode) ?? firstMode;
-    const whyNot = capSays(requested, c.cfg.doerModes ?? DOER_MODES, key);
-    if (whyNot) die(whyNot);
-  }
-  const tree = second !== "" ? await secondTree(c, P, m, live) : undefined, w = tree?.id ?? await ws(c, P, m);
-  const mode = f.mode ?? await startMode(P, w, provider, firstMode) ?? firstMode;
-  const refusal = capSays(mode, c.cfg.doerModes ?? DOER_MODES, key);
-  if (refusal) die(refusal);
+  const request: DoerMode = { provider, firstMode, explicit: f.mode, cap: c.cfg.doerModes ?? DOER_MODES, key };
+  const tree = second !== "" ? await secondTree(c, P, m, live, request) : undefined, w = tree?.id ?? await ws(c, P, m);
+  const mode = tree?.mode ?? await doerMode(P, w, request, die);
   let id = "";
   try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels: { project: m.p, mission: m.s, role: "doer" }, prompt: brief }); }
   catch (err) { c.e(`Error: ${err instanceof Error ? err.message : String(err)}`); die(`paseo run failed for the doer of ${key}`); }
@@ -204,7 +197,7 @@ const treeKey = (w: { metadata?: Record<string, any> } | undefined): string => {
  *  a stop of this mission kept is taken again (the ledger names it, its workspace carries the mission's doerTree tag),
  *  and only while it is on that branch and no agent works there; else Paseo makes it, off the local mission branch (a
  *  bare name would resolve to its remote first). A branch of that name that it did not make is not taken. */
-async function secondTree(c: Ctx, P: PaseoPort, m: Mission, live: PortAgent[]): Promise<{ id: string; dir: string; br: string; how: string }> {
+async function secondTree(c: Ctx, P: PaseoPort, m: Mission, live: PortAgent[], request: DoerMode): Promise<{ id: string; dir: string; br: string; how: string; mode?: string }> {
   const key = `${m.p}/${m.s}`;
   if (!m.wt || !m.br) return die(`${key} has no worktree of its own: a second doer works on a branch beside the mission's branch (roles.md Worktrees). Go on with one doer`);
   const br0 = `${m.br}-d2`;
@@ -215,6 +208,7 @@ async function secondTree(c: Ctx, P: PaseoPort, m: Mission, live: PortAgent[]): 
   if (off !== undefined) die(`the worktree ${off} that a doer of ${key} left is not on ${br0}: save its commits on a branch (git -C ${off} branch <name>), then put it back (git -C ${off} switch ${br0}), or remove it when nothing in it is needed; then start again`);
   if (onW !== undefined) return { id: await treeAgain(P, m, onW.id, onW.dir, br0, live), dir: onW.dir, br: br0, how: "there already" };
   if ((gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${br0}`]) ?? "").trim() !== "") die(`branch ${br0} is there with no worktree: a second doer does not take a branch it did not make. Rename it, or delete it when nothing on it is needed`);
+  const mode = await doerMode(P, "", request, die);
   let r = { id: "", dir: "" };
   try { r = await P.createWorktree({ repo: m.dir, branch: br0, base: `refs/heads/${m.br}`, fresh: true }); }
   catch (err) { c.e(`Error: ${err instanceof Error ? err.message : String(err)}`); die(`could not make the worktree of the second doer of ${key}`); }
@@ -222,7 +216,7 @@ async function secondTree(c: Ctx, P: PaseoPort, m: Mission, live: PortAgent[]): 
   if (head !== `refs/heads/${br0}`) die(`Paseo made ${r.dir} on ${head || "no branch"}, not ${br0}: remove it when nothing in it is needed, then start again`);
   if (!await meta(c, async () => { await P.setWorkspaceMetadata(w, { doerTree: { key, branch: br0 } }); await P.setWorkspaceTitle(w, `d2: ${key}`); }))
     die(`could not tag workspace ${w} of ${r.dir} as the second doer's of ${key}. Remove it when nothing in it is needed, then start again`);
-  return { id: r.id, dir: r.dir, br: br0, how: `new, from ${m.br}` };
+  return { id: r.id, dir: r.dir, br: br0, mode, how: `new, from ${m.br}` };
 }
 
 /** Who else uses a worktree, by its real path (a nested folder or a link to it counts): a mission's tag on a workspace

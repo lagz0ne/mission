@@ -51,8 +51,10 @@ const hostView = (sid: string): PaseoPort => {
     setAgentMetadata: async (id, md) => { tagsOn.push(`${sid} ${id} ${JSON.stringify(md).match(/"role":"(\w+)"/)?.[1] ?? "?"}`); return base.setAgentMetadata(id, md); },
     setAgent: async (id, ch) => { no("setAgent"); return base.setAgent?.(id, ch); } };
 };
+let failProfile = false;
 const fake = (): PaseoPort => ({
-  providerBases: async () => ({ review: "codex" }),
+  providerBases: async () => { if (failProfile) throw new Error("offline"); return { review: "codex" }; },
+  workspacePort: async (id) => ({ ...fake(), providerBases: async () => ({ review: id.endsWith("-d2") ? "claude" : "codex" }) }),
   host: async (sid: string) => { if (!hosts.has(sid)) throw new Error(`no host ${sid} is connected to this daemon`); return hostView(sid); },
   agents: async () => agents.filter((a) => a.status !== "archived"),
   workspaces: async () => spaces.filter((w) => w.gone !== true),
@@ -194,6 +196,12 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
     const denied = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "parallel work", "--model", "review/gpt-5"]);
     expect(denied.err).toContain("mode auto-review is above the doer cap");
     expect(denied.calls).toEqual([]);
+    failProfile = true;
+    try {
+      const failed = await both("one-lead", ["doer", "start", "proj/one", "app", "--second", "parallel work", "--model", "review/gpt-5"]);
+      expect(failed.err).toContain("cannot check the doer mode");
+      expect(failed.calls).toEqual([]);
+    } finally { failProfile = false; }
     expect(existsSync(join(dir, "one-br-d2"))).toBe(false);
   } finally { writeFileSync(file, original); }
   const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg", "--model", "review/gpt-5", "--effort", "medium", "--why", "two legs at once"]);
@@ -318,9 +326,11 @@ test("a second doer's worktree: one doer at a time in it; kept while its branch 
   const d2 = join(dir, "one-br-d2");
   await both("one-lead", ["doer", "start", "proj/one", "lead work"]);
   // the worktree a stop kept: the next second doer goes on there
-  const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg"]);
-  expect(two.out.split("\n")[0]).toBe(`doer one-7doer-aaaa of proj/one: model claude/claude-opus-5-5, effort high, mode auto; its worktree: ${d2} on one-br-d2 (there already)`);
-  expect(two.calls[0]).toBe('run ws-one-br-d2 claude/claude-opus-5-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} the phone app');
+  const file = join(dir, "config.json"), original = readFileSync(file, "utf8");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(original), doerModes: ["auto"] }));
+  const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg", "--model", "review/opus"]).finally(() => writeFileSync(file, original));
+  expect(two.out.split("\n")[0]).toBe(`doer one-7doer-aaaa of proj/one: model review/opus, effort high, mode auto; its worktree: ${d2} on one-br-d2 (there already)`);
+  expect(two.calls[0]).toBe('run ws-one-br-d2 review/opus auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} the phone app');
   // the first stops; the one left works in the second's worktree: no new second goes there while it works
   await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-6"]);
   // (a first doer again would be refused as the one left counts: the cap says one more only with --second)

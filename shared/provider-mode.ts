@@ -24,3 +24,24 @@ export async function startMode(port: ProviderPort, workspace: string, provider:
   }
   return fallback ? undefined : mode;
 }
+
+export interface DoerMode { provider: string; firstMode: string; explicit?: string; cap: readonly string[]; key: string }
+
+/** Resolve once on the owner of a retained workspace, or at home before making a new sibling tree. */
+export async function doerMode(port: ProviderPort, workspace: string, request: DoerMode, refuse: (message: string) => never): Promise<string> {
+  const { provider, firstMode, explicit, cap, key } = request;
+  let mode = explicit ?? firstMode;
+  if (explicit === undefined && firstMode === "auto") {
+    let family = providerFamily(provider);
+    if (!family) {
+      try {
+        const target = workspace && port.workspacePort ? await port.workspacePort(workspace) : port;
+        if (!target.providerBases && !cap.includes("auto-review")) return refuse(`cannot check the doer mode for ${provider}`);
+        family = providerFamily(provider, await target.providerBases?.(workspace));
+      } catch { return refuse(`cannot check the doer mode for ${provider}`); }
+    }
+    if (family === "codex") mode = "auto-review";
+  }
+  if (!cap.includes(mode)) return refuse(`mode ${mode} is above the doer cap (${cap.join(", ")}): it is the human's. Add an ask leg: mission leg ${key} ask-mode ask "doer mode ${mode}: <why>"`);
+  return mode;
+}
