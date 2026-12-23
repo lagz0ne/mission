@@ -173,10 +173,10 @@ ledger.road value writes{}
 ledger.roadShort value writes{}
 ledger.runCheck value writes{}
 ledger.show value writes{}
+mail.ackOnly value writes{}
 mail.block value writes{}
 mail.of value writes{}
 mail.plan value writes{}
-mail.windows value writes{}
 mcp.answer value writes{}
 mcp.argv value writes{}
 mcp.handle value writes{}

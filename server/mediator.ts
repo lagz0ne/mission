@@ -3,39 +3,34 @@
 // notes and unfinished deliveries come back after a restart) and, per receiver:
 //  - sends again each batch Paseo has not taken: the same id (Paseo's messageId, so a retry is answered at once) and the
 //    same text, never a new mix;
-//  - with mediator on, when the first window closes (mediatorWindow minutes after its first fold note), writes a batch
-//    line with its notes, block text and turn, then makes one send with the batch id as its messageId (queued; at a timed
-//    close to a lead at work, an interrupt for Claude or a steer for Codex: steer-window), then a delivered line for each
-//    note; fyi notes ride along and open no window;
-//  - with mediator off or shadow (the kill switch), sends the held fold notes at once, one block per receiver; fyi stay.
+//  - with mediator on, makes no new delivery (quiet-mail, the human 12-23): a held note never starts a turn and never
+//    breaks into one. It goes with the lead's next turn: mailForTurn below (the prompt hook, bin/mission-hook prompt), or
+//    beside a --now note or the human's word (src/mission/lead-cmds.ts cmdSend);
+//  - with mediator off or shadow (the kill switch), writes a batch line with the held notes and its block text, then
+//    makes one queued send with the batch id as its messageId, then a delivered line for each note.
+// A batch saved with a steer or an interrupt (before quiet-mail) goes again as it was, while nothing holds it.
 // Shadow notes went at once and are never sent. A send that fails says why; its batch goes again at the next look.
-import { appendFileSync, closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { capsule, createScope, operation } from "@tinkered/core";
 import { lsRows } from "mission-core/agents.ts";
-import { compactFamily } from "mission-core/compact.ts";
 import { type Batch, mailBlock, mailOf, type MailState, type Note, planMail } from "mission-core/mail.ts";
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 
+import { flock } from "./core/lock.ts";
+
 const state = operation({ label: "mediator.state", depends: { mailOf }, run: ({ mailOf }, { input }: { input: readonly Line[] }) => mailOf.run({ input }) });
-const plan = operation({ label: "mediator.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; now: number; windowMs: number; mode: string; idle?: boolean } }) => planMail.run({ input }) });
+const plan = operation({ label: "mediator.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; mode: string } }) => planMail.run({ input }) });
 const block = operation({ label: "mediator.block", depends: { mailBlock }, run: ({ mailBlock }, { input }: { input: { members: readonly Note[]; now: number; to: string } }) => mailBlock.run({ input }) });
 const leads = operation({ label: "mediator.leads", depends: { lsRows }, run: ({ lsRows }, { input }: { input: { A: readonly PortAgent[]; want: Record<string, string> } }) => lsRows.run({ input }) });
-const family = operation({ label: "mediator.family", depends: { compactFamily }, run: ({ compactFamily }, { input }: { input: { provider: string; bases: Record<string, string> } }) => compactFamily.run({ input }) });
-const mediator = capsule({ label: "mediator", exports: { state, plan, block, leads, family } });
+const mediator = capsule({ label: "mediator", exports: { state, plan, block, leads } });
 
 /** How a delivery meets its lead's turn: queue (after it ends, or at once when idle), steer (inside it: Codex), or
  *  interrupt (it stops, and the delivery starts the next: a Claude turn takes no steer). Paseo's activeTurnBehavior. */
 type Turn = "queue" | "steer" | "interrupt";
-/** The turn a held batch takes when its window closes (steer-window; the human, 12-22 02:5x: a message held 10 min
- *  "then steers the running turn"): a lead at work joins it, by its harness (claude or codex, a profile that extends one
- *  too); an idle one, or a harness not known, queues. An interrupt also clears a permission prompt the lead had open
- *  (server/daemon-port.ts). */
-const turnFor = (running: boolean, harness: string | null): Turn => (!running ? "queue" : harness === "claude" ? "interrupt" : harness === "codex" ? "steer" : "queue");
 
-/** How often the mediator looks: an idle lead's mail goes within MAIL_QUIET_MS + MAIL_MS of its last note (Paseo's
- *  port has no event for an agent's state, so the look reads each receiver's lead state; the human, 12-21). */
+/** How often the mediator looks: a delivery that did not go is tried again, and the kill switch's flush goes, within it. */
 export const MAIL_MS = 10_000;
 /** How long a send whose outcome Paseo does not know (a pending receipt) is tried again before its batch is void. */
 export const OUTCOME_MS = 60_000;
@@ -43,6 +38,54 @@ export const OUTCOME_MS = 60_000;
 const MAIL = ['"kind":"msg"', '"kind":"batch"', '"kind":"delivered"', '"kind":"void"'];
 /** The sign 127 as jq writes it (src/mission/ledger-cmds.ts append). */
 const DEL = "\\" + "u007f";
+const writeLine = (file: string, line: Record<string, unknown>): void => appendFileSync(file, JSON.stringify(line).replace(/\x7f/g, DEL) + "\n");
+const isoOf = (ms: number): string => new Date(ms).toISOString().slice(0, 19) + "Z";
+/** A part of a mission key (its project or its slug), as a ledger's folder and file are named. */
+const PART = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** The mail lock of a ledger: the prompt hook, the held notes beside a message that goes at once (src/mission/lead-cmds.ts
+ *  cmdSend) and the kill switch's flush each take the held notes only while they hold it, so one of them takes a note, once
+ *  (codex round 1). The same flock as the other locks of a ledger (road.lock). */
+export const mailLock = (ledger: string): string => ledger + ".mail.lock";
+
+/** The mail lines of a ledger's text, as objects. */
+const mailLines = (raw: string): Line[] => {
+  const lines: Line[] = [];
+  for (const l of raw.split("\n")) {
+    if (!MAIL.some((k) => l.includes(k))) continue;
+    try { const v: unknown = JSON.parse(l); if (v !== null && typeof v === "object" && !Array.isArray(v)) lines.push(v as Line); } catch { /* not a line of JSON */ }
+  }
+  return lines;
+};
+
+/** Gives a mission's held notes to its lead's turn that starts now (quiet-mail, the human 12-23: a note waits for a turn
+ *  that starts for another reason): give gets the Mailbox block and says whether the turn has it; then each note gets
+ *  its delivered line (via "turn": no batch, no send). Given first, then written: a hook that dies between gives them
+ *  again next turn, never loses them; a give that fails (a closed pipe) writes nothing (codex round 1). All of it under
+ *  the mail lock; a lock another holds gives nothing now (they wait). A ledger with no msg line is read no further.
+ *  bin/mission-hook prompt asks it with the mediator on; off or shadow, the mediator sends what is held. Gives the
+ *  number of notes the turn got. */
+export async function mailForTurn(o: { ledgerDir: string; project: string; mission: string; now?: () => number; give: (text: string) => Promise<boolean> }): Promise<number> {
+  if (!PART.test(o.project) || !PART.test(o.mission)) return 0;
+  const file = join(o.ledgerDir, o.project, o.mission + ".jsonl");
+  const read = (): string => { try { return readFileSync(file, "utf8"); } catch { return ""; } };
+  const live = await createScope({ capsules: [mediator] }).ready;
+  try {
+    const held = async (raw: string): Promise<Note[]> => (raw.includes('"kind":"msg"') ? (await live.run(mediator.state, { input: mailLines(raw) })).pending.filter((n) => n.cls === "fold" || n.cls === "fyi") : []);
+    // the cheap look first, with no lock: most turns find nothing
+    if ((await held(read())).length === 0) return 0;
+    let free: () => Promise<void>;
+    try { free = await flock(mailLock(file), 2, () => { throw new Error("busy"); }); } catch { return 0; }
+    try {
+      const members = await held(read()), now = (o.now ?? Date.now)();
+      if (members.length === 0) return 0;
+      const text = await live.run(mediator.block, { input: { members, now, to: `${o.project}/${o.mission}` } });
+      if (!(await o.give(text))) return 0;
+      for (const x of members) writeLine(file, { t: isoOf(now), by: "mission", kind: "delivered", id: x.id, via: "turn" });
+      return members.length;
+    } finally { await free(); }
+  } finally { await live.close(); }
+}
 
 /** The port mission send finds a lead on (server/mission-port.ts MissionPort): port, all the daemons; local, those of this
  *  machine; hosts, each host in it by its serverId. */
@@ -50,7 +93,7 @@ export interface MailPort { port: PaseoPort; owner: (id: string) => string | und
 export interface KeepMail {
   ledgerDir: string;
   /** the config words as they are now (read at each look: off is the kill switch) */
-  cfg: () => { mediator?: string; mediatorWindow?: number };
+  cfg: () => { mediator?: string };
   /** the daemons to find a lead on, opened at each look: the home's, the other of this machine and each host with a lead,
    *  as mission send reads them (cmds/mission.ts gives server/mission-port.ts); also: the hosts unfinished deliveries name */
   port: (also: string[]) => Promise<MailPort>;
@@ -96,8 +139,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     }
     return out;
   };
-  const write = (file: string, line: Record<string, unknown>): void => appendFileSync(file, JSON.stringify(line).replace(/\x7f/g, DEL) + "\n");
-  const iso = (ms: number): string => new Date(ms).toISOString().slice(0, 19) + "Z";
+  const write = writeLine, iso = isoOf;
   const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
   // per receiver: the failure its look last said. A look fails each 10 s while it lasts (a busy lead with a fold note
   // reads its state each look): it is said once, again only when its text changes or after a look that did not fail
@@ -108,23 +150,16 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
   const lookOnce = async (): Promise<number> => {
     let words: ReturnType<KeepMail["cfg"]>;
     try { words = o.cfg(); } catch (e) { o.say?.(`mail: the config: ${why(e)}`); return 0; }
-    const mode = words.mediator ?? "off", windowMs = (words.mediatorWindow ?? 10) * 60_000;
+    const mode = words.mediator ?? "off";
     const live = await createScope({ capsules: [mediator] }).ready;
     // the port and the list of agents, once a look: a failure of either is said for each receiver it holds, not tried again
     let opening: Promise<MailPort> | null = null, all: Promise<PortAgent[]> | null = null, sent = 0;
     let also: string[] = [];
     const open = (): Promise<MailPort> => (opening ??= o.port(also));
-    // each daemon's providers' bases, once a look: a profile's harness (a read that fails: only claude and codex by name)
-    const basesOf = new Map<string, Promise<Record<string, string>>>();
-    const bases = (P: MailPort, daemon: string): Promise<Record<string, string>> => {
-      let b = basesOf.get(daemon);
-      if (b === undefined) { b = (P.at(daemon)?.providerBases?.() ?? Promise.resolve({})).catch(() => ({})); basesOf.set(daemon, b); }
-      return b;
-    };
     // the one lead of a mission over all the daemons, as mission send finds it (src/mission/lead-cmds.ts lead.one): none, or
     // more than one, is no lead; why, when there is none. daemon: where the read of all listed it (its host's serverId, or
     // "local"); not known is no lead either: a guess would send its retries to the wrong daemon
-    const leadOf = async (key: string): Promise<{ agent: string; daemon: string; idle: boolean } | string> => {
+    const leadOf = async (key: string): Promise<{ agent: string; daemon: string } | string> => {
       const P = await open();
       all ??= P.port.agents("ls");
       const [p = "", s = ""] = key.split("/");
@@ -132,7 +167,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       if (l.length > 1) return `more than one lead for ${key}`;
       if (!l[0]) return `no lead for ${key}`;
       const daemon = P.owner(l[0].id);
-      return daemon === undefined ? `the daemon of the lead of ${key} is not known` : { agent: l[0].id, daemon, idle: l[0].status === "idle" };
+      return daemon === undefined ? `the daemon of the lead of ${key} is not known` : { agent: l[0].id, daemon };
     };
     // where a batch goes: the agent and the daemon its line names, never another lead (Paseo knows a message id by its
     // agent: a new lead would take it again); a batch with none named goes to the lead of now
@@ -167,34 +202,19 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       const port = (await open()).at(lead.daemon);
       return port ? (await port.agents("all").catch(() => [])).find((a) => a.id === lead.agent) : undefined;
     };
-    // why a steer or an interrupt (turn) waits; null: it may go. Always: its queue holds nothing (a newer batch never
-    // overtakes an older one, nor passes a hold the human set with a stop; not known is not empty: codex round 6), its
-    // lead is listed now, and no permission prompt is open (a steer or an interrupt would answer it: Paseo clears it, and
-    // a Codex steer denies it; codex round 6). An idle lead then takes it. A running one only when the mediator is on, the
-    // harness that runs now takes this turn, and no word of the human came after the batch's first fold note (from; one
-    // still on its way too: codex round 5)
-    const holdsTurn = async (file: string, lead: { agent: string; daemon: string }, turn: Turn, from: number): Promise<string | null> => {
-      const P = await open(), port = P.at(lead.daemon);
+    // why a saved steer or interrupt (turn) waits; null: it may go. Its queue holds nothing (a newer batch never overtakes
+    // an older one, nor passes a hold the human set with a stop; not known is not empty: codex round 6), its lead is
+    // listed now, no permission prompt is open (a steer or an interrupt would answer it: codex round 6), and the lead is
+    // idle: it breaks into no turn (quiet-mail, the human 12-23)
+    const holdsTurn = async (lead: { agent: string; daemon: string }, turn: Turn): Promise<string | null> => {
+      const port = (await open()).at(lead.daemon);
       if (port === undefined) return "its daemon is not reached";
-      // the slow reads first; the lead's row after them, and the ledger last: a change while they were asked is seen
-      // (codex round 7)
+      // the slow read first; the lead's row after it: a change while it was asked is seen (codex round 7)
       if (await (port.queued?.(lead.agent) ?? Promise.resolve(true)).catch(() => true)) return "its queue holds mail, or is not known";
-      const bs = await bases(P, lead.daemon), row = await rowNow(lead);
+      const row = await rowNow(lead);
       if (row === undefined) return "its lead is not listed now";
       if ((row.asks ?? []).length > 0) return "a permission prompt is open";
-      if (row.status === "idle") return null;
-      if (row.status !== "running") return `its lead is ${row.status}`;
-      if (mode !== "on") return "the mediator is not on";
-      if (turnFor(true, await live.run(mediator.family, { input: { provider: row.provider ?? "", bases: bs } })) !== turn) return "its harness takes no " + turn;
-      return (await live.run(mediator.state, { input: grow(file) })).spoke.some((u) => u.seq > from) ? "the human spoke since" : null;
-    };
-    // the turn a new batch takes at its window's close (timed: no word of the human since it opened), read from its lead's
-    // own daemon just before its line is written: queue unless the lead runs now and holdsTurn lets it break in
-    const turnNow = async (file: string, lead: { agent: string; daemon: string }, from: number): Promise<Turn> => {
-      const row = await rowNow(lead);
-      if (row === undefined || row.status !== "running") return "queue";
-      const turn = turnFor(true, await live.run(mediator.family, { input: { provider: row.provider ?? "", bases: await bases(await open(), lead.daemon) } }));
-      return turn === "queue" || (await holdsTurn(file, lead, turn, from)) !== null ? "queue" : turn;
+      return row.status === "idle" ? null : `its lead is ${row.status}: a saved ${turn} breaks into no turn`;
     };
     // one send of a batch; the delivered lines of its notes when Paseo took it; false when it did not go
     const deliver = async (file: string, key: string, b: Batch, done: Set<string>): Promise<boolean> => {
@@ -211,7 +231,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       // round 4). A steer or an interrupt to a running lead waits while holdsTurn finds a reason (a crash between the
       // line and the send, a retry, or a change since the choice: codex round 5); to an idle lead it goes as it is
       const turn: Turn = b.turn === "steer" || b.turn === "interrupt" ? b.turn : "queue";
-      const wait = turn !== "queue" ? await holdsTurn(file, { agent: to.id, daemon: b.daemon ?? "" }, turn, b.from ?? -1) : null;
+      const wait = turn !== "queue" ? await holdsTurn({ agent: to.id, daemon: b.daemon ?? "" }, turn) : null;
       if (wait !== null) { o.say?.(`mail: delivery ${b.id.slice(0, 8)} to ${key} waits: ${wait}; it goes as it was later`); return false; }
       const took = (paseo?: string): true => {
         for (const x of b.members) if (!done.has(x)) write(file, { t: iso(now()), by: "mission", kind: "delivered", id: x, batch: b.id, ...(paseo ? { paseo } : {}) });
@@ -263,14 +283,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           if (overdue.length > 0) continue;
           for (const b of st.open) if (await gone(key, b)) { voidIt(file, key, b, `its lead ${String(b.agent).slice(0, 8)} on host ${b.daemon} is gone: no token there, and ${key} has another lead or none`); changed = true; }
           if (changed) { lines = grow(file); st = await live.run(mediator.state, { input: lines }); }
-          // an idle lead takes its held notes without the window: read its state only when a fold note waits and no
-          // delivery is open (the list of agents is read once a look)
-          const asks = mode === "on" && st.open.length === 0 && st.pending.some((n) => n.cls === "fold");
-          const now0 = asks ? await leadOf(key) : "";
-          const idle = typeof now0 !== "string" && now0.idle;
-          // a note that came while the lead was looked up is in the plan, so the quiet time counts from it (codex)
-          if (asks) { lines = grow(file); st = await live.run(mediator.state, { input: lines }); }
-          const { resend, members, early } = await live.run(mediator.plan, { input: { state: st, now: now(), windowMs, mode, idle } });
+          const { resend, members } = await live.run(mediator.plan, { input: { state: st, mode } });
           const done = doneOf(lines);
           // first in, first out: a delivery that did not go holds the ones after it, and no new one is made
           let held = false;
@@ -279,21 +292,22 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           // no lead: no batch, the notes stay held (a batch is written only for a send that can go)
           const lead = await leadOf(key);
           if (typeof lead === "string") { o.say?.(`mail: ${lead}: ${members.length} held ${members.length === 1 ? "note waits" : "notes wait"}`); continue; }
-          // a lead whose turn still runs at the close takes the batch in it (steer-window); one the human's word closed early
-          // waits behind the turn that word started; the kill switch's flush (mode off or shadow) never breaks into a turn
-          // the block first: nothing is asked between the turn's last read and the batch line (codex round 5)
-          const folds = members.filter((x) => x.cls === "fold"), from = Math.min(...(folds.length > 0 ? folds : members).map((x) => x.seq ?? -1));
-          const text = await live.run(mediator.block, { input: { members, now: now(), to: key } });
-          // an idle delivery goes before the window's close: a lead that runs now holds it until its window is due (codex
-          // round 5: an idle delivery never breaks into a turn)
-          // only an idle read of its own daemon lets it go; a failed read is no idle (codex round 6)
-          if (mode === "on" && idle && (await rowNow(lead))?.status !== "idle") { o.say?.(`mail: the lead of ${key} is not idle by its own daemon now: ${members.length} held ${members.length === 1 ? "note waits" : "notes wait"} for the window`); continue; }
-          const turn = mode === "on" && !early && !idle ? await turnNow(file, lead, from) : "queue", t = iso(now());
-          const b: Batch = { id: crypto.randomUUID(), to: key, members: members.map((x) => x.id), text, agent: lead.agent, daemon: lead.daemon, turn, from };
-          // the batch before the send, with its turn: a crash after it sends this batch again, to the same lead, the same
-          // request, never a new mix
-          write(file, { t, by: "mission", kind: "batch", id: b.id, to: key, members: b.members, text: b.text, agent: b.agent, daemon: b.daemon, ...(turn !== "queue" ? { turn } : {}) });
-          await deliver(file, key, b, done);
+          // the kill switch's flush (mode off or shadow) never breaks into a turn: it queues. It takes the notes under the
+          // mail lock, read again there: a prompt hook or a send that took them as the switch went off keeps them (codex
+          // round 1); its batch line is their claim, so the lock ends with it
+          const free = await flock(mailLock(file), 2, () => { throw new Error("its held notes are being taken by a turn now; what is still held goes at the next look"); });
+          let b: Batch;
+          try {
+            lines = grow(file);
+            const again = (await live.run(mediator.plan, { input: { state: await live.run(mediator.state, { input: lines }), mode } })).members;
+            if (again.length === 0) continue;
+            const text = await live.run(mediator.block, { input: { members: again, now: now(), to: key } }), t = iso(now());
+            b = { id: crypto.randomUUID(), to: key, members: again.map((x) => x.id), text, agent: lead.agent, daemon: lead.daemon, turn: "queue" };
+            // the batch before the send, with its turn: a crash after it sends this batch again, to the same lead, the same
+            // request, never a new mix
+            write(file, { t, by: "mission", kind: "batch", id: b.id, to: key, members: b.members, text: b.text, agent: b.agent, daemon: b.daemon });
+          } finally { await free(); }
+          await deliver(file, key, b, doneOf(lines));
         } catch (e) {
           failed = why(e);
           if (told.get(key) !== failed) { told.set(key, failed); o.say?.(`mail: ${key}: ${failed}; the other receivers go on`); }

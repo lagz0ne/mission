@@ -37,7 +37,7 @@ const isOurs = (file: string): boolean => { try { return readFileSync(file, "utf
 
 export interface HookSpec { event: string; matcher?: string; command: string; timeout: number }
 /** The word that mission-hook gets for each event of Claude Code. */
-const EVENTS: Record<string, string> = { PreToolUse: "guard", SessionStart: "session-start", Stop: "stop" };
+const EVENTS: Record<string, string> = { PreToolUse: "guard", SessionStart: "session-start", Stop: "stop", UserPromptSubmit: "prompt" };
 /**
  * The lead hooks that Claude Code must run, since Paseo has no hook for them: the guard, the ledger after a
  * compaction, and the Stop hook (mission-hook stop). The Stop hook holds the turn of a lead while a leg is ready (the
@@ -51,6 +51,9 @@ export const wantedHooks = (hookBin: string, stop = true, holdOnly = false): Hoo
   { event: "PreToolUse", matcher: "Bash|mcp__paseo__send_terminal_keys", command: `${q(hookBin)} guard`, timeout: 10 },
   { event: "SessionStart", matcher: "compact", command: `${q(hookBin)} session-start`, timeout: 90 },
   ...(stop ? [{ event: "Stop", command: `${q(hookBin)} stop${holdOnly ? " --hold-only" : ""}`, timeout: 30 }] : []),
+  // a lead's held mail goes with its next turn, whatever started it (quiet-mail: the human, 12-23); Paseo's turn hook
+  // cannot add to a turn
+  { event: "UserPromptSubmit", command: `${q(hookBin)} prompt`, timeout: 10 },
 ];
 
 /** Does the Paseo of this home load the mission plugin: an installed plugin folder (plugins/<id>/<some id>/checkout)

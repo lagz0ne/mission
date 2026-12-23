@@ -52,7 +52,7 @@ export interface Config {
   probe?: { beatMs: number; dir: string; cheap: Record<string, { model: string; thinking: string }> };
   /** the mediator of lead messages (docs/missions/mission-mediator.md): "off" (left out) or "shadow"; mission_send reads it */
   mediator?: "off" | "shadow" | "on";
-  /** on: the minutes of a receiver's window (mediatorWindow; 10, steer-window 12-22) */
+  /** the minutes of a receiver's window before quiet-mail (12-23): still read, so an old config stays valid; no longer used */
   mediatorWindow?: number;
   /** "place": "home" turns off the pick of the least-loaded host (f-place): a lead with no pin starts at home */
   place?: "home";

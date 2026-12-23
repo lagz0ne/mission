@@ -47,7 +47,7 @@ export interface Ctx {
 /** dir: where the mission works (its worktree, when it has one, else the project folder); hd: where its handoff is;
  *  wt: its worktree ("" or none: it works in the project folder). */
 export interface Mission { p: string; s: string; dir: string; hd: string; wt?: string; br?: string }
-export const lfile = (c: Ctx, m: { p: string; s: string }): string => join(c.cfg.ledgerDir, m.p, m.s + ".jsonl");
+export const lfile = (c: { cfg: Config }, m: { p: string; s: string }): string => join(c.cfg.ledgerDir, m.p, m.s + ".jsonl");
 export const title = (m: Mission): string => `m: ${m.p}/${m.s}`;
 export const hfile = (m: Mission): string => (m.s === "reporter" ? `${m.hd}/docs/handoff/${m.s}.md` : `docs/handoff/${m.s}.md`);
 const isFile = (f: string): boolean => existsSync(f);

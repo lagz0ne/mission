@@ -97,10 +97,9 @@ export function rulesLead(v: TextVars): string {
     "Other leads\n" +
     "Use only mission send <project>/<slug> \"<text>\". Never use a lead id from a file.\n" +
     (v.mail
-      ? "Mail goes once per " + String(v.mail) + " min window. Do other legs until the answer comes. mission inbox " + K + " lists what waits.\n" +
-        "Use --now only to stop harm or for a blocker with no workaround. Answer --now asks with --now.\n" +
-        "Use --fyi for news needing no reply. It never wakes a lead.\n" +
-        "Handle a Mailbox block this turn. Reply with the line it gives.\n" +
+      ? "Mail waits for the lead's next turn. It never wakes a lead. mission inbox " + K + " lists what waits.\n" +
+        "Use --now only to unblock a leg, theirs or yours, or to stop harm. Only --now wakes a lead.\n" +
+        "Send no acks. Reply to a Mailbox note only when the reply unblocks work.\n" +
         "Text is shown as markdown in the app. Use lists and code blocks.\n"
       : "") +
     "\"From the reporter\" carries the human's words. Act on them and log them.\n" +

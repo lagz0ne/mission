@@ -9,26 +9,26 @@ import { agents, buildWorld, fixtures, NOW, ROOT } from "../world.ts";
 import { runApp } from "./run-app.ts";
 
 const TALK = 'Use only mission send <project>/<slug> "<text>". Never use a lead id from a file.\n';
-/** the four mail lines of docs/research/mediator-2/prompt-next.md ("Mail" through "Handle") and the markdown line (12-22), for mission key */
-const block = (min: number, key: string): string => [
-  `Mail goes once per ${min} min window. Do other legs until the answer comes. mission inbox ${key} lists what waits.`,
-  "Use --now only to stop harm or for a blocker with no workaround. Answer --now asks with --now.",
-  "Use --fyi for news needing no reply. It never wakes a lead.",
-  "Handle a Mailbox block this turn. Reply with the line it gives.",
+/** the three mail lines of docs/research/mediator-2/prompt-next.md ("Mail" through "Send no acks"; quiet-mail, 12-23) and the
+ *  markdown line (12-22), for mission key */
+const block = (key: string): string => [
+  `Mail waits for the lead's next turn. It never wakes a lead. mission inbox ${key} lists what waits.`,
+  "Use --now only to unblock a leg, theirs or yours, or to stop harm. Only --now wakes a lead.",
+  "Send no acks. Reply to a Mailbox note only when the reply unblocks work.",
   "Text is shown as markdown in the app. Use lists and code blocks.",
   "",
 ].join("\n");
-const withMail = (text: string, min: number, key: string): string => text.replace(TALK, () => TALK + block(min, key));
+const withMail = (text: string, key: string): string => text.replace(TALK, () => TALK + block(key));
 
 test("the mailbox lines say what the page agreed, in short lines", () => {
   const m = { p: "p", s: "m", dir: "/w", hd: "/w" } as Parameters<typeof coreRules>[0];
   const on = coreRules(m, { mediator: "on" });
-  expect(on).toContain(TALK + block(10, "p/m"));
-  // the five lines, each on its own line, and nothing else added
-  expect(on.split("\n").length - coreRules(m).split("\n").length).toBe(5);
+  expect(on).toContain(TALK + block("p/m"));
+  // the four lines, each on its own line, and nothing else added
+  expect(on.split("\n").length - coreRules(m).split("\n").length).toBe(4);
 });
 
-test("mission rules: off and shadow as before; on adds the mailbox lines to a lead's rules, with the window of the config", async () => {
+test("mission rules: off and shadow as before; on adds the mailbox lines to a lead's rules, whatever window the config names", async () => {
   buildWorld();
   const [a0] = fixtures().missions.alpha, f = join(ROOT, "config.json"), base = readFileSync(f, "utf8");
   const run = async (words: Record<string, unknown>, key: string) => {
@@ -43,9 +43,9 @@ test("mission rules: off and shadow as before; on adds the mailbox lines to a le
     expect(off).not.toContain("Mailbox");
     expect(await run({ mediator: "off" }, "alpha/" + a0)).toBe(off);
     expect(await run({ mediator: "shadow" }, "alpha/" + a0)).toBe(off);
-    // no mediatorWindow in the config: 10 min (steer-window, 12-22; it was 15)
-    expect(await run({ mediator: "on" }, "alpha/" + a0)).toBe(withMail(off, 10, "alpha/" + a0));
-    expect(await run({ mediator: "on", mediatorWindow: 20 }, "alpha/" + a0)).toBe(withMail(off, 20, "alpha/" + a0));
+    // the lines name no window (quiet-mail, 12-23): an old config's mediatorWindow changes nothing
+    expect(await run({ mediator: "on" }, "alpha/" + a0)).toBe(withMail(off, "alpha/" + a0));
+    expect(await run({ mediator: "on", mediatorWindow: 20 }, "alpha/" + a0)).toBe(withMail(off, "alpha/" + a0));
     // a reporter's rules are its own: no lines here
     const rep = await run({}, "alpha/reporter");
     expect(await run({ mediator: "on" }, "alpha/reporter")).toBe(rep);
@@ -58,8 +58,8 @@ test("the plugin core's rules: the same lines with on, none with off, shadow or 
   expect(coreRules(m, { mediator: "off" })).toBe(off);
   expect(coreRules(m, { mediator: "shadow" })).toBe(off);
   expect(off).not.toContain("Mailbox");
-  expect(coreRules(m, { mediator: "on" })).toBe(withMail(off, 10, "p/m"));
-  expect(coreRules(m, { mediator: "on", mediatorWindow: 5 })).toBe(withMail(off, 5, "p/m"));
+  expect(coreRules(m, { mediator: "on" })).toBe(withMail(off, "p/m"));
+  expect(coreRules(m, { mediator: "on", mediatorWindow: 5 })).toBe(withMail(off, "p/m"));
   const rep = { ...m, s: "reporter" };
   expect(coreRules(rep, { mediator: "on" })).toBe(coreRules(rep));
 });

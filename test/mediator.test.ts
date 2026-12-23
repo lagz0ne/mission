@@ -1,18 +1,20 @@
 // The mediator in the home daemon (server/mediator.ts) on a made-up clock, over ledgers on disk and a made-up Paseo:
-// windows, the batch line before the send, a crash between them and the retry, a restart, fyi, no lead, the kill switch.
+// quiet-mail (on: no new delivery), the kill switch's flush, the batch line before the send, a crash between them and the
+// retry, a restart, a saved steer or interrupt, no lead.
 import { afterAll, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { loadConfig } from "../server/core/config.ts";
-import { keepMail } from "../server/mediator.ts";
+import { flock } from "../server/core/lock.ts";
+import { keepMail, mailLock } from "../server/mediator.ts";
 import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
 
 const root = mkdtempSync(join(tmpdir(), "mediator-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const T = Date.parse("2026-12-17T09:00:00Z"), at = (min: number): number => T + min * 60_000, iso = (min: number): string => new Date(at(min)).toISOString().slice(0, 19) + "Z";
-// a lead at work by default: its mail waits for the window; an idle one takes it at once (the idle tests)
+// a lead at work by default
 const lead = (id: string, p: string, s: string, status = "running"): PortAgent => ({ id, title: `m: ${p}/${s}`, status, labels: { role: "lead", project: p, mission: s }, metadata: {}, workspaceId: "w", cwd: "/w", createdAt: "2026-12-17T00:00:00Z", background: false });
 let n = 0;
 
@@ -25,7 +27,7 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
   writeFileSync(file, JSON.stringify({ t: iso(-60), by: "x", kind: "leg", leg: "a", state: "now", text: "a" }) + "\n");
   writeFileSync(join(dir, "p", "x.jsonl"), "");
   const sent: Sent[] = [], said: string[] = [];
-  const w = { min: 0, mode: "on", fail: false, file, dir, sent, said, leads: o.leads ?? [lead("lead-m", "p", "m")], far: o.far ?? [], hostUp: true, hostFail: false, known: true,
+  const w = { min: 0, mode: "off", fail: false, file, dir, sent, said, leads: o.leads ?? [lead("lead-m", "p", "m")], far: o.far ?? [], hostUp: true, hostFail: false, known: true,
     // the hosts with a lead's token; the ids a daemon's own listing leaves out (archived there just now); a send Paseo
     // answers as a duplicate; what each look asked the port to read too
     tokens: ["srv-b"], hidden: [] as string[], dup: false, asked: [] as string[][],
@@ -66,18 +68,26 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
     lines: () => readFileSync(file, "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => ["msg", "batch", "delivered", "void"].includes(String(l.kind))) };
 }
 
-test("on: nothing before the window closes; at its close one queued send with the batch id, the batch line before it, a delivered line per note", async () => {
+test("quiet-mail: on, a plain or fyi note never wakes an idle lead and never breaks into a running one, at any age", async () => {
+  for (const status of ["idle", "running"]) {
+    const x = world({ leads: [{ ...lead("lead-m", "p", "m", status), provider: "claude" }] }), k = x.keeper();
+    x.w.mode = "on";
+    x.note("a", 0); x.note("f", 1, "fyi");
+    for (const min of [1, 15, 600]) { x.w.min = min; expect([status, min, await k.look()]).toEqual([status, min, 0]); }
+    expect([status, x.sent, x.lines().filter((l) => l.kind !== "msg")]).toEqual([status, [], []]);
+  }
+});
+
+test("off (the kill switch): the next look sends every held note in one queued send with the batch id, the batch line before it, a delivered line per note", async () => {
   const x = world(), k = x.keeper();
   x.note("a", 0); x.note("b", 5);
-  x.w.min = 14; expect(await k.look()).toBe(0);
-  expect(x.sent).toEqual([]);
   x.w.min = 15; expect(await k.look()).toBe(1);
   const b = x.lines().find((l) => l.kind === "batch");
   expect(b).toMatchObject({ by: "mission", to: "p/m", members: ["a", "b"], t: iso(15), agent: "lead-m", daemon: "home" });
   expect(x.sent).toHaveLength(1);
   expect(x.sent[0]).toMatchObject({ to: "lead-m", text: b?.text, how: { steer: false, from: "", messageId: b?.id } });
   expect(x.sent[0]?.ledger).toContain(`"kind":"batch","id":"${String(b?.id)}"`);
-  expect(b?.text).toBe('Mailbox: 2 notes (2 fold)\nText is shown as markdown.\nq/other, 15 min ago: note a\n  answer: mission send q/other "..."\nq/other, 10 min ago: note b\n  answer: mission send q/other "..."');
+  expect(b?.text).toBe('Mailbox: 2 notes (2 fold)\nText is shown as markdown.\nq/other, 15 min ago: note a\nq/other, 10 min ago: note b\nReply only if it unblocks work: mission send <its sender> "...". No acks.');
   const bid = String(b?.id);
   expect(x.lines().filter((l) => l.kind === "delivered").map((l) => [l.id, l.batch, l.paseo])).toEqual([["a", bid, bid], ["b", bid, bid]]);
   // nothing more to do
@@ -85,44 +95,19 @@ test("on: nothing before the window closes; at its close one queued send with th
   expect(x.sent).toHaveLength(1);
 });
 
-test("an idle lead takes its mail without the window: once the fold notes are quiet 20 s, at the next look; a busy one waits", async () => {
-  const x = world({ leads: [lead("lead-m", "p", "m", "idle")] }), k = x.keeper();
-  // a run of sends (a reply in parts) is one delivery: nothing goes while they still come
-  x.note("a", 0); x.note("f", 0, "fyi"); x.note("b", 0.2);
-  x.w.min = 0.25; expect(await k.look()).toBe(0);
-  x.w.min = 0.2 + 20 / 60; expect(await k.look()).toBe(1);
-  expect(x.lines().find((l) => l.kind === "batch")).toMatchObject({ members: ["a", "f", "b"], agent: "lead-m", daemon: "home" });
-  // an fyi alone wakes no idle lead
-  x.note("g", 2, "fyi");
-  x.w.min = 10; expect(await k.look()).toBe(0);
-  // the lead at work: a new fold note waits for its window, fyi and all; idle again before it closes: it goes then
-  x.w.leads = [lead("lead-m", "p", "m", "running")];
-  x.note("c", 11);
-  x.w.min = 12; expect(await k.look()).toBe(0);
-  x.w.leads = [lead("lead-m", "p", "m", "idle")];
-  x.w.min = 12.5; expect(await k.look()).toBe(1);
-  expect(x.lines().filter((l) => l.kind === "batch").at(-1)).toMatchObject({ members: ["g", "c"] });
-  expect(x.sent).toHaveLength(2);
-  // a part that lands while the lead is looked up holds the delivery: the quiet time counts from it (codex)
-  x.note("d", 20);
-  x.w.min = 21;
-  x.w.onList = () => { x.w.onList = () => undefined; x.note("e", 21); };
-  expect(await k.look()).toBe(0);
-  x.w.min = 21 + 20 / 60; expect(await k.look()).toBe(1);
-  expect(x.lines().filter((l) => l.kind === "batch").at(-1)).toMatchObject({ members: ["d", "e"] });
-});
-
-test("a note after the close opens the next window; fyi never wakes a lead and rides with the next delivery", async () => {
+test("off: the flush takes the held notes only under the mail lock; a turn that holds it keeps them, and the next look sends what is still held (codex round 1)", async () => {
   const x = world(), k = x.keeper();
-  x.note("f", 0, "fyi");
-  for (const min of [15, 60, 240]) { x.w.min = min; expect(await k.look()).toBe(0); }
-  x.note("a", 240); x.note("late", 256);
-  x.w.min = 257; expect(await k.look()).toBe(1);
-  expect(x.lines().find((l) => l.kind === "batch")?.members).toEqual(["f", "a"]);
-  x.w.min = 270; expect(await k.look()).toBe(0);
-  x.w.min = 271; expect(await k.look()).toBe(1);
-  expect(x.lines().filter((l) => l.kind === "batch").map((l) => l.members)).toEqual([["f", "a"], ["late"]]);
-  expect(x.sent.map((s) => s.how.steer)).toEqual([false, false]);
+  x.note("a", 0); x.note("b", 1);
+  // a prompt hook (or a --now send) took a as the switch went off, and holds the lock while it writes
+  const free = await flock(mailLock(x.w.file), 0, () => { throw new Error("busy"); });
+  try {
+    x.w.min = 15; expect(await k.look()).toBe(0);
+    expect(x.said.join("\n")).toContain("its held notes are being taken by a turn now; what is still held goes at the next look");
+    expect(x.lines().filter((l) => l.kind === "batch")).toEqual([]);
+    appendFileSync(x.w.file, JSON.stringify({ t: iso(15), by: "mission", kind: "delivered", id: "a", via: "turn" }) + "\n");
+  } finally { await free(); }
+  x.w.min = 16; expect(await k.look()).toBe(1);
+  expect(x.lines().find((l) => l.kind === "batch")).toMatchObject({ members: ["b"] });
 });
 
 test("a crash between the batch line and Paseo: the next look, and a restart, send the same id and text; no new mix", async () => {
@@ -135,27 +120,25 @@ test("a crash between the batch line and Paseo: the next look, and a restart, se
   // a note that comes meanwhile is not mixed into it
   x.note("b", 16);
   x.w.min = 17; expect(await k.look()).toBe(0);
-  // the daemon starts again: it reads the ledgers from the start and finds the batch
+  // the daemon starts again: it reads the ledgers from the start and finds the batch; b goes after it, in its own
   x.w.fail = false;
   const again = x.keeper();
-  x.w.min = 18; expect(await again.look()).toBe(1);
+  x.w.min = 18; expect(await again.look()).toBe(2);
   const one = [String(b?.id), String(b?.text)];
-  expect(x.sent.map((s) => [s.how.messageId, s.text])).toEqual([one, one, one]);
-  expect(x.lines().filter((l) => l.kind === "delivered").map((l) => [l.id, l.batch])).toEqual([["a", b?.id]]);
-  // b goes in its own window
-  x.w.min = 31; expect(await again.look()).toBe(1);
+  expect(x.sent.slice(0, 3).map((s) => [s.how.messageId, s.text])).toEqual([one, one, one]);
   expect(x.lines().filter((l) => l.kind === "batch").map((l) => l.members)).toEqual([["a"], ["b"]]);
+  expect(x.lines().filter((l) => l.kind === "delivered").map((l) => [l.id, l.batch])).toEqual([["a", b?.id], ["b", x.lines().filter((l) => l.kind === "batch")[1]?.id]]);
 });
 
-test("the kill switch: going off sends the held fold notes at the next look, one block per receiver; fyi stay", async () => {
+test("the kill switch: on holds; going off sends every held note at the next look, fyi as a plain one, one block per receiver", async () => {
   const x = world(), k = x.keeper();
+  x.w.mode = "on";
   x.note("a", 0); x.note("f", 1, "fyi"); x.note("b", 2);
   x.w.min = 3; expect(await k.look()).toBe(0);
   x.w.mode = "off"; x.w.min = 4; expect(await k.look()).toBe(1);
-  expect(x.lines().find((l) => l.kind === "batch")?.members).toEqual(["a", "b"]);
+  expect(x.lines().find((l) => l.kind === "batch")?.members).toEqual(["a", "f", "b"]);
   x.w.min = 100; expect(await k.look()).toBe(0);
-  expect(x.lines().filter((l) => l.kind === "msg" && l.id === "f")).toHaveLength(1);
-  expect(x.lines().some((l) => l.kind === "delivered" && l.id === "f")).toBe(false);
+  expect(x.lines().filter((l) => l.kind === "delivered").map((l) => l.id)).toEqual(["a", "f", "b"]);
 });
 
 test("no lead: no batch, the notes stay held and the look says so; a shadow or direct note is never sent", async () => {
@@ -238,13 +221,13 @@ test("a ledger that cannot be read holds only its own receiver; the others go on
   const y = world(); let opens = 0;
   appendFileSync(join(y.w.dir, "p", "x.jsonl"), JSON.stringify({ t: iso(0), kind: "msg", id: "x1", from: "q/other", cls: "fold", text: "x" }) + "\n");
   y.note("a", 0);
-  const ky = keepMail({ ledgerDir: y.w.dir, cfg: () => ({ mediator: "on" }), now: () => at(15), everyMs: 0, say: (l) => y.said.push(l), port: async () => { opens++; throw new Error("the daemon does not answer"); } });
+  const ky = keepMail({ ledgerDir: y.w.dir, cfg: () => ({ mediator: "off" }), now: () => at(15), everyMs: 0, say: (l) => y.said.push(l), port: async () => { opens++; throw new Error("the daemon does not answer"); } });
   expect(await ky.look()).toBe(0);
   expect([opens, y.said]).toEqual([1, ["mail: p/m: the daemon does not answer; the other receivers go on", "mail: p/x: the daemon does not answer; the other receivers go on"]]);
 });
 
 test("a receiver's failure is said once until its text changes; once it clears, the same failure is said again", async () => {
-  // a busy lead with a fold note waiting: each look (every 10 s) reads its state, so a port that does not open fails each look
+  // the kill switch with a held note: each look (every 10 s) asks for its lead, so a port that does not open fails each look
   const x = world(), k = x.keeper();
   appendFileSync(join(x.w.dir, "p", "x.jsonl"), JSON.stringify({ t: iso(0), kind: "msg", id: "x1", from: "q/other", cls: "fold", text: "x" }) + "\n");
   x.note("a", 0);
@@ -256,25 +239,25 @@ test("a receiver's failure is said once until its text changes; once it clears, 
   x.w.down = "connection refused";
   for (const min of [4, 5]) { x.w.min = min; expect(await k.look()).toBe(0); }
   expect(x.said.slice(2)).toEqual([fail("p/m", "connection refused"), fail("p/x", "connection refused")]);
-  // the port opens again (nothing to say), then fails with the old text: said again
-  x.w.down = null; x.w.min = 6; expect(await k.look()).toBe(0);
+  // a look that does not fail (on: it opens no port), then the old text again: said again
+  x.w.mode = "on"; x.w.min = 6; expect(await k.look()).toBe(0);
+  x.w.mode = "off";
   expect(x.said).toHaveLength(4);
   x.w.down = "connection refused"; x.w.min = 7; expect(await k.look()).toBe(0);
   expect(x.said.slice(4)).toEqual([fail("p/m", "connection refused"), fail("p/x", "connection refused")]);
 });
 
-test("going off: a mixed delivery that did not go goes again as it was, fyi and all; a new flush leaves fyi out", async () => {
+test("off: a delivery that did not go goes again as it was; the notes after it go in a new one, fyi too", async () => {
   const x = world(), k = x.keeper();
   x.note("f", 0, "fyi"); x.note("a", 1); x.w.fail = true;
   x.w.min = 16; expect(await k.look()).toBe(0);
   const first = x.lines().find((l) => l.kind === "batch");
   expect(first?.members).toEqual(["f", "a"]);
-  x.w.mode = "off"; x.note("g", 17, "fyi"); x.note("b", 18); x.w.fail = false;
+  x.note("g", 17, "fyi"); x.note("b", 18); x.w.fail = false;
   x.w.min = 19; expect(await k.look()).toBe(2);
   expect(x.sent.slice(-2).map((s) => s.how.messageId)).toEqual([String(first?.id), String(x.lines().filter((l) => l.kind === "batch")[1]?.id)]);
   expect(x.sent.at(-2)?.text).toBe(String(first?.text));
-  expect(x.lines().filter((l) => l.kind === "batch").map((l) => l.members)).toEqual([["f", "a"], ["b"]]);
-  expect(x.lines().some((l) => l.kind === "delivered" && l.id === "g")).toBe(false);
+  expect(x.lines().filter((l) => l.kind === "batch").map((l) => l.members)).toEqual([["f", "a"], ["g", "b"]]);
 });
 
 test("a lead whose daemon is not known: no batch, its notes wait; never a guess", async () => {
@@ -315,8 +298,7 @@ test("a block Paseo did not take, to a lead its daemon no longer lists (archived
   // the archived lead got the first try only (it failed); nothing after its archive
   expect(x.sent.filter((s) => s.to === "lead-far")).toHaveLength(1);
   x.w.min = 32; expect(await k.look()).toBe(1);
-  x.w.min = 33; expect(await k.look()).toBe(1);
-  expect(x.lines().filter((l) => l.kind === "batch").map((l) => [l.members, l.agent, l.daemon])).toEqual([[["a"], "lead-far", "srv-b"], [["a"], "lead-new", "home"], [["b"], "lead-new", "home"]]);
+  expect(x.lines().filter((l) => l.kind === "batch").map((l) => [l.members, l.agent, l.daemon])).toEqual([[["a"], "lead-far", "srv-b"], [["a", "b"], "lead-new", "home"]]);
   expect(x.lines().filter((l) => l.kind === "delivered").map((l) => l.id)).toEqual(["a", "b"]);
 });
 
@@ -392,38 +374,7 @@ test("a ledger read in pieces: a line written in two parts is read once whole", 
 // runs joins that turn: a Codex lead takes a steer; a Claude turn takes none, so Paseo interrupts it and the batch starts
 // the next turn. An idle lead, and a harness not known, get the queued send as before.
 const turnOf = (s: Sent | undefined): string => (s?.how.interrupt ? "interrupt" : s?.how.steer ? "steer" : "queue");
-test("at the window's close a Claude lead at work is interrupted, a Codex lead steered, any other queued", async () => {
-  for (const [provider, want] of [["claude", "interrupt"], ["claude/opus", "interrupt"], ["codex", "steer"], ["opencode", "queue"], [undefined, "queue"]] as const) {
-    const x = world({ leads: [{ ...lead("lead-m", "p", "m"), ...(provider ? { provider } : {}) }] }), k = x.keeper();
-    x.note("a", 0);
-    x.w.min = 14; expect(await k.look()).toBe(0);
-    x.w.min = 15; expect(await k.look()).toBe(1);
-    expect([provider, turnOf(x.sent[0])]).toEqual([provider, want]);
-  }
-});
-
-test("idle at the close: a queued send (it starts a turn now), whatever the harness", async () => {
-  const x = world({ leads: [{ ...lead("lead-m", "p", "m", "idle"), provider: "claude" }] }), k = x.keeper();
-  x.note("a", 0);
-  x.w.min = 1; expect(await k.look()).toBe(1);
-  expect(turnOf(x.sent[0])).toBe("queue");
-});
-
-test("the human's word closes the window early: the held notes go at the next look, queued after the turn it starts; a retry is queued", async () => {
-  const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude" }] }), k = x.keeper();
-  x.note("a", 0); x.note("b", 2);
-  appendFileSync(x.file, JSON.stringify({ t: iso(3), by: "human", kind: "msg", id: "h", from: "human", cls: "human", text: "go on" }) + "\n" + JSON.stringify({ t: iso(3), by: "human", kind: "delivered", id: "h" }) + "\n");
-  x.w.fail = true;
-  x.w.min = 3.1; expect(await k.look()).toBe(0);
-  expect(x.lines().find((l) => l.kind === "batch")).toMatchObject({ members: ["a", "b"] });
-  expect(turnOf(x.sent[0])).toBe("queue");
-  // the send failed: the retry at the next look is queued too, with the same id
-  x.w.fail = false;
-  x.w.min = 20; expect(await k.look()).toBe(1);
-  expect([turnOf(x.sent[1]), x.sent[1]?.how.messageId]).toEqual(["queue", x.sent[0]?.how.messageId]);
-});
-
-test("the window is 10 minutes unless the config says another (steer-window; it was 15)", () => {
+test("the config word mediatorWindow still reads (an old config stays valid): 10 unless it says another", () => {
   writeFileSync(join(root, "cfg-none.json"), JSON.stringify({ projects: {}, mediator: "on" }));
   writeFileSync(join(root, "cfg-null.json"), JSON.stringify({ projects: {}, mediator: "on", mediatorWindow: null }));
   writeFileSync(join(root, "cfg-20.json"), JSON.stringify({ projects: {}, mediator: "on", mediatorWindow: 20 }));
@@ -438,67 +389,37 @@ test("the kill switch: a flush to a Claude lead at work is queued, never an inte
   expect(turnOf(x.sent[0])).toBe("queue");
 });
 
-test("a profile that extends claude or codex is that harness (the daemon's providerBases, as idle compaction reads it; codex round 3)", async () => {
-  for (const [provider, bases, want] of [["claude-max2", { "claude-max2": "claude" }, "interrupt"], ["work", { work: "claude-max2", "claude-max2": "claude" }, "interrupt"],
-    ["codex-pro", { "codex-pro": "codex" }, "steer"], ["claude-max2", {}, "queue"], ["loop", { loop: "loop2", loop2: "loop" }, "queue"]] as const) {
-    const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider }] }), k = x.keeper();
-    x.w.bases = bases;
-    x.note("a", 0);
-    x.w.min = 15; expect(await k.look()).toBe(1);
-    expect([provider, turnOf(x.sent[0])]).toEqual([provider, want]);
-  }
-});
-
-test("a word of the human that lands while the delivery asks its daemon for its lead is not broken into (codex round 3)", async () => {
-  const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude" }] }), k = x.keeper();
-  x.note("a", 0);
-  x.w.onOwnList = () => {
-    appendFileSync(x.file, JSON.stringify({ t: iso(15), by: "human", kind: "msg", id: "h", from: "human", cls: "human", text: "stop" }) + "\n" + JSON.stringify({ t: iso(15), by: "human", kind: "delivered", id: "h" }) + "\n");
-    x.w.onOwnList = () => undefined;
-  };
-  x.w.min = 15; expect(await k.look()).toBe(1);
-  expect(turnOf(x.sent[0])).toBe("queue");
-});
-
 // codex round 4 (steer-window)
 const human = (x: { file: string }, id: string, min: number, delivered = true, more: Record<string, unknown> = {}): void => appendFileSync(x.file, JSON.stringify({ t: iso(min), by: "human", kind: "msg", id, from: "human", cls: "human", text: "go on", ...more }) + "\n" + (delivered ? JSON.stringify({ t: iso(min), by: "human", kind: "delivered", id }) + "\n" : ""));
 
-test("a retry sends the request its batch line says: an interrupt whose answer was lost goes again as an interrupt, not refused as a changed request", async () => {
-  const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude" }] }), k = x.keeper();
+test("a retry sends the request its batch line says: a saved interrupt whose answer was lost goes again as an interrupt, not refused as a changed request", async () => {
+  const x = world({ leads: [{ ...lead("lead-m", "p", "m", "idle"), provider: "claude" }] }), k = x.keeper();
   x.note("a", 0);
+  appendFileSync(x.file, JSON.stringify({ t: iso(15), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a"], text: "the block", agent: "lead-m", daemon: "home", turn: "interrupt" }) + "\n");
   x.w.lost = true;
   x.w.min = 15; expect(await k.look()).toBe(0);
-  expect(x.lines().find((l) => l.kind === "batch")).toMatchObject({ turn: "interrupt" });
   x.w.lost = false;
   x.w.min = 16; expect(await k.look()).toBe(1);
   expect(x.sent.map(turnOf)).toEqual(["interrupt", "interrupt"]);
   expect(x.said.filter((l) => l.includes("conflict"))).toEqual([]);
 });
 
-test("a disruptive retry waits while a turn the human started since runs, then goes as it was", async () => {
-  const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude" }] }), k = x.keeper();
-  x.note("a", 0);
-  x.w.fail = true;
-  x.w.min = 15; expect(await k.look()).toBe(0);
-  x.w.fail = false;
-  human(x, "h", 15.5);
-  x.w.min = 16; expect(await k.look()).toBe(0);
-  expect(x.sent).toHaveLength(1);
-  const l = x.w.leads[0];
-  if (l) l.status = "idle";
-  x.w.min = 17; expect(await k.look()).toBe(1);
-  expect(x.sent.map(turnOf)).toEqual(["interrupt", "interrupt"]);
+test("quiet-mail: a saved steer or interrupt (a batch line from before) breaks into no turn: it waits while its lead is at work, then goes as it was", async () => {
+  for (const turn of ["interrupt", "steer"]) {
+    const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: turn === "steer" ? "codex" : "claude" }] }), k = x.keeper();
+    x.w.mode = "on";
+    x.note("a", 0);
+    appendFileSync(x.file, JSON.stringify({ t: iso(15), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a"], text: "the block", agent: "lead-m", daemon: "home", turn }) + "\n");
+    x.w.min = 16; expect(await k.look()).toBe(0);
+    expect([turn, x.sent, x.said.at(-1)]).toEqual([turn, [], `mail: delivery B1 to p/m waits: its lead is running: a saved ${turn} breaks into no turn; it goes as it was later`]);
+    const l = x.w.leads[0];
+    if (l) l.status = "idle";
+    x.w.min = 17; expect(await k.look()).toBe(1);
+    expect([turn, x.sent.map(turnOf), x.sent[0]?.how.messageId]).toEqual([turn, [turn], "B1"]);
+  }
 });
 
-test("a word of the human still on its way (its delivered line not written yet) is not broken into", async () => {
-  const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude" }] }), k = x.keeper();
-  x.note("a", 0);
-  x.w.onOwnList = () => { human(x, "h", 15, false); x.w.onOwnList = () => undefined; };
-  x.w.min = 15; expect(await k.look()).toBe(1);
-  expect(turnOf(x.sent[0])).toBe("queue");
-});
-
-test("mail waiting in the lead's queue: a newer batch queues behind it, never overtakes it", async () => {
+test("off: mail waiting in the lead's queue: a new batch queues behind it", async () => {
   const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "codex" }] }), k = x.keeper();
   x.note("a", 0);
   x.w.waiting = true;
@@ -506,46 +427,11 @@ test("mail waiting in the lead's queue: a newer batch queues behind it, never ov
   expect(turnOf(x.sent[0])).toBe("queue");
 });
 
-test("the lead as its own daemon says it now: a switch to codex steers; idle now queues", async () => {
-  for (const [change, want] of [[{ provider: "codex" }, "steer"], [{ status: "idle" }, "queue"]] as const) {
-    const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude" }] }), k = x.keeper();
-    x.note("a", 0);
-    x.w.onOwnList = () => { const l = x.w.leads[0]; if (l) Object.assign(l, change); x.w.onOwnList = () => undefined; };
-    x.w.min = 15; expect(await k.look()).toBe(1);
-    expect([change, turnOf(x.sent[0])]).toEqual([change, want]);
-  }
-});
-
 // codex round 5 (steer-window)
-test("a word of the human written while the queue is read, a second before the batch line, is not broken into", async () => {
-  for (const delivered of [true, false]) {
-    const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude" }] }), k = x.keeper();
-    x.note("a", 0);
-    // the word at 15:00, the batch line at 15:01: the ledger is read after the queue, so the word is seen
-    x.w.onQueued = () => { human(x, "h", 15, delivered); x.w.min = 15 + 1 / 60; x.w.onQueued = () => undefined; };
-    x.w.min = 15; expect(await k.look()).toBe(1);
-    expect([delivered, x.lines().find((l) => l.kind === "batch")?.turn, turnOf(x.sent[0])]).toEqual([delivered, undefined, "queue"]);
-  }
-});
-
-test("an idle delivery to a lead that runs again by its own daemon's read: nothing goes; the notes wait for the window, then interrupt as timed", async () => {
-  const x = world({ leads: [{ ...lead("lead-m", "p", "m", "idle"), provider: "claude" }] }), k = x.keeper();
-  x.note("a", 0);
-  x.w.onOwnList = () => { const l = x.w.leads[0]; if (l) l.status = "running"; x.w.onOwnList = () => undefined; };
-  x.w.min = 1; expect(await k.look()).toBe(0);
-  expect(x.sent).toEqual([]);
-  expect(x.lines().filter((l) => l.kind === "batch")).toEqual([]);
-  expect(x.said.some((l) => l.includes("is not idle by its own daemon now"))).toBe(true);
-  x.w.min = 2; expect(await k.look()).toBe(0);
-  x.w.min = 15; expect(await k.look()).toBe(1);
-  expect(turnOf(x.sent[0])).toBe("interrupt");
-});
-
-test("a saved interrupt, after a restart, waits while the lead runs another harness, its queue holds mail, or the mediator is not on; idle, it goes as it was", async () => {
+test("a saved interrupt, after a restart, waits while its lead runs, its queue holds mail, or it is not listed; idle and clear, it goes as it was", async () => {
   const changes: [string, (x: ReturnType<typeof world>) => void][] = [
-    ["harness", (x) => { const l = x.w.leads[0]; if (l) l.provider = "codex"; }],
+    ["running", () => undefined],
     ["queue", (x) => { x.w.waiting = true; }],
-    ["mode", (x) => { x.w.mode = "shadow"; }],
   ];
   for (const [why, change] of changes) {
     const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude" }] });
@@ -567,13 +453,13 @@ test("a saved interrupt, after a restart, waits while the lead runs another harn
 });
 
 // codex round 6 (steer-window)
-test("an open permission prompt: the batch at the close queues; a saved interrupt waits for the answer", async () => {
+test("an open permission prompt: a flush still queues; a saved interrupt waits for the answer", async () => {
   const ask = [{ id: "p1", name: "Bash", kind: "tool" }];
   const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude", asks: ask }] }), k = x.keeper();
   x.note("a", 0);
   x.w.min = 15; expect(await k.look()).toBe(1);
   expect(turnOf(x.sent[0])).toBe("queue");
-  const y = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude", asks: ask }] });
+  const y = world({ leads: [{ ...lead("lead-m", "p", "m", "idle"), provider: "claude", asks: ask }] });
   y.note("a", 0);
   appendFileSync(y.file, JSON.stringify({ t: iso(15), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a"], text: "the block", agent: "lead-m", daemon: "home", turn: "interrupt" }) + "\n");
   const ky = y.keeper();
@@ -583,20 +469,6 @@ test("an open permission prompt: the batch at the close queues; a saved interrup
   if (l) delete l.asks;
   y.w.min = 17; expect(await ky.look()).toBe(1);
   expect(turnOf(y.sent[0])).toBe("interrupt");
-});
-
-test("an idle listing whose own-daemon read finds no row: nothing goes before the window; at its close, the timed turn", async () => {
-  const x = world({ leads: [{ ...lead("lead-m", "p", "m", "idle"), provider: "claude" }] }), k = x.keeper();
-  x.note("a", 0);
-  x.w.hidden = ["lead-m"];
-  x.w.min = 1; expect(await k.look()).toBe(0);
-  expect(x.lines().filter((l) => l.kind === "batch")).toEqual([]);
-  x.w.hidden = [];
-  const l = x.w.leads[0];
-  if (l) l.status = "running";
-  x.w.min = 2; expect(await k.look()).toBe(0);
-  x.w.min = 15; expect(await k.look()).toBe(1);
-  expect(turnOf(x.sent[0])).toBe("interrupt");
 });
 
 test("a receipt Paseo keeps pending (agent_request_outcome_unknown): tried for a minute, then void; its notes and the later ones go in a new delivery", async () => {
@@ -611,24 +483,21 @@ test("a receipt Paseo keeps pending (agent_request_outcome_unknown): tried for a
   expect(x.lines().filter((l) => l.kind === "void")).toHaveLength(1);
   expect(x.said.at(-1)).toContain("Paseo does not know whether it took it (its receipt stays pending); its notes go again in a new delivery; the lead may get them twice");
   x.w.unknown = false;
-  // a: its window closed long ago, so it goes now; b is in its own window, still open
   x.w.min = 16.2; expect(await k.look()).toBe(1);
-  expect(x.lines().filter((l) => l.kind === "batch").at(-1)).toMatchObject({ members: ["a"] });
-  x.w.min = 30.2; expect(await k.look()).toBe(1);
-  expect(x.lines().filter((l) => l.kind === "batch").at(-1)).toMatchObject({ members: ["b"] });
+  expect(x.lines().filter((l) => l.kind === "batch").at(-1)).toMatchObject({ members: ["a", "b"] });
 });
 
 // codex round 7 (steer-window)
-test("a saved interrupt: a lead that starts a human turn, or opens a permission prompt, while its queue is read is not broken into", async () => {
-  for (const what of ["human", "ask"]) {
-    const x = world({ leads: [{ ...lead("lead-m", "p", "m", what === "human" ? "idle" : "running"), provider: "claude" }] });
+test("a saved interrupt: a lead that starts a turn, or opens a permission prompt, while its queue is read is not broken into", async () => {
+  for (const what of ["turn", "ask"]) {
+    const x = world({ leads: [{ ...lead("lead-m", "p", "m", "idle"), provider: "claude" }] });
     x.note("a", 0);
     appendFileSync(x.file, JSON.stringify({ t: iso(15), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a"], text: "the block", agent: "lead-m", daemon: "home", turn: "interrupt" }) + "\n");
     x.w.onQueued = () => {
       x.w.onQueued = () => undefined;
       const l = x.w.leads[0];
       if (!l) return;
-      if (what === "human") { human(x, "h", 16); x.w.leads = [{ ...l, status: "running" }]; } else x.w.leads = [{ ...l, asks: [{ id: "p1", name: "Bash", kind: "tool" }] }];
+      x.w.leads = [what === "turn" ? { ...l, status: "running" } : { ...l, asks: [{ id: "p1", name: "Bash", kind: "tool" }] }];
     };
     const k = x.keeper();
     x.w.min = 16; expect([what, await k.look()]).toEqual([what, 0]);
@@ -636,21 +505,24 @@ test("a saved interrupt: a lead that starts a human turn, or opens a permission 
   }
 });
 
-test("a pending receipt that a guard keeps from being sent again is still void after the minute: no second interrupt", async () => {
-  const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude" }] }), k = x.keeper();
+test("a saved interrupt whose receipt stays pending, then held by its lead's turn, is still void after the minute: no second interrupt; on, its note waits for the next turn", async () => {
+  const x = world({ leads: [{ ...lead("lead-m", "p", "m", "idle"), provider: "claude" }] }), k = x.keeper();
+  x.w.mode = "on";
   x.note("a", 0);
+  appendFileSync(x.file, JSON.stringify({ t: iso(15), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a"], text: "the block", agent: "lead-m", daemon: "home", turn: "interrupt" }) + "\n");
   x.w.unknown = true;
   x.w.min = 15; expect(await k.look()).toBe(0);
   expect(x.sent.map(turnOf)).toEqual(["interrupt"]);
-  human(x, "h", 15.5);
+  const l = x.w.leads[0];
+  if (l) l.status = "running";
   x.w.unknown = false;
   x.w.min = 15.8; expect(await k.look()).toBe(0);
   x.w.min = 16.1; expect(await k.look()).toBe(0);
   expect(x.lines().filter((l) => l.kind === "void")).toHaveLength(1);
-  x.w.min = 16.3; expect(await k.look()).toBe(1);
-  // its notes went again, queued behind the human's turn; the old id was never sent again
-  expect(x.sent.map(turnOf)).toEqual(["interrupt", "queue"]);
-  expect(x.lines().filter((l) => l.kind === "batch").at(-1)).toMatchObject({ members: ["a"] });
+  x.w.min = 16.3; expect(await k.look()).toBe(0);
+  // the old id was never sent again, and no new delivery wakes the lead: the note waits for its next turn
+  expect(x.sent.map(turnOf)).toEqual(["interrupt"]);
+  expect(x.lines().filter((l) => l.kind === "batch")).toHaveLength(1);
 });
 
 // codex round 8 (steer-window)
@@ -673,11 +545,14 @@ test("a pending receipt on a host that goes away (its token kept): void after th
 });
 
 test("a void line that cannot be written keeps the minute's end: once the disk takes it, the old id is void, not sent again", async () => {
-  const x = world({ leads: [{ ...lead("lead-m", "p", "m"), provider: "claude" }] }), k = x.keeper();
+  const x = world({ leads: [{ ...lead("lead-m", "p", "m", "idle"), provider: "claude" }] }), k = x.keeper();
+  x.w.mode = "on";
   x.note("a", 0);
+  appendFileSync(x.file, JSON.stringify({ t: iso(15), by: "mission", kind: "batch", id: "B1", to: "p/m", members: ["a"], text: "the block", agent: "lead-m", daemon: "home", turn: "interrupt" }) + "\n");
   x.w.unknown = true;
   x.w.min = 15; expect(await k.look()).toBe(0);
-  human(x, "h", 15.5);
+  const l = x.w.leads[0];
+  if (l) l.status = "running";
   x.w.unknown = false;
   chmodSync(x.file, 0o444);
   // a user who may write any file (root) cannot test this: the void would be written

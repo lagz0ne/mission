@@ -33,7 +33,7 @@ export function leadOf(r: Record<string, any> | null | undefined, key: string, s
 /** Is the record the only open lead of the mission here, and did it steer a leg of it (who.ts counts its untagged lead
  *  so). Labels are the agent's own to set: a leg it moved to next, ask or cut is what a lead wrote while it led; an
  *  agent that labels itself now cannot write one (each needs level 2; codex 12-22). */
-export function soleLead(c: Ctx, r: Record<string, any> | null, m: { p: string; s: string }): boolean {
+export function soleLead(c: { cfg: Ctx["cfg"] }, r: Record<string, any> | null, m: { p: string; s: string }): boolean {
   // a tagged record needs no count (leadOf reads its tag): the scan of every record runs for an untagged lead only
   if (r === null || r.metadata?.mission?.key != null || r.labels?.role !== "lead" || r.labels?.project !== m.p || r.labels?.mission !== m.s) return false;
   const all = missionLeads(c.cfg, m);
@@ -43,7 +43,7 @@ export function soleLead(c: Ctx, r: Record<string, any> | null, m: { p: string; 
 const STEER: readonly string[] = ["next", "ask", "cut"];
 /** Did this agent steer a leg of the mission (a leg line, state next, ask or cut, by paseo-<its id7>)? Its 7 chars name
  *  it only when no other agent here (archived or closed too) has them; a ledger that does not read is no proof. */
-function ledLegs(c: Ctx, id: string, m: { p: string; s: string }): boolean {
+function ledLegs(c: { cfg: Ctx["cfg"] }, id: string, m: { p: string; s: string }): boolean {
   const id7 = id.slice(0, 7), same = new Set(agentFiles(c.cfg, (n) => n.startsWith(id7) && n.endsWith(".json")).map((f) => basename(f, ".json")));
   if (same.size !== 1) return false;
   let lines: Line[];

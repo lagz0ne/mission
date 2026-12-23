@@ -5,18 +5,18 @@ import { lfile, split } from "./ctx.ts";
 import { cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { readLines } from "./ledger.ts";
-import { mailOf, mailWindows } from "./mail.ts";
+import { mailOf } from "./mail.ts";
 import { age } from "./news-card.ts";
 import { text } from "./text.ts";
 import { gate } from "./who.ts";
 
 /** inbox <project>/<slug>: each msg line of its ledger that has no delivered line, the oldest first: who sent it, its
- *  class, its age and its text on one line; a note in a delivery Paseo has not taken says so. Then when the next delivery
- *  goes: the close of the first window (mediator on), or at the next look of the mediator (any other mode: the kill
- *  switch sends what is held). */
+ *  class, its age and its text on one line; a note in a delivery Paseo has not taken says so. Then when the held notes
+ *  go: with the lead's next turn (mediator on: quiet-mail), or at the next look of the mediator (any other mode: the
+ *  kill switch sends what is held). */
 export const cmdInbox = operation({
   label: "cmd.inbox",
-  depends: { cfg, host: host.required, text, split, gate, lfile, readLines, age, mailOf, mailWindows },
+  depends: { cfg, host: host.required, text, split, gate, lfile, readLines, age, mailOf },
   run: (d, { input: a }: Operation.Ctx<string[]>): void => {
     const t = d.text, h = d.host.get(), m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`;
     if (a.length > 1) throw new Die(`unknown: ${a[1] ?? ""}`);
@@ -37,8 +37,7 @@ export const cmdInbox = operation({
     const held = st.pending.filter((n) => n.cls === "fold" || n.cls === "fyi");
     if (st.open.length > 0) h.say(`${st.open.length === 1 ? "a delivery waits" : `${st.open.length} deliveries wait`} for Paseo: the mediator sends it again, as it was`);
     if (held.length === 0) return;
-    if (d.cfg.mediator !== "on") { if (held.some((n) => n.cls === "fold")) h.say("the mediator is not on: it sends the held fold notes at its next look; fyi notes stay"); return; }
-    const w = d.mailWindows.run({ input: { notes: held, windowMs: (d.cfg.mediatorWindow ?? 10) * 60_000, urgent: st.urgent } })[0];
-    h.say(w ? `next delivery to ${key}: when its window closes, ${t.iso(w.close).slice(11, 16)} UTC` : "fyi notes only: they go with the next delivery, which a fold note opens");
+    h.say(d.cfg.mediator !== "on" ? "the mediator is not on: it sends the held notes at its next look"
+      : `held notes go with the next turn of the lead of ${key} (a Claude lead: its prompt hook), or with a --now note or the reporter's word to it; none of them starts one`);
   },
 });

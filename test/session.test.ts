@@ -90,7 +90,7 @@ describe("a lead's session on Mission's daemon", () => {
       const want = agreed("gamma/busy", "/w/busy", "m-busy", mail), core = rulesLead({ ...v, mail });
       expect(core).toBe(want);
       expect(await appRules({ ...v, mail })).toBe(want);
-      expect(core.includes("Mail goes once per 15 min window.")).toBe(mail !== undefined);
+      expect(core.includes("Mail waits for the lead's next turn.")).toBe(mail !== undefined);
     }
     // a mission in the main checkout: the folder, no branch; the rest as with a worktree
     const main = rulesLead({ ...v, wt: undefined, br: undefined });

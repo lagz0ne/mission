@@ -11,7 +11,7 @@ import { caller, cfg, host, ids, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { hasData, lstate, readLedger, readLines } from "./ledger.ts";
 import { append, missionPage } from "./ledger-cmds.ts";
-import { mailOf, mailWindows, SEND_MAX } from "./mail.ts";
+import { ackOnly, mailBlock, mailOf, type Note, SEND_MAX } from "./mail.ts";
 import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { REPORTER_README } from "./texts.ts";
@@ -752,11 +752,12 @@ export const cmdNew = operation({
   },
 });
 
-/** send <project/slug> "<text>" [--ask] [--fyi|--now]. --fyi: a note that needs no turn of the receiver; --now: one that
- *  is worth its turn now (docs/missions/mission-mediator.md). Both go at once today, as every send. */
+/** send <project/slug> "<text>" [--ask] [--fyi|--now]. --now: a note worth its receiver's turn now (it unblocks a leg, or
+ *  stops harm); --fyi: the same as a plain note, kept for old callers. With mediator on, a plain note waits for its lead's
+ *  next turn (quiet-mail, the human 12-23); off, every send goes at once. Text that is only an ack is refused. */
 export const cmdSend = operation({
   label: "cmd.send",
-  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, append, actor, lfile, readLines, mailOf, mailWindows, ids },
+  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, append, actor, lfile, readLines, mailOf, mailBlock, ackOnly, ids },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), agentId = d.caller.agentId, m = d.split.run({ input: a[0] });
     let own = false, fyi = false, now = false; const rest: string[] = [];
@@ -785,35 +786,33 @@ export const cmdSend = operation({
     }
     // Paseo's timeline keeps no sender: a lead here says whose it is too, as a far lead does (mission-mediator, design 7)
     else if (me !== "" && !me.endsWith("/reporter")) msg = `(from the lead of ${me}) ${txt}`;
+    // only the human at a shell joins the running turn (steer); an agent's, a far lead's and a sender's message waits
+    // for its end (queue: server/daemon-port.ts)
+    const human = !agentId && !d.caller.sender;
+    // no acks between missions (the human, 12-23: "strictly prohibit no ack"); the human's word and the reporter's notes
+    // always go
+    if (!human && !me.endsWith("/reporter") && d.ackOnly.run({ input: txt })) throw new Die("that text is only an ack, and missions send no acks: send a fact, a sha, a path or a question, or nothing");
     if (me.endsWith("/reporter")) {
       const mp = me.slice(0, -"/reporter".length);
       if (mp !== m.p && m.s !== "reporter") throw new Die(`you are the reporter of ${mp}. For ${m.p}, send to its reporter: mission send ${m.p}/reporter "..."`);
       msg = own ? `Question from the reporter of ${mp} (its own question, not the human's word; answer with: mission send ${me} "..."): ${txt}` : `From the reporter of ${mp} (the human's word): ${txt}`;
       d.append.run({ input: { file: `${d.cfg.ledgerDir}/${me}.jsonl`, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "sent", to: `${m.p}/${m.s}`, text: txt, ...(own ? { ask: true } : {}) } } });
     }
-    // only the human at a shell joins the running turn (steer); an agent's, a far lead's and a sender's message waits
-    // for its end (queue: server/daemon-port.ts)
-    const human = !agentId && !d.caller.sender;
     // the config word mediator (docs/missions/mission-mediator.md): shadow and on keep each message in the receiver's
-    // ledger before it goes, and its delivery after. cls: the human's word and --now go at once; --fyi waits for the next
-    // delivery; the rest folds into one delivery a window. on holds fold and fyi for the mediator (server/mediator.ts);
+    // ledger before it goes, and its delivery after. cls: the human's word, --now and the reporter's notes go at once; the
+    // rest (fold, and fyi, kept for old callers) waits for its lead's next turn (quiet-mail). on holds them;
     // shadow sends them at once too, and its lines are never sent again
     const mode = d.cfg.mediator ?? "off", shadow = mode === "shadow", keep = shadow || mode === "on", file = d.lfile.run({ input: m }), id = keep ? d.ids.next() : "";
-    const word = human || (me.endsWith("/reporter") && !own), cls = word ? "human" : now ? "now" : fyi ? "fyi" : "fold";
+    const word = human || (me.endsWith("/reporter") && !own), cls = word ? "human" : now || me.endsWith("/reporter") ? "now" : fyi ? "fyi" : "fold";
     const from = me !== "" ? me : d.caller.sender ? d.caller.sender : agentId ? d.actor.run() : "human";
-    // a word from a shell with no terminal (a script, a pipe) goes as the human's, yet it is no "send at once": it closes no
-    // window (roles.md: the human is a real terminal; codex round 4)
+    // a word from a shell with no terminal (a script, a pipe) goes as the human's (roles.md: the human is a real terminal)
     const at = clock.currentTimeMillis(), line = { t: t.iso(at), by: d.actor.run(), kind: "msg", id, from, cls, text: txt, ...(shadow ? { shadow: true } : {}), ...(human && d.caller.tty !== true ? { notty: true } : {}) };
     if (mode === "on" && (cls === "fold" || cls === "fyi")) {
       // held: the note is only in the ledger, so a line that cannot be written fails the send (nothing is lost unsaid)
-      const st = d.mailOf.run({ input: d.readLines.run({ input: file }) }), held = st.pending;
       try { d.append.run({ input: { file, line } }); }
       catch (e) { throw new Die(`the note to ${m.p}/${m.s} is not held (${e instanceof Error ? e.message : String(e)}): nothing was sent. Send it again, or with --now`); }
-      // the window this note is in: the last one, as it is the newest note
-      // the note's time as the ledger has it (whole seconds), as the mediator reads it (codex round 3)
-      const w = d.mailWindows.run({ input: { notes: [...held, { id, at: Date.parse(line.t) || at, from, cls, text: txt }], windowMs: (d.cfg.mediatorWindow ?? 10) * 60_000, urgent: st.urgent } }).at(-1);
-      h.say(t.table(TABLES.SEND, { agentId: to, status: "held", message: cls === "fold" && w ? `goes with the next delivery, by ${t.iso(w.close).slice(11, 16)} UTC`
-        : "goes with the next delivery, or waits in mission inbox" }));
+      // it never starts a turn and never breaks into one: it goes with the lead's next turn (server/mediator.ts mailForTurn)
+      h.say(t.table(TABLES.SEND, { agentId: to, status: "held", message: `waits for the lead's next turn: mission inbox ${m.p}/${m.s}` }));
       return;
     }
     if (keep) {
@@ -821,12 +820,33 @@ export const cmdSend = operation({
       try { d.append.run({ input: { file, line } }); }
       catch (e) { h.err(`mission: ${mode}: the msg line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message goes on\n`); }
     }
-    const r = await P.send(to, msg, { steer: human, from: remote ? "" : agentId });
-    // Paseo took it (a failed send threw: no delivered line, and the msg line waits in mission inbox)
-    if (keep) {
-      try { d.append.run({ input: { file, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "delivered", id, ...(r.messageId ? { paseo: r.messageId } : {}) } } }); }
-      catch (e) { h.err(`mission: ${mode}: the delivered line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message went\n`); }
+    // with mediator on, the held notes go with this one, which starts its lead's next turn or waits for it (quiet-mail).
+    // Not with the human's steer: it joins a running turn, and they wait for the next (codex round 1). They are taken
+    // under the mail lock of the ledger, as the prompt hook and the kill switch's flush take them, so one of the three
+    // takes a note, once (server/mediator.ts mailLock). A lock another holds, or a ledger that does not read, holds back
+    // only the held notes, never this message (codex round 1)
+    let along: Note[] = [], free: (() => Promise<void>) | null = null;
+    if (mode === "on" && !human) {
+      try {
+        const got = await h.flock(`${file}.mail.lock`, 5);
+        if (got !== "busy") { free = got; along = d.mailOf.run({ input: d.readLines.run({ input: file }) }).pending.filter((x) => x.cls === "fold" || x.cls === "fyi"); }
+      }
+      catch (e) { h.err(`mission: on: the held notes of ${m.p}/${m.s} do not go with it (${e instanceof Error ? e.message : String(e)}); they wait\n`); }
     }
+    let r: Awaited<ReturnType<typeof P.send>>;
+    try {
+      const body = along.length > 0 ? `${msg}\n\n${d.mailBlock.run({ input: { members: along, now: at, to: `${m.p}/${m.s}` } })}` : msg;
+      r = await P.send(to, body, { steer: human, from: remote ? "" : agentId });
+      // Paseo took it (a failed send threw: no delivered line, and the msg line waits in mission inbox)
+      if (keep) {
+        try {
+          const done = t.iso(clock.currentTimeMillis()), paseoId = r.messageId ? { paseo: r.messageId } : {};
+          d.append.run({ input: { file, line: { t: done, by: d.actor.run(), kind: "delivered", id, ...paseoId } } });
+          for (const x of along) d.append.run({ input: { file, line: { t: done, by: d.actor.run(), kind: "delivered", id: x.id, with: id, ...paseoId } } });
+        }
+        catch (e) { h.err(`mission: ${mode}: the delivered line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message went\n`); }
+      }
+    } finally { await free?.(); }
     // Paseo 0.21 says "queued" for every queued message, to an idle agent too (its guidance says "is idle": it starts a
     // turn now): that one is sent, as the bash CLI said
     const waits = r.deliveryStatus === "queued" && !/\bis idle\b/.test(r.guidance ?? "");

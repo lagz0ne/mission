@@ -42,11 +42,11 @@ let n = 0;
 type Call = { argv: string[]; agentId?: string; remote?: { mission: string; host: string; name: string }; sender?: string; tty?: boolean };
 /** each call through the real app scope, in a world of its own: the one lead of p/m, over portOn and a fake client.
  *  fail: the client throws on this text. */
-async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; mediatorWindow?: number; fail?: string; now?: number; noWrite?: (text: string) => boolean; seed?: Record<string, unknown>[] } = {}) {
+async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; mediatorWindow?: number; fail?: string; now?: number; noWrite?: (text: string) => boolean; seed?: Record<string, unknown>[]; raw?: string } = {}) {
   const d = join(root, String(n++)), proj = join(d, "proj"), ledgers = join(d, "ledgers"), ph = join(d, "ph");
   mkdirSync(join(proj, "docs", "handoff"), { recursive: true }); mkdirSync(join(ledgers, "p"), { recursive: true }); mkdirSync(join(ph, "agents", "d1"), { recursive: true });
   writeFileSync(join(proj, "docs", "handoff", "m.md"), "# m\n");
-  writeFileSync(join(ledgers, "p", "m.jsonl"), (o.seed ?? []).map((l) => JSON.stringify(l) + "\n").join(""));
+  writeFileSync(join(ledgers, "p", "m.jsonl"), (o.seed ?? []).map((l) => JSON.stringify(l) + "\n").join("") + (o.raw ?? ""));
   for (const [id, labels] of Object.entries(RECORDS)) writeFileSync(join(ph, "agents", "d1", `${id}.json`), JSON.stringify({ id, labels }));
   const sent: Sent[] = [];
   const client = { sendAgentMessage: async (id: string, text: string, opts: Record<string, unknown> = {}) => {
@@ -69,7 +69,7 @@ async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; media
       ...(c.remote ? { remote: c.remote } : {}), ...(c.sender ? { sender: c.sender } : {}), ...(c.tty !== undefined ? { tty: c.tty } : {}) } }));
   } finally { await live.close(); }
   const ledger = readFileSync(join(ledgers, "p", "m.jsonl"), "utf8");
-  return { sent, said, codes, ledger, lines: ledger.split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>), d, ledgers, proj };
+  return { sent, said, codes, ledger, lines: ledger.split("\n").filter((l) => l !== "" && l !== "{not json").map((l) => JSON.parse(l) as Record<string, unknown>), d, ledgers, proj };
 }
 const send = (text: string, more: Partial<Call> = {}, flags: string[] = []): Call => ({ argv: ["send", "p/m", text, ...flags], ...more });
 
@@ -122,7 +122,7 @@ test("mediator off (the default): the receiver's ledger gets no line", async () 
   }
 });
 
-test("shadow: a msg line before each send and a delivered line after it, with Paseo's message id; the class says what the mediator would do", async () => {
+test("shadow: a msg line before each send and a delivered line after it, with Paseo's message id; the class says what the mediator would do (a reporter's own question is never held: now)", async () => {
   const r = await run([
     send("from the human"),
     send("go on", { agentId: "reporter-p" }),
@@ -137,7 +137,7 @@ test("shadow: a msg line before each send and a delivered line after it, with Pa
   expect(r.codes).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
   const msgs = r.lines.filter((l) => l.kind === "msg"), dels = r.lines.filter((l) => l.kind === "delivered");
   expect(msgs.map((l) => [l.from, l.cls, l.text, l.shadow])).toEqual([
-    ["human", "human", "from the human", true], ["p/reporter", "human", "go on", true], ["p/reporter", "fold", "which one?", true],
+    ["human", "human", "from the human", true], ["p/reporter", "human", "go on", true], ["p/reporter", "now", "which one?", true],
     ["q/other", "fyi", "a note", true], ["q/other", "now", "stop", true], ["q/other", "fold", "plain", true],
     ["q/far", "fold", "from far", true], ["tick", "fold", "build done", true], ["paseo-worker-", "fold", "from a worker", true],
   ]);
@@ -194,13 +194,13 @@ test("shadow: after a send Paseo took, nothing waits in mission inbox", async ()
   expect(r.said.out.split("\n")).toContain("inbox p/m: nothing waits");
 });
 
-test("on: a fold or fyi note is held: a msg line, no call to Paseo, the SEND table says held and when it goes", async () => {
+test("on: a plain or fyi note is held: a msg line, no call to Paseo, the SEND table says it waits for the lead's next turn", async () => {
   const r = await run([
     send("plain", { agentId: "lead-q-1" }),
     send("a note", { agentId: "lead-q-1" }, ["--fyi"]),
     send("from far", { agentId: "far-1", remote: { mission: "q/far", host: "srv_b", name: "b" } }),
     { argv: ["inbox", "p/m"] },
-  ], { mediator: "on", mediatorWindow: 20 });
+  ], { mediator: "on" });
   expect(r.codes).toEqual([0, 0, 0, 0]);
   expect(r.said.err).toBe("");
   expect(r.sent).toEqual([]);
@@ -208,22 +208,36 @@ test("on: a fold or fyi note is held: a msg line, no call to Paseo, the SEND tab
     ["msg", "q/other", "fold", "plain", undefined], ["msg", "q/other", "fyi", "a note", undefined], ["msg", "q/far", "fold", "from far", undefined],
   ]);
   const out = r.said.out.split("\n");
-  expect(out.filter((l) => l.includes("held"))).toHaveLength(3);
-  expect(out.filter((l) => l.includes("goes with the next delivery, by 09:20 UTC"))).toHaveLength(2);
-  expect(out.filter((l) => l.includes("goes with the next delivery, or waits in mission inbox"))).toHaveLength(1);
-  expect(out.filter((l) => l.startsWith("inbox") || l.startsWith("  ") || l.startsWith("next"))).toEqual([
+  expect(out.filter((l) => l.includes(" held ") && l.includes("waits for the lead's next turn: mission inbox p/m"))).toHaveLength(3);
+  expect(out.filter((l) => l.startsWith("inbox") || l.startsWith("  ") || l.startsWith("held notes"))).toEqual([
     "inbox p/m: 3 messages wait, the oldest first",
     "  0 min ago · from q/other · fold: plain",
     "  0 min ago · from q/other · fyi: a note",
     "  0 min ago · from q/far · fold: from far",
-    "next delivery to p/m: when its window closes, 09:20 UTC",
+    "held notes go with the next turn of the lead of p/m (a Claude lead: its prompt hook), or with a --now note or the reporter's word to it; none of them starts one",
   ]);
 });
 
-test("on: fyi alone opens no window; mission inbox says it waits for a fold note", async () => {
-  const r = await run([send("just so you know", { agentId: "lead-q-1" }, ["--fyi"]), { argv: ["inbox", "p/m"] }], { mediator: "on" });
-  expect([r.codes, r.sent]).toEqual([[0, 0], []]);
-  expect(r.said.out.split("\n")).toContain("fyi notes only: they go with the next delivery, which a fold note opens");
+test("quiet-mail: an ack is refused with one line, nothing written or sent, in any mode; a short text with a sha, a path or a question goes; the human's word and the reporter's notes always go", async () => {
+  const ACK = "mission: that text is only an ack, and missions send no acks: send a fact, a sha, a path or a question, or nothing\n";
+  for (const mediator of ["on", "off"] as const) {
+    for (const c of [send("thanks!", { agentId: "lead-q-1" }), send("Got it, thanks", { agentId: "lead-q-1" }, ["--now"]), send("noted", { agentId: "far-1", remote: { mission: "q/far", host: "srv_b", name: "b" } }), send("ok", { sender: "tick" })]) {
+      const r = await run([c], { mediator });
+      expect([mediator, c.argv[2], r.codes, r.said.err, r.sent, r.lines]).toEqual([mediator, c.argv[2], [1], ACK, [], []]);
+    }
+  }
+  const r = await run([
+    send("ok, 1f71269d is on main", { agentId: "lead-q-1" }),
+    send("thanks: src/a.ts is yours", { agentId: "lead-q-1" }),
+    send("ok?", { agentId: "lead-q-1" }),
+    send("thanks"),
+    send("thanks", { agentId: "reporter-p" }),
+    send("ok", { agentId: "reporter-p" }, ["--ask"]),
+  ], { mediator: "on" });
+  expect(r.codes).toEqual([0, 0, 0, 0, 0, 0]);
+  // the three notes wait; the human's word and the reporter's two notes go at once (the first carries the held notes)
+  expect(r.lines.filter((l) => l.kind === "msg").map((l) => [l.text, l.cls])).toEqual([["ok, 1f71269d is on main", "fold"], ["thanks: src/a.ts is yours", "fold"], ["ok?", "fold"], ["thanks", "human"], ["thanks", "human"], ["ok", "now"]]);
+  expect(r.sent).toHaveLength(3);
 });
 
 test("on: the human's word and --now go direct, as today, with a msg and a delivered line; no shadow flag", async () => {
@@ -285,24 +299,32 @@ test("the config word mediator: off, shadow, on or left out; mediatorWindow minu
   for (const good of [undefined, "off", "shadow", "on"]) expect(at(good).stderr).toBe("mission: unknown project: p\n");
 });
 
-test("on: the window a send names counts the note at the ledger's whole second, as the mediator does (codex round 3)", async () => {
-  // a fold note held at 08:50:00 opens a window that closes at 09:00:00; a send at 09:00:00.5 is written as 09:00:00, so
-  // it is in that window and goes at its close, not in a next one
-  const seed = [{ t: "2026-12-17T08:50:00Z", by: "paseo-lead-q-", kind: "msg", id: "early", from: "q/other", cls: "fold", text: "first" }];
-  const r = await run([send("on the edge", { agentId: "lead-q-1" })], { mediator: "on", mediatorWindow: 10, now: NOW + 500, seed });
-  expect(r.codes).toEqual([0]);
-  expect(r.lines.at(-1)).toMatchObject({ t: "2026-12-17T09:00:00Z", cls: "fold", text: "on the edge" });
-  expect(r.said.out).toContain("goes with the next delivery, by 09:00 UTC");
+test("quiet-mail: --now wakes the lead, and the held notes go with it in the same message, the note first; the reporter's word carries them too; the human's steer does not (it joins a running turn: codex round 1)", async () => {
+  const r = await run([send("a note", { agentId: "lead-q-1" }), send("b note", { agentId: "lead-q-1" }, ["--fyi"]), send("your leg a waits on my sha 1f71269d", { agentId: "lead-q-1" }, ["--now"]), { argv: ["inbox", "p/m"] }], { mediator: "on" });
+  expect(r.codes).toEqual([0, 0, 0, 0]);
+  expect(r.sent).toHaveLength(1);
+  expect(r.sent[0]?.text).toBe('(from the lead of q/other) your leg a waits on my sha 1f71269d\n\nMailbox: 2 notes (1 fold, 1 fyi)\nText is shown as markdown.\nq/other, 0 min ago: a note\nq/other, 0 min ago, fyi: b note\nReply only if it unblocks work: mission send <its sender> "...". No acks.');
+  expect(r.sent[0]?.opts.activeTurnBehavior).toBe("queue");
+  const ids = Object.fromEntries(r.lines.filter((l) => l.kind === "msg").map((l) => [String(l.text), l.id]));
+  expect(r.lines.filter((l) => l.kind === "delivered").map((l) => [l.id, l.with, l.paseo])).toEqual([
+    [ids["your leg a waits on my sha 1f71269d"], undefined, "pm-1"], [ids["a note"], ids["your leg a waits on my sha 1f71269d"], "pm-1"], [ids["b note"], ids["your leg a waits on my sha 1f71269d"], "pm-1"],
+  ]);
+  expect(r.said.out.split("\n")).toContain("inbox p/m: nothing waits");
+  const rep = await run([send("a note", { agentId: "lead-q-1" }), send("go on", { agentId: "reporter-p" })], { mediator: "on" });
+  expect([rep.codes, rep.sent.length, rep.sent[0]?.text.split("\n").slice(-2)]).toEqual([[0, 0], 1, ["q/other, 0 min ago: a note", 'Reply only if it unblocks work: mission send <its sender> "...". No acks.']]);
+  for (const [who, more] of [["terminal", { tty: true }], ["script", { tty: false }]] as const) {
+    const h = await run([send("a note", { agentId: "lead-q-1" }), send("go on", more), { argv: ["inbox", "p/m"] }], { mediator: "on" });
+    expect([who, h.codes, h.sent.map((s) => [s.text, s.opts.activeTurnBehavior])]).toEqual([who, [0, 0, 0], [["go on", "steer"]]]);
+    expect([who, h.said.out]).toEqual([who, expect.stringContaining("inbox p/m: 1 message waits")]);
+  }
+  // mediator off: nothing is held, so nothing goes along
+  const off = await run([send("a note", { agentId: "lead-q-1" }), send("stop", { agentId: "lead-q-1" }, ["--now"])], {});
+  expect(off.sent.map((s) => s.text)).toEqual(["(from the lead of q/other) a note", "(from the lead of q/other) stop"]);
 });
 
-test("on: the human at a terminal closes the window at once, and the reporter's relay does; a script's word (no terminal) does not (codex round 5)", async () => {
-  const hhmm = (ms: number): string => new Date(ms).toISOString().slice(11, 16);
-  const cases: [string, Partial<Call>, boolean | undefined, number][] = [
-    ["terminal", { tty: true }, undefined, NOW], ["script", { tty: false }, true, NOW + 10 * 60_000], ["reporter", { agentId: "reporter-p" }, undefined, NOW]];
-  for (const [who, more, notty, close] of cases) {
-    const r = await run([send("a note", { agentId: "lead-q-1" }), send("go on", more), { argv: ["inbox", "p/m"] }], { mediator: "on" });
-    expect([who, r.codes]).toEqual([who, [0, 0, 0]]);
-    expect([who, r.lines.filter((l) => l.cls === "human").map((l) => l.notty)]).toEqual([who, [notty]]);
-    expect([who, r.said.out.split("\n")]).toEqual([who, expect.arrayContaining([`next delivery to p/m: when its window closes, ${hhmm(close)} UTC`])]);
+test("quiet-mail: a ledger that does not read holds back only the held notes: a --now note and the reporter's word still go, alone (codex round 1)", async () => {
+  for (const more of [{ agentId: "lead-q-1", flags: ["--now"] }, { agentId: "reporter-p", flags: [] }]) {
+    const r = await run([send("stop the deploy", { agentId: more.agentId }, more.flags)], { mediator: "on", seed: [{ t: "2026-12-23T00:00:00Z", by: "x", kind: "msg", id: "a", from: "q/other", cls: "fold", text: "a note" }], raw: "{not json\n" });
+    expect([r.codes, r.sent.length, r.sent[0]?.text.includes("Mailbox"), r.said.err]).toEqual([[0], 1, false, expect.stringContaining("mission: on: the held notes of p/m do not go with it (")]);
   }
 });

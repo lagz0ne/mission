@@ -43,17 +43,18 @@ Last run: 476 states, 3145 steps, no rule broken; 3 planted bugs caught.
 
 ## mail
 
-Notes to a lead, from the send to the lead, with a crash of the mediator at any write or send (src/mission/mail.ts, on the steps of one look of server/mediator.ts).
+Notes to a lead, from the send to the lead (src/mission/mail.ts, on the steps of one look of server/mediator.ts, of its mailForTurn and of a --now note or the reporter's word in src/mission/lead-cmds.ts cmdSend). With mediator on (quiet-mail) a look sends nothing new: the held notes go with the lead's next turn (the prompt hook) or beside a --now note or the reporter's word (the human's steer at a shell carries none: it joins a running turn). With it off (the kill switch) a look sends them, and may crash at any write or send.
 
 - **noNoteLost**: a note is never lost: it waits, is in a delivery, or Paseo took it.
 - **onceForOneLead**: one lead gets a note at most once, whatever crashes: in one delivery, and once in it.
 - **takenNotSentAgain**: a delivery the ledger says was taken is never sent again.
+- **quietWhenOn**: with the mediator on, a look makes no new delivery: a held note never starts a turn and never breaks into one.
 
-Bounds: 2 notes, one change of lead (with a time of no lead between; the old lead stays on its daemon's list until it is archived, or for good), a crash after any effect of a look (2 notes make 5 at most), a lead idle or busy, a look before or after the window closes, one word of the human.
+Bounds: 2 notes, one change of lead (with a time of no lead between; the old lead stays on its daemon's list until it is archived, or for good), a crash after any effect of a look (2 notes make 5 at most), the mode on or off at each look, turns of the lead, one word of the human (through the reporter). The prompt hook, the send beside a --now note or the reporter's word and the kill switch's flush take the held notes under one mail lock of the ledger (server/mediator.ts mailLock), so each take is one step here.
 
-Leaves out: a lead or a note that changes in the middle of a look, fyi notes, hosts out of reach, how a delivery meets a running turn (a hold only delays it), and a receipt Paseo keeps pending: the mediator voids that delivery after a minute, so the lead may get its notes twice (server/mediator.ts says so). Paseo takes a message id once per agent, as server/mediator.ts says of Paseo 0.21.
+Leaves out: a lead or a note that changes in the middle of a look, fyi notes (held as plain ones), hosts out of reach, a turn hook that dies between giving its block and writing its delivered lines (the lead gets those notes again: at least once), and a receipt Paseo keeps pending: the mediator voids that delivery after a minute, so the lead may get its notes twice (server/mediator.ts says so). Paseo takes a message id once per agent, as server/mediator.ts says of Paseo 0.21.
 
-Last run: 4781 states, 45516 steps, no rule broken; 4 planted bugs caught.
+Last run: 4654 states, 30075 steps, no rule broken; 5 planted bugs caught.
 
 ## road
 

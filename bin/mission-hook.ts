@@ -6,6 +6,8 @@
 //   mission-hook stop           Stop: a lead with a ready leg and nothing to wait on goes on (the goal loop), and a
 //                               WAITING report with no road goes back to the lead; one of them, once for a turn.
 //                               With --hold-only: the goal loop alone (the mission plugin of Paseo sends the road nudge)
+//   mission-hook prompt         UserPromptSubmit: a lead's held mail (mediator on) goes into the turn that starts now,
+//                               whatever started it; a note never starts a turn of its own (quiet-mail)
 // A hook never stops a session by a fault of its own: each error ends with exit 0 and no output.
 export {};  // a module, so it may wait at the top
 
@@ -25,6 +27,28 @@ try {
       // a lead of the daemon beside this home has its record there (otherHome, while that daemon runs)
       const base = loadConfig(process.env);
       if (isLeadAgent({ ...base, otherHome: besideRunning(process.env, base.paseoHome) }, process.env.PASEO_AGENT_ID ?? "", process.env.HOME ?? "")) out = g.keysDeny();
+    }
+  }
+  else if (event === "prompt") {
+    const env = process.env, id = env.PASEO_AGENT_ID ?? "";
+    // a session outside Paseo is no lead: nothing more is loaded for it
+    if (id !== "") {
+      const [{ loadConfig }, hooks, d] = await Promise.all([import("../server/core/config.ts"), import("../server/core/hooks.ts"), import("../server/daemon-port.ts")]);
+      const cfg = loadConfig(env);
+      if (cfg.mediator === "on") {
+        // a lead of Mission's own daemon has its record in that daemon's home (as the Stop hook reads it)
+        const { live, own } = d.daemonHomes(env), other = d.otherHomeOf(cfg.paseoHome, live, own);
+        const L = hooks.mailLeadIn(cfg, id, other === "" ? [cfg.paseoHome] : [cfg.paseoHome, other]);
+        if (L) {
+          const { mailForTurn } = await import("../server/mediator.ts");
+          // the turn gets the block first, then the ledger says so (at least once: never a note marked and not given). A
+          // write that fails (Claude closed its end) gives nothing, so nothing is marked (codex round 1)
+          await mailForTurn({ ledgerDir: cfg.ledgerDir, project: L.project, mission: L.mission, give: (text) => new Promise<boolean>((ok) => {
+            process.stdout.once("error", () => ok(false));
+            process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } }), (e) => ok(e == null));
+          }) });
+        }
+      }
     }
   }
   else if (event === "stop" || event === "session-start") {

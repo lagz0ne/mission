@@ -7,7 +7,7 @@ import type { Config } from "./config.ts";
 import { agentFiles, agentRecords } from "./ctx.ts";
 import { S } from "./jq.ts";
 import { type Leg, type Line, legs, lstate, namedFor, readLedger, wordFor } from "./ledger.ts";
-import { ownerOf } from "./who.ts";
+import { leadOf as bornLead, ownerOf, soleLead } from "./who.ts";
 
 export interface Lead { project: string; mission: string }
 /** The mission of a lead, from the labels of its agent; null for each other agent. */
@@ -157,6 +157,21 @@ const leadByRecord = (cfg: Config, agentId: string): Lead | null => leadOf(agent
 /** The same over more than one home of Paseo: the first home that has a record of the agent names its mission. */
 const leadIn = (cfg: Config, agentId: string, homes: readonly string[]): Lead | null => {
   for (const home of homes) { const all = agentRecords({ ...cfg, paseoHome: home, otherHome: "" }, agentId); if (all.length > 0) return leadOf(all[0].labels); }
+  return null;
+};
+
+/** The mission whose held mail a prompt of this agent takes (quiet-mail): its one record, not archived, is a lead by
+ *  birth, as who.ts counts one (level 2): mission start tagged it for the mission, or it is the mission's only open lead
+ *  here and steered a leg of it. A label the agent set on itself takes no mail (codex round 1). Else null. */
+export const mailLeadIn = (cfg: Config, agentId: string, homes: readonly string[]): Lead | null => {
+  for (const home of homes) {
+    const c = { ...cfg, paseoHome: home, otherHome: "" }, all = agentRecords(c, agentId), r = all[0];
+    if (r === undefined) continue;
+    const L = all.length === 1 && r.archivedAt == null ? leadOf(r.labels) : null;
+    if (L === null) return null;
+    const m = { p: L.project, s: L.mission };
+    return bornLead(r, `${m.p}/${m.s}`, soleLead({ cfg: c }, r, m)) ? L : null;
+  }
   return null;
 };
 
