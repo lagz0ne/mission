@@ -10,6 +10,9 @@ Duke has not yet agreed to this page.
 
 Mode: mediator (2026-12-22), the human's word through mediator-2 (12-21): a lead and one doer.
 Doer: 0b2c27a9-60b1-459a-8ec5-9dd02a3dff15 (2026-12-22).
+On 2026-12-23 Duke asked the lead to keep feeding his requests through Mission to the doer.
+Record each request on the road as it arrives. Keep the current request and the next one clear for the doer.
+The doer owns implementation and tests. The lead coordinates, reviews the evidence and reports back to Duke.
 Owns: Mission's embedded Paseo (the private daemon, its server, the client pin, the CLI built on it), since 2026-12-22.
 Duke, 2026-12-22: "yo'll own the mission embedded from now on. Let's do such, and do update asap"; earlier "Updates: B, roll
 when idle": tested updates roll out by themselves when the daemon is idle, keeping work and provider settings, with a rollback.
