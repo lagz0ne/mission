@@ -294,6 +294,13 @@ const click = async (one: HTMLElement | undefined) => {
   await act(async () => one.click());
 };
 
+// One click must start closing promptly. Base UI keeps the popup mounted through its exit transitions.
+const closeDialog = async () => {
+  await click(button("Close"));
+  await expect.poll(() => dialog()?.hasAttribute("data-closed") ?? true).toBe(true);
+  await expect.poll(dialog, { timeout: 5000 }).toBeNull();
+};
+
 /** Fills the mission's form and sends it; its Doer off unless `doer` (a test of the doer's step turns it on). */
 async function fill(box: HTMLFormElement | null, slug: string, goal: string, doer = false) {
   const slugBox = box?.querySelector<HTMLInputElement>('[name="slug"]');
@@ -467,8 +474,7 @@ test("a board slow to show the mission: the dialog says so and opens it anyway; 
   await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
 
   // shut while it waits: it goes on; opened again, it shows the steps still, with Start off
-  await click(button("Close"));
-  await expect.poll(dialog).toBeNull();
+  await closeDialog();
   await open(element);
   await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
   expect(button("Start")?.disabled).toBe(true);
@@ -486,8 +492,7 @@ test("a board slow to show the mission: the dialog says so and opens it anyway; 
   await expect.poll(() => button("Start")?.disabled).toBe(false);
   expect(steps()).toEqual([]);
   server.controller(missions).set(row("slow"));
-  await click(button("Close"));
-  await expect.poll(dialog).toBeNull();
+  await closeDialog();
 
   // one made with the dialog shut: ready, it stays where the human is, and the dialog opens blank
   await router.navigate({ to: "/" });
@@ -495,8 +500,7 @@ test("a board slow to show the mission: the dialog says so and opens it anyway; 
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
   await fill(form(), "later", "a goal");
   await expect.poll(steps).toEqual(["new done", "lead waiting", "board later"]);
-  await click(button("Close"));
-  await expect.poll(dialog).toBeNull();
+  await closeDialog();
   fake.tell({ kind: "upsert", entry: lead("later") });
   server.controller(missions).set(row("later"));
   await expect.poll(() => tab.controller(making).get()?.step).toBe("ready");
@@ -520,8 +524,7 @@ test("a create that fails with the dialog shut: opened again, the failed step an
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
   await fill(form(), "held-fail", "a goal");
   await expect.poll(steps).toEqual(["new waiting", "lead later", "board later"]);
-  await click(button("Close"));
-  await expect.poll(dialog).toBeNull();
+  await closeDialog();
 
   // mission new says no while the dialog is shut
   held.get("held-fail")?.({ kind: "ran", code: 1, out: "", err: "mission: held-fail is taken\n" });
@@ -534,8 +537,7 @@ test("a create that fails with the dialog shut: opened again, the failed step an
   expect(button("Start")?.disabled).toBe(false);
 
   // shut and opened again: still there, until it is put away
-  await click(button("Close"));
-  await expect.poll(dialog).toBeNull();
+  await closeDialog();
   await open(element);
   await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
   await click(button("Put it away"));
@@ -970,8 +972,7 @@ for (const slug of ["retry-tell", "retry-start"]) {
       fake.tell({ kind: "upsert", entry: lead(slug) });
       await expect.poll(steps).toEqual(["new done", "lead done", "doer failed", "board later"]);
 
-      await click(button("Close"));
-      await expect.poll(dialog).toBeNull();
+      await closeDialog();
       await open(element);
 
       expect(button("Start")).toBeUndefined();
