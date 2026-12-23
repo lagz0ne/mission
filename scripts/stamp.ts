@@ -15,6 +15,7 @@ export function stampOf(root = ROOT): string {
   const dir = join(root, "server", "core"), h = createHash("sha256");
   for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts")).sort()) h.update(f + "\0").update(readFileSync(join(dir, f))).update("\0");
   h.update("shared/names.ts\0").update(readFileSync(join(root, "shared", "names.ts"))).update("\0");
+  h.update("server/names-file.ts\0").update(readFileSync(join(root, "server", "names-file.ts"))).update("\0");
   return h.digest("hex").slice(0, 16);
 }
 export const stampText = (stamp: string): string => `// The mark of the core code. Written by scripts/stamp.ts; do not change it by hand.\nexport const STAMP = "${stamp}";\n`;

@@ -14,7 +14,10 @@ import { appendLines } from "./core/append.ts";
 export const disk = resource({
   label: "host.disk",
   factory: (): Host => ({
-    read: (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },
+    read: (p, strict) => {
+      try { return readFileSync(p, "utf8"); }
+      catch (e) { if (strict && !(e instanceof Error && "code" in e && e.code === "ENOENT")) throw e; return null; }
+    },
     size: (p) => { try { return statSync(p).size; } catch { return -1; } },
     mtime: (p) => { try { return statSync(p).mtimeMs; } catch { return null; } },
     exists: (p) => existsSync(p),
@@ -25,7 +28,7 @@ export const disk = resource({
     append: (p, text) => { if (p.endsWith(".jsonl")) appendLines(p, text); else { mkdirSync(dirname(p), { recursive: true }); appendFileSync(p, text); } },
     write: (p, text) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); },
     mkdir: (p) => { mkdirSync(p, { recursive: true }); },
-    stat: (p) => { try { const s = statSync(p); return { mtime: s.mtimeMs, ctime: s.ctimeMs, size: s.size, ino: s.ino }; } catch { return null; } },
+    stat: (p) => { try { const s = statSync(p); return { mtime: s.mtimeMs, ctime: s.ctimeMs, size: s.size, dev: s.dev, ino: s.ino }; } catch { return null; } },
     replace: (p, text) => {
       const tmp = `${p}.${process.pid}.tmp`;
       try { mkdirSync(dirname(p), { recursive: true }); writeFileSync(tmp, text); renameSync(tmp, p); } catch { try { unlinkSync(tmp); } catch { /* none */ } }

@@ -12,7 +12,8 @@ import { cmdCard, cmdNews } from "./news-card.ts";
 import { connect, PaseoFail, type PaseoPort, remember } from "./port.ts";
 import { cmdRules } from "./rules.ts";
 import { USAGE } from "./texts.ts";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { ledgerIdAt, namesFileAt, nodeLook } from "../names-file.ts";
+import { existsSync, realpathSync } from "node:fs";
 import { missionCheck, type Names, nameStep, parseNames } from "../../shared/names.ts";
 
 export interface Deps {
@@ -56,16 +57,21 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
   };
   try {
     // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
-    const dir = deps.cfg.ledgerDir;
-    let text: string | null = null;
-    try { text = readFileSync(`${dir}/names.json`, "utf8"); } catch (x) { if (!(x instanceof Error && "code" in x && x.code === "ENOENT")) throw new Die("names.json cannot be read. Mend it by hand."); }
+    // Resolve parents through the filesystem before any ledger helper uses path.join.
+    let dir = deps.cfg.ledgerDir;
+    if (dir.split("/").includes("..") && existsSync(dir)) {
+      dir = realpathSync.native(dir);
+      c.cfg = { ...c.cfg, ledgerDir: dir };
+    }
+    const file = namesFileAt(dir);
+    if ("error" in file) throw new Die(file.error);
+    const { text } = file;
     let names: Names = {};
     try { names = parseNames(text); } catch (x) { throw new Die(x instanceof Error ? x.message : String(x)); }
     // an agent gives the key: its labels, grants and tokens are of keys
     c.names = names;
     // keysOnly: a call of the stdio mission tools with no agent id (bin/run.ts): it gives keys, with no more rights
-    const look = { exists: existsSync, list: (p: string): string[] | null => { try { return readdirSync(p); } catch { return null; } } };
-    const step = nameStep(argv, names, (k) => existsSync(`${dir}/${k}.jsonl`), { agent: (deps.agentId ?? "") !== "", keysOnly: deps.keysOnly === true, isMission: missionCheck(look, dir, deps.cfg.projects) });
+    const step = nameStep(argv, names, (k) => existsSync(`${dir}/${k}.jsonl`), { agent: (deps.agentId ?? "") !== "", keysOnly: deps.keysOnly === true, ledgerId: ledgerIdAt(dir), isMission: missionCheck(nodeLook, dir, deps.cfg.projects) });
     if (step.refuse) throw new Die(step.refuse);
     if (step.line) c.w(step.line);
     const cmd = Object.hasOwn(COMMANDS, step.argv[0] ?? "") ? COMMANDS[step.argv[0] ?? ""] : null;

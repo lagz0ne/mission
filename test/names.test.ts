@@ -3,7 +3,7 @@
 // and cmds/mission.ts (src/mission).
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { maybeThere, missionCheck, nameStep, parseNames } from "../shared/names.ts";
@@ -119,6 +119,22 @@ describe("names.json, read", () => {
 
 for (const [core, cmd] of CORES) {
   describe(`names.json through ${core}`, () => {
+    test("parent traversal follows a symlink to the ledger directory", () => {
+      const w = world();
+      mkdirSync(join(w.home, "other"));
+      symlinkSync(join(w.led, "create"), join(w.home, "other", "link"));
+      const r = runAs(cmd, w, { MISSION_LEDGER_DIR: `${w.home}/other/link/..` }, "road", "create/production-readiness");
+      expect(r.out).toContain("create/production-readiness (create/throughput)");
+    });
+    test("another spelling of a merged ledger cannot run its checks", () => {
+      const w = world();
+      if (!existsSync(join(w.led, "create", "Gym.jsonl"))) symlinkSync("gym.jsonl", join(w.led, "create", "Gym.jsonl"));
+      expect(run(cmd, w, "ledger", "create/Gym", "--verify").err).toContain("create/gym");
+      const distinct = world();
+      if (existsSync(join(distinct.led, "create", "Gym.jsonl"))) return;
+      writeFileSync(join(distinct.led, "create", "Gym.jsonl"), "");
+      expect(run(cmd, distinct, "ledger", "create/Gym", "--verify").err).not.toContain("create/gym");
+    });
     test("the shown name leads to the key, and the road shows it first", () => {
       const w = world(), r = run(cmd, w, "road", "create/production-readiness");
       expect(r.code).toBe(0);

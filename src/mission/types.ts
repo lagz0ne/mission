@@ -86,7 +86,7 @@ export interface CheckRun { rc: number; out: string; notRun?: string; evidence?:
 
 export interface Host {
   /** the text of a file, or null when it cannot be read */
-  read(path: string): string | null;
+  read(path: string, strict?: boolean): string | null;
   /** the size of a file in bytes, or -1 when there is none */
   size(path: string): number;
   /** the time of the last change, in ms, or null */
@@ -103,7 +103,7 @@ export interface Host {
   mkdir(path: string): void;
   /** the times of the last change of the text (mtime) and of the file (ctime: also a chmod, a rename, a set time), in
    *  ms with their fraction, its size and inode; null when there is none */
-  stat(path: string): { mtime: number; ctime: number; size: number; ino: number } | null;
+  stat(path: string): { mtime: number; ctime: number; size: number; dev?: number; ino: number } | null;
   /** writes a whole file by a new file and a rename: a reader sees the old text or the new, never half; best effort */
   replace(path: string, text: string): void;
   /** sha256 of the bytes of a regular file, in hex; null when it is no regular file or cannot be read */
