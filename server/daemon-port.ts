@@ -6,9 +6,10 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { LEAD_POINTER } from "./both-port.ts";
 import { manyPort } from "./many-port.ts";
+import { terminalVisibility } from "./terminal-visibility.ts";
 import { type Config, configPath } from "./core/config.ts";
 import type { LeadSession, RunRequest as LeadRun } from "mission-core/types.ts";
-import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "./core/port.ts";
+import type { PaseoPort, PortAgent, PortSchedule, PortTerminal, PortWorkspace } from "./core/port.ts";
 
 const hours = (ms: number): string => {
   const parts: string[] = []; let rest = ms;
@@ -120,6 +121,7 @@ export async function daemonClient(cfg: Config, env: Record<string, string | und
 
 /** The port over one client of a daemon: a client of the daemon itself, or one routed to a host through it (hostPort). */
 export function portOn(c: any): PaseoPort {
+  const visible = terminalVisibility((id) => c.fetchWorkspace(id, { timeout: 3000 }), Date.now);
   /** every page of a list */
   const pages = async (fetch: (page: object) => Promise<any>): Promise<any[]> => {
     const all: any[] = []; let cursor: string | undefined;
@@ -285,7 +287,8 @@ export function portOn(c: any): PaseoPort {
     // no folder and no workspace: every terminal of the daemon
     listTerminals: () => as("Failed to list terminals", async () => {
       const r = await c.listTerminals();
-      return (r.terminals ?? []).map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), workspaceId: String(x.workspaceId ?? ""), cwd: String(x.cwd ?? ""), createdAt: String(x.createdAt ?? "") }));
+      const rows = (r.terminals ?? []).map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), workspaceId: String(x.workspaceId ?? ""), cwd: String(x.cwd ?? ""), createdAt: String(x.createdAt ?? "") }));
+      return visible<PortTerminal>(rows);
     }),
     captureTerminal: (id) => as("Failed to capture terminal", async () => (await c.captureTerminal(id, { stripAnsi: true })).lines.map(String)),
     typeTerminal: (id, data) => as("Failed to send to terminal", async () => { c.sendTerminalInput(id, { type: "input", data }); }),

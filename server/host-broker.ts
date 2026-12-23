@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 
 import { BROKER, BROKER_ASK, BROKER_FAILED, BROKER_OK } from "./broker.ts";
 import { brokerPool, dialTunnel, toLocal, type Pool } from "./pool.ts";
+import { brokerMetadata } from "./terminal-visibility.ts";
 import { openTunnel, routedClient, type Tunnel } from "./tunnel-client.ts";
 
 /** sh on the host: node 18 or later, else bun, runs the code given as $1 with the two ports */
@@ -20,6 +21,12 @@ export interface HostBroker { leadPort: number; poolPort: number; ended: Promise
 export async function brokerWorkspace(rc: any, dir: string, fresh = ""): Promise<string> {
   const r = await rc.createWorkspace({ source: { kind: "directory", path: dir }, title: "mission broker", background: true, idempotencyKey: "mission-broker:" + dir + (fresh ? ":" + fresh : "") });
   if (!r?.workspace?.id) throw new Error("no workspace for the broker on " + dir + ": " + String(r?.error ?? "no reason"));
+  // Keep the create request identical for Paseo's idempotency key. Tag reused workspaces too.
+  const ws = r.workspace;
+  if (ws.background === true && !ws.archivingAt && ws.metadata?.["mission.internal"] !== brokerMetadata["mission.internal"]) {
+    // A metadata failure must not take the host down or prevent the archived-workspace retry.
+    try { await rc.setWorkspaceMetadata(ws.id, brokerMetadata); } catch { /* retry on the next start */ }
+  }
   return String(r.workspace.id);
 }
 

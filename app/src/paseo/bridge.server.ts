@@ -1,4 +1,5 @@
 import type { HostWords } from "@repo/server/host-list.ts";
+import { terminalVisibility } from "@repo/server/terminal-visibility.ts";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { capsule, channel, operation, type Operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
@@ -1885,13 +1886,35 @@ export const dirRefusal = operation({
 /** The calls whose answer is the daemon's config. */
 const configCalls = new Set(["getDaemonConfig", "patchDaemonConfig"]);
 
+const terminalList = z.looseObject({
+  terminals: z.array(z.looseObject({ workspaceId: z.nullish(z.string()) })),
+});
+
+/** Filter the daemon's answer before any terminal titles go to the tab. */
+const visibleTerminals = resource({
+  label: "paseo.server.visibleTerminals",
+  depends: { link },
+  factory: async ({ link }, { clock }) => {
+    const visible = terminalVisibility(
+      (id, server) => link.call("fetchWorkspace", [id, { timeout: 3000 }], server),
+      () => clock.currentTimeMillis(),
+    );
+    return async (args: readonly unknown[], server?: string) => {
+      const value = await link.call("listTerminals", args, server);
+      const read = terminalList.safeParse(value);
+      if (!read.success) return value;
+      return { ...read.data, terminals: await visible(read.data.terminals, server) };
+    };
+  },
+});
+
 /** A call of the daemon's client for a tab: what the daemon gave, or why not. */
 export const callOf = operation({
   label: "paseo.server.call",
   input: paseoApi["daemon.call"].input,
-  depends: { link, hostRefusal, patchRefusal, configShown, dirRefusal },
+  depends: { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals },
   run: async (
-    { link, hostRefusal, patchRefusal, configShown, dirRefusal },
+    { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals },
     { input: { method, args, server } },
   ) => {
     if (!calls.has(method)) {
@@ -1908,7 +1931,9 @@ export const callOf = operation({
           : await dirRefusal.run({ input: { method, args, server } });
     if (refused !== "") return { kind: "failed", error: refused } as const;
 
-    return link.call(method, args, server).then(
+    const reply =
+      method === "listTerminals" ? visibleTerminals(args, server) : link.call(method, args, server);
+    return reply.then(
       // the daemon's config, its secrets hidden
       (value: unknown) =>
         ({
