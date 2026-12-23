@@ -394,10 +394,13 @@ body:has([data-moved]) [data-under] {
   transition: none;
 }
 
-/* An agent at work (src/components/working-ring.tsx): the ring turns, by its transform only, so the compositor draws
-   it and the page does no layout or paint (skills animate, animation-performance); linear, as constant motion is. */
-.working-ring {
-  animation: working-turn 0.8s linear infinite;
+/* Match the speed across the loop seam, picking up pace through the middle of the orbit. */
+.working-dots {
+  color: #b17c00;
+  animation: working-turn 1s cubic-bezier(0.35, 0.22, 0.65, 0.78) infinite;
+}
+.dark .working-dots {
+  color: #ffe228;
 }
 @keyframes working-turn {
   to {
@@ -451,7 +454,7 @@ body:has([data-moved]) [data-under] {
     animation: none;
   }
 
-  .working-ring {
+  .working-dots {
     animation: none;
   }
 

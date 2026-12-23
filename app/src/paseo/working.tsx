@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { chatCard } from "@/components/chat-chip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { WorkingRing } from "@/components/working-ring";
+import { WorkingDots } from "@/components/working-dots";
 
 import { bridge } from "./bridge";
 import type { Agent } from "./contract";
@@ -35,7 +35,7 @@ function Strip({ since }: { since: string }) {
   const start = Date.parse(since);
   return (
     <div data-working role="status" className={chatCard}>
-      <WorkingRing />
+      <WorkingDots />
       <span className="sr-only">Working</span>
       {Number.isNaN(start) ? null : (
         <span

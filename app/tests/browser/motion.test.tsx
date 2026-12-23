@@ -11,9 +11,12 @@ import { createScope } from "@tinkered/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { cdp } from "vite-plus/test/browser";
+import type {} from "vite-plus/test/browser-playwright";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { WorkingDots } from "@/components/working-dots";
 import { shell } from "@/shell";
 import { switchType } from "@/shell/state";
 
@@ -239,4 +242,52 @@ test("a view transition only from one mission to another", async () => {
   expect(types("", "/m/demo/a")).toBe(false);
 
   await close();
+});
+
+test("the yellow work dots turn together without moving the timer and stay still with reduced motion", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const motion = (value: string) =>
+    cdp().send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value }],
+    });
+
+  try {
+    await motion("no-preference");
+    await act(async () =>
+      root.render(
+        <div className="flex">
+          <WorkingDots />
+          <span>1m 15s</span>
+        </div>,
+      ),
+    );
+    const dots = host.querySelector("svg");
+    const timer = host.querySelector("span");
+    if (!dots || !timer) throw new Error("missing work indicator");
+    const left = timer.getBoundingClientRect().left;
+    const animations = () => dots.getAnimations({ subtree: true });
+    expect(animations()).toHaveLength(1);
+    const turn = animations()[0];
+    if (!(turn?.effect instanceof KeyframeEffect)) throw new Error("missing turn");
+    expect(turn.effect.target).toBe(dots);
+    expect(movesOf(turn.effect.getKeyframes())).toEqual(["transform"]);
+    expect(turn.effect.getTiming().iterations).toBe(Infinity);
+    turn.pause();
+    turn.currentTime = 350;
+    expect(timer.getBoundingClientRect().left).toBe(left);
+    expect(getComputedStyle(dots).color).toBe("rgb(177, 124, 0)");
+    host.classList.add("dark");
+    expect(getComputedStyle(dots).color).toBe("rgb(255, 226, 40)");
+
+    await motion("reduce");
+    await expect.poll(() => animations().length).toBe(0);
+    expect(dots.checkVisibility()).toBe(true);
+    expect(timer.getBoundingClientRect().left).toBe(left);
+  } finally {
+    await cdp().send("Emulation.setEmulatedMedia", { features: [] });
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });
