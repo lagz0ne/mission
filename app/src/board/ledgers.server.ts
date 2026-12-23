@@ -183,6 +183,29 @@ export const retiredOf = operation({
   },
 });
 
+/**
+ * When an ask was answered: the newest human: note on its leg after it was last asked (`asked`, the leg's last line),
+ * as the board writes one (answerOf), or a lead or the chat passes one on; none, no field. The leg asked again (a new
+ * since, or a follow-up ask line) is open again.
+ */
+export const answeredOf = operation({
+  label: "ledgers.answered",
+  depends: { text },
+  run: (
+    { text: t },
+    { input }: { input: { lines: readonly Line[]; leg: string; asked: string } },
+  ) => {
+    const said = input.lines.findLast(
+      (l) =>
+        l.kind === "note" &&
+        l.leg === input.leg &&
+        /^human:/i.test(t.S(l.text)) &&
+        t.S(l.t) > input.asked,
+    );
+    return said ? { answered: t.S(said.t) } : {};
+  },
+});
+
 export const missionOf = operation({
   label: "ledgers.mission",
   input: z.object({ project: z.string(), slug: z.string(), file: z.string() }),
@@ -200,6 +223,7 @@ export const missionOf = operation({
     retiredOf,
     hostOf,
     openOf,
+    answeredOf,
   },
   run: (d, { input }) => {
     const lines = d.readLedger.run({ input: input.file });
@@ -208,6 +232,8 @@ export const missionOf = operation({
       state: d.stateOf.run({ input: l.state }),
       text: l.text == null ? "" : d.text.S(l.text),
       since: l.since,
+      // an ask with its answer on the leg (b-answered): when it came; it stays an ask until its lead moves it on
+      ...(l.state === "ask" ? d.answeredOf.run({ input: { lines, leg: l.leg, asked: l.at } }) : {}),
       // depth (12-14): the leg it is under and the legs it waits on, when there are any
       ...(l.under == null ? {} : { under: l.under }),
       ...(l.waits.length === 0 ? {} : { waits: l.waits }),
@@ -306,6 +332,7 @@ export const readBoard = operation({
               leg: l.leg,
               text: l.text,
               since: l.since,
+              ...(l.answered === undefined ? {} : { answered: l.answered }),
             })),
         ),
     );

@@ -18,6 +18,8 @@ export const leg = z.object({
   since: z.string(),
   under: z.optional(z.string()),
   waits: z.optional(z.array(z.string())),
+  /** An ask whose answer is on its leg (a human: note after since): when it came. Left out when none. */
+  answered: z.optional(z.string()),
 });
 
 export type Leg = z.infer<typeof leg>;
@@ -86,6 +88,8 @@ export const ask = z.object({
   leg: z.string(),
   text: z.string(),
   since: z.string(),
+  /** When its answer came (the leg's answered), left out when none. */
+  answered: z.optional(z.string()),
 });
 
 export type Ask = z.infer<typeof ask>;

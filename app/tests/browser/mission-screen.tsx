@@ -51,6 +51,9 @@ export const leg = (
   ...more,
 });
 
+/** When the stand-in ledger says an answer came: after every leg's made-up since. */
+export const answeredAt = "2026-12-11T11:00:00Z";
+
 /** A mission of the project "mission". */
 export const mission = (slug: string, legs: Leg[]): Mission => ({
   project: "mission",
@@ -376,9 +379,18 @@ export async function openMission(
         run: async (_, { input }) => {
           answers.push(`${input.leg}: ${input.text}`);
           await given.answerHold?.held;
-          return given.answerRefuses
-            ? ({ kind: "refused", why: given.answerRefuses } as const)
-            : ({ kind: "noted" } as const);
+          if (given.answerRefuses) return { kind: "refused", why: given.answerRefuses } as const;
+
+          // as the ledger: the human: note on the leg makes its ask answered (the board's leg.answered)
+          for (const one of write.get().filter((m) => m.slug === input.slug)) {
+            write.set({
+              ...one,
+              legs: one.legs.map((l) =>
+                l.leg === input.leg && l.state === "ask" ? { ...l, answered: answeredAt } : l,
+              ),
+            });
+          }
+          return { kind: "noted" } as const;
         },
       }),
       "mission.run": operation({

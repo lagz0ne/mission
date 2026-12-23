@@ -335,6 +335,75 @@ test("what waits on the human is every leg in state ask", async () => {
   await server.close();
 });
 
+test("an ask is answered by a human: note on its leg after it was asked; asked again, it is open again", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
+  cpSync(fixtures, dir, { recursive: true });
+  const file = `${dir}/alpha/temuro-gozako.jsonl`;
+  const add = (line: object) => appendFileSync(file, `${JSON.stringify(line)}\n`);
+  const { server, tab } = await joined(dir);
+  const lodu = async () => {
+    const got = await tab.run(board.api["board.read"], { input: {} });
+    const ask = got.asks.find((one) => one.slug === "temuro-gozako" && one.leg === "lodu");
+    const leg = got.projects
+      .find((p) => p.name === "alpha")
+      ?.missions.find((m) => m.slug === "temuro-gozako")
+      ?.legs.find((l) => l.leg === "lodu");
+    return { ask: ask?.answered, leg: leg?.answered };
+  };
+
+  // a human: note from before it was asked, and a lead's own note after: not its answer
+  add({ t: "2026-11-30T16:00:00Z", by: "human", kind: "note", leg: "lodu", text: "human: old" });
+  add({ t: "2026-12-01T09:00:00Z", by: "lead", kind: "note", leg: "lodu", text: "still waits" });
+  add({
+    t: "2026-12-01T09:30:00Z",
+    by: "human",
+    kind: "note",
+    leg: "wonago",
+    text: "human: other leg",
+  });
+  expect(await lodu()).toEqual({ ask: undefined, leg: undefined });
+
+  // the answer, as a lead passes one on from the chat: by the lead, its text a human: note
+  add({ t: "2026-12-01T10:00:00Z", by: "lead", kind: "note", leg: "lodu", text: "human: yes" });
+  expect(await lodu()).toEqual({ ask: "2026-12-01T10:00:00Z", leg: "2026-12-01T10:00:00Z" });
+
+  // a follow-up ask line on the same leg (no now between: the same since): a new question, open again
+  add({
+    t: "2026-12-01T10:10:00Z",
+    by: "lead",
+    kind: "leg",
+    leg: "lodu",
+    state: "ask",
+    text: "and the size?",
+  });
+  expect(await lodu()).toEqual({ ask: undefined, leg: undefined });
+  add({ t: "2026-12-01T10:20:00Z", by: "human", kind: "note", leg: "lodu", text: "Human: small" });
+  expect(await lodu()).toEqual({ ask: "2026-12-01T10:20:00Z", leg: "2026-12-01T10:20:00Z" });
+
+  // the same leg asked again (its lead moved it on, then asked once more): a new since, open again
+  add({
+    t: "2026-12-01T10:30:00Z",
+    by: "lead",
+    kind: "leg",
+    leg: "lodu",
+    state: "now",
+    text: "on it",
+  });
+  add({
+    t: "2026-12-01T11:00:00Z",
+    by: "lead",
+    kind: "leg",
+    leg: "lodu",
+    state: "ask",
+    text: "again?",
+  });
+  expect(await lodu()).toEqual({ ask: undefined, leg: undefined });
+
+  await tab.close();
+  await server.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("one mission in full: each leg with its goal, notes and streams; no such ledger is missing", async () => {
   const { server, tab } = await joined(fixtures);
   const got = await tab.run(board.api["mission.read"], {

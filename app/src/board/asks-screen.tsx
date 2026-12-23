@@ -13,6 +13,7 @@ import { leadOf } from "@/paseo/lead-of";
 import { Permits } from "@/paseo/permits";
 import { TopBar } from "@/shell/top-bar";
 
+import { answerSays, unsent } from "./answer";
 import { answerAndKeep, keptAnswers } from "./answer-kept";
 import { AnswerSaid, AskText } from "./ask-view";
 import { answerMax, type Leg } from "./contract";
@@ -53,6 +54,9 @@ function Outcome({ done }: { done: Done }) {
 
 /** An ask an answer goes to: its mission, its leg, and when the leg was asked. */
 type AskKey = { project: string; slug: string; leg: string; since: string };
+
+/** An ask as its leg says it: its key, and when its answer came (the server's answered; none when none). */
+export type AskOf = AskKey & { answered?: string };
 
 /**
  * The answers typed and not taken yet, by ask (its mission, leg and when it was asked, joined by new lines): every place that shows
@@ -120,9 +124,9 @@ const answerFromDraft = operation({
 /**
  * The answer, then the box: Enter sends, Shift+Enter breaks the line. The answer goes on the leg, then to the lead
  * (`agent`) when one runs; with none, the next lead finds it there. Once on the leg it stays in sight, labelled, under
- * the question; `answered` (it reached where it goes) shows it waits on the lead, with no box.
+ * the question. Answered (answerSays) says it waits on the lead; the box stays, so the human can answer again.
  */
-export function Answer(props: { ask: AskKey; agent: string; answered?: boolean }) {
+export function Answer(props: { ask: AskOf; agent: string }) {
   const { project, slug, leg, since } = props.ask;
   // a run of its own for each ask: a caller keys its line by the leg's name alone, so another mission's leg of that
   // name, or the leg asked again (a new since), would show the last answer and its outcome under the new question
@@ -130,7 +134,10 @@ export function Answer(props: { ask: AskKey; agent: string; answered?: boolean }
 }
 
 /** Answer's body, for one ask: the run it sends, what it kept, and the box. */
-function AnswerTo({ ask, agent, answered }: { ask: AskKey; agent: string; answered?: boolean }) {
+function AnswerTo({ ask, agent }: { ask: AskOf; agent: string }) {
+  const says = useResource(answerSays);
+  const done = says.shown(ask, useData(unsent));
+  const { answered: _at, ...to } = ask;
   const send = useRun(answerFromDraft);
   const type = useRun(draftAnswer);
   // what is typed for this ask, kept by ask: the same in each place that shows it
@@ -139,26 +146,25 @@ function AnswerTo({ ask, agent, answered }: { ask: AskKey; agent: string; answer
   // on its way from any box of this ask: this one waits too
   const sending = useData(answerSending, (all) => all.includes(key));
   // the last text the leg kept for this ask: a refused resend leaves it, a newer kept one takes its place
-  const kept = useData(keptAnswers.of(ask))?.text ?? "";
+  const kept = useData(keptAnswers.of(to))?.text ?? "";
 
   return (
     <>
       <AnswerSaid text={kept} />
-      {answered ? (
+      {done ? (
         <p data-answered className="text-xs text-muted-foreground">
           Answered, waits on the lead
         </p>
-      ) : (
-        <AnswerBox
-          leg={ask.leg}
-          draft={draft}
-          onType={(text) => type.run({ input: { key, text } })}
-          placeholder={agent ? "Answer" : "Answer, for its next lead"}
-          pending={sending || send.status === "pending"}
-          done={send.data}
-          onSend={(typed) => send.run({ input: { ...ask, text: typed.trim(), agent, typed } })}
-        />
-      )}
+      ) : null}
+      <AnswerBox
+        leg={ask.leg}
+        draft={draft}
+        onType={(text) => type.run({ input: { key, text } })}
+        placeholder={done ? "Answer again" : agent ? "Answer" : "Answer, for its next lead"}
+        pending={sending || send.status === "pending"}
+        done={send.data}
+        onSend={(typed) => send.run({ input: { ...to, text: typed.trim(), agent, typed } })}
+      />
     </>
   );
 }
@@ -227,6 +233,7 @@ function Ask({
   leg: Leg;
   lead: string;
 }) {
+  const ask = { project, slug, leg: leg.leg, since: leg.since, answered: leg.answered };
   return (
     <li
       data-ask={`${project}/${slug} ${leg.leg}`}
@@ -245,14 +252,25 @@ function Ask({
           <LegIcon state="ask" className="size-4" />
           <span className="truncate">{leg.leg}</span>
         </span>
-        <span className="ml-auto">
+        <span className="ml-auto flex shrink-0 items-baseline gap-2">
+          <AnsweredMark ask={ask} />
           <Age at={leg.since} />
         </span>
       </span>
       <AskText text={leg.text} />
-      <Answer ask={{ project, slug, leg: leg.leg, since: leg.since }} agent={lead} />
+      <Answer ask={ask} agent={lead} />
     </li>
   );
+}
+
+/** "Answered" at the right end of an ask's row, while it shows as answered (answerSays); else nothing. */
+export function AnsweredMark({ ask }: { ask: AskOf }) {
+  const says = useResource(answerSays);
+  return says.shown(ask, useData(unsent)) ? (
+    <span data-answered-mark className="text-xs text-foreground">
+      Answered
+    </span>
+  ) : null;
 }
 
 /** A mission's asks, in road order. It reads its own mission, so it draws again only when that changes. */

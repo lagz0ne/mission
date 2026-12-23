@@ -3,7 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import { pictures } from "@/paseo/feed";
 
-import { click, leg, mission, openMission } from "./mission-screen";
+import { answeredAt, click, leg, mission, openMission } from "./mission-screen";
 
 // The ask in the chat (b-ask-chat: the human could not find an ask from the chat view): over the composer, one line a
 // leg that waits on the human; it opens to the question and a box; answered, it says it waits on the lead.
@@ -58,17 +58,53 @@ test("over the composer, one line an ask; it opens to the question and its box; 
   box.value = "The round one";
   await act(async () => box.form?.requestSubmit());
 
-  // answered: the leg keeps it, and the line says it waits on the lead, with no box
+  // answered: the leg keeps it; the line says Answered at its right end, and the box stays to answer again (b-answered)
   await expect.poll(() => answers).toEqual(["logo: The round one"]);
   await expect
     .poll(() => line("logo").querySelector("[data-answered]")?.textContent)
     .toBe("Answered, waits on the lead");
-  expect(one(line("logo"), "summary").textContent).toBe("logo answered · waits on the lead");
-  expect(line("logo").querySelector("textarea")).toBeNull();
+  expect(one(line("logo"), "summary").textContent).toBe("logo waits on the leadAnswered");
+  const mark = one(line("logo"), "summary [data-answered-mark]");
+  const chevron = mark.nextElementSibling;
+  expect(chevron?.tagName.toLowerCase()).toBe("svg");
+  expect(
+    one(line("logo"), "summary").getBoundingClientRect().right - mark.getBoundingClientRect().right,
+  ).toBeLessThan(48);
+  expect(one<HTMLTextAreaElement>(line("logo"), "textarea").placeholder).toBe("Answer again");
   // the answer under the question, labelled
   expect(one(line("logo"), "[data-answer-said] dt").textContent).toBe("Answer");
   expect(one(line("logo"), "[data-answer-said] dd").textContent).toBe("The round one");
   expect(one(line("name"), "summary").textContent).toBe("name waits on you · Answer");
+
+  await close();
+});
+
+test("after a reload or on another device: the leg's answered alone says Answered; it stays, and leaves the red count", async () => {
+  // a fresh tab: nothing answered here; the ledger has the answer (by the chat or another lead), so the board says it
+  const { element, close } = await openMission("/m/mission/app", {
+    missions: [
+      mission("app", [
+        leg("logo", "ask", "Which logo?", { answered: answeredAt }),
+        leg("name", "ask", "Which name?"),
+      ]),
+    ],
+    leads: { app: "idle" },
+    brief: "first",
+  });
+  await expect
+    .poll(() => element.querySelector("[data-chat-pane] [data-ask-bar]"), { timeout: 10_000 })
+    .not.toBeNull();
+  const line = (name: string) =>
+    one(element, `[data-chat-pane] [data-ask-bar] [data-ask='${name}']`);
+
+  // Answered at the right end, and still in the bar: it opens to its box, to answer again (hold 2)
+  expect(one(line("logo"), "summary").textContent).toBe("logo waits on the leadAnswered");
+  expect(one(line("name"), "summary").textContent).toBe("name waits on you · Answer");
+  await click(one(line("logo"), "summary"));
+  expect(one(line("logo"), "[data-answered]").textContent).toBe("Answered, waits on the lead");
+  expect(one<HTMLTextAreaElement>(line("logo"), "textarea").placeholder).toBe("Answer again");
+  // the red count: only the open ask
+  await expect.poll(() => element.querySelector("[data-strip-asks]")?.textContent).toBe("1");
 
   await close();
 });
@@ -111,22 +147,38 @@ test("one ask open at a time; a send that fails keeps its box and says why; the 
   expect(one<HTMLDetailsElement>(line("logo"), "details").open).toBe(false);
   expect(one<HTMLDetailsElement>(line("name"), "details").open).toBe(true);
 
-  // the send fails (the lead is out of reach): the answer is on the leg; the box stays and says why
+  // the send fails (the lead is out of reach): the answer is on the leg, so the ledger says answered; this tab keeps
+  // the ask open, its box and why, for a second try (b-answered, hold 1)
   await send("name", "The short one, unsent");
   await expect.poll(() => line("name").textContent).toContain("not sent");
+  await expect
+    .poll(
+      () =>
+        write
+          .get()
+          .find((m) => m.slug === "app")
+          ?.legs.find((l) => l.leg === "name")?.answered,
+    )
+    .toBe(answeredAt);
   expect(line("name").querySelector("textarea")).not.toBeNull();
+  expect(line("name").querySelector("[data-answered]")).toBeNull();
   expect(summary("name")).toBe("name waits on you · Answer");
+  // the second try goes: answered
+  await send("name", "The short one");
+  await expect.poll(() => summary("name")).toBe("name waits on the leadAnswered");
 
   // answered, then the leg asked again (a new since): its box comes back
   await click(one(line("logo"), "summary"));
   await send("logo", "The round one");
-  await expect.poll(() => summary("logo")).toBe("logo answered · waits on the lead");
+  await expect.poll(() => summary("logo")).toBe("logo waits on the leadAnswered");
+  // asked again: a new since, and the server's answered gone with it (hold 3): a new ask, not answered
   const again = leg("logo", "ask", "Which logo, now the name is in?", {
     since: "2026-12-12T10:00:00Z",
   });
   await act(async () => write.set(mission("app", [again, leg("name", "ask", "Which name?")])));
   await expect.poll(() => summary("logo")).toBe("logo waits on you · Answer");
   expect(line("logo").querySelector("textarea")).not.toBeNull();
+  expect(line("logo").querySelector("[data-answered-mark]")).toBeNull();
 
   await close();
 });

@@ -209,6 +209,7 @@ inspect.ask silent writes{inspect.asks}
 inspect.pictures value writes{}
 ledgers.answer noted writes{}
 ledgers.answer refused writes{}
+ledgers.answered value writes{}
 ledgers.detail found writes{}
 ledgers.detail missing writes{}
 ledgers.focus value writes{}

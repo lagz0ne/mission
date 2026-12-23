@@ -14,9 +14,9 @@ import { z } from "zod/mini";
 
 import { board } from "@/board";
 import { retiring, retiringHold } from "@/board/admin";
-import { answered } from "@/board/answer";
+import { answerSays, unsent } from "@/board/answer";
 import { AskText } from "@/board/ask-view";
-import { Answer } from "@/board/asks-screen";
+import { Answer, AnsweredMark, type AskOf } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
 import { AdminFailed, NewMission } from "@/board/life";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
@@ -132,7 +132,10 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
               </span>
             </span>
             <AskText text={leg.text} small />
-            <Answer ask={{ project, slug, leg: leg.leg, since: leg.since }} agent={lead} />
+            <Answer
+              ask={{ project, slug, leg: leg.leg, since: leg.since, answered: leg.answered }}
+              agent={lead}
+            />
           </li>
         ))}
       </ol>
@@ -364,7 +367,6 @@ function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }
  */
 function AskBar({ project, slug, lead }: Key & { lead: string }) {
   const mission = useData(board.live.missions.of({ project, slug }));
-  const done = useData(answered);
   const asks = (mission?.legs ?? []).filter((leg) => leg.state === "ask");
   if (asks.length === 0) return null;
 
@@ -378,23 +380,19 @@ function AskBar({ project, slug, lead }: Key & { lead: string }) {
       {asks.map((leg) => (
         <AskLine
           key={leg.leg}
-          ask={{ project, slug, leg: leg.leg, since: leg.since }}
+          ask={{ project, slug, leg: leg.leg, since: leg.since, answered: leg.answered }}
           text={leg.text}
           lead={lead}
-          answered={done.includes(`${project}/${slug} ${leg.leg} ${leg.since}`)}
         />
       ))}
     </ol>
   );
 }
 
-/** One ask over the chat: its line, and opened, the question with its box, or that the lead has the answer. */
-function AskLine(props: {
-  ask: Key & { leg: string; since: string };
-  text: string;
-  lead: string;
-  answered: boolean;
-}) {
+/** One ask over the chat: its line, Answered at its right end once answered; opened, the question with its box. */
+function AskLine(props: { ask: AskOf; text: string; lead: string }) {
+  const says = useResource(answerSays);
+  const done = says.shown(props.ask, useData(unsent));
   return (
     <li data-ask={props.ask.leg}>
       {/* one name for all: the browser opens one at a time, so the bar stays short over the chat */}
@@ -402,20 +400,24 @@ function AskLine(props: {
         <summary className="flex cursor-pointer list-none items-center gap-2 px-6 py-2 text-xs text-muted-foreground hover:bg-muted max-sm:px-3 [&::-webkit-details-marker]:hidden">
           <LegIcon state="ask" className="size-3.5" />
           <span className="min-w-0 truncate font-mono text-signal-text">{props.ask.leg}</span>
-          {props.answered ? (
-            <span className="shrink-0"> answered · waits on the lead</span>
+          {done ? (
+            <span className="shrink-0"> waits on the lead</span>
           ) : (
             <>
               <span className="shrink-0"> waits on you · </span>
               <span className="shrink-0 text-foreground">Answer</span>
             </>
           )}
-          <ChevronRight className="ml-auto size-3.5 shrink-0 transition-transform group-open/ask:rotate-90 motion-reduce:transition-none" />
+          {/* answered (from the ledger, b-answered): said at the right end; it stays open to answer again */}
+          <span className="ml-auto flex shrink-0 items-center gap-2">
+            <AnsweredMark ask={props.ask} />
+            <ChevronRight className="size-3.5 shrink-0 transition-transform group-open/ask:rotate-90 motion-reduce:transition-none" />
+          </span>
         </summary>
         <div className="flex max-h-[50dvh] flex-col gap-2.5 overflow-y-auto px-6 pb-3 max-sm:px-3">
           <AskText text={props.text} small />
           {/* one Answer, answered or not: the answer it sent stays in sight under the question */}
-          <Answer ask={props.ask} agent={props.lead} answered={props.answered} />
+          <Answer ask={props.ask} agent={props.lead} />
         </div>
       </details>
     </li>
@@ -1064,11 +1066,16 @@ function BriefStrip({ project, slug, lead }: Key & { lead: string }) {
   const open = useData(briefOpen);
   const unfold = useRun(setBrief);
   const mission = useData(board.live.missions.of({ project, slug }));
+  const says = useResource(answerSays);
+  const unsentAsks = useData(unsent);
   if (open || !lead || !mission) return null;
 
   const total = mission.legs.filter((leg) => leg.state !== "cut").length;
   const done = mission.legs.filter((leg) => leg.state === "done").length;
-  const asks = mission.legs.filter((leg) => leg.state === "ask").length;
+  // an answered ask leaves the red count (it stays in the bar and on Asks, b-answered)
+  const asks = mission.legs.filter(
+    (leg) => leg.state === "ask" && !says.shown({ project, slug, ...leg }, unsentAsks),
+  ).length;
   return (
     <Tip label="Open the brief" keys="brief" side="left">
       <button
@@ -1095,7 +1102,10 @@ function BriefStrip({ project, slug, lead }: Key & { lead: string }) {
           />
         </span>
         {asks ? (
-          <span className="grid size-5 shrink-0 place-items-center rounded-full bg-signal font-mono text-[10px] text-signal-foreground">
+          <span
+            data-strip-asks
+            className="grid size-5 shrink-0 place-items-center rounded-full bg-signal font-mono text-[10px] text-signal-foreground"
+          >
             {asks}
           </span>
         ) : null}

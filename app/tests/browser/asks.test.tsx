@@ -233,6 +233,25 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   await expect.poll(() => ask(0).textContent).toContain("Sent");
   // the answer stays in sight under the question and its pick, labelled
   expect(ask(0).querySelector("[data-answer-said] dd")?.textContent).toBe("yes, keep it");
+  // the ledger has it (the board's leg.answered): it stays on Asks, Answered at its row's right end, its box there to
+  // answer again (b-answered)
+  await act(async () =>
+    write.set(
+      mission(
+        "app",
+        [
+          leg("plan", "done"),
+          { ...leg("logo", "ask", "Keep the mark? Pick: yes"), answered: "2026-12-11T12:05:00Z" },
+          leg("build", "ask"),
+        ],
+        "2026-12-11T12:00:00Z",
+      ),
+    ),
+  );
+  await expect
+    .poll(() => ask(0).querySelector("[data-answered-mark]"))
+    .toHaveProperty("textContent", "Answered");
+  expect(ask(0).querySelector("textarea")).toHaveProperty("placeholder", "Answer again");
   expect(noted).toEqual([["mission/app", "logo", "yes, keep it"]]);
   expect(lead.sent).toEqual([
     "lead-1: Answer to ask logo (on the leg as a human: note): yes, keep it",
@@ -248,6 +267,7 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   await expect
     .poll(() => ask(1).textContent)
     .toContain("On the leg; not sent: Error: Paseo is down");
+  expect(ask(1).querySelector("[data-answered-mark]")).toBeNull();
   await reply(1, "too late");
   await expect.poll(() => ask(1).textContent).toContain("no leg build on the road of mission/app");
   expect(noted).toHaveLength(3);
