@@ -512,13 +512,19 @@ function EndQuestion({ mission, onYes }: { mission: string; onYes: () => void })
   );
 }
 
-/** A new doer: its brief (needed), and its model, effort and mode (each its default when left). */
-function StartForm(props: {
+/**
+ * A doer's model, effort and mode, each its default when left (the start form, and the New mission dialog's Doer): the
+ * models of its provider, the efforts of the model picked, the modes of the doer cap. Its provider goes with the form.
+ */
+export function DoerFields(props: {
+  /** whose picks: a mission's start form, or "new" for the New mission dialog */
   mission: string;
-  lead: Agent | undefined;
-  onStart: (start: Omit<DoerAsk, "command">) => void;
+  provider: string;
+  cwd: string;
+  /** the lead whose provider it is: the modes it takes (none: the cap whole) */
+  lead?: Agent;
 }) {
-  const provider = props.lead?.provider ?? "";
+  const { provider, cwd } = props;
   const rows = useData(models, (all) => all[provider] ?? noRows);
   const load = useRun(loadModels);
   const read = useRun(readEngines);
@@ -527,10 +533,8 @@ function StartForm(props: {
   const pick = useRun(pickStartModel);
   const efforts = rows.find((one) => one.id === picked)?.thinkingOptions ?? noRows;
 
-  const cwd = props.lead?.cwd ?? "";
-  // as it opens (its content mounts then), and again for a new lead: the cap and the lead's provider's models (asked
-  // again, as a picker opened by hand: a read that failed once is not kept failed); each
-  // opening starts on the default model, as its select does
+  // as it shows, and again for a new provider: the cap and the provider's models (asked again, as a picker opened by
+  // hand: a read that failed once is not kept failed); each showing starts on the default model, as its select does
   const seen = useCallback(
     (node: HTMLElement | null) => {
       if (!node) return;
@@ -538,13 +542,46 @@ function StartForm(props: {
       read.run({ input: { automatic: true } });
       if (provider) load.run({ input: { provider, cwd, again: true } });
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once an opening, or a new lead's provider
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once a showing, or a new provider
     [provider, cwd],
   );
   return (
+    <div
+      ref={seen}
+      className="contents"
+      onChange={(event) => {
+        const field = event.target;
+        if (field instanceof HTMLSelectElement && field.name === "model") {
+          pick.run({ input: { mission: props.mission, model: field.value } });
+        }
+      }}
+    >
+      <input type="hidden" name="provider" value={provider} />
+      <Pick
+        name="model"
+        label="Model"
+        options={rows.map((one) => ({ id: one.id, label: one.label }))}
+        first="The default"
+      />
+      {/* keyed by the model: a new model starts on the default effort, so no effort of another model is sent */}
+      <Pick key={picked} name="effort" label="Effort" options={efforts} first="The default" />
+      {/* the modes are the provider's, not the model's: a choice stays over a change of model, and resets only as one is first picked */}
+      <ModePick key={picked ? "picked" : "default"} picked={picked} lead={props.lead} />
+    </div>
+  );
+}
+
+/** A new doer: its brief (needed), and its model, effort and mode (DoerFields). */
+function StartForm(props: {
+  mission: string;
+  lead: Agent | undefined;
+  onStart: (start: Omit<DoerAsk, "command">) => void;
+}) {
+  const provider = props.lead?.provider ?? "";
+
+  return (
     <DialogContent
       data-doer-start
-      ref={seen}
       // a short screen (a phone on its side): the form scrolls, so Start stays in reach
       className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
     >
@@ -557,9 +594,6 @@ function StartForm(props: {
         className="flex flex-col gap-3"
         onChange={(event) => {
           const field = event.target;
-          if (field instanceof HTMLSelectElement && field.name === "model") {
-            pick.run({ input: { mission: props.mission, model: field.value } });
-          }
           // spaces alone are no brief: the form does not go, and says so
           if (field instanceof HTMLTextAreaElement) {
             const text = field.value.trim();
@@ -602,16 +636,12 @@ function StartForm(props: {
             className="rounded-md border bg-background px-2 py-1.5"
           />
         </label>
-        <Pick
-          name="model"
-          label="Model"
-          options={rows.map((one) => ({ id: one.id, label: one.label }))}
-          first="The default"
+        <DoerFields
+          mission={props.mission}
+          provider={provider}
+          cwd={props.lead?.cwd ?? ""}
+          lead={props.lead}
         />
-        {/* keyed by the model: a new model starts on the default effort, so no effort of another model is sent */}
-        <Pick key={picked} name="effort" label="Effort" options={efforts} first="The default" />
-        {/* the modes are the provider's, not the model's: a choice stays over a change of model, and resets only as one is first picked */}
-        <ModePick key={picked ? "picked" : "default"} picked={picked} lead={props.lead} />
       </form>
       <DialogFooter>
         <Button type="submit" form="doer-start">

@@ -424,6 +424,9 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
     const goalBox = box.querySelector<HTMLTextAreaElement>('[name="goal"]');
     if (!slugBox || !goalBox) throw new Error("no fields");
     slugBox.value = slug;
+    // no doer with it (doer-controls D: create.test.tsx tests the Doer)
+    const doerBox = box.querySelector<HTMLInputElement>('[name="doer"]');
+    if (doerBox) doerBox.checked = false;
     goalBox.value = "  a goal  ";
 
     await act(async () => box.requestSubmit());

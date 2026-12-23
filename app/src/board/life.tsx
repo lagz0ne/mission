@@ -2,7 +2,7 @@ import { resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { Archive, Check, ChevronDown, Circle, Play, Plus, Square, X } from "lucide-react";
-import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, type ComponentType, type ReactNode } from "react";
 
 import { CopyButton } from "@/components/copy";
 import { CreateDialog } from "@/components/create-dialog";
@@ -32,6 +32,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { stop } from "@/paseo/feed";
 import { loadHosts } from "@/paseo/hosts";
+import { enginesDefaults, readEngines } from "@/paseo/engines";
 import { leadOf, type LeadAt } from "@/paseo/lead-of";
 import { ServerField } from "@/paseo/server-field";
 
@@ -50,15 +51,17 @@ import {
   stopFromMenu,
 } from "./admin";
 import { goalMax, type Page, type Ran } from "./contract";
-import { DoerAsks, DoerItems, type DoerAsk } from "./doer-admin";
+import { DoerAsks, DoerFields, DoerItems, type DoerAsk } from "./doer-admin";
 import { board } from "./index";
 import { order } from "./list";
 import { newFor, newFrom } from "./new-for";
 import {
   making,
   makeSteps,
+  newHost,
   newMission,
   newOpen,
+  pickNewHost,
   letGo,
   openAnyway,
   setNewOpen,
@@ -1033,6 +1036,61 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
   );
 }
 
+/**
+ * The New mission dialog's Doer (doer-controls D): on by default, with its model, effort and mode (each its default);
+ * off, the fields hide. Off with why: the engine defaults not read (no provider to start it on is known), or a far
+ * server picked (mission doer runs a doer at home only).
+ */
+function DoerPart() {
+  const engines = useData(enginesDefaults);
+  const host = useData(newHost);
+  const read = useRun(readEngines);
+  // once as it shows: a ref made each render would read again at each one, and each read renders it again
+  const seen = useCallback(
+    (node: HTMLElement | null) => {
+      if (node) read.run({ input: { automatic: true } });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once a showing
+    [],
+  );
+  const off =
+    engines.kind !== "read"
+      ? "The engine defaults are not read yet, so no doer starts with it. Actions can start one later."
+      : host
+        ? "The lead runs on another server: mission doer runs a doer at home only for now."
+        : "";
+
+  return (
+    <fieldset
+      data-new-doer
+      ref={seen}
+      className="group/doer flex flex-col gap-2 border-t pt-4 text-sm"
+    >
+      <legend className="float-left mb-1">Doer</legend>
+      {off || engines.kind !== "read" ? (
+        <p data-doer-off className="clear-left text-xs text-muted-foreground">
+          {off}
+        </p>
+      ) : (
+        <>
+          {/* the box, its words and the fields side by side: off (not checked), the fields hide */}
+          <input
+            id="new-doer"
+            type="checkbox"
+            name="doer"
+            defaultChecked
+            className="peer clear-left float-left mt-1 mr-2"
+          />
+          <label htmlFor="new-doer">On: a doer starts once its lead is there</label>
+          <div className="grid gap-3 peer-not-checked:hidden sm:grid-cols-3">
+            <DoerFields mission="new" provider={engines.lead.provider} cwd="" />
+          </div>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 /** What each step of a new mission says: waiting on it, and when it is slow. */
 const stepWords: Readonly<Record<MakeStep, { name: string; slow: string }>> = {
   new: { name: "mission new makes it and starts its lead", slow: "" },
@@ -1040,6 +1098,7 @@ const stepWords: Readonly<Record<MakeStep, { name: string; slow: string }>> = {
     name: "Its lead is in Paseo",
     slow: `Paseo has not listed its lead after ${slowMs / 1000} s. It may still be starting.`,
   },
+  doer: { name: "mission doer starts its doer, and its lead hears of it", slow: "" },
   // in a project with no worktrees, `mission new` writes no ledger line: the lead's first one puts it on the board
   board: {
     name: "The lead writes its first line (the menu lists a mission from its ledger)",
@@ -1117,11 +1176,13 @@ function SlowWait({ project, slug, words }: { project: string; slug: string; wor
 
 /** The steps in order: each before the one it is on done, each after it later. */
 function StepList({ now }: { now: Making }) {
-  const here = now.step === "ready" ? makeSteps.length : makeSteps.indexOf(now.step);
+  // the doer's step only when its Doer was on
+  const steps = makeSteps.filter((step) => step !== "doer" || now.doer);
+  const here = now.step === "ready" ? steps.length : steps.indexOf(now.step);
   const stuck = now.failed ? "failed" : "waiting";
   return (
     <ol aria-label="Making the mission" className="flex flex-col gap-1.5 text-sm">
-      {makeSteps.map((step, at) => (
+      {steps.map((step, at) => (
         <StepLine
           key={step}
           step={step}
@@ -1137,9 +1198,20 @@ function StepList({ now }: { now: Making }) {
 /** A failed step: what the command said, kept until the next Start or it is put away. */
 function MakingFailed({ now }: { now: Making }) {
   const away = useRun(letGo);
+  const anyway = useRun(openAnyway);
   return (
     <>
       {now.said ? <Said ran={now.said} /> : null}
+      {/* the doer did not start: the mission is made, with its lead; it opens from here */}
+      {now.step === "doer" ? (
+        <Button
+          size="sm"
+          className="self-start"
+          onClick={() => anyway.run({ input: { project: now.project, slug: now.slug } })}
+        >
+          Open the mission
+        </Button>
+      ) : null}
       <Button
         size="sm"
         variant="plain"
@@ -1159,8 +1231,9 @@ function MakingFailed({ now }: { now: Making }) {
 function MakingFoot({ now }: { now: Making }) {
   if (now.failed) return <MakingFailed now={now} />;
   if (now.step === "ready") return null;
-  // only a step that waits on Paseo or the board can be slow
-  const slow = now.step === "new" ? "" : stepWords[now.step].slow;
+  // only a step that waits on Paseo or the board can be slow; opened before its lead is there, no doer starts
+  const early = now.doer && now.step === "lead" ? " Open it now, and no doer starts: Actions can start one." : "";
+  const slow = now.step === "new" ? "" : stepWords[now.step].slow + early;
   return (
     <>
       {now.slow && slow ? <SlowWait project={now.project} slug={now.slug} words={slow} /> : null}
@@ -1199,6 +1272,7 @@ export function NewMission() {
   const read = useRun(readProjects);
   const open = useData(newOpen);
   const set = useRun(setNewOpen);
+  const pickHost = useRun(pickNewHost);
   // a create on its way: no second Start, and no reset when the dialog opens again
   const going = useData(making, (now) => now !== null && now.step !== "ready" && !now.failed);
   const busy = going || life.status === "pending";
@@ -1257,6 +1331,16 @@ export function NewMission() {
               const field = form.get(name);
               return typeof field === "string" ? field : "";
             });
+            // the Doer, on: its picks as they are ("": the default)
+            const doer =
+              form.get("doer") === "on"
+                ? Object.fromEntries(
+                    ["provider", "model", "effort", "mode"].map((name) => {
+                      const field = form.get(name);
+                      return [name, typeof field === "string" ? field : ""];
+                    }),
+                  )
+                : undefined;
             life.run({
               input: {
                 project,
@@ -1266,13 +1350,14 @@ export function NewMission() {
                 main,
                 host: host || undefined,
                 ...(from ? { from } : {}),
+                doer,
               },
             });
           }}
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <ProjectField />
-            <ServerField />
+            <ServerField onPick={(server) => pickHost.run({ input: server })} />
           </div>
           <label className="flex flex-col gap-1.5 text-sm">
             Slug
@@ -1291,6 +1376,7 @@ export function NewMission() {
               <Choice key={one.name} {...one} />
             ))}
           </div>
+          <DoerPart />
           <MakingSteps />
         </form>
       </CreateDialog>

@@ -24,6 +24,7 @@ import {
   failWords,
   making,
   newMission,
+  pickNewHost,
   openAnyway,
   setNewOpen,
   waitStep,
@@ -53,6 +54,12 @@ const daemon: Daemon = {
 };
 
 const asked: string[] = [];
+
+/** What the doer commands were asked (doer.run, a stub). */
+const doerAsked: object[] = [];
+
+/** The daemon calls a test made that the fake takes (a message to an agent), as "<method> <args>". */
+const daemonCalls: string[] = [];
 
 /** The answers `mission new` holds back, by slug: a slug that starts "held-" waits until the test answers it. */
 const held = new Map<string, (ran: Ran) => void>();
@@ -119,11 +126,22 @@ const api = board.api({
       input: boardApi["project.add"].input,
       run: () => ({ kind: "failed", why: "not here" }) as const,
     }),
-    // as `mission new` answers: the lead's id, and where it started
+    // as `mission doer start` answers (a stub: no real doer); a slug that starts "nodoer-" is refused
     "doer.run": operation({
       label: "test.create.doer",
       input: boardApi["doer.run"].input,
-      run: () => ({ kind: "failed", why: "not here" }) as const,
+      run: (_, { input }) => {
+        doerAsked.push(input);
+        if (input.slug.startsWith("nodoer-")) {
+          return { kind: "ran", code: 1, out: "", err: "mission: the doer cap is full\n" } as const;
+        }
+        return {
+          kind: "ran",
+          code: 0,
+          out: `doer doer-${input.slug} of ${input.project}/${input.slug}: model claude, effort high, mode auto\n`,
+          err: "",
+        } as const;
+      },
     }),
     "mission.run": operation({
       label: "test.create.run",
@@ -149,7 +167,15 @@ async function mount(
   go: (href: string, history: ReturnType<typeof createMemoryHistory>) => void = (href, history) =>
     history.push(href),
 ) {
-  const fake = fakeLink([], false);
+  // the daemon's calls: a message to an agent is kept (sendAgentMessage); any other call is refused, as before
+  const fake = fakeLink([], false, {
+    call: async (method, args) => {
+      if (method !== "sendAgentMessage") throw new Error("no calls in this test");
+      daemonCalls.push(`${method} ${JSON.stringify(args)}`);
+      // a lead of a slug that starts "untold-" does not take the message, as one Paseo cannot reach
+      if (String(args[0]).startsWith("lead-untold-")) throw new Error("Paseo is down");
+    },
+  });
   const paseoSide = serverSide(fake.link);
   const server = await createScope({
     capsules: [
@@ -236,14 +262,16 @@ const click = async (one: HTMLElement | undefined) => {
   await act(async () => one.click());
 };
 
-/** Fills the mission's form and sends it. */
-async function fill(box: HTMLFormElement | null, slug: string, goal: string) {
+/** Fills the mission's form and sends it; its Doer off unless `doer` (a test of the doer's step turns it on). */
+async function fill(box: HTMLFormElement | null, slug: string, goal: string, doer = false) {
   const slugBox = box?.querySelector<HTMLInputElement>('[name="slug"]');
   const goalBox = box?.querySelector<HTMLTextAreaElement>('[name="goal"]');
   if (!box || !slugBox || !goalBox) throw new Error("no fields");
 
   slugBox.value = slug;
   goalBox.value = goal;
+  const doerBox = box.querySelector<HTMLInputElement>('[name="doer"]');
+  if (doerBox) doerBox.checked = doer;
 
   await act(async () => box.requestSubmit());
 }
@@ -253,7 +281,9 @@ test("a mission made: the dialog shows each step, waits for its lead and the boa
 
   await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
   await open(element);
-  await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+  await expect
+    .poll(() => form()?.querySelector("select")?.value, { timeout: 10_000 })
+    .toBe("mission");
   await fill(form(), "fresh", "a goal");
 
   // mission new ran; the dialog stays and says what it waits for, the time on the one it waits for, no second Start
@@ -658,4 +688,180 @@ test("the expanded project form scrolls between the title and Start with a phone
 
     await browser.viewport(1024, 768);
   }
+});
+
+// doer-controls D (the lead, 12-22): the New mission dialog has a Doer part, on by default with its model, effort and
+// mode; once the lead is there, the app runs mission doer start with the brief the page comes first in, and tells the
+// lead. A doer that does not start leaves the mission: its words show, with Open the mission. A far server: off, why.
+
+const doerPart = () => form()?.querySelector<HTMLElement>("[data-new-doer]");
+
+test("the Doer is on by default: once the lead is there the app starts the doer, tells its lead, then waits for the board", async () => {
+  doerAsked.length = 0;
+  daemonCalls.length = 0;
+  const { server, tab, router, element, page, fake } = await mount();
+
+  await open(element);
+  await expect
+    .poll(() => doerPart()?.querySelector<HTMLInputElement>('[name="doer"]')?.checked, {
+      timeout: 10_000,
+    })
+    .toBe(true);
+  expect(doerPart()?.querySelector('[name="model"]')).not.toBeNull();
+  expect(doerPart()?.querySelector('[name="effort"]')).not.toBeNull();
+  expect(doerPart()?.querySelector('[name="mode"]')).not.toBeNull();
+  await fill(form(), "paired", "a pair goal", true);
+
+  await expect.poll(steps).toEqual(["new done", "lead waiting", "doer later", "board later"]);
+  expect(doerAsked).toEqual([]);
+  fake.tell({ kind: "upsert", entry: lead("paired") });
+  await expect.poll(steps).toEqual(["new done", "lead done", "doer done", "board waiting"]);
+  expect(doerAsked).toEqual([
+    {
+      command: "start",
+      project: "mission",
+      slug: "paired",
+      brief:
+        'The goal of mission/paired: "a pair goal". Your lead writes the mission page first (docs/missions/paired.md). Do not change files until your lead sends you the first leg.',
+    },
+  ]);
+  await expect
+    .poll(() => daemonCalls)
+    .toEqual([
+      'sendAgentMessage ["lead-paired","The human started a doer for this mission: doer-paired. Work as mediator: write Mode and Doer on the page, and send the doer its first leg when the page is ready.",{"activeTurnBehavior":"queue"}]',
+    ]);
+
+  server.controller(missions).set(row("paired"));
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/paired");
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+test("a doer that does not start: the mission stays; its words show, with Open the mission and that Actions can start one", async () => {
+  doerAsked.length = 0;
+  daemonCalls.length = 0;
+  const { server, tab, router, element, page, fake } = await mount();
+
+  await open(element);
+  await expect
+    .poll(() => doerPart()?.querySelector('[name="doer"]'), { timeout: 10_000 })
+    .not.toBeNull();
+  await fill(form(), "nodoer-x", "a goal", true);
+  fake.tell({ kind: "upsert", entry: lead("nodoer-x") });
+  await expect.poll(steps).toEqual(["new done", "lead done", "doer failed", "board later"]);
+  const said = dialog()?.querySelector("[data-said]")?.textContent ?? "";
+  expect(said).toContain("mission: the doer cap is full");
+  expect(said).toContain("The mission is made: Actions can start a doer.");
+
+  await click(button("Open the mission"));
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/nodoer-x");
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+test("the Doer off: its fields hide, and no doer starts", async () => {
+  doerAsked.length = 0;
+  daemonCalls.length = 0;
+  const { server, tab, element, page, fake } = await mount();
+
+  await open(element);
+  const box = () => doerPart()?.querySelector<HTMLInputElement>('[name="doer"]');
+  await expect.poll(box, { timeout: 10_000 }).not.toBeNull();
+  await act(async () => box()?.click());
+  const fields = doerPart()?.querySelector<HTMLElement>('[name="model"]')?.closest("div.grid");
+  expect(fields ? getComputedStyle(fields).display : "").toBe("none");
+  await fill(form(), "solo", "a goal");
+  fake.tell({ kind: "upsert", entry: lead("solo") });
+  await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
+  expect(doerAsked).toEqual([]);
+  // the board has it: the create ends, so the tab closes with nothing waiting
+  server.controller(missions).set(row("solo"));
+  await expect.poll(dialog).toBeNull();
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+test("a far server picked: the Doer is off, with why; home again, it is on", async () => {
+  const { server, tab, element, page } = await mount();
+
+  await open(element);
+  await expect
+    .poll(() => doerPart()?.querySelector('[name="doer"]'), { timeout: 10_000 })
+    .not.toBeNull();
+  // as the server field says its pick
+  await act(async () => void tab.run(pickNewHost, { input: "srv-far" }));
+  await expect
+    .poll(() => doerPart()?.querySelector("[data-doer-off]")?.textContent ?? "")
+    .toBe("The lead runs on another server: mission doer runs a doer at home only for now.");
+  expect(doerPart()?.querySelector('[name="doer"]')).toBeNull();
+  await act(async () => void tab.run(pickNewHost, { input: "" }));
+  await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).not.toBeNull();
+
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+test("an old closed lead of the same mission is not told of the doer: only its new lead", async () => {
+  doerAsked.length = 0;
+  daemonCalls.length = 0;
+  const { server, tab, router, element, page, fake } = await mount();
+
+  await open(element);
+  await expect
+    .poll(() => doerPart()?.querySelector('[name="doer"]'), { timeout: 10_000 })
+    .not.toBeNull();
+  await fill(form(), "again", "a goal", true);
+  // Start came before Paseo's list: an old lead of the same mission, closed, shows with the new one
+  const old = lead("again");
+  old.agent = { ...old.agent, id: "lead-old", status: "closed", createdAt: "2026-12-01T10:00:00Z" };
+  fake.tell({ kind: "upsert", entry: old });
+  // the old closed one alone does not pass the lead step
+  await new Promise((done) => setTimeout(done, 300));
+  expect(steps()).toEqual(["new done", "lead waiting", "doer later", "board later"]);
+  fake.tell({ kind: "upsert", entry: lead("again") });
+  await expect.poll(steps).toEqual(["new done", "lead done", "doer done", "board waiting"]);
+  expect(daemonCalls).toHaveLength(1);
+  expect(daemonCalls[0]).toContain('sendAgentMessage ["lead-again",');
+
+  server.controller(missions).set(row("again"));
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/again");
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
+});
+
+test("a doer that started but whose lead could not be told: its id and the words to tell it show, with Open the mission", async () => {
+  doerAsked.length = 0;
+  daemonCalls.length = 0;
+  const { server, tab, router, element, page, fake } = await mount();
+
+  await open(element);
+  await expect
+    .poll(() => doerPart()?.querySelector('[name="doer"]'), { timeout: 10_000 })
+    .not.toBeNull();
+  await fill(form(), "untold-x", "a goal", true);
+  fake.tell({ kind: "upsert", entry: lead("untold-x") });
+  await expect.poll(steps).toEqual(["new done", "lead done", "doer failed", "board later"]);
+  const said = dialog()?.querySelector("[data-said]")?.textContent ?? "";
+  expect(said).toContain("The doer doer-untold-x started, but the app could not tell its lead");
+  expect(said).toContain("Tell it: The human started a doer for this mission: doer-untold-x.");
+
+  await click(button("Open the mission"));
+  await expect.poll(() => router.state.location.pathname).toBe("/m/mission/untold-x");
+  await act(async () => page.unmount());
+  element.remove();
+  await tab.close();
+  await server.close();
 });

@@ -3,6 +3,8 @@ import { z } from "zod/mini";
 
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
+import type { Called } from "@/paseo/contract";
+import { leadOf } from "@/paseo/lead-of";
 import { go } from "@/paseo/state";
 
 import { ran, runCapSeconds, type Ran } from "./contract";
@@ -19,8 +21,8 @@ import { newFor, newFrom } from "./new-for";
 // is on the board (board.missions has it; the menu is made from it). A board slow to show it says so, and the human
 // can open it anyway. A shut dialog does not stop it.
 
-/** The steps of a new mission, in order. */
-export const makeSteps = ["new", "lead", "board"] as const;
+/** The steps of a new mission, in order; "doer" only when the dialog's Doer is on (doer-controls D). */
+export const makeSteps = ["new", "lead", "doer", "board"] as const;
 
 export type MakeStep = (typeof makeSteps)[number];
 
@@ -50,6 +52,8 @@ export type Making = {
   failed: boolean;
   said: Ran | null;
   slow: boolean;
+  /** the dialog's Doer was on: a doer starts once its lead is there (its step shows) */
+  doer: boolean;
 };
 
 /** The new mission being made, or the last one; null for none. */
@@ -57,6 +61,20 @@ export const making = data<Making | null>({ label: "board.making", initial: null
 
 /** The New mission dialog: open or shut. */
 export const newOpen = data({ label: "board.newOpen", initial: false });
+
+/** The Paseo server the New mission dialog picked ("": home): a doer starts at home only (its Doer is off there). */
+export const newHost = data({ label: "board.newHost", initial: "" });
+
+/** Notes the server the New mission dialog picked. */
+export const pickNewHost = operation({
+  label: "board.pickNewHost",
+  input: z.string(),
+  depends: { host: newHost.controller },
+  run: ({ host }, { input }) => {
+    host.set(input);
+    return input;
+  },
+});
 
 /**
  * Opens or shuts the New mission dialog, as the dialog asks; it opens blank, unless a new mission is on its way or
@@ -71,9 +89,12 @@ export const setNewOpen = operation({
     making: making.controller,
     newFor: newFor.controller,
     newFrom: newFrom.controller,
+    host: newHost.controller,
   },
-  run: ({ open, making, newFor, newFrom }, { input }) => {
+  run: ({ open, making, newFor, newFrom, host }, { input }) => {
     open.set(input);
+    // each opening's form starts on home, as its server field does
+    host.set("");
     if (!input) newFor.set("");
     if (!input) newFrom.set("");
 
@@ -85,6 +106,26 @@ export const setNewOpen = operation({
 
 const mission = z.object({ project: z.string(), slug: z.string() });
 
+/**
+ * The dialog's Doer, on: its fields as the form has them: provider, and model, effort and mode as picked (none or "":
+ * the command line's default).
+ */
+const doerAsk = z.record(z.string(), z.string());
+
+/** The Doer's picks as mission doer start takes them: the model as provider/model; each default left out. */
+const doerArgs = operation({
+  label: "board.makeDoerArgs",
+  input: doerAsk,
+  run: (_, { input }) =>
+    Object.fromEntries(
+      Object.entries({
+        model: input.model && `${input.provider}/${input.model}`,
+        effort: input.effort,
+        mode: input.mode,
+      }).filter(([, value]) => value),
+    ),
+});
+
 /** What the dialog asks for: the mission, its goal, and how it runs (new-new): a long run, in the main checkout. */
 const asked = z.object({
   project: z.string(),
@@ -95,6 +136,8 @@ const asked = z.object({
   host: z.optional(z.string()),
   /** The scratch chat it is for: its lead gets that chat once it is up (hand-over.ts). */
   from: z.optional(z.string()),
+  /** A doer to start once the lead is there (doer-controls D); none: no doer. */
+  doer: z.optional(doerAsk),
 });
 
 /** Moves the mission being made on to a step, if it is still the one being made: the last step's time is kept. */
@@ -170,6 +213,8 @@ export const waitStep = operation({
                   one.labels.role === "lead" &&
                   one.labels.project === project &&
                   one.labels.mission === slug &&
+                  // an open one: an old closed lead of the same mission never passes (a Start before Paseo's list)
+                  one.status !== "closed" &&
                   !input.known.includes(one.id),
               )
             : rows
@@ -238,6 +283,93 @@ const runNew = operation({
 });
 
 /**
+ * Tells the new mission's lead that a doer started (startDoer), by the app's own send: its one open lead (lead-of.ts),
+ * as handOver picks it, and one that came after Start, so an old closed lead of the same mission is never woken.
+ * Failed: the doer's step says so, with the words to tell it.
+ */
+const tellLead = operation({
+  label: "board.makeDoerTell",
+  input: z.object({
+    project: z.string(),
+    slug: z.string(),
+    known: z.array(z.string()),
+    id: z.string(),
+  }),
+  depends: { tell: bridge.api["daemon.call"], agents: agents.controller, pick: leadOf, stepTo },
+  run: async ({ tell, agents, pick, stepTo }, { input: { project, slug, known, id } }) => {
+    const found = pick.agentOf(
+      pick.of({ project, slug, agents: agents.get(), far: [], reach: "on" }),
+    );
+    // an open one that came after Start: leadOf falls back to the newest closed lead, which is never woken here
+    const lead =
+      found?.status !== "closed" && found && !known.includes(found.id) ? found : undefined;
+    const text = `The human started a doer for this mission: ${id}. Work as mediator: write Mode and Doer on the page, and send the doer its first leg when the page is ready.`;
+    const told: Called = lead
+      ? await tell
+          .run({
+            input: {
+              method: "sendAgentMessage",
+              args: [lead.id, text, { activeTurnBehavior: "queue" }],
+            },
+          })
+          .catch((error: unknown) => ({
+            kind: "failed",
+            error: error instanceof Error ? error.message : String(error),
+          }))
+      : { kind: "failed", error: "its lead is not in Paseo's list" };
+    if (told.kind === "done") return { kind: "started", id } as const;
+
+    const why = `The doer ${id} started, but the app could not tell its lead (${told.error}). Tell it: ${text}`;
+    stepTo.run({
+      input: { project, slug, step: "doer", failed: true, said: { kind: "failed", why } },
+    });
+    return { kind: "failed" } as const;
+  },
+});
+
+/**
+ * Starts the new mission's doer once its lead is there: `mission doer start` with the brief the lead's page comes
+ * first in; then its lead hears of it (tellLead). Failed: what the command said, and that the mission is made and
+ * Actions can start a doer.
+ */
+const startDoer = operation({
+  label: "board.makeDoer",
+  input: z.object({
+    project: z.string(),
+    slug: z.string(),
+    goal: z.string(),
+    known: z.array(z.string()),
+    doer: doerAsk,
+  }),
+  depends: { run: board.api["doer.run"], doerArgs, stepTo, tellLead },
+  run: async ({ run, doerArgs, stepTo, tellLead }, { input }) => {
+    const { project, slug, goal } = input;
+    const key = `${project}/${slug}`;
+    const brief = `The goal of ${key}: "${goal}". Your lead writes the mission page first (docs/missions/${slug}.md). Do not change files until your lead sends you the first leg.`;
+    const ran: Ran = await run
+      .run({
+        input: { command: "start", project, slug, brief, ...doerArgs.run({ input: input.doer }) },
+      })
+      .catch((error: unknown) => ({
+        kind: "failed",
+        why: error instanceof Error ? error.message : String(error),
+      }));
+    // the command line's first line: "doer <id> of <key>: model ..."
+    const id =
+      ran.kind === "ran" && ran.code === 0 ? /^doer (\S+) of /m.exec(ran.out)?.[1] : undefined;
+    if (id) return tellLead.run({ input: { project, slug, known: input.known, id } });
+
+    const words = ran.kind === "failed" ? ran.why : `${ran.err}${ran.out}`.trim();
+    const said = {
+      kind: "failed",
+      why: `${words}\nThe mission is made: Actions can start a doer.`,
+    } as const;
+    stepTo.run({ input: { project, slug, step: "doer", failed: true, said } });
+    return { kind: "failed" } as const;
+  },
+});
+
+/**
  * After `mission new` ran: waits for its lead in Paseo, then its ledger on the board. Ready, the dialog shuts and its
  * chat opens, if the dialog is still open; let go (Open anyway, or another create) it stops there.
  */
@@ -248,12 +380,26 @@ const waitReady = operation({
     slug: z.string(),
     known: z.array(z.string()),
     host: z.optional(z.string()),
+    goal: z.string(),
+    doer: z.optional(doerAsk),
   }),
-  depends: { open: newOpen.controller, newFor: newFor.controller, stepTo, waitStep, go },
-  run: async ({ open, newFor, stepTo, waitStep, go }, { input }) => {
-    const { project, slug, known } = input;
-    for (const step of ["lead", "board"] as const) {
+  depends: { open: newOpen.controller, newFor: newFor.controller, stepTo, waitStep, startDoer, go },
+  run: async ({ open, newFor, stepTo, waitStep, startDoer, go }, { input }) => {
+    const { project, slug, known, doer } = input;
+    // the doer's step only when its Doer is on
+    const steps = (["lead", "doer", "board"] as const).filter((one) => one !== "doer" || doer);
+    for (const step of steps) {
       stepTo.run({ input: { project, slug, step, failed: false } });
+      // the doer, once its lead is there: one that does not start stops here (its step says what was said); the
+      // mission stays
+      if (step === "doer") {
+        const started = await startDoer.run({
+          input: { project, slug, goal: input.goal, known, doer: doer ?? {} },
+        });
+        if (started.kind === "failed") return { kind: "let go" } as const;
+        continue;
+      }
+
       const out = await waitStep.run({ input: { project, slug, step, known, host: input.host } });
       switch (out.kind) {
         case "let go":
@@ -321,7 +467,7 @@ export const newMission = operation({
     { input, clock },
   ) => {
     // the scratch chat it is for stays here: mission new is asked only for the mission
-    const { from, ...asking } = input;
+    const { from, doer, ...asking } = input;
     const { project, slug } = asking;
     // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them. A Start before
     // the tab has Paseo's list (just after the app opens) notes none, so an old lead could pass the step then.
@@ -338,6 +484,7 @@ export const newMission = operation({
       failed: false,
       said: null,
       slow: false,
+      doer: doer !== undefined,
     });
 
     // mission new made the mission: a throw after that says it is there, and where to find it
@@ -350,7 +497,9 @@ export const newMission = operation({
       }
 
       made = true;
-      await waitReady.run({ input: { project, slug, known, host: asking.host } });
+      await waitReady.run({
+        input: { project, slug, known, host: asking.host, goal: asking.goal, doer },
+      });
       // from a scratch chat: its lead gets that chat, and the next New mission is for none
       if (from) {
         await handOver.run({ input: { project, slug, from, host: asking.host } });
