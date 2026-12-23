@@ -497,6 +497,8 @@ test.each(["chat", "brief", "dock"])(
       element.querySelector<HTMLElement>("[data-mission='mission/b'] a")?.click(),
     );
     expect(strip.hasAttribute("data-menu")).toBe(false);
+    // Reduced motion closes the drawer before the same-row navigation finishes.
+    await expect.poll(() => router.state.status).toBe("idle");
     await expect.poll(left).toBe(0);
     expect(strip.querySelector("[data-chat-column]")).toBe(column);
   },

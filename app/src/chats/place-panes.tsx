@@ -113,7 +113,9 @@ export function PlaceMenu({
           // Another mission can wait for its first chat page. Keep the current one at the edge
           // until Strip commits the destination. A tap on the current row still closes it here.
           const switching =
-            title === "Missions" && link.closest("[data-mission]") && !link.hasAttribute("aria-current");
+            title === "Missions" &&
+            link.closest("[data-mission]") &&
+            !link.hasAttribute("aria-current");
           if (!switching) swiper.shut(event.currentTarget.nextElementSibling);
           if (fold === "over") pick.run({ input: "open" });
         }
