@@ -6,7 +6,9 @@ Mode: mediator (2026-12-21).
 
 The live command and controller use `4d54bddb`. Keep `live-9` blocked on `hold-doer-auto` and `manager-tool`. The permission change in `c273251e` is on main only. Resolve `ask-doer-paths` and check the actual provider mode before installation.
 
-The existing Mission doer owns `no-file-refs.1`. Remove file tracking from agent instructions and tool lists. Preserve the human CLI, historical ledgers and task ownership. Check conflicts at Git rebase. The lead reviews the local and remote tool lists before moving on to `doctor-page` and `manager-tool`.
+Accepted on main, pending installation. `4650903c` removes file tracking from agent instructions and tool lists while preserving human CLI commands and historical ledgers. `14bbad82` names the original handoff file for all three doer slots after a rename.
+
+Manager review in `0159182b` needs a retry fix before acceptance. The same doer owns the return on `manager-tool`. After a rejected push and rebase, verify that the new shipping SHA replaces the first and stale evidence cannot finish the leg. See docs/research/mediator-2/manager-tool.md for the limits of correction capture and cut handling.
 
 ### Earlier decisions
 Pilot (12-23): A requested doer is a Mission doer. Verify role, mission and live id. On failed dispatch leave new implementation unassigned and report the error. Preserve existing work. The approved noninteractive launcher fix is live. Only tool-max was reloaded and verified. Older providers still need a fresh launch at a safe checkpoint. Check with bun scripts/tool-path-probe.ts --need <lead-id> after a fresh provider launch.
