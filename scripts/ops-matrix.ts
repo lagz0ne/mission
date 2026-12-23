@@ -29,6 +29,8 @@
 //   install: only the plugin on home and on B, one line each (running, or the install error); exit 0 when both run.
 //   migrate: mission migrate of a native Claude lead from B to C on real daemons: refusal, rollback, good move, send
 //     lock (scripts/ops-migrate.ts, six rows). migrate --managed: the same with b and c as managed peers.
+//   recover: the lead's host b is lost (its daemon stopped): mission start --host c recovers the mission from origin, and
+//     retire ends the old lead once b is back (scripts/ops-migrate.ts, six rows). recover --managed: with managed peers.
 // Any end of a run stops the scratch daemons it started: a fail, SIGINT, SIGTERM or SIGHUP here; a SIGKILL or a timeout
 // in the run wrapper, which stops each process that still uses the run's folder. OPS_BREAK_AFTER_START=1 fails a run on
 // purpose once its daemons run (the wrapper's cleanup proof).
@@ -111,6 +113,12 @@ if (NODE === "") { console.log("FAIL: no node on PATH"); process.exit(1); }
 const cache = join(env.XDG_CACHE_HOME || join(realHome, ".cache"), "mission", cliProbe ? "ops-matrix-cli" : "ops-matrix");
 const evidenceDir = join(cache, "evidence");
 mkdirSync(evidenceDir, { recursive: true });
+if (args.includes("recover")) {
+  const managed = args.includes("--managed");
+  if (args.length !== (managed ? 2 : 1)) { console.error("Run recover alone (or recover --managed)"); process.exit(1); }
+  const { migrateMode } = await import("./ops-migrate.ts");
+  process.exit(await migrateMode({ bin: BIN, server, cache, realHome, which, root: ROOT, managed, recover: true }));
+}
 if (args.includes("migrate")) {
   const managed = args.includes("--managed");
   if (args.length !== (managed ? 2 : 1)) { console.error("Run migrate alone (or migrate --managed)"); process.exit(1); }

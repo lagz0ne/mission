@@ -19,6 +19,12 @@
 //   4 makes c fail the start's peer check instead (a managed lead gets no mission command on c).
 //   6 send lock: in row 5's real cutover (b's token held) mission send says nothing was sent, and b's schedule is
 //     paused; so does a send while a process holds the mission lock.
+// recover (b-move.recover): rows 1 and 2 as above; then b is lost (its daemon stops):
+//   3 home's controller sees b offline within 2 min; a start on c at once is refused ("host b was seen <n> s ago").
+//   4 2 min after b was last seen: mission start --host c goes on from origin's branch (the commit b never pushed is
+//     lost); c's lead ends its first good turn and reads the road; b's token goes, b's lead stays parked.
+//   5 the board says "host lost: b -> c" and that the old lead stays parked; retire while b is down ends nothing.
+//   6 b is back: retire archives only the old lead there (its schedule paused or completed); c's lead goes on.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -48,7 +54,7 @@ const ROAD_ASK = "MIGRATE-ROAD-CHECK";
 // Paseo gives a linked lead (a managed peer) through its own MCP server
 const ROAD_TOOL = /^mcp__(mission__road|[A-Za-z0-9_-]+__mission_road)$/;
 
-export interface MigrateWorld { bin: string; server: string; cache: string; realHome: string; which: (cmd: string) => string; root: string; managed: boolean }
+export interface MigrateWorld { bin: string; server: string; cache: string; realHome: string; which: (cmd: string) => string; root: string; managed: boolean; recover?: boolean }
 
 /** The run of mode migrate; gives the exit code (0: every row passed and every process stopped). */
 export async function migrateMode(o: MigrateWorld): Promise<number> {
@@ -421,6 +427,97 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
       return out;
     };
     const noLogin = (): string => { const on = credentials(); return on.length > 0 ? "a login file is on c: " + on.join(", ") : ""; };
+    if (o.recover) {
+      // ---- recover 3: b is lost ----
+      // the right gh account on c (a recover runs the same preflight rows as a migrate)
+      writeHomeCfg("OcTo-User");
+      git(bDir, "push", "-q", origin, "HEAD:refs/heads/" + BRANCH);
+      const pushed = git(base, "--git-dir", origin, "rev-parse", "refs/heads/" + BRANCH).stdout.trim();
+      writeFileSync(join(bDir, "lost.txt"), "never pushed\n");
+      git(bDir, "add", "lost.txt"); git(bDir, "commit", "-q", "-m", "never pushed");
+      const t0 = Date.now(), stopB = daemon("b", "stop");
+      let downIn = -1;
+      for (let i = 0; i < 300 && downIn < 0; i++) {
+        const r = (readLeadState(ledgers.home)?.paseo ?? []).find((h) => h.serverId === sid.b);
+        if (!r || !r.online) downIn = Math.round((Date.now() - t0) / 1000); else await Bun.sleep(1000);
+      }
+      let fail3 = stopB.status !== 0 ? "daemon b stop exit " + stopB.status : downIn < 0 ? "home's controller never saw b offline" : downIn > 120 ? "home's controller saw b offline after " + downIn + " s" : "";
+      if (!fail3) print("info home's controller saw b offline after " + downIn + " s");
+      if (!fail3) {
+        const early = await mission(["start", KEY, "--host", "c"], { MISSION_MIGRATE_WAIT_S: "0" }, 300_000);
+        const all = early.stdout + early.stderr;
+        if (early.code === 0 || !/host b was seen \d+ s ago; if it is down, start again in \d+ s/.test(all)) fail3 = "a start at once was not refused: exit " + early.code + ": " + short(all, 300);
+      }
+      if (!fail3 && (tokens().live.length !== 1 || tokens().live[0].agentId !== bLead || tokens().parked.length > 0)) fail3 = "b's token changed";
+      row(3, "b lost: home sees it offline within 2 min; a start at once is refused", fail3);
+      if (fail3) break run;
+      // ---- recover 4 ----
+      for (let i = 0; i < 400; i++) {
+        const at = readLeadState(ledgers.home)?.seen?.[sid.b] ?? 0;
+        if (at > 0 && Date.now() - at > 125_000) break;
+        await Bun.sleep(1000);
+      }
+      const rec = await mission(["start", KEY, "--host", "c"], { MISSION_MIGRATE_WAIT_S: "180" }, 400_000);
+      const all4 = rec.stdout + rec.stderr, t4 = tokens(), cLead = t4.live[0]?.agentId ?? "";
+      let fail4 = rec.code !== 0 ? "start exit " + rec.code + ": " + short(all4, 400) : "";
+      if (!fail4 && !all4.includes("checkpoint: " + BRANCH + " at " + pushed + " from origin")) fail4 = "no checkpoint from origin at the pushed sha: " + short(all4, 300);
+      if (!fail4 && (t4.live.length !== 1 || t4.live[0].serverId !== sid.c)) fail4 = "the tokens do not hold c's lead only";
+      if (!fail4 && (t4.held.length > 0 || t4.parked.length !== 1 || t4.parked[0].agentId !== bLead)) fail4 = "b's lead is not parked with no token: " + JSON.stringify({ held: t4.held.length, parked: t4.parked.map((x: any) => x.agentId.slice(0, 7)) });
+      if (!fail4 && o.managed && !linkedNow(cLead)) fail4 = "c's lead is not linked to home's controller (managed peer)";
+      const led4 = ledgerText();
+      if (!fail4) for (const want of ["host lost: host b -> host c; lead " + bLead + " parked, its token held", "host lost: lead " + bLead + " on host b stays parked after the first good turn of " + cLead.slice(0, 7)]) if (!led4.includes(want)) { fail4 = "home's ledger has no line: " + want; break; }
+      if (!fail4) {
+        const c = (await C.agents("all")).find((x: any) => x.id === cLead);
+        const cHead = c ? git(c.cwd, "rev-parse", "HEAD").stdout.trim() : "";
+        if (!c || cHead !== pushed) fail4 = "c's worktree is at " + cHead.slice(0, 12) + ", origin's branch at " + pushed.slice(0, 12);
+        else if (existsSync(join(c.cwd, "lost.txt"))) fail4 = "the commit b never pushed is on c";
+      }
+      if (!fail4) {
+        const c0 = (await C.agents("all")).find((x: any) => x.id === cLead);
+        const asked = await C.send(cLead, ROAD_ASK + " " + crypto.randomUUID().slice(0, 8)).then(() => "", (e: Error) => e.message);
+        const t = asked ? { ok: false, why: asked } : await turnOf(C, cLead, c0?.lastUserMessageAt ?? "", 180_000);
+        const r = road.c;
+        if (!t.ok) fail4 = "c's lead did not end the road turn: " + t.why;
+        else if (r === undefined || typeof r === "string" || r.error || !r.text.includes(roadText)) fail4 = "c's road call: " + (r === undefined ? "none" : typeof r === "string" ? r : short(r.text));
+      }
+      if (!fail4) fail4 = noLogin();
+      if (fail4 && cLead) print("info c's lead timeline: " + await timeline("c", cLead));
+      row(4, "recover to c from origin; b's lead parked, its token gone", fail4);
+      if (fail4) break run;
+      // ---- recover 5 ----
+      const board = await mission(["board", PROJECT]);
+      let fail5 = !(board.stdout + board.stderr).includes("  " + KEY + " · host lost: b -> c · ") ? "the board has no host lost line: " + short(board.stdout, 400)
+        : !(board.stdout + board.stderr).includes("the old lead stays parked until b answers: mission retire " + KEY) ? "the board does not say the old lead stays parked" : "";
+      if (!fail5) {
+        const early = await mission(["retire", KEY]);
+        if (early.code === 0 || !(early.stdout + early.stderr).includes("host b does not answer yet: the old lead " + bLead.slice(0, 7) + " stays parked")) fail5 = "retire while b is down: exit " + early.code + ": " + short(early.stdout + early.stderr, 300);
+        else if (tokens().live[0]?.agentId !== cLead || tokens().parked.length !== 1) fail5 = "retire while b is down changed the tokens";
+      }
+      row(5, "board says host lost; retire while b is down ends nothing", fail5);
+      // ---- recover 6 ----
+      const startB = daemon("b", "start");
+      let fail6 = startB.status !== 0 ? "daemon b start exit " + startB.status : "";
+      if (!fail6) {
+        let st = "";
+        for (let i = 0; i < 120 && st !== "online"; i++) { await Bun.sleep(1000); const H2 = await openOf(homes.home).catch(() => null); if (H2) { st = ((await H2.api.hosts.list()).hosts.find((h: any) => h.serverId === sid.b))?.status ?? ""; await H2.c.close().catch(() => {}); } }
+        if (st !== "online") fail6 = "home's link to b is " + (st || "gone") + " after b started again";
+      }
+      if (!fail6) {
+        const clean = await mission(["retire", KEY]);
+        const all6 = clean.stdout + clean.stderr;
+        if (clean.code !== 0 || !all6.includes("host b answers again: the old lead " + bLead.slice(0, 7) + " is archived there")) fail6 = "retire: exit " + clean.code + ": " + short(all6, 400);
+        else if ((await B.agents("all")).some((x: any) => x.id === bLead)) fail6 = "b still lists its old lead";
+        else if (tokens().live.length !== 1 || tokens().live[0].agentId !== cLead || tokens().parked.length > 0) fail6 = "the tokens are not c's lead only";
+        else if (!ledgerText().includes("host lost: host b answers again; lead " + bLead + " archived there")) fail6 = "home's ledger has no line of the cleanup";
+        else {
+          const s6 = await active();
+          if (s6 !== "paused" && s6 !== "completed") fail6 = "b's schedule is " + s6;
+          else print("info b's schedule is " + s6 + "; retire said: " + short(all6.split("\n").find((l) => l.startsWith("host b answers again")) ?? "", 300));
+        }
+      }
+      row(6, "b back: retire ends only the old lead; c's lead goes on", fail6);
+      break run;
+    }
     // "ghost" is a login with no token: real gh then falls back to the active login, so only the [ -n "$t" ] guard says missing
     writeHomeCfg("ghost");
     const ghost = await mission(["migrate", KEY, "--host", "c"], { MISSION_MIGRATE_WAIT_S: "0" }, 300_000);
@@ -597,9 +694,11 @@ export async function migrateMode(o: MigrateWorld): Promise<number> {
     await model.stop(true);
   }
   if (odd > 0) print("info the offline model refused " + odd + " request(s) to other paths");
-  const names: Record<number, string> = { 1: "lead started on b and ended its first turn", 2: "schedule on b targets b's lead", 3: "refusal at the preflight leaves b as it was", 4: "rollback resumes b's lead with its same token", 5: "good move to c", 6: "send refused in a real cutover and while the lock is held; b's schedule paused" };
+  const names: Record<number, string> = o.recover
+    ? { 1: "lead started on b and ended its first turn", 2: "schedule on b targets b's lead", 3: "b lost: home sees it offline within 2 min; a start at once is refused", 4: "recover to c from origin; b's lead parked, its token gone", 5: "board says host lost; retire while b is down ends nothing", 6: "b back: retire ends only the old lead; c's lead goes on" }
+    : { 1: "lead started on b and ended its first turn", 2: "schedule on b targets b's lead", 3: "refusal at the preflight leaves b as it was", 4: "rollback resumes b's lead with its same token", 5: "good move to c", 6: "send refused in a real cutover and while the lock is held; b's schedule paused" };
   for (let n = 1; n <= 6; n++) if (!rows.some((r) => r.n === n)) { rows.push({ n, name: names[n], v: "FAIL not measured" + (broke ? " (the run broke: " + short(broke, 160) + ")" : "") }); }
-  print("--- migrate rows");
+  print(o.recover ? "--- recover rows" : "--- migrate rows");
   for (const r of rows.sort((a, b) => a.n - b.n)) print(r.n + " " + r.name + ": " + r.v);
   if (leftRunning.length > 0) print("FAIL a scratch daemon may still run: " + leftRunning.join(", "));
   else rmSync(base, { recursive: true, force: true });
