@@ -17,7 +17,9 @@ import { cmdTerms } from "./terms.ts";
 import { USAGE } from "./texts.ts";
 import { nameStep, parseNames } from "../../shared/names.ts";
 
-export interface Call extends Caller { argv: string[] }
+/** keysOnly: a call of the stdio mission tools (MISSION_VIA=mcp), which gives keys as an agent does, with no more
+ *  rights; namesFile: names.json as the command line read it once, so its port reads the same names (rename) */
+export interface Call extends Caller { argv: string[]; keysOnly?: boolean; namesFile?: { text: string | null } | { error: string } }
 
 /** One command line: its output goes to the host as it comes; the answer is the exit code. */
 const main = operation({
@@ -32,11 +34,13 @@ const main = operation({
       // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
       const h = d.host.get(), dir = d.cfg.ledgerDir;
       let names = {};
-      const nf = `${dir}/names.json`, text = h.exists(nf) ? h.read(nf) : null;
-      if (h.exists(nf) && text === null) throw new Die("names.json cannot be read. Mend it by hand.");
+      const nf = `${dir}/names.json`, there = (h.list(dir) ?? []).includes("names.json"), given = input.namesFile;
+      if (given && "error" in given) throw new Die(given.error);
+      const text = given ? given.text : there ? h.read(nf) : null;
+      if (!given && there && text === null) throw new Die("names.json cannot be read. Mend it by hand.");
       try { names = parseNames(text); } catch (x) { throw new Die(x instanceof Error ? x.message : String(x)); }
       // an agent gives the key: its labels, grants and tokens are of keys
-      const step = nameStep(input.argv, names, (k) => h.exists(`${dir}/${k}.jsonl`), { agent: input.agentId !== "" || input.tool === true || input.sender !== undefined || input.remote !== undefined || input.farDoer === true });
+      const step = nameStep(input.argv, names, (k) => h.exists(`${dir}/${k}.jsonl`), { agent: input.agentId !== "" || input.tool === true || input.sender !== undefined || input.remote !== undefined || input.farDoer === true || input.keysOnly === true });
       if (step.refuse) throw new Die(step.refuse);
       if (step.line) h.say(step.line);
       const [c = "", ...a] = step.argv;

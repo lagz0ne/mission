@@ -209,14 +209,8 @@ const daemon = resource({
       // now (or one a retire could not archive), and the host a start goes to (server/mission-port.ts; the mediator opens
       // the same port)
       // a command that makes or ends a lead, with the other daemon running but timed out: refused (server/both-port.ts)
-      // the port reads the host of the mission the command runs on: a shown name is its key here (names.json, rename;
-      // a refused name never gets here: the command stops first)
-      let named = process.argv.slice(2);
-      try {
-        const nf = join(cfg.ledgerDir, "names.json"), text = existsSync(nf) ? readFileSync(nf, "utf8") : null;
-        named = nameStep(named, parseNames(text), (k) => existsSync(join(cfg.ledgerDir, `${k}.jsonl`)), { agent: Boolean(env.PASEO_AGENT_ID) }).argv;
-      } catch { /* the command says it */ }
-      const l = await missionPort(cfg, otherHome, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: named, say: process.stderr.write.bind(process.stderr) });
+      // the port reads the host of the mission the command runs on: the argv the command ran with (names.json, rename)
+      const l = await missionPort(cfg, otherHome, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: portArgv, say: process.stderr.write.bind(process.stderr) });
       if ("refused" in l) { process.stderr.write(`mission: ${l.refused}\n`); process.exit(1); }
       for (const n of l.offline) process.stderr.write(`mission: host ${n} does not answer: its leads are not in the reads\n`);
       return { port: l.port, close: l.close };
@@ -226,6 +220,12 @@ const daemon = resource({
 
 let code = 1, failed = false;
 const argv = process.argv.slice(2);
+// names.json, read once (rename): the command and its port see the same names; the port gets the argv the command ran with
+const namesFile = ((): { text: string | null } | { error: string } => {
+  try { return { text: readFileSync(join(cfg.ledgerDir, "names.json"), "utf8") }; }
+  catch (x) { return x instanceof Error && "code" in x && x.code === "ENOENT" ? { text: null } : { error: "names.json cannot be read. Mend it by hand." }; }
+})();
+let portArgv = argv;
 // mission doctor: the dependencies first (server/deps-check.ts). One missing: its lines and exit 2, before the daemon is
 // read; none: no line, and the doctor runs as before.
 if (bad === "" && argv[0] === "doctor") {
@@ -270,8 +270,11 @@ else {
   const viaTool = remote === undefined && env.MISSION_VIA === "mcp" && providerCalls({ self: process.pid, agentId: env.PASEO_AGENT_ID ?? "", daemons: daemonPids([...new Set([cfg.paseoHome, cfg.otherHome ?? "", daemonHome])]), proc: procFs,
     // this program: the server spawned this call with its own binary (and script), so it must be the same (codex round 2)
     me: { exe: procFs.exe(process.pid), script: a1 !== "" && !a1.startsWith("/$bunfs/") && /\.[cm]?[jt]s$/.test(a1) ? procFs.script(process.pid) : "" } });
+  // a caller that gives keys, as src/mission/index.ts reads it: an agent, a far lead or doer, a sender, a tool call
+  const keysOnly = env.MISSION_VIA === "mcp", keysCaller = Boolean((farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "") || remote !== undefined || farDoer || viaTool || Boolean(env.MISSION_FAR_SENDER) || keysOnly;
+  if ("text" in namesFile) try { portArgv = nameStep(argv, parseNames(namesFile.text), (k) => existsSync(join(cfg.ledgerDir, `${k}.jsonl`)), { agent: keysCaller }).argv; } catch { /* the command stops with it first */ }
   try {
-    code = await live.run(app.main, { input: { argv, agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(viaTool ? { tool: true } : {}),
+    code = await live.run(app.main, { input: { argv, namesFile, ...(keysOnly ? { keysOnly: true } : {}), agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(viaTool ? { tool: true } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues
       ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}),
       // only a real terminal is the human when no agent id is set (roles.md); a script, a pipe or a hook is not, unless

@@ -21,7 +21,9 @@ export const OLD: readonly string[] = ["road", "ledger"];
 const AT1 = ["open", "log", "close", "ledger", "leg", "note", "road", "rules", "news", "card", "status", "start", "new", "send", "inbox", "retire", "adopt", "worktree", "claim", "free"];
 export function missionAt(argv: readonly string[]): number {
   const cmd = argv[0] ?? "";
-  if (cmd === "doer" || (cmd === "leg" && argv[1] === "show")) return 2;
+  if (cmd === "doer") return 2;
+  // leg show takes --all anywhere (src/mission/ledger-cmds.ts cmdLegShow)
+  if (cmd === "leg" && argv[1] === "show") return argv.findIndex((x, k) => k > 1 && x !== "--all");
   return AT1.includes(cmd) ? 1 : -1;
 }
 
@@ -38,6 +40,8 @@ export function parseNames(text: string | null): Names {
     const key = e != null && typeof e === "object" && "key" in e ? e.key : undefined, show = e != null && typeof e === "object" && "show" in e ? e.show : undefined;
     if (!KEY.test(name) || typeof key !== "string" || !KEY.test(key) || (show !== undefined && typeof show !== "boolean")) throw new Error(`names.json: ${name} needs { "key": "<project>/<slug>" } and maybe "show": true`);
     if (name === key) throw new Error(`names.json: ${name} names itself`);
+    // a reporter's mission is made from its project (news, reporter): it has no other name
+    if (name.endsWith("/reporter") || key.endsWith("/reporter")) throw new Error(`names.json: a reporter has no other name (${name})`);
     if (show === true) { const had = shown.get(key); if (had) throw new Error(`names.json: ${key} has two shown names, ${had} and ${name}`); shown.set(key, name); }
     out[name] = show === true ? { key, show: true } : { key };
   }
@@ -55,11 +59,13 @@ export function shownOf(names: Names, key: string): string {
 export function nameStep(argv: readonly string[], names: Names, hasLedger: (key: string) => boolean, o: { agent: boolean } = { agent: false }): { argv: string[]; line?: string; refuse?: string } {
   const cmd = argv[0] ?? "", i = missionAt(argv), name = i === -1 ? "" : argv[i] ?? "", e = names[name];
   // with names in use, a mission written another way (create/./gym, create//gym) could reach a ledger round them
-  if (Object.keys(names).length > 0 && name.includes("/") && !KEY.test(name)) return { argv: [...argv], refuse: `${name}: give <project>/<slug>, such as create/film-to-markets` };
+  const parts = name.split("/");
+  if (Object.keys(names).length > 0 && name.includes("/") && (parts.length !== 2 || parts.some((x) => x === "" || x === "." || x === ".."))) return { argv: [...argv], refuse: `${name}: give <project>/<slug>, such as create/film-to-markets` };
   if (!e) return { argv: [...argv] };
   const to = (key: string) => argv.map((x, k) => (k === i ? key : x)), lead = shownOf(names, e.key);
   if (cmd === "new") return { argv: [...argv], refuse: `${name} is a name of ${e.key} (names.json). Pick another name.` };
   if (o.agent) return hasLedger(name) ? { argv: [...argv] } : { argv: [...argv], refuse: `${name} is a name of ${e.key}; an agent gives the key: mission ${argv.slice(0, i).join(" ")} ${e.key}` };
+  if (e.show === true && hasLedger(name)) return { argv: [...argv], refuse: `names.json: ${name} is a mission's own key, so it cannot be a shown name of ${e.key}. Mend names.json.` };
   if (e.show === true) return { argv: to(e.key) };
   if (cmd === "ledger" && argv.includes("--verify")) return { argv: [...argv], refuse: `${name} is merged into ${lead}; --verify runs checks and writes their results. Use: mission ledger ${lead} --verify` };
   if (OLD.includes(cmd) && hasLedger(name)) return { argv: [...argv], line: `${name} is merged into ${lead}${lead === e.key ? "" : ` (${e.key})`}: this is its old ${cmd}. The new one: mission ${cmd} ${lead}` };
