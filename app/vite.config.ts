@@ -170,6 +170,7 @@ export default defineConfig({
             "react-dom/client",
             "@tanstack/react-router",
             "modern-screenshot",
+            "react-spinners/esm/PacmanLoader",
           ],
         },
         test: {

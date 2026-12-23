@@ -16,7 +16,7 @@ import type {} from "vite-plus/test/browser-playwright";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { WorkingDots } from "@/components/working-dots";
+import { WorkingPacman } from "@/components/working-pacman";
 import { shell } from "@/shell";
 import { switchType } from "@/shell/state";
 
@@ -244,7 +244,64 @@ test("a view transition only from one mission to another", async () => {
   await close();
 });
 
-test("the yellow work dots turn together without moving the timer and stay still with reduced motion", async () => {
+/** The work Pacman's parts: its box, its two jaws and its four dots, beside a timer. */
+const pacmanParts = (host: HTMLElement) => {
+  const pacman = host.querySelector(".working-pacman");
+  const timer = host.querySelector("[data-timer]");
+  if (!(pacman instanceof HTMLElement) || !timer) throw new Error("missing work indicator");
+
+  const [top, bottom, ...dots] = [...pacman.children].filter((one) => one instanceof HTMLElement);
+  if (!top || !bottom) throw new Error("missing Pacman");
+  return { pacman, timer, top, bottom, dots };
+};
+
+/** Every dot is painted inside Pacman's box and left of the timer. */
+const expectDotsInBox = ({ pacman, timer, dots }: ReturnType<typeof pacmanParts>) => {
+  const box = pacman.getBoundingClientRect();
+  const edge = timer.getBoundingClientRect().left;
+  const outside = dots.filter((dot) => {
+    const at = dot.getBoundingClientRect();
+    return (
+      at.left < box.left ||
+      at.right > box.right ||
+      at.top < box.top ||
+      at.bottom > box.bottom ||
+      at.right > edge
+    );
+  });
+  expect(outside).toEqual([]);
+};
+
+/** How far a jaw has turned, in whole degrees. */
+const turn = (jaw: HTMLElement) => {
+  const { a, b } = new DOMMatrix(getComputedStyle(jaw).transform);
+  return Math.round((Math.atan2(b, a) * 180) / Math.PI);
+};
+
+/** Each jaw is a half disc with its right quarter clear: unturned, the two leave the mouth open. */
+const expectMouthOpen = ({ top, bottom }: ReturnType<typeof pacmanParts>) => {
+  const jaws = [top, bottom].map((jaw) => [turn(jaw), getComputedStyle(jaw).borderRightColor]);
+  expect(jaws).toEqual([
+    [0, "rgba(0, 0, 0, 0)"],
+    [0, "rgba(0, 0, 0, 0)"],
+  ]);
+};
+
+/** The jaws turn the transform alone; the dots move and fade. Each runs forever. */
+const expectMoves = ({ pacman, top, bottom }: ReturnType<typeof pacmanParts>) => {
+  const moves = pacman.getAnimations({ subtree: true }).map((one) => {
+    if (!(one.effect instanceof KeyframeEffect)) throw new Error("missing keyframes");
+    const jaw = one.effect.target === top || one.effect.target === bottom;
+    return [jaw, one.effect.getTiming().iterations, movesOf(one.effect.getKeyframes())];
+  });
+  expect(moves).toEqual([
+    [true, Infinity, ["transform"]],
+    [true, Infinity, ["transform"]],
+    ...Array.from({ length: 4 }, () => [false, Infinity, ["opacity", "transform"]]),
+  ]);
+};
+
+test("the yellow Pacman eats its dots inside a fixed box without moving the timer and stays still with reduced motion", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -258,32 +315,74 @@ test("the yellow work dots turn together without moving the timer and stay still
     await act(async () =>
       root.render(
         <div className="flex">
-          <WorkingDots />
-          <span>1m 15s</span>
+          <WorkingPacman />
+          <span data-timer>1m 15s</span>
         </div>,
       ),
     );
-    const dots = host.querySelector("svg");
-    const timer = host.querySelector("span");
-    if (!dots || !timer) throw new Error("missing work indicator");
+    const parts = pacmanParts(host);
+    const { pacman, timer, top, bottom, dots } = parts;
+    expect(dots).toHaveLength(4);
+    expect(pacman.getAttribute("aria-hidden")).toBe("true");
+
+    const box = pacman.getBoundingClientRect();
+    expect([box.width, box.height]).toEqual([36, 16]);
     const left = timer.getBoundingClientRect().left;
-    const animations = () => dots.getAnimations({ subtree: true });
-    expect(animations()).toHaveLength(1);
-    const turn = animations()[0];
-    if (!(turn?.effect instanceof KeyframeEffect)) throw new Error("missing turn");
-    expect(turn.effect.target).toBe(dots);
-    expect(movesOf(turn.effect.getKeyframes())).toEqual(["transform"]);
-    expect(turn.effect.getTiming().iterations).toBe(Infinity);
-    turn.pause();
-    turn.currentTime = 350;
-    expect(timer.getBoundingClientRect().left).toBe(left);
-    expect(getComputedStyle(dots).color).toBe("rgb(177, 124, 0)");
-    host.classList.add("dark");
-    expect(getComputedStyle(dots).color).toBe("rgb(255, 226, 40)");
+    expect(left).toBeGreaterThanOrEqual(box.right);
+
+    // Each jaw is a half disc that turns on its own centre, so its paint stays in the box's first 16 px.
+    const jaws = [top, bottom].map((jaw) => [
+      jaw.offsetLeft,
+      jaw.offsetTop,
+      jaw.offsetWidth,
+      jaw.offsetHeight,
+      getComputedStyle(jaw).transformOrigin,
+    ]);
+    expect(jaws).toEqual([
+      [0, 0, 16, 16, "8px 8px"],
+      [0, 0, 16, 16, "8px 8px"],
+    ]);
+    expectMoves(parts);
+
+    // Frame by frame: the top jaw turns from 0° (mouth open) to -44° (shut) and back, the dots move left, the timer
+    // stays put.
+    const animations = () => pacman.getAnimations({ subtree: true });
+    const frames = [0, 200, 400, 600].map((time) => {
+      for (const one of animations()) {
+        one.pause();
+        one.currentTime = time;
+      }
+      expectDotsInBox(parts);
+      return {
+        timer: timer.getBoundingClientRect().left,
+        mouth: turn(top),
+        dot: Math.round(dots[0]?.getBoundingClientRect().left ?? 0),
+      };
+    });
+    expect(frames).toEqual(
+      [0, 200, 400, 600].map((time, at) => ({
+        timer: left,
+        mouth: [0, -22, -44, -22][at],
+        dot: Math.round(box.left + 33 - (32 * time) / 1000),
+      })),
+    );
+
+    const colours = (theme: string) => {
+      host.className = theme;
+      return [
+        getComputedStyle(top).borderLeftColor,
+        getComputedStyle(bottom).borderLeftColor,
+        ...dots.map((dot) => getComputedStyle(dot).backgroundColor),
+      ];
+    };
+    expect(colours("")).toEqual(Array.from({ length: 6 }, () => "rgb(177, 124, 0)"));
+    expect(colours("dark")).toEqual(Array.from({ length: 6 }, () => "rgb(255, 226, 40)"));
 
     await motion("reduce");
     await expect.poll(() => animations().length).toBe(0);
-    expect(dots.checkVisibility()).toBe(true);
+    expect(pacman.checkVisibility()).toBe(true);
+    expectMouthOpen(parts);
+    expectDotsInBox(parts);
     expect(timer.getBoundingClientRect().left).toBe(left);
   } finally {
     await cdp().send("Emulation.setEmulatedMedia", { features: [] });

@@ -125,10 +125,10 @@ test("touch chips fit the work line on tablets and wide screens, keeping command
   const job = inside(rail, "[data-job=build]");
   expect(rail.innerHTML).not.toContain("sample-private-option");
   const status = inside(rail, "[role=status][data-working]");
-  const dots = inside(status, "svg.working-dots");
-  expect(dots.checkVisibility()).toBe(true);
-  expect(getComputedStyle(dots).width).toBe("18px");
-  expect(getComputedStyle(dots).height).toBe("18px");
+  const pacman = inside(status, ".working-pacman");
+  expect(pacman.checkVisibility()).toBe(true);
+  expect(getComputedStyle(pacman).width).toBe("36px");
+  expect(getComputedStyle(pacman).height).toBe("16px");
   expect(inside(job, "svg.lucide-square-terminal").checkVisibility()).toBe(true);
   expect(status.tabIndex).toBe(-1);
   expect(getComputedStyle(status).backgroundColor).toBe(getComputedStyle(job).backgroundColor);

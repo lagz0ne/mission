@@ -51,6 +51,7 @@
     "react-dom": "^19.3.0",
     "react-markdown": "^10",
     "react-native-web": "~0.21.0",
+    "react-spinners": "0.18.0",
     "rehype-highlight": "^7",
     "remark-gfm": "^4",
     "shadcn": "^4.24.1",

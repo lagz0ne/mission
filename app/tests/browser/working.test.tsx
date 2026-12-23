@@ -66,10 +66,11 @@ function checkStatus(host: HTMLElement) {
   expect(word.getBoundingClientRect().width).toBeLessThanOrEqual(1);
   expect(getComputedStyle(word).position).toBe("absolute");
 
-  const dots = strip.querySelector("svg.working-dots");
-  expect(dots?.checkVisibility()).toBe(true);
-  expect(dots?.getAttribute("aria-hidden")).toBe("true");
-  expect(dots?.querySelectorAll("circle")).toHaveLength(7);
+  const pacman = strip.querySelector(".working-pacman");
+  expect(pacman?.checkVisibility()).toBe(true);
+  expect(pacman?.getAttribute("aria-hidden")).toBe("true");
+  // two jaws and four dots
+  expect(pacman?.children).toHaveLength(6);
   expect(strip.querySelector(".tabular-nums")?.getBoundingClientRect().width).toBeGreaterThan(1);
   return strip;
 }
@@ -114,7 +115,7 @@ test("while the agent works the strip over the box counts its time and jobs; the
     ),
   );
 
-  // The dots and elapsed time stay visible. Only screen readers need the status word.
+  // Pacman and the elapsed time stay visible. Only screen readers need the status word.
   await expect
     .poll(() => host.querySelector("[data-working]")?.textContent ?? "")
     .toMatch(/^Working/);
@@ -219,7 +220,7 @@ test("one line over the box: the turn's facets, then its sub-agents, whose rows 
   await live.close();
 });
 
-test("a linked mission shows the dots without a turn timestamp and stops on its own host", async () => {
+test("a linked mission shows Pacman without a turn timestamp and stops on its own host", async () => {
   const screen = await openMission("/m/mission/design", {
     missions: [mission("design", [leg("build", "now")])],
     farLeads: { design: "running" },
@@ -230,7 +231,7 @@ test("a linked mission shows the dots without a turn timestamp and stops on its 
     await expect
       .poll(() => screen.element.querySelector("[data-working]")?.textContent)
       .toBe("Working");
-    expect(screen.element.querySelector("[data-working] .working-dots")).toBeTruthy();
+    expect(screen.element.querySelector("[data-working] .working-pacman")).toBeTruthy();
     expect(box()?.querySelector('[name="queue"]')).toBeTruthy();
 
     box()?.querySelector<HTMLButtonElement>('[aria-label="Stop"]')?.click();
