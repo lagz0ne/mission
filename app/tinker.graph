@@ -916,7 +916,7 @@ view src/paseo/subagent-panel.tsx#Head reads{paseo.subagents.of} runs{}
 view src/paseo/subagent-panel.tsx#SubagentPanel reads{paseo.subagents.panel.get} runs{paseo.subagents.close}
 view src/paseo/terminal-screen.tsx#TermHeadAbout reads{paseo.terminals.get,terms.list.get} runs{}
 view src/paseo/terminal-screen.tsx#TermTitle reads{paseo.terminals.get,terms.list.get} runs{}
-view src/paseo/terminal-screen.tsx#TerminalScreen reads{paseo.live.workspaces.where,paseo.terminals.held.get,paseo.terminals.state.get} runs{paseo.terminals.hold,paseo.terminals.kill,paseo.terminals.type}
+view src/paseo/terminal-screen.tsx#TerminalScreen reads{paseo.hosts.get,paseo.live.workspaces.where,paseo.terminals.held.get,paseo.terminals.state.get} runs{paseo.terminals.hold,paseo.terminals.kill,paseo.terminals.type}
 view src/paseo/terminal-screen.tsx#TerminalsScreen reads{paseo.live.workspaces.where,paseo.terminals.get} runs{paseo.terminals.new}
 view src/paseo/timeline.tsx#Launched reads{?,paseo.subagents.of} runs{}
 view src/paseo/timeline.tsx#Opener reads{} runs{paseo.subagents.open}
@@ -1023,4 +1023,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3540}
-outside tests files{224} lines{49926}
+outside tests files{224} lines{49948}

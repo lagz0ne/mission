@@ -11,6 +11,7 @@ import { TermAbout, TermName } from "@/terms/term-label";
 import { liveTerms } from "@/terms/terms";
 
 import { bridge } from "./bridge";
+import { hostList } from "./hosts";
 import { Heading } from "./screens";
 import { holdTerminal, terminalHeld } from "./term-keys";
 import {
@@ -161,7 +162,7 @@ function TerminalRows({
  * A terminal's way back and its name: its workspace's terminals when it was opened from there, else every terminal
  * (src/terms); its name as either list read it.
  */
-function TermTitle({ terminal, space, host }: { terminal: string; space: string; host?: string }) {
+function TermTitle({ terminal, space, local }: { terminal: string; space: string; local: boolean }) {
   const name = useData(terminalList, (list) =>
     list.terms[space]?.find((one) => one.id === terminal),
   );
@@ -171,7 +172,7 @@ function TermTitle({ terminal, space, host }: { terminal: string; space: string;
 
   return (
     <>
-      {space && !host ? (
+      {space && local ? (
         <Link
           to="/workspaces/$space/terminals"
           params={{ space }}
@@ -217,6 +218,9 @@ export function TerminalScreen({
   host?: string;
 }) {
   const kit = useResource(terminalKit);
+  // Workspace links include even this daemon's id. Until it is known, keep the all-terminals route.
+  const selfId = useData(hostList, (list) => list.selfId);
+  const local = !host || host === selfId;
   const state = useData(terminalState, (all) => all[terminal] ?? "opening");
   const workspace = [...useData(bridge.live.workspaces.where({}))].find((one) => one.id === space);
   const type = useRun(typeTerminal);
@@ -255,7 +259,7 @@ export function TerminalScreen({
                   .then((done) =>
                     done.kind !== "killed"
                       ? undefined
-                      : workspace && !host
+                      : workspace && local
                         ? navigate({
                             to: "/workspaces/$space/terminals",
                             params: { space },
@@ -270,7 +274,7 @@ export function TerminalScreen({
           }
         >
           <Heading>
-            <TermTitle terminal={terminal} space={space} host={host} />
+            <TermTitle terminal={terminal} space={space} local={local} />
             <span
               data-terminal-state={state}
               className="shrink-0 font-mono text-xs text-muted-foreground"

@@ -20,6 +20,7 @@ import { bridge } from "@/paseo/bridge";
 import { followVia, inputVia, type Told } from "@/paseo/bridge.server";
 import type { TermInput, TermSeen } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
+import { loadHosts } from "@/paseo/hosts";
 import { Permits } from "@/paseo/permits";
 import { TerminalScreen } from "@/paseo/terminal-screen";
 import { terminalList } from "@/paseo/terminals";
@@ -82,7 +83,7 @@ const lead = (id: string, slug: string, terminal: string, space: string, cwd: st
 
 /** The daemon's hosts: one linked host, online. */
 const farHosts = {
-  self: { label: "home" },
+  self: { serverId: "srv-self", label: "home" },
   hosts: [
     {
       serverId: "srv-far",
@@ -135,6 +136,7 @@ async function setUp(
         // a host answers its list when `far.held` lets it
         if (where !== "home") await far.held;
         const answers: Record<string, unknown> = {
+          listHosts: farHosts,
           listTerminals: {
             terminals: where === "home" ? [{ id: "t1", name: "Terminal 1" }] : [...farTerms],
           },
@@ -421,6 +423,29 @@ test("a far host out of reach: every terminal says why, and keeps that host's la
 
   await close();
 });
+
+for (const server of ["srv-self", "srv-far"]) {
+  test(`a terminal's workspace back link waits for host identity: ${server}`, async () => {
+    const { host, live, follows, close } = await setUp(`/terminals/t1?space=w1&host=${server}`, {
+      listed: ["t1"],
+      dead: [],
+      out: false,
+    });
+    const back = () => host.querySelector("[data-terminal-head] a")?.getAttribute("href");
+
+    try {
+      await expect.poll(back).toBe("/terminals");
+      await expect.poll(() => follows).toEqual([`${server} t1`]);
+      expect(await live.run(loadHosts, { input: {} })).toEqual({ kind: "listed", count: 1 });
+
+      const expected = server === "srv-self" ? "/workspaces/w1/terminals" : "/terminals";
+      await expect.poll(back).toBe(expected);
+      expect(follows).toEqual([`${server} t1`]);
+    } finally {
+      await close();
+    }
+  });
+}
 
 test("a far terminal's link, opened anew (a reload): it follows the host its link names, not home", async () => {
   const { follows, typed, host, close } = await setUp("/terminals/t8?space=wf&host=srv-far", {

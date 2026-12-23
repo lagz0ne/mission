@@ -16,10 +16,11 @@ type Directory = Awaited<ReturnType<DaemonClient["listHosts"]>>;
 /** A host the daemon reaches, with how it is now. */
 export type Host = Directory["hosts"][number];
 
-/** The hosts as last read: the daemon's own name, and the hosts added to it. */
+/** The hosts as last read: the daemon's own name and id, and the hosts added to it. */
 export type Hosts = {
   state: "idle" | "loading" | "done" | "failed";
   self: string;
+  selfId?: string;
   hosts: readonly Host[];
   error: string;
 };
@@ -61,7 +62,13 @@ export const loadHosts = operation({
     }
 
     const read = directory.parse(answer.value);
-    list.set({ state: "done", self: read.self.label, hosts: read.hosts, error: "" });
+    list.set({
+      state: "done",
+      self: read.self.label,
+      selfId: read.self.serverId,
+      hosts: read.hosts,
+      error: "",
+    });
     return { kind: "listed", count: read.hosts.length } as const;
   },
 });
