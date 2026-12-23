@@ -13,6 +13,10 @@ Doer: 0b2c27a9-60b1-459a-8ec5-9dd02a3dff15 (2026-12-22).
 On 2026-12-23 Duke asked the lead to keep feeding his requests through Mission to the doer.
 Record each request on the road as it arrives. Keep the current request and the next one clear for the doer.
 The doer owns implementation and tests. The lead coordinates, reviews the evidence and reports back to Duke.
+On 2026-12-23 Duke asked for continuous releases. The lead releases each verified Mission app revision
+after the full app check reports `tinker check: OK` and the Bun 1.5 AOT build passes its startup probe.
+Keep the current command pin and previous build for rollback.
+Verify the running build, health, and the phone and desktop chat after each release. Record the result on Mission.
 Owns: Mission's embedded Paseo (the private daemon, its server, the client pin, the CLI built on it), since 2026-12-22.
 Duke, 2026-12-22: "yo'll own the mission embedded from now on. Let's do such, and do update asap"; earlier "Updates: B, roll
 when idle": tested updates roll out by themselves when the daemon is idle, keeping work and provider settings, with a rollback.
