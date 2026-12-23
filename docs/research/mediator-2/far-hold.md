@@ -51,6 +51,8 @@ The far lead starts workers with create_agent in its workspace (worker.md): they
 (the hook runs in its session). The hook reads `$PASEO_HOME/agents/*/*.json` (default `~/.paseo`) with the test of
 hooks.ts:53-55 (role=worker, the token file's mission, not archived, running or initializing). Home checks its own homes
 in `mission/hold` too. A worker on a third host is not seen; WAITING: workers covers it.
+A doer that home starts for a far lead (doer-far) runs on that host with labels role=doer, project and mission, so the
+hook counts it the same way (server/lead-shim.ts workerHere reads role doer or worker).
 
 ## 4. What changes ON a far host (tell the human first)
 Files, by a Paseo terminal there (as installSenderVia). Token files are never touched. In `~/.local/share/mission/bin/`:

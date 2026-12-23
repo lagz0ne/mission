@@ -59,3 +59,6 @@ Skip mission send and progress pings. Paseo sends your reply to the lead.
    An idle doer does not start by itself. The hold says "No doer of <p>/<s> runs" until one runs.
 5. If it comes back blocked or guessing, fix the cause once on the page or in the brief, then send the leg again.
 6. On resume match the Doer: line to a live agent: paseo ls --label project=<p> --label mission=<s> --label role=doer.
+7. A lead on another host (doer-far): run `mission_doer start` with its token, as at home. Home starts the doer in the
+   lead's workspace on that host, as its child, on the lead's own provider unless `--model` names one. One doer only there.
+   An allow of a prompt that names a file is the human's: its links are on that host. A deny goes as at home.

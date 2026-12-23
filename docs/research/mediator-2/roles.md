@@ -39,6 +39,9 @@ The lead cannot widen the grants by changing the doer's mode.
 - A second doer gets its own worktree and branch. An overlap then shows as a merge conflict, as in Projects.
   `mission doer start --second` makes it beside the mission's, on `<mission branch>-d2`. A stop removes it only when it holds no uncommitted change and its branch is merged; else it stays for the next second doer.
 - A worktree is no wall for roles: same Unix user, and the ledger is outside every worktree.
+- A far mission (its lead on another host; doer-far, far-doer.md): the first doer works in the lead's workspace on that host.
+  `mission doer start` runs it there from home, labelled as the lead's child (`paseo.parent-agent-id`). One doer only:
+  `--second` is refused until a second's worktree can be made on the host.
 
 ## Beside the table
 

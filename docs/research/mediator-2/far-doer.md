@@ -2,7 +2,13 @@
 
 Since fed0da8b (f-place), a new lead with no pin can start on another host. `mission doer start|stop|set|answer` refuse
 such a mission (src/mission/doer-cmds.ts:434, server/core/doer-cmds.ts:116 `farSays`). So a far mission gets no doer.
-mission/app waits on this for the Doer part of New mission on far servers. This is a design only. Nothing is built.
+mission/app waits on this for the Doer part of New mission on far servers. Round 1 was a design only. Built on the branch (doer-far S1-S5), not on main until the human says yes to the new lines
+(ask leg ask-doer-far-lines).
+
+**Status (12-23):** S1 4217ba63, the local probe: PASS. Paseo keeps a `paseo.parent-agent-id` label that home sets, so S6
+is not needed. S2 8acf2c92 (start, stop, set), S3 f7c67588 (answer), S4 ac1e705b (rules line, doer CTX), S5 (these docs).
+The vibea probe as written in section 5 step 2 is not run: it ran as the human and started a mission, and both are the
+human's. It moves after go-live to leg doer-far-proof: a real far lead calls `mission_doer start` with its own token.
 
 Words: **far lead** = a lead that runs on another host's Paseo, with a token at home (server/lead-tokens.ts).
 **far workspace** = the workspace that `hostStart` made for it there, tagged `mission.host` = the host's serverId and
