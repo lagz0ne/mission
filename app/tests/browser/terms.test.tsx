@@ -553,8 +553,8 @@ test("a mission's chat shows its own terminals; its lead waiting in one shows on
     .toBe("Build");
   expect(host.querySelector("[data-owned-term=t2]")).toBeNull();
   await expect
-    .poll(() => host.querySelector("[data-lead-waits]")?.getAttribute("aria-label"))
-    .toBe("Lead waits on you in a terminal");
+    .poll(() => host.querySelector("[data-lead-waits]")?.textContent)
+    .toBe("Lead waits on you in a terminal: Build");
 
   await userEvent.click(pick(host, "[data-owned-term=t1]"));
   await expect.poll(() => router.state.location.href).toBe("/terminals/t1?space=w1");

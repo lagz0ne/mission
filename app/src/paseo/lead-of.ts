@@ -92,7 +92,7 @@ export const leadOf = resource({
           pick.kind,
           ...(pick.kind === "one" ? [pick.lead] : pick.kind === "many" ? pick.leads : []).map(
             (one) =>
-              `${one.agent.id} ${one.agent.updatedAt} ${one.agent.status} ${Boolean(one.agent.terminal)} ${one.server} ${one.host} ${one.stale}`,
+              `${one.agent.id} ${one.agent.updatedAt} ${one.agent.status} ${one.agent.terminal?.id ?? ""} ${one.server} ${one.host} ${one.stale}`,
           ),
         ].join("|"),
       );
@@ -115,16 +115,16 @@ export const leadOf = resource({
       pick.kind === "one" && pick.lead.server === "" ? pick.lead.agent : undefined,
     /**
      * How a mission's row says its lead: its status (many: error, a fault the foot names; not known: unknown), the host
-     * it runs on ("" here), and whether it waits in a terminal.
+     * it runs on ("" here), and the id of the terminal it waits in.
      */
     said: (pick: LeadPick) => {
       if (pick.kind !== "one") {
         const status = { many: "error", unknown: "unknown", none: "" }[pick.kind];
-        return { status, host: "", terminal: false };
+        return { status, host: "", terminal: "" };
       }
 
       const { agent, stale, host } = pick.lead;
-      return { status: stale ? "unknown" : agent.status, host, terminal: Boolean(agent.terminal) };
+      return { status: stale ? "unknown" : agent.status, host, terminal: agent.terminal?.id ?? "" };
     },
   }),
 });
