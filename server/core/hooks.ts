@@ -164,15 +164,12 @@ const leadIn = (cfg: Config, agentId: string, homes: readonly string[]): Lead | 
  *  birth, as who.ts counts one (level 2): mission start tagged it for the mission, or it is the mission's only open lead
  *  here and steered a leg of it. A label the agent set on itself takes no mail (codex round 1). Else null. */
 export const mailLeadIn = (cfg: Config, agentId: string, homes: readonly string[]): Lead | null => {
-  for (const home of homes) {
-    const c = { ...cfg, paseoHome: home, otherHome: "" }, all = agentRecords(c, agentId), r = all[0];
-    if (r === undefined) continue;
-    const L = all.length === 1 && r.archivedAt == null ? leadOf(r.labels) : null;
-    if (L === null) return null;
-    const m = { p: L.project, s: L.mission };
-    return bornLead(r, `${m.p}/${m.s}`, soleLead({ cfg: c }, r, m)) ? L : null;
-  }
-  return null;
+  // every home at once: a lead of the other daemon makes an untagged one no sole lead (codex round 2)
+  const c = { ...cfg, paseoHome: homes[0] ?? cfg.paseoHome, otherHome: homes[1] ?? "" }, all = agentRecords(c, agentId), r = all[0];
+  const L = all.length === 1 && r !== undefined && r.archivedAt == null ? leadOf(r.labels) : null;
+  if (r === undefined || L === null) return null;
+  const m = { p: L.project, s: L.mission };
+  return bornLead(r, `${m.p}/${m.s}`, soleLead({ cfg: c }, r, m)) ? L : null;
 };
 
 /** Is this agent a lead: on another host, by the token file its start put there (server/lead-shim.ts, a fixed folder

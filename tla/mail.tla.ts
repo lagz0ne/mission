@@ -7,7 +7,8 @@
 // archived, or for good), a crash after any effect of a look (2 notes make 5 at most), the mode on or off at each look,
 // turns of the lead, one word of the human (through the reporter).
 // The prompt hook, the send beside a --now note or the reporter's word and the kill switch's flush take the held notes under one mail lock
-// of the ledger (server/mediator.ts mailLock), so each take is one step here.
+// of the ledger (server/mediator.ts mailLock), so each take is one step here; the first delivered line of a take names all
+// it carried, so a crash between its lines gives no note again.
 // Leaves out: a lead or a note that changes in the middle of a look, fyi notes (held as plain ones), hosts out of reach,
 // a turn hook that dies between giving its block and writing its delivered lines (the lead gets those notes again: at
 // least once), and a receipt Paseo keeps pending: the mediator voids that delivery after a minute, so the lead may get its

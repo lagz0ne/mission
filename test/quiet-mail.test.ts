@@ -3,11 +3,13 @@
 // (server/mediator.ts mailForTurn, bin/mission-hook prompt), never by a turn of its own.
 import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { flock } from "../server/core/lock.ts";
+import { loadConfig } from "../server/core/config.ts";
+import { mailLeadIn } from "../server/core/hooks.ts";
 import { mailForTurn, mailLock } from "../server/mediator.ts";
 
 const root = mkdtempSync(join(tmpdir(), "quiet-mail-"));
@@ -89,4 +91,27 @@ test("quiet-mail: mission-hook prompt gives the held notes to the turn of a lead
   expect(x.read().filter((l) => l.kind === "delivered").map((l) => [l.id, l.via])).toEqual([["a", "turn"]]);
   // the next turn: nothing waits
   expect(hook("lead-1", "on")).toEqual({ code: 0, out: "" });
+});
+
+test("quiet-mail: a ledger whose last line has no end, and a delivered line written with spaces, are read right (codex round 2)", async () => {
+  const x = ledger([note("a", 0), note("b", 1)]);
+  appendFileSync(x.file, JSON.stringify({ t: iso(1), kind: "delivered", id: "b" }).replace('"kind":"delivered"', '"kind": "delivered"') + "\n" + JSON.stringify({ t: iso(2), by: "x", kind: "step", text: "no end" }));
+  const r = await turn(x, 3);
+  expect([r.n, r.text.includes("note b")]).toEqual([1, false]);
+  // every line reads, the step line whole and the delivered line after it
+  expect(x.read().map((l) => [l.kind, l.id ?? l.text])).toEqual([["msg", "a"], ["msg", "b"], ["delivered", "b"], ["step", "no end"], ["delivered", "a"]]);
+});
+
+test("quiet-mail: an untagged lead takes no mail while the other daemon has the mission's lead, though it once steered a leg (codex round 2)", () => {
+  const d = join(root, String(n++)), A = join(d, "a"), B = join(d, "b"), cfgFile = join(d, "config.json");
+  mkdirSync(join(A, "agents", "d1"), { recursive: true }); mkdirSync(join(B, "agents", "d1"), { recursive: true }); mkdirSync(join(d, "p"), { recursive: true });
+  writeFileSync(join(A, "agents", "d1", "olda111.json"), JSON.stringify({ id: "olda111", labels: { role: "lead", project: "p", mission: "m" } }));
+  writeFileSync(join(B, "agents", "d1", "newb222.json"), JSON.stringify({ id: "newb222", labels: { role: "lead", project: "p", mission: "m" }, metadata: { mission: { key: "p/m" } } }));
+  writeFileSync(join(d, "p", "m.jsonl"), JSON.stringify({ t: iso(0), by: "paseo-olda111", kind: "leg", leg: "a", state: "next", text: "a" }) + "\n");
+  writeFileSync(cfgFile, JSON.stringify({ projects: { p: d }, ledgerDir: d, paseoHome: A }));
+  const cfg = loadConfig({ MISSION_CONFIG: cfgFile, HOME: d, PASEO_HOME: A });
+  expect(mailLeadIn(cfg, "olda111", [A, B])).toBeNull();
+  expect(mailLeadIn(cfg, "newb222", [A, B])).toEqual({ project: "p", mission: "m" });
+  // alone, the old lead that steered a leg is the sole lead (a lead from before the tag)
+  expect(mailLeadIn(cfg, "olda111", [A])).toEqual({ project: "p", mission: "m" });
 });

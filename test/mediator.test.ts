@@ -27,7 +27,7 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
   writeFileSync(file, JSON.stringify({ t: iso(-60), by: "x", kind: "leg", leg: "a", state: "now", text: "a" }) + "\n");
   writeFileSync(join(dir, "p", "x.jsonl"), "");
   const sent: Sent[] = [], said: string[] = [];
-  const w = { min: 0, mode: "off", fail: false, file, dir, sent, said, leads: o.leads ?? [lead("lead-m", "p", "m")], far: o.far ?? [], hostUp: true, hostFail: false, known: true,
+  const w = { min: 0, mode: "off", modes: [] as string[], fail: false, file, dir, sent, said, leads: o.leads ?? [lead("lead-m", "p", "m")], far: o.far ?? [], hostUp: true, hostFail: false, known: true,
     // the hosts with a lead's token; the ids a daemon's own listing leaves out (archived there just now); a send Paseo
     // answers as a duplicate; what each look asked the port to read too
     tokens: ["srv-b"], hidden: [] as string[], dup: false, asked: [] as string[][],
@@ -58,7 +58,7 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
   const home = daemon("home", () => w.leads), host = daemon("srv-b", () => w.far);
   // the port over all: reads give every daemon; a send goes to the lead's own daemon, never through it
   const all = { agents: async () => { w.onList(); return [...w.leads, ...(w.hostUp && !w.hostFail ? w.far : [])]; }, send: async () => { throw new Error("a send through the port over all"); } } as unknown as PaseoPort;
-  const keeper = () => keepMail({ ledgerDir: dir, cfg: () => ({ mediator: w.mode, mediatorWindow: 15 }), now: () => at(w.min), everyMs: 0, say: (l) => said.push(l),
+  const keeper = () => keepMail({ ledgerDir: dir, cfg: () => ({ mediator: w.modes.shift() ?? w.mode, mediatorWindow: 15 }), now: () => at(w.min), everyMs: 0, say: (l) => said.push(l),
     port: async (also: string[]) => { if (w.down !== null) throw new Error(w.down); return { port: all, close: async () => {}, tokened: (sid: string) => w.tokens.includes(sid), ...(w.asked.push(also) ? {} : {}),
       // each daemon alone (server/mission-port.ts at): a host only while it is reached
       at: (d: string) => (d === "home" ? home : d === "srv-b" && w.hostUp ? host : undefined),
@@ -108,6 +108,15 @@ test("off: the flush takes the held notes only under the mail lock; a turn that 
   } finally { await free(); }
   x.w.min = 16; expect(await k.look()).toBe(1);
   expect(x.lines().find((l) => l.kind === "batch")).toMatchObject({ members: ["b"] });
+});
+
+test("off: a switch that went on while the look ran sends nothing new: the flush reads it again under the lock (codex round 2)", async () => {
+  const x = world(), k = x.keeper();
+  x.note("a", 0);
+  // the look starts off; by the time it holds the lock, the switch is on
+  x.w.modes = ["off"]; x.w.mode = "on";
+  x.w.min = 15; expect(await k.look()).toBe(0);
+  expect([x.sent, x.lines().filter((l) => l.kind === "batch")]).toEqual([[], []]);
 });
 
 test("a crash between the batch line and Paseo: the next look, and a restart, send the same id and text; no new mix", async () => {

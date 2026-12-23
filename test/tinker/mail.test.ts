@@ -123,8 +123,8 @@ test("the block: the count by class, then each note first in first out, with its
 test("quiet-mail: an ack is only thanks, ok, got it, noted and the like, or emoji, at any length, with markdown or signs around; a fact, a sha, a path or a question makes it no ack (codex round 1)", async () => {
   const s = await scope();
   try {
-    for (const t of ["thanks", "Thanks!", "thank you very much", "ok", "OK.", "ok, thanks", "got it", "Got it, thanks!", "noted", "ack", "roger", "sounds good", "great, thanks", "👍", "understood.", "**thanks**", "👍🏻", "🙏🏽 thanks", "ok ".repeat(9), "_noted_", "`ok`", "Thanks, got it — noted."]) expect([t, await s.run(probe.ackOnly, { input: t })]).toEqual([t, true]);
-    for (const t of ["ok, 1f71269d is on main", "thanks: src/a.ts is yours", "ok?", "got it, I rebase now", "noted: the check is red", "done", "yes", "will do", "", "noted: a.ok", "ok src/x.ts", "thank-you-note.md"]) expect([t, await s.run(probe.ackOnly, { input: t })]).toEqual([t, false]);
+    for (const t of ["thanks", "Thanks!", "thank you very much", "ok", "OK.", "ok, thanks", "got it", "Got it, thanks!", "noted", "ack", "roger", "sounds good", "great, thanks", "👍", "understood.", "**thanks**", "👍🏻", "🙏🏽 thanks", "ok ".repeat(9), "_noted_", "`ok`", "Thanks, got it — noted.", "thanks👍", "ok,thanks", "thank-you"]) expect([t, await s.run(probe.ackOnly, { input: t })]).toEqual([t, true]);
+    for (const t of ["ok, 1f71269d is on main", "thanks: src/a.ts is yours", "ok?", "got it, I rebase now", "noted: the check is red", "done", "yes", "will do", "", "noted: a.ok", "ok src/x.ts", "thank-you-note.md", "thanks, ./ok", "noted: /a", "ok？", "ok ¿"]) expect([t, await s.run(probe.ackOnly, { input: t })]).toEqual([t, false]);
   } finally { await s.close(); }
 });
 

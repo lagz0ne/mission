@@ -322,6 +322,15 @@ test("quiet-mail: --now wakes the lead, and the held notes go with it in the sam
   expect(off.sent.map((s) => s.text)).toEqual(["(from the lead of q/other) a note", "(from the lead of q/other) stop"]);
 });
 
+test("quiet-mail: the --now note's delivered line names what it carried, so a carried note whose own line failed is not sent again (codex round 2)", async () => {
+  const r = await run([send("a note", { agentId: "lead-q-1" }), send("stop the deploy", { agentId: "lead-q-1" }, ["--now"]), send("and the next one", { agentId: "lead-q-1" }, ["--now"]), { argv: ["inbox", "p/m"] }],
+    { mediator: "on", noWrite: (text) => text.includes('"with"') });
+  expect(r.sent.map((s) => s.text.includes("Mailbox"))).toEqual([true, false]);
+  const ids = Object.fromEntries(r.lines.filter((l) => l.kind === "msg").map((l) => [String(l.text), l.id]));
+  expect(r.lines.find((l) => l.kind === "delivered" && l.id === ids["stop the deploy"])).toMatchObject({ carried: [ids["a note"]] });
+  expect(r.said.out).toContain("inbox p/m: nothing waits");
+});
+
 test("quiet-mail: a ledger that does not read holds back only the held notes: a --now note and the reporter's word still go, alone (codex round 1)", async () => {
   for (const more of [{ agentId: "lead-q-1", flags: ["--now"] }, { agentId: "reporter-p", flags: [] }]) {
     const r = await run([send("stop the deploy", { agentId: more.agentId }, more.flags)], { mediator: "on", seed: [{ t: "2026-12-23T00:00:00Z", by: "x", kind: "msg", id: "a", from: "q/other", cls: "fold", text: "a note" }], raw: "{not json\n" });

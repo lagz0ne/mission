@@ -31,7 +31,9 @@ export const mailOf = operation({
   label: "mail.of",
   depends: { text },
   run: ({ text: t }, { input: lines }: { input: readonly Line[] }): MailState => {
-    const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => t.S(l.id)));
+    // a delivered line names its note, and the notes it carried with it (carried: written first, so a later line that
+    // failed to be written takes no note out again: codex round 2)
+    const done = new Set(lines.filter((l) => l.kind === "delivered").flatMap((l) => [t.S(l.id), ...(Array.isArray(l.carried) ? l.carried.map((x) => t.S(x)) : [])]));
     const voided = new Set(lines.filter((l) => l.kind === "void").map((l) => t.S(l.id)));
     // each mail line's place: lines of one second keep their ledger order (codex round 5: no made-up time inside a second)
     const seqOf = new Map<Line, number>();
@@ -64,16 +66,20 @@ export const planMail = operation({
 
 /** A note that is only an ack: its words are all thanks, ok, got it, noted and the like, or emoji, at any length (the
  *  human, 12-23: "strictly prohibit no ack"). Narrow: a word not in the list (a fact, a sha, a path such as a.ok, a
- *  question) makes it no ack. A word is cut at spaces only; signs and markdown around it go, signs inside it stay. */
-const ACK = new Set(["thanks", "thank", "you", "thx", "ty", "ok", "okay", "k", "kk", "got", "it", "noted", "ack", "acked", "acknowledged", "received", "roger", "understood", "great", "cool", "nice", "perfect", "sounds", "good", "much", "a", "lot", "lots", "many", "all", "so", "very", "👍", "🙏"]);
+ *  question, in any script) makes it no ack. A word is cut at spaces, commas, semicolons and !; a word with a path in
+ *  it stays as it is; signs and markdown around any other word go (codex rounds 1-2). */
+const ACK = new Set(["thanks", "thank", "you", "thank-you", "thankyou", "thx", "ty", "ok", "okay", "k", "kk", "got", "it", "noted", "ack", "acked", "acknowledged", "received", "roger", "understood", "great", "cool", "nice", "perfect", "sounds", "good", "much", "a", "lot", "lots", "many", "all", "so", "very", "👍", "🙏"]);
 export const ackOnly = operation({
   label: "mail.ackOnly",
   run: (_, { input: t }: { input: string }): boolean => {
-    // a question is no ack
-    if (t.includes("?")) return false;
-    // each word without the signs and the markdown around it, and without the skin tone and the joiners of an emoji
-    const words = t.toLowerCase().replace(/[\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}]/gu, "").split(/\s+/u)
-      .map((w) => w.replace(/^(?:(?!\p{Extended_Pictographic})[\p{P}\p{S}])+|(?:(?!\p{Extended_Pictographic})[\p{P}\p{S}])+$/gu, "")).filter((w) => w !== "");
+    // a question is no ack, in any script
+    if (/[?？¿⁇]/u.test(t)) return false;
+    // words at spaces and between-word signs (not . or /: a path stays one word), an emoji its own word; skin tones and
+    // joiners go
+    const toks = t.toLowerCase().replace(/[\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}]/gu, "").replace(/\p{Extended_Pictographic}/gu, " $& ").split(/[\s,;!]+/u).filter((w) => w !== "");
+    // a word with a path or a file name in it (a/b, ./x, a.ok) is content and stays as it is; else the signs and the
+    // markdown around it go
+    const words = toks.map((w) => (/[/\\]|^\.\w|\w\.\w/u.test(w) ? w : w.replace(/^(?:(?!\p{Extended_Pictographic})[\p{P}\p{S}])+|(?:(?!\p{Extended_Pictographic})[\p{P}\p{S}])+$/gu, ""))).filter((w) => w !== "");
     return words.length > 0 && words.every((w) => ACK.has(w) || /^\p{Extended_Pictographic}+$/u.test(w));
   },
 });

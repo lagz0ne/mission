@@ -34,11 +34,19 @@ type Turn = "queue" | "steer" | "interrupt";
 export const MAIL_MS = 10_000;
 /** How long a send whose outcome Paseo does not know (a pending receipt) is tried again before its batch is void. */
 export const OUTCOME_MS = 60_000;
-/** The lines the mediator reads; JSON.stringify writes them with no space, so a plain search finds them. */
-const MAIL = ['"kind":"msg"', '"kind":"batch"', '"kind":"delivered"', '"kind":"void"'];
+/** The lines the mediator reads (a line written by hand may have spaces around its colon: codex round 2). */
+const MAIL = /"kind"\s*:\s*"(?:msg|batch|delivered|void)"/;
 /** The sign 127 as jq writes it (src/mission/ledger-cmds.ts append). */
 const DEL = "\\" + "u007f";
-const writeLine = (file: string, line: Record<string, unknown>): void => appendFileSync(file, JSON.stringify(line).replace(/\x7f/g, DEL) + "\n");
+/** Appends one line; a ledger whose last line has no end yet gets one first, so the two never run together (codex round 2). */
+const writeLine = (file: string, line: Record<string, unknown>): void => {
+  let lead = "";
+  try {
+    const fd = openSync(file, "r");
+    try { const size = fstatSync(fd).size, last = Buffer.alloc(1); if (size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 10) lead = "\n"; } finally { closeSync(fd); }
+  } catch { /* no ledger yet */ }
+  appendFileSync(file, lead + JSON.stringify(line).replace(/\x7f/g, DEL) + "\n");
+};
 const isoOf = (ms: number): string => new Date(ms).toISOString().slice(0, 19) + "Z";
 /** A part of a mission key (its project or its slug), as a ledger's folder and file are named. */
 const PART = /^[a-z0-9][a-z0-9._-]*$/;
@@ -52,7 +60,7 @@ export const mailLock = (ledger: string): string => ledger + ".mail.lock";
 const mailLines = (raw: string): Line[] => {
   const lines: Line[] = [];
   for (const l of raw.split("\n")) {
-    if (!MAIL.some((k) => l.includes(k))) continue;
+    if (!MAIL.test(l)) continue;
     try { const v: unknown = JSON.parse(l); if (v !== null && typeof v === "object" && !Array.isArray(v)) lines.push(v as Line); } catch { /* not a line of JSON */ }
   }
   return lines;
@@ -71,7 +79,7 @@ export async function mailForTurn(o: { ledgerDir: string; project: string; missi
   const read = (): string => { try { return readFileSync(file, "utf8"); } catch { return ""; } };
   const live = await createScope({ capsules: [mediator] }).ready;
   try {
-    const held = async (raw: string): Promise<Note[]> => (raw.includes('"kind":"msg"') ? (await live.run(mediator.state, { input: mailLines(raw) })).pending.filter((n) => n.cls === "fold" || n.cls === "fyi") : []);
+    const held = async (raw: string): Promise<Note[]> => (/"kind"\s*:\s*"msg"/.test(raw) ? (await live.run(mediator.state, { input: mailLines(raw) })).pending.filter((n) => n.cls === "fold" || n.cls === "fyi") : []);
     // the cheap look first, with no lock: most turns find nothing
     if ((await held(read())).length === 0) return 0;
     let free: () => Promise<void>;
@@ -81,7 +89,8 @@ export async function mailForTurn(o: { ledgerDir: string; project: string; missi
       if (members.length === 0) return 0;
       const text = await live.run(mediator.block, { input: { members, now, to: `${o.project}/${o.mission}` } });
       if (!(await o.give(text))) return 0;
-      for (const x of members) writeLine(file, { t: isoOf(now), by: "mission", kind: "delivered", id: x.id, via: "turn" });
+      // the first line names them all (carried), so a write that fails after it gives none of them again (codex round 2)
+      members.forEach((x, i) => writeLine(file, { t: isoOf(now), by: "mission", kind: "delivered", id: x.id, via: "turn", ...(i === 0 && members.length > 1 ? { carried: members.map((y) => y.id) } : {}) }));
       return members.length;
     } finally { await free(); }
   } finally { await live.close(); }
@@ -121,7 +130,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         const parts = (r.rest + buf.subarray(0, got).toString("utf8")).split("\n");
         r.rest = parts.pop() ?? "";
         for (const l of parts) {
-          if (!MAIL.some((k) => l.includes(k))) continue;
+          if (!MAIL.test(l)) continue;
           try { const v: unknown = JSON.parse(l); if (v !== null && typeof v === "object" && !Array.isArray(v)) r.lines.push(v as Line); } catch { /* not a line of JSON */ }
         }
       } finally { closeSync(fd); }
@@ -298,8 +307,12 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           const free = await flock(mailLock(file), 2, () => { throw new Error("its held notes are being taken by a turn now; what is still held goes at the next look"); });
           let b: Batch;
           try {
+            // the switch as it is now: one that went on since the look began sends nothing new (codex round 2)
+            let nowMode = "on";
+            try { nowMode = o.cfg().mediator ?? "off"; } catch { /* not read: as on, nothing goes */ }
+            if (nowMode === "on") continue;
             lines = grow(file);
-            const again = (await live.run(mediator.plan, { input: { state: await live.run(mediator.state, { input: lines }), mode } })).members;
+            const again = (await live.run(mediator.plan, { input: { state: await live.run(mediator.state, { input: lines }), mode: nowMode } })).members;
             if (again.length === 0) continue;
             const text = await live.run(mediator.block, { input: { members: again, now: now(), to: key } }), t = iso(now());
             b = { id: crypto.randomUUID(), to: key, members: again.map((x) => x.id), text, agent: lead.agent, daemon: lead.daemon, turn: "queue" };

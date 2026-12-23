@@ -841,7 +841,7 @@ export const cmdSend = operation({
       if (keep) {
         try {
           const done = t.iso(clock.currentTimeMillis()), paseoId = r.messageId ? { paseo: r.messageId } : {};
-          d.append.run({ input: { file, line: { t: done, by: d.actor.run(), kind: "delivered", id, ...paseoId } } });
+          d.append.run({ input: { file, line: { t: done, by: d.actor.run(), kind: "delivered", id, ...(along.length > 0 ? { carried: along.map((x) => x.id) } : {}), ...paseoId } } });
           for (const x of along) d.append.run({ input: { file, line: { t: done, by: d.actor.run(), kind: "delivered", id: x.id, with: id, ...paseoId } } });
         }
         catch (e) { h.err(`mission: ${mode}: the delivered line of ${m.p}/${m.s} is not written (${e instanceof Error ? e.message : String(e)}); the message went\n`); }

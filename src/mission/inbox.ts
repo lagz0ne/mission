@@ -23,7 +23,8 @@ export const cmdInbox = operation({
     // the lead's (roles-build.3), through its mission tool
     d.gate.run({ input: { m, a: { cmd: "inbox" } } });
     const lines = d.readLines.run({ input: d.lfile.run({ input: m }) });
-    const done = new Set(lines.filter((l) => l.kind === "delivered").map((l) => t.S(l.id)));
+    // its own delivered line, or one that carried it (mail.ts mailOf)
+    const done = new Set(lines.filter((l) => l.kind === "delivered").flatMap((l) => [t.S(l.id), ...(Array.isArray(l.carried) ? l.carried.map((x) => t.S(x)) : [])]));
     const st = d.mailOf.run({ input: lines }), sending = new Map(st.open.flatMap((b) => b.members.map((x) => [x, b.id] as const)));
     // a note of a delivery Paseo took is not waiting: its delivered line comes at the mediator's next look
     const taken = new Set(st.finish.flatMap((b) => b.members));
