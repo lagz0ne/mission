@@ -501,9 +501,12 @@ test("every terminal: home's show before a slow host answers; the host's come af
 function daemonClient(name: string, has: string[], opened: string[], replays = true) {
   const status = new Set<Parameters<DaemonClient["subscribeConnectionStatus"]>[0]>();
   const held = { on: true };
+
+  const beforeFollow: string[][] = [];
   const sent: string[] = [];
   const self = {
     sent,
+    beforeFollow,
     drop: () => {
       held.on = false;
       status.forEach((one) => one({ status: "disconnected" }));
@@ -512,6 +515,7 @@ function daemonClient(name: string, has: string[], opened: string[], replays = t
       terminal: string,
       receive: Parameters<DaemonClient["observeTerminal"]>[1],
     ) => {
+      beforeFollow.push([...sent]);
       opened.push(`${name} ${terminal}`);
       if (!has.includes(terminal)) {
         return {
@@ -625,7 +629,13 @@ test("a host's route that drops is opened again, with its follow; one that stays
   const first = await routes.get("srv-far");
   const seen: TermSeen[] = [];
   const stop = await scope.run(followVia, {
-    input: { via, terminal: "t7", server: "srv-far", listener: (one) => seen.push(one) },
+    input: {
+      via,
+      terminal: "t7",
+      server: "srv-far",
+      preferred: () => ({ rows: 10, cols: 32 }),
+      listener: (one) => seen.push(one),
+    },
   });
   await expect.poll(() => seen.length).toBe(2);
   /** Time goes on, a wait at a time, until `done`. */
@@ -641,6 +651,9 @@ test("a host's route that drops is opened again, with its follow; one that stays
   routes.set("srv-far", Promise.resolve(second));
   first?.drop();
   await until(() => seen.length === 4);
+  const claim = 't7 {"type":"resize","rows":10,"cols":32,"intent":"claim"}';
+  expect(first?.beforeFollow).toEqual([[`srv-far ${claim}`]]);
+  expect(second.beforeFollow).toEqual([[`srv-far again ${claim}`]]);
   expect(opened).toEqual(["srv-far t7", "srv-far again t7"]);
   expect(seen.slice(2)).toEqual([{ kind: "begin", rows: 24, cols: 80 }, { kind: "ready" }]);
 

@@ -72,6 +72,7 @@ async function setUp(
   entries: unknown[] = [],
   listed: { id: string; name: string; title?: string }[] = [{ id: "t1", name: "Terminal 1" }],
   dead: string[] = [],
+  width = 640,
 ) {
   const calls: string[] = [];
   const follows: string[] = [];
@@ -102,7 +103,14 @@ async function setUp(
         };
         return answers[method];
       },
-      term: (terminal, listener) => {
+      term: (terminal, listener, _server, preferred) => {
+        const size = preferred?.();
+        if (size) {
+          typed.push(
+            `${terminal} ${JSON.stringify({ type: "resize", rows: size.rows, cols: size.cols, intent: "claim" })}`,
+          );
+        }
+
         follows.push(terminal);
         if (fails.includes("follow")) throw new Error("Paseo is down");
         if (dead.includes(terminal)) {
@@ -111,7 +119,7 @@ async function setUp(
         }
         screens.set(terminal, listener);
         if (fails.includes("quiet")) return () => void screens.delete(terminal);
-        listener({ kind: "begin", rows: 24, cols: 80 });
+        listener({ kind: "begin", ...(size ?? { rows: 24, cols: 80 }) });
         listener({ kind: "data", data: btoa(`hello from ${terminal}\r\n$ `) });
         listener({ kind: "ready" });
 
@@ -170,7 +178,7 @@ async function setUp(
     history: createMemoryHistory({ initialEntries: [first] }),
   });
   const host = document.createElement("div");
-  host.style.cssText = "display:flex;flex-direction:column;width:640px;height:480px";
+  host.style.cssText = `display:flex;flex-direction:column;width:${width}px;height:480px`;
   document.body.append(host);
   const page = createRoot(host);
   await act(async () =>
@@ -750,3 +758,100 @@ test("a lead's chat that goes while its terminal's ask waits stops the ask; an a
   expect(gone.host.querySelector("[data-term-wait]")).toBeNull();
   await gone.close();
 });
+
+async function changeBox(host: HTMLElement, width: number, typed: string[]) {
+  // A touch on the phone claims the view while the keyboard changes the box.
+  if (width === 390) {
+    host.querySelector(".xterm")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  }
+  for (const height of [450, 420, 390, 360, 330]) {
+    host.style.height = height + "px";
+    await new Promise(requestAnimationFrame);
+  }
+  await expect.poll(() => typed.length).toBe(2);
+  expect(typed[1]).toContain(width === 390 ? '"intent":"claim"' : '"intent":"update"');
+
+  // A width transition without a new interaction updates without taking ownership.
+  for (const delta of [15, 30, 45, 60]) {
+    host.style.width = width - delta + "px";
+    await new Promise(requestAnimationFrame);
+  }
+  await expect.poll(() => typed.length).toBe(3);
+  expect(typed[2]).toContain('"intent":"update"');
+
+  host.style.width = width + "px";
+  await expect.poll(() => typed.length).toBe(4);
+  expect(typed[3]).toContain('"intent":"update"');
+}
+
+for (const width of [390, 1400]) {
+  test(`a ${width}px terminal keeps the last frame during a replay and sizes once after a keyboard change`, async () => {
+    await browser.viewport(width, 844);
+    const { host, screens, typed, close } = await setUp(
+      "/terminals/t1?space=w1",
+      [],
+      [],
+      undefined,
+      [],
+      width,
+    );
+
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const send = (seen: TermSeen) => screens.get("t1")?.(seen);
+    const write = (data: string) => send({ kind: "data", data: btoa(data) });
+    const rows = () => [...host.querySelectorAll(".xterm-rows > div")];
+
+    try {
+      await expect.poll(() => shown(host)).toContain("hello from");
+      expect(typed).toHaveLength(1);
+      expect(typed[0]).toContain('"intent":"claim"');
+
+      write(Array.from({ length: 1000 }, (_, i) => "log " + i + "\r\n").join(""));
+      await expect.poll(() => shown(host)).toContain("log 999");
+      for (let i = 1; i <= 50; i++) write("\x1b[2J\x1b[Hframe " + i + "\x1b[8;1Hfooter");
+      await expect.poll(() => shown(host)).toContain("frame 50");
+
+      await changeBox(host, width, typed);
+
+      let previous = "footer";
+      for (const next of ["reopen", "reconnect"]) {
+        const blank: boolean[] = [];
+        const watch = () => {
+          if (!shown(host).trim()) blank.push(true);
+          frame = requestAnimationFrame(watch);
+        };
+        let frame = requestAnimationFrame(watch);
+        try {
+          send({ kind: "begin", rows: 10, cols: 32 });
+          await pause(100);
+          expect(shown(host)).toContain(previous);
+          write("\x1b[2J\x1b[Hfirst");
+          await pause(60);
+          expect(shown(host)).toContain(previous);
+
+          write("\x1b[999;1H" + next + "\x1b[10;999HX");
+          send({ kind: "ready" });
+          await expect.poll(() => rows()[9]?.textContent).toContain(next);
+
+          expect(rows()).toHaveLength(10);
+          expect(rows()[9]?.textContent?.trimEnd()).toMatch(/X$/);
+          expect(shown(host)).not.toContain(previous);
+          expect(typed).toHaveLength(4);
+          expect(blank).toEqual([]);
+          previous = next;
+        } finally {
+          cancelAnimationFrame(frame);
+        }
+      }
+      if (import.meta.env.VITE_SHOT) {
+        await browser.screenshot({
+          path: `../../.vitest/shots/replay-${width}.png`,
+          element: host,
+        });
+      }
+    } finally {
+      await close();
+      await browser.viewport(1280, 800);
+    }
+  });
+}

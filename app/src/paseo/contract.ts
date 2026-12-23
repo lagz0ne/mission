@@ -283,7 +283,12 @@ export type TermSeen =
 /** What a tab sends a terminal: keys as text, or its new size. */
 export const termInput = z.union([
   z.object({ type: z.literal("input"), data: z.string() }),
-  z.object({ type: z.literal("resize"), rows: z.number(), cols: z.number() }),
+  z.object({
+    type: z.literal("resize"),
+    rows: z.number(),
+    cols: z.number(),
+    intent: z.optional(z.enum(["claim", "update"])),
+  }),
 ]);
 
 /** Keys or a new size, as a terminal takes them. */
@@ -329,12 +334,27 @@ export const paseoApi = rpc({
   },
   "daemon.call": { input: daemonCall, output: z.custom<Called>() },
   "terminal.follow": {
-    input: z.object({ terminal: z.string(), server: z.optional(z.string()) }),
+    input: z.object({
+      terminal: z.string(),
+      server: z.optional(z.string()),
+      view: z.optional(
+        z.object({
+          id: z.string(),
+          rows: z.int().check(z.positive()),
+          cols: z.int().check(z.positive()),
+        }),
+      ),
+    }),
     output: z.custom<TermSeen>(),
     mode: "stream" as const,
   },
   "terminal.input": {
-    input: z.object({ terminal: z.string(), message: termInput, server: z.optional(z.string()) }),
+    input: z.object({
+      terminal: z.string(),
+      message: termInput,
+      viewer: z.optional(z.string()),
+      server: z.optional(z.string()),
+    }),
     output: sent,
   },
   "host.agents": {

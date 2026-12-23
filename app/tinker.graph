@@ -526,9 +526,9 @@ paseo.server.reporter exits{value} faults{} reads{} writes{} calls{} uses{} tree
 paseo.server.send exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then ?:} own{1} depth{1} reach{0} weight{1}
 paseo.server.term.follow exits{value} faults{} reads{} writes{} calls{} uses{} tree{.observeTerminal(?: if else(?? ??) else) .then(if) .then(&& ?:) fn fn(if(??)) fn(.catch)} own{13} depth{2} reach{0} weight{13}
 paseo.server.term.input exits{failed,sent} faults{} reads{} writes{} calls{} uses{} tree{catch(?:)} own{3} depth{2} reach{0} weight{3}
-paseo.server.term.via exits{value} faults{} reads{} writes{} calls{paseo.server.term.follow} uses{} tree{fn(if) fn(for) fn(if paseo.server.term.follow if .subscribeConnectionStatus(|| if queueMicrotask)) fn(if(??) .then .then if .catch if if) .then(if ?: ??) fn} own{24} depth{3} reach{1} weight{43}
-paseo.server.terminal.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.term if(Promise)} own{1} depth{2} reach{0} weight{1}
-paseo.server.terminal.input exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{?:(Promise) if catch(?:)} own{5} depth{2} reach{0} weight{5}
+paseo.server.term.via exits{value} faults{} reads{} writes{} calls{paseo.server.term.follow} uses{} tree{fn(if) fn(for) fn(if if(catch(?:)) paseo.server.term.follow if .subscribeConnectionStatus(|| if queueMicrotask)) fn(if(??) .then .then if .catch if if) .then(if ?: ??) fn} own{33} depth{4} reach{1} weight{52}
+paseo.server.terminal.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link,paseo.server.terminal.views} tree{&& .term if(Promise)} own{2} depth{2} reach{0} weight{2}
+paseo.server.terminal.input exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link,paseo.server.terminal.views} tree{&& if ?:(Promise) if catch(?:)} own{7} depth{2} reach{0} weight{7}
 paseo.server.timeline exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.server.timeline.via exits{value} faults{} reads{} writes{} calls{} uses{} tree{fn(&& if) fn(if .catch if .subscribeConnectionStatus(if)) fn(for)} own{12} depth{3} reach{0} weight{12}
 paseo.server.usage exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?? ?? ??} own{1} depth{1} reach{0} weight{1}
@@ -1023,4 +1023,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3540}
-outside tests files{224} lines{49789}
+outside tests files{224} lines{49926}

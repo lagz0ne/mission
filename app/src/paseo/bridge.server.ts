@@ -60,6 +60,9 @@ export type SpaceTold =
   | { kind: "label"; label: Label }
   | { kind: "label-gone"; name: string };
 
+type Size = { rows: number; cols: number };
+type PreferredSize = () => Size | undefined;
+
 /** What the server asks of the daemon. A test fakes this shape, not the client. */
 export type Link = {
   /** Server-only access to a linked host's daemon. */
@@ -92,11 +95,18 @@ export type Link = {
   call(method: string, args: readonly unknown[], server?: string): Promise<unknown>;
   /** Any watch of the daemon's client, by its method name; the call it gives stops it. */
   observe(method: string, args: readonly unknown[], listener: (seen: Observed) => void): () => void;
+  /** Explicit links and implicit local links share a terminal owner. */
+  localId?: () => string | undefined;
   /**
    * Follows a terminal: the replay of its screen, then its output, then its end; with `server`, of that host's, through
    * its route. The call it gives stops it.
    */
-  term(terminal: string, listener: (seen: TermSeen) => void, server?: string): () => void;
+  term(
+    terminal: string,
+    listener: (seen: TermSeen) => void,
+    server?: string,
+    preferred?: PreferredSize,
+  ): () => void;
   /**
    * Keys or a new size for a terminal: this daemon's throws when its link is gone. With `server`, of that host's,
    * through its route: `told` hears null once they are sent, or why not.
@@ -321,10 +331,11 @@ export const followVia = operation({
   run: (
     { followTerm },
     {
-      input: { via, terminal, listener, server },
+      input: { via, terminal, listener, server, preferred },
       clock,
     }: Operation.Ctx<{
       via: (server?: string) => Promise<TermClient>;
+      preferred?: PreferredSize;
       terminal: string;
       listener: (seen: TermSeen) => void;
       server?: string;
@@ -348,6 +359,24 @@ export const followVia = operation({
       if (quit.signal.aborted) return;
 
       held.dropped = false;
+      // On a route reopen only the current owner can set the PTY size. A presence probe has no grid.
+      const size = preferred?.();
+      if (size) {
+        try {
+          on.sendTerminalInput(terminal, {
+            type: "resize",
+            rows: size.rows,
+            cols: size.cols,
+            intent: "claim",
+          });
+        } catch (failed) {
+          listener({
+            kind: "end",
+            error: failed instanceof Error ? failed.message : String(failed),
+          });
+          return;
+        }
+      }
       held.stops.push(followTerm.run({ input: { client: on, terminal, listener: told } }));
       if (server === undefined) return;
 
@@ -794,8 +823,13 @@ export const daemonLinks = resource({
           tell: (listener: (seen: Observed) => void, seen: Observed) => {
             if (!closing.aborted) listener(seen);
           },
-          term: (terminal: string, listener: (seen: TermSeen) => void, server?: string) =>
-            followVia.run({ input: { via: self.via, terminal, listener, server } }),
+          localId: () => client.getLastServerInfoMessage()?.serverId,
+          term: (
+            terminal: string,
+            listener: (seen: TermSeen) => void,
+            server?: string,
+            preferred?: PreferredSize,
+          ) => followVia.run({ input: { via: self.via, terminal, listener, server, preferred } }),
           input: (
             terminal: string,
             message: TermInput,
@@ -1005,11 +1039,17 @@ export const link = resource({
       },
       observe: (method: string, args: readonly unknown[], listener: (seen: Observed) => void) =>
         self.at(args).observe(method, args, listener),
+      localId: () => home.localId?.(),
       // a host's through home
-      term: (terminal: string, listener: (seen: TermSeen) => void, server?: string) =>
+      term: (
+        terminal: string,
+        listener: (seen: TermSeen) => void,
+        server?: string,
+        preferred?: PreferredSize,
+      ) =>
         server === undefined
-          ? self.at([terminal]).term(terminal, listener)
-          : home.term(terminal, listener, server),
+          ? self.at([terminal]).term(terminal, listener, undefined, preferred)
+          : home.term(terminal, listener, server, preferred),
       input: (
         terminal: string,
         message: TermInput,
@@ -1509,17 +1549,70 @@ export const permitOf = operation({
   },
 });
 
+/** Mission shares one Paseo client across tabs. A passive resize belongs only to the view that
+ * last claimed this terminal. Keep the owner for exactly the lifetime of its stream. */
+const terminalViews = resource({
+  label: "paseo.server.terminal.views",
+  depends: { link },
+  factory: async ({ link }) => {
+    type View = { at: string; size: Size };
+    const owners = new Map<string, View>();
+    const views = new Map<string, View>();
+    const key = (terminal: string, server?: string) =>
+      JSON.stringify([server ?? link.localId?.(), terminal]);
+    return {
+      open(terminal: string, server: string | undefined, grid: Size & { id: string }) {
+        const at = key(terminal, server);
+        const view = { at, size: { rows: grid.rows, cols: grid.cols } };
+        views.set(grid.id, view);
+        owners.set(at, view);
+        return {
+          preferred: () => (owners.get(at) === view ? view.size : undefined),
+          close: () => {
+            if (views.get(grid.id) === view) views.delete(grid.id);
+            if (owners.get(at) === view) owners.delete(at);
+          },
+        };
+      },
+      resize(
+        terminal: string,
+        server: string | undefined,
+        viewer: string,
+        size: Extract<TermInput, { type: "resize" }>,
+      ) {
+        const view = views.get(viewer);
+        if (!view || view.at !== key(terminal, server)) return false;
+
+        if (size.intent === "claim") owners.set(view.at, view);
+        if (owners.get(view.at) !== view) return false;
+        view.size = size;
+        return true;
+      },
+    };
+  },
+});
+
 /** A terminal for a tab, live: the replay of its screen, its output, its end; until the tab lets it go. */
 export const termFollowOf = operation({
   label: "paseo.server.terminal.follow",
   input: paseoApi["terminal.follow"].input,
-  depends: { link, channel },
-  run: async ({ link, channel }, { input }) => {
-    const stop = link.term(input.terminal, (seen) => channel.send(seen), input.server);
-    if (!channel.closed.aborted) {
-      await new Promise((done) => channel.closed.addEventListener("abort", done, { once: true }));
+  depends: { link, channel, terminalViews },
+  run: async ({ link, channel, terminalViews }, { input }) => {
+    const view = input.view && terminalViews.open(input.terminal, input.server, input.view);
+    try {
+      const stop = link.term(
+        input.terminal,
+        (seen) => channel.send(seen),
+        input.server,
+        view?.preferred,
+      );
+      if (!channel.closed.aborted) {
+        await new Promise((done) => channel.closed.addEventListener("abort", done, { once: true }));
+      }
+      stop();
+    } finally {
+      view?.close();
     }
-    stop();
   },
 });
 
@@ -1796,8 +1889,16 @@ export const hostReadOf = operation({
 export const termInputOf = operation({
   label: "paseo.server.terminal.input",
   input: paseoApi["terminal.input"].input,
-  depends: { link },
-  run: async ({ link }, { input }) => {
+  depends: { link, terminalViews },
+  run: async ({ link, terminalViews }, { input }) => {
+    if (
+      input.message.type === "resize" &&
+      input.viewer !== undefined &&
+      !terminalViews.resize(input.terminal, input.server, input.viewer, input.message)
+    ) {
+      return { kind: "sent" } as const;
+    }
+
     try {
       const { server } = input;
       const error =

@@ -290,7 +290,7 @@ export function TerminalScreen({
       <div className="min-h-0 flex-1 bg-terminal p-2">
         <div
           data-terminal-screen={terminal}
-          className="h-full bg-terminal font-mono text-terminal-foreground"
+          className="h-full overflow-auto bg-terminal font-mono text-terminal-foreground"
           ref={kit.screen(terminal, host)}
         />
       </div>

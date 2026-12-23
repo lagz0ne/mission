@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import { termsApi } from "@/terms/contract";
 
 import { bridge } from "./bridge";
-import type { TermInput } from "./contract";
+import type { TermInput, TermSeen } from "./contract";
 import { encodeKey, heldData, holdTerminal, type KeyRoute, routeKey } from "./term-keys";
 
 // Paseo's terminals, as Paseo's app has them (the human, 12-14: "Just be terminal like paseo provided, sudo is just a
@@ -322,6 +322,7 @@ export const typeTerminal = operation({
   input: z.object({
     terminal: z.string(),
     message: z.custom<TermInput>(),
+    viewer: z.optional(z.string()),
     server: z.optional(z.string()),
   }),
   depends: { input: bridge.api["terminal.input"], termHost },
@@ -364,6 +365,8 @@ export const markTerminal = operation({
   },
 });
 
+type Replay = { rows: number; cols: number; parts: Uint8Array[]; length: number };
+
 /**
  * A terminal drawn in a box: its screen as the daemon replays it, then live; keys go to it, and its size when the box
  * changes; its state goes to `terminalState`. `open` gives the call that lets it go.
@@ -389,7 +392,8 @@ export const terminalKit = resource({
 
     // a Mac's keys, and an iPad's or iPhone's (an iPad says it is a Mac, with a touch screen)
     const agent = `${navigator.platform} ${navigator.userAgent}`;
-    const ios = /iPad|iPhone|iPod/.test(agent) || (/Mac/.test(agent) && navigator.maxTouchPoints > 1);
+    const ios =
+      /iPad|iPhone|iPod/.test(agent) || (/Mac/.test(agent) && navigator.maxTouchPoints > 1);
     const mac = ios || /Mac/.test(navigator.platform);
 
     // each open terminal's screen: the key bar's keys and its paste go to it
@@ -464,13 +468,14 @@ export const terminalKit = resource({
         });
         const fitter = new fit.FitAddon();
         screen.loadAddon(fitter);
-        screen.open(box);
-        fitter.fit();
 
         screens.set(terminal, screen);
         // an empty paste (the clipboard has no text) sends nothing
         const send = (data: string) =>
-          void (data && typeTerminal.run({ input: { terminal, server, message: { type: "input", data } } }));
+          void (
+            data &&
+            typeTerminal.run({ input: { terminal, server, message: { type: "input", data } } })
+          );
         const held = () => holdTerminal.run({ input: { terminal, change: "read" } });
         // the selection to the clipboard; with no Clipboard API, the browser's copy, which xterm fills
         const copy = async () => {
@@ -522,49 +527,182 @@ export const terminalKit = resource({
           if (typed.done) void holdTerminal.run({ input: { terminal, change: "clear" } });
           send(typed.data);
         });
-        screen.onResize(
-          ({ rows, cols }) =>
-            void typeTerminal.run({
-              input: { terminal, server, message: { type: "resize", rows, cols } },
-            }),
-        );
-        const sized = new ResizeObserver(() => fitter.fit());
-        sized.observe(box);
+        // A view, unlike a terminal id, is unique even when two tabs share a server connection.
+        const viewer = crypto.randomUUID();
+        const { signal } = quit;
+        let pending: ReturnType<typeof setTimeout> | undefined;
+        let loaded = false;
+        let previous: { rows: number; cols: number } | undefined;
+        const visible = () => !document.hidden && box.clientWidth && box.clientHeight;
+        const measure = () => (visible() ? fitter.proposeDimensions() : undefined);
+        const resize = (intent: "claim" | "update") => {
+          if (!previous || signal.aborted || document.hidden) return;
+          const next = measure();
+          if (!next) return;
 
-        void follow
-          .run({ input: { terminal, server }, signal: quit.signal })
-          .then(async (stream) => {
-            for await (const seen of stream) {
-              if (seen.kind === "begin") screen.reset();
-              if (seen.kind === "data") {
-                screen.write(Uint8Array.from(atob(seen.data), (one) => one.charCodeAt(0)));
-              }
-              // the screen is the daemon's again: it takes this box's size, and the keys
-              if (seen.kind === "ready") {
-                void markTerminal.run({ input: { terminal, state: "live" } });
-                void typeTerminal.run({
-                  input: {
-                    terminal,
-                    server,
-                    message: { type: "resize", rows: screen.rows, cols: screen.cols },
-                  },
-                });
-                screen.focus();
-              }
-              if (seen.kind === "end") {
-                void markTerminal.run({ input: { terminal, state: seen.error ?? "exited" } });
-              }
+          if (intent === "update" && next.rows === previous.rows && next.cols === previous.cols) {
+            return;
+          }
+
+          previous = next;
+          screen.resize(next.cols, next.rows);
+          void typeTerminal.run({
+            input: { terminal, server, viewer, message: { type: "resize", ...next, intent } },
+          });
+        };
+        // A tap that opens the keyboard claims once, at the final height.
+        let wantsClaim = false;
+        const schedule = () => {
+          if (!previous) {
+            attach();
+            return;
+          }
+          clearTimeout(pending);
+          const { clientWidth, clientHeight } = box;
+          pending = setTimeout(() => {
+            // The layout can change before ResizeObserver gets its next turn.
+            if (clientWidth !== box.clientWidth || clientHeight !== box.clientHeight) schedule();
+            else {
+              resize(wantsClaim ? "claim" : "update");
+              wantsClaim = false;
             }
-          })
-          .catch((failed: unknown) => {
+          }, 150);
+        };
+        const sized = new ResizeObserver(schedule);
+        sized.observe(box);
+        const claim = () => {
+          wantsClaim = Boolean(previous);
+          schedule();
+        };
+        // xterm can focus the window on first paint. Only a return after blur needs a new claim.
+        window.addEventListener(
+          "blur",
+          () => {
+            window.addEventListener("focus", claim, { signal, once: true });
+          },
+          { signal },
+        );
+        box.addEventListener("pointerdown", claim, { signal });
+        document.fonts.addEventListener("loadingdone", schedule, { signal });
+        document.addEventListener("visibilitychange", schedule, { signal });
+
+        // A hidden or not-yet-laid-out box waits for the observer. Open xterm after its font
+        // loads so its first cell measurement uses the same face as the replay.
+        function attach() {
+          if (!loaded || previous || signal.aborted || !visible()) return;
+
+          if (!screen.element) screen.open(box);
+          const grid = measure();
+          if (!grid) return;
+
+          previous = grid;
+          screen.resize(grid.cols, grid.rows);
+          void read(grid).catch((failed: unknown) => {
             const state = failed instanceof Error ? failed.message : String(failed);
-            if (!quit.signal.aborted) void markTerminal.run({ input: { terminal, state } });
+            if (!signal.aborted) void markTerminal.run({ input: { terminal, state } });
+          });
+        }
+        /** Apply the replay dimensions locally, without echoing the daemon's own size back to it. */
+        const paintReplay = async (replay: Replay, first: boolean) => {
+          const { rows, cols, parts, length } = replay;
+          const frame = new Uint8Array(length);
+          let at = 0;
+          for (const part of parts) {
+            frame.set(part, at);
+            at += part.length;
+          }
+
+          // Drain earlier writes before changing the grid. xterm clears the DOM on
+          // resize, so hold just the visible rows until the replacement is painted.
+          await new Promise<void>((done) => {
+            screen.write("", () => {
+              if (signal.aborted) return done();
+
+              const rowsNode = screen.element?.querySelector(".xterm-rows");
+              const old = first ? null : rowsNode?.cloneNode(true);
+              if (old instanceof HTMLElement) {
+                old.style.position = "absolute";
+                old.style.zIndex = "1";
+                old.style.backgroundColor = look.backgroundColor;
+                old.style.pointerEvents = "none";
+                rowsNode?.before(old);
+              }
+
+              if (!first) screen.reset();
+              screen.resize(cols, rows);
+              screen.write(frame, () => {
+                if (old instanceof HTMLElement && !signal.aborted) {
+                  const painted = screen.onRender(() => {
+                    painted.dispose();
+                    old.remove();
+                  });
+                  screen.refresh(0, screen.rows - 1);
+                }
+                done();
+              });
+            });
+          });
+        };
+
+        const read = async (grid: { cols: number; rows: number }) => {
+          const stream = await follow.run({
+            input: { terminal, server, view: { id: viewer, ...grid } },
+            signal,
+          });
+          let replay: Replay | undefined;
+          let first = true;
+
+          const output = (seen: TermSeen) => {
+            if (seen.kind === "end") {
+              void markTerminal.run({ input: { terminal, state: seen.error ?? "exited" } });
+            }
+            if (seen.kind === "begin") {
+              replay = {
+                rows: seen.rows || screen.rows,
+                cols: seen.cols || screen.cols,
+                parts: [],
+                length: 0,
+              };
+            }
+            if (seen.kind === "data") {
+              const bytes = Uint8Array.from(atob(seen.data), (one) => one.charCodeAt(0));
+              if (replay) {
+                replay.parts.push(bytes);
+                replay.length += bytes.length;
+              } else screen.write(bytes);
+            }
+          };
+
+          for await (const seen of stream) {
+            if (signal.aborted) break;
+            output(seen);
+            if (seen.kind === "ready") {
+              if (replay) {
+                await paintReplay(replay, first);
+                replay = undefined;
+                if (signal.aborted) break;
+              }
+
+              void markTerminal.run({ input: { terminal, state: "live" } });
+              if (first) screen.focus();
+              first = false;
+            }
+          }
+        };
+        void document.fonts
+          .load(`13px ${look.fontFamily}`)
+          .catch(() => undefined)
+          .then(() => {
+            loaded = true;
+            attach();
           });
 
         return () => {
           quit.abort();
           if (screens.get(terminal) === screen) screens.delete(terminal);
           void holdTerminal.run({ input: { terminal, change: "clear" } });
+
+          clearTimeout(pending);
           sized.disconnect();
           screen.dispose();
         };

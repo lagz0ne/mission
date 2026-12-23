@@ -191,3 +191,42 @@ test("a terminal Paseo does not have: its follow ends with Paseo's own words, no
 
   await scope.close();
 });
+
+test("two tabs share a PTY: only the last claimant can update it, and a closed tab cannot reclaim it", async () => {
+  const { live, sent } = await tab();
+  const open = async (id: string, cols: number) => {
+    const stream = await live.run(bridge.api["terminal.follow"], {
+      input: { terminal: "t1", view: { id, rows: 24, cols } },
+    });
+    const reader = stream[Symbol.asyncIterator]();
+    expect((await reader.next()).value).toEqual({ kind: "begin", rows: 24, cols: 80 });
+    return reader;
+  };
+  const size = async (viewer: string, intent: "claim" | "update", cols: number) => {
+    expect(
+      await live.run(bridge.api["terminal.input"], {
+        input: { terminal: "t1", viewer, message: { type: "resize", rows: 24, cols, intent } },
+      }),
+    ).toEqual({ kind: "sent" });
+  };
+
+  const phone = await open("phone", 40);
+  const desktop = await open("desktop", 120);
+  await size("phone", "update", 39);
+  await size("desktop", "update", 121);
+
+  await size("phone", "claim", 41);
+  await size("desktop", "update", 122);
+
+  await phone.return?.();
+  await size("phone", "claim", 42);
+  await size("desktop", "claim", 123);
+  await desktop.return?.();
+
+  expect(sent).toEqual([
+    '{"type":"resize","rows":24,"cols":121,"intent":"update"}',
+    '{"type":"resize","rows":24,"cols":41,"intent":"claim"}',
+    '{"type":"resize","rows":24,"cols":123,"intent":"claim"}',
+  ]);
+  await live.close();
+});
