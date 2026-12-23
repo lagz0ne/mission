@@ -29,17 +29,18 @@ Last run: 11 states, 2269 steps, no rule broken; 1 planted bug caught.
 
 ## doer-cap
 
-Who may write among a mission's doers, as they start, close and get named on the page (server/core/pair.ts).
+Who may write among a mission's doers, as they start, close and get named on the page (shared/doer-slots.ts).
 
 - **oldestWrites**: the oldest doer always writes.
 - **secondNeedsName**: the second doer writes only when the page names it.
-- **thirdNeverWrites**: a third doer never writes, named or not, so at most 2 do.
+- **thirdNeedsName**: the third doer needs both reasons and its own name.
+- **fourthNeverWrites**: a fourth doer never writes.
 
-Bounds: 3 agents, 4 starts, a page that names one second or none.
+Bounds: 4 agents, 4 starts, independent page entries for second and third.
 
 Leaves out: the read of the page and of Paseo's agents; doers started at the same time (doer-cap-parity has them).
 
-Last run: 476 states, 3145 steps, no rule broken; 3 planted bugs caught.
+Last run: 7725 states, 97901 steps, no rule broken; 4 planted bugs caught.
 
 ## mail
 
