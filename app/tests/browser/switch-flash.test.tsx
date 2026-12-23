@@ -549,7 +549,10 @@ test("a long chat commits its newest rows first and keeps them while earlier mat
   await userEvent.fill(query, "Report number 3");
   await userEvent.keyboard("{Enter}");
   await expect
-    .poll(() => CSS.highlights.get("find")?.values().next().value?.toString())
+    .poll(() => {
+      const range = CSS.highlights.get("find")?.values().next().value;
+      return range instanceof Range ? range.toString() : undefined;
+    })
     .toBe("Report number 3");
   expect(scroller?.scrollTop).toBeLessThan(0);
   expect(rows()[59]).toBe(first.at(-1));
