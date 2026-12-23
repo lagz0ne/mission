@@ -27,7 +27,7 @@ import { flock } from "../server/core/lock.ts";
 type Line = Record<string, unknown>;
 interface Row { n: number; o: Line }
 interface Leg { id: string; state: string; text: string; last: Row; under: string | null; waits: string[] | null; seg: number; lastNow: number }
-interface Stream { name: string; leg: string; open: Row | undefined; last: Row; check: string; isOpen: boolean }
+interface Stream { name: string; leg: string; open: Row | undefined; last: Row; check: string; checkRow: Row | undefined; isOpen: boolean }
 interface Write { key: string; file: string; size: number; prefix: string; append: string }
 interface Journal { dir: string; args: string; writes: Write[] }
 
@@ -126,7 +126,7 @@ const streamsOf = (rows: readonly Row[]): Stream[] => {
     const last = e[e.length - 1];
     if (!last || typeof name !== "string" || name === "") return [];
     const leg = S([...e].reverse().map((r) => r.o.leg).find((x) => x != null && x !== false));
-    return [{ name, leg, open: [...e].reverse().find((r) => r.o.kind === "open") ?? e.find((r) => STREAM_KINDS.includes(S(r.o.kind))), last, isOpen: last.o.kind !== "close", check: S([...e].reverse().map((r) => r.o.check).find((x) => x != null && x !== "")) }];
+    return [{ name, leg, open: [...e].reverse().find((r) => r.o.kind === "open") ?? e.find((r) => STREAM_KINDS.includes(S(r.o.kind))), last, isOpen: last.o.kind !== "close", ...((c) => ({ check: S(c?.o.check), checkRow: c }))([...e].reverse().find((r) => r.o.check != null && r.o.check !== "")) }];
   });
 };
 const byName = (s: string, id: string) => s === id || s.startsWith(`${id}.`) || s.startsWith(`ask.${id}.`) || s === `ask-${id}`;
@@ -216,7 +216,13 @@ try {
     // road gives it, closed ones too); named; under a leg that stays; over an open leg that stays (the command refuses
     // to cut a parent with a leg under it that is not cut)
     // a line on a stream counts for the leg the stream had at that line (its last leg field so far), else its home now
-    const legAt = (r: Row) => { const s = r.o.stream; if (typeof s !== "string") return ""; const at = rows.filter((x) => x.o.stream === s && x.n <= r.n).map((x) => x.o.leg).filter((x) => x != null && x !== false && x !== "").pop(); return at != null ? S(at) : home.get(s) ?? ""; };
+    // the home the road gave the stream at that line: the ledger up to it, read as the road reads it
+    const legAt = (r: Row) => {
+      const s = r.o.stream;
+      if (typeof s !== "string") return "";
+      const upTo = rows.filter((x) => x.n <= r.n), x = streamsOf(upTo).find((y) => y.name === s);
+      return x ? homeOf(x, fold(upTo).filter((l) => l.state !== "cut")) : "";
+    };
     const why = new Map<string, string>(), mine = (l: Leg) => keepBy != null && l.state === "now" && rows.some((r) => r.n >= l.lastNow && S(r.o.by).startsWith(keepBy)
       && (r.o.leg === l.id || legAt(r) === l.id));
     for (const l of legs.filter(isOpen)) {
@@ -274,7 +280,9 @@ try {
         reserve(`stream ${name}`);
         const there = tstreams.find((x) => x.name === name);
         if (there && S(there.open?.o.from ?? there.last.o.from) !== mark) die(`${into} has its own stream ${name}`);
-        add(streamLines, { t: NOW, by: BY, stream: name, kind: "open", text: S(o.o.text), check: s.check, leg: nu(l.id), ...(o.o.proof != null ? { proof: o.o.proof } : {}), ...(o.o.baseline != null ? { baseline: o.o.baseline } : {}), from: mark });
+        // proof and baseline go with the line that set the check
+        const c = s.checkRow?.o ?? {};
+        add(streamLines, { t: NOW, by: BY, stream: name, kind: "open", text: S(o.o.text), check: s.check, leg: nu(l.id), ...(c.proof != null ? { proof: c.proof } : {}), ...(c.baseline != null ? { baseline: c.baseline } : {}), ...(c.baseline_why != null ? { baseline_why: c.baseline_why } : {}), from: mark });
         if (s.last !== o && s.last.o.kind === "step") add(streamLines, { t: NOW, by: BY, stream: name, kind: "step", text: tagged(S(s.last.o.text), src.key, s.last.o), from: `${src.key}#${s.last.n}` });
       }
       // as the command wants it: a done leg under it is taken out (--under "") first; legs under it are cut before it

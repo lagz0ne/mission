@@ -304,4 +304,25 @@ describe("join-missions", () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("A join runs once");
   });
+
+  test("a doer's line on a stream with no leg yet counts for the leg that was now then", () => {
+    const w = world(), f = join(w.dir, "create", "b.jsonl");
+    writeFileSync(f, readFileSync(f, "utf8") + [
+      j({ t: "2026-12-20T03:40:00Z", by: DOER, kind: "step", stream: "loose", text: "doer works" }),
+      j({ t: "2026-12-20T03:41:00Z", by: LEAD, kind: "step", stream: "loose", text: "moved", leg: "q" }),
+    ].join("\n") + "\n");
+    const r = join_(w);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("work, mine, mine-kid, took (paseo-70fdd9d works on it)");
+  });
+
+  test("proof and baseline come from the line that set the check", () => {
+    const w = world(), f = join(w.dir, "create", "b.jsonl");
+    writeFileSync(f, readFileSync(f, "utf8") + j({ t: "2026-12-20T03:42:00Z", by: LEAD, kind: "step", stream: "work.ship", text: "new check", check: "bun test x" }) + "\n");
+    expect(join_(w).status).toBe(0);
+    const o = lines(join(w.dir, "create", "a.jsonl")).find((l) => l.kind === "open" && l.stream === "bx.work.ship");
+    expect(o).toMatchObject({ check: "bun test x" });
+    expect(o?.baseline).toBeUndefined();
+    expect(o?.proof).toBeUndefined();
+  });
 });
