@@ -1,6 +1,6 @@
 // Levels (mission/mediator-2 roles-build.2; docs/research/mediator-2/roles.md "Levels"): one map from a command to its
 // lowest level, one compare, and a doer's own rules: a note on any leg; now takes only a next leg on the road whose
-// waits are done, as it is; done only by the leg's owner after a passing check; open, close, claim and free only on a
+// waits are done, as it is; done only by the lead; open, close, claim and free only on a
 // leg it took. Both cores say the same: the mission command (src/mission) on proj/one, the plugin's core (server/core)
 // on proj/two, each step in both, the lines compared with the mission's name swapped.
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -103,14 +103,20 @@ test("a doer's now: only a next leg on the road, ready, as it is", async () => {
   expect(lines("one").filter((l) => l.kind === "leg" && l.leg === "a").map((l) => [l.state, l.by])).toEqual([["next", "paseo-one-lea"], ["now", "paseo-one-doe"]]);
 });
 
-test("a doer's done: on its own leg, after a passing check", async () => {
-  await said("one-doer", ["leg", "proj/one", "c", "done"], "c is not yours (its owner: paseo-one-lea): mark a leg done only on a leg you took with now.");
-  await said("one-doer", ["leg", "proj/one", "a", "done"], "a has no passing check yet: close a stream on it with a check that passes (--check \"<cmd>\"), then mark it done.");
+test("manager review: only the lead can finish a doer's leg or send mail", async () => {
+  for (const id of ["a", "c"]) await said("one-doer", ["leg", "proj/one", id, "done"],
+    `a doer does not set a leg done. Say it is ready: mission leg proj/one ${id} now "ready for check <sha>"`);
+  await said("one-doer", ["send", "proj/one", "route this"], "a doer sends no mail to another mission. Put it in your report to the lead.");
+  await said("one-doer", ["leg", "proj/one", "a", "now", "ready for check deadbeef"], "a has no passing check since work began. Close a checked stream first.");
   rmSync(flag, { force: true });
   await ok("one-doer", ["open", "proj/one", "a.1", "build it", "--leg", "a", "--check", `curl -sf file://${flag} >/dev/null`]);
   writeFileSync(flag, "built");
   await ok("one-doer", ["close", "proj/one", "a.1", "built"]);
-  await ok("one-doer", ["leg", "proj/one", "a", "done"]);
+  await ok("one-doer", ["leg", "proj/one", "a", "now", "ready for check deadbeef"]);
+  await said("one-doer", ["leg", "proj/one", "a", "done"], 'a doer does not set a leg done. Say it is ready: mission leg proj/one a now "ready for check <sha>"');
+  await said("one-lead", ["leg", "proj/one", "a", "done"], "a: review the current diff and proof. Include its ready SHA in the done text.");
+  await said("one-lead", ["leg", "proj/one", "a", "done", "checked 1234567"], "a: review the current diff and proof. Include its ready SHA in the done text.");
+  await ok("one-lead", ["leg", "proj/one", "a", "done", "reviewed deadbeef"]);
   // its verify runs the checks and writes no result: that is the lead's
   const before = lines("one").length;
   expect((await both("one-doer", ["ledger", "proj/one", "--verify"])).code).toBe(0);
@@ -189,4 +195,40 @@ test("every lead command has its mission tool: inbox, and a leg under another, r
   expect(await runTool(tool("mission_leg"), { mission: "proj/one", leg: "f", state: "next", text: "leg f", under: "d" }, "one-lead", deps)).toEqual({ text: "road proj/one: f next, under d\n", isError: false });
   expect((await runTool(tool("mission_inbox"), { mission: "proj/one" }, "one-lead", deps)).text).toBe("inbox proj/one: nothing waits\n");
   expect((await runTool(tool("mission_inbox"), { mission: "proj/one" }, "one-doer", deps)).text).toBe("mission: a doer cannot read the inbox of proj/one. Put it in your report to the lead.\n");
+});
+
+test("manager review: a human word on a completed leg invalidates the previous result and its dependent", async () => {
+  await ok("one-lead", ["leg", "proj/one", "dep", "done", "passed", "--waits", "a"]);
+  for (const s of ["one", "two"]) {
+    const r = await app(["note", "proj/" + s, "a", "human: change the target"], s + "-doer", false);
+    expect(r.code).toBe(0);
+    const rows = lines(s);
+    expect(rows.slice(-3).map(l => [l.kind, l.leg, l.review])).toEqual([
+      ["note", "a", undefined], ["leg", "a", "building"], ["leg", "dep", "recheck"]]);
+  }
+  await said("one-doer", ["leg", "proj/one", "a", "now", "ready for check deadbeef"], "a has no passing check since work began. Close a checked stream first.");
+  await said("one-lead", ["leg", "proj/one", "dep", "done"], "dep waits on a. Finish or cut it first.");
+  await ok("one-doer", ["leg", "proj/one", "a", "now", "shipping abcdef0"]);
+  await ok("one-lead", ["leg", "proj/one", "a", "cut"]);
+  await said("one-doer", ["leg", "proj/one", "a", "now", "shipping abcdef0"], "a is no longer yours to ship. Read the road and corrections.");
+});
+
+test("shipping retry in both cores retains open stream metadata and requires fresh proof for the latest SHA", async () => {
+  const leg = (text: string) => ["leg", "proj/one", "retry", "now", text];
+  await ok("one-lead", ["leg", "proj/one", "retry", "next", "test shipping"]);
+  await ok("one-doer", leg("test shipping"));
+  rmSync(flag, { force: true });
+  for (const stream of ["early", "current"]) {
+    await ok("one-doer", ["open", "proj/one", stream, "build", "--leg", "retry", "--check", `curl -sf file://${flag} >/dev/null`]);
+  }
+  writeFileSync(flag, "built");
+  await ok("one-doer", leg("shipping aaaaaaa"));
+  await ok("one-doer", ["close", "proj/one", "early", "passed on A"]);
+  await ok("one-doer", leg("shipping bbbbbbb"));
+  await said("one-doer", leg("ready for check aaaaaaa"), "retry is no longer yours to ship. Read the road and corrections.");
+  await said("one-doer", leg("ready for check bbbbbbb"), "retry has no passing check since work began. Close a checked stream first.");
+  await ok("one-doer", ["close", "proj/one", "current", "passed on B"]);
+  await ok("one-doer", leg("shipping bbbbbbb"));
+  await ok("one-doer", leg("ready for check bbbbbbb"));
+  await ok("one-lead", ["leg", "proj/one", "retry", "done", "checked bbbbbbb"]);
 });

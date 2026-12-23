@@ -9,6 +9,7 @@ import { bothPort, halfWrite, LEAD_POINTER, LEAD_WORDS } from "../server/both-po
 import { type Config, loadConfig } from "../server/core/config.ts";
 import type { PaseoPort, RunRequest, TerminalRequest } from "../server/core/port.ts";
 import { bothDaemons, daemonHomes, noSession, otherHomeOf, running } from "../server/daemon-port.ts";
+import { startMode } from "../shared/provider-mode.ts";
 import { startPlugin } from "../server/plugin.ts";
 import { socketPort } from "../server/socket.ts";
 import { createScope, resource } from "@tinkered/core";
@@ -39,7 +40,7 @@ const run = (workspace: string): RunRequest => ({ workspace, provider: "claude/x
 
 describe("a command that makes or ends a lead, with the other daemon running but not in (Fable 12-15)", () => {
   test("start, new, adopt and retire wait; reads go on; with both in, or no other, all go", () => {
-    expect(LEAD_WORDS).toEqual(["start", "new", "adopt", "retire", "reporter", "doer"]);
+    expect(LEAD_WORDS).toEqual(["start", "new", "adopt", "retire", "reporter", "doer", "migrate"]);
     for (const w of LEAD_WORDS) {
       expect(halfWrite(w, "/h/.paseo", false)).toBe(`the Paseo daemon in /h/.paseo runs but does not answer, so its leads are not seen: mission ${w} waits until it answers (else a second lead, or a retire that misses one). Try again; paseo daemon status --home /h/.paseo says how it is`);
       expect(halfWrite(w, "/h/.paseo", true)).toBe("");
@@ -475,7 +476,7 @@ describe("the plugin's link (server/plugin.ts)", () => {
     writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { p: dir }, ledgerDir: join(dir, "led"), paseoHome: live, daemonHome: own }));
     const opened: string[] = [], closed: string[] = [];
     const gate = { wait: Promise.resolve(), free: (): void => {} };
-    const port: PaseoPort = { ...t.A, agents: async (v) => { await gate.wait; return t.A.agents(v); } };
+    const port: PaseoPort = { ...t.A, workspacePort: async (w) => ({ ...t.A, providerBases: async () => ({ review: w === "there" ? "codex" : "claude" }) }), agents: async (v) => { await gate.wait; return t.A.agents(v); } };
     const open = async (_cfg: Config, other: string) => {
       opened.push(other);
       const n = opened.length, d = double();
@@ -488,6 +489,13 @@ describe("the plugin's link (server/plugin.ts)", () => {
     const done = async (): Promise<void> => { await s.close(); stop(); rmSync(dir, { recursive: true, force: true }); rmSync(t.dir, { recursive: true }); };
     return { own, s, opened, closed, hold, gate, stop, done };
   }
+  test("the plugin socket resolves a start profile on its workspace daemon", async () => {
+    const x = await plugin(() => true);
+    try {
+      expect(await startMode(x.s.port, "there", "review/gpt-5", "auto")).toBe("auto-review");
+      expect(await startMode(x.s.port, "here", "review/opus", "auto")).toBe("auto");
+    } finally { await x.done(); }
+  });
   test("the daemon beside runs (pid and socket) but does not connect: two calls, one open; after retryMs, one more", async () => {
     const x = await plugin(() => false, { retryMs: 150, idleMs: 60_000, capMs: 600_000 });
     try {

@@ -100,9 +100,11 @@ export function doerRows(o: { agents: readonly PortAgent[]; known: Readonly<Reco
       .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
     const i = all.findIndex((b) => b.id === a.id), first = all[0]?.id ?? "", pid = l["paseo.parent-agent-id"] ?? "";
     const why = pid === "" ? "no parent" : `its parent ${pid.slice(0, 7)} is not the tagged lead of ${k}`;
-    const use = i === 0 ? `start the Doer: line of the page of ${k} with "Doer: ${a.id} (<date>)"`
-      : i === 1 ? `write the Doer: line of the page of ${k}: "Doer: ${first} (<date>); second: ${a.id} (<date>) <why>"`
-      : `the doer cap lets 2 doers of ${k} write (${first.slice(0, 7)}, ${(all[1]?.id ?? "").slice(0, 7)}): ask the lead to close one`;
+    const handoff = `docs/handoff/${l.mission}.md`;
+    const use = i === 0 ? `start the Doer: line in ${handoff} with "Doer: ${a.id} (<date>)"`
+      : i === 1 ? `write the Doer: line in ${handoff}: "Doer: ${first} (<date>); second: ${a.id} (<date>) <why>"`
+      : i === 2 ? `write the Doer: line in ${handoff}: "Doer: ${first} (<date>); second: ${all[1]?.id} (<date>) <why>; third: ${a.id} (<date>) <why>"`
+      : `the doer cap lets 3 doers of ${k} write: ask the lead to close one`;
     rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: no tag, no Doer: line, and ${why}`, use });
   }
   return rows;

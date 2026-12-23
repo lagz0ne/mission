@@ -54,6 +54,10 @@ export interface Config {
   mediator?: "off" | "shadow" | "on";
   /** on: how long a receiver's window stays open, in minutes, from its first held note (config word mediatorWindow; 10, steer-window 12-22) */
   mediatorWindow?: number;
+  /** "workTools": per project, the tools its lead needs on its host, checked there before a move (server/core/config.ts) */
+  workTools?: Record<string, { name: string; account?: string; check: string }[]>;
+  /** "logins": per provider id, share (to the hosts named) or own; not named: own (server/core/config.ts) */
+  logins?: Record<string, { use: "share" | "own"; hosts?: string[] }>;
 }
 
 /** What the commands may do outside the process: read and write files, run a process, print. */
@@ -86,7 +90,7 @@ export interface CheckRun { rc: number; out: string; notRun?: string; evidence?:
 
 export interface Host {
   /** the text of a file, or null when it cannot be read */
-  read(path: string): string | null;
+  read(path: string, strict?: boolean): string | null;
   /** the size of a file in bytes, or -1 when there is none */
   size(path: string): number;
   /** the time of the last change, in ms, or null */
@@ -98,12 +102,14 @@ export interface Host {
   /** realpath of an existing path, or null */
   realpath(path: string): string | null;
   /** adds text to a file; makes its folders */
+  /** Revalidate a remote doer after asynchronous work, before committing a write. */
+  refreshDoer?(): Promise<void>;
   append(path: string, text: string): void;
   write(path: string, text: string): void;
   mkdir(path: string): void;
   /** the times of the last change of the text (mtime) and of the file (ctime: also a chmod, a rename, a set time), in
    *  ms with their fraction, its size and inode; null when there is none */
-  stat(path: string): { mtime: number; ctime: number; size: number; ino: number } | null;
+  stat(path: string): { mtime: number; ctime: number; size: number; dev?: number; ino: number } | null;
   /** writes a whole file by a new file and a rename: a reader sees the old text or the new, never half; best effort */
   replace(path: string, text: string): void;
   /** sha256 of the bytes of a regular file, in hex; null when it is no regular file or cannot be read */
@@ -129,11 +135,26 @@ export interface Host {
   /** the leads of mission on other hosts that a retire could not archive (their host did not answer): kept, so the host
    *  stays in the reads and the next retire archives them; start refuses while there is one */
   parkedOf?(mission: string): FarLeadInfo[];
+  /** a migrate's cutover: the mission's lead tokens stop working but are kept (server/lead-tokens.ts hold); gives how many */
+  holdLeads?(mission: string): number;
+  /** the mission's held tokens (a migrate in its cutover, or one that was stopped there) */
+  heldOf?(mission: string): FarLeadInfo[];
+  /** the mission's held tokens work again: a failed migrate gives the old lead back; gives how many */
+  releaseLeads?(mission: string): number;
+  /** the mission's held tokens go for good, and their files on the old lead's host (a migrate that went through, or one
+   *  that cannot go back) */
+  dropHeld?(mission: string, far: FarLeadInfo): Promise<number>;
   park?(mission: string, far: FarLeadInfo): void;
   unpark?(agentId: string): void;
   /** what a start of mission on host needs, its token minted (taken: this machine's agent ids); throws what to do when a
    *  piece is missing. revoke takes the token back when the start fails after. */
+  hostServer?(name: string): string;
   hostLead?(o: { mission: string; project: string; host: string; taken: string[] }): HostLeadPlan | Promise<HostLeadPlan>;
+  /** where a lead of project would go on host, checked as hostLead does but with no token (migrate's preflight); throws
+   *  what to do when a piece is missing */
+  hostTarget?(o: { project: string; host: string }): Promise<{ name: string; serverId: string; repo: string }>;
+  /** a terminal on a host (its serverId) in a workspace there: run gives the script's exit code and output */
+  termOn?(serverId: string, cwd: string, workspaceId: string): Promise<{ run: (script: string, args: string[], input: string) => Promise<{ code: number | null; out: string }>; close: () => Promise<void> }>;
   /** whether the host (its serverId) answers through the home daemon's host link now */
   reachable?(serverId: string): Promise<boolean>;
   /** the load of home and of each linked host with a clone of project (server/host-load.ts), for the pick of a start
@@ -142,7 +163,7 @@ export interface Host {
   /** the load of home and of every linked host, for doctor's rows (f-place) */
   allLoads?(): Promise<HostLoad[]>;
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
-  flock(path: string, wait: number): Promise<"busy" | (() => Promise<void>)>;
+  flock(path: string, wait: number, shared?: boolean): Promise<"busy" | (() => Promise<void>)>;
   out(text: string): void;
   /** one line to stdout */
   say(line: string): void;
@@ -184,10 +205,19 @@ export interface PortAgent {
   inputTokens?: number;
   /** its open permission prompts (Paseo's pendingPermissions): each its request id, tool name, kind, title and the files
    *  it names (its detail or input); unsure: a change whose files it cannot read in full (a quoted name in its diff) */
-  asks?: { id: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean }[];
+  asks?: { id: string; provider?: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean }[];
 }
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
+/** A schedule with all a copy of it needs, any target, as Paseo stores it (a migrate moves a lead's schedules) */
+export interface PortPlan {
+  id: string; name: string | null; status: string; prompt: string;
+  cadence: { type: "every"; everyMs: number } | { type: "cron"; expression: string; timezone?: string };
+  target: { type: "agent"; agentId: string } | { type: "new-agent"; config: { cwd: string; provider: string } & Record<string, unknown> };
+  maxRuns: number | null; expiresAt: string | null;
+  /** how many times it ran: a copy gets maxRuns less these */
+  ran?: number;
+}
 /** On a daemon Mission owns, what a lead's session gets at its start: its id (chosen by Mission), the lead rules as its
  *  system prompt, and its MCP servers (server/daemon-port.ts passes them to Paseo). dropped: the port set it, because the
  *  lead went to a daemon Mission does not own, which got no session (server/daemon-port.ts noSession). */
@@ -246,6 +276,12 @@ export interface PaseoPort {
   createWorktree(req: WorktreeRequest): Promise<{ id: string; dir: string }>;
   schedules(): Promise<PortSchedule[]>;
   pauseSchedule(id: string): Promise<PortSchedule>;
+  /** every schedule of this daemon, any target, with its prompt (a migrate moves a lead's schedules); only a port on a daemon */
+  plans?(): Promise<PortPlan[]>;
+  /** pauses or resumes a schedule of any target */
+  setPlan?(id: string, to: "pause" | "resume"): Promise<void>;
+  /** makes a schedule on this daemon; gives its id */
+  makePlan?(p: Omit<PortPlan, "id" | "status">): Promise<string>;
   /** Terminals, as the Paseo app shows them; only a port on the daemon has them. openTerminal gives the new id. */
   openTerminal?(req: TerminalRequest): Promise<string>;
   /** each piece of the screen as text, until the terminal ends or the signal stops; gives its error, or "" */
@@ -264,6 +300,8 @@ export interface PaseoPort {
   heartbeat?(h: { account: string; model: string; thinking: string; dir: string; prompt: string; owner: string }): Promise<string>;
   /** the providers the daemon has turned on (Paseo's providers snapshot): the accounts a lead there can move to */
   providers?(): Promise<string[]>;
+  /** Profile bases on the daemon that owns this exact agent. */
+  agentProviderBases?(id: string): Promise<Record<string, string>>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
   providerBases?(): Promise<Record<string, string>>;
   /** whether messages wait in an agent's queue, or its queue is held (Paseo's listAgentQueue) */
@@ -274,6 +312,7 @@ export interface PaseoPort {
   providerModes?(providers: string[]): Promise<Record<string, string[]>>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
+  localAgent?(id: string): Promise<boolean>;
   host?(serverId: string): Promise<PaseoPort>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
   workspacePort?(workspace: string): Promise<PaseoPort>;

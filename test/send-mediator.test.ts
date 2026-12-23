@@ -35,6 +35,7 @@ const RECORDS: Record<string, Record<string, string>> = {
   "worker-labelled": { project: "q", mission: "other", "paseo.parent-agent-id": "lead-q-1" },
 };
 
+const reporter = { id: "reporter-p", labels: RECORDS["reporter-p"], metadata: { mission: { key: "p/reporter" } } };
 const root = mkdtempSync(join(tmpdir(), "send-mediator-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 let n = 0;
@@ -47,14 +48,14 @@ async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; media
   mkdirSync(join(proj, "docs", "handoff"), { recursive: true }); mkdirSync(join(ledgers, "p"), { recursive: true }); mkdirSync(join(ph, "agents", "d1"), { recursive: true });
   writeFileSync(join(proj, "docs", "handoff", "m.md"), "# m\n");
   writeFileSync(join(ledgers, "p", "m.jsonl"), (o.seed ?? []).map((l) => JSON.stringify(l) + "\n").join("") + (o.raw ?? ""));
-  for (const [id, labels] of Object.entries(RECORDS)) writeFileSync(join(ph, "agents", "d1", `${id}.json`), JSON.stringify({ id, labels }));
+  for (const [id, labels] of Object.entries(RECORDS)) writeFileSync(join(ph, "agents", "d1", `${id}.json`), JSON.stringify(id === reporter.id ? reporter : { id, labels }));
   const sent: Sent[] = [];
   const client = { sendAgentMessage: async (id: string, text: string, opts: Record<string, unknown> = {}) => {
     if (o.fail !== undefined && text.includes(o.fail)) throw new Error("the daemon went away");
     sent.push({ id, text, opts });
     return { deliveryStatus: "queued", guidance: "Queued, not delivered yet.", messageId: `pm-${sent.length}` };
   } };
-  const port = { ...portOn(client), agents: async () => [{ ...target, cwd: proj }], workspaces: async () => [] } as unknown as PaseoPort;
+  const port = { ...portOn(client), agents: async () => [{ ...target, cwd: proj }, reporter], workspaces: async () => [] } as unknown as PaseoPort;
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; },
     // a disk that refuses a write to the receiver's ledger (full, read-only)
@@ -342,4 +343,28 @@ test("quiet-mail: a ledger that does not read holds back only the held notes: a 
     const r = await run([send("stop the deploy", { agentId: more.agentId }, more.flags)], { mediator: "on", seed: [{ t: "2026-12-23T00:00:00Z", by: "x", kind: "msg", id: "a", from: "q/other", cls: "fold", text: "a note" }], raw: "{not json\n" });
     expect([r.codes, r.sent.length, r.sent[0]?.text.includes("Mailbox"), r.said.err]).toEqual([[0], 1, false, expect.stringContaining("mission: on: the held notes of p/m do not go with it (")]);
   }
+});
+
+test("on queues Project chat questions and prompts a direct queued reply", async () => {
+  const r = await run([send("which one?", { agentId: "reporter-p" }, ["--ask"])], { mediator: "on" });
+  expect(r.codes).toEqual([0]);
+  expect(r.sent[0]!.opts.activeTurnBehavior).toBe("queue");
+  expect(r.sent[0]!.text).toContain('mission send p/reporter "..." --now');
+  expect(r.lines.map(l => l.cls ?? l.kind)).toEqual(["now", "delivered"]);
+});
+
+test("a remote lead queues peer coordination and manager replies without steering or peer mail", async () => {
+  const remote = { mission: "p/far", host: "srv_b", name: "b" };
+  const r = await run([
+    send("need the build", { agentId: "far-1", remote }),
+    send("blocked on build", { agentId: "far-1", remote }, ["--now"]),
+    { argv: ["send","p/reporter","build ready"], remote },
+  ], { mediator: "on" });
+  expect(r.codes).toEqual([0,0,0]);
+  expect(r.lines).toEqual([]);
+  expect(r.sent.map(x => [x.id,x.opts.activeTurnBehavior])).toEqual(Array(3).fill([reporter.id,"queue"]));
+  expect(r.sent[0]!.text).toContain("Coordination from the lead of p/far on another host for p/m");
+  expect(r.sent[1]!.text).toContain("--now");
+  const lines = readFileSync(join(r.ledgers,"p/reporter.jsonl"),"utf8").trim().split("\n").map(l=>JSON.parse(l));
+  expect(lines.map(l=>l.cls ?? l.kind)).toEqual(["now","delivered","now","delivered","now","delivered"]);
 });

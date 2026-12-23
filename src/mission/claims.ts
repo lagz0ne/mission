@@ -391,6 +391,10 @@ export const cmdClaim = operation({
         for (const f of cf.found) if (d.changes.over(f.c.file, x)) told.push(`${x}: ${f.c.file} ${d.merges.conflictText(f.c, f.with)}`, ...back(f));
       }
       if (bad.length > 0) { for (const b of bad) h.err(b + "\n"); throw new Die("not claimed. Do other work until that lead answers."); }
+      if (h.refreshDoer) {
+        await h.refreshDoer();
+        d.gate.run({ input: { m, a: { cmd: "claim", leg } } });
+      }
       d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "claim", files, ...(leg ? { leg } : {}) } } });
       h.say(`claimed for ${m.p}/${m.s}${leg ? ` leg ${leg}` : ""}: ${files.join(" ")}`);
       for (const t of took) h.say(`free before, now yours: ${t}`);
@@ -426,6 +430,10 @@ export const cmdFree = operation({
         const x = d.cpath.run({ input: { dir: m.dir, arg } });
         if (!held.includes(x)) throw new Die(`${owner} does not claim ${x}. It claims: ${held.join(" ")} `);
         files.push(x);
+      }
+      if (h.refreshDoer) {
+        await h.refreshDoer();
+        d.gate.run({ input: { m, a: { cmd: "free", leg } } });
       }
       d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "free", files, ...(leg ? { leg } : {}) } } });
       h.say(`freed for ${owner}: ${files.join(" ")}`);

@@ -57,7 +57,7 @@ test("there is a tool for each command, and no other", () => {
   // worktree (create's spec T1502, MT7, 2026-12-11) likewise: the human or the lead runs it once, at the move
   const NO_TOOL = ["claim", "free", "who", "worktree"];
   // inbox is the app's alone (src/mission/inbox.ts), with its tool so a lead reads it without its shell (roles-build.3)
-  const APP_ONLY = ["inbox"];
+  const APP_ONLY = ["inbox", "note"];
   expect(TOOLS.map((t) => t.command).sort()).toEqual([...Object.keys(COMMANDS).filter((k) => !NO_TOOL.includes(k)), ...APP_ONLY].sort());
   for (const t of TOOLS) { expect(t.name).toMatch(/^[a-z][a-z0-9_]{0,63}$/); expect(t.description.length).toBeGreaterThan(20); }
 });

@@ -29,17 +29,18 @@ Last run: 11 states, 2269 steps, no rule broken; 1 planted bug caught.
 
 ## doer-cap
 
-Who may write among a mission's doers, as they start, close and get named on the page (server/core/pair.ts).
+Who may write among a mission's doers, as they start, close and get named on the page (shared/doer-slots.ts).
 
 - **oldestWrites**: the oldest doer always writes.
 - **secondNeedsName**: the second doer writes only when the page names it.
-- **thirdNeverWrites**: a third doer never writes, named or not, so at most 2 do.
+- **thirdNeedsName**: the third doer needs both reasons and its own name.
+- **fourthNeverWrites**: a fourth doer never writes.
 
-Bounds: 3 agents, 4 starts, a page that names one second or none.
+Bounds: 4 agents, 4 starts, independent page entries for second and third.
 
 Leaves out: the read of the page and of Paseo's agents; doers started at the same time (doer-cap-parity has them).
 
-Last run: 476 states, 3145 steps, no rule broken; 3 planted bugs caught.
+Last run: 7725 states, 97901 steps, no rule broken; 4 planted bugs caught.
 
 ## mail
 
@@ -55,6 +56,24 @@ Bounds: 2 notes, one change of lead (with a time of no lead between; the old lea
 Leaves out: a lead or a note that changes in the middle of a look, fyi notes (held as plain ones), hosts out of reach, a turn hook that dies between giving its block and writing its delivered lines (the lead gets those notes again: at least once), and a receipt Paseo keeps pending: the mediator voids that delivery after a minute, so the lead may get its notes twice (server/mediator.ts says so). Paseo takes a message id once per agent, as server/mediator.ts says of Paseo 0.21.
 
 Last run: 4654 states, 30075 steps, no rule broken; 5 planted bugs caught.
+
+## mediator
+
+The manager plan's review, delivery and recovery decisions, using the same predicates and ledger transitions as both cores.
+
+- **neverSilent**: a quiet manager can see unblocked open work even if a report was lost.
+- **doneIsGood**: the done gate requires proof and rejects unmet prerequisites.
+- **cutNotPushed**: a cut or reassigned leg fails the pre-push check.
+- **fresh**: late assignments may take only next work.
+- **doneFits**: a changed mission reopens every completion for review.
+- **wordSeen**: the saved correction returns ready or done work to building and answers its question.
+- **baseFirst**: reopening the base sends its completed dependent to recheck.
+
+Bounds: two legs, b depends on a. All five road states for a, both outcomes for proof, ownership and blocking, one incoming event.
+
+Leaves out: actual Git, chat provenance, storage faults and scheduling. The design model separately explores event sequences.
+
+Last run: 40 states, 1601 steps, no rule broken; 7 planted bugs caught.
 
 ## road
 

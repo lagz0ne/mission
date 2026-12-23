@@ -18,9 +18,9 @@ export const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 export const CALL_MS = 600_000;
 
 /** What the server says it is for; a client may put it in the agent's prompt. */
-export const INSTRUCTIONS = "The mission tools: the road, the ledger and the claims of a mission (<project>/<slug>). Start with road. "
-  + "Claim a file before you change it. Keep the ledger current: open a stream with a check, log its state, close it with the sha. "
-  + "A fact you learn goes on its leg with note. Talk to another lead with send. The lead rules of a mission: rules.";
+export const INSTRUCTIONS = "The mission tools: the road and ledger of a mission (<project>/<slug>). Start with road. "
+  + "Use git rebase to surface conflicts before shipping from a worktree. Keep the ledger current: open a stream with a check, log its state, close it with the sha. "
+  + "A fact you learn goes on its leg with note. Coordinate through the project manager with send. The lead rules of a mission: rules.";
 
 import { HTTP_TOOLS, LINK_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
 
@@ -77,13 +77,10 @@ const argv = operation({
       case "log": return ["log", str(a.mission), str(a.stream), str(a.text)];
       case "close": return ["close", str(a.mission), str(a.stream), str(a.text)];
       case "note": return ["note", str(a.mission), str(a.leg), str(a.text)];
-      case "claim": return ["claim", str(a.mission), ...list(a.paths), ...opt("--leg", a.leg)];
-      case "free": return ["free", str(a.mission), ...(a.all === true ? ["--all"] : list(a.paths)), ...opt("--leg", a.leg)];
-      case "who": return ["who", ...list(a.paths)];
       case "rules": return ["rules", str(a.mission)];
       // answer: its verdict and why go as words (mission doer answer <key> allow|deny "<why>")
       case "doer": if (str(a.action) === "answer") return ["doer", "answer", str(a.mission), str(a.answer), str(a.why), ...opt("--id", a.id), ...opt("--ask", a.ask)];
-        return ["doer", str(a.action), str(a.mission), ...(str(a.action) === "start" ? [str(a.brief)] : []), ...opt("--model", a.model), ...opt("--effort", a.effort), ...opt("--mode", a.mode), ...opt("--second", a.second), ...opt("--id", a.id), ...opt("--why", a.why)];
+        return ["doer", str(a.action), str(a.mission), ...(str(a.action) === "start" ? [str(a.brief)] : []), ...opt("--model", a.model), ...opt("--effort", a.effort), ...opt("--mode", a.mode), ...opt("--second", a.second), ...opt("--third", a.third), ...opt("--id", a.id), ...opt("--why", a.why)];
       case "send": return ["send", str(a.mission), str(a.text), ...(a.ask === true ? ["--ask"] : []), ...(a.fyi === true ? ["--fyi"] : []), ...(a.now === true ? ["--now"] : [])];
       case "term": return ["term", ...opt("--name", a.name), "--wait", str(a.wait) || "9", "--", ...list(a.command)];
       case "terms": return ["terms", ...(str(a.read) !== "" ? ["--read", str(a.read)] : str(a.keys) !== "" ? ["--keys", str(a.keys), str(a.text), ...(a.enter === true ? ["--enter"] : [])] : [])];
@@ -108,8 +105,6 @@ const wrong = operation({
     const miss = t.required.filter((k) => { const v = a[k]; return v === undefined || v === "" || (Array.isArray(v) && v.length === 0); });
     if (miss.length > 0) return `missing: ${miss.join(", ")}`;
     switch (t.name) {
-      // a word the command reads as its flag would free them all
-      case "free": return a.all === true && list(a.paths).length > 0 ? "give paths or all, not both" : list(a.paths).some((p) => p.startsWith("--")) ? "a path does not start with --" : "";
       // the command reads this word as its flag
       case "send": return ["--ask", "--fyi", "--now"].includes(str(a.text)) ? `the text cannot be ${str(a.text)}` : a.fyi === true && a.now === true ? "give fyi or now, not both" : "";
       case "term": return a.wait !== undefined && !(Number(a.wait) > 0 && Number(a.wait) <= 9) ? "wait: minutes, more than 0 and at most 9" : "";
@@ -191,7 +186,7 @@ const runner = resource({
 const handle = operation({
   label: "mcp.handle",
   depends: { words, argv, wrong, runner },
-  run: async (d, { input }: Operation.Ctx<{ m: Msg; env: Record<string, string | undefined>; signal?: AbortSignal; transport?: keyof typeof tools }>): Promise<object> => {
+  run: async (d, { input }: Operation.Ctx<{ m: Msg; env: Record<string, string | undefined>; signal?: AbortSignal; run?: Run; transport?: keyof typeof tools }>): Promise<object> => {
     const { m, env, signal } = input, { str, reply, error, said, isRecord } = d.words;
     switch (m.method) {
       case "initialize": {
@@ -210,8 +205,8 @@ const handle = operation({
         // the command takes a caller with no agent id for the human: here the caller is always an agent, so a tool that
         // writes needs the harness to pass who it is (Claude Code passes its environment; others take an env list)
         // a sender's send (server/lead-mcp.ts, MISSION_FAR_SENDER) goes with no agent id: never as a lead
-        if (t.writes && !env.PASEO_AGENT_ID && !(t.name === "send" && env.MISSION_FAR_SENDER)) return reply(m.id, said("mission mcp: no PASEO_AGENT_ID in this server's environment, so it cannot tell whose mission this is. The harness must pass it to the MCP server (its env). Read with road and who.", true));
-        const r = await d.runner(d.argv.run({ input: { name: t.name, a } }), signal, env);
+        if (t.writes && !env.PASEO_AGENT_ID && !(t.name === "send" && env.MISSION_FAR_SENDER)) return reply(m.id, said("mission mcp: no PASEO_AGENT_ID in this server's environment, so it cannot tell whose mission this is. The harness must pass it to the MCP server (its env). Read with road and rules.", true));
+        const r = await (input.run ?? d.runner)(d.argv.run({ input: { name: t.name, a } }), signal, env);
         const text = [r.out.replace(/\n+$/, ""), r.err.replace(/\n+$/, "")].filter((x) => x !== "").join("\n");
         // a lead on another host (server/lead-mcp.ts) gets the run as it was too: the mission command there prints both
         // streams and ends with the code, as the command here does (mission/hosts, the shim)

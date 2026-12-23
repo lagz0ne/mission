@@ -1,8 +1,110 @@
 # Handoff: plugin-paseo
 
-Written 2026-12-17 by the generation 1 lead (`mission status mission/plugin-paseo`). Repo: this repo, worktree branch
-`m-plugin-paseo`. Mission page: `docs/missions/plugin-paseo.md` (accepted by the human 2026-12-17).
-Leads so far: generation 1. Do not resume an older one.
+Mission page `docs/missions/plugin-paseo.md` was accepted on 2026-12-17.
+
+## Transfer to mission/app, 2026-12-23
+
+This section supersedes the older progress notes below. The human approved b-cut
+and planned migration for main only. No deployment, account change or live move
+follows from either approval. The human retires this mission after app accepts it.
+
+- b-cut is on main at 4022a363. In server/remote-check.ts an old plugin or a
+  wrapped error without the Mission prefix can produce "may have run" after 90s.
+  Check the remote result before retrying. The historical branches ship-bcut
+  (1fa5067c) and bcut-trial (4b0a7812) need no further merge.
+- The human approved `mission migrate <project/slug> --host C` on 12-23.
+  It landed in 2a626d77..64097cc4. The old tip m-plugin-paseo (e732f685)
+  remains the recovery base. Main now blocks a start after an interrupted
+  token hold (484d4407), resolves mission names (dd0d3b01), and checks
+  destination profiles including Codex auto-review (367d98ea). See src/mission/lead-cmds.ts,
+  server/lead-tokens.ts and scripts/ops-migrate.ts. Both offline host variants
+  passed preflight refusal, rollback, successful move and send exclusion.
+  Runs iip4Zc and M5ZZkD passed all six rows before the last remote-doer
+  roster change. The final root run passed 1,631 tests. Both builds and
+  Tinker checks passed. The full app suite passed before the test-only hover
+  fix, then its two updated browser tests passed separately.
+  Review the schedule match by slug across projects, concurrent --finish,
+  failed token revocation and the first-turn heuristic (ten minutes).
+  A held note still waits for the send lock and the mediator acquires a
+  shared lock on each look. Preflight reports login choices. It does not transfer a grant.
+
+### Remaining work and approvals
+
+- **b-move / b-move.recover**. The human wants an explicit start on a different
+  host to recover a lost lead. Replay only e732f685..53ef3cc4 from recover-wip
+  onto shipped migration. Review server/lead-mcp.ts, server/host-start.ts,
+  src/mission/{lead-cmds,board}.ts and test/tinker/migrate.test.ts. The original
+  scratch recover and recover --managed runs passed six cases each (Mrl97A and
+  buHTlp). Repeat after rebase. Check two failures five seconds apart and at
+  least two minutes unseen, rollback, and retire cleaning only the parked lead
+  when it returns. Verify an unpinned start never recovers. A partitioned lead
+  may still push. Fetch before pushing and never force. Only pushed work follows.
+  Review the exact start and retire output with the human before shipping.
+- **isolation / clean-home / iso-compact**. Meet all five checks in
+  docs/missions/isolated.md. Compare origin/isolation-wip at ad233eb2 with
+  main before replaying anything. Some changes already landed independently.
+  server/isolated.ts and test/isolation-inputs.test.ts cover private settings
+  and linked inputs. The Claude guard and compact hook (be7d0b43) passed
+  scratch turns including an alias and a negative control. Reporter board
+  context remains absent. Recheck Pi parent instructions, project MCP,
+  managed settings and Codex hook trust with the actual harnesses. Missing
+  harnesses remain untested. Get approval for the remaining isolation changes
+  before shipping. Keep the separate live switch off.
+- **accounts**. server/rotation.ts and scripts/ops-native-switch.ts cover
+  scratch rotation. Exercise one turn per authorized account and login method.
+  Real account coverage is outstanding. Each shared grant requires the user's
+  explicit account and destination choice. Other accounts sign in separately.
+- **hosts**. scripts/ops-matrix.ts and scripts/ops-claude.ts exercise scratch
+  launches. Compare instructions, skills, tools and guards on each installation
+  against project requirements. Inject the same unexpected instruction and
+  missing guard on both as negative controls. Real parity remains unproven.
+  Scratch checks require no live approval.
+- **iso-switch / iso-seen**. After clean-home, accounts and hosts pass, obtain
+  separate human approval to enable live isolation in server/isolated.ts.
+  Then have the human observe a real lead start in the app and record the
+  result. Neither enabling nor observation is complete.
+- **smoke**. Row 8, isolation, remote checks, restart and move cases have
+  individual scratch results. Run all ten rows in scripts/ops-matrix.ts on
+  both installations together, including link loss, a standalone negative
+  case and byte equality on rows 2–4. Verify recovery keeps the first ledger
+  verification, road, notes and handoff. Capture row 8 and the down board
+  in the app. No new approval for scratch. Full combined proof is outstanding.
+- **proof / ask-switch**. The human wants to see a real mission move in the
+  app. Obtain a yes for the real trial and a separate yes for installation
+  and removal of the broker path. Before any real move, update the home daemon
+  and CLI together. Older code can discard held tokens in server/lead-tokens.ts
+  and invalidate rollback. Check both installations' capabilities and current
+  leads before removing the old path. Offline tests cannot establish this.
+- **live-panel**. The human approved taking reverse-inspector's panel.x
+  check. Keep mission-test disabled until the approved switch. Once enabled,
+  run the check below against server/plugin.ts and client/inspect.ts and
+  record its result. The live response remains unverified.
+- **end**. Compare results with docs/missions/plugin-paseo.md, particularly
+  the human observation and the two distinct switch approvals.
+
+### Runtime inventory and checks
+
+The doer finished and left the ship with the lead. A post-run process scan
+found no matrix processes and no plugin-paseo user timer was listed.
+Scratch daemons, mock providers, scheduled test work and terminals are
+disposable. Keep none running between runs. No dedicated persistent test
+account or timer is required. Leave existing user accounts and live services
+alone. Keep the external matrix wrapper, reaper, proof script and offline npm
+cache. Refill the cache when dependencies change. Use a private scratch ledger
+and config for every run. Never stop the shared controller during cleanup.
+
+Run the external matrix wrapper one mode at a time with migrate, migrate
+--managed and, on the recovery branch, recover and recover --managed.
+Set MISSION_DAEMON_SERVER to the wrapper's private server directory with
+Paseo 0.22.3. The installed 0.22.4 did not match this checkout.
+The wrapper runs scripts/ops-matrix.ts and reaps its own processes on exit.
+For the live panel after approval, run
+
+```sh
+curl -s --max-time 8 --unix-socket "$XDG_RUNTIME_DIR/mission-plugin/inspect.sock" \
+  -H 'content-type: application/json' http://inspect/ask -d '{"what":"where"}' |
+  jq -e '.kind == "answered"'
+```
 
 ## Goal
 Run Mission to Mission through the two integrated Paseo daemons. Home owns the mission
@@ -536,11 +638,9 @@ The older terminal path still handles checks outside a linked call, including ma
    The isolation and tools scratch modes check for the row: a lead on B lands in home's log with
    B's server id. A Mission installation that serves its own home checkout logs to its own ledger dir.
 
-## Waiting on the human
-- Pi MCP check on main at 707ef43 and the call log at 1d523e7. No deployment.
-- Keep live changes for ask-switch.
-- ship-home: the human said yes on 12-22; leg publish-home pushes it (no deploy).
-- Planned migrate: the human said yes on 12-22. It is on the page's Success. Leg b-move.migrate comes after b-cut.
+## Approvals
+Use the transfer section above for the remaining decisions. No approval
+to publish code authorizes a change to live daemons.
 
 ## Traps
 - The GenUI web callback assumes a Paseo workspace URL. Recheck File and Snippet clicks
@@ -646,11 +746,13 @@ The older terminal path still handles checks outside a linked call, including ma
   shell and terminal access, host checks and retirement. Register the lead ID before opening the session.
 - Run `bun scripts/stamp.ts` and `bunx tinker check --write` at the root.
   In app run `bun scripts/embed-client.ts` then `bunx tinker check --write`. Review the generated changes.
-- Before an approved push run `git fetch` and `git rebase --rebase-merges origin/main`
-  to retain the isolation branch. After checks run `git push origin HEAD:main`.
+- Before an approved push run `git fetch`, `git rebase origin/main` and `mission who`.
+  Run `bun run build` and `bun test --timeout 60000` at the root, then
+  `bun run build` in app. After checks run `git push origin HEAD:main` at the root.
+  Keep isolation-wip separate until its review and approval.
 
 ## Start here
 1. Read this file and the mission page.
-2. Run `mission ledger mission/plugin-paseo --verify`. A FAIL or DO line is your first job.
+2. Read `mission ledger mission/app` and match transferred work to its new legs.
 3. Run `git log --oneline -10` and `git status --short`.
-4. Run `mission road mission/plugin-paseo` and `mission leg show mission/plugin-paseo isolation`.
+4. Run `mission road mission/app`. The previous road and notes remain under mission/plugin-paseo.

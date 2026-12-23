@@ -7,6 +7,7 @@
 // (the human, 12-17: "with that type of account, don't worry about it. Just make sure we observe the out of token and
 // progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
+import { providerFamily } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
 import { cfg, host } from "./deps.ts";
@@ -224,7 +225,7 @@ export interface Move { id: string; from: string; to: string; model: string | nu
 export const planMoves = operation({
   label: "account.moves",
   depends: { accountRooms, pickAccount, cfg },
-  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; modes?: Record<string, string[]> | null }>): Move[] => {
+  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null }>): Move[] => {
     const fallback = d.cfg.rotation?.fallback ?? [];
     // every account a lead can be on: the rotation's, then the fallback's
     const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
@@ -247,9 +248,14 @@ export const planMoves = operation({
       // The mode stays when the target lists it (modes: the daemon's list of each account's modes): with none, Paseo gives Codex
       // no sandbox, and Codex picks read-only in a home that trusts no project (the human's yes, 12-21). A mode the
       // target does not list would fail the move, or name another agent (OpenCode): none then, as before.
-      const mode = lead.mode && input.modes?.[picked.provider]?.includes(lead.mode) ? lead.mode : null;
-      if (picked.fallback || fallback.includes(from.id)) return [{ id: lead.id, from: from.id, to: picked.provider, model: null, mode, thinking: null, text }];
-      return [{ id: lead.id, from: from.id, to: picked.provider, model: lead.model ?? null, mode: lead.mode ?? null, thinking: lead.thinking ?? null, text }];
+      const old = providerFamily(from.id, input.bases), next = providerFamily(picked.provider, input.bases);
+      const listed = input.modes?.[picked.provider] ?? [];
+      const review = old === "claude" && next === "codex" && lead.mode === "auto" ? "auto-review"
+        : old === "codex" && next === "claude" && lead.mode === "auto-review" ? "auto" : null;
+      const mapped = review && listed.includes(review) ? review : null;
+      const mode = mapped ?? (lead.mode && listed.includes(lead.mode) ? lead.mode : null);
+      if (picked.fallback || fallback.includes(from.id) || (old && next && old !== next)) return [{ id: lead.id, from: from.id, to: picked.provider, model: null, mode, thinking: null, text }];
+      return [{ id: lead.id, from: from.id, to: picked.provider, model: lead.model ?? null, mode: mapped ?? lead.mode ?? null, thinking: lead.thinking ?? null, text }];
     });
   },
 });

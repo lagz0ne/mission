@@ -20,7 +20,7 @@ const sendAs = async (agent: string, input: Record<string, unknown>, mediator?: 
   return runTool(SEND, parsed.data, agent, { cfg: { ...worldConfig(), ...(mediator ? { mediator } : {}) }, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) });
 };
 const sends = () => (loadState(STATE).calls as { op: string; text: string; steer: boolean }[]).filter((c) => c.op === "send");
-const levuh = () => readFileSync(join(ROOT, "ledgers", "alpha", "levuh-r.jsonl"), "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>);
+const levuh = (slug = "levuh-r") => readFileSync(join(ROOT, "ledgers", "alpha", slug + ".jsonl"), "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>);
 
 test("mission_send: a lead's send carries its mark; fyi and now are its flags; the reporter's word stays", async () => {
   buildWorld();
@@ -28,7 +28,7 @@ test("mission_send: a lead's send carries its mark; fyi and now are its flags; t
   expect(await sendAs(LEAD2, { mission: "alpha/levuh-r", text: "a note", fyi: true })).toMatchObject({ isError: false });
   expect(await sendAs(LEAD2, { mission: "alpha/levuh-r", text: "stop", now: true })).toMatchObject({ isError: false });
   expect(await sendAs(REPORTER, { mission: "alpha/levuh-r", text: "go on" })).toMatchObject({ isError: false });
-  expect(sends().map((c) => c.text)).toEqual(["(from the lead of alpha/muke-zamur) a note", "(from the lead of alpha/muke-zamur) stop", "From the reporter of alpha (the human's word): go on"]);
+  expect(sends().map((c) => c.text)).toEqual(["Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (--fyi, no human mandate).\na note", "Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (--now, no human mandate).\nstop", "From the reporter of alpha (the human's word): go on"]);
   // mediator off (the world's config): no line in the receiver's ledger
   expect(levuh().length).toBe(n);
   const both = await sendAs(LEAD2, { mission: "alpha/levuh-r", text: "x", fyi: true, now: true });
@@ -45,15 +45,15 @@ test("mission_send: a lead's send carries its mark; fyi and now are its flags; t
 
 test("mission_send with mediator shadow writes the msg and delivered lines; a Paseo failure is the app's Error line", async () => {
   buildWorld();
-  const n = levuh().length;
+  const n = levuh("reporter").length;
   expect(await sendAs(LEAD2, { mission: "alpha/levuh-r", text: "a note", fyi: true }, "shadow")).toMatchObject({ isError: false });
-  const mail = levuh().slice(n);
-  expect(mail.map((l) => [l.kind, l.from, l.cls, l.text])).toEqual([["msg", "alpha/muke-zamur", "fyi", "a note"], ["delivered", undefined, undefined, undefined]]);
+  const mail = levuh("reporter").slice(n);
+  expect(mail.map((l) => [l.kind, l.from, l.cls, l.text])).toEqual([["msg", "alpha/muke-zamur", "fyi", "Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (--fyi, no human mandate).\na note"], ["delivered", undefined, undefined, undefined]]);
   expect(mail[1]?.id).toBe(mail[0]?.id);
   const r = await runTool(SEND as NonNullable<typeof SEND>, { mission: "alpha/levuh-r", text: "lost" }, LEAD2, { cfg: { ...worldConfig(), mediator: "shadow" }, now: () => NOW, check: runCheckProcess,
     paseo: async () => ({ ...fakePort(STATE, NOW), send: async () => { throw new Error("the daemon went away"); } }) });
   expect(r).toEqual({ text: "Error: the daemon went away\n", isError: true });
-  expect(levuh().slice(n + 2).map((l) => l.kind)).toEqual(["msg"]);
+  expect(levuh("reporter").slice(n + 2).map((l) => l.kind)).toEqual(["msg"]);
 });
 
 test("the plugin's config: mediator off, shadow or left out; any other is an error", () => {

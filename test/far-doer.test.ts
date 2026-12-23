@@ -64,7 +64,7 @@ test("far: a doer writes and reads its mission through its lead's token, as itse
   const words: string[][] = [
     ["leg", "proj/perf", "build", "now", "the build"], ["open", "proj/perf", "s1", "the work", "--check", "false"],
     ["log", "proj/perf", "s1", "started next: x"], ["close", "proj/perf", "s1", "done"], ["note", "proj/perf", "build", "found: x"],
-    ["claim", "proj/perf", "a.ts"], ["free", "proj/perf", "a.ts"], ["ledger", "proj/perf"], ["road", "proj/perf"], ["rules", "proj/perf"], ["who"],
+    ["ledger", "proj/perf"], ["road", "proj/perf"], ["rules", "proj/perf"],
   ];
   for (const w of words) {
     ran.length = 0;
@@ -88,7 +88,7 @@ test("far: a doer does not send, term or terms; nothing runs", async () => {
 test("far: a doer of another mission, an archived doer, or an agent with no token goes to home as nobody", async () => {
   ran.length = 0;
   for (const id of ["doer-othr", "doer-arch", "no-such-agent"]) {
-    for (const w of [["claim", "proj/perf", "a.ts"], ["ledger", "proj/perf"], ["ledger", "proj/creative"], ["road", "proj/creative"]]) {
+    for (const w of [["note", "proj/perf", "build", "found: x"], ["ledger", "proj/perf"], ["ledger", "proj/creative"], ["road", "proj/creative"]]) {
       const r = await shim(w, { PASEO_AGENT_ID: id });
       expect({ id, w, code: r.code }).toEqual({ id, w, code: 1 });
       expect(r.err).toContain("no lead token on this host");

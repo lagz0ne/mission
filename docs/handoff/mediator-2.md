@@ -2,6 +2,16 @@
 
 Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
 Mode: mediator (2026-12-21).
+### Resume on 2026-12-23
+
+The live command and controller use `4d54bddb`. Keep `live-9` blocked on `hold-doer-auto`. On main, `d818bbaa` narrows `c273251e` so Codex Default Permissions and ambiguous `auto` profiles keep ordinary safeguards. Resolve `ask-doer-paths` and verify the resulting file policy before requesting release approval. The socket protocol changed from 5 to 6. Check the pinned app clients and controller together during staging and rollback.
+
+Accepted on main, pending installation. `4650903c` removes file tracking from agent instructions and tool lists while preserving human CLI commands and historical ledgers. `14bbad82` names the original handoff file for all three doer slots after a rename.
+
+Accepted manager review in `0159182b` with the retry fix in `1f00ab3b`. After a rejected push, the current owner can retry the same SHA or rebase and register a new SHA. A changed SHA requires fresh passing proof. See docs/research/mediator-2/manager-tool.md for the limits of correction capture and cut handling.
+
+### Earlier decisions
+Pilot (12-23): A requested doer is a Mission doer. Verify role, mission and live id. On failed dispatch leave new implementation unassigned and report the error. Preserve existing work. The approved noninteractive launcher fix is live. Only tool-max was reloaded and verified. Older providers still need a fresh launch at a safe checkpoint. Check with bun scripts/tool-path-probe.ts --need <lead-id> after a fresh provider launch.
 Doer: 1a0340b5 (2026-12-21). The human, 13:01: one main doer for focus work; the lead talks and takes every interruption.
 Roles (the human, 12-22 04:2x): "approved. do that now" — the final design docs/research/mediator-2/roles.md, with the new command mission doer start|stop|set.
 CLI output changed by roles-build.2 under that yes: a write below the caller's level is refused with one line and its next step ("a doer cannot cut a leg of <key>. Put it in your report to the lead."); a doer's now, done, open, close, claim and free follow roles.md; a lead that mission start did not tag, and a caller with no agent id and no terminal, read only (MISSION_HUMAN=1 says a script with no id is the human's). Golden "board of a day": its untagged lead's line is the human's now.
@@ -24,9 +34,30 @@ CLI output changed by the live-7b ask-shell-legs commit (the lead 12-22 16:5x: a
 The human, 13:04: no hand-offs or shared files inside a mission; the lead does mostly read-only, small recoverable work;
 the doer makes the mission meet its goal (builds, commits, ships). Text: docs/research/mediator-2/doer-rules.md.
 
+## Three doers (12-23, human approval on ask-mediator-plan)
+
+Start with one. Add a doer only for an independent ready leg. Use `--second "<why>"` with one active doer or `--third "<why>"` with two. The mission_doer tool takes second or third. Stop, set and answer take id when several are active. Keep the live ids on one line in creation order.
+
+    Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>
+
+A fourth cannot write. The first can still work from a legacy page. The other two require distinct reasons on that line. Each works on a separate branch. A stop frees its place without moving another doer. The sibling trees use -d2 and -d3 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
+
 ## Mission
-A lead on a long run works as a pair with one doer: the doer builds, tests, commits and ships toward the goal;
-the lead talks with the human and the other leads, reads, and takes every interruption (the human, 12-21 13:01, 13:04).
+The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief. The human can explicitly choose solo work.
+
+## Project chat
+
+The human asked on 2026-12-23 for concrete talk and silence when nothing needs saying. Answer direct questions. Handle background updates internally unless a decision, a blocker requiring the human, or a requested verified outcome warrants a message. Do not report a routine refresh, acknowledge messages or greet on every reopen. Check the running session's manager rules separately from the shared UI reference. The CLI on the machine can be older than the app's reporter binary.
+
+On 2026-12-23 the human required mission isolation through the project manager, responsive follow-up and high quality. Project chat owns dependencies. Queue same-project peer requests to the verified project reporter, including requests from remote leads and urgent messages. Leave the intended peer inbox untouched. If the manager cannot be verified, report the blocker and continue independent work. Record the waiting leg, owner, next checkpoint and acceptance check. Send only the relevant question or verified result with `--ask`. Check that the waiting work resumes. Existing messages stay in their ledgers. Check both cores with `bun test test/manager-send.test.ts test/tinker/rules-mail.test.ts test/session.test.ts test/project-chat.test.ts --timeout 30000`. Live rollout needs the CLI and controller together, plus refreshed rules for existing leads.
+
+On 2026-12-23 the human asked to build one primary conversation per project, starting with Create. This extends the scope below to the reporter's rules. Keep the existing `<project>/reporter` lead, ledger and handoff as its identity and memory. Opening the same project twice must return the same chat. Refresh the board before relying on a previous handoff. Record durable preferences and decisions with their source, and keep projects separate.
+
+The talker answers from project evidence, asks when the destination is unclear, and queues work to the owning mission lead. Only the human's instructions travel as their word. A question from the talker uses `--ask`. A successful queue means the message was accepted. Check the receiving mission's evidence before reporting progress or completion. The mission lead assigns implementation to its Mission doers.
+
+The app owns the sidebar. Keep the project chevron and add button, remove the left selection stripe from the heading and pin **Project chat** first in each expanded group. Give it a conversation icon, message preview, time and unread state. Keep ordinary mission rows and their ordering. Opening a group alone must never start an agent.
+
+Verify with `bun test test/project-chat.test.ts test/session.test.ts test/send-mediator.test.ts test/plugin-send.test.ts --timeout 30000` and the app's phone and desktop checks. Check first open, concurrent opens, return after reload, a failed start, an ambiguous owner, and queued routing to a busy lead. Use a compatible app CLI pin before enabling creation. Keep live installs separate from the build.
 
 ## Done when
 (Rewritten 12-21 14:35 for the doer model. The first list, with workers per leg and claims per leg, is in git history.)
@@ -55,7 +86,7 @@ the lead talks with the human and the other leads, reads, and takes every interr
 - A new command to start a worker. The lead uses the tool its harness gives (sub-agent or Paseo agent).
   Back when the day count shows leads cannot start workers.
 - The goal-loop hold for Codex leads (no Stop hook there; the plugin would send it). Back when a Codex lead runs a long mission.
-- The mailbox (mission-mediator, done). The reporter's rules.
+- The mailbox (mission-mediator, done). The project chat work above includes the reporter's rules.
 
 ## Must not
 - Change the live tools in `~/.local/bin`, `~/.claude/settings.json` or a far host's files without the human's yes (each go-live so far: 10:33, 12:38, 13:05, 13:56, 14:31).
@@ -66,15 +97,21 @@ the lead talks with the human and the other leads, reads, and takes every interr
 ## Way of work (trial for one day from 2026-12-23)
 - The lead holds the process and the check. Human 2026-12-23: "the mission manager should hold and enforce the process, quality check etc, and it'll orchestrate the message / task / or change the mission to doer". The doer ships to main, sets its leg's text to "ready for check <sha>" (state stays now) with the proof, and never sets its own leg done; the lead sets it done or sends it back once. The doer uses no mission send: a question for another mission goes to the lead.
 
+## How
+
+- Run `sh dist/mediator-2/check8.sh` from this worktree to verify the installed CLI and controller, both remote connections, the active shim files and an isolated queued-mail delivery. The script uses Mission's daemon for remote calls.
+- The release procedure is in `dist/mediator-2/golive-8.sh`. Its fallback `goback-7.sh` covers the local CLI, release and controller only. The Claude hook has a separate backup recorded in `dist/mediator-2/hook8.out`. Coordinate any app rollback with mission/app.
+
 ## Verify
 - `bun test` and the golden tests pass; `mission rules` from this worktree shows the new lines.
 - The day count script prints before and after numbers on this page.
 
-## Open question for the human
-- Human 2026-12-21 08:03: "normal mission can also be turned to mediator based on demand".
-- Which missions start as mediator? Pick: a mission starts as mediator when the human says long run
-  (`mission new ... --long`) or its road grows to 3+ build legs; the rest start solo; any one switches with `mission mode`.
-  Reason: short missions stay fast, long ones get workers. The other: every mission starts as mediator.
+## Delegation and communication
+Human 2026-12-23 11:46 UTC, “Missions tend to still do too much work rather than delegation right now. Check and improve the com model”. Under the approved manager plan, the next release changes `mission rules` and the hook reminders. Both normal and long missions default to mediator. Honor an explicit human choice of solo. Existing sessions need refreshed rules.
+
+Give a live doer one scope and acceptance check. Queue routine changes by owner. Interrupt for harm or invalidated work. At review check the actual change and evidence, return a failed check to its owner, and mark the leg done only after verification. The launch brief and compaction reminder carry the same boundary. Tool enforcement remains on manager-tool.
+
+Compare completed build legs with `bun scripts/delegation.ts --since <iso> --until <iso> --home <daemon-home> --home <beside-home> --json`. Before this change, 20 of 42 had a doer close as of 11:46 UTC on Dec 23. The closing actor is a proxy. Retired far leads absent from records can count as doers.
 
 ## Done (shipped to main)
 - Lead rules + first message: mediator mode, goal loop, claims per leg (e9c8ed7e, f4a3d2d4, tests 0215cd3c 2268d503). Rules 7,853 -> ~6,416 chars.
@@ -88,6 +125,9 @@ the lead talks with the human and the other leads, reads, and takes every interr
   WAITING: jobs|workers (336d8bec, stamp cb9bed94). scripts/turn-times.ts measures turns per lead per hour (69ea9ab6).
 
 ## Next steps
+Current as of 2026-12-23 08:27 UTC. Live-8 is installed. The empty remote host answers requests but has no Mission workspace for shim setup. Recheck after a workspace exists. Verify a fresh lead's tool path before relying on doer management. Two existing Codex sessions have a bash launcher that fails the same check on both builds (see `dist/mediator-2/probes8.out`). Keep the shell restriction intact. The install approval did not cover credential issuance, retagging or migration. See the road for the remaining work.
+
+### Earlier rollout
 1. Live since 2026-12-21 10:33 (bin 273a0153, release -> src-273a0153, Stop hook --hold-only, skill says Done when).
    Way back: sh dist/mediator-2/goback.sh (in the mediator-2 worktree's dist, not in git).
 2. At a quiet time: restart the mission daemon, so running leads' MCP tools get the new code (it stops every lead).

@@ -1,7 +1,7 @@
 // The host of the mission tools on this machine: the disk, processes and the terminal. The bin gives it to the app
 // (cmds/mission.ts), and so does the plugin for the commands it runs on the app (server/send-app.ts).
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 
@@ -9,12 +9,16 @@ import { resource } from "@tinkered/core";
 
 import type { Host } from "mission-core/types.ts";
 
+import { tryFlock } from "./core/lock.ts";
 import { appendLines } from "./core/append.ts";
 
 export const disk = resource({
   label: "host.disk",
   factory: (): Host => ({
-    read: (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },
+    read: (p, strict) => {
+      try { return readFileSync(p, "utf8"); }
+      catch (e) { if (strict && !(e instanceof Error && "code" in e && e.code === "ENOENT")) throw e; return null; }
+    },
     size: (p) => { try { return statSync(p).size; } catch { return -1; } },
     mtime: (p) => { try { return statSync(p).mtimeMs; } catch { return null; } },
     exists: (p) => existsSync(p),
@@ -25,7 +29,7 @@ export const disk = resource({
     append: (p, text) => { if (p.endsWith(".jsonl")) appendLines(p, text); else { mkdirSync(dirname(p), { recursive: true }); appendFileSync(p, text); } },
     write: (p, text) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); },
     mkdir: (p) => { mkdirSync(p, { recursive: true }); },
-    stat: (p) => { try { const s = statSync(p); return { mtime: s.mtimeMs, ctime: s.ctimeMs, size: s.size, ino: s.ino }; } catch { return null; } },
+    stat: (p) => { try { const s = statSync(p); return { mtime: s.mtimeMs, ctime: s.ctimeMs, size: s.size, dev: s.dev, ino: s.ino }; } catch { return null; } },
     replace: (p, text) => {
       const tmp = `${p}.${process.pid}.tmp`;
       try { mkdirSync(dirname(p), { recursive: true }); writeFileSync(tmp, text); renameSync(tmp, p); } catch { try { unlinkSync(tmp); } catch { /* none */ } }
@@ -74,21 +78,7 @@ export const disk = resource({
       p.on("error", () => done({ rc: 127, out: "" }));
       p.on("close", (code) => done({ rc: code ?? 1, out: Buffer.concat(chunks).toString("utf8").replace(/\n+$/, "") }));
     }),
-    flock: async (f, wait) => {
-      const got = await new Promise<(() => Promise<void>) | "busy" | "no flock">((done) => {
-        // the child holds the lock while its stdin is open; it lets go when this process ends, however it ends
-        const ch = spawn("flock", [...(wait > 0 ? ["-w", String(wait)] : ["-n"]), f, "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
-        ch.on("error", () => done("no flock"));
-        ch.stdout.once("data", () => done(() => new Promise<void>((gone) => { if (ch.exitCode !== null || ch.signalCode !== null) { gone(); return; } ch.once("close", () => gone()); ch.stdin.end(); })));
-        ch.on("close", () => done("busy"));
-      });
-      if (got !== "no flock") return got;
-      // a box with no flock: a folder is the lock; one older than 10 minutes was left behind
-      const d = f + ".d";
-      try { if (Date.now() - statSync(d).mtimeMs > 600_000) rmdirSync(d); } catch { /* none */ }
-      try { mkdirSync(d); } catch { return "busy"; }
-      return async () => { try { rmdirSync(d); } catch { /* gone */ } };
-    },
+    flock: tryFlock,
     out: (text) => { process.stdout.write(text); },
     say: (line) => { process.stdout.write(line + "\n"); },
     err: (text) => { process.stderr.write(text); },

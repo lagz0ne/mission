@@ -1,3 +1,5 @@
+import { DOER_ROLE } from "../../shared/doer-brief.ts";
+import { manyPort } from "../../server/many-port.ts";
 // mission doer start|stop|set|answer (roles-build.4, 4b; roles.md level 2; the lead's shape, 12-22 09:0x): the lead runs its doer's
 // life inside the grants, through its mission tool. Both cores say the same: the mission command (src/mission) on
 // proj/one, the plugin's core (server/core) on proj/two, each step in both, against one made-up Paseo that keeps a log.
@@ -46,12 +48,15 @@ const tagsOn: string[] = [], failOn = new Set<string>();
 const hostView = (sid: string): PaseoPort => {
   const base = fake();
   const no = (what: string): void => { if (failOn.has(what)) throw new Error(`${what}: the daemon of ${sid} erred`); };
-  return { ...base, agents: async () => { no("agents"); return (await base.agents("all")).filter((a) => onHost.get(a.id) === sid); }, workspaces: async () => (await base.workspaces("all")).filter((w) => w.metadata["mission.host"] === sid),
+  return { ...base, providerBases: async () => ({ review: "claude", farCodex: "codex" }), agents: async () => { no("agents"); return (await base.agents("all")).filter((a) => onHost.get(a.id) === sid); }, workspaces: async () => (await base.workspaces("all")).filter((w) => w.metadata["mission.host"] === sid),
     run: async (r) => { const id = await base.run(r); onHost.set(id, sid); return id; },
     setAgentMetadata: async (id, md) => { tagsOn.push(`${sid} ${id} ${JSON.stringify(md).match(/"role":"(\w+)"/)?.[1] ?? "?"}`); return base.setAgentMetadata(id, md); },
     setAgent: async (id, ch) => { no("setAgent"); return base.setAgent?.(id, ch); } };
 };
+let failProfile = false;
 const fake = (): PaseoPort => ({
+  providerBases: async () => { if (failProfile) throw new Error("offline"); return { review: "codex", local: "claude", farCodex: "claude", loop: "loop" }; },
+  workspacePort: async (id) => ({ ...fake(), providerBases: async () => ({ review: id.endsWith("-d2") ? "claude" : "codex" }) }),
   host: async (sid: string) => { if (!hosts.has(sid)) throw new Error(`no host ${sid} is connected to this daemon`); return hostView(sid); },
   agents: async () => agents.filter((a) => a.status !== "archived"),
   workspaces: async () => spaces.filter((w) => w.gone !== true),
@@ -82,10 +87,10 @@ const fake = (): PaseoPort => ({
 });
 
 /** The mission command as cmds/mission.ts runs it, in this process so its exits count. */
-const app = async (argv: string[], id: string, extra: { tool?: boolean; tty?: boolean; remote?: boolean; far?: boolean } = {}): Promise<{ code: number; out: string; err: string }> => {
+const app = async (argv: string[], id: string, extra: { merged?: boolean; tool?: boolean; tty?: boolean; remote?: boolean; far?: boolean } = {}): Promise<{ code: number; out: string; err: string }> => {
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; }, ...(extra.far ? { farLeadOf: (k: string) => (k === "proj/one" ? { agentId: "far-lead", serverId: "srv", name: "far" } : null) } : {}) }) });
-  const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: fake(), close: async () => {} }) }) });
+  const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: extra.merged ? manyPort(fake(), [{name:"far",serverId:"srv",strict:true,port:{ ...fake(), agents:async () => ["withdrawn","surviving"].map(id=>ag(id,{project:"proj",mission:"one",role:"doer"})) }}]).port : fake(), close: async () => {} }) }) });
   const a = missionApp({ cfg: { ...cfg(), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
   const remote = extra.remote ? { remote: { mission: "proj/one", host: "far", name: "far" } } : {};
@@ -138,7 +143,7 @@ beforeAll(() => {
 test("only its lead, through its mission tool; the words of the command first", async () => {
   expect(await app(["doer", "start", "proj/one", "brief"], "one-lead", { tool: false })).toEqual({ code: 1, out: "", err: "mission: an agent's shell cannot start a doer of proj/one: use the mission tool mission_doer.\n" });
   await said("one-help", ["doer", "start", "proj/one", "brief"], "only its lead may start a doer of proj/one; agent one-hel is not the lead or a doer of proj/one: read only. Ask its lead: mission send proj/one \"...\"");
-  const use = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
+  const use = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\" | --third \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
   await said("one-lead", ["doer"], use);
   await said("one-lead", ["doer", "start"], "give <project>/<slug>: mission doer start <project>/<slug>");
   await said("one-lead", ["doer", "start", "proj/one", "b", "--bogus", "x"], "unknown: --bogus");
@@ -149,6 +154,16 @@ test("only its lead, through its mission tool; the words of the command first", 
   await said("one-lead", ["doer", "set", "proj/one"], "give --model, --effort or --mode: mission doer set proj/one --mode <mode>");
   await said("one-lead", ["doer", "stop", "proj/one"], "proj/one has no live doer");
   await said("one-lead", ["doer", "start", "proj/one", "b", "--second", "why"], "proj/one has no doer: start the first without --second");
+});
+
+test("a mapped Codex mode still has to fit the doer cap", async () => {
+  const file = join(dir, "config.json"), original = readFileSync(file, "utf8");
+  try {
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(original), doerModes: ["auto", "acceptEdits"] }));
+    const r = await both("one-lead", ["doer", "start", "proj/one", "build", "--model", "codex/gpt-5"]);
+    expect(r.err).toContain("mode auto-review is above the doer cap");
+    expect(r.calls.some(x => x.startsWith("run "))).toBe(false);
+  } finally { writeFileSync(file, original); }
 });
 
 test("a mode above the doer cap is the human's; the plugin's core starts no far mission's doer", async () => {
@@ -162,12 +177,14 @@ test("a mode above the doer cap is the human's; the plugin's core starts no far 
   expect(log.slice(at)).toEqual([]);
 });
 
-test("start: a doer tagged by birth, in the mission's workspace, inside the cap; a second only with its reason; never a third", async () => {
+test("start: a doer tagged by birth, in the mission's workspace, inside the cap; a second only with its reason; a third with its own reason", async () => {
   const day = new Date().toISOString().slice(0, 10);
   const one = await both("one-lead", ["doer", "start", "proj/one", "build the app, from the page"]);
   expect(one.out).toBe(`doer one-1doer-aaaa of proj/one: model claude/claude-opus-5-5, effort high, mode auto\nPut on the page: Doer: one-1doer-aaaa (${day})\nHear each turn end: subscribe with Paseo's subscribe_agent (agentId one-1doer-aaaa).\n`);
+  expect(one.calls[0]).toContain("ready for check <sha>");
+  expect(one.calls[0]).toContain("Never mark a leg done or use mission send");
   expect(one.calls).toEqual([
-    'run ws-one claude/claude-opus-5-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} build the app, from the page',
+    'run ws-one claude/claude-opus-5-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} ' + DOER_ROLE + 'build the app, from the page',
     'tag one-1doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one"}}',
   ]);
   for (const bad of ["  ", "<why>", "x", "123"]) await said("one-lead", ["doer", "start", "proj/one", "more", "--second", bad], "give the reason of the second: mission doer start proj/one \"<brief>\" --second \"<why>\"");
@@ -177,19 +194,54 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
   for (const s of ["one", "two"]) gone(s, `worktree gone: ${join(dir, `${s}-wt`)}`);
   await said("one-lead", ["doer", "start", "proj/one", "more", "--second", "a leg of its own"], "proj/one has no worktree of its own: a second doer works on a branch beside the mission's branch (roles.md Worktrees). Go on with one doer");
   for (const s of ["one", "two"]) gone(s, `worktree: ${join(dir, `${s}-wt`)} on ${s}-br`);
-  const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg", "--model", "codex/gpt-5", "--effort", "medium", "--mode", "auto-review", "--why", "two legs at once"]);
-  expect(two.out.split("\n").slice(0, 2)).toEqual([`doer one-2doer-aaaa of proj/one: model codex/gpt-5, effort medium, mode auto-review; its worktree: ${join(dir, "one-br-d2")} on one-br-d2 (new, from one-br)`,
+  const file = join(dir, "config.json"), original = readFileSync(file, "utf8");
+  try {
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(original), doerModes: ["auto"] }));
+    const denied = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "parallel work", "--model", "review/gpt-5"]);
+    expect(denied.err).toContain("mode auto-review is above the doer cap");
+    expect(denied.calls).toEqual([]);
+    failProfile = true;
+    try {
+      const failed = await both("one-lead", ["doer", "start", "proj/one", "app", "--second", "parallel work", "--model", "review/gpt-5"]);
+      expect(failed.err).toContain("cannot check the doer mode");
+      expect(failed.calls).toEqual([]);
+    } finally { failProfile = false; }
+    expect(existsSync(join(dir, "one-br-d2"))).toBe(false);
+  } finally { writeFileSync(file, original); }
+  const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg", "--model", "review/gpt-5", "--effort", "medium", "--why", "two legs at once"]);
+  expect(two.out.split("\n").slice(0, 2)).toEqual([`doer one-2doer-aaaa of proj/one: model review/gpt-5, effort medium, mode auto-review; its worktree: ${join(dir, "one-br-d2")} on one-br-d2 (new, from one-br)`,
     `Put on the page: Doer: one-1doer-aaaa (2026-12-22); second: one-2doer-aaaa (${day}) the phone app is its own leg`]);
   expect(two.calls).toEqual([`worktree ${join(dir, "one-wt")} one-br-d2 from refs/heads/one-br fresh`, 'meta ws-one-br-d2 {"doerTree":{"key":"proj/one","branch":"one-br-d2"}}', "title ws-one-br-d2 d2: proj/one",
-    'run ws-one-br-d2 codex/gpt-5 auto-review medium d: proj/one {"project":"proj","mission":"one","role":"doer"} the phone app',
+    'run ws-one-br-d2 review/gpt-5 auto-review medium d: proj/one {"project":"proj","mission":"one","role":"doer"} ' + DOER_ROLE + 'the phone app',
     'tag one-2doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one-br-d2"}}']);
   expect(git(join(dir, "one-br-d2"), "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe("one-br-d2");
   expect(lines("one").at(-2)?.text).toBe(`doer worktree: ${join(dir, "one-br-d2")} on one-br-d2 for one-2doer-aaaa`);
-  await said("one-lead", ["doer", "start", "proj/one", "a third", "--second", "x"], "proj/one has 2 doers (one-1do, one-2do): at most 2. Stop one first: mission doer stop proj/one --id <id>");
+  for (const flags of [["--second", "wrong slot"], ["--third", "<why>"], ["--second", "app", "--third", "docs"], ["--third"], []]) {
+    const bad = await both("one-lead", ["doer", "start", "proj/one", "another", ...flags]);
+    expect(bad.code).toBe(1);
+    expect(bad.calls).toEqual([]);
+  }
   expect(decided("one")).toEqual([
     "decided: doer one-1doer-aaaa start: model claude/claude-opus-5-5, effort high, mode auto: by the lead",
-    "decided: doer one-2doer-aaaa start: model codex/gpt-5, effort medium, mode auto-review; second: the phone app is its own leg: two legs at once",
+    "decided: doer one-2doer-aaaa start: model review/gpt-5, effort medium, mode auto-review; second: the phone app is its own leg: two legs at once",
   ]);
+});
+
+test("third doer starts on d3, refuses a fourth and stops without touching d2", async () => {
+  const three = await both("one-lead", ["doer", "start", "proj/one", "docs", "--third", "docs are independent"]);
+  expect(three.code, three.err).toBe(0);
+  expect(three.out).toContain("one-br-d3");
+  expect(three.out).toContain("; second: one-2doer-aaaa");
+  expect(three.out).toContain("; third: one-3doer-aaaa");
+  expect(decided("one").at(-1)).toContain("; third: docs are independent");
+  const four = await both("one-lead", ["doer", "start", "proj/one", "extra", "--third", "more work"]);
+  expect(four.err).toContain("at most 3");
+  expect(four.calls).toEqual([]);
+  const stop = await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-3"]);
+  expect(stop.code, stop.err).toBe(0);
+  expect(existsSync(join(dir, "one-br-d3"))).toBe(false);
+  expect(existsSync(join(dir, "one-br-d2"))).toBe(true);
+  made.one = made.two = 2;
 });
 
 test("set: the doer's model, effort or mode; with two, name one", async () => {
@@ -216,7 +268,7 @@ test("stop: each open stream of the doer's legs gets a line, then its turn ends,
   canCancel = false;
   try { await said("one-lead", ["doer", "stop", "proj/one", "--id", "one-1"], "this link to Paseo cannot end a doer's turn"); } finally { canCancel = true; }
   const r = await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-1", "the leg moved"]);
-  expect(r.out).toBe("doer one-1doer-aaaa of proj/one stopped: 3 open streams logged, revoked, archived\nTake it off the page's Doer: line: one-1doer-aaaa\n");
+  expect(r.out).toBe("doer one-1doer-aaaa of proj/one stopped: 3 open streams logged, revoked, archived\nTake it off the page's Doer: line: one-1doer-aaaa\nPut on the page: Doer: one-2doer-aaaa (2026-12-22) the phone app is its own leg\n");
   expect(r.calls).toEqual(["cancel one-1doer-aaaa", "archive one-1doer-aaaa", 'update one-1doer-aaaa {"labels":{"role":"retired"}}', 'tag one-1doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"retired"}}']);
   expect(lines("one").filter((l) => l.stream === "a.1").map((l) => l.text)).toEqual(["build a", "stopped by the lead: the leg moved"]);
   expect(lines("one").filter((l) => l.stream === "l.1").length).toBe(1);
@@ -231,7 +283,7 @@ test("stop: each open stream of the doer's legs gets a line, then its turn ends,
   expect(decided("one").slice(-2)).toEqual(["decided: doer one-1doer-aaaa stop: the leg moved", "decided: doer one-2doer-aaaa stop: by the lead"]);
 });
 
-test("answer: the doer's open prompt, allowed or denied with a reason; a mode change, a plan or a file outside its folder is the human's; allow does not answer a question", async () => {
+test("review mode answer: the doer's open prompt, allowed or denied with a reason; the lead decides only verified review tool prompts; allow does not answer a question", async () => {
   const how = "give allow or deny: mission doer answer proj/one allow|deny \"<why>\"";
   await said("one-lead", ["doer", "answer", "proj/one"], how);
   await said("one-lead", ["doer", "answer", "proj/one", "yes", "fine"], how);
@@ -272,11 +324,33 @@ test("answer: the doer's open prompt, allowed or denied with a reason; a mode ch
   const human = (what: string, name: string) => `doer one-3do asks ${what} (${name}): that is the human's. Add an ask leg: mission leg proj/one ask-doer ask \"doer prompt ${name}: <why>\"`;
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-b2"], human("to leave plan mode", "ExitPlanMode"));
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-d4"], human("for a mode change", "setMode"));
+  const doers = agents.filter(a => a.id.endsWith("-3doer-aaaa"));
+  for (const [provider, mode, prompt] of [
+    ["claude", "auto", "perm-e5"], ["codex", "auto-review", "perm-j0"],
+    ["review-profile", "auto-review", "perm-g7"], ["review", "auto", "perm-h8"],
+  ] as const) {
+    for (const a of doers) { a.provider = provider; a.mode = mode; a.workspaceId = "beside-d2"; }
+    const answer = await both("one-lead", ["doer", "answer", "proj/one", "allow", "reviewed the build inputs", "--ask", prompt]);
+    expect(answer.calls).toEqual([`answer one-3doer-aaaa ${prompt} {"allow":true,"why":"reviewed the build inputs"}`]);
+    expect(decided("one").at(-1)).toContain("reviewed the build inputs");
+  }
+  for (const provider of ["codex", "review", "opencode", "loop", undefined, "local"]) {
+    for (const a of doers) { a.provider = provider; a.mode = "auto"; a.workspaceId = null; }
+    failProfile = provider === "local";
+    try {
+      await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-e5"], human(`for ${proj}-other/a.ts, outside its folder ${proj}`, "Edit"));
+      await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-j0"], human("for a change whose files mission cannot read in full", "CodexFileChange"));
+    } finally { failProfile = false; }
+  }
+  // A manual or unknown mode keeps the existing path checks.
+  for (const a of doers) a.mode = null;
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-e5"], human(`for ${proj}-other/a.ts, outside its folder ${proj}`, "Edit"));
+  for (const a of doers) a.mode = "acceptEdits";
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-g7"], human(`for ../x.ts, outside its folder ${proj}`, "Write"));
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-h8"], human(`for linked/a.ts, outside its folder ${proj}`, "Write"));
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-i9"], human(`for dangle, outside its folder ${proj}`, "Write"));
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-j0"], human("for a change whose files mission cannot read in full", "CodexFileChange"));
+  for (const a of doers) a.mode = "auto-review";
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-c3"], "doer one-3do asks a question (AskUserQuestion): allow does not answer it. Answer it in Paseo's question view; deny only dismisses it");
   canAnswer = false;
   try { await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-a1"], "this link to Paseo cannot answer a doer's prompt"); } finally { canAnswer = true; }
@@ -299,13 +373,20 @@ test("a second doer's worktree: one doer at a time in it; kept while its branch 
   const d2 = join(dir, "one-br-d2");
   await both("one-lead", ["doer", "start", "proj/one", "lead work"]);
   // the worktree a stop kept: the next second doer goes on there
-  const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg"]);
-  expect(two.out.split("\n")[0]).toBe(`doer one-7doer-aaaa of proj/one: model claude/claude-opus-5-5, effort high, mode auto; its worktree: ${d2} on one-br-d2 (there already)`);
-  expect(two.calls[0]).toBe('run ws-one-br-d2 claude/claude-opus-5-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} the phone app');
+  const file = join(dir, "config.json"), original = readFileSync(file, "utf8");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(original), doerModes: ["auto"] }));
+  const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg", "--model", "review/opus"]).finally(() => writeFileSync(file, original));
+  expect(two.out.split("\n")[0]).toBe(`doer one-7doer-aaaa of proj/one: model review/opus, effort high, mode auto; its worktree: ${d2} on one-br-d2 (there already)`);
+  expect(two.calls[0]).toBe('run ws-one-br-d2 review/opus auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} ' + DOER_ROLE + 'the phone app');
   // the first stops; the one left works in the second's worktree: no new second goes there while it works
   await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-6"]);
   // (a first doer again would be refused as the one left counts: the cap says one more only with --second)
-  await said("one-lead", ["doer", "start", "proj/one", "x", "--second", "a leg of its own"], `doer one-7do works in ${d2} on one-br-d2: a second doer goes there only after it stops: mission doer stop proj/one --id one-7do`);
+  made.one = made.two = 37;
+  const replacement = await both("one-lead", ["doer", "start", "proj/one", "x", "--second", "a leg of its own"]);
+  expect(replacement.out).toContain("one-br-d3");
+  expect((await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-38"])).code).toBe(0);
+  expect(existsSync(d2)).toBe(true);
+  made.one = made.two = 7;
   // its work committed, not merged into the mission's branch: kept
   for (const s of ["one", "two"]) { git(join(dir, `${s}-br-d2`), "add", "-A"); git(join(dir, `${s}-br-d2`), "commit", "-q", "-m", "notes"); }
   const kept = await both("one-lead", ["doer", "stop", "proj/one"]);
@@ -376,11 +457,15 @@ test("a second doer's worktree: one doer at a time in it; kept while its branch 
   expect(own.calls.filter((x) => x.startsWith("archive-ws"))).toEqual([]);
   expect(existsSync(join(dir, "one-wt"))).toBe(true);
   expect(lines("one").filter((l) => String(l.text).startsWith("doer worktree")).map((l) => String(l.text))).toEqual([
-    ...["2", "7", "9", "10", "11", "12"].map((n) => `doer worktree: ${d2} on one-br-d2 for one-${n}doer-aaaa`), `doer worktree gone: ${d2}`, `doer worktree: ${join(dir, "one-own")} on one-br-d2 for one-0stray`,
+    `doer worktree: ${d2} on one-br-d2 for one-2doer-aaaa`,
+    `doer worktree: ${join(dir, "one-br-d3")} on one-br-d3 for one-3doer-aaaa`, `doer worktree gone: ${join(dir, "one-br-d3")}`,
+    `doer worktree: ${d2} on one-br-d2 for one-7doer-aaaa`,
+    `doer worktree: ${join(dir, "one-br-d3")} on one-br-d3 for one-38doer-aaaa`, `doer worktree gone: ${join(dir, "one-br-d3")}`,
+    ...["9", "10", "11", "12"].map((n) => `doer worktree: ${d2} on one-br-d2 for one-${n}doer-aaaa`), `doer worktree gone: ${d2}`, `doer worktree: ${join(dir, "one-own")} on one-br-d2 for one-0stray`,
     `doer worktree: ${d2} on one-br-d2 for one-13doer-aaaa`, `doer worktree gone: ${d2}`, `doer worktree: ${d2} on one-br-d2 for one-14doer-aaaa`, `doer worktree: ${d2} on one-other for one-14doer-aaaa`,
     `doer worktree: ${join(dir, "nowhere")} on one-br for one-8doer-aaaa`, `doer worktree gone: ${join(dir, "nowhere")}`,
     `doer worktree: ${join(dir, "one-wt")} on one-br for one-15doer-aaaa`]);
-});
+}, 30_000);
 
 test("a doer at rest (Paseo says closed: its turn ended) is still there until it is archived: start refuses a second; set, answer and stop find it", async () => {
   for (const s of ["one", "two"]) {
@@ -425,7 +510,7 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     const at = log.length, s = await app1(["doer", "start", "proj/one", "build it"], { remote: true });
     expect(s).toEqual({ code: 0, err: "", out: `doer one-21doer-aaaa of proj/one: model claude/claude-far-1, effort high, mode auto\nPut on the page: Doer: one-21doer-aaaa (${day})\nHear each turn end: subscribe with Paseo's subscribe_agent (agentId one-21doer-aaaa).\n` });
     expect(log.slice(at)).toEqual([
-      'run ws-far claude/claude-far-1 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} build it',
+      'run ws-far claude/claude-far-1 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} ' + DOER_ROLE + 'build it',
       'tag one-21doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"far-lead","workspace":"ws-far"}}',
     ]);
     expect(onHost.get("one-21doer-aaaa")).toBe("far");
@@ -435,11 +520,13 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     // one doer on a far host: a second waits on a later leg; a first again is refused as at home
     expect(await app1(["doer", "start", "proj/one", "more", "--second", "the phone app is its own leg"], { remote: true })).toEqual({ code: 1, out: "", err: "mission: a second doer of proj/one on host far waits on a later leg: go on with one doer\n" });
     expect((await app1(["doer", "start", "proj/one", "more"], { remote: true })).err).toBe("mission: proj/one has a doer (one-21d): stop it first: mission doer stop proj/one, or start a second with --second \"<why>\"\n");
-    // a start runs under the mission's start lock: one that another start holds is refused
-    const held = Bun.spawn(["flock", "-x", "-o", join(ledgers, "proj", ".one.lock"), "sleep", "5"]);
+    // a start runs under the mission's start lock: one that another start holds is refused (the lock waits 5 s for a
+    // send, so the holder holds it longer)
+    const held = Bun.spawn(["flock", "-x", "-o", join(ledgers, "proj", ".one.lock"), "sleep", "30"], { stdio: ["ignore", "ignore", "ignore"] });
     try {
       for (let i = 0; i < 40 && !(spawnSync("flock", ["-n", join(ledgers, "proj", ".one.lock"), "true"]).status === 1); i++) await Bun.sleep(50);
       expect(await app1(["doer", "start", "proj/one", "more"], { remote: true })).toEqual({ code: 1, out: "", err: "mission: another start of proj/one runs now. Wait a minute, then: mission status proj/one\n" });
+      for (const action of ["start","stop"]) expect((await core(["doer",action,"proj/one","more"],"one-lead")).err).toContain("another start");
     } finally {
       held.kill();
       await held.exited;
@@ -456,7 +543,7 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     expect((await app1(["doer", "set", "proj/one", "--effort", "low"], { remote: true })).out).toBe("doer one-21doer-aaaa of proj/one: model m0, effort low, mode auto\n");
     expect(log.slice(set)).toEqual(['set one-21doer-aaaa {"thinking":"low"}']);
     const stop = log.length, r = await app1(["doer", "stop", "proj/one", "the leg moved"], { remote: true });
-    expect(r.out).toBe("doer one-21doer-aaaa of proj/one stopped: 0 open streams logged, revoked, archived\nTake it off the page's Doer: line: one-21doer-aaaa\n");
+    expect(r.out).toBe("doer one-21doer-aaaa of proj/one stopped: 0 open streams logged, revoked, archived\nTake it off the page's Doer: line: one-21doer-aaaa\nPut on the page: Doer:\n");
     expect(tagsOn.at(-1)).toBe("far one-21doer-aaaa retired");
     expect(log.slice(stop)).toEqual(["cancel one-21doer-aaaa", "archive one-21doer-aaaa", 'update one-21doer-aaaa {"labels":{"role":"retired"}}', 'tag one-21doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"retired"}}']);
     // the human at home: its lead on another host (the tokens file here names it on host srv); the far lead's id is the parent
@@ -464,9 +551,9 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     lead.workspaceId = "ws-srv";
     spaces.push(farWs("ws-srv", "srv"));
     const h = log.length, byHuman = await app1(["doer", "start", "proj/one", "build it", "--model", "codex/gpt-5"], { far: true, tty: true }, "");
-    expect(byHuman.out.split("\n")[0]).toBe("doer one-22doer-aaaa of proj/one: model codex/gpt-5, effort high, mode auto");
+    expect(byHuman.out.split("\n")[0]).toBe("doer one-22doer-aaaa of proj/one: model codex/gpt-5, effort high, mode auto-review");
     expect(log.slice(h)).toEqual([
-      'run ws-srv codex/gpt-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} build it',
+      'run ws-srv codex/gpt-5 auto-review high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} ' + DOER_ROLE + 'build it',
       'tag one-22doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"","workspace":"ws-srv"}}',
     ]);
     // an agent here is not the far lead, even a lead's record of this mission left here: none of the four
@@ -479,9 +566,9 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     agents.splice(agents.indexOf(lead), 1);
     for (const w of spaces) if (w.metadata["mission.onHost"] !== undefined) w.gone = true;
   }
-});
+}, 30_000);
 
-test("a far mission's doer (doer-far): answer finds it on the lead's host by its tag or its far lead as parent; an allow of a file is the human's; a doer here is not the far lead's", async () => {
+test("review mode on a far mission's doer (doer-far): answer finds it on the lead's host by its tag or its far lead as parent; the lead decides review file prompts; a doer here is not the far lead's", async () => {
   const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1" };
   agents.push(lead);
   onHost.set("far-lead", "far");
@@ -504,6 +591,19 @@ test("a far mission's doer (doer-far): answer finds it on the lead's host by its
     bare.status = "archived";
     for (const [n, x] of [["31", doer("one-31far-aaaa", {}, { mission: { key: "proj/one", project: "proj", slug: "one", role: "doer", by: "far-lead" } })], ["32", doer("one-32far-aaaa", { "paseo.parent-agent-id": "far-lead" }, {})]] as const) {
       agents.push(x);
+      x.mode = "auto";
+      for (const provider of ["codex", "farCodex", "missing"]) {
+        x.provider = provider;
+        const before = log.length;
+        expect((await app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-w1"])).err).toContain("on host far");
+        expect(log.length).toBe(before);
+      }
+      x.provider = n === "31" ? "review" : "farCodex";
+      x.mode = n === "31" ? "auto" : "auto-review";
+      const allowFile = await app1(["doer", "answer", "proj/one", "allow", "reviewed this edit", "--ask", "perm-w1"]);
+      expect(allowFile.code).toBe(0);
+      expect(log.at(-1)).toBe(`answer one-${n}far-aaaa perm-w1 {"allow":true,"why":"reviewed this edit"}`);
+      x.mode = "acceptEdits";
       await expect(app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-w1"])).resolves.toEqual({ code: 1, out: "", err: `mission: doer one-${n}f asks for src/a.ts on host far, where mission cannot read its links (Write): that is the human's. Add an ask leg: mission leg proj/one ask-doer ask "doer prompt Write: <why>"\n` });
       const at = log.length, ok = await app1(["doer", "answer", "proj/one", "allow", "a routine test run", "--ask", "perm-b1"]);
       expect(ok).toEqual({ code: 0, err: "", out: `doer one-${n}far-aaaa of proj/one: allow bun test (perm-b1)\n` });
@@ -513,4 +613,16 @@ test("a far mission's doer (doer-far): answer finds it on the lead's host by its
       x.status = "archived";
     }
   } finally { agents.splice(agents.indexOf(lead), 1); }
+});
+
+test("the CLI never manages a withdrawn doer still visible on a connected host", async () => {
+  const duplicate = ag("withdrawn",{project:"proj",mission:"one",role:"doer"});
+  for (const mirrored of [false,true]) {
+    if (mirrored) agents.push(duplicate);
+    for (const args of [["stop","proj/one"],["set","proj/one","--mode","auto"],["answer","proj/one","deny","not allowed"]]) {
+      const r = await app(["doer",...args,"--id","withdrawn"],"one-lead",{merged:true});
+      expect(r.err).toContain("manage a remote doer on its own host");
+    }
+    if (mirrored) agents.splice(agents.indexOf(duplicate),1);
+  }
 });

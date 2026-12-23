@@ -11,11 +11,16 @@ import { cmdClose, cmdLedger, cmdLeg, cmdLog, cmdOpen, cmdRoad } from "./ledger-
 import { cmdCard, cmdNews } from "./news-card.ts";
 import { connect, PaseoFail, type PaseoPort, remember } from "./port.ts";
 import { cmdRules } from "./rules.ts";
-import { USAGE } from "./texts.ts";
+import { AGENT_USAGE, USAGE } from "./texts.ts";
+import { ledgerIdAt, namesFileAt, nodeLook } from "../names-file.ts";
+import { existsSync, realpathSync } from "node:fs";
+import { missionCheck, type Names, nameStep, parseNames } from "../../shared/names.ts";
 
 export interface Deps {
   cfg: Config;
   agentId?: string;
+  /** a call of the stdio mission tools (MISSION_VIA=mcp) with no agent id: it gives keys, with no more rights (rename) */
+  keysOnly?: boolean;
   /** Trusted binding from home for a lead whose agent record lives on another host. */
   linkedMission?: string;
   /** the id of the mission's lead when it runs on another host (server/lead-tokens.ts farLeadIdOf), else null; unset: none */
@@ -51,9 +56,28 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     check: deps.check, paseo: async () => (port ??= remember(await connect(deps.paseo))),
   };
   try {
-    const cmd = Object.hasOwn(COMMANDS, argv[0] ?? "") ? COMMANDS[argv[0]] : null;
-    if (!cmd) throw new Die(USAGE);
-    const code = await cmd(c, argv.slice(1));
+    // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
+    // Resolve parents through the filesystem before any ledger helper uses path.join.
+    let dir = deps.cfg.ledgerDir;
+    if (dir.split("/").includes("..")) {
+      try { dir = realpathSync.native(dir); }
+      catch { throw new Die("the ledger folder cannot be resolved through .."); }
+      c.cfg = { ...c.cfg, ledgerDir: dir };
+    }
+    const file = namesFileAt(dir);
+    if ("error" in file) throw new Die(file.error);
+    const { text } = file;
+    let names: Names = {};
+    try { names = parseNames(text); } catch (x) { throw new Die(x instanceof Error ? x.message : String(x)); }
+    // an agent gives the key: its labels, grants and tokens are of keys
+    c.names = names;
+    // keysOnly: a call of the stdio mission tools with no agent id (bin/run.ts): it gives keys, with no more rights
+    const step = nameStep(argv, names, (k) => existsSync(`${dir}/${k}.jsonl`), { agent: (deps.agentId ?? "") !== "", keysOnly: deps.keysOnly === true, ledgerId: ledgerIdAt(dir), isMission: missionCheck(nodeLook, dir, deps.cfg.projects) });
+    if (step.refuse) throw new Die(step.refuse);
+    if (step.line) c.w(step.line);
+    const cmd = Object.hasOwn(COMMANDS, step.argv[0] ?? "") ? COMMANDS[step.argv[0] ?? ""] : null;
+    if (!cmd) throw new Die(deps.agentId || deps.linkedMission || deps.keysOnly ? AGENT_USAGE : USAGE);
+    const code = await cmd(c, step.argv.slice(1));
     return { stdout, stderr, code: typeof code === "number" ? code : 0 };
   } catch (e) {
     if (e instanceof Die && e.silent) return { stdout, stderr, code: e.code };

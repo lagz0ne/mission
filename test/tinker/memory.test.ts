@@ -138,6 +138,7 @@ describe("the SessionStart hook recalls the memory", () => {
       { t: iso(0.1 * H), by: `paseo-${DOER.slice(0, 7)}`, stream: "cur.1", kind: "open", text: "cache slice", leg: "cur" },
       { t: iso(0.1 * H), by: "paseo-zzzzzzz", stream: "side2.1", kind: "open", text: "not mine", leg: "side2" });
     const out = await sessionStartHook(worldConfig(), DOER, run(DOER));
+    expect(out).toContain("Never mark a leg done or use mission send");
     expect(out).toContain("Your leg: cur (now): build the cache\nIts card: mission leg show gamma/solo cur\n");
     expect(out).toContain(`Memory of ${K}:`);
     expect(out).toContain("Your open streams:\n  · cur.1: cache slice\n");
@@ -147,7 +148,7 @@ describe("the SessionStart hook recalls the memory", () => {
     const other = "cccccccc-0000-4000-8000-00000000me03";
     record(other, "doer");
     const none = await sessionStartHook(worldConfig(), other, run(other));
-    expect(none).toContain(`No leg of ${K} is yours now: take a next leg (mission road ${K}), or ask your lead.\n`);
+    expect(none).toContain(`No leg of ${K} is yours now: check your assignment against mission road ${K}. If none, ask your lead.\n`);
     expect(none).toContain("Your open streams:\n  none\n");
   });
   test("codex round 2: a stream with no --leg is the work of one doer, the leg the road gives it", async () => {

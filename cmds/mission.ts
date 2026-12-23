@@ -8,7 +8,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
-import { rotationOf } from "../server/core/config.ts";
+import { loginsOf, rotationOf, workToolsOf } from "../server/core/config.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
 import { hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
@@ -19,6 +19,7 @@ import { missionPort } from "../server/mission-port.ts";
 import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
+import { namesFileAt, portArgvOf } from "../server/names-file.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config, Host } from "../src/mission/types.ts";
@@ -114,6 +115,9 @@ const base: Config = {
   mediatorWindow: typeof mediatorWindow === "number" ? mediatorWindow : 10,
   // the accounts a lead may run on (mission/account-auto-rotation); none: every lead on `lead`
   ...rotationOf(raw.rotation),
+  // "workTools" and "logins" (the human's 12-22 design through mission/app): read only; migrate's preflight uses them
+  ...workToolsOf(raw.workTools),
+  ...loginsOf(raw.logins),
 };
 // Both daemons, while the missions move over (server/both-port.ts): the other one is Mission's daemon, or the live one
 // when the home is Mission's. Only when it runs (its paseo.pid names a live process); PASEO_HOST names one daemon. The
@@ -208,7 +212,8 @@ const daemon = resource({
       // now (or one a retire could not archive), and the host a start goes to (server/mission-port.ts; the mediator opens
       // the same port)
       // a command that makes or ends a lead, with the other daemon running but timed out: refused (server/both-port.ts)
-      const l = await missionPort(cfg, otherHome, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: process.argv.slice(2), say: process.stderr.write.bind(process.stderr) });
+      // the port reads the host of the mission the command runs on: the argv the command ran with (names.json, rename)
+      const l = await missionPort(cfg, otherHome, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: portArgv, say: process.stderr.write.bind(process.stderr) });
       if ("refused" in l) { process.stderr.write(`mission: ${l.refused}\n`); process.exit(1); }
       for (const n of l.offline) process.stderr.write(`mission: host ${n} does not answer: its leads are not in the reads\n`);
       return { port: l.port, close: l.close };
@@ -218,6 +223,9 @@ const daemon = resource({
 
 let code = 1, failed = false;
 const argv = process.argv.slice(2);
+// names.json, read once (rename): the command and its port see the same names; the port gets the argv the command ran with
+const namesFile = namesFileAt(cfg.ledgerDir);
+let portArgv = argv;
 // mission doctor: the dependencies first (server/deps-check.ts). One missing: its lines and exit 2, before the daemon is
 // read; none: no line, and the doctor runs as before.
 if (bad === "" && argv[0] === "doctor") {
@@ -262,8 +270,11 @@ else {
   const viaTool = remote === undefined && env.MISSION_VIA === "mcp" && providerCalls({ self: process.pid, agentId: env.PASEO_AGENT_ID ?? "", daemons: daemonPids([...new Set([cfg.paseoHome, cfg.otherHome ?? "", daemonHome])]), proc: procFs,
     // this program: the server spawned this call with its own binary (and script), so it must be the same (codex round 2)
     me: { exe: procFs.exe(process.pid), script: a1 !== "" && !a1.startsWith("/$bunfs/") && /\.[cm]?[jt]s$/.test(a1) ? procFs.script(process.pid) : "" } });
+  // a caller that gives keys, as src/mission/index.ts reads it: an agent, a far lead or doer, a sender, a tool call
+  const keysOnly = env.MISSION_VIA === "mcp", keysCaller = Boolean((farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "") || remote !== undefined || farDoer || viaTool || Boolean(env.MISSION_FAR_SENDER);
+  portArgv = portArgvOf(argv, namesFile, cfg.ledgerDir, cfg.projects, { agent: keysCaller, keysOnly });
   try {
-    code = await live.run(app.main, { input: { argv, agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(viaTool ? { tool: true } : {}),
+    code = await live.run(app.main, { input: { argv, namesFile, ...(keysOnly ? { keysOnly: true } : {}), agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(viaTool ? { tool: true } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues
       ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}),
       // only a real terminal is the human when no agent id is set (roles.md); a script, a pipe or a hook is not, unless

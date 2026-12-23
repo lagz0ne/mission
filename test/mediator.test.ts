@@ -2,6 +2,7 @@
 // quiet-mail (on: no new delivery), the kill switch's flush, the batch line before the send, a crash between them and the
 // retry, a restart, a saved steer or interrupt, no lead.
 import { afterAll, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -583,4 +584,22 @@ test("a void line that cannot be written keeps the minute's end: once the disk t
   x.w.min = 16.3; expect(await k.look()).toBe(0);
   expect(x.lines().filter((l) => l.kind === "void")).toHaveLength(1);
   expect(x.sent.map(turnOf)).toEqual(["interrupt"]);
+});
+
+test("a start or a migrate of the receiver holds its mission lock: its delivery waits for the next look, said once", async () => {
+  const x = world(), k = x.keeper();
+  x.note("a", 0);
+  const holder = spawn("flock", [join(x.dir, "p", ".m.lock"), "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
+  try {
+    await new Promise((r) => holder.stdout.once("data", r));
+    x.w.min = 15; expect(await k.look()).toBe(0);
+    x.w.min = 16; expect(await k.look()).toBe(0);
+    expect(x.sent).toEqual([]);
+    expect(x.lines().filter((l) => l.kind === "batch")).toEqual([]);
+    expect(x.said.filter((l) => l === "mail: p/m is being started or moved now: its delivery waits for the next look")).toHaveLength(1);
+    holder.stdin.end();
+    await new Promise((r) => holder.once("close", r));
+    x.w.min = 17; expect(await k.look()).toBe(1);
+    expect(x.sent).toHaveLength(1);
+  } finally { holder.kill(); }
 });

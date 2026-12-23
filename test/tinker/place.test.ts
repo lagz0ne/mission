@@ -15,7 +15,7 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { disk } from "../../server/disk.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { loadConfig } from "../../server/core/config.ts";
-import { type HostTerm, hostLeads, type TermOpen } from "../../server/host-start.ts";
+import { type HostTerm, placementHosts, hostLeads, type TermOpen } from "../../server/host-start.ts";
 import { leadStateFile } from "../../server/lead-mcp.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -64,7 +64,7 @@ async function world(place?: "home", lead?: string) {
   const term: TermOpen = open;
   const hostTerm: HostTerm = (serverId) => open(serverId, "", "");
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ hostLoads: async (p: string) => { reads++; return p === "gamma" ? loads : []; }, allLoads: async () => { reads++; return loads; }, ...hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read, term, hostTerm) }) });
-  const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
+  const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: { ...fakePort(bState, NOW), providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
   const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
   const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile, ...(place ? { place } : {}), ...(lead ? { lead } : {}) }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   // a scope for each command, as the command line has (paseoLink keeps its reads for one command)
@@ -85,6 +85,19 @@ async function world(place?: "home", lead?: string) {
   const idle = (): void => { const s = loadState(homeState); for (const a of s.agents) a.status = "idle"; writeFileSync(homeState, JSON.stringify(s)); };
   return { run, ledger, runs, homeState, bState, git, proj, idle, setLoads: (x: HostLoad[]) => { loads = x; }, reads: () => reads, end: () => rmSync(dir, { recursive: true, force: true }) };
 }
+
+test("a Codex profile on the destination host works for pinned and automatic placement", async () => {
+  expect(placementHosts({ lead: "review/gpt-5" }, ["start", "gamma/far"], [{ serverId: "srv-b", projects: { gamma: "/b" } }])).toEqual(["srv-b"]);
+  const w = await world(undefined, "review/gpt-5");
+  try {
+    w.setLoads([home(40), hostb(0.4)]);
+    for (const args of [["gamma/far"], ["gamma/pin", "--host", "hostb"]]) {
+      const r = await w.run("start", ...args);
+      expect(r.code, r.out).toBe(0);
+    }
+    expect(loadState(w.bState).calls.filter(c => c.op === "run").map(c => c.mode)).toEqual(["auto-review", "auto-review"]);
+  } finally { w.end(); }
+});
 
 test("a new lead goes to the least-loaded host and the note keeps it there; home when it is the least loaded", async () => {
   const w = await world();

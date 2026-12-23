@@ -417,10 +417,38 @@ test("a move to or from a fallback keeps the lead's mode where the target lists 
   // a move between rolling accounts keeps the mode as before, list or none
   const rolling = await run([as("fffffff-1", "claude", "bypassPermissions")], [used("claude", [97, at(1)]), used("claude-b", [20, at(2)])], { "claude-b": [] });
   await live.close();
-  expect(to.map((m) => [m.id, m.to, m.model, m.mode, m.thinking])).toEqual([["aaaaaaa-1", "codex", null, "auto", null], ["bbbbbbb-1", "codex", null, null, null]]);
+  expect(to.map((m) => [m.id, m.to, m.model, m.mode, m.thinking])).toEqual([["aaaaaaa-1", "codex", null, "auto-review", null], ["bbbbbbb-1", "codex", null, null, null]]);
   expect(home.map((m) => [m.id, m.to, m.model, m.mode, m.thinking])).toEqual([["ccccccc-1", "claude-b", null, "auto", null], ["ddddddd-1", "claude-b", null, null, null]]);
   expect(none.map((moves) => moves.map((m) => m.mode))).toEqual([[null], [null], [null]]);
   expect(rolling.map((m) => [m.to, m.model, m.mode, m.thinking])).toEqual([["claude-b", "claude-opus-5-5", "bypassPermissions", "high"]]);
+});
+
+test("mixed rolling accounts drop model and thinking on a harness change", async () => {
+  const p = probe({ cfg: { ...base, rotation: { ...rot, accounts: ["claude", "codex"] } } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  try {
+    for (const [from, to, mode, want] of [["claude", "codex", "auto", "auto-review"], ["codex", "claude", "auto-review", "auto"]]) {
+      const input = { leads: [{ ...lead("aaaaaaa-1", from, "running"), mode }], usage: [used(from, [99, at(1)]), used(to, [10, at(2)])], now: NOW, modes: { [to]: [want] } };
+      const moves = await live.run(p.moves, { input });
+      expect(moves.map(m => [m.mode, m.model, m.thinking])).toEqual([[want, null, null]]);
+    }
+  } finally { await live.close(); }
+});
+
+test("auto review follows the base harness on the daemon that moves the lead", async () => {
+  const rotation = { ...rot, accounts: ["primary"], fallback: ["reserve"] };
+  const moves: (string | null)[] = [];
+  let back = false;
+  const port = {
+    usage: async () => [used("primary", [back ? 10 : 99, at(1)]), used("reserve", [back ? 99 : 10, at(2)])],
+    agents: async () => [{ ...lead("aaaaaaa-1", back ? "reserve" : "primary", "running"), mode: back ? "auto-review" : "auto" }],
+    providerBases: async () => ({ primary: "claude", reserve: "codex" }),
+    providerModes: async () => ({ primary: ["auto"], reserve: ["auto", "auto-review"] }),
+    switchProvider: async (_id: string, to: { mode: string | null }) => { moves.push(to.mode); },
+  } as unknown as PaseoPort;
+  const k = keepAccounts({ cfg: { ...base, rotation }, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }), now: () => NOW, everyMs: 0 });
+  try { await k.look(); back = true; await k.look(); } finally { k.close(); }
+  expect(moves).toEqual(["auto-review", "auto"]);
 });
 
 test("the keeper reads the accounts' modes only with a fallback; a list that fails or is slow keeps none", async () => {

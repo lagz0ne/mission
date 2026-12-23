@@ -1,0 +1,136 @@
+// The review states are marks on ordinary leg lines. Older readers still see now/next/ask/done/cut.
+type Line = Record<string, unknown>;
+type Role = "human" | "lead" | "doer" | "other";
+type Road = readonly { leg: string; state: string; text: unknown; waits: string[] | string | null }[];
+
+export const noMail = "a doer sends no mail to another mission. Put it in your report to the lead.";
+export const noDone = (key: string, id: string) =>
+  `a doer does not set a leg done. Say it is ready: mission leg ${key} ${id} now "ready for check <sha>"`;
+export const mark = (text: unknown) => /^(shipping|ready for check) ([a-f0-9]{7,64})$/i.exec(String(text));
+export const dependencies = (w: string[] | string | null) =>
+  Array.isArray(w) ? w : (w ?? "").split(",").map(x => x.trim()).filter(Boolean);
+
+export function canShip(state: string, own: boolean, blocked: boolean) {
+  return state === "now" && own && !blocked;
+}
+export function canFinish(ready: boolean, passed: boolean, blocked: boolean) {
+  return ready && passed && !blocked;
+}
+export function canTake(state: string, blocked: boolean) {
+  return state === "next" && !blocked;
+}
+export function needsWatch(state: string, busy: boolean, blocked: boolean) {
+  return !busy && !blocked && (state === "next" || state === "now");
+}
+export const latest = (lines: readonly Line[], id: string) =>
+  lines.findLast(x => x.kind === "leg" && x.leg === id);
+
+// Count only shipping marks. The cores can omit different unrelated ledger rows.
+export const shippingCount = (lines: readonly Line[]) =>
+  lines.reduce((n, l) => n + Number(l.kind === "leg" && l.review === "shipping"), 0);
+
+// Check the result in append order. Ledger times have second precision, and two takes can be in the same second.
+export function evidence(lines: readonly Line[], id: string) {
+  let start = 0;
+  for (let i = lines.length - 1; i >= 0; --i) {
+    const l = lines[i]!;
+    if (l.kind === "leg" && l.leg === id && (l.state !== "now" || l.review === "building")) {
+      start = i + 1;
+      break;
+    }
+  }
+  // Keep the check and explicit leg from a stream opened before a rebase.
+  // A changed SHA requires a new close and result, even if an old check finishes late.
+  let revision = "", reset = start;
+  for (let i = start; i < lines.length; i++) {
+    const l = lines[i]!;
+    if (l.kind !== "leg" || l.leg !== id || l.review !== "shipping") continue;
+    const sha = mark(l.text)?.[2]?.toLowerCase() ?? "";
+    if (revision && revision !== sha) reset = i + 1;
+    revision = sha;
+  }
+  const work = lines.slice(start);
+  if (reset === start) return work;
+  const minimum = shippingCount(lines.slice(0, reset));
+  const closed = new Set<unknown>();
+  return work.filter((l, i) => {
+    if (l.kind === "open") closed.delete(l.stream);
+    if (l.kind === "close" && start + i >= reset) closed.add(l.stream);
+    return l.kind !== "result" || (closed.has(l.stream) &&
+      typeof l.shippingCount === "number" && l.shippingCount >= minimum);
+  });
+}
+
+export function transition(lines: readonly Line[], road: Road, change: Line, role: Role, worker: string,
+  passed: () => boolean, fail: (why: string) => never, watch = false): Line[] {
+  const id = String(change.leg), prior = latest(lines, id), old = road.find(l => l.leg === id);
+  const lead = role === "lead" || role === "human";
+  const result: Line[] = [change];
+  const pending = new Set<string>();
+  const next = (leg: string, text: unknown, state: string, review: string) =>
+    ({ t: change.t, by: change.by, kind: "leg", leg, text, state, review });
+  if (change.kind === "note") {
+    const message = String(change.text);
+    if (lead && /^decided: mission changed\b/i.test(message)) {
+      for (const l of road) {
+        if (l.state === "done") pending.add(l.leg);
+        if (l.state === "now" && latest(lines, l.leg)?.worker) {
+          const prev = latest(lines, l.leg)!;
+          result.push({ ...next(l.leg, prev.task ?? l.text, "now", "building"), worker: prev.worker, task: prev.task, owner: prev.owner });
+        }
+      }
+    } else if (/^human:\s*\S/i.test(message) && old?.state !== "cut" && prior?.worker && (lead || (role === "doer" && prior.worker === worker))) {
+      // A correction invalidates the result. It grants no extra authority to the author.
+      result.push({ ...next(id, prior.task ?? old?.text, "now", "building"), worker: prior.worker, task: prior.task,
+        by: prior.owner ?? prior.by, owner: prior.owner ?? prior.by });
+      pending.add(id);
+    } else return result;
+  } else {
+    const waits = dependencies(typeof change.waits === "string" ? change.waits : old?.waits ?? null);
+    const blocked = waits.find(w => !["done", "cut"].includes(road.find(l => l.leg === w)?.state ?? ""));
+    if (role === "doer") {
+      const request = mark(change.text);
+      if (prior?.review === "recheck") return fail(`${id} is waiting for its lead to recheck it.`);
+      if (request) {
+        const shipping = request[1]!.toLowerCase() === "shipping";
+        const matching = prior?.review === "shipping" &&
+          (shipping || mark(prior.text)?.[2]?.toLowerCase() === request[2]?.toLowerCase());
+        if (!canShip(old?.state ?? "", prior?.worker === worker && (prior.review === "building" || matching), !!blocked))
+          return fail(`${id} is no longer yours to ship. Read the road and corrections.`);
+        if (!shipping && !passed()) return fail(`${id} has no passing check since work began. Close a checked stream first.`);
+      } else if (!canTake(old?.state ?? "", !!blocked)) return fail(`${id} is not ready to take. Read the road.`);
+      Object.assign(change, { worker, owner: change.by, task: prior?.task ?? old?.text,
+        review: request ? request[1]!.toLowerCase() === "shipping" ? "shipping" : "ready" : "building" });
+    } else if (lead) {
+      if (change.state === "done" && blocked) return fail(`${id} waits on ${blocked}. Finish or cut it first.`);
+      if (change.state === "done" && prior?.review === "ready") {
+        const sha = mark(prior.text)?.[2]?.toLowerCase();
+        if (!sha || mark(change.text) || !String(change.text).toLowerCase().split(/[^a-f0-9]+/).includes(sha))
+          return fail(`${id}: review the current diff and proof. Include its ready SHA in the done text.`);
+      }
+      if (change.state === "done" && prior?.review === "recheck" && change.text === prior.text)
+        return fail(`${id}: record the result of rechecking this leg against the current mission.`);
+      if (prior?.worker && change.state === "done" && old?.state !== "done" &&
+          !canFinish(prior.review === "ready" || prior.review === "recheck", prior.review === "recheck" || passed(), !!blocked))
+        return fail(`${id} needs a checked ready for check <sha> from its doer before review.`);
+      if (prior?.review === "back" && change.state === "done")
+        return fail(`${id} was returned. Have the doer take it and return checked work first.`);
+      if (change.state === "next" && (watch || prior?.worker || prior?.review === "back")) change.review = prior?.worker || prior?.review === "back" ? "back" : "next";
+      if (old?.state !== "cut" && prior?.worker && ["now", "ask", "done", "cut"].includes(String(change.state))) {
+        Object.assign(change, { worker: prior.worker, owner: prior.owner, task: prior.task,
+          review: change.state === "now" ? "building" : change.state });
+      }
+      if (old?.state === "done" && change.state !== "done" && change.state !== "cut") pending.add(id);
+    }
+  }
+  // Reopening a prerequisite also invalidates every transitive completion above it.
+  for (const base of pending) {
+    for (const l of road) if (l.state === "done" && dependencies(l.waits).includes(base)) pending.add(l.leg);
+  }
+  for (const leg of pending) {
+    if (result.some(l => l.kind === "leg" && l.leg === leg)) continue;
+    const prev = latest(lines, leg);
+    result.push({ ...next(leg, "recheck: " + String(prev?.text), "next", "recheck"), worker: prev?.worker, owner: prev?.owner, task: prev?.task });
+  }
+  return result;
+}

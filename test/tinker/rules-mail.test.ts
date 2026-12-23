@@ -12,13 +12,25 @@ const TALK = 'Use only mission send <project>/<slug> "<text>". Never use a lead 
 /** the three mail lines of docs/research/mediator-2/prompt-next.md ("Mail" through "Send no acks"; quiet-mail, 12-23) and the
  *  markdown line (12-22), for mission key */
 const block = (key: string): string => [
-  `Mail waits for the lead's next turn. It never wakes a lead. mission inbox ${key} lists what waits.`,
-  "Use --now only to unblock a leg, theirs or yours, or to stop harm. Only --now wakes a lead.",
+  `Mail waits for the lead's next turn. mission inbox ${key} lists held notes. Use --fyi for background only.`,
+  "Use --now only to unblock a leg or stop harm. It cannot bypass the project manager.",
   "Send no acks. Reply to a Mailbox note only when the reply unblocks work.",
   "Text is shown as markdown in the app. Use lists and code blocks.",
   "",
 ].join("\n");
 const withMail = (text: string, key: string): string => text.replace(TALK, () => TALK + block(key));
+
+test("the project manager tracks dependencies and verifies results while leads keep working", () => {
+  const m = { p: "p", s: "m", dir: "/w", hd: "/w" } as Parameters<typeof coreRules>[0];
+  for (const mediator of ["off", "shadow", "on"] as const) {
+    const lead = coreRules(m, { mediator });
+    expect(lead).toContain("mission send p/reporter");
+    expect(lead).toContain("Continue independent work");
+    const manager = coreRules({ ...m, s: "reporter" }, { mediator });
+    for (const rule of ["project manager", "next checkpoint", "acceptance check", "use --ask", "waiting lead"])
+      expect(manager).toContain(rule);
+  }
+});
 
 test("the mailbox lines say what the page agreed, in short lines", () => {
   const m = { p: "p", s: "m", dir: "/w", hd: "/w" } as Parameters<typeof coreRules>[0];

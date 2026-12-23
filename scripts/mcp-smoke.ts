@@ -26,7 +26,7 @@ await client.connect(new StdioClientTransport({ command: BIN, args: ["mcp"], env
 ok(client.getServerVersion()?.name === "mission", `server: ${JSON.stringify(client.getServerVersion())}`);
 ok((client.getInstructions() ?? "").startsWith("The mission tools"), "instructions");
 const tools = (await client.listTools()).tools.map((t: { name: string }) => t.name);
-ok(tools.join(",") === "road,leg,open,log,close,note,claim,free,who,rules,send", `tools: ${tools.join(", ")}`);
+ok(tools.join(",") === "road,leg,open,log,close,note,rules,send,doer,term,terms", `tools: ${tools.join(", ")}`);
 const text = (r: any) => r.content.map((c: any) => c.text).join("\n");
 const callT = async (name: string, args: object) => { const r = await client.callTool({ name, arguments: args }); console.log(`     ${name} -> ${r.isError ? "error" : "ok"}: ${text(r).split("\n")[0]}`); return r; };
 ok(!(await callT("open", { mission: "demo/one", stream: "s1", text: "first", check: "false" })).isError, "open");
@@ -36,10 +36,7 @@ ok(!(await callT("log", { mission: "demo/one", stream: "s1", text: "started next
 const road = await callT("road", { mission: "demo/one" });
 const cliRoad = spawnSync(BIN, ["road", "demo/one"], { env, cwd: proj, encoding: "utf8" }).stdout.replace(/\n+$/, "");
 ok(text(road) === cliRoad && cliRoad.includes("the build"), "road through the tool is the road of the command");
-ok(!(await callT("claim", { mission: "demo/one", paths: ["a.ts"] })).isError, "claim");
-ok(text(await callT("who", { paths: ["a.ts"] })).includes("demo/one"), "who");
 ok(!(await callT("close", { mission: "demo/one", stream: "s1", text: "done" })).isError, "close");
-ok(!(await callT("free", { mission: "demo/one", paths: ["a.ts"] })).isError && text(await callT("who", { paths: ["a.ts"] })).includes("free"), "free");
 const rulesT = await callT("rules", { mission: "demo/one" });
 const cliRules = spawnSync(BIN, ["rules", "demo/one"], { env, cwd: proj, encoding: "utf8" }).stdout.replace(/\n+$/, "");
 ok(text(rulesT) === cliRules && cliRules.startsWith("Plan the work. Check the result. Report to the human."), "rules through the tool are the rules of the command");

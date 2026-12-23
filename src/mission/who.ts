@@ -1,3 +1,5 @@
+import { mark, noDone } from "../../shared/review.ts";
+import { pageIds } from "../../shared/doer-slots.ts";
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md): the caller's role in a mission, by
 // birth, not by a label it can set on itself. mission start tags its lead (Paseo metadata mission.key, lead-cmds.ts
 // mtag); the page's Doer: line names a doer, or mission doer start tags one (metadata mission.role doer), or the lead
@@ -6,11 +8,11 @@
 // (read), 1 doer (work), 2 lead (steer), 3 human (gate). The same as server/core/who.ts.
 import { type Operation, operation } from "@tinkered/core";
 
-import { actor, lfile, liveAgentFiles, missionLeads } from "./ctx.ts";
+import { actor, doerGate, lfile, liveAgentFiles, missionLeads } from "./ctx.ts";
 import { caller, cfg, host } from "./deps.ts";
 import { pageText } from "./doer-cap.ts";
 import { Die } from "./fail.ts";
-import { legs, lstate, proven, readLedger } from "./ledger.ts";
+import { legs, readLedger } from "./ledger.ts";
 import type { Line } from "./types.ts";
 import { text } from "./text.ts";
 
@@ -19,13 +21,11 @@ export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "
  *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. */
 export interface WhoFacts { key: string; id: string; tty: boolean; record: unknown; doers: string[]; remote?: string; farDoer?: boolean; parent?: unknown; sole?: boolean; parentSole?: boolean }
 
-/** The ids the page's Doer: line names (7 or more chars each): its first, and the one after "second:". */
+/** The ids the page's Doer: line names (7 or more chars each): its first, and those after "second:" and "third:". */
 export const pageDoers = operation({
   label: "who.pageDoers",
   run: (_d, { input: page }: Operation.Ctx<string>): string[] => {
-    const line = /^Doer:.*$/m.exec(page)?.[0] ?? "";
-    const first = /^Doer:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})/.exec(line)?.[1], second = /second:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})/i.exec(line)?.[1];
-    return [first, second].filter((x) => x !== undefined);
+    return pageIds(page).filter(Boolean);
   },
 });
 
@@ -162,16 +162,16 @@ export const whoCalls = operation({
  *  the text it gave. */
 export interface Act { cmd: string; state?: string; flags?: string[]; leg?: string; text?: string; streamLeg?: string }
 export const NEED: Readonly<Record<string, 0 | 1 | 2 | 3>> = {
-  log: 0, "log --check": 1, "log --leg": 1, note: 1, open: 1, close: 1, claim: 1, free: 1, "leg now": 1, "leg done": 1,
+  log: 0, "log --check": 1, "log --leg": 1, note: 1, open: 1, close: 1, claim: 1, free: 1, "leg now": 1, "leg done": 2,
   "leg next": 2, "leg ask": 2, "leg cut": 2, "leg --after": 2, "leg --waits": 2, "leg --under": 2, "leg add": 2, "ledger --verify": 2, inbox: 2,
   "doer start": 2, "doer stop": 2, "doer set": 2, "doer answer": 2,
-  retire: 3,
+  retire: 3, migrate: 3,
 };
 const WHAT: Readonly<Record<string, string>> = {
   log: "write a note", "log --check": "change a stream's check", "log --leg": "move a stream to a leg", note: "write a note", open: "open a stream", close: "close a stream", claim: "claim files", free: "free files", "leg now": "take a leg",
   "leg done": "mark a leg done", "leg next": "move a leg to next", "leg ask": "make an ask leg", "leg cut": "cut a leg", "leg --after": "move a leg",
   "leg --waits": "set what a leg waits on", "leg --under": "put a leg under another", "leg add": "add a leg", "ledger --verify": "write check results",
-  inbox: "read the inbox", retire: "retire",
+  inbox: "read the inbox", retire: "retire", migrate: "move the lead to another host",
   doer: "run a doer", "doer start": "start a doer", "doer stop": "stop a doer", "doer set": "set a doer's model, effort or mode", "doer answer": "answer a doer's prompt",
 };
 
@@ -190,6 +190,7 @@ export const levelSays = operation({
   depends: { needOf },
   run: (d, { input: { w, key, a } }: Operation.Ctx<{ w: Who; key: string; a: Act }>): string => {
     const n = d.needOf.run({ input: a });
+    if (w.role === "doer" && a.cmd === "leg" && a.state === "done") return noDone(key, a.leg ?? "<leg>");
     if (w.level >= n.need) return "";
     if (n.need === 3) return `only the human may ${WHAT[n.key] ?? n.key} ${key}. Ask the human.`;
     if (w.role === "doer") return `a doer cannot ${WHAT[n.key] ?? n.key} of ${key}. Put it in your report to the lead.`;
@@ -232,25 +233,20 @@ export const doerTakes = operation({
     const id = a.leg ?? "", L = d.legs.run({ input: lines }), g = L.find((l) => l.leg === id);
     if (!g) return `${id} is not on the road of ${key}: a doer takes only a leg that is there. Put it in your report to the lead.`;
     if (g.state !== "next") return `${id} is ${g.state}: a doer takes only a next leg. See the next legs: mission road ${key}`;
-    const w = L.find((l) => g.waits.includes(l.leg) && l.state !== "done");
+    const w = L.find((l) => g.waits.includes(l.leg) && l.state !== "done" && l.state !== "cut");
     if (w) return `${id} waits on ${w.leg} (${w.state}): not ready. Take another next leg, or tell the lead.`;
     return a.text && a.text !== d.text.S(g.text) ? "a doer takes a leg as it is: give no text. Put a change in your report to the lead." : "";
   },
 });
 
-/** A doer's own rules: now takes a next leg that is ready; done only on its own leg with a passing check; open,
+/** A doer's own rules: now takes a next leg that is ready; the lead alone sets done; open,
  *  close, claim and free only on a leg it took. "" when it may. */
 export const doerSays = operation({
   label: "who.doerSays",
-  depends: { doerTakes, doerOwns, ownerOf, lstate, proven },
+  depends: { doerTakes, doerOwns },
   run: (d, { input: { key, a, lines, me } }: Operation.Ctx<{ key: string; a: Act; lines: readonly Line[]; me: string }>): string => {
-    const id = a.leg ?? "", took = d.ownerOf.run({ input: { lines, id } });
+    if (a.cmd === "leg" && a.state === "now" && mark(a.text)) return "";
     if (a.cmd === "leg" && a.state === "now") return d.doerTakes.run({ input: { key, a, lines } });
-    if (a.cmd === "leg" && a.state === "done") {
-      if (took.by !== me) return `${id} is not yours (its owner: ${took.by || "none"}): mark a leg done only on a leg you took with now.`;
-      // a check that passed since the doer took the leg: not one of an earlier life of it
-      return d.proven.run({ input: { st: d.lstate.run({ input: lines }).filter((x) => x.res_at >= took.at), leg: id } }) ? "" : `${id} has no passing check yet: close a stream on it with a check that passes (--check "<cmd>"), then mark it done.`;
-    }
     const kind = a.cmd === "log" && (a.flags ?? []).length > 0 ? `log ${(a.flags ?? [])[0] ?? ""}` : a.cmd;
     return ["open", "close", "claim", "free", "log --check", "log --leg"].includes(kind) ? d.doerOwns.run({ input: { key, a, lines, me, what: WHAT[kind] ?? kind } }) : "";
   },
@@ -259,7 +255,7 @@ export const doerSays = operation({
 /** The level gate of a write to mission m: refuses with one line, else gives who calls. */
 export const gate = operation({
   label: "who.gate",
-  depends: { caller, whoCalls, levelSays, needOf, doerSays, readLedger, lfile, actor },
+  depends: { caller, doerGate, whoCalls, levelSays, needOf, doerSays, readLedger, lfile, actor },
   run: (d, { input: { m, a } }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; a: Act }>): Who => {
     const key = `${m.p}/${m.s}`, w = d.whoCalls.run({ input: m }), says = d.levelSays.run({ input: { w, key, a } });
     if (says !== "") throw new Die(says);
@@ -269,6 +265,10 @@ export const gate = operation({
     const n = d.needOf.run({ input: a }), c = d.caller;
     if (n.need >= 2 && a.cmd === "doer" && c.agentId !== "" && !c.remote && c.tool !== true) throw new Die(`an agent's shell cannot ${WHAT[n.key] ?? n.key} of ${key}: use the mission tool mission_${a.cmd}.`);
     if (w.role !== "doer") return w;
+    if (!c.remote) {
+      const cap = d.doerGate.run({ input: { m, key, me: c.agentId } });
+      if (cap) throw new Die(cap);
+    }
     const own = d.doerSays.run({ input: { key, a, lines: d.readLedger.run({ input: d.lfile.run({ input: { p: m.p, s: m.s } }) }), me: d.actor.run() } });
     if (own !== "") throw new Die(own);
     return w;

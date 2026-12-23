@@ -11,17 +11,25 @@ export interface Break {
   next: string;
 }
 
-const PAIR = "server/core/pair.ts";
+const PAIR = "shared/doer-slots.ts";
 const LEDGER = "src/mission/ledger.ts";
 const PLUGIN_LEDGER = "server/core/ledger.ts";
 const MAIL = "src/mission/mail.ts";
 const HOSTS = "app/src/paseo/hosts.ts";
 
 export const breaks: readonly Break[] = [
+  { model: "mediator", rule: "neverSilent", file: "shared/review.ts", old: "!busy && !blocked", next: "busy && !blocked" },
+  { model: "mediator", rule: "doneIsGood", file: "shared/review.ts", old: "ready && passed && !blocked", next: "ready && !blocked" },
+  { model: "mediator", rule: "cutNotPushed", file: "shared/review.ts", old: "state === \"now\" && own", next: "state !== \"next\" && own" },
+  { model: "mediator", rule: "fresh", file: "shared/review.ts", old: "state === \"next\" && !blocked", next: "state !== \"cut\" && !blocked" },
+  { model: "mediator", rule: "doneFits", file: "shared/review.ts", old: "if (l.state === \"done\") pending.add(l.leg);", next: "if (l.state === \"ask\") pending.add(l.leg);" },
+  { model: "mediator", rule: "wordSeen", file: "shared/review.ts", old: "next(id, prior.task ?? old?.text, \"now\", \"building\")", next: "next(id, prior.task ?? old?.text, \"done\", \"building\")" },
+  { model: "mediator", rule: "baseFirst", file: "shared/review.ts", old: "dependencies(l.waits).includes(base)", next: "false" },
   { model: "doer-cap", rule: "oldestWrites", file: PAIR, old: "if (i <= 0) return \"\";", next: "if (i < 0) return \"\";" },
-  { model: "doer-cap", rule: "secondNeedsName", file: PAIR, old: "return secondNamed(page, me) ?", next: "return i === 1 ?" },
-  { model: "doer-cap", rule: "thirdNeverWrites", file: PAIR, old: "if (i >= 2) return `", next: "if (i >= 3) return `" },
-  { model: "doer-cap-parity", rule: "coresAgree", file: PAIR, old: "Date.parse(x.created) || 0;", next: "Date.parse(x.created) || Infinity;" },
+  { model: "doer-cap", rule: "secondNeedsName", file: PAIR, old: "if (assigned(page, all, i))", next: "if (i === 1 || assigned(page, all, i))" },
+  { model: "doer-cap", rule: "thirdNeedsName", file: PAIR, old: "if (assigned(page, all, i))", next: "if (i === 2 || assigned(page, all, i))" },
+  { model: "doer-cap", rule: "fourthNeverWrites", file: PAIR, old: "if (i >= 3) return `", next: "if (i >= 3) return ''; else if (i >= 3) return `" },
+  { model: "doer-cap-parity", rule: "coresAgree", file: "src/mission/doer-cap.ts", old: "=> doerCapSays(input),", next: "=> doerCapSays({ ...input, page: '' })," },
   { model: "claims", rule: "heldAsClaimed", file: "src/mission/claims.ts", old: "else if (ended.delete(leg)) held.delete(leg);", next: "else ended.delete(leg);" },
   { model: "claims", rule: "coresAgree", file: "server/core/claims-read.ts", old: "else if (ended.delete(leg)) held.delete(leg);", next: "else ended.delete(leg);" },
   { model: "road", rule: "eachLegOnce", file: LEDGER, old: "cur.filter((c) => !top(c) && c.under === p.leg)", next: "cur.filter((c) => c.under === p.leg)" },
@@ -38,7 +46,7 @@ export const breaks: readonly Break[] = [
   { model: "mail", rule: "onceForOneLead", file: MAIL, old: "members: mode === \"on\" ? [] : state.pending.filter((n) => n.cls === \"fold\" || n.cls === \"fyi\")", next: "members: mode === \"on\" ? [] : [...state.pending, ...state.pending]" },
   { model: "mail", rule: "quietWhenOn", file: MAIL, old: "members: mode === \"on\" ? [] :", next: "members: mode === \"off\" ? [] :" },
   { model: "mail", rule: "takenNotSentAgain", file: MAIL, old: "open: unfinished.filter((b) => !took.has(b.id)), finish: unfinished.filter((b) => took.has(b.id))", next: "open: unfinished, finish: []" },
-  { model: "app/host-list", rule: "readEnds", file: HOSTS, old: 'list.set({ state: "done", self: read.self.label, hosts: read.hosts, error: "" });', next: "list.set({ ...list.get(), hosts: read.hosts });" },
+  { model: "app/host-list", rule: "readEnds", file: HOSTS, old: 'state: "done",\n      self: read.self.label,', next: 'state: list.get().state,\n      self: read.self.label,' },
   { model: "app/host-list", rule: "pageIsTrue", file: HOSTS, old: "hosts: now.hosts.map((one) => (one.registrationId === registration ? turned : one)),", next: "hosts: [...now.hosts, turned]," },
   { model: "app/host-list", rule: "pageIsTrue", file: HOSTS, old: '{ method: "removeHost", args: [registration] }', next: '{ method: "removeHost", args: [list.get().hosts.at(-1)?.registrationId ?? registration] }' },
 ];

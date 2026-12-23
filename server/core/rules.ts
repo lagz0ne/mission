@@ -1,3 +1,4 @@
+import { projectChatPrompt } from "../../shared/project-chat.ts";
 // The texts a lead gets: its rules, and the first message of a new lead.
 import { type Ctx, hfile, type Mission, split } from "./ctx.ts";
 import { ledgerShow, roadLines } from "./ledger-cmds.ts";
@@ -13,6 +14,7 @@ export async function cmdRules(c: Ctx, a: string[]): Promise<void> { c.w(rules(s
 
 /** The first message of a lead that takes over a mission from its handoff file. */
 export function takeover(c: Ctx, m: Mission): string {
+  if (m.s === "reporter") return projectChatPrompt(m, true, rules(m, c.cfg));
   const open = ledgerShow(c, m);
   return `${m.s}: lead this mission. You start with empty context.
 Read ${hfile(m)} first. Then run: mission ledger ${m.p}/${m.s} --verify. Follow its "Start here" list. Read no other file until a step needs it.

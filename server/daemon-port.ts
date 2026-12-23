@@ -9,7 +9,7 @@ import { manyPort } from "./many-port.ts";
 import { terminalVisibility } from "./terminal-visibility.ts";
 import { type Config, configPath } from "./core/config.ts";
 import type { LeadSession, RunRequest as LeadRun } from "mission-core/types.ts";
-import type { PaseoPort, PortAgent, PortSchedule, PortTerminal, PortWorkspace } from "./core/port.ts";
+import type { PaseoPort, PortAgent, PortPlan, PortSchedule, PortTerminal, PortWorkspace } from "./core/port.ts";
 
 const hours = (ms: number): string => {
   const parts: string[] = []; let rest = ms;
@@ -50,8 +50,7 @@ export function diffFiles(text: string): { files: string[]; unsure: boolean } {
 }
 /** The files a prompt would touch, as its structured detail or input names them (an edit, a write, a read; Claude's
  *  file_path, notebook_path or path; a shell's folder, Codex's input.cwd; each file of a Codex patch, whose edit names its
- *  first file only, and the place a move goes, "Moved to:"): mission doer answer allows no prompt for a file outside the
- *  doer's folder, nor one it cannot read in full (unsure). */
+ *  first file only, and the place a move goes, "Moved to:"). Modes without verified review use these paths to check the worktree. */
 const pathsOf = (p: any): { paths?: string[]; unsure?: true } => {
   const diff = typeof p?.detail?.unifiedDiff === "string" ? diffFiles(p.detail.unifiedDiff) : { files: [], unsure: false };
   // Codex's move notice is the whole of its newString ("\n\nMoved to: <path>"); the words in an edit's text are no move
@@ -61,16 +60,21 @@ const pathsOf = (p: any): { paths?: string[]; unsure?: true } => {
 };
 const agentOf = (a: any): PortAgent => ({
   id: a.id, title: a.title ?? null, status: a.status, labels: a.labels ?? {}, metadata: a.metadata ?? {}, workspaceId: a.workspaceId ?? null, cwd: a.cwd, createdAt: a.createdAt, background: a.background === true,
-  ...(typeof a.provider === "string" ? { provider: a.provider, model: a.model ?? null, mode: a.currentModeId ?? null, thinking: a.thinkingOptionId ?? null } : {}), ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}), ...(typeof a.updatedAt === "string" ? { updatedAt: a.updatedAt } : {}),
+  ...(typeof a.provider === "string" ? { provider: a.provider, model: a.model ?? null, thinking: a.thinkingOptionId ?? null } : {}),
+  ...(typeof a.currentModeId === "string" || typeof a.provider === "string" ? { mode: a.currentModeId ?? null } : {}),
+  ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}), ...(typeof a.updatedAt === "string" ? { updatedAt: a.updatedAt } : {}),
   ...(typeof a.lastUsage?.contextWindowUsedTokens === "number" ? { contextTokens: a.lastUsage.contextWindowUsedTokens } : {}),
   ...(typeof a.lastUsage?.inputTokens === "number" ? { inputTokens: a.lastUsage.inputTokens } : {}),
   ...(typeof a.lastUserMessageAt === "string" ? { lastUserMessageAt: a.lastUserMessageAt } : {}),
   // its open permission prompts, for mission doer answer
   ...(Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0
-    ? { asks: a.pendingPermissions.map((p: any) => ({ id: String(p.id), name: String(p.name ?? ""), kind: String(p.kind ?? ""), ...(typeof p.title === "string" ? { title: p.title } : {}), ...pathsOf(p) })) } : {}),
-  // busy: a turn runs or is queued, a permission is open, it waits on other agents, or work of its own runs in the background
+    ? { asks: a.pendingPermissions.map((p: any) => ({ id: String(p.id), ...(typeof p.provider === "string" ? { provider: p.provider } : {}), name: String(p.name ?? ""), kind: String(p.kind ?? ""), ...(typeof p.title === "string" ? { title: p.title } : {}), ...pathsOf(p) })) } : {}),
+  // busy: a turn runs or is queued, a permission is open, it waits on other agents, or work of its own runs in the background.
+  // A schedule that targets the agent is a heartbeat item of its background work: not work that runs (the migrate proof,
+  // scripts/ops-migrate.ts: a lead with a schedule was never idle)
   busy: a.activeTurn != null || a.nextTurnPending === true || (Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0)
-    || (typeof a.waitingOn === "number" && a.waitingOn > 0) || (typeof a.backgroundWork?.count === "number" && a.backgroundWork.count > 0),
+    || (typeof a.waitingOn === "number" && a.waitingOn > 0)
+    || (typeof a.backgroundWork?.count === "number" && a.backgroundWork.count - (typeof a.backgroundWork.heartbeatCount === "number" ? a.backgroundWork.heartbeatCount : 0) > 0),
 });
 const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w.workspaceDirectory, createdAt: w.createdAt, metadata: w.metadata ?? {}, background: w.background === true });
 
@@ -213,6 +217,28 @@ export function portOn(c: any): PaseoPort {
       const r = await c.schedulePause({ id });
       if (r.error || !r.schedule) throw new Error(r.error ?? `Failed to pause schedule: ${id}`);
       return scheduleRow(r.schedule);
+    },
+    plans: async () => {
+      const r = await c.scheduleList();
+      if (r.error) throw new Error(r.error);
+      // the list gives summaries, with no runs: a schedule with a cap is read whole, so a copy gets only the runs left
+      // (undefined: not known; a migrate does not copy that one)
+      const ranOf = async (s: any): Promise<number | undefined> => {
+        if (Array.isArray(s.runs)) return s.runs.length;
+        if (s.maxRuns === null || s.maxRuns === undefined) return 0;
+        const x = await c.scheduleInspect({ id: s.id }).catch(() => null);
+        return x && !x.error && Array.isArray(x.schedule?.runs) ? x.schedule.runs.length : undefined;
+      };
+      return Promise.all(r.schedules.map(async (s: any): Promise<PortPlan> => ({ id: s.id, name: s.name ?? null, status: s.status, prompt: s.prompt, cadence: s.cadence, target: s.target, maxRuns: s.maxRuns ?? null, expiresAt: s.expiresAt ?? null, ...await ranOf(s).then((ran) => (ran === undefined ? {} : { ran })) })));
+    },
+    setPlan: async (id, to) => {
+      const r = to === "pause" ? await c.schedulePause({ id }) : await c.scheduleResume({ id });
+      if (r.error || !r.schedule) throw new Error(r.error ?? `Failed to ${to} schedule: ${id}`);
+    },
+    makePlan: async (p) => {
+      const r = await c.scheduleCreate({ prompt: p.prompt, name: p.name, cadence: p.cadence, target: p.target, ...(p.maxRuns !== null ? { maxRuns: p.maxRuns } : {}), ...(p.expiresAt !== null ? { expiresAt: p.expiresAt } : {}) } as any);
+      if (r.error || !r.schedule?.id) throw new Error(r.error ?? "Failed to create schedule");
+      return String(r.schedule.id);
     },
     // each account's usage, as the Paseo app shows it (mission/account-auto-rotation)
     heartbeat: (h) => as("Failed to create agent", async () => {

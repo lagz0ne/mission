@@ -1,4 +1,6 @@
+import { pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
 // What a command needs from the outside: the config, the clock, who calls, how to run a check, how to reach Paseo.
+import type { Names } from "../../shared/names.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
@@ -25,6 +27,8 @@ export interface Ctx {
   agentId: string;
   /** Trusted binding from home for a lead whose agent record lives on another host. */
   linkedMission?: string;
+  /** names.json as this command read and checked it once (rename); the road shows a name from it, not from a new read */
+  names?: Names;
   /** false: no real terminal, so a caller with no agent id reads only (roles-build); unset: code in this process */
   tty?: boolean;
   /** a far doer's call on its lead's token (x-mission-doer): a doer, not the lead */
@@ -78,7 +82,7 @@ export function split(c: Ctx, key: string | undefined): Mission {
 /** The worktree the ledger names for a mission: the last "worktree: <dir> on <branch>" step, unless a "worktree gone:"
  *  step came after it, and its branch. dir "" for none (create's spec T1502, MT1). Read in every project: mission new
  *  makes a worktree in any git project, not only in one with worktrees in the config (new-new). */
-export function worktreeOf(c: Ctx, m: { p: string; s: string }): { dir: string; br: string } {
+export function worktreeOf(c: Pick<Ctx, "cfg">, m: { p: string; s: string }): { dir: string; br: string } {
   const none = { dir: "", br: "" };
   if (m.s === "reporter") return none;
   let text = "";
@@ -205,16 +209,30 @@ export function missionLeads(cfg: Config, m: { p: string; s: string }): string[]
   return [...out];
 }
 
-/** An agent writes only to the ledger of its own mission; a doer of it only as one of its first two (doer-cap). */
+/** An agent writes only to the ledger of its own mission; a doer of it only as one of its first three (doer-cap). */
+export function reserved(dir: string, key: string) {
+  try { return remoteSlots(readFileSync(join(dir, ".doer-tokens.json"),"utf8"), key); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return []; throw e; }
+}
+
 export function scope(c: Ctx, m: { p: string; s: string; hd?: string }): void {
   if (!c.agentId) return;
   const mine = callerMission(c);
   if (mine !== `${m.p}/${m.s}`) die(`this ledger is ${m.p}/${m.s}. Your mission is ${mine || "none"}. Do not take its work. Ask its lead: mission send ${m.p}/${m.s} "..."`);
-  // a doer here (a far one goes by its lead's token, and its record is on its host): at most 2, the second with a reason
+  // a doer here (a far one goes by its lead's token, and its record is on its host): at most 3, additional doers with reasons
   if (c.linkedMission !== undefined || agentRecord(c.cfg, c.agentId)?.labels?.role !== "doer") return;
-  // the page's folder: m.hd, or, when the command gave none (a reporter's news and card), where split puts it
+  localCap(c, m, mine);
+}
+
+export function localCap(c: Ctx, m: {p:string; s:string; hd?:string}, mine: string) {
   const hd = m.hd ?? (m.s === "reporter" ? join(c.cfg.ledgerDir, "_reporter", m.p) : c.cfg.projects[m.p] ?? "");
-  const doers = missionDoers(c.cfg, m), page = doers.length < 2 ? "" : pageText({ hd, s: m.s });
-  const says = doerCapSays({ key: mine, doers, me: c.agentId, page });
+  const remote = reserved(c.cfg.ledgerDir, mine);
+  const doers = missionDoers(c.cfg, m), page = pageText({ hd, s: m.s });
+  if (!remote.length && !doers.some(a => a.id === c.agentId)) {
+    const refusal = pageOnlyCap(doers,page,c.agentId);
+    if (refusal) die(refusal);
+    return;
+  }
+  const says = mixedCap(doers, remote, page, c.agentId) ?? doerCapSays({ key: mine, doers, me: c.agentId, page });
   if (says !== "") die(says);
 }

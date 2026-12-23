@@ -29,21 +29,30 @@ describe("the rules of a mission name one doer", () => {
       const core = rulesLead({ ...v, mail }), app = await appRules({ ...v, mail });
       expect(app).toBe(core);
       expect(core).toContain("\nYour lead on another host: mission_doer starts your doer on this host, as at home. One doer: no second one here yet.\nWrite its id on the page: Doer: <id> (<date>).\n");
-      expect(core).toContain("\nTwo roles: the doer reaches the goal; you talk and watch.\n");
+      expect(core).toContain("Default to mediator for every mission.");
+      expect(core).toContain("Use solo only when the human explicitly chose it.");
+      expect(core).not.toContain("Do a change yourself");
+      expect(core).toContain("Delegate even small fixes");
+      expect(core).toContain("Queue routine changes for the next checkpoint");
+      expect(core).toContain("Only you mark a leg done");
+      expect(core).toContain("Never substitute a session subagent");
+      expect(core).toContain("Verify its live Mission doer role, mission key and id before reporting a handoff.");
+      expect(core).not.toContain("try an authorized alternative");
+      expect(core).toContain("Never report a job as running without a live owner.");
       // round 3 (the human 12-21 13:15, from Claude Code Projects): the five-part brief, corrections on the page, reports only on ship or block
       expect(core).toContain("\nBrief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n");
       expect(core).toContain("\nWrite each correction from the human on the page too, so a later doer starts with it.\n");
       expect(core).toContain("\nReport to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n");
       expect(core).not.toContain("Batch routine news into one report per turn.");
       expect(core).toContain("\nOn resume read that line, the Doer: line and mission ledger gamma/busy. Match the doer id to a live agent before you brief it.\n");
-      expect(core).toContain("\nShip verified work. On retirement stop each live doer, then log each open stream the stops did not log.\n");
+      expect(core).toContain("\nEnsure verified work ships. On retirement stop each live doer, then log each open stream the stops did not log.\n");
       // slice 5 (roles-build): the doer's controls and grants, started by mission doer, on to the next ready leg in the same turn
       expect(core).toContain("\nRun it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n");
-      expect(core).toContain("\n  start: the mission and the brief; for a second doer, also second (its reason). Then subscribe to it with Paseo's subscribe_agent.\n");
-      expect(core).toContain("\n  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With two doers, give id.\n");
-      expect(core).toContain("\nAllow only work inside the worktree that the brief allows. Read a Bash prompt's command in full before you allow it.\n");
+      expect(core).toContain("\n  start: the mission and the brief; for another independent ready leg, give second or third with its reason. Then subscribe to it with Paseo's subscribe_agent.\n");
+      expect(core).toContain("\n  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With multiple doers, give id.\n");
+      expect(core).toContain("\nDecide tool prompts in Claude auto or explicit auto-review after checking the full action against the brief. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases.\n");
       expect(core).toContain("\nA step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n");
-      expect(core).toContain("\nAfter each ship it takes the next ready leg in the same turn.\n");
+      expect(core).toContain("next independent assigned leg");
       expect(core).not.toContain("notifyOnFinish");
       expect(core).not.toContain("role: worker");
       expect(core).not.toContain("Leave the build to workers");

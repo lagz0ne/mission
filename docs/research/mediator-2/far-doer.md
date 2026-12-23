@@ -112,10 +112,9 @@ lines (the open streams of its legs, "decided:") are written at home, as now. A 
 (test/far-doer.test.ts:189), so `stop` finds its streams as at home. `treeEnd` finds no "doer worktree:" line (no second
 doer), so it does nothing.
 
-**answer, the file check:** `inside` resolves links with home's `realpath` (src/mission/doer-cmds.ts:371-386). A far path is
-not on home's disk, so a link there cannot be read. **Pick: an allow of an ask that names a path, from a far doer, is the
-human's** (an ask leg). A deny, and an allow of an ask with no path (a Bash command), go as at home. A later leg can
-resolve the links on the host through `checkOn`.
+**Answering file prompts**
+
+For Claude auto and explicit auto-review doers, the lead reviews tool prompts on the host that owns the doer. A path on that host alone does not require a human decision. Resolve profiles on the owning daemon. For Codex auto (Default Permissions), ambiguous profiles and other or unknown modes, Mission still reserves file approvals for the human because home cannot resolve remote links.
 
 ## 4. What the hook sees
 
@@ -138,8 +137,7 @@ Unit and golden tests (no host):
 - test/tinker/doer-cmd.test.ts: lines 140-145 now expect the refusal for `{ remote: true }` and `{ far: true }`. Change them
   to the mission command alone (not `both`): a fake port with a far workspace (`mission.host`, `mission.onHost`) and the
   far lead. Check: start runs in the far workspace with the 4 labels and the far lead's provider; `--second` is refused;
-  no far workspace is refused; set, stop and answer find the far doer and their calls carry its id; an allow of a path ask
-  is the human's; the human (`far: true`, tty) may start it. The plugin's core still says `farSays` (its own test).
+  no far workspace is refused; set, stop and answer find the far doer and their calls carry its id; the lead can approve a path in Claude auto or explicit auto-review; the human (`far: true`, tty) may start it. The plugin's core still says `farSays` (its own test).
 - test/many-port.test.ts: `run` in a host's workspace goes to that host; `cancelAgent`, `setAgent`, `answerAgent` by a
   host agent's id go to that host. (The change routes are there; add the three doer calls if they are not covered.)
 - test/far-doer.test.ts: a doer with the 4 labels and no Paseo parent is a child of its lead (`childOf`): it writes as
@@ -165,7 +163,7 @@ Each slice is one commit. Sizes are rough (lines changed, code + tests).
 |---|---|---|---|
 | S1 | Probe, local: scripts/far-doer-probe.ts (two daemons, mock provider). It answers the label question before any build. | scripts/far-doer-probe.ts | ~130 |
 | S2 | doer start/stop/set on a far mission, in the mission command: drop the refusal, find the far workspace, the 4 labels, the far lead's provider, `--second` refused, no far workspace refused. Tests in doer-cmd (mission command) and many-port. | src/mission/doer-cmds.ts, test/tinker/doer-cmd.test.ts, test/many-port.test.ts | ~70 + ~120 |
-| S3 | doer answer on a far mission: an allow of a path ask is the human's. Tests. | src/mission/doer-cmds.ts, test/tinker/doer-cmd.test.ts | ~20 + ~40 |
+| S3 | doer answer on a far mission: the lead decides verified review tool prompts. Tests. | src/mission/doer-cmds.ts, test/tinker/doer-cmd.test.ts | ~20 + ~40 |
 | S4 | The rules text for a far lead (line 4 below), both texts files, its golden. Doer CTX for a far doer: `-`, not `0k` (pair.ts `doerK`, both). | src/mission/texts.ts, server/core/texts.ts, src/mission/pair.ts, server/core/pair.ts, goldens | ~15 + ~20 |
 | S5 | Docs: roles.md and doer.md get a far doer part. far-hold.md notes the far doer. | docs | ~30 |
 | S6 | Only if S1 says Paseo drops `paseo.parent-agent-id`: `childOf` also takes `metadata.mission.by`. Shim install per host (the human's yes). | server/lead-shim.ts, test/far-doer.test.ts | ~10 + ~30 |

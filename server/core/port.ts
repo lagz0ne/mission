@@ -33,7 +33,7 @@ export interface PortAgent {
   inputTokens?: number;
   /** its open permission prompts (Paseo's pendingPermissions): each its request id, tool name, kind, title and the files
    *  it names (its detail or input); unsure: a change whose files it cannot read in full (a quoted name in its diff) */
-  asks?: { id: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean }[];
+  asks?: { id: string; provider?: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean }[];
 }
 export interface PortWorkspace {
   id: string;
@@ -46,6 +46,15 @@ export interface PortWorkspace {
 }
 /** A schedule that starts a new agent, as "paseo schedule ls" shows it. */
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
+/** A schedule with all a copy of it needs, any target, as Paseo stores it (a migrate moves a lead's schedules) */
+export interface PortPlan {
+  id: string; name: string | null; status: string; prompt: string;
+  cadence: { type: "every"; everyMs: number } | { type: "cron"; expression: string; timezone?: string };
+  target: { type: "agent"; agentId: string } | { type: "new-agent"; config: { cwd: string; provider: string } & Record<string, unknown> };
+  maxRuns: number | null; expiresAt: string | null;
+  /** how many times it ran: a copy gets maxRuns less these */
+  ran?: number;
+}
 export interface RunRequest {
   workspace: string;
   /** <provider>/<model> */
@@ -91,6 +100,12 @@ export interface PaseoPort {
   createWorktree(req: WorktreeRequest): Promise<{ id: string; dir: string }>;
   schedules(): Promise<PortSchedule[]>;
   pauseSchedule(id: string): Promise<PortSchedule>;
+  /** every schedule of this daemon, any target, with its prompt (a migrate moves a lead's schedules); only a port on a daemon */
+  plans?(): Promise<PortPlan[]>;
+  /** pauses or resumes a schedule of any target */
+  setPlan?(id: string, to: "pause" | "resume"): Promise<void>;
+  /** makes a schedule on this daemon; gives its id */
+  makePlan?(p: Omit<PortPlan, "id" | "status">): Promise<string>;
   /** Terminals, as the Paseo app shows them; only a port on the daemon has them. openTerminal gives the new id. */
   openTerminal?(req: TerminalRequest): Promise<string>;
   /** each piece of the screen as text, until the terminal ends or the signal stops; gives its error, or "" */
@@ -109,8 +124,10 @@ export interface PaseoPort {
   heartbeat?(h: { account: string; model: string; thinking: string; dir: string; prompt: string; owner: string }): Promise<string>;
   /** the providers the daemon has turned on (Paseo's providers snapshot): the accounts a lead there can move to */
   providers?(): Promise<string[]>;
+  /** Profile bases on the daemon that owns this exact agent. */
+  agentProviderBases?(id: string): Promise<Record<string, string>>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
-  providerBases?(): Promise<Record<string, string>>;
+  providerBases?(workspace?: string): Promise<Record<string, string>>;
   /** whether messages wait in an agent's queue, or its queue is held (Paseo's listAgentQueue) */
   queued?(agentId: string): Promise<boolean>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
@@ -119,6 +136,7 @@ export interface PaseoPort {
   providerModes?(providers: string[]): Promise<Record<string, string[]>>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
+  localAgent?(id: string): Promise<boolean>;
   host?(serverId: string): Promise<PaseoPort>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
   workspacePort?(workspace: string): Promise<PaseoPort>;
@@ -153,6 +171,10 @@ export function remember(p: PaseoPort): PaseoPort {
   const change = <A extends unknown[], T>(f: (...a: A) => Promise<T>) => async (...a: A): Promise<T> => { try { return await f(...a); } finally { kept.clear(); } };
   const cancel = p.cancelAgent, setA = p.setAgent, answer = p.answerAgent;
   return {
+    ...(p.localAgent ? { localAgent: p.localAgent.bind(p) } : {}),
+    ...(p.workspacePort ? { workspacePort: p.workspacePort.bind(p) } : {}),
+    ...(p.agentProviderBases ? { agentProviderBases: p.agentProviderBases.bind(p) } : {}),
+    ...(p.providerBases ? { providerBases: p.providerBases.bind(p) } : {}),
     agents: (v) => read("a:" + v, () => p.agents(v)), workspaces: (v) => read("w:" + v, () => p.workspaces(v)), schedules: () => read("s", () => p.schedules()),
     run: change((r) => p.run(r)), send: change((a, t, h) => p.send(a, t, h)), updateAgent: change((a, ch) => p.updateAgent(a, ch)),
     setAgentMetadata: change((a, m) => p.setAgentMetadata(a, m)), archiveAgent: change((a) => p.archiveAgent(a)),

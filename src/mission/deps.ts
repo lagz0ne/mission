@@ -1,4 +1,5 @@
 // What the cmd gives the mission tools (the config, the host, the way to Paseo), and who calls.
+import type { Names } from "../../shared/names.ts";
 import { data, type Data, resource, type Resource, tag } from "@tinkered/core";
 
 import type { Config, Host, PaseoLink, RemoteCheckout } from "./types.ts";
@@ -25,3 +26,5 @@ export interface Caller { agentId: string; taskActor: string; cwd: string; remot
 export const ids = resource({ label: "mission.ids", factory: () => ({ next: (): string => crypto.randomUUID() }) });
 
 export const caller = data<Caller>({ label: "mission.caller", initial: { agentId: "", taskActor: "", cwd: "/" } });
+/** names.json as this command read and checked it once (rename): the road shows a name from it, not from a new read */
+export const names = data<Names>({ label: "mission.names", initial: {} });

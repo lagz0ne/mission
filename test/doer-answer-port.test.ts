@@ -3,6 +3,8 @@
 // A prompt the daemon resolved another way (the human answered first) is no answer of the lead's: it fails.
 import { expect, test } from "bun:test";
 
+import { manyPort } from "../server/many-port.ts";
+import { leadReviewsTool } from "../shared/provider-mode.ts";
 import { diffFiles, portOn } from "../server/daemon-port.ts";
 
 test("the port reads a doer's open prompts and answers one, and fails when the daemon resolved it another way", async () => {
@@ -20,7 +22,7 @@ test("the port reads a doer's open prompts and answers one, and fails when the d
   };
   const p = portOn(c);
   const [one, two] = await p.agents("all");
-  expect(one?.asks).toEqual([{ id: "perm-1", name: "Bash", kind: "tool", title: "bun test" }, { id: "perm-2", name: "ExitPlanMode", kind: "plan" }, { id: "perm-3", name: "Edit", kind: "tool", paths: ["/p/a.ts"] },
+  expect(one?.asks).toEqual([{ id: "perm-1", provider: "claude", name: "Bash", kind: "tool", title: "bun test" }, { id: "perm-2", name: "ExitPlanMode", kind: "plan" }, { id: "perm-3", name: "Edit", kind: "tool", paths: ["/p/a.ts"] },
     { id: "perm-4", name: "CodexFileChange", kind: "tool", paths: ["x.ts", "/other/y.ts", "new.ts", "old.ts", "moved.ts"] }, { id: "perm-5", name: "Bash", kind: "tool", paths: ["/other"] }]);
   expect(one?.busy).toBe(true);
   expect(two?.asks).toBeUndefined();
@@ -69,4 +71,34 @@ test("a diff with CRLF lines is read the same; the words Moved to: in an edit ar
   const c = { fetchAgents: async () => ({ entries: [{ agent: { id: "d1", status: "idle", labels: {}, cwd: "/p", createdAt: "", pendingPermissions: [edit] } }] }) };
   const [a] = await portOn(c).agents("all");
   expect(a?.asks?.[0]?.paths).toEqual(["file.ts"]);
+});
+
+test("Paseo reports the active approval mode independently of the provider name", async () => {
+  const agents = [
+    { id: "a", provider: "claude", currentModeId: "auto" },
+    { id: "b", provider: "codex", currentModeId: "auto-review" },
+    { id: "c", currentModeId: "auto" },
+  ];
+  const port = portOn({ fetchAgents: async () => ({ entries: agents.map(agent => ({ agent })) }) });
+  expect((await port.agents("all")).map(agent => agent.mode)).toEqual(["auto", "auto-review", "auto"]);
+});
+
+test("review mode uses the exact owner, including nested aliases and identical workspace IDs", async () => {
+  const daemon = (base: string, ids: string[]) => portOn({
+    getDaemonConfig: async () => ({ config: { providers: { account: { extends: "team" }, team: { extends: base } } } }),
+    fetchAgents: async () => ({ entries: ids.map(id => ({ agent: { id, workspaceId: "shared", provider: "account", currentModeId: "auto" } })) }),
+  });
+  const home = daemon("claude", ["home", "duplicate"]);
+  const beside = daemon("codex", ["beside", "duplicate"]);
+  const inner = manyPort(home, [{ name: "beside", port: beside, strict: true }]).port;
+  const port = manyPort(inner, []).port;
+  const rows = await port.agents("all");
+  const tool = { kind: "tool" };
+  const can = (id: string) => leadReviewsTool(port, rows.find(a => a.id === id)!, tool);
+  expect(await can("home")).toBe(true);
+  expect(await can("beside")).toBe(false);
+  expect(await can("duplicate")).toBe(false);
+  expect(await leadReviewsTool(port, rows[0]!, { ...tool, provider: "codex" })).toBe(false);
+  expect(await leadReviewsTool(port, { ...rows[0]!, mode: "auto-review" }, { kind: "plan" })).toBe(false);
+  expect(await leadReviewsTool({ providerBases: home.providerBases, workspacePort: async () => { throw Error("unavailable"); } }, rows[0]!, tool)).toBe(false);
 });

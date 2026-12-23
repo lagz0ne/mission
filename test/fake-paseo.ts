@@ -3,12 +3,14 @@
 // Every change is written down in "calls": a test compares them with what the bash CLI did.
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import type { PaseoPort, PortAgent, PortSchedule, PortWorkspace } from "../server/core/port.ts";
+import type { PaseoPort, PortAgent, PortPlan, PortSchedule, PortWorkspace } from "../server/core/port.ts";
 
 export interface FakeAgent extends PortAgent { archivedAt: string | null }
 export interface FakeWorkspace extends PortWorkspace { archivedAt: string | null; /** a Paseo worktree: its archive removes the folder, as Paseo does */ worktree?: boolean }
 export interface FakeState {
   agents: FakeAgent[]; workspaces: FakeWorkspace[]; schedules: PortSchedule[]; seq: number; calls: Record<string, any>[];
+  /** schedules of any target, with their prompt (PaseoPort plans) */
+  plans?: PortPlan[];
   /** changes that fail, by their op, with the reason Paseo gives */
   fail?: Record<string, string>;
   /** a daemon that gives a lead an id of its own, not the one Mission chose */
@@ -69,6 +71,8 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
       break;
     }
     case "pause": { const s = st.schedules.find((x) => x.id === call.id); if (!s) throw new Error(`Schedule not found: ${call.id}`); s.status = "paused"; s.nextRunAt = null; out = s; break; }
+    case "plan-set": { const s = (st.plans ?? []).find((x) => x.id === call.id); if (!s) throw new Error(`Schedule not found: ${call.id}`); s.status = call.to === "pause" ? "paused" : "active"; break; }
+    case "plan-make": { out = `sch_${String(++st.seq).padStart(6, "0")}`; (st.plans ??= []).push({ ...call.plan, id: out, status: "active" }); break; }
     default: throw new Error(`fake paseo: no such change: ${call.op}`);
   }
   writeFileSync(file, JSON.stringify(st, null, 1));
@@ -101,6 +105,9 @@ export function fakePort(file: string, nowMs: number): PaseoPort {
     createWorktree: async (r) => ch({ op: "wt-create", ...r }),
     schedules: async () => readState(file).schedules,
     pauseSchedule: async (id) => ch({ op: "pause", id }),
+    plans: async () => readState(file).plans ?? [],
+    setPlan: async (id, to) => { ch({ op: "plan-set", id, to }); },
+    makePlan: async (plan) => ch({ op: "plan-make", plan }),
   };
 }
 

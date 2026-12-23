@@ -1,11 +1,14 @@
+import { reviewWatch, track, type WatchRoad } from "./review-watch.ts";
 // The mediator (docs/missions/mission-mediator.md, Design 2-9), beside the rotation keeper in the lead MCP of the home
 // daemon. Each look it reads what was added to each ledger since the last look (the whole ledger at its start, so held
 // notes and unfinished deliveries come back after a restart) and, per receiver:
 //  - sends again each batch Paseo has not taken: the same id (Paseo's messageId, so a retry is answered at once) and the
 //    same text, never a new mix;
-//  - with mediator on, makes no new delivery (quiet-mail, the human 12-23): a held note never starts a turn and never
+//  - with mediator on, makes no new mail batch (quiet-mail, the human 12-23): a held note never starts a turn and never
 //    breaks into one. It goes with the lead's next turn: mailForTurn below (the prompt hook, bin/mission-hook prompt), or
 //    beside a --now note or the human's word (src/mission/lead-cmds.ts cmdSend);
+//  - with mediator on, queue a project refresh when lead milestones change (server/manager-updates.ts). The refresh
+//    never includes mail content and never targets an ordinary mission.
 //  - with mediator off or shadow (the kill switch), writes a batch line with the held notes and its block text, then
 //    makes one queued send with the batch id as its messageId, then a delivered line for each note.
 // A batch saved with a steer or an interrupt (before quiet-mail) goes again as it was, while nothing holds it.
@@ -18,6 +21,7 @@ import { lsRows } from "mission-core/agents.ts";
 import { type Batch, mailBlock, mailOf, type MailState, type Note, planMail } from "mission-core/mail.ts";
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 
+import { managerUpdates, observe, type Changes } from "./manager-updates.ts";
 import { appendLines } from "./core/append.ts";
 import { flock } from "./core/lock.ts";
 
@@ -109,13 +113,15 @@ export interface KeepMail {
 /** Starts the mediator. look: one look now (the tests call it); it gives the number of sends Paseo took. */
 export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () => void } {
   const now = o.now ?? Date.now;
+  const watch = reviewWatch(now, o.say);
+  const updates = managerUpdates(o.ledgerDir, now, o.say);
   // per ledger: how far it was read, the piece of a line not yet ended, and its mail lines
-  const read = new Map<string, { off: number; rest: string; lines: Line[] }>();
+  const read = new Map<string, { off: number; rest: string; lines: Line[]; changes: Changes; road: WatchRoad; ino: number }>();
   const grow = (f: string): Line[] => {
-    const size = statSync(f, { throwIfNoEntry: false })?.size ?? 0;
+    const stat = statSync(f, { throwIfNoEntry: false }), size = stat?.size ?? 0, ino = stat?.ino ?? 0;
     let r = read.get(f);
     // a ledger that got shorter was written again: read it from the start
-    if (!r || size < r.off) { r = { off: 0, rest: "", lines: [] }; read.set(f, r); }
+    if (!r || size < r.off || r.ino !== ino) { r = { off: 0, rest: "", lines: [], ino, road: new Map(), changes: { count: 0, time: 0 } }; read.set(f, r); }
     if (size > r.off) {
       const fd = openSync(f, "r");
       try {
@@ -125,8 +131,15 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         const parts = (r.rest + buf.subarray(0, got).toString("utf8")).split("\n");
         r.rest = parts.pop() ?? "";
         for (const l of parts) {
-          if (!MAIL.test(l)) continue;
-          try { const v: unknown = JSON.parse(l); if (v !== null && typeof v === "object" && !Array.isArray(v)) r.lines.push(v as Line); } catch { /* not a line of JSON */ }
+          const mail = MAIL.test(l);
+          if (!mail && !/"kind"\s*:\s*"(?:leg|close|result|seen)"/.test(l)) continue;
+          try {
+            const v: unknown = JSON.parse(l);
+            if (!v || typeof v !== "object" || Array.isArray(v)) continue;
+            if (mail) r.lines.push(v as Line);
+            track(r.road, v as Line);
+            observe(r.changes, f.endsWith("/reporter.jsonl"), v as Line);
+          } catch { /* not a line of JSON */ }
         }
       } finally { closeSync(fd); }
     }
@@ -273,7 +286,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     try {
       for (const { key, file } of files) {
         // one ledger that cannot be read or written, or a read of Paseo that fails, holds only its own receiver
-        let failed: string | null = null;
+        let failed: string | null = null, unlock: (() => Promise<void>) | null = null;
         try {
           let lines = grow(file);
           if (lines.length === 0) continue;
@@ -293,6 +306,12 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           if (changed) { lines = grow(file); st = await live.run(mediator.state, { input: lines }); }
           const { resend, members } = await live.run(mediator.plan, { input: { state: st, mode } });
           const done = doneOf(lines);
+          if (resend.length === 0 && members.length === 0) continue;
+          // a start or a migrate of this receiver holds its mission lock: a delivery then could start a turn of a lead
+          // that is moving. It waits for the next look (src/mission/lead-cmds.ts cmdSend waits the same way)
+          const [lp = "", ls = ""] = key.split("/");
+          try { unlock = await flock(join(o.ledgerDir, lp, `.${ls}.lock`), 0, () => { throw new Error("busy"); }, true); }
+          catch { failed = `${key} is being started or moved now: its delivery waits for the next look`; if (told.get(key) !== failed) { told.set(key, failed); o.say?.(`mail: ${failed}`); } continue; }
           // first in, first out: a delivery that did not go holds the ones after it, and no new one is made
           let held = false;
           for (const b of resend) if (!(await deliver(file, key, b, done))) { held = true; break; }
@@ -323,8 +342,15 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         } catch (e) {
           failed = why(e);
           if (told.get(key) !== failed) { told.set(key, failed); o.say?.(`mail: ${key}: ${failed}; the other receivers go on`); }
-        } finally { if (failed === null) told.delete(key); }
+        } finally { if (failed === null) told.delete(key); if (unlock) await unlock(); }
       }
+      const changes = new Map<string, Changes>();
+      for (const {key, file} of files) {
+        const r = read.get(file);
+        if (r) changes.set(key, r.changes);
+        if (mode === "on" && r && !r.rest) sent += await watch(key, file, r.off, r.ino, r.road, open);
+      }
+      sent += await updates(mode === "on", changes, open);
     } finally {
       await live.close();
       if (opening) await (opening as Promise<MailPort>).then((P) => P.close()).catch(() => {});

@@ -22,27 +22,33 @@ beforeAll(() => { buildWorld(); }, 600_000);
 const at = (h: number): string => new Date(NOW + h * 3_600_000).toISOString();
 const used = (id: string, usedPct: number, resetsAt: string): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "five_hour", usedPct, resetsAt }] });
 
-async function start(rotation: object | null, usage: PortUsage[], slug: string, probes?: object) {
+async function start(rotation: object | null, usage: PortUsage[], slug: string, probes?: object, lead = "claude/claude-opus-5-5") {
   buildWorld();
   const probeFile = join(worldConfig({}).ledgerDir, ".account-probes.json");
   if (probes) writeFileSync(probeFile, JSON.stringify(probes));
   else rmSync(probeFile, { force: true });
   const cfg = JSON.parse(readFileSync(join(ROOT, "config.json"), "utf8"));
   writeFileSync(join(ROOT, "config-rot.json"), JSON.stringify({ ...cfg, ...(rotation ? { rotation } : {}) }));
-  const env = { MISSION_CONFIG: join(ROOT, "config-rot.json"), MISSION_LEAD: "claude/claude-opus-5-5" };
+  const env = { MISSION_CONFIG: join(ROOT, "config-rot.json"), MISSION_LEAD: lead };
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
-  const port: PaseoPort = { ...fakePort(STATE, NOW), usage: async () => usage };
+  const port: PaseoPort = { ...fakePort(STATE, NOW), providerBases: async () => ({ reserve: "codex" }), usage: async () => usage };
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
   const app = mission({ cfg: { ...worldConfig(env), cacheDir: `${ROOT}/cache` }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
   const code = await live.run(app.main, { input: { argv: ["new", `gamma/${slug}`, "a goal"], agentId: "", taskActor: "", cwd: ROOT } });
   await live.close();
   const run = JSON.parse(readFileSync(STATE, "utf8")).calls.find((c: { op: string; title?: string }) => c.op === "run" && c.title === `m: gamma/${slug}`);
-  return { code, provider: run?.provider ?? "", err: said.err };
+  return { code, mode: run?.mode, provider: run?.provider ?? "", err: said.err };
 }
 
 const rotation = { accounts: ["claude", "claude-b"], switchAt: 95 };
+
+test("a new Codex lead and a Codex fallback profile start in auto review", async () => {
+  const direct = await start(null, [], "modedirect", undefined, "codex/gpt-5");
+  const fallback = await start({ ...rotation, fallback: ["reserve"] }, [used("claude", 99, at(1)), used("claude-b", 99, at(2)), used("reserve", 10, at(3))], "modefallback");
+  expect([direct.provider, direct.mode, fallback.provider, fallback.mode]).toEqual(["codex/gpt-5", "auto-review", "reserve", "auto-review"]);
+});
 
 test("mission new starts the lead on the account with the most room; the model stays", async () => {
   const r = await start(rotation, [used("claude", 80, at(1)), used("claude-b", 10, at(2))], "rot1");

@@ -99,10 +99,10 @@ export async function managedHostLead(o: StartOptions, verify: Verify): Promise<
   return hostLead({ ...o, managed: { serverId, plugin, verify } });
 }
 
-/** Everything mission start needs to make the lead of mission on host name; an Error that says what to do when a piece is
- *  missing. taken: this machine's agent ids (a token's id must not read as one of them). The token is minted last; revoke
- *  takes it back when the start fails after. */
-export function hostLead(o: StartOptions & { managed?: { serverId: string; plugin: string; verify: Verify } }): HostLead {
+/** Where a lead of project on host o.host would go, with no token: the host as Paseo links it, its clone of the project,
+ *  and the broker's port there. An Error that says what to do when a piece is missing (hostLead's checks; migrate's
+ *  preflight runs them before it takes anything). */
+export function hostTarget(o: { ledgerDir: string; configFile: string; project: string; host: string; managed?: { serverId: string } }): { h: HostEntry; repo: string; port: number; st: NonNullable<ReturnType<typeof readLeadState>> } {
   const st = readLeadState(o.ledgerDir);
   if (!st) throw new Error("the controller does not run here: mission daemon start (or mission lead-mcp), then start the lead again");
   // the hosts Paseo links, by label, joined with the config's words (server/host-list.ts)
@@ -116,6 +116,15 @@ export function hostLead(o: StartOptions & { managed?: { serverId: string; plugi
   // the lead's url holds the port: the broker there takes the config's port, else LEAD_PORT
   const port = st.hosts[h.name]?.remotePort ?? 0;
   if (!managed && port === 0) throw new Error(`the link to ${h.name} is down (the controller is trying again; mission daemon status shows the hosts it holds): start the lead again soon`);
+  return { h, repo, port, st };
+}
+
+/** Everything mission start needs to make the lead of mission on host name; an Error that says what to do when a piece is
+ *  missing. taken: this machine's agent ids (a token's id must not read as one of them). The token is minted last; revoke
+ *  takes it back when the start fails after. */
+export function hostLead(o: StartOptions & { managed?: { serverId: string; plugin: string; verify: Verify } }): HostLead {
+  const { h, repo, port, st } = hostTarget(o);
+  const managed = o.managed;
   const agentId = o.agentId ?? crypto.randomUUID();
   const store = tokenStore(leadTokensFile(o.ledgerDir));
   const token = store.mint({ mission: o.mission, agentId, serverId: h.serverId, name: h.name }, { taken: o.taken });
@@ -261,6 +270,17 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
       return l ? info(l) : null;
     },
     parkedOf: (mission) => store().parked((x) => x.mission === mission).map(info),
+    // a migrate's cutover holds the old lead's tokens (they stop working, and are kept); a failed start gives them back,
+    // a good one drops them and removes their files on the old host as revokeLeads does
+    holdLeads: (mission) => store().hold((x) => x.mission === mission),
+    heldOf: (mission) => store().held((x) => x.mission === mission).map(info),
+    releaseLeads: (mission) => store().release((x) => x.mission === mission),
+    dropHeld: async (mission, far) => {
+      const ids = store().held((x) => x.mission === mission).map((x) => x.agentId);
+      const n = store().drop((x) => x.mission === mission);
+      if (hostTerm && !offlineMarks(ledgerDir).down(far.serverId)) await removeVia(hostTerm, far.serverId, [...new Set([far.agentId, ...ids])]);
+      return n;
+    },
     park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name }); },
     unpark: (agentId) => { store().unpark(agentId); },
     // the tokens first (home stops answering them), then their files on each host, best effort: a file left behind gets
@@ -278,10 +298,24 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
       }
       return byTerm.length === 0 ? n : Promise.all(byTerm.map(([sid, ids]) => removeVia(hostTerm!, sid, ids))).then(() => n);
     },
+    hostServer: (name) => findHost(knownHosts(ledgerDir, configFile), name, readLeadState(ledgerDir)?.paseo !== undefined).serverId,
     hostLead: (o) => {
       const options = { ledgerDir, configFile, ...o, ...(term ? { term } : {}) };
       return verify ? managedHostLead(options, verify) : hostLead(options);
     },
+    // migrate's preflight: hostLead's checks with no token; a managed pair is verified as a start does
+    hostTarget: async (o) => {
+      const base0 = { ledgerDir, configFile, ...o };
+      let managed: { serverId: string } | undefined;
+      if (verify) {
+        const { serverId } = findHost(knownHosts(ledgerDir, configFile), o.host, readLeadState(ledgerDir)?.paseo !== undefined);
+        await verify(serverId);
+        managed = { serverId };
+      }
+      const t = hostTarget({ ...base0, ...(managed ? { managed } : {}) });
+      return { name: t.h.name, serverId: t.h.serverId, repo: t.repo };
+    },
+    ...(term ? { termOn: (serverId: string, cwd: string, workspaceId: string) => term(serverId, cwd, workspaceId) } : {}),
     ...(reach ? { reachable: reach } : {}),
   };
 }
@@ -304,15 +338,30 @@ function hostOfLedger(ledgerDir: string, key: string): string {
 /** How long a host's link may take to open before the command goes on without it. */
 const LINK_MS = 8000;
 
+export function placementHosts(cfg: Pick<Config, "lead" | "place">, argv: readonly string[], hosts: readonly { serverId: string; projects: Record<string, string> }[]): string[] {
+  if (cfg.place === "home" || !["start", "new"].includes(argv[0] ?? "") || argv.includes("--host")) return [];
+  if (["claude", "codex", "opencode", "omp", "pi"].includes(cfg.lead.split("/")[0] ?? "")) return [];
+  const project = argv[1]?.split("/")[0] ?? "";
+  return hosts.filter(h => h.projects[project]).map(h => h.serverId);
+}
+
 /** The hosts a command's Paseo port takes beside the home (server/many-port.ts): those with a lead now (a token), and the
  *  one a start goes to (--host <name>, else the mission's host note). Each a lenient member, by a link of its own; a host
  *  whose link does not open in time is left out and named. A command with none of these opens no route. */
 export async function hostMembers(cfg: Config, env: Record<string, string | undefined>, o: { ledgerDir: string; configFile: string; argv: string[]; also?: string[] }): Promise<{ members: Member[]; offline: string[]; close: () => Promise<void> }> {
   // also: hosts a caller must read though no lead there has a token now (the mediator: a host its unfinished deliveries name)
   const conf = knownHosts(o.ledgerDir, o.configFile), want = new Set([...hostsWithLeads(o.ledgerDir), ...(o.also ?? [])]);
+  if (o.argv[0] === "doer") {
+    const store = tokenStore(o.ledgerDir + "/.doer-tokens.json");
+    store.has(b => { if (b.mission === o.argv[2]) want.add(b.serverId); return false; });
+  }
+  // An unpinned profile needs the candidate daemons before the first token exists. The command
+  // keeps one port, so include them on its first open for placement and for the eventual start.
+  for (const id of placementHosts(cfg, o.argv, conf)) want.add(id);
   // a retire asks each host again: it is how the human archives a lead on a host that is back
   let fresh = (_sid: string): boolean => o.argv[0] === "retire";
-  if ((o.argv[0] === "start" || (o.argv[0] === "new" && o.argv.includes("--host"))) && o.argv[1]) {
+  // a migrate goes to its --host too (the host it leaves has the lead's token, so it is in want already)
+  if ((o.argv[0] === "start" || ((o.argv[0] === "new" || o.argv[0] === "migrate") && o.argv.includes("--host"))) && o.argv[1]) {
     const at = o.argv.indexOf("--host"), named = at > 0 ? o.argv[at + 1] ?? "" : hostOfLedger(o.ledgerDir, o.argv[1]);
     const h = named === "" || named === "here" ? undefined : conf.find((x) => x.name === named) ?? conf.find((x) => x.serverId === named);
     if (h) { want.add(h.serverId); fresh = (sid) => sid === h.serverId; }

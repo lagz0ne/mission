@@ -1,3 +1,4 @@
+import { pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
 // What each command needs to know: which mission a key names, who calls, which agent records Paseo keeps.
 import { type Operation, operation } from "@tinkered/core";
 
@@ -306,12 +307,14 @@ export const missionDoers = operation({
  *  m.hd, or, when the command gave none (a reporter's news and card), where split puts it. */
 export const doerGate = operation({
   label: "ctx.doerGate",
-  depends: { cfg, missionDoers, doerCap, pageText },
+  depends: { cfg, host: host.required, missionDoers, doerCap, pageText },
   run: (d, { input }: { input: { m: { p: string; s: string; hd?: string }; key: string; me: string } }): string => {
     const { m } = input, doers = d.missionDoers.run({ input: m });
     const hd = m.hd ?? (m.s === "reporter" ? `${d.cfg.ledgerDir}/_reporter/${m.p}` : d.cfg.projects[m.p] ?? "");
-    const page = doers.length < 2 ? "" : d.pageText.run({ input: { hd, s: m.s } });
-    return d.doerCap.run({ input: { key: input.key, doers, me: input.me, page } });
+    const remote = remoteSlots(d.host.get().read(d.cfg.ledgerDir + "/.doer-tokens.json", true), input.key);
+    const page = d.pageText.run({ input: { hd, s: m.s } });
+    if (!remote.length && !doers.some(a => a.id === input.me)) return pageOnlyCap(doers, page, input.me);
+    return mixedCap(doers, remote, page, input.me) ?? d.doerCap.run({ input: { key: input.key, doers, me: input.me, page } });
   },
 });
 
@@ -344,7 +347,7 @@ export const scope = operation({
     if (!caller.agentId) return;
     const mine = d.callerMission.run();
     if (mine !== `${m.p}/${m.s}`) throw new Die(`this ledger is ${m.p}/${m.s}. Your mission is ${mine || "none"}. Do not take its work. Ask its lead: mission send ${m.p}/${m.s} "..."`);
-    // a doer here (a far one goes by its lead's token, and its record is on its host): at most 2, the second with a reason
+    // a doer here (a far one goes by its lead's token, and its record is on its host): at most 3, additional doers with reasons
     const me = d.agentRecords.run({ input: { id: caller.agentId, exact: true } })[0];
     if (caller.remote || d.text.get(d.text.get(me, "labels"), "role") !== "doer") return;
     const says = d.doerGate.run({ input: { m, key: mine, me: caller.agentId } });

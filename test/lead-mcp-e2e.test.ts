@@ -1,9 +1,9 @@
 // The lead MCP end to end (server/lead-mcp.ts behind mission lead-mcp): the real command line in a world of its own. A
 // lead on another host, known here only by its token, opens and logs a stream of its own mission, puts a note and a leg on
-// its road, claims a file, and is refused another mission's ledger. No daemon: the tools used here need none.
+// its road, and is refused another mission's ledger. No daemon: the tools used here need none.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -55,8 +55,9 @@ test("a remote lead writes its own mission through the lead MCP, as the token na
   expect(lines.filter((l) => l.stream === "s1").map((l) => l.by)).toEqual(["paseo-remote-@hostb", "paseo-remote-@hostb"]);
 }, 60_000);
 
-test("a claim in its own mission works; another mission's ledger is refused at the door and by the command", async () => {
-  expect((await call("claim", { mission: "demo/one", paths: ["a.ts"] })).isError).toBe(false);
+test("an old claim in its own mission remains visible; another mission's ledger is refused at the door and by the command", async () => {
+  mkdirSync(join(ledgers, "demo"), { recursive: true });
+  appendFileSync(join(ledgers, "demo", "one.jsonl"), JSON.stringify({ t: "2026-12-01T00:00:00Z", by: "paseo-remote-@hostb", kind: "claim", files: ["a.ts"] }) + "\n");
   const other = await call("log", { mission: "demo/two", stream: "s", text: "x" });
   expect(other.isError).toBe(true);
   expect(other.text).toContain("writes only its own mission, demo/one");

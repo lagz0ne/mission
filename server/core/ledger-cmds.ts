@@ -1,6 +1,7 @@
+import { evidence, shippingCount, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.ts";
 import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, sl, sortBy } from "./jq.ts";
 import { notLanded, notLandedLine } from "./landed.ts";
@@ -8,6 +9,7 @@ import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, r
 import { appendLines } from "./append.ts";
 import { flock } from "./lock.ts";
 import { memoryText } from "./memory.ts";
+import { shownOf } from "../../shared/names.ts";
 import { gate } from "./who.ts";
 
 const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
@@ -21,7 +23,7 @@ async function runCheck(c: Ctx, m: Mission, cmd: string, pk: Proof): Promise<{ r
 }
 /** The tool writes the result of a check itself (by "mission", not by the agent). A pass in a worktree whose work is not
  *  on origin/main is marked landed: false (MT2); the line for the lead then comes back, else "". */
-function addResult(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, when: string, r: { rc: number; out: string }): string {
+function addResult(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, when: string, at: number, r: { rc: number; out: string }): string {
   let ev = last(r.out.split("\n").filter((l) => /^evidence: ./.test(l)))?.slice(10) ?? "";
   if (ev.startsWith("~")) ev = c.cfg.home + ev.slice(1);
   if (ev !== "" && !ev.startsWith("/")) ev = `${m.dir}/${ev}`;
@@ -29,7 +31,7 @@ function addResult(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, w
   try { if (ev !== "" && statSync(ev).isFile()) sha = createHash("sha256").update(readFileSync(ev)).digest("hex").slice(0, 16); } catch { /* no file: "missing" */ }
   const why = r.rc === 0 && m.wt ? notLanded(m.wt, cmd, ev) : "";
   append(lfile(c, m), {
-    t: iso(c.now()), by: "mission", ran_by: actor(c), stream, kind: "result", res: resOf(r.rc), rc: r.rc, proof: pk, ran: cmd, when,
+    t: iso(c.now()), by: "mission", ran_by: actor(c), stream, kind: "result", res: resOf(r.rc), rc: r.rc, proof: pk, ran: cmd, when, ...(at ? { shippingCount: at } : {}),
     out: cutChars(lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}), ...(why !== "" ? { landed: false } : {}),
   });
   return why !== "" ? notLandedLine(m.wt ?? "", why) : "";
@@ -98,8 +100,8 @@ async function ladd(c: Ctx, m: Mission, kind: Kind, st: string | undefined, text
   if (kind === "close" && stream !== "-") {
     const run = chk !== "" ? chk : cur;
     if (run !== "" && !run.startsWith("tool:")) {
-      const k = pkind(run), r = await runCheck(c, m, run, k);
-      const nl = addResult(c, m, stream, run, k, "close", r);
+      const at = shippingCount(readLedger(f)), k = pkind(run), r = await runCheck(c, m, run, k);
+      const nl = addResult(c, m, stream, run, k, "close", at, r);
       c.w(`check at close [${k}]: ${resOf(r.rc)}${r.rc === 0 ? "" : ". The work is not proven done. Not expected: open the stream again."}`);
       if (nl !== "") c.w(nl);
     }
@@ -126,11 +128,12 @@ export async function cmdLedger(c: Ctx, a: string[]): Promise<void> {
     c.w(""); c.w("checks:");
     let mayWrite = true;
     try { scope(c, m); gate(c, m, { cmd: "ledger", state: "--verify" }); } catch { mayWrite = false; }
-    for (const x of lstate(readLedger(f)).filter((x) => x.open && x.check !== "")) {
+    const snapshot = readLedger(f), at = shippingCount(snapshot);
+    for (const x of lstate(snapshot).filter((x) => x.open && x.check !== "")) {
       const chk = viaTsv(x.check);
       if (chk.startsWith("tool:")) { c.w(`  ${x.stream}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
       const pk = pkind(chk), r = await runCheck(c, m, chk, pk);
-      const nl = mayWrite ? addResult(c, m, x.stream, chk, pk, "verify", r) : "";
+      const nl = mayWrite ? addResult(c, m, x.stream, chk, pk, "verify", at, r) : "";
       c.w(`  ${x.stream}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${cutChars(lastLine(r.out), 160)}`);
       if (nl !== "") c.w(`    ${nl}`);
     }
@@ -158,7 +161,7 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
     else if (rest[i] === "--waits") waits = rest[i + 1] ?? die('give the ask leg it waits on ("" to clear)');
     else die(`unknown: ${rest[i]}`);
   }
-  const f = lfile(c, m), all = legs(readLedger(f));
+  const f = lfile(c, m), lines = readLedger(f), all = legs(lines);
   if (text === "") text = all.filter((l) => l.leg === id).map((l) => S(l.text)).join("\n").replace(/\n+$/, "");
   if (text === "") die("give the text: what this leg is, short");
   if (after !== "" && !all.some((l) => l.leg === after)) die(`no leg ${after} on the road`);
@@ -167,11 +170,16 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
   // a leg that is not on the road yet is added: the lead's (roles.md), whatever its state
   const act = { cmd: "leg", state, leg: id, text: a[3] ?? "", flags: [...(all.some((l) => l.leg === id) ? [] : ["add"]), ...(after !== "" ? ["--after"] : []), ...(waits !== undefined ? ["--waits"] : [])] };
   const line = { t: iso(c.now()), by: actor(c), kind: "leg", leg: id, state, text, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}) };
-  // a doer's now is one atomic step: under the road's lock, the leg is still next with no owner, so one doer wins
-  if (gate(c, m, act).role === "doer" && state === "now") {
-    const free = await flock(`${f}.road.lock`, 20, () => die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`));
-    try { gate(c, m, act); append(f, line); } finally { await free(); }
-  } else append(f, line);
+  // Serialize the whole transition with other road edits and corrections.
+  gate(c, m, act);
+  mkdirSync(`${c.cfg.ledgerDir}/${m.p}`, { recursive: true });
+  const free = await flock(`${f}.road.lock`, 20, () => die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`));
+  try {
+    const role = gate(c, m, act).role, current = readLedger(f);
+    if (current.length !== lines.length) die("the leg changed while waiting. Read the road and try again.");
+    const changes = transition(current, all, line, role, c.agentId, () => proven(lstate(evidence(current, id)).filter(x => !x.open), id), die, c.cfg.mediator === "on");
+    appendLines(f, changes.map(jline).join(""));
+  } finally { await free(); }
   c.w(`road ${m.p}/${m.s}: ${id} ${state}`);
   // leg six (12-08): a --waits on a leg that is no ask moves nothing; a leg that starts while its ask is open brings it back
   const wk = waits ? all.find((l) => l.leg === waits) : undefined;
@@ -241,10 +249,12 @@ export function roadLines(c: Ctx, m: Mission, all = false): string[] {
   const old = sortBy(R.filter((l) => done(l) && !busy.includes(l.leg)), (l) => l.at).slice(0, -3).map((l) => l.leg);
   const hide = all || old.length < 2 ? [] : old;
   const ps = `${m.p}/${m.s}`;
+  // the name people see (names.json as runCli checked it, rename), with the key after it
+  const shown = shownOf(c.names ?? {}, ps);
   // how long an ask has waited, from when the leg became ask (leg six, 12-08)
   const asked = (g: Leg): string => { const a = askedAgo(g.since, c.now()); return a === "" ? "" : ` · asked ${a} ago`; };
   const out: string[] = [
-    `${ps} · road · ${mdhm(c.now())} UTC`,
+    `${shown === ps ? ps : `${shown} (${ps})`} · road · ${mdhm(c.now())} UTC`,
     `${rep("█", d)}${rep("░", n - d)}  ${d} of ${n} legs done · ${pv} proven by a run` + (hw > 0 ? ` · ${hw} your word` : "")
       + (cur !== "" ? ` · now: ${R.filter((l) => l.state === "now").map((l) => l.leg).join(", ")}` : "")
       + (asks.length > 0 ? ` · waits on you: ${asks.join(", ")}` : ""),

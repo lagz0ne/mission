@@ -32,6 +32,16 @@ export interface Tokens {
   park(lead: Omit<Lead, "at">, opts?: { now?: Date }): void;
   parked(match: (l: Lead) => boolean): Lead[];
   unpark(agentId: string): void;
+  /** a migrate's cutover: the tokens of the leads that match stop working (find and has skip them), but they are kept, so
+   *  release gives the same tokens back if the new host does not start; gives how many */
+  hold(match: (l: Lead) => boolean): number;
+  /** the held tokens that match work again (a failed migrate); gives how many */
+  release(match: (l: Lead) => boolean): number;
+  /** the held tokens that match go for good (the migrate went through, or cannot go back); gives how many */
+  drop(match: (l: Lead) => boolean): number;
+  /** a held token: home answers it "held", not "taken back", so the host's command keeps its file */
+  isHeld(token: string): boolean;
+  held(match: (l: Lead) => boolean): Lead[];
 }
 
 /** Where the tokens of remote leads are kept: beside the ledgers, a file no project reads. */
@@ -50,10 +60,10 @@ const hash = (token: string): string => createHash("sha256").update(token).diges
 export function tokenStore(file: string): Tokens {
   /** the file: none is no leads; one that cannot be read is an error, never "no leads" (a lead there would then count as
    *  none, and its checks would run here) */
-  const load = (): { leads: Record<string, Lead>; parked: Lead[] } => {
+  const load = (): { leads: Record<string, Lead>; parked: Lead[]; held: Record<string, Lead> } => {
     let text: string;
     try { text = readFileSync(file, "utf8"); } catch (e) {
-      if (e instanceof Error && "code" in e && e.code === "ENOENT") return { leads: {}, parked: [] };
+      if (e instanceof Error && "code" in e && e.code === "ENOENT") return { leads: {}, parked: [], held: {} };
       throw new Error(`the lead tokens file ${file} cannot be read: ${e instanceof Error ? e.message : String(e)}`);
     }
     let v: unknown;
@@ -61,7 +71,10 @@ export function tokenStore(file: string): Tokens {
     const leads = v !== null && typeof v === "object" && "leads" in v ? v.leads : null;
     const parked = v !== null && typeof v === "object" && "parked" in v && Array.isArray(v.parked) ? v.parked.filter(isLead) : [];
     if (leads === null || typeof leads !== "object" || Array.isArray(leads)) throw new Error(`the lead tokens file ${file} has no leads: fix it, or remove it`);
-    return { leads: leads as Record<string, Lead>, parked: parked as Lead[] };
+    const h0 = v !== null && typeof v === "object" && "held" in v ? v.held : null;
+    const held: Record<string, Lead> = {};
+    if (h0 !== null && typeof h0 === "object" && !Array.isArray(h0)) for (const [k, x] of Object.entries(h0)) if (isLead(x)) held[k] = x;
+    return { leads: leads as Record<string, Lead>, parked: parked as Lead[], held };
   };
   const read = (): Record<string, Lead> => load().leads;
   /** one change of the file at a time, across processes: a folder is the lock; one older than a minute was left behind */
@@ -77,10 +90,10 @@ export function tokenStore(file: string): Tokens {
     }
     try { return f(); } finally { try { rmdirSync(d); } catch { /* gone */ } }
   };
-  const save = (leads: Record<string, Lead>, parked: Lead[] = load().parked): void => {
+  const save = (leads: Record<string, Lead>, parked: Lead[] = load().parked, held: Record<string, Lead> = load().held): void => {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ version: 1, leads, ...(parked.length > 0 ? { parked } : {}) }, null, 2)}\n`, { mode: 0o600 });
+    writeFileSync(tmp, `${JSON.stringify({ version: 1, leads, ...(parked.length > 0 ? { parked } : {}), ...(Object.keys(held).length > 0 ? { held } : {}) }, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, file);
   };
   return {
@@ -131,5 +144,28 @@ export function tokenStore(file: string): Tokens {
       const { leads, parked } = load();
       if (parked.some((x) => x.agentId === agentId)) save(leads, parked.filter((x) => x.agentId !== agentId));
     }),
+    hold: (match) => locked(() => {
+      const { leads, parked, held } = load();
+      let n = 0;
+      for (const [k, l] of Object.entries(leads)) if (l.kind !== "sender" && match(l)) { held[k] = l; delete leads[k]; n++; }
+      if (n > 0) save(leads, parked, held);
+      return n;
+    }),
+    release: (match) => locked(() => {
+      const { leads, parked, held } = load();
+      let n = 0;
+      for (const [k, l] of Object.entries(held)) if (match(l)) { leads[k] = l; delete held[k]; n++; }
+      if (n > 0) save(leads, parked, held);
+      return n;
+    }),
+    drop: (match) => locked(() => {
+      const { leads, parked, held } = load();
+      let n = 0;
+      for (const [k, l] of Object.entries(held)) if (match(l)) { delete held[k]; n++; }
+      if (n > 0) save(leads, parked, held);
+      return n;
+    }),
+    isHeld: (token) => token !== "" && load().held[hash(token)] !== undefined,
+    held: (match) => Object.values(load().held).filter(match),
   };
 }

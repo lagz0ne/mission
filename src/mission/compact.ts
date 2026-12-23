@@ -12,6 +12,7 @@
 // the idle check is the guard, for both: status idle, no turn running or queued, no permission open, not waiting on
 // other agents, no background work (busy), and no message in its queue nor a held queue (the keeper asks before it sends).
 // "compact.skipLabels" leaves agents out by a label, the hub's queue workers by default (short jobs).
+import { providerFamily } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
 import { cfg } from "./deps.ts";
@@ -41,10 +42,7 @@ export const compactFamily = operation({
   label: "compact.family",
   depends: {},
   run: (_d, { input }: Operation.Ctx<{ provider: string; bases: Record<string, string> }>): CompactFamily | null => {
-    const seen = new Set<string>();
-    let id: string | undefined = input.provider.split("/")[0];
-    while (id !== undefined && id !== "claude" && id !== "codex" && !seen.has(id)) { seen.add(id); id = input.bases[id]; }
-    return id === "claude" || id === "codex" ? id : null;
+    return providerFamily(input.provider, input.bases);
   },
 });
 

@@ -8,7 +8,7 @@
     "the build is green on main"
    ],
    "agent": "22222222-2222-4222-8222-222222222222",
-   "stdout": "AGENT ID                              STATUS        MESSAGE                                                    \n11111111-1111-4111-8111-111111111111  held          waits for the lead's next turn: mission inbox alpha/levuh-r\n",
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                                   \n33333333-3333-4333-8333-333333333333  sent          Coordination queued for alpha/reporter about alpha/levuh-r\n",
    "stderr": "",
    "code": 0
   },
@@ -20,7 +20,7 @@
     "--fyi"
    ],
    "agent": "22222222-2222-4222-8222-222222222222",
-   "stdout": "AGENT ID                              STATUS        MESSAGE                                                    \n11111111-1111-4111-8111-111111111111  held          waits for the lead's next turn: mission inbox alpha/levuh-r\n",
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                                     \n33333333-3333-4333-8333-333333333333  held          waits for the lead's next turn: mission inbox alpha/reporter\n",
    "stderr": "",
    "code": 0
   },
@@ -42,7 +42,7 @@
     "ok, 1f71269d is on main"
    ],
    "agent": "22222222-2222-4222-8222-222222222222",
-   "stdout": "AGENT ID                              STATUS        MESSAGE                                                    \n11111111-1111-4111-8111-111111111111  held          waits for the lead's next turn: mission inbox alpha/levuh-r\n",
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                                   \n33333333-3333-4333-8333-333333333333  sent          Coordination queued for alpha/reporter about alpha/levuh-r\n",
    "stderr": "",
    "code": 0
   },
@@ -51,7 +51,7 @@
     "inbox",
     "alpha/levuh-r"
    ],
-   "stdout": "inbox alpha/levuh-r: 3 messages wait, the oldest first\n  0 min ago · from alpha/muke-zamur · fold: the build is green on main\n  0 min ago · from alpha/muke-zamur · fyi: the cache moved to cfg.cacheDir\n  0 min ago · from alpha/muke-zamur · fold: ok, 1f71269d is on main\nheld notes go with the next turn of the lead of alpha/levuh-r (a Claude lead: its prompt hook), or with a --now note or the reporter's word to it; none of them starts one\n",
+   "stdout": "inbox alpha/levuh-r: 1 message waits, the oldest first\n  1 min ago · from alpha/muke-zamur · fold: legacy build evidence\nheld notes go with the next turn of the lead of alpha/levuh-r (a Claude lead: its prompt hook), or with a --now note or the reporter's word to it; none of them starts one\n",
    "stderr": "",
    "code": 0
   },
@@ -63,7 +63,7 @@
     "--now"
    ],
    "agent": "22222222-2222-4222-8222-222222222222",
-   "stdout": "AGENT ID                              STATUS        MESSAGE                                              \n11111111-1111-4111-8111-111111111111  queued        Message queued: the agent reads it when its turn ends\n",
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                                   \n33333333-3333-4333-8333-333333333333  sent          Coordination queued for alpha/reporter about alpha/levuh-r\n",
    "stderr": "",
    "code": 0
   },
@@ -74,6 +74,17 @@
     "from the human"
    ],
    "stdout": "AGENT ID                              STATUS        MESSAGE                                 \n11111111-1111-4111-8111-111111111111  sent          Message sent, not waiting for completion\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "send",
+    "alpha/levuh-r",
+    "confirm build evidence",
+    "--ask"
+   ],
+   "stdout": "AGENT ID                              STATUS        MESSAGE                                              \n11111111-1111-4111-8111-111111111111  queued        Message queued: the agent reads it when its turn ends\n",
    "stderr": "",
    "code": 0
   },
@@ -130,13 +141,28 @@
   }
  ],
  "wrote": {
-  "alpha/levuh-r.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-f887c45b-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"fold\",\"text\":\"the build is green on main\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-3ed5d1a3-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"fyi\",\"text\":\"the cache moved to cfg.cacheDir\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-e1eecbc3-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"fold\",\"text\":\"ok, 1f71269d is on main\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-4a443f17-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"now\",\"text\":\"stop the deploy\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"delivered\",\"id\":\"note-4a443f17-0\",\"carried\":[\"note-f887c45b-0\",\"note-3ed5d1a3-0\",\"note-e1eecbc3-0\"]}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"delivered\",\"id\":\"note-f887c45b-0\",\"with\":\"note-4a443f17-0\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"delivered\",\"id\":\"note-3ed5d1a3-0\",\"with\":\"note-4a443f17-0\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"delivered\",\"id\":\"note-e1eecbc3-0\",\"with\":\"note-4a443f17-0\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"msg\",\"id\":\"note-4d489cd7-0\",\"from\":\"human\",\"cls\":\"human\",\"text\":\"from the human\",\"notty\":true}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"delivered\",\"id\":\"note-4d489cd7-0\"}\n"
+  "alpha/levuh-r.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"msg\",\"id\":\"note-4d489cd7-0\",\"from\":\"human\",\"cls\":\"human\",\"text\":\"from the human\",\"notty\":true}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"human\",\"kind\":\"delivered\",\"id\":\"note-4d489cd7-0\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-3333333\",\"kind\":\"msg\",\"id\":\"note-662b3075-0\",\"from\":\"alpha/reporter\",\"cls\":\"now\",\"text\":\"confirm build evidence\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-3333333\",\"kind\":\"delivered\",\"id\":\"note-662b3075-0\",\"carried\":[\"legacy-note\"]}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-3333333\",\"kind\":\"delivered\",\"id\":\"legacy-note\",\"with\":\"note-662b3075-0\"}\n",
+  "alpha/reporter.jsonl": "+{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-f887c45b-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"now\",\"text\":\"Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (plain, no human mandate).\\nthe build is green on main\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"delivered\",\"id\":\"note-f887c45b-0\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-3ed5d1a3-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"fyi\",\"text\":\"Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (--fyi, no human mandate).\\nthe cache moved to cfg.cacheDir\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-e1eecbc3-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"now\",\"text\":\"Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (plain, no human mandate).\\nok, 1f71269d is on main\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"delivered\",\"id\":\"note-e1eecbc3-0\",\"carried\":[\"note-3ed5d1a3-0\"]}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"delivered\",\"id\":\"note-3ed5d1a3-0\",\"with\":\"note-e1eecbc3-0\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"msg\",\"id\":\"note-4a443f17-0\",\"from\":\"alpha/muke-zamur\",\"cls\":\"now\",\"text\":\"Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (--now, no human mandate).\\nstop the deploy\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-2222222\",\"kind\":\"delivered\",\"id\":\"note-4a443f17-0\"}\n{\"t\":\"2026-12-01T04:00:00Z\",\"by\":\"paseo-3333333\",\"kind\":\"sent\",\"to\":\"alpha/levuh-r\",\"text\":\"confirm build evidence\",\"ask\":true}\n"
  },
  "paseo": [
   {
    "op": "send",
-   "to": "11111111-1111-4111-8111-111111111111",
-   "text": "(from the lead of alpha/muke-zamur) stop the deploy\n\nMailbox: 3 notes (2 fold, 1 fyi)\nText is shown as markdown.\nalpha/muke-zamur, 0 min ago: the build is green on main\nalpha/muke-zamur, 0 min ago, fyi: the cache moved to cfg.cacheDir\nalpha/muke-zamur, 0 min ago: ok, 1f71269d is on main\nReply only if it unblocks work: mission send <its sender> \"...\". No acks.",
+   "to": "33333333-3333-4333-8333-333333333333",
+   "text": "Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (plain, no human mandate).\nthe build is green on main",
+   "steer": false,
+   "from": "22222222-2222-4222-8222-222222222222"
+  },
+  {
+   "op": "send",
+   "to": "33333333-3333-4333-8333-333333333333",
+   "text": "Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (plain, no human mandate).\nok, 1f71269d is on main\n\nMailbox: 1 note (1 fyi)\nText is shown as markdown.\nalpha/muke-zamur, 0 min ago, fyi: Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (--fyi, no human mandate).\n  the cache moved to cfg.cacheDir\nReply only if it unblocks work: mission send <its sender> \"...\" --ask (a lead of another project: through its reporter). No acks.",
+   "steer": false,
+   "from": "22222222-2222-4222-8222-222222222222"
+  },
+  {
+   "op": "send",
+   "to": "33333333-3333-4333-8333-333333333333",
+   "text": "Coordination from the lead of alpha/muke-zamur for alpha/levuh-r (--now, no human mandate).\nstop the deploy",
    "steer": false,
    "from": "22222222-2222-4222-8222-222222222222"
   },
@@ -146,6 +172,13 @@
    "text": "from the human",
    "steer": true,
    "from": ""
+  },
+  {
+   "op": "send",
+   "to": "11111111-1111-4111-8111-111111111111",
+   "text": "Question from the reporter of alpha (its own question, not the human's word; answer with: mission send alpha/reporter \"...\" --now): confirm build evidence\n\nMailbox: 1 note (1 fold)\nText is shown as markdown.\nalpha/muke-zamur, 1 min ago: legacy build evidence\nReply only if it unblocks work: mission send <its sender> \"...\". No acks.",
+   "steer": false,
+   "from": "33333333-3333-4333-8333-333333333333"
   }
  ]
 }

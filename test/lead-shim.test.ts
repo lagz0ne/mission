@@ -80,11 +80,6 @@ test("each lead command goes to its tool and comes back as the same words", asyn
     [["open", "--leg", "build", "proj/remote", "s1", "the work", "--check", "bun test a.test.ts", "--baseline-ok", "why"], ["open", "proj/remote", "s1", "the work", "--check", "bun test a.test.ts", "--leg", "build", "--baseline-ok", "why"]],
     [["log", "proj/remote", "s1", "started next: x"], ["log", "proj/remote", "s1", "started next: x"]],
     [["note", "proj/remote", "build", "found: it works"], ["note", "proj/remote", "build", "found: it works"]],
-    [["claim", "proj/remote", "a.ts", "b/"], ["claim", "proj/remote", "a.ts", "b/"]],
-    [["free", "proj/remote", "--all"], ["free", "proj/remote", "--all"]],
-    [["free", "proj/remote", "a.ts"], ["free", "proj/remote", "a.ts"]],
-    [["who"], ["who"]],
-    [["who", "a.ts"], ["who", "a.ts"]],
     [["rules", "proj/remote"], ["rules", "proj/remote"]],
     [["send", "proj/other", "hello there", "--ask"], ["send", "proj/other", "hello there", "--ask"]],
     // mission-mediator: the flags of a send (codex 12-17: a far lead's shell had no word for them)

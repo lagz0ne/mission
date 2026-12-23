@@ -216,6 +216,7 @@ test("the daemon port gives the context tokens, busy, the providers' bases and t
       snap("a", { lastUsage: { contextWindowUsedTokens: 123_000 }, activeTurn: null, nextTurnPending: false, pendingPermissions: [], lastUserMessageAt: "u1" }),
       snap("b", { nextTurnPending: true, lastUsage: { inputTokens: 140_000 } }), snap("c", { pendingPermissions: [{ id: "p" }] }), snap("d", { activeTurn: { turnId: "t", startedAt: null } }),
       snap("e", { waitingOn: 2 }), snap("f", { backgroundWork: { count: 1, runningCount: 0 } }), snap("g", { waitingOn: 0, backgroundWork: { count: 0 } }),
+      snap("h", { backgroundWork: { count: 1, runningCount: 0, heartbeatCount: 1 } }),
     ], pageInfo: {} }),
     getDaemonConfig: async () => ({ config: { providers: { "claude-longterm": { extends: "claude" }, codex: { enabled: true }, x: null } } }),
     fetchAgentTimeline: async (id: string, opts: unknown) => {
@@ -228,8 +229,8 @@ test("the daemon port gives the context tokens, busy, the providers' bases and t
   const port = portOn(queued);
   const got = await port.agents("all");
   expect(got.map((a) => [a.id, a.contextTokens ?? null, a.inputTokens ?? null, a.busy])).toEqual([["a", 123_000, null, false], ["b", null, 140_000, true], ["c", null, null, true],
-    ["d", null, null, true], ["e", null, null, true], ["f", null, null, true], ["g", null, null, false]]);
-  expect(got.map((a) => a.lastUserMessageAt ?? null)).toEqual(["u1", null, null, null, null, null, null]);
+    ["d", null, null, true], ["e", null, null, true], ["f", null, null, true], ["g", null, null, false], ["h", null, null, false]]);
+  expect(got.map((a) => a.lastUserMessageAt ?? null)).toEqual(["u1", null, null, null, null, null, null, null]);
   expect(await port.providerBases?.()).toEqual({ "claude-longterm": "claude" });
   expect(await port.timeline?.("a", 30)).toEqual([{ type: "assistant_message", at: "t1" }, { type: "compaction", at: "t2" }]);
   expect(asked).toEqual([["a", { direction: "tail", limit: 30, projection: "projected" }]]);

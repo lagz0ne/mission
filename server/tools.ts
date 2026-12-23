@@ -39,9 +39,11 @@ export const TOOLS: ToolSpec[] = [
   tool("ledger", "The open streams of a mission. verify: run the check of each open stream now and write the results. all: closed streams too.",
     { mission: M, verify: flag("Run each check now and write the result"), all: flag("Show closed streams too") }, (i) => [i.mission, ...on("--verify", i.verify), ...on("--all", i.all)]),
   tool("open", "Open a stream in the ledger of your mission: a new task, slice, ship or design round. The tool runs the check now; a check that passes before the work is refused.", STREAM, streamArgs),
+  tool("note", "Save a fact or human correction on one leg. The lead records approved changes with decided: mission changed.",
+    { mission: M, leg: z.string(), text: z.string() }, (i) => [i.mission, i.leg, i.text]),
   tool("log", "Add a line to an open stream of your mission (a job started, a ship queued, a wait on the human), or a note of the mission with stream \"-\".", STREAM, streamArgs),
   tool("close", "Close a stream of your mission, with the reason (a sha or a task id). The tool runs its check and writes the result.", STREAM, streamArgs),
-  tool("leg", "Set a leg of the road of your mission: done (shipped), now (in work), next (not started), ask (waits on the human) or cut (off the road).",
+  tool("leg", "Only the lead marks done after checking the ready SHA. A doer takes next with now, checks shipping <sha> before pushing, then reports ready for check <sha> with now. Set a leg of the road of your mission: done (shipped), now (in work), next (not started), ask (waits on the human) or cut (off the road).",
     { mission: M, leg: z.string().describe("The leg: a-z 0-9 . _ - (such as p6, slice-6)"), state: z.string().describe("done, now, next, ask or cut"),
       text: z.string().optional().describe("What this leg is, short; with the sha when done. Left out: the text stays"), after: z.string().optional().describe("Put the leg behind this leg"),
       waits: z.string().optional().describe("The ask leg this leg waits on: its answer moves this leg. An empty text clears it"),
@@ -57,10 +59,10 @@ export const TOOLS: ToolSpec[] = [
     { mission: M, leg: z.string().describe("The leg or the stream of the question"), mode: z.enum(["new", "lint"]).optional().describe("new: write the card frame. lint: check the card. Left out: show the facts") },
     (i) => [i.mission, i.leg, ...(i.mode ? [`--${i.mode}`] : [])]),
   tool("rules", "The rules of a mission, as a new lead gets them.", { mission: M }, (i) => [i.mission]),
-  tool("send", "Send a message to the lead of another mission. This is the only way one lead talks to another.",
+  tool("send", "Queue dependencies with the project manager at <project>/reporter. Same-project peer requests go to that manager for review, even with now. Reporters must set ask for all coordination except explicit human instructions.",
     { mission: M, text: z.string().refine((t) => t !== "--ask", "the text cannot be only --ask: set the field ask").refine((t) => t !== "--fyi" && t !== "--now", "the text cannot be only --fyi or --now: set the field fyi or now").describe("The message"),
-      ask: flag("The reporter's own question, not the human's word"), fyi: flag("The same as a plain note (kept for old callers)"),
-      now: flag("Wakes that lead: only to unblock a leg, theirs or yours, or to stop harm") },
+      ask: flag("The reporter's own question or coordination"), fyi: flag("Background information that can wait"),
+      now: flag("Urgent, only to unblock a leg or stop harm") },
     (i) => [i.mission, i.text, ...on("--ask", i.ask), ...on("--fyi", i.fyi), ...on("--now", i.now)]),
   tool("doctor", "Check that each mission has one lead and one workspace. A conflict names the thing to use. fix: write missing metadata and names (the human only: an agent gets one line).",
     { fix: flag("Write the missing metadata and names: the human only") }, (i) => on("--fix", i.fix)),
@@ -72,23 +74,23 @@ export const TOOLS: ToolSpec[] = [
   tool("adopt", "This chat becomes the lead of the mission. The only way to take over a mission by hand.", { mission: M }, (i) => [i.mission]),
   tool("reporter", "Start the reporter of a project, or show its lead.", { project: P }, (i) => [i.project]),
   tool("inbox", "The messages that wait for the lead of your mission, the oldest first, and when the next delivery goes.", { mission: M }, (i) => [i.mission]),
-  tool("doer", "Run your mission's doer (the lead's, inside the grants): start one with a brief (a second only with second, its reason; never a third), stop it (each open stream of its legs gets a line first; it is revoked and archived), set its model, effort or mode, or answer its open permission prompt (answer allow or deny, why its reason; ask names the prompt when it has more). A mode change, or a prompt for an irreversible step, is the human's: an ask leg. A mode above the doer cap (config doerModes) is the human's: an ask leg. Each writes a decided: line.",
+  tool("doer", "Run your mission's doer (the lead's, inside the grants): start one with a brief (second or third gives the reason for an additional independent leg), stop it (each open stream of its legs gets a line first; it is revoked and archived), set its model, effort or mode, or answer its open permission prompt (answer allow or deny, why its reason; ask names the prompt when it has more). A mode change, or a prompt for an irreversible step, is the human's: an ask leg. A mode above the doer cap (config doerModes) is the human's: an ask leg. Each writes a decided: line.",
     { mission: M, action: z.enum(["start", "stop", "set", "answer"]).describe("start, stop, set or answer"), brief: z.string().optional().describe("start: the doer's brief, from the page, in five parts"),
       model: z.string().optional().describe("start: <provider>/<model>; set: the model"), effort: z.string().optional().describe("The thinking option, such as high"), mode: z.string().optional().describe("The permission mode, inside the doer cap"),
-      second: z.string().optional().describe("start: a second doer while one runs, and why"), id: z.string().optional().describe("stop, set, answer: which doer, when there are two (a start of its id)"),
+      third: z.string().optional().describe("start: a third doer while two run, and why"), second: z.string().optional().describe("start: a second doer while one runs, and why"), id: z.string().optional().describe("stop, set, answer: which doer, when there is more than one (a start of its id)"),
       answer: z.enum(["allow", "deny"]).optional().describe("answer: allow or deny the prompt"), ask: z.string().optional().describe("answer: which prompt, when the doer has more (its whole id)"),
       why: z.string().optional().describe("Why, for the decided: line; left out: by the lead. answer: needed; a deny gives it to the doer") },
     // an empty value is left out, as the stdio tool leaves it out (cmds/mcp.ts opt)
     // answer: its verdict and why go as words, not flags (mission doer answer <key> allow|deny "<why>")
     (i) => [i.action, i.mission, ...(i.action === "start" ? [i.brief ?? ""] : i.action === "answer" ? [i.answer ?? "", i.why ?? ""] : []),
-      ...(i.action === "answer" ? ["id", "ask"] : ["model", "effort", "mode", "second", "id", "why"]).flatMap((k) => (typeof i[k] === "string" && i[k] !== "" ? [`--${k}`, i[k]] : []))]),
+      ...(i.action === "answer" ? ["id", "ask"] : ["model", "effort", "mode", "second", "third", "id", "why"]).flatMap((k) => (typeof i[k] === "string" && i[k] !== "" ? [`--${k}`, i[k]] : []))]),
 ];
 
 /** Runs a tool for an agent. The text is what the command line prints: stdout, then stderr. */
 export async function runTool(spec: ToolSpec, input: unknown, agentId: string, deps: Omit<Deps, "agentId">): Promise<{ text: string; isError: boolean }> {
   // send runs on the app, as the bin's send: its mark, flags and shadow lines (mission-mediator; codex review 12-17)
   // inbox and a leg --under are the app's alone (roles-build.3: every lead command has its tool)
-  const argv = spec.argv(input), run = spec.command === "send" || spec.command === "inbox" || (spec.command === "leg" && argv.includes("--under")) ? runOnApp : runCli;
+  const argv = spec.argv(input), run = spec.command === "note" || spec.command === "send" || spec.command === "inbox" || (spec.command === "leg" && argv.includes("--under")) ? runOnApp : runCli;
   const r = await run([spec.command, ...argv], { ...deps, agentId });
   return { text: r.stdout + r.stderr, isError: r.code !== 0 };
 }
