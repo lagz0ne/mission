@@ -383,9 +383,9 @@ test("thinking, a mode and a feature show at once on a tap; a refusal puts the o
   await tap(button(picker() ?? document.body, "Model Two"));
   expect(words(t.summary("a1"))).toBe("Model Two");
   await expect.poll(() => words(t.summary("a1"))).toBe("Model One Low");
-  expect(
-    sheet.querySelector('button[aria-label="Model"]')?.nextElementSibling?.textContent,
-  ).toContain("Not changed:");
+  await expect
+    .poll(() => sheet.querySelector('button[aria-label="Model"]')?.nextElementSibling?.textContent)
+    .toContain("Not changed:");
 
   await t.close();
 });
