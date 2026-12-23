@@ -150,6 +150,21 @@ export const cmdBoard = operation({
       h.say(`  ${t.pad(t.cut(m.ps, 24), 24)} ${m.id} ${t.pad(m.doer, 15)} ${t.pad(m.gen, 3)} ${t.pad(ctxCell(m), 12)} ${t.pad(t.cut(road, 30), 30)} ${t.pad(`${m.proven}/${m.done}`, 6)} ${d.since.run({ input: { at: m.last, now } })}`);
     }
     h.say("");
+    // the moves of a lead to another host in 48 h: a planned migrate apart from a recover after a host loss
+    const moves: string[] = [];
+    for (const k of [...new Set([...B.map((r) => r.ps), ...d.fresh.run({ input: P })])].sort(t.collate)) {
+      const steps = d.readLedger.run({ input: `${cfg.ledgerDir}/${k}.jsonl` }).filter((l) => l.stream === "-" && l.kind === "step");
+      let at = -1;
+      steps.forEach((l, i) => { if (/^(host lost|migrate): host \S+ -> host \S+/.test(t.S(l.text))) at = i; });
+      const cut = steps[at];
+      if (!cut || cmp(t.S(cut.t), t.iso(now - 2880 * 60_000)) < 0) continue;
+      const [, kind = "", from = "", to = ""] = /^(host lost|migrate): host (\S+) -> host (\S+?);?(?: |$)/.exec(t.S(cut.text)) ?? [];
+      const after = steps.slice(at + 1).map((l) => t.S(l.text));
+      const back = after.some((x) => /^(migrate|recover) failed;/.test(x));
+      const parked = kind === "host lost" && !back && after.some((x) => x.startsWith("host lost: lead ")) && !after.some((x) => x.startsWith(`host lost: host ${from} answers again`));
+      moves.push(`  ${k} · ${kind === "host lost" ? "host lost" : "planned migrate"}: ${from} -> ${to}${back ? " (moved back)" : ""} · ${d.since.run({ input: { at: t.S(cut.t), now } })}${parked ? ` · the old lead stays parked until ${from} answers: mission retire ${k}` : ""}`);
+    }
+    if (moves.length > 0) { h.say(`Host moves in 48 h (${moves.length}):`); for (const x of moves) h.say(x); }
     const done: string[] = [], waits: { at: string; line: string }[] = [];
     for (const m of B) for (const q of m.asks) {
       const w = ans.get(`ask.${m.slug}.${q.leg}`) ?? "";

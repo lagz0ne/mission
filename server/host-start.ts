@@ -316,6 +316,11 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
     },
     ...(term ? { termOn: (serverId: string, cwd: string, workspaceId: string) => term(serverId, cwd, workspaceId) } : {}),
     ...(reach ? { reachable: reach } : {}),
+    hostSeen: (serverId) => {
+      const s = readLeadState(ledgerDir);
+      if (!s || s.since === undefined) return null;
+      return { seenAt: s.seen?.[serverId] ?? null, since: s.since, lookedAt: s.lookedAt ?? 0 };
+    },
   };
 }
 

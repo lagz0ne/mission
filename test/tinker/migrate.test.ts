@@ -63,7 +63,7 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   writeFileSync(join(stub, "logins"), "octo-user tok-octo\nghost\n");
   const env = { ...GIT_ENV, PATH: `${stub}:${process.env.PATH ?? ""}`, GH_STUB: join(stub, "logins") };
   const sh = (script: string, cwd: string, args: string[]) => { const r = spawnSync("sh", ["-c", script, "sh", ...args], { cwd, encoding: "utf8", env }); return { code: r.status, out: r.stdout + r.stderr }; };
-  const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number) };
+  const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number), down: [] as string[] };
   const open = async (_serverId: string, cwd: string, _workspaceId: string) => ({
     run: async (script: string, args: string[]) => (MIGRATE_SCRIPT.test(script) ? sh(script, cwd, args) : { code: 0, out: "mission-shim-ok" }),
     close: async () => {},
@@ -77,7 +77,7 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
       checkOn: async (_far, cmd) => { const r = sh(cmd, bCwd(), []); if (cmd.includes("pushed $b")) hooks.afterPush(); return { rc: r.code ?? 127, out: r.out }; } }, led, cfgFile, async () => true, term, hostTerm);
     const { park, releaseLeads } = base;
     // the hooks a test breaks the cutover with: a park that throws, a release that gives nothing back
-    return { ...base, ...(park ? { park: (k: string, f: Parameters<typeof park>[1]) => { hooks.beforePark(); park(k, f); } } : {}),
+    return { ...base, answers: async (sid: string) => !hooks.down.includes(sid), ...(park ? { park: (k: string, f: Parameters<typeof park>[1]) => { hooks.beforePark(); park(k, f); } } : {}),
       ...(releaseLeads ? { releaseLeads: (k: string) => (hooks.release ? hooks.release() : releaseLeads(k)) } : {}) };
   } });
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [
@@ -490,3 +490,126 @@ test("migrate: one stopped in its cutover (a kill) is undone by the next migrate
   expect(W2.held()).toBeUndefined();
   expect(W2.tokens()).toEqual([]);
 }));
+
+// ---- a recover after a host loss: mission start --host C while B is down (b-move.recover) ----
+const seenFile = (W: Awaited<ReturnType<typeof world>>, seen: Record<string, number>, o: { since?: number; lookedAt?: number } = {}) =>
+  writeFileSync(leadStateFile(W.led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 }, hostc: { serverId: "srv-c", remotePort: 4568 } }, since: o.since ?? NOW - 3_600_000, lookedAt: o.lookedAt ?? NOW - 30_000, seen }));
+const downB = (W: Awaited<ReturnType<typeof world>>, down: boolean) => {
+  W.hooks.down = down ? ["srv-b"] : [];
+  const st = loadState(W.bState); if (down) st.fail = { read: "host b is down", archive: "host b is down" }; else delete st.fail; writeFileSync(W.bState, JSON.stringify(st));
+};
+
+test("recover: refused while host b was seen lately, answers, or origin has no branch; the lead on b stays", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  const bLead = W.tokens()[0]?.agentId ?? "";
+  const unchanged = () => { expect(W.tokens()).toEqual([expect.objectContaining({ agentId: bLead, serverId: "srv-b" })]); expect(W.parked()).toEqual([]); expect(W.held()).toBeUndefined(); };
+  rmSync(leadStateFile(W.led));
+  expect((await W.run("start", "gamma/far", "--host", "hostc")).out).toContain("home's controller does not run (mission daemon status), so nothing says host hostb is down");
+  unchanged();
+  seenFile(W, { "srv-b": NOW - 60_000 });
+  expect((await W.run("start", "gamma/far", "--host", "hostc")).out).toContain("host hostb was seen 60 s ago; if it is down, start again in 60 s");
+  seenFile(W, {}, { since: NOW - 90_000 });
+  expect((await W.run("start", "gamma/far", "--host", "hostc")).out).toContain("home's controller started 90 s ago and has not seen host hostb since; if it is down, start again in 30 s");
+  seenFile(W, { "srv-b": NOW - 600_000 }, { lookedAt: NOW - 600_000 });
+  expect((await W.run("start", "gamma/far", "--host", "hostc")).out).toContain("home's controller has not looked at the hosts for 600 s");
+  // seen long ago, but it answers: its lead is live
+  seenFile(W, { "srv-b": NOW - 600_000 });
+  const up = await W.run("start", "gamma/far", "--host", "hostc");
+  expect(up.out).toContain("host hostb answers: its lead is live. To move it: mission migrate gamma/far --host hostc");
+  expect(up.out).toContain("Do not start a second lead");
+  unchanged();
+  // down, but origin has no m-far: nothing to go on from
+  downB(W, true);
+  const none = await W.run("start", "gamma/far", "--host", "hostc");
+  expect(none.code).toBe(1);
+  expect(none.out).toContain("preflight pass host hostb: lost (no answer twice, 5 s apart; home last saw it 600 s ago)");
+  expect(none.out).toContain("host hostc cannot go on from origin's m-far (origin has no m-far, or the fetch failed: nothing to go on from)");
+  unchanged();
+  expect(loadState(W.cState).calls.filter((c) => c.op === "run")).toEqual([]);
+}), 60_000);
+
+test("recover: host b lost, the lead goes on on c from origin; the old lead stays parked until b answers, then retire ends it", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  const bLead = W.tokens()[0]?.agentId ?? "", bDir = W.bCwd();
+  writeFileSync(join(bDir, "work.txt"), "work\n");
+  W.git(bDir, "add", "."); W.git(bDir, "commit", "-q", "-m", "pushed work"); W.git(bDir, "push", "-q", "origin", "HEAD:refs/heads/m-far");
+  const sha = W.git(bDir, "rev-parse", "HEAD").stdout.trim();
+  writeFileSync(join(bDir, "lost.txt"), "lost\n");
+  W.git(bDir, "add", "."); W.git(bDir, "commit", "-q", "-m", "never pushed");
+  // a schedule on b for its lead: it cannot be read while b is down
+  const st = loadState(W.bState);
+  st.plans = [{ id: "p1", name: "lead check", status: "active", prompt: "check", cadence: { type: "every", everyMs: 3_600_000 }, target: { type: "agent", agentId: bLead }, maxRuns: null, expiresAt: null }];
+  writeFileSync(W.bState, JSON.stringify(st));
+  seenFile(W, { "srv-b": NOW - 300_000 });
+  downB(W, true);
+  const r = await W.run("start", "gamma/far", "--host", "hostc");
+  expect(r.code).toBe(0);
+  const cLead = W.tokens()[0]?.agentId ?? "";
+  expect(W.tokens()).toEqual([expect.objectContaining({ serverId: "srv-c" })]);
+  expect(W.parked()).toEqual([expect.objectContaining({ agentId: bLead })]);
+  expect(W.held()).toBeDefined();
+  expect(r.out).toContain("schedules: host hostb is down, so its schedules are not read; when it answers, mission retire gamma/far pauses them");
+  expect(r.out).toContain(`checkpoint: m-far at ${sha} from origin, fetched on host hostc; work on host hostb that was not pushed is lost`);
+  expect(r.out).toContain(`host lost: the old lead ${bLead.slice(0, 7)} stays parked until host hostb answers; then mission retire gamma/far archives it there and pauses its schedules. If host hostb is only cut off, its lead may still push to m-far: the new lead pulls and checks origin's m-far before each push, and never force-pushes`);
+  expect(W.ledger()).toContain(`"text":"host lost: host hostb -> host hostc; lead ${bLead} parked, its token held, its worktree ${bDir} on host hostb; m-far at ${sha} from origin (work not pushed on host hostb is lost); home last saw host hostb 300 s ago, and it did not answer twice"`);
+  const cDir = loadState(W.cState).workspaces[0]?.dir ?? "";
+  expect(W.git(cDir, "rev-parse", "HEAD").stdout.trim()).toBe(sha);
+  const prompt = String(loadState(W.cState).calls.find((c) => c.op === "run")?.prompt ?? "");
+  expect(prompt).toContain(`This mission moved here from host hostb, which was lost (it did not answer). Your worktree is on m-far at ${sha}, as origin had it`);
+  expect(prompt).toContain("before each push, pull and check origin's m-far; never force-push.");
+  // the first good turn: the old token goes; b is still down, so its lead stays parked
+  W.setAgents(W.cState, { lastUserMessageAt: new Date(NOW).toISOString(), updatedAt: new Date(NOW + 60_000).toISOString(), status: "idle", lastError: undefined });
+  const fin = await W.run("migrate", "gamma/far", "--finish");
+  expect(fin.code).toBe(0);
+  expect(W.held()).toBeUndefined();
+  expect(W.parked()).toEqual([expect.objectContaining({ agentId: bLead })]);
+  expect(W.ledger()).toContain(`"text":"host lost: lead ${bLead} on host hostb stays parked after the first good turn of ${cLead.slice(0, 7)} on host hostc; its token is gone.`);
+  // the board tells it apart from a planned migrate
+  const board = await W.run("board", "gamma");
+  expect(board.out).toContain("Host moves in 48 h (1):\n  gamma/far · host lost: hostb -> hostc · 0 min · the old lead stays parked until hostb answers: mission retire gamma/far");
+  // retire while b is down: only the old lead counts, and it waits
+  const early = await W.run("retire", "gamma/far");
+  expect(early.out).toContain(`host hostb does not answer yet: the old lead ${bLead.slice(0, 7)} stays parked. Run mission retire gamma/far again when host hostb is back. The lead on host hostc goes on`);
+  expect(W.tokens()).toEqual([expect.objectContaining({ agentId: cLead })]);
+  // b is back: retire archives the old lead there and pauses its schedule; the lead on c goes on
+  downB(W, false);
+  const clean = await W.run("retire", "gamma/far");
+  expect(clean.out).toContain(`host hostb answers again: the old lead ${bLead.slice(0, 7)} is archived there; schedules paused there: lead check`);
+  expect(clean.out).toContain(`the lead on host hostc (${cLead.slice(0, 7)}) goes on: this retire ended only the old lead`);
+  expect(loadState(W.bState).calls.filter((c) => c.op === "archive").map((c) => c.id)).toEqual([bLead]);
+  expect((loadState(W.bState).plans ?? []).map((p) => p.status)).toEqual(["paused"]);
+  expect(W.parked()).toEqual([]);
+  expect(W.tokens()).toEqual([expect.objectContaining({ agentId: cLead })]);
+  expect(W.ledger()).toContain(`"text":"host lost: host hostb answers again; lead ${bLead} archived there; schedules paused there: lead check"`);
+  expect((await W.run("board", "gamma")).out).toContain("  gamma/far · host lost: hostb -> hostc · 0 min\n");
+}), 60_000);
+
+test("recover: a start on c that fails, or a bad first turn, keeps the lead on b", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  const bLead = W.tokens()[0]?.agentId ?? "", bDir = W.bCwd();
+  W.git(bDir, "push", "-q", "origin", "HEAD:refs/heads/m-far");
+  const before = readFileSync(leadTokensFile(W.led), "utf8");
+  seenFile(W, { "srv-b": NOW - 300_000 });
+  downB(W, true);
+  const c0 = loadState(W.cState); c0.fail = { run: "provider not logged in" }; writeFileSync(W.cState, JSON.stringify(c0));
+  const fail = await W.run("start", "gamma/far", "--host", "hostc");
+  expect(fail.code).toBe(1);
+  expect(fail.out).toContain("The lead on host hostb is kept as before: its token works again when host hostb is back. Start again when host hostc is fixed");
+  expect(JSON.parse(readFileSync(leadTokensFile(W.led), "utf8")).leads).toEqual(JSON.parse(before).leads);
+  expect(W.parked()).toEqual([]);
+  expect(W.ledger()).toContain('"text":"recover failed; lead on host hostb kept (the start on host hostc failed: ');
+  const c1 = loadState(W.cState); delete c1.fail; writeFileSync(W.cState, JSON.stringify(c1));
+  expect((await W.run("start", "gamma/far", "--host", "hostc")).code).toBe(0);
+  const cLead = W.tokens()[0]?.agentId ?? "";
+  W.setAgents(W.cState, { lastUserMessageAt: new Date(NOW).toISOString(), updatedAt: new Date(NOW + 60_000).toISOString(), status: "error", lastError: "boom" });
+  const bad = await W.run("migrate", "gamma/far", "--finish");
+  expect(bad.code).toBe(1);
+  expect(bad.out).toContain(`the new lead on host hostc failed its first turn (its status is error: boom); it is archived. The lead ${bLead.slice(0, 7)} on host hostb is kept: its token works again when host hostb is back`);
+  expect(W.tokens()).toEqual([expect.objectContaining({ agentId: bLead, serverId: "srv-b" })]);
+  expect(W.parked()).toEqual([]);
+  expect(W.ledger()).toContain(`"text":"recover failed; lead on host hostb kept (the new lead ${cLead} on host hostc failed its first turn: its status is error: boom; it is archived)"`);
+  expect((await W.run("board", "gamma")).out).toContain("  gamma/far · host lost: hostb -> hostc (moved back) · 0 min\n");
+}), 60_000);

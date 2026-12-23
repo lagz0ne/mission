@@ -448,7 +448,7 @@ ${rules.run({ input: m })}`;
 export const hostStart = operation({
   label: "lead.hostStart",
   depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, pickAccount, turnLimits, heartbeatOuts },
-  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; name: string; fresh?: { goal: string; long: boolean; main: boolean }; moved?: { from: string; branch: string; sha: string } }>): Promise<number> => {
+  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; name: string; fresh?: { goal: string; long: boolean; main: boolean }; moved?: { from: string; branch: string; sha: string; lost?: boolean } }>): Promise<number> => {
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`;
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
     if (!TAKES_SYSTEM.includes(c.lead.split("/")[0] ?? "")) throw new Die(`a lead on another host needs a harness that takes a system prompt and an HTTP MCP server (${TAKES_SYSTEM.join(", ")}); the config's lead is ${c.lead}`);
@@ -523,7 +523,8 @@ export const hostStart = operation({
         ? d.newPrompt.run({ input: { m: checkout, goal: input.fresh.goal, long: input.fresh.long } })
         : d.takeover.run({ input: checkout });
       // the clone there may be behind: the lead brings its worktree up to origin/main before it reads the handoff
-      const catchUp = (input.moved ? `This mission moved here from host ${input.moved.from} (a planned migrate). Your worktree is on ${input.moved.branch} at ${input.moved.sha}, as the lead on host ${input.moved.from} pushed it: go on from there.\n`
+      const catchUp = (input.moved?.lost ? `This mission moved here from host ${input.moved.from}, which was lost (it did not answer). Your worktree is on ${input.moved.branch} at ${input.moved.sha}, as origin had it: work on host ${input.moved.from} that was not pushed is lost. Host ${input.moved.from} may come back with its old lead: before each push, pull and check origin's ${input.moved.branch}; never force-push.\n`
+        : input.moved ? `This mission moved here from host ${input.moved.from} (a planned migrate). Your worktree is on ${input.moved.branch} at ${input.moved.sha}, as the lead on host ${input.moved.from} pushed it: go on from there.\n`
         : (inMain && remote ? `Work in the main checkout on this host (${dir}).\n` : remote ? "First, in your worktree: git fetch origin main, then git merge --ff-only origin/main when you have no work of your own (the clone on this host may be behind).\n"
         : `You work in the main folder of the clone on this host (${dir}): it has no remote, so no worktree, as for such a project at home.\n`))
         + (plan.linked ? "Run mission from PATH. The lead commands go home through the plugin.\n" : shim !== "" ? `The mission command on this host is ${shim}: the lead commands (road, leg, open, log, close, note, claim, free, who, rules, send) go home through it; the others run at home. Your checks find it on their PATH.\n` : "");
@@ -586,38 +587,6 @@ export const hostStart = operation({
   },
 });
 
-/** start <project/slug> [--host <name>|here]: a new lead from the handoff file; on the host its mission note names, or
- *  the one given (here: this machine again, and the note says so). */
-export const cmdStart = operation({
-  label: "cmd.start",
-  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, hostStart, lfile, append, actor },
-  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
-    let m = d.split.run({ input: a[0] });
-    const rest = a.slice(1), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
-    if (given === "" || (at < 0 ? rest.length > 0 : rest.length !== 2)) throw new Die("start takes <project/slug> [--host <name>|here]");
-    const onHost = given === null ? d.hostNote.run({ input: m }).name : given === "here" ? "" : given;
-    const free0 = onHost !== "" ? await d.lock.run({ input: m }) : null;
-    if (free0) {
-      try {
-        if (await d.taken.run({ input: { m, me: "" } })) return 1;
-        return await d.hostStart.run({ input: { m, name: onHost } });
-      } finally { await free0(); }
-    }
-    const no = await d.noHandoff.run({ input: m });
-    if (no !== "") throw new Die(no);
-    const free = await d.lock.run({ input: m });
-    try {
-      if (await d.taken.run({ input: { m, me: "" } })) return 1;
-      // back to this machine: the note says so, so the next start stays here too
-      if (given === "here") d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
-      m = await d.worktree.run({ input: m });
-      const { gen, prev } = await d.nextGen.run({ input: m });
-      await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }) } });
-      return 0;
-    } finally { await free(); }
-  },
-});
-
 /** The last line a host's script printed, for a one-line refusal. */
 const lastLine = operation({
   label: "migrate.lastLine",
@@ -644,14 +613,15 @@ const MCP_SECRET = /bearer|authorization|api[-_]?key|x-[a-z-]*token|[_-]token|to
  *  one that goes drops the old token and makes the schedules again for the new lead. 4. After the new lead's first good
  *  turn (idle, no error) the old one is archived; its worktree stays.
  *  migrate <project/slug> --finish: step 4 again, when the command could not wait for that turn. */
-export const cmdMigrate = operation({
-  label: "cmd.migrate",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, hostNote, lfile, append, actor, lastLine, idleSays },
-  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
+export const moveLead = operation({
+  label: "lead.move",
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, taken, hostStart, hostNote, lfile, append, actor, lastLine, idleSays },
+  run: async (d, { input, clock }: Operation.Ctx<{ a: string[]; lost: boolean }>): Promise<number> => {
+    const a = input.a, lost = input.lost;
     const m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, rest = a.slice(1), h = d.host.get(), c = d.cfg;
-    // the human's word, as retire (src/mission/who.ts NEED)
+    // the human's word, as retire (src/mission/who.ts NEED); a recover (start --host after a host loss) moves a lead too
     d.gate.run({ input: { m, a: { cmd: "migrate" } } });
-    const finishing = rest.length === 1 && rest[0] === "--finish";
+    const finishing = !lost && rest.length === 1 && rest[0] === "--finish";
     const to = rest.length === 2 && rest[0] === "--host" ? rest[1] ?? "" : "";
     if (!finishing && (to === "" || to.startsWith("-"))) throw new Die("migrate takes <project/slug> --host <name>, or <project/slug> --finish");
     if (!h.farLeadOf || !h.hostTarget || !h.termOn || !h.checkOn || !h.holdLeads || !h.heldOf || !h.releaseLeads || !h.dropHeld || !h.park || !h.parkedOf || !h.unpark) throw new Die("this command line cannot move a lead between hosts");
@@ -662,6 +632,9 @@ export const cmdMigrate = operation({
     const line = (text: string): void => d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text } } });
     const last = (out: string): string => d.lastLine.run({ input: out });
     const P = await d.paseo.get().open();
+    // the ledger's step texts, and the last move's cutover line (planned: "migrate: host"; after a host loss: "host lost: host")
+    const texts = (): string[] => (h.read(d.lfile.run({ input: m })) ?? "").split("\n").map((l) => { try { const v: unknown = JSON.parse(l); return v !== null && typeof v === "object" && "text" in v && typeof v.text === "string" ? v.text : ""; } catch { return ""; } });
+    const lostMove = (): boolean => texts().filter((x) => /^(migrate|host lost): host \S.* -> host /.test(x)).at(-1)?.startsWith("host lost:") ?? false;
     // the lead on its host: null when the host does not answer; undefined when it answers and does not list the lead
     const agentOn = async (far: FarLeadInfo): Promise<PortAgent | null | undefined> => {
       const T = await P.host?.(far.serverId).catch(() => null);
@@ -694,6 +667,13 @@ export const cmdMigrate = operation({
     const archiveOld = async (old: FarLeadInfo[], now: FarLeadInfo): Promise<number> => {
       for (const o of old) {
         const done = await P.archiveAgent(o.agentId).then(() => true, () => false);
+        // after a host loss, that host may still be down: the old token goes, the old lead stays parked for retire
+        if (!done && lostMove() && (await agentOn(o)) === null) {
+          await dropHeld(key, o).catch(() => 0);
+          line(`host lost: lead ${o.agentId} on host ${o.name} stays parked after the first good turn of ${now.agentId.slice(0, 7)} on host ${now.name}; its token is gone. When host ${o.name} answers: mission retire ${key} archives it there and pauses its schedules`);
+          h.say(`the lead ${o.agentId.slice(0, 7)} on host ${o.name} stays parked (that host does not answer); its token is gone. When host ${o.name} answers: mission retire ${key} archives it there and pauses its schedules`);
+          continue;
+        }
         // the host answers and no longer lists it: archived already (by hand there), as retire reads it
         if (!done && (await agentOn(o)) !== undefined) { h.err(`mission: could not archive the lead ${o.agentId.slice(0, 7)} on host ${o.name}; it stays parked: mission migrate ${key} --finish\n`); return 1; }
         // its held token goes for good only now: until the new lead's first good turn, the move can go back. Before the
@@ -711,11 +691,12 @@ export const cmdMigrate = operation({
     const undoMove = async (old: FarLeadInfo[], now: FarLeadInfo, head: string, why: string): Promise<number> => {
       const gone = await P.archiveAgent(now.agentId).then(() => "archived", async () => (await agentOn(now)) === undefined ? "not on its host" : "not archived (archive it there by hand)");
       const said = `${head}${why ? ` (${why})` : ""}`, olds = old.map((o) => `${o.agentId.slice(0, 7)} on host ${o.name}`).join(", "), names = old.map((o) => o.name).join(", ");
-      const texts = (h.read(d.lfile.run({ input: m })) ?? "").split("\n").map((l) => { try { const v: unknown = JSON.parse(l); return v !== null && typeof v === "object" && "text" in v && typeof v.text === "string" ? v.text : ""; } catch { return ""; } });
+      const T = texts(), heads = [`migrate: host ${names} -> host `, `host lost: host ${names} -> host `];
       let cutAt = -1;
-      texts.forEach((x, i) => { if (x.startsWith(`migrate: host ${names} -> host `)) cutAt = i; });
-      const pausedIds = cutAt < 0 ? [] : [...(/; schedules paused: (.*)$/.exec(texts[cutAt] ?? "")?.[1] ?? "").matchAll(/\[([^\]\s]+)\]/g)].map((x) => x[1] ?? "");
-      const madeLine = (cutAt < 0 ? [] : texts.slice(cutAt + 1)).filter((x) => x.startsWith("migrate: schedules made again") || x.startsWith("migrate: schedules none made again")).at(-1) ?? "";
+      T.forEach((x, i) => { if (heads.some((p) => x.startsWith(p))) cutAt = i; });
+      const wasLost = cutAt >= 0 && (T[cutAt] ?? "").startsWith("host lost:");
+      const pausedIds = cutAt < 0 ? [] : [...(/; schedules paused: (.*)$/.exec(T[cutAt] ?? "")?.[1] ?? "").matchAll(/\[([^\]\s]+)\]/g)].map((x) => x[1] ?? "");
+      const madeLine = (cutAt < 0 ? [] : T.slice(cutAt + 1)).filter((x) => x.startsWith("migrate: schedules made again") || x.startsWith("migrate: schedules none made again")).at(-1) ?? "";
       const madeIds = (/\[made: ([^\]]+)\]$/.exec(madeLine)?.[1] ?? "").split(" ").filter((x) => x !== "");
       const notes: string[] = [];
       // the copies on the new host pause first: whatever comes next, none runs with no lead
@@ -745,6 +726,11 @@ export const cmdMigrate = operation({
       const sched2 = notes.length > 0 ? `; schedules ${notes.join("; ")}` : "";
       // stopped before its cutover line: what it paused is not known
       const hint = cutAt < 0 ? `. Its schedules may still be paused on host ${names}: resume them there` : "";
+      if (wasLost) {
+        line(`recover failed; lead on host ${names} kept (the new lead ${now.agentId} on host ${now.name} ${head}${why ? `: ${why}` : ""}; it is ${gone})${sched2}`);
+        h.err(`mission: the new lead on host ${now.name} ${said}; it is ${gone}. The lead ${olds} is kept: its token works again when host ${names} is back${sched2}. What the new lead pushed to m-${m.s}, if anything, is on origin. To try again: mission start ${key} --host <host>\n`);
+        return 1;
+      }
       line(`migrate failed; lead on host ${names} resumed (the new lead ${now.agentId} on host ${now.name} ${head}${why ? `: ${why}` : ""}; it is ${gone})${sched2}`);
       h.err(`mission: the new lead on host ${now.name} ${said}; it is ${gone}. The lead ${olds} goes on as before: its token works again${sched2}${hint}. What the new lead pushed to m-${m.s}, if anything, is on origin\n`);
       return 1;
@@ -780,7 +766,9 @@ export const cmdMigrate = operation({
         // the new lead runs: the old token stays held until --finish sees its first turn (good: the old lead goes; bad: back)
       }
       if (finishing) {
-        const now = h.farLeadOf(key), old = h.parkedOf(key).filter((x) => x.serverId !== now?.serverId);
+        // the old lead: parked with its token held (a lead left parked after a host loss holds none)
+        const heldIds = h.heldOf(key).map((x) => x.agentId);
+        const now = h.farLeadOf(key), old = h.parkedOf(key).filter((x) => x.serverId !== now?.serverId && heldIds.includes(x.agentId));
         if (!now || old.length === 0) throw new Die(`${key} has no migrate to finish`);
         const turn = await firstTurn(now, 0);
         if (!turn) throw new Die(`the lead ${now.agentId.slice(0, 7)} on host ${now.name} has not ended a turn yet: try again later`);
@@ -790,8 +778,28 @@ export const cmdMigrate = operation({
       }
       from = h.farLeadOf(key);
       if (!from) throw new Die(`the lead of ${key} is not on another host: migrate moves a lead from one host to another`);
-      if (h.parkedOf(key).length > 0) throw new Die(`${key} has a parked lead: finish that first (mission migrate ${key} --finish, or mission retire ${key})`);
+      // a move not finished (its old lead parked with its token held) comes first. After a host loss, a lead left parked
+      // with no token (its host still down) does not stop another recover
+      const held2 = h.heldOf(key).map((x) => x.agentId);
+      if (h.parkedOf(key).some((x) => !lost || held2.includes(x.agentId))) throw new Die(`${key} has a parked lead: finish that first (mission migrate ${key} --finish, or mission retire ${key})`);
       const old0 = from;
+      // ---- 0. a recover: the lead's host is lost. Home's controller has not seen it for 2 min, and it does not answer
+      // twice, 5 s apart; a short blip must not make two leads ----
+      let ago = 0;
+      if (lost) {
+        if (!h.answers || !h.hostSeen) throw new Die("this command line cannot tell whether a host is down");
+        const seen = h.hostSeen(from.serverId), t0 = clock.currentTimeMillis();
+        if (!seen) throw new Die(`home's controller does not run (mission daemon status), so nothing says host ${from.name} is down: start it, then start again in 2 min`);
+        const stale = Math.round((t0 - seen.lookedAt) / 1000);
+        if (stale > 150) throw new Die(`home's controller has not looked at the hosts for ${stale} s (mission daemon status), so nothing says host ${from.name} is down`);
+        ago = Math.max(0, Math.round((t0 - (seen.seenAt ?? seen.since)) / 1000));
+        if (ago < 120) throw new Die(seen.seenAt !== null ? `host ${from.name} was seen ${ago} s ago; if it is down, start again in ${120 - ago} s` : `home's controller started ${ago} s ago and has not seen host ${from.name} since; if it is down, start again in ${120 - ago} s`);
+        const up = (await h.answers(from.serverId)) || (await new Promise((r) => setTimeout(r, 5000)), await h.answers(from.serverId));
+        if (up) {
+          await d.taken.run({ input: { m, me: "" } });
+          throw new Die(`host ${from.name} answers: its lead is live. To move it: mission migrate ${key} --host ${to}`);
+        }
+      }
       // ---- 1. preflight: one row each; a failed row leaves the lead as it was ----
       const rows: string[] = [];
       let bad = false;
@@ -804,8 +812,9 @@ export const cmdMigrate = operation({
       if (target && target.serverId === from.serverId) throw new Die(`the lead of ${key} is on host ${to} already`);
       row(`harness ${c.lead.split("/")[0]}: takes a system prompt and an HTTP MCP server`, TAKES_SYSTEM.includes(c.lead.split("/")[0] ?? "") ? "" : `it is ${c.lead}; a lead on another host needs one of ${TAKES_SYSTEM.join(", ")}`);
       const idle = (x: PortAgent | null | undefined): string => d.idleSays.run({ input: x });
-      const old = await agentOn(from);
-      row(`lead ${from.agentId.slice(0, 7)} on host ${from.name}: idle`, idle(old));
+      const old = lost ? null : await agentOn(from);
+      if (lost) row(`host ${from.name}: lost (no answer twice, 5 s apart; home last saw it ${ago} s ago)`, "");
+      else row(`lead ${from.agentId.slice(0, 7)} on host ${from.name}: idle`, idle(old));
       const bDir = old?.cwd ?? d.hostNote.run({ input: m }).checkout?.dir ?? "";
       // the new host's worktree, as a start makes it (the start finds its workspace again)
       let w = "", dir = "";
@@ -854,11 +863,12 @@ export const cmdMigrate = operation({
         else note(`login ${p}: own: host ${toName} signs in itself`);
       }
       for (const r of rows) h.say(`preflight ${r}`);
-      if (bad || !target) { h.err(`mission: the preflight failed; the lead on host ${from.name} is unchanged and goes on\n`); return 1; }
+      if (bad || !target) { h.err(`mission: the preflight failed; the lead on host ${from.name} is unchanged${lost ? "" : " and goes on"}\n`); return 1; }
       // ---- the schedules of the old lead (target: its agent) and of the mission (named "m: <slug> ·", as retire pauses
       // them): paused now, so none starts a turn while the move runs; moved to the new lead after its start, else resumed ----
-      TB = await P.host?.(old0.serverId).catch(() => undefined);
-      if (TB?.plans && TB.setPlan) {
+      TB = lost ? undefined : await P.host?.(old0.serverId).catch(() => undefined);
+      if (lost) h.say(`schedules: host ${from.name} is down, so its schedules are not read; when it answers, mission retire ${key} pauses them`);
+      else if (TB?.plans && TB.setPlan) {
         const all = await TB.plans().catch(() => null);
         if (all === null) { h.err(`mission: the schedules on host ${from.name} cannot be read; the lead there is unchanged and goes on\n`); return 1; }
         for (const s of all.filter((x) => x.status === "active" && ((x.target.type === "agent" && x.target.agentId === old0.agentId) || (x.name ?? "").startsWith(`m: ${m.s} ·`)))) {
@@ -869,17 +879,28 @@ export const cmdMigrate = operation({
       } else h.say(`schedules: host ${from.name} does not list its schedules here; none is moved`);
       // ---- 2. checkpoint: push m-<slug> on the old host (no other branch), then the new host fetches that exact sha ----
       const pushScript = `b=$(git rev-parse --abbrev-ref HEAD) || { echo "git failed"; exit 1; }; [ "$b" = '${branch}' ] || { echo "the lead works on $b, not ${branch}: a migrate moves a worktree lead"; exit 1; }; s=$(git status --porcelain) || { echo "git status failed"; exit 1; }; [ -z "$s" ] || { echo "uncommitted files: the lead commits them first"; exit 1; }; h=$(git rev-parse HEAD) || exit 1; git push -q origin "HEAD:refs/heads/$b" || { echo "push failed"; exit 1; }; [ "$(git ls-remote origin "refs/heads/$b" | cut -f1)" = "$h" ] || { echo "origin does not have $h"; exit 1; }; echo "pushed $b $h"`;
-      const push = await checkOn(from, pushScript, "120");
-      const pushed = /^pushed (\S+) ([0-9a-f]{40})$/m.exec(push.out);
-      if (push.rc !== 0 || !pushed || pushed[1] !== branch) { h.err(`mission: the push on host ${from.name} did not finish (${last(push.notRun ?? push.out)}); the lead there is unchanged and goes on\n`); return 1; }
-      const sha = pushed[2] ?? "";
+      let sha = "";
+      if (lost) {
+        // after a host loss: what origin has of the branch; C goes on from there
+        const got = await onC('git fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1" 2>/dev/null || { echo "origin has no $1, or the fetch failed: nothing to go on from"; exit 1; }; git rev-parse "origin/$1"', [branch]);
+        const at = /^([0-9a-f]{40})$/m.exec(got.out);
+        if (got.code !== 0 || !at) { h.err(`mission: host ${to} cannot go on from origin's ${branch} (${last(got.out)}); the lead on host ${from.name} is unchanged\n`); return 1; }
+        sha = at[1] ?? "";
+      } else {
+        const push = await checkOn(from, pushScript, "120");
+        const pushed = /^pushed (\S+) ([0-9a-f]{40})$/m.exec(push.out);
+        if (push.rc !== 0 || !pushed || pushed[1] !== branch) { h.err(`mission: the push on host ${from.name} did not finish (${last(push.notRun ?? push.out)}); the lead there is unchanged and goes on\n`); return 1; }
+        sha = pushed[2] ?? "";
+      }
       // C: that sha, with no commits of its own lost (its branch must be behind or at the sha), and the handoff in it
       const fetched = await onC('git fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1" || { echo "fetch failed"; exit 1; }; [ "$(git rev-parse "origin/$1")" = "$2" ] || { echo "origin/$1 is not $2"; exit 1; }; [ -z "$(git rev-list -1 HEAD --not "$2" --remotes=origin)" ] || { echo "the worktree has commits that $2 and origin have not"; exit 1; }; git cat-file -e "$2:docs/handoff/$3.md" 2>/dev/null || { echo "docs/handoff/$3.md is not in $2: the lead writes it, then migrate again"; exit 1; }; git checkout -q -B "$1" "$2" && git branch -q --set-upstream-to="origin/$1" && echo "at $2"', [branch, sha, m.s]);
-      if (fetched.code !== 0) { h.err(`mission: host ${to} cannot go on from ${sha} (${last(fetched.out)}); the lead on host ${from.name} is unchanged and goes on\n`); return 1; }
-      h.say(`checkpoint: ${branch} at ${sha} pushed on host ${from.name}, fetched on host ${to}`);
-      // ---- 3. cutover. First the old lead again: a message or a schedule can start a turn without the lock ----
-      const again = idle(await agentOn(old0));
-      const still = again === "" ? await checkOn(old0, `[ "$(git rev-parse HEAD)" = '${sha}' ] || { echo "it has commits after ${sha}"; exit 1; }; s=$(git status --porcelain) || exit 1; [ -z "$s" ] || { echo "it has uncommitted files"; exit 1; }; echo same`, "60") : null;
+      if (fetched.code !== 0) { h.err(`mission: host ${to} cannot go on from ${sha} (${last(fetched.out)}); the lead on host ${from.name} is unchanged${lost ? "" : " and goes on"}\n`); return 1; }
+      h.say(lost ? `checkpoint: ${branch} at ${sha} from origin, fetched on host ${to}; work on host ${from.name} that was not pushed is lost` : `checkpoint: ${branch} at ${sha} pushed on host ${from.name}, fetched on host ${to}`);
+      // ---- 3. cutover. A lost host is asked once more: one that is back keeps its lead ----
+      if (lost && (await h.answers?.(from.serverId))) { h.err(`mission: host ${from.name} answers again: its lead is live, and nothing changed. To move it: mission migrate ${key} --host ${to}\n`); return 1; }
+      // First the old lead again: a message or a schedule can start a turn without the lock
+      const again = lost ? "" : idle(await agentOn(old0));
+      const still = lost ? { rc: 0, out: "same" } : again === "" ? await checkOn(old0, `[ "$(git rev-parse HEAD)" = '${sha}' ] || { echo "it has commits after ${sha}"; exit 1; }; s=$(git status --porcelain) || exit 1; [ -z "$s" ] || { echo "it has uncommitted files"; exit 1; }; echo same`, "60") : null;
       if (again !== "" || !still || still.rc !== 0) { h.err(`mission: the lead on host ${from.name} moved on since the push (${again || last(still?.notRun ?? still?.out ?? "")}); it is unchanged and goes on. Migrate again when it is idle\n`); return 1; }
       // one writer: the old token is held (its calls get "moving"), then the new lead starts. A start that fails gives it back
       let n = 0;
@@ -892,9 +913,10 @@ export const cmdMigrate = operation({
         h.park(key, old0);
         // the paused schedules by id, so a later undo (--finish, another process) resumes only these, never one the human
         // had paused
-        line(`migrate: host ${old0.name} -> host ${to} (planned); lead ${old0.agentId} parked, its worktree ${bDir || "(not known)"} on host ${old0.name}; ${branch} at ${sha}${paused.length > 0 ? `; schedules paused: ${paused.map((s) => `${s.name ?? s.id} [${s.id}]`).join(", ")}` : ""}`);
+        if (lost) line(`host lost: host ${old0.name} -> host ${to}; lead ${old0.agentId} parked, its token held, its worktree ${bDir || "(not known)"} on host ${old0.name}; ${branch} at ${sha} from origin (work not pushed on host ${old0.name} is lost); home last saw host ${old0.name} ${ago} s ago, and it did not answer twice`);
+        else line(`migrate: host ${old0.name} -> host ${to} (planned); lead ${old0.agentId} parked, its worktree ${bDir || "(not known)"} on host ${old0.name}; ${branch} at ${sha}${paused.length > 0 ? `; schedules paused: ${paused.map((s) => `${s.name ?? s.id} [${s.id}]`).join(", ")}` : ""}`);
         h.say(`cutover: ${n} token(s) of host ${old0.name} held; the lead ${old0.agentId.slice(0, 7)} is parked`);
-        await d.hostStart.run({ input: { m, name: to, moved: { from: old0.name, branch, sha } } });
+        await d.hostStart.run({ input: { m, name: to, moved: { from: old0.name, branch, sha, lost } } });
         started = true;
       } catch (err) {
         const why = err instanceof Error ? err.message : String(err);
@@ -904,6 +926,12 @@ export const cmdMigrate = operation({
         await Promise.resolve(h.revokeLeads?.(key)).catch((e: unknown) => h.err(`mission: a token of the failed start may still be there (${e instanceof Error ? e.message : String(e)}): mission retire ${key} ends every token of it\n`));
         let back = 0;
         for (let i = 0; i < 2 && back === 0; i++) { try { back = releaseLeads(key); } catch { back = 0; } }
+        if (back > 0 && lost) {
+          h.unpark(old0.agentId);
+          note2(`recover failed; lead on host ${old0.name} kept (the start on host ${to} failed: ${why}); ${branch} at ${sha} is on origin`);
+          h.err(`mission: the start on host ${to} failed (${why}). The lead on host ${old0.name} is kept as before: its token works again when host ${old0.name} is back. Start again when host ${to} is fixed\n`);
+          return 1;
+        }
         if (back > 0) {
           h.unpark(old0.agentId);
           await resumeB();
@@ -920,6 +948,7 @@ export const cmdMigrate = operation({
         h.err(`mission: the start on host ${to} failed, and the token of the lead on host ${old0.name} could not be given back. That lead is parked with no token (its tools are gone); the work is on origin ${branch} at ${sha}.${still0 ? ` Its schedules stay paused on host ${old0.name}: ${still0}.` : ""} The mission's claims do not hold until a lead runs again. To go on: mission retire ${key} (it archives that lead and frees the claims), then mission start ${key} --host ${to} or --host ${old0.name}\n`);
         throw err;
       }
+      if (lost) h.say(`host lost: the old lead ${old0.agentId.slice(0, 7)} stays parked until host ${old0.name} answers; then mission retire ${key} archives it there and pauses its schedules. If host ${old0.name} is only cut off, its lead may still push to ${branch}: the new lead pulls and checks origin's ${branch} before each push, and never force-pushes`);
       // the paused schedules, made again for the new lead on the new host; one that cannot be stays paused on the old host
       const nw = h.farLeadOf(key);
       if (paused.length > 0) {
@@ -1199,6 +1228,47 @@ export const dirtyOf = operation({
   },
 });
 
+/** start <project/slug> [--host <name>|here]: a new lead from the handoff file; on the host its mission note names, or
+ *  the one given (here: this machine again, and the note says so). */
+export const cmdStart = operation({
+  label: "cmd.start",
+  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, hostStart, lfile, append, actor, moveLead },
+  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
+    let m = d.split.run({ input: a[0] });
+    const rest = a.slice(1), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
+    if (given === "" || (at < 0 ? rest.length > 0 : rest.length !== 2)) throw new Die("start takes <project/slug> [--host <name>|here]");
+    const onHost = given === null ? d.hostNote.run({ input: m }).name : given === "here" ? "" : given;
+    // the lead is on another host than the one given: a recover, if that host is lost (moveLead says when it is not)
+    const far0 = given !== null && given !== "here" ? d.host.get().farLeadOf?.(`${m.p}/${m.s}`) ?? null : null;
+    if (far0 && given !== null && far0.name !== given && far0.serverId !== given) return await d.moveLead.run({ input: { a: [`${m.p}/${m.s}`, "--host", given], lost: true } });
+    const free0 = onHost !== "" ? await d.lock.run({ input: m }) : null;
+    if (free0) {
+      try {
+        if (await d.taken.run({ input: { m, me: "" } })) return 1;
+        return await d.hostStart.run({ input: { m, name: onHost } });
+      } finally { await free0(); }
+    }
+    const no = await d.noHandoff.run({ input: m });
+    if (no !== "") throw new Die(no);
+    const free = await d.lock.run({ input: m });
+    try {
+      if (await d.taken.run({ input: { m, me: "" } })) return 1;
+      // back to this machine: the note says so, so the next start stays here too
+      if (given === "here") d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
+      m = await d.worktree.run({ input: m });
+      const { gen, prev } = await d.nextGen.run({ input: m });
+      await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }) } });
+      return 0;
+    } finally { await free(); }
+  },
+});
+
+export const cmdMigrate = operation({
+  label: "cmd.migrate",
+  depends: { moveLead },
+  run: (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => d.moveLead.run({ input: { a, lost: false } }),
+});
+
 /** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
@@ -1211,6 +1281,34 @@ export const cmdRetire = operation({
     else { if (a[0] === undefined) throw new Die("give <project>/<slug>"); m = d.split.run({ input: a[0] }); }
     // the human's (roles-build.3): a lead leaves it to the human
     d.gate.run({ input: { m, a: { cmd: "retire" } } });
+    // after a host loss: a lead runs on another host, and the old lead stays parked with no token. Then retire is the
+    // cleanup of the old lead only, once its host answers: archived there, its schedules there paused; the mission goes on
+    const key0 = `${m.p}/${m.s}`, live0 = h.farLeadOf?.(key0) ?? null, held0 = (h.heldOf?.(key0) ?? []).map((x) => x.agentId);
+    const left0 = live0 ? (h.parkedOf?.(key0) ?? []).filter((x) => x.serverId !== live0.serverId && !held0.includes(x.agentId)) : [];
+    if (live0 && left0.length > 0) {
+      const P0 = await d.paseo.get().open(), f0 = d.lfile.run({ input: m }), wait: FarLeadInfo[] = [];
+      for (const x of left0) {
+        const ask = h.answers ?? h.reachable;
+        if (!(await Promise.resolve(ask?.(x.serverId)).catch(() => false))) { wait.push(x); continue; }
+        const T = await P0.host?.(x.serverId).catch(() => undefined);
+        // its schedules first: Paseo completes the schedules of an archived agent
+        const notes: string[] = [];
+        for (const s of (await T?.plans?.().catch(() => null)) ?? []) {
+          if (s.status === "active" && ((s.target.type === "agent" && s.target.agentId === x.agentId) || (s.name ?? "").startsWith(`m: ${m.s} ·`))) await T?.setPlan?.(s.id, "pause").then(() => notes.push(s.name ?? s.id), () => notes.push(`${s.name ?? s.id} (not paused: pause it there by hand)`));
+        }
+        const done = await P0.archiveAgent(x.agentId).then(() => "archived", async () => {
+          const all = await T?.agents("all").catch(() => null);
+          return all && !all.some((y) => y.id === x.agentId) ? "gone already" : "";
+        });
+        if (done === "") { h.err(`mission: could not archive the old lead ${x.agentId.slice(0, 7)} on host ${x.name}\n`); wait.push(x); continue; }
+        h.unpark?.(x.agentId);
+        d.append.run({ input: { file: f0, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `host lost: host ${x.name} answers again; lead ${x.agentId} ${done} there; schedules paused there: ${notes.join(", ") || "none"}` } } });
+        h.say(`host ${x.name} answers again: the old lead ${x.agentId.slice(0, 7)} is ${done} there; schedules paused there: ${notes.join(", ") || "none"}`);
+      }
+      if (wait.length > 0) throw new Die(wait.map((x) => `host ${x.name} does not answer yet: the old lead ${x.agentId.slice(0, 7)} stays parked. Run mission retire ${key0} again when host ${x.name} is back. The lead on host ${live0.name} goes on`).join("\n"));
+      h.say(`the lead on host ${live0.name} (${live0.agentId.slice(0, 7)}) goes on: this retire ended only the old lead. To retire the mission: mission retire ${key0} again`);
+      return;
+    }
     const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open(), leads = await d.leadsOf.run({ input: m }), ids = leads.map((l) => l.id);
     for (const l of leads) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
     // a lead on another host: its token goes first, before anything that can fail, so a half retire leaves no lead that

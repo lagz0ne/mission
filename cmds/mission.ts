@@ -246,7 +246,13 @@ else {
       // a retire's token files on a host go by a terminal there (server/host-sender.ts senderTerm)
       senderTerm(cfg, env), managedVerifier(cfg, env)),
   });
-  const app = mission({ cfg, host: hostOf({ backend }), paseo: paseoLink({ opener: daemon }) });
+  // a recover after a host loss asks the lost host again, also when it missed lately (linkAgain)
+  const backendAll = resource({
+    label: "host.answers",
+    depends: { b: backend },
+    factory: ({ b }) => ({ ...b, answers: (sid: string) => withinAgain(sid).then(async (l) => { await l.close(); return true; }, () => false) }),
+  });
+  const app = mission({ cfg, host: hostOf({ backend: backendAll }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none
   const t = tele === null ? null : telemetry({ conf: tele, spoolHost: spoolOf({ backend: spoolDisk }) });
   // MISSION_NOW (seconds since 1970) fixes the clock, for the tests that run this program

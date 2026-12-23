@@ -152,6 +152,11 @@ export interface Host {
   termOn?(serverId: string, cwd: string, workspaceId: string): Promise<{ run: (script: string, args: string[], input: string) => Promise<{ code: number | null; out: string }>; close: () => Promise<void> }>;
   /** whether the host (its serverId) answers through the home daemon's host link now */
   reachable?(serverId: string): Promise<boolean>;
+  /** whether the host answers now, asked even when it missed lately (a recover after a host loss asks twice) */
+  answers?(serverId: string): Promise<boolean>;
+  /** what home's controller saw of a host (server/lead-mcp.ts LeadState): when it was last online at a look (null: not
+   *  since the controller started), when the controller started, and its last look. Epoch ms; null: no controller */
+  hostSeen?(serverId: string): { seenAt: number | null; since: number; lookedAt: number } | null;
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
   flock(path: string, wait: number, shared?: boolean): Promise<"busy" | (() => Promise<void>)>;
   out(text: string): void;
