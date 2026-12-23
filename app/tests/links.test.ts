@@ -247,6 +247,16 @@ test("Mission's own pages stay in the tab, and the rest of the web is the browse
 
   expect(place("https://mission.test/agents/a2")).toEqual({ kind: "route", to: "/agents/a2" });
   expect(place("/terminals/t1?space=w1")).toEqual({ kind: "route", to: "/terminals/t1?space=w1" });
+  // a terminal page said by an agent on another host, with no host: that agent's host; one with a host keeps it
+  expect(place("/terminals/t1?space=w3", "a3")).toEqual({
+    kind: "route",
+    to: "/terminals/t1?space=w3&host=far",
+  });
+  expect(place("/terminals/t1?space=w3&host=other", "a3")).toEqual({
+    kind: "route",
+    to: "/terminals/t1?space=w3&host=other",
+  });
+  expect(place("/terminals/t1", "a3")).toEqual({ kind: "route", to: "/terminals/t1?host=far" });
 
   expect(place("https://example.com/x")).toEqual({ kind: "web" });
   expect(place("mailto:someone@example.com")).toEqual({ kind: "web" });

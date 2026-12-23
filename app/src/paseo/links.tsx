@@ -171,6 +171,12 @@ export const paseoLinks = resource({
     const hostOf = (agent: string) =>
       Object.hasOwn(homes.get(), agent) ? (homes.get()[agent] ?? "") : "";
 
+    /** A Mission path's search with a host added after its own values, which stay as written. */
+    const hostAdded = (search: string, host: string) => {
+      const added = text.search({ host }).slice(1);
+      return search ? `${search}&${added}` : `?${added}`;
+    };
+
     /** A host's page; this daemon's: its agents. */
     const homeOf = (server: string) => (far(server) ? `/hosts/${enc(server)}` : "/agents");
 
@@ -359,7 +365,9 @@ export const paseoLinks = resource({
 
       const top = url.pathname.split("/")[1] ?? "";
       if (missionRoots.has(top)) {
-        return { kind: "route", to: url.pathname + url.search };
+        // a terminal page with no host, said by an agent on another host: that host's terminal (term-links gap 2)
+        const away = top === "terminals" && !url.searchParams.get("host") ? hostOf(from) : "";
+        return { kind: "route", to: url.pathname + (away ? hostAdded(url.search, away) : url.search) };
       }
 
       return paseoPlace(url.pathname, url.search) ?? filePlace(raw, from, folder);
