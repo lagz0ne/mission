@@ -20,7 +20,7 @@ The owner of a leg is the writer of its winning now line. No assign step.
 
 Grants = the mode cap in the config file + part 5 of the doer brief (what needs the human's yes).
 Example cap: doerModes: ["auto", "acceptEdits"]. A mode above the cap is an ask leg.
-In auto and auto-review, the mission lead decides tool prompts on every harness and host. Review the full action against the brief. A path outside the worktree or a path Mission cannot resolve does not by itself require human approval. In other modes the worktree restriction still applies. Part 5 of the brief continues to reserve actions for the human.
+Decide tool prompts in Claude auto or explicit auto-review after checking the full action against the brief. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases. Part 5 of the brief continues to reserve actions for the human.
 The lead cannot widen the grants by changing the doer's mode.
 
 ## How mission knows who calls
@@ -46,7 +46,7 @@ The lead cannot widen the grants by changing the doer's mode.
 
 ## Beside the table
 
-- Start each doer in auto mode, inside the cap: the fastest prompt is one that never shows.
+- Start each doer inside the cap with Claude auto or Codex auto-review: the fastest prompt is one that never shows.
 - One "Waiting on you" list: ask legs and prompts outside the grants, for all missions. It changes CLI output: needs Duke's yes.
 - A doer idle past the cache lifetime with a big context is replaced; the new one starts from the brief and the Memory block of memory.md.
 - A word from the human to the doer is saved once as a human: note (memory.md).

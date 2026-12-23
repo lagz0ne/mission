@@ -110,6 +110,12 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     // the accounts of the home: a lead starts there, and its usage is the home's to say
     ...(home.providerBases ? { providerBases: () => home.providerBases!() } : {}),
     ...(home.usage ? { usage: () => home.usage?.() ?? Promise.resolve([]) } : {}),
+    // Workspace IDs may overlap. Resolve permission profiles by the exact agent from the complete roster.
+    agentProviderBases: async (id) => {
+      const p = agentsAt.get(id);
+      if (!uniquelyLocal.has(id) || !p || down.size) return {};
+      return p.agentProviderBases ? p.agentProviderBases(id) : await p.providerBases?.() ?? {};
+    },
     localAgent: async (id) => {
       const p = agentsAt.get(id);
       return uniquelyLocal.has(id) && !!p && (p.localAgent ? p.localAgent(id) : true);

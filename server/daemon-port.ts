@@ -49,7 +49,7 @@ export function diffFiles(text: string): { files: string[]; unsure: boolean } {
 }
 /** The files a prompt would touch, as its structured detail or input names them (an edit, a write, a read; Claude's
  *  file_path, notebook_path or path; a shell's folder, Codex's input.cwd; each file of a Codex patch, whose edit names its
- *  first file only, and the place a move goes, "Moved to:"). Manual modes use these paths to check the worktree. */
+ *  first file only, and the place a move goes, "Moved to:"). Modes without verified review use these paths to check the worktree. */
 const pathsOf = (p: any): { paths?: string[]; unsure?: true } => {
   const diff = typeof p?.detail?.unifiedDiff === "string" ? diffFiles(p.detail.unifiedDiff) : { files: [], unsure: false };
   // Codex's move notice is the whole of its newString ("\n\nMoved to: <path>"); the words in an edit's text are no move
@@ -67,7 +67,7 @@ const agentOf = (a: any): PortAgent => ({
   ...(typeof a.lastUserMessageAt === "string" ? { lastUserMessageAt: a.lastUserMessageAt } : {}),
   // its open permission prompts, for mission doer answer
   ...(Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0
-    ? { asks: a.pendingPermissions.map((p: any) => ({ id: String(p.id), name: String(p.name ?? ""), kind: String(p.kind ?? ""), ...(typeof p.title === "string" ? { title: p.title } : {}), ...pathsOf(p) })) } : {}),
+    ? { asks: a.pendingPermissions.map((p: any) => ({ id: String(p.id), ...(typeof p.provider === "string" ? { provider: p.provider } : {}), name: String(p.name ?? ""), kind: String(p.kind ?? ""), ...(typeof p.title === "string" ? { title: p.title } : {}), ...pathsOf(p) })) } : {}),
   // busy: a turn runs or is queued, a permission is open, it waits on other agents, or work of its own runs in the background.
   // A schedule that targets the agent is a heartbeat item of its background work: not work that runs (the migrate proof,
   // scripts/ops-migrate.ts: a lead with a schedule was never idle)

@@ -205,7 +205,7 @@ export interface PortAgent {
   inputTokens?: number;
   /** its open permission prompts (Paseo's pendingPermissions): each its request id, tool name, kind, title and the files
    *  it names (its detail or input); unsure: a change whose files it cannot read in full (a quoted name in its diff) */
-  asks?: { id: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean }[];
+  asks?: { id: string; provider?: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean }[];
 }
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
 export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
@@ -300,6 +300,8 @@ export interface PaseoPort {
   heartbeat?(h: { account: string; model: string; thinking: string; dir: string; prompt: string; owner: string }): Promise<string>;
   /** the providers the daemon has turned on (Paseo's providers snapshot): the accounts a lead there can move to */
   providers?(): Promise<string[]>;
+  /** Profile bases on the daemon that owns this exact agent. */
+  agentProviderBases?(id: string): Promise<Record<string, string>>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
   providerBases?(): Promise<Record<string, string>>;
   /** whether messages wait in an agent's queue, or its queue is held (Paseo's listAgentQueue) */

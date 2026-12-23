@@ -83,6 +83,8 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       try { return await f(...a); } finally { h.calls--; h.last = Date.now(); if (h.retired > 0) arm(h); }
     };
     return {
+      localAgent: w(async (id: string) => p.localAgent ? p.localAgent(id) : true),
+      agentProviderBases: w(async (id: string) => p.agentProviderBases ? p.agentProviderBases(id) : await p.providerBases?.() ?? {}),
       providerBases: w(async (workspace?: string) => {
         const target = workspace && p.workspacePort ? await p.workspacePort(workspace) : p;
         return await target.providerBases?.() ?? {};

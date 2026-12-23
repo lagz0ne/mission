@@ -67,7 +67,7 @@ export function pickDoer(live: readonly PortAgent[], id: string, key: string): P
 }
 /** The open prompt an answer is for: the one named by --ask (its whole id: a start of one could name a newer prompt once
  *  the one meant went), or the only one. */
-export function pickAsk(d: PortAgent, ask: string, key: string): { id: string; name: string; kind: string; title?: string; paths?: string[] } {
+export function pickAsk(d: PortAgent, ask: string, key: string): NonNullable<PortAgent["asks"]>[number] {
   const all = d.asks ?? [], list = all.map((x) => `${x.id} (${x.title ?? x.name})`).join(", ");
   if (all.length === 0) die(`doer ${short(d.id)} of ${key} has no open prompt`);
   const hit = ask === "" ? all.slice(0, 1) : all.filter((x) => x.id === ask);
@@ -97,9 +97,9 @@ export function inside(path: string, dir: string): boolean {
 }
 /** "" when the lead may give this verdict to the prompt, else the line that refuses it. Allow of a mode change or of a
  *  plan (its approval leaves plan mode) is the human's (roles.md: a bypass mode goes to the human as an ask leg), as is
- *  allow of a file outside the doer's folder in manual modes (roles.md: inside the mission's worktree); allow does not answer a question. */
+ *  allow of a file outside the doer's folder outside review modes (roles.md: inside the mission's worktree); allow does not answer a question. */
 export function answerSays(ask: { kind: string; paths?: string[]; unsure?: boolean }, allow: boolean, key: string, d: { id: string; cwd: string; mode?: string | null }, name: string): string {
-  if (!allow || leadReviewsTool(d.mode, ask.kind)) return "";
+  if (!allow) return "";
   const human = (what: string): string => `doer ${short(d.id)} asks ${what} (${name}): that is the human's. Add an ask leg: mission leg ${key} ask-doer ask "doer prompt ${name}: <why>"`;
   const out = (ask.paths ?? []).find((p) => !inside(p, d.cwd));
   if (ask.kind === "mode" || ask.kind === "plan") return human(ask.kind === "plan" ? "to leave plan mode" : "for a mode change");
@@ -325,7 +325,7 @@ async function doerAnswer(c: Ctx, m: Mission, verdict: string, why: string, f: R
   // labels are the agent's own to set: only a doer who.ts knows (its tag, the Doer: line, or its lead made it) gets an answer
   if (whoIs(c, m, { id: d.id, tty: false }).role !== "doer") die(`agent ${short(d.id)} of ${key} is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first`);
   if (P.answerAgent === undefined) return die("this link to Paseo cannot answer a doer's prompt");
-  const ask = pickAsk(d, f.ask ?? "", key), name = ask.title ?? ask.name, says = answerSays(ask, verdict === "allow", key, d, name);
+  const ask = pickAsk(d, f.ask ?? "", key), name = ask.title ?? ask.name, says = verdict === "allow" && await leadReviewsTool(P, d, ask) ? "" : answerSays(ask, verdict === "allow", key, d, name);
   if (says !== "") die(says);
   await P.answerAgent(d.id, ask.id, { allow: verdict === "allow", why });
   decided(c, m, `doer ${d.id} answer ${verdict} ${name}: ${why}`);

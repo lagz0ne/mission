@@ -46,8 +46,25 @@ export async function doerMode(port: ProviderPort, workspace: string, request: D
   return mode;
 }
 
-/** Auto-mode tool prompts are the mission lead's decision, regardless of harness or host.
- * This only applies to an explicit answer, never a plan, mode switch or question. */
-export function leadReviewsTool(mode: string | null | undefined, kind: string): boolean {
-  return kind === "tool" && (mode === "auto" || mode === "auto-review");
+interface ReviewPort extends ProviderPort {
+  agentProviderBases?(id: string): Promise<Record<string, string>>;
+}
+
+/** Use the daemon answering this prompt. A workspace lookup must never fall back to home on failure. */
+export async function leadReviewsTool(port: ReviewPort, doer: {
+  id: string; workspaceId: string | null; mode?: string | null; provider?: string;
+}, ask: { kind: string; provider?: string }): Promise<boolean> {
+  if (ask.kind !== "tool") return false;
+  if (doer.mode === "auto-review") return true;
+  if (doer.mode !== "auto" || !doer.provider) return false;
+  // Permission requests can outlive a provider switch. Both identities must agree.
+  const ids = ask.provider === undefined ? [doer.provider] : [doer.provider, ask.provider];
+  if (ids.some(id => !id || id.includes("/") || id === "codex")) return false;
+  if (ids.every(id => id === "claude")) return true;
+  try {
+    const bases = port.agentProviderBases ? await port.agentProviderBases(doer.id)
+      : doer.workspaceId && port.workspacePort ? await (await port.workspacePort(doer.workspaceId)).providerBases?.()
+      : await port.providerBases?.(doer.workspaceId ?? undefined);
+    return !!bases && ids.every(id => providerFamily(id, bases) === "claude");
+  } catch { return false; }
 }

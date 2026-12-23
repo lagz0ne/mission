@@ -29,7 +29,7 @@ const DOER_MODES: readonly string[] = ["auto", "acceptEdits", "auto-review"];
 export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\" | --third \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
 const FLAGS: Readonly<Record<string, readonly string[]>> = { start: ["--model", "--effort", "--mode", "--second", "--third", "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
 interface DoerArgs { sub: string; key: string; text: string; more: string; f: Record<string, string> }
-type Ask = { id: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean };
+type Ask = { id: string; provider?: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean };
 
 /** The words of a doer command: its sub command, the mission, its one text (the brief of start, the why of stop, the
  *  verdict of answer), the next (the why of answer) and its flags. */
@@ -437,13 +437,12 @@ export const inside = operation({
 });
 
 /** The refusals of an allow: of a mode change or a plan (its approval leaves plan mode), the human's (roles.md: a bypass
- *  mode goes to the human as an ask leg); in manual modes, of a file outside the doer's folder (roles.md: inside the mission's
+ *  mode goes to the human as an ask leg); outside review modes, of a file outside the doer's folder (roles.md: inside the mission's
  *  worktree), the human's; of a question, which allow does not answer. */
 export const allowSays = operation({
   label: "doer.allowSays",
   depends: { inside },
   run: (d, { input: { key, ask, doer, far } }: Operation.Ctx<{ key: string; ask: Ask; doer: PortAgent; far?: Far | null }>): void => {
-    if (leadReviewsTool(doer.mode, ask.kind)) return;
     const id = doer.id.slice(0, 7), name = ask.title ?? ask.name, out = far ? undefined : (ask.paths ?? []).find((p) => !d.inside.run({ input: { path: p, dir: doer.cwd } }));
     const human = (what: string): Die => new Die(`doer ${id} asks ${what} (${name}): that is the human's. Add an ask leg: mission leg ${key} ask-doer ask "doer prompt ${name}: <why>"`);
     if (ask.kind === "mode" || ask.kind === "plan") throw human(ask.kind === "plan" ? "to leave plan mode" : "for a mode change");
@@ -474,7 +473,7 @@ export const doerAnswer = operation({
     if (!farKnown && d.whoIs.run({ input: { m, id: doer.id, tty: false } }).role !== "doer") throw new Die(`agent ${doer.id.slice(0, 7)} of ${key} is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first`);
     if (P.answerAgent === undefined) throw new Die("this link to Paseo cannot answer a doer's prompt");
     const ask = d.pickAsk.run({ input: { doer, ask: f.ask ?? "", key } }), name = ask.title ?? ask.name;
-    if (verdict === "allow") d.allowSays.run({ input: { key, ask, doer, far } });
+    if (verdict === "allow" && !await leadReviewsTool(P, doer, ask)) d.allowSays.run({ input: { key, ask, doer, far } });
     await P.answerAgent(doer.id, ask.id, { allow: verdict === "allow", why }).catch((e: unknown) => { throw new PaseoFail(e); });
     d.decided.run({ input: { m, said: `doer ${doer.id} answer ${verdict} ${name}: ${why}` } });
     d.host.get().say(`doer ${doer.id} of ${key}: ${verdict} ${name} (${ask.id})`);

@@ -205,6 +205,18 @@ describe("the socket", () => {
     expect(said).toBe("a word\n".repeat(4));
     await s.close(); stop();
   });
+  test("review mode keeps the owner check and agent-specific provider resolution over the socket", async () => {
+    const path = join(dir, "review.sock");
+    const stop = await serveSocket(path, async () => ({ ...fakePort(STATE, NOW),
+      localAgent: async id => id === "worker",
+      agentProviderBases: async id => ({ review: id === "worker" ? "codex" : "claude" }) }));
+    const client = await socketPort(path);
+    try {
+      expect(VERSION).toBeGreaterThan(5);
+      expect(await client.port.localAgent?.("duplicate")).toBe(false);
+      expect(await client.port.agentProviderBases?.("worker")).toEqual({ review: "codex" });
+    } finally { await client.close(); stop(); }
+  });
   test("after the socket is gone, each request fails at once", async () => {
     const path = join(dir, "j.sock"), stop = await serveSocket(path, port, () => {}, async () => 0);
     const s = await socketPort(path);

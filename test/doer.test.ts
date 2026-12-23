@@ -50,7 +50,7 @@ describe("the rules of a mission name one doer", () => {
       expect(core).toContain("\nRun it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n");
       expect(core).toContain("\n  start: the mission and the brief; for another independent ready leg, give second or third with its reason. Then subscribe to it with Paseo's subscribe_agent.\n");
       expect(core).toContain("\n  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With multiple doers, give id.\n");
-      expect(core).toContain("\nDecide tool prompts for doers in auto or auto-review on any harness or host. Read the full action and check it against the brief. A path outside the worktree alone needs no human approval. In other modes, allow only work inside the worktree.\n");
+      expect(core).toContain("\nDecide tool prompts in Claude auto or explicit auto-review after checking the full action against the brief. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases.\n");
       expect(core).toContain("\nA step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n");
       expect(core).toContain("next independent assigned leg");
       expect(core).not.toContain("notifyOnFinish");

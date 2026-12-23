@@ -48,14 +48,14 @@ const tagsOn: string[] = [], failOn = new Set<string>();
 const hostView = (sid: string): PaseoPort => {
   const base = fake();
   const no = (what: string): void => { if (failOn.has(what)) throw new Error(`${what}: the daemon of ${sid} erred`); };
-  return { ...base, agents: async () => { no("agents"); return (await base.agents("all")).filter((a) => onHost.get(a.id) === sid); }, workspaces: async () => (await base.workspaces("all")).filter((w) => w.metadata["mission.host"] === sid),
+  return { ...base, providerBases: async () => ({ review: "claude", farCodex: "codex" }), agents: async () => { no("agents"); return (await base.agents("all")).filter((a) => onHost.get(a.id) === sid); }, workspaces: async () => (await base.workspaces("all")).filter((w) => w.metadata["mission.host"] === sid),
     run: async (r) => { const id = await base.run(r); onHost.set(id, sid); return id; },
     setAgentMetadata: async (id, md) => { tagsOn.push(`${sid} ${id} ${JSON.stringify(md).match(/"role":"(\w+)"/)?.[1] ?? "?"}`); return base.setAgentMetadata(id, md); },
     setAgent: async (id, ch) => { no("setAgent"); return base.setAgent?.(id, ch); } };
 };
 let failProfile = false;
 const fake = (): PaseoPort => ({
-  providerBases: async () => { if (failProfile) throw new Error("offline"); return { review: "codex" }; },
+  providerBases: async () => { if (failProfile) throw new Error("offline"); return { review: "codex", local: "claude", farCodex: "claude", loop: "loop" }; },
   workspacePort: async (id) => ({ ...fake(), providerBases: async () => ({ review: id.endsWith("-d2") ? "claude" : "codex" }) }),
   host: async (sid: string) => { if (!hosts.has(sid)) throw new Error(`no host ${sid} is connected to this daemon`); return hostView(sid); },
   agents: async () => agents.filter((a) => a.status !== "archived"),
@@ -283,7 +283,7 @@ test("stop: each open stream of the doer's legs gets a line, then its turn ends,
   expect(decided("one").slice(-2)).toEqual(["decided: doer one-1doer-aaaa stop: the leg moved", "decided: doer one-2doer-aaaa stop: by the lead"]);
 });
 
-test("answer: the doer's open prompt, allowed or denied with a reason; the lead decides auto tool prompts across harnesses; allow does not answer a question", async () => {
+test("review mode answer: the doer's open prompt, allowed or denied with a reason; the lead decides only verified review tool prompts; allow does not answer a question", async () => {
   const how = "give allow or deny: mission doer answer proj/one allow|deny \"<why>\"";
   await said("one-lead", ["doer", "answer", "proj/one"], how);
   await said("one-lead", ["doer", "answer", "proj/one", "yes", "fine"], how);
@@ -327,12 +327,20 @@ test("answer: the doer's open prompt, allowed or denied with a reason; the lead 
   const doers = agents.filter(a => a.id.endsWith("-3doer-aaaa"));
   for (const [provider, mode, prompt] of [
     ["claude", "auto", "perm-e5"], ["codex", "auto-review", "perm-j0"],
-    ["review-profile", "auto-review", "perm-g7"], ["opencode", "auto", "perm-h8"],
+    ["review-profile", "auto-review", "perm-g7"], ["review", "auto", "perm-h8"],
   ] as const) {
-    for (const a of doers) { a.provider = provider; a.mode = mode; }
+    for (const a of doers) { a.provider = provider; a.mode = mode; a.workspaceId = "beside-d2"; }
     const answer = await both("one-lead", ["doer", "answer", "proj/one", "allow", "reviewed the build inputs", "--ask", prompt]);
     expect(answer.calls).toEqual([`answer one-3doer-aaaa ${prompt} {"allow":true,"why":"reviewed the build inputs"}`]);
     expect(decided("one").at(-1)).toContain("reviewed the build inputs");
+  }
+  for (const provider of ["codex", "review", "opencode", "loop", undefined, "local"]) {
+    for (const a of doers) { a.provider = provider; a.mode = "auto"; a.workspaceId = null; }
+    failProfile = provider === "local";
+    try {
+      await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-e5"], human(`for ${proj}-other/a.ts, outside its folder ${proj}`, "Edit"));
+      await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-j0"], human("for a change whose files mission cannot read in full", "CodexFileChange"));
+    } finally { failProfile = false; }
   }
   // A manual or unknown mode keeps the existing path checks.
   for (const a of doers) a.mode = null;
@@ -560,7 +568,7 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
   }
 }, 30_000);
 
-test("a far mission's doer (doer-far): answer finds it on the lead's host by its tag or its far lead as parent; the lead decides auto file prompts; a doer here is not the far lead's", async () => {
+test("review mode on a far mission's doer (doer-far): answer finds it on the lead's host by its tag or its far lead as parent; the lead decides review file prompts; a doer here is not the far lead's", async () => {
   const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1" };
   agents.push(lead);
   onHost.set("far-lead", "far");
@@ -583,6 +591,14 @@ test("a far mission's doer (doer-far): answer finds it on the lead's host by its
     bare.status = "archived";
     for (const [n, x] of [["31", doer("one-31far-aaaa", {}, { mission: { key: "proj/one", project: "proj", slug: "one", role: "doer", by: "far-lead" } })], ["32", doer("one-32far-aaaa", { "paseo.parent-agent-id": "far-lead" }, {})]] as const) {
       agents.push(x);
+      x.mode = "auto";
+      for (const provider of ["codex", "farCodex", "missing"]) {
+        x.provider = provider;
+        const before = log.length;
+        expect((await app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-w1"])).err).toContain("on host far");
+        expect(log.length).toBe(before);
+      }
+      x.provider = n === "31" ? "review" : "farCodex";
       x.mode = n === "31" ? "auto" : "auto-review";
       const allowFile = await app1(["doer", "answer", "proj/one", "allow", "reviewed this edit", "--ask", "perm-w1"]);
       expect(allowFile.code).toBe(0);
