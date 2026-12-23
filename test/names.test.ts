@@ -99,6 +99,10 @@ describe("names.json, read", () => {
     // a file system that ignores case: Gym.jsonl is found as gym.jsonl, though the listing has Gym.jsonl
     const ci = { exists: (p: string) => p.toLowerCase() === "/led/create/gym.jsonl", list: (p: string) => ({ "/": ["led"], "/led": ["create"], "/led/create": ["Gym.jsonl"] })[p] ?? null };
     expect(maybeThere(ci, "/led/create/gym.jsonl")).toBe(true);
+    const hidden = { exists: (p: string) => ["/projects", "/projects/create", "/projects/create/docs", "./../create", "./../create/docs"].includes(p),
+      list: (p: string) => ({ "/": ["Projects"], ".": ["other"] })[p] ?? null };
+    expect(maybeThere(hidden, "../create/docs/handoff/gym.md")).toBe(true);
+    expect(maybeThere(hidden, "/projects/create/docs/handoff/gym.md")).toBe(true);
     expect(() => parseNames(j({ "create/reporter": { key: "create/x" } }))).toThrow("a reporter has no other name");
     expect(() => parseNames(j({ "create/x": { key: "create/reporter" } }))).toThrow("a reporter has no other name");
   });

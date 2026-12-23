@@ -88,10 +88,14 @@ export function maybeThere(look: { exists(p: string): boolean; list(p: string): 
   if (look.exists(path)) return true;
   let at = path.startsWith("/") ? "" : ".";
   for (const part of path.split("/").filter((x) => x !== "" && x !== ".")) {
+    // Keep .. literal so the filesystem follows symlinks before walking up. A prefix may resolve
+    // under different casing even when a later inaccessible folder hides the complete path.
+    const next = `${at}/${part}`;
+    if (part === ".." || look.exists(next)) { at = next; continue; }
     const l = look.list(at === "" ? "/" : at);
     if (l === null) return true;
     if (!l.includes(part)) return false;
-    at = `${at}/${part}`;
+    at = next;
   }
   return true;
 }
