@@ -50,7 +50,7 @@ import {
   type Model,
   type Pick,
 } from "./tune";
-import { ContextRing, Working } from "./working";
+import { ContextRing, Working, type Work } from "./working";
 
 // The message box, as Paseo's own: one rounded box, the words on top; under them add, the agent's model (it opens the
 // agent's settings), and send, which is stop while the agent works and the box is empty. / at the start and @ in a
@@ -186,11 +186,13 @@ function ResolveMessage({
 /** Resolve the agent once for the turn, its controls and its context. A stale host keeps its last usage only. */
 export function Composer({
   agent,
+  dock,
   phoneAction,
   to,
   focus,
 }: {
   agent: string;
+  dock?: (work: Work) => ReactNode;
   phoneAction?: ReactNode;
   /** who gets the words, in the box's hint (ChatBody) */
   to?: string;
@@ -215,17 +217,21 @@ export function Composer({
     return { row: remote, stale: out };
   };
   const { row, stale } = resolve();
-  const since = !stale && row?.status === "running" ? (row.turnSince ?? "") : null;
+  const turn = () => (!stale && row?.status === "running" ? (row.turnSince ?? "") : null);
+  const since = turn();
   return (
-    <MessageBox
-      agent={agent}
-      phoneAction={phoneAction}
-      since={since}
-      row={row}
-      server={server}
-      to={to}
-      focus={focus}
-    />
+    <>
+      {dock ? dock({ agent, since }) : <Working agent={agent} since={since} />}
+      <MessageBox
+        agent={agent}
+        phoneAction={phoneAction}
+        since={since}
+        row={row}
+        server={server}
+        to={to}
+        focus={focus}
+      />
+    </>
   );
 }
 
@@ -347,8 +353,6 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
   return (
     <form
       data-composer
-      // pt-1 sets how far the working line floats up over what lies above (working.tsx); the chat column's pb-6
-      // (chat-screen.tsx) and the ask bar's pb-6 (chats/mission-chat.tsx AskBar) are room for it
       className="shrink-0 px-6 pt-1 pb-3 max-sm:px-2 max-sm:pb-2"
       onSubmit={(event) => {
         event.preventDefault();
@@ -370,8 +374,6 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
         data-composer-column
         className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl"
       >
-        {/* first: the strip floats up from here over the chat's foot, never over what the column holds */}
-        <Working agent={agent} since={since} />
         <SubmittedMessage agent={agent} draft={draft} resolve={resolve} />
         <Pictures agent={agent} />
         <div

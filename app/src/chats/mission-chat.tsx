@@ -37,6 +37,7 @@ import { peerCalls } from "@/paseo/peer";
 import { Subject } from "@/paseo/permits";
 import { MissionSpace } from "@/paseo/spaces-screen";
 import { listKit, terminalList } from "@/paseo/terminals";
+import { Working, type Work } from "@/paseo/working";
 import { keys } from "@/shell/keys";
 import {
   activeDays,
@@ -372,7 +373,13 @@ function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }
 const openQuestion = data({ label: "chat.openQuestion", initial: "" });
 
 /** The controls scroll together. The answer stays the width of the chat, outside that scroll. */
-function AskBar({ project, slug, lead, children }: Key & { lead: string; children?: ReactNode }) {
+function AskBar({
+  project,
+  slug,
+  lead,
+  work,
+  children,
+}: Key & { lead: string; work: Work; children?: ReactNode }) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const asks = (mission?.legs ?? []).filter((leg) => leg.state === "ask");
   const prefix = useId();
@@ -384,21 +391,18 @@ function AskBar({ project, slug, lead, children }: Key & { lead: string; childre
   }));
 
   return (
-    <div data-over-box className="min-w-0 shrink-0 border-t pb-6 not-has-[:is(button,a)]:hidden">
-      <div className="mx-auto min-w-0 max-w-[30rem] md:max-w-3xl">
-        <div
-          data-chat-items
-          className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain px-6 py-1.5 max-sm:px-3"
-        >
-          {panels.length ? (
-            <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1.5">
-              {panels.map(({ ask, id }) => (
-                <AskLine key={id} ask={ask} id={id} expanded={id === active} />
-              ))}
-            </ol>
-          ) : null}
-          {children}
-        </div>
+    <div data-over-box className="min-w-0 shrink-0 not-has-[:is(button,a,[data-working])]:hidden">
+      <Working {...work}>
+        {panels.length ? (
+          <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1.5">
+            {panels.map(({ ask, id }) => (
+              <AskLine key={id} ask={ask} id={id} expanded={id === active} />
+            ))}
+          </ol>
+        ) : null}
+        {children}
+      </Working>
+      <div className="mx-auto max-w-[30rem] md:max-w-3xl">
         {panels.map(({ ask, id, text }) => (
           <div
             key={id}
@@ -604,12 +608,18 @@ function Chats({
           <ChatBody
             agent={lead}
             phoneAction={openBrief}
-            dock={
-              <AskBar project={project} slug={slug} lead={lead}>
-                <AtWork doer={doer} server={doerServer} project={project} slug={slug} onDoer={openDoer} />
+            dock={(work) => (
+              <AskBar work={work} project={project} slug={slug} lead={lead}>
+                <AtWork
+                  doer={doer}
+                  server={doerServer}
+                  project={project}
+                  slug={slug}
+                  onDoer={openDoer}
+                />
                 <OwnedTerms project={project} slug={slug} />
               </AskBar>
-            }
+            )}
           />
         </div>
         <DoerOver project={project} slug={slug} lead={lead} doer={doer} how={how} known={known} />
@@ -694,9 +704,9 @@ function DoerScreen({ project, slug, lead, doer, main }: Key & { lead: string; d
         // in the main place the keys go on in the doer's box; full screen on a phone, on ‹ Lead (no keyboard pops up)
         focus={main}
         dock={
-          main ? (
-            <AskBar project={project} slug={slug} lead={lead} />
-          ) : undefined
+          main
+            ? (work) => <AskBar work={work} project={project} slug={slug} lead={lead} />
+            : undefined
         }
       />
     </section>

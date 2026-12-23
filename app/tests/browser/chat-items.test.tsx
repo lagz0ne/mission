@@ -50,6 +50,10 @@ test("touch scrolls the mission chips alone, and a keyboard can open an ask with
   const term = inside<HTMLAnchorElement>(rail, "[data-owned-term]");
   const doer = inside(rail, "[data-work-row]");
   expect(term.getAttribute("href")).toBe("/terminals/t3?space=w1");
+  expect(matchMedia("(pointer:fine)").matches).toBe(true);
+  expect(getComputedStyle(rail).scrollbarWidth).toBe("none");
+  expect(getComputedStyle(rail, "::-webkit-scrollbar").display).toBe("none");
+  expect(rail.scrollHeight).toBe(rail.clientHeight);
   expect(rail.scrollWidth).toBeGreaterThan(rail.clientWidth);
   expect(document.documentElement.scrollWidth).toBe(innerWidth);
 
@@ -79,4 +83,66 @@ test("touch scrolls the mission chips alone, and a keyboard can open an ask with
   expect(window.scrollX).toBe(0);
   expect(term.getBoundingClientRect().top).toBe(doer.getBoundingClientRect().top);
   expect(doer.getBoundingClientRect().top).toBe(ask.getBoundingClientRect().top);
+});
+
+test("touch chips fit the work line on tablets and wide screens, keeping commands in the popup", async () => {
+  const input = cdp();
+  await input.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  onTestFinished(async () => {
+    await input.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  });
+
+  const { element, close } = await openMission("/m/mission/app", {
+    missions: [mission("app", [leg("release", "ask", "Approve faster release?")])],
+    leads: { app: "running" },
+    doers: { app: "running" },
+    fill: true,
+    store: memoryStore(),
+    calls: {
+      listAgentBackgroundWork: () => [
+        {
+          id: "build",
+          kind: "shell",
+          description: null,
+          command: "sample-private-option",
+          startedAt: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+  onTestFinished(close);
+  await expect
+    .poll(() => element.querySelector("[data-job=build]")?.textContent)
+    .toContain("Shell task");
+  const rail = inside(element, "[data-work-line]");
+  const job = inside(rail, "[data-job=build]");
+  expect(rail.innerHTML).not.toContain("sample-private-option");
+  const status = inside(rail, "[role=status][data-working]");
+  expect(status.tabIndex).toBe(-1);
+  expect(getComputedStyle(status).backgroundColor).toBe(getComputedStyle(job).backgroundColor);
+
+  for (const width of [320, 768, 1220]) {
+    await browser.viewport(width, 800);
+    await expect.poll(() => rail.clientHeight).toBe(40);
+    expect(rail.scrollHeight).toBe(rail.clientHeight);
+    const band = rail.getBoundingClientRect();
+
+    for (const control of rail.querySelectorAll("button,a,[data-working]")) {
+      const box = control.getBoundingClientRect();
+      expect(box.height).toBeGreaterThanOrEqual(36);
+      expect(box.top).toBeGreaterThanOrEqual(band.top + 2);
+      expect(box.bottom).toBeLessThanOrEqual(band.bottom - 2);
+    }
+    expect(getComputedStyle(inside(element, "[data-chat-column]")).paddingBottom).toBe("44px");
+  }
+
+  job.focus();
+  await userEvent.keyboard("{Enter}");
+  const popup = () => document.querySelector("[data-job-detail=build]");
+  await expect.poll(() => popup()?.textContent).toContain("sample-private-option");
+  expect(rail.contains(popup())).toBe(false);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(popup).toBeNull();
+  expect(document.activeElement).toBe(job);
+  expect(getComputedStyle(job).outlineWidth).toBe("2px");
 });

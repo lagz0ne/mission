@@ -120,7 +120,7 @@ test("in the main place the lead's asks stay in sight, with the working line's r
   const over = () => main(element)?.querySelector<HTMLElement>("[data-over-box]") ?? null;
   await expect.poll(over, { timeout: 10_000 }).not.toBeNull();
   expect(over()?.querySelector("[data-ask-bar]")?.textContent).toContain("logo");
-  expect(getComputedStyle(over() ?? document.body).paddingBottom).toBe("24px");
+  expect(getComputedStyle(over() ?? document.body).paddingBottom).toBe("0px");
 });
 
 test("‹ Lead at the head of the doer's chat goes back without the brief; the keys go back to the lead's box", async () => {

@@ -1,8 +1,9 @@
-import { data } from "@tinkered/core";
-import { useController, useData, useRun } from "@tinkered/react";
-import { Activity, ChevronRight, Cog, SquareTerminal } from "lucide-react";
-import { useCallback } from "react";
+import { Popover as BasePopover } from "@base-ui/react/popover";
+import { useData, useRun } from "@tinkered/react";
+import { Activity, Bot, Cog, History, SquareTerminal } from "lucide-react";
+import { useId } from "react";
 
+import { chatChip } from "@/components/chat-chip";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -14,14 +15,11 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 import { Elapsed } from "./elapsed";
 import { jobList, stopJob, type Job } from "./jobs";
 import { openSubagent, subagentHistory, subagentList, type Subagent } from "./subagents";
-
-// The working line keeps room for running helpers and jobs. Finished helpers stay attached to their chat cards.
-// Only opening History builds their rows. Closing the popover puts them away again.
-const historyOpen = data({ label: "paseo.subagents.historyOpen", initial: "" });
 
 const dots: Record<Subagent["status"], string> = {
   running: "bg-leg-now",
@@ -44,150 +42,79 @@ const words: Record<Subagent["status"], string> = {
   canceled: "canceled",
 };
 
-/**
- * The lead's sub-agents as a facet of the working line; none, nothing. Its rows open over the chat and take no room. A
- * tap scrolls the chat to the sub-agent's card and lights it a moment; a card the chat has not loaded (or none, for a
- * sub-agent's own one): the side panel opens. A tap, Escape or a press outside shuts the rows.
- */
+/** Each running helper opens its card or side panel directly. Only opening history builds old rows. */
 export function SubagentList({ agent }: { agent: string }) {
   const { shown, done, failed } = useData(subagentList({ agent }));
-  const history = useController(historyOpen);
   const work = useData(jobList({ agent }));
   if (!shown.length && !done && !work.length) return null;
 
   return (
-    // shut until the human opens it; the browser keeps it open or shut as rows change
-    <details
-      data-subagents
-      key={agent}
-      onToggle={(event) => {
-        if (!event.currentTarget.open && history.get() === agent) history.set("");
-      }}
-      // an open list shuts when a press lands outside it, as a popover does
-      ref={(node) => {
-        if (!node) return;
-        const press = (event: PointerEvent) => {
-          // a press in a job's Stop dialog (drawn outside the list) keeps it open
-          if (
-            node.open &&
-            event.target instanceof Element &&
-            !node.contains(event.target) &&
-            !event.target.closest("[data-slot^=alert-dialog]")
-          ) {
-            node.open = false;
-          }
-        };
-        document.addEventListener("pointerdown", press);
-        return () => document.removeEventListener("pointerdown", press);
-      }}
-      className="group/subagents min-w-0"
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !event.currentTarget.open) return;
-        // Escape in a job's Stop dialog shuts the dialog, not the list
-        if (event.target instanceof Node && !event.currentTarget.contains(event.target)) return;
-
-        event.currentTarget.open = false;
-        event.currentTarget.querySelector("summary")?.focus();
-      }}
-    >
-      {/* after the turn's facets its chevron parts them; a narrow line cuts its words short, never wraps */}
-      {/* h-6 is the working line's height: the chat column's pb-6 (chat-screen.tsx) and the ask bar's pb-6
-          (chats/mission-chat.tsx AskBar) keep room for it */}
-      <summary className="work-row focus-visible:outline-2 focus-visible:outline-ring flex h-6 cursor-pointer list-none items-center gap-1.5 whitespace-nowrap [&::-webkit-details-marker]:hidden min-w-0">
-        <ChevronRight
-          data-chevron
-          aria-hidden
-          className="size-3.5 shrink-0 transition-transform group-open/subagents:rotate-90 motion-reduce:transition-none"
-        />
-        <Words
-          running={shown.length}
-          done={done}
-          finished={failed ? `finished (${failed} failed)` : "done"}
-          jobs={work.length}
-        />
-      </summary>
-      {/* over the chat from the line, so it moves nothing; capped: a phone keeps its chat; more rows scroll */}
-      <div className="absolute bottom-full left-0 mb-1.5 max-h-[50dvh] overflow-y-auto w-72 max-w-[calc(100vw-1rem)] rounded-xl border bg-card p-1 shadow-sm transition-[opacity,translate] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none">
-        {shown.length ? <Rows agent={agent} shown={shown} label="Sub-agents" /> : null}
-        {done ? <History agent={agent} done={done} failed={failed} /> : null}
-        <Jobs work={work} />
-      </div>
-    </details>
+    <div data-subagents key={agent} className="flex shrink-0 items-center gap-1.5">
+      {shown.length ? <Rows agent={agent} shown={shown} /> : null}
+      {work.map((job, index) => (
+        <JobChip key={job.id} job={job} number={work.length > 1 ? index + 1 : undefined} />
+      ))}
+      {done ? <Past agent={agent} done={done} failed={failed} /> : null}
+    </div>
   );
 }
 
-/** A single compact disclosure even if the lead has only finished helpers. */
-function History({ agent, done, failed }: { agent: string; done: number; failed: number }) {
-  const expanded = useData(historyOpen, (id) => id === agent);
-  const history = useController(historyOpen);
-  const mount = useCallback(
-    (node: HTMLButtonElement | null) => {
-      if (!node) return;
-      return () => {
-        if (history.get() === agent) history.set("");
-      };
-    },
-    [history, agent],
-  );
-
+/** The portal keeps long lists clear of the scrolling strip. Remember which chat owns the trigger. */
+function Past({ agent, done, failed }: { agent: string; done: number; failed: number }) {
+  const trigger = useId();
   return (
-    <>
-      <button
-        ref={mount}
-        type="button"
-        data-subagent-history
-        aria-expanded={expanded}
-        className="work-row focus-visible:outline-2 focus-visible:outline-ring flex h-8 w-full cursor-pointer items-center gap-1.5 rounded-md px-2"
-        onClick={() => history.set(expanded ? "" : agent)}
-      >
-        <ChevronRight aria-hidden className={expanded ? "size-3.5 rotate-90" : "size-3.5"} />
-        History ({done})
-        {failed ? <span className="ml-auto text-destructive">{failed} failed</span> : null}
-      </button>
-      {expanded ? <HistoryRows agent={agent} /> : null}
-    </>
+    <Popover>
+      <PopoverTrigger data-subagent-history id={trigger} className={chatChip}>
+        <History aria-hidden className="size-3.5" />
+        History ({done}){failed ? <span className="text-destructive">{failed} failed</span> : null}
+      </PopoverTrigger>
+      <PopoverContent side="top" className="max-w-[calc(100vw-1rem)] p-1 text-xs">
+        <HistoryRows agent={agent} trigger={trigger} />
+      </PopoverContent>
+    </Popover>
   );
 }
 
-function HistoryRows({ agent }: { agent: string }) {
+function HistoryRows({ agent, trigger }: { agent: string; trigger: string }) {
   const shown = useData(subagentHistory({ agent }));
-  return <Rows agent={agent} shown={shown} label="Sub-agent history" />;
+  return <Rows agent={agent} shown={shown} trigger={trigger} />;
 }
 
 function Rows({
   agent,
   shown,
-  label,
+  trigger,
 }: {
   agent: string;
   shown: readonly Subagent[];
-  label: string;
+  trigger?: string;
 }) {
   const open = useRun(openSubagent);
+  const Action = trigger ? BasePopover.Close : "button";
   return (
     <ul
-      aria-label={label}
-      className="flex max-h-[min(7.5rem,20dvh)] flex-col overflow-y-auto"
-      // a row tapped: the rows shut, after the row has done its work
-      onClick={(event) => {
-        if (!(event.target instanceof Element) || !event.target.closest("button")) {
-          return;
-        }
-
-        event.currentTarget.closest("details")?.removeAttribute("open");
-      }}
+      aria-label={trigger ? "Sub-agent history" : "Running sub-agents"}
+      className={
+        trigger
+          ? "flex max-h-[min(50dvh,var(--available-height))] flex-col overflow-y-auto"
+          : "flex gap-1.5"
+      }
     >
       {shown.map((one) => (
         <li key={one.id}>
-          <button
+          <Action
             type="button"
             data-entry={one.id}
-            className="work-row focus-visible:outline-2 focus-visible:outline-ring flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left"
+            className={
+              trigger
+                ? "work-row flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left focus-visible:outline-2 focus-visible:outline-ring"
+                : chatChip
+            }
             onClick={(event) => {
-              // the chat this line serves: the nearest place round it that holds a scroller
+              const origin = trigger ? document.getElementById(trigger) : event.currentTarget;
               const card = one.callId
-                ? event.currentTarget
-                    .closest(":has([data-scroller])")
+                ? origin
+                    ?.closest(":has([data-scroller])")
                     ?.querySelector(`[data-scroller] [data-subagent="${CSS.escape(one.callId)}"]`)
                 : null;
               if (!(card instanceof HTMLElement)) {
@@ -214,8 +141,18 @@ function Rows({
               );
             }}
           >
-            <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${dots[one.status]}`} />
-            <span className="min-w-0 flex-1 truncate text-foreground">
+            {trigger ? (
+              <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${dots[one.status]}`} />
+            ) : (
+              <Bot aria-hidden className="size-3.5 shrink-0 text-leg-now" />
+            )}
+            <span
+              className={
+                trigger
+                  ? "min-w-0 flex-1 truncate text-foreground"
+                  : "max-w-48 truncate text-foreground"
+              }
+            >
               {one.title || one.description || "Sub-agent"}
             </span>
             {one.status === "running" && !Number.isNaN(Date.parse(one.createdAt)) ? (
@@ -226,76 +163,48 @@ function Rows({
             ) : (
               <span className="shrink-0">{words[one.status]}</span>
             )}
-          </button>
+          </Action>
         </li>
       ))}
     </ul>
   );
 }
 
-/** The list's one line: how many sub-agents run and are done, and how many jobs. */
-function Words({
-  running,
-  done,
-  finished,
-  jobs,
-}: {
-  running: number;
-  done: number;
-  finished: string;
-  jobs: number;
-}) {
-  return (
-    <span className="truncate">
-      {[
-        running ? `${running} sub-agent${running === 1 ? "" : "s"} running` : "",
-        done
-          ? running
-            ? `${done} ${finished}`
-            : `${done} sub-agent${done === 1 ? "" : "s"} ${finished}`
-          : "",
-        jobs ? `${jobs} job${jobs === 1 ? "" : "s"}` : "",
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-    </span>
-  );
-}
+const kinds = { shell: "Shell task", monitor: "Monitor", other: "Background task" };
 
-/** The agent's jobs, below its sub-agents; none, nothing. */
-function Jobs({ work }: { work: readonly Job[] }) {
-  if (!work.length) return null;
-  return (
-    <>
-      <p className="px-2 pt-1 pb-0.5 font-medium">Jobs</p>
-      <ul aria-label="Jobs" className="flex max-h-[min(7.5rem,20dvh)] flex-col overflow-y-auto">
-        {work.map((one) => (
-          <JobRow key={one.id} job={one} />
-        ))}
-      </ul>
-    </>
-  );
-}
-
-/** A job of the agent: its kind, its words (else its command), how long it has run, and Stop where it can stop. */
-function JobRow({ job }: { job: Job }) {
+/** A command is detail, never the name on a chip or its accessible label. */
+function JobChip({ job, number }: { job: Job; number?: number }) {
   const Icon = icons[job.kind];
-  const label = job.item.description || job.item.command || "Job";
+  const description = job.item.description?.trim();
+  const displayName = () => {
+    if (description && description !== job.item.command?.trim()) return description;
+    return kinds[job.kind] + (number ? " " + number : "");
+  };
+
+  const name = displayName();
+  const label = description || job.item.command || name;
   return (
-    <li
-      data-job={job.id}
-      data-kind={job.kind}
-      className="flex min-h-7 flex-wrap items-center gap-x-2 rounded-md px-2 hover:bg-accent has-[:focus-visible]:bg-accent"
-    >
-      <Icon aria-label={job.kind} className="size-3.5 shrink-0" />
-      <span
-        className={`min-w-0 flex-1 truncate text-foreground ${job.item.description ? "" : "font-mono"}`}
+    <Popover>
+      <PopoverTrigger data-job={job.id} data-kind={job.kind} className={chatChip}>
+        <Icon aria-label={job.kind} className="size-3.5 shrink-0" />
+        <span className="max-w-48 truncate text-foreground">{name}</span>
+        <Elapsed since={job.item.startedAt} />
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        data-job-detail={job.id}
+        className="max-h-[min(50dvh,var(--available-height))] max-w-[calc(100vw-1rem)] overflow-y-auto text-xs"
       >
-        {label}
-      </span>
-      <Elapsed since={job.item.startedAt} />
-      {job.item.canStop && job.item.stopToken ? <StopJob job={job} label={label} /> : null}
-    </li>
+        <p className="font-medium wrap-anywhere">{name}</p>
+        {job.item.command ? (
+          <pre className="whitespace-pre-wrap wrap-anywhere">{job.item.command}</pre>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <Elapsed since={job.item.startedAt} />
+          {job.item.canStop && job.item.stopToken ? <StopJob job={job} label={label} /> : null}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 

@@ -163,7 +163,7 @@ test("the doer open as the mission narrows goes full screen, the lead's chat und
   expect(count(element, "[data-chat-pane] [inert]")).toBe(0);
 });
 
-test("with no ask, the doer row keeps the working line's room under it: the lead's working line hides no row", async () => {
+test("with no ask, the doer shares the lead's working line", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await openMission("/m/mission/pair", {
     missions: [mission("pair", [leg("plan", "done"), leg("build", "now", "Build the text.")])],
@@ -180,7 +180,7 @@ test("with no ask, the doer row keeps the working line's room under it: the lead
   expect(count(element, "[data-ask-bar]")).toBe(0);
   const doer = row(element, "doer")?.getBoundingClientRect();
   const band = element.querySelector("[data-work-line]")?.getBoundingClientRect();
-  expect(doer && band ? doer.bottom <= band.top + 1 : false).toBe(true);
+  expect(doer && band ? doer.top >= band.top && doer.bottom <= band.bottom : false).toBe(true);
 });
 
 test("the doer's leg is the now leg its open stream is on: an old label, a stream on a next leg, or none show no leg", async () => {
@@ -240,6 +240,7 @@ test("asks first, then the doer row, in the chat's column, with the doer's state
   await expect.poll(() => count(element, "[data-ask-bar]")).toBe(1);
   const rail = element.querySelector("[data-chat-pane] [data-chat-items]");
   expect([...(rail?.children ?? [])].map(dataName)).toEqual([
+    "data-working",
     "data-ask-bar",
     "data-at-work",
     "data-owned-terms",
@@ -250,7 +251,7 @@ test("asks first, then the doer row, in the chat's column, with the doer's state
   expect(doer.top).toBe(ask.top);
   expect(doer.left).toBeGreaterThan(ask.right);
   expect(ask.left).toBeGreaterThan(rect(element.querySelector("[data-chat-pane]")).left);
-  expect(doer.bottom).toBeLessThanOrEqual(rect(element.querySelector("[data-work-line]")).top + 1);
+  expect(doer.bottom).toBeLessThanOrEqual(rect(element.querySelector("[data-work-line]")).bottom);
 });
 
 test("on a phone, Actions has room in its 40 px row, and still a 40 px tap area", async () => {

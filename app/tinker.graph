@@ -903,7 +903,6 @@ view src/paseo/spaces-screen.tsx#Chip reads{paseo.live.labels.where} runs{}
 view src/paseo/spaces-screen.tsx#LabelMenu reads{paseo.live.labels.where} runs{paseo.spaces.label}
 view src/paseo/spaces-screen.tsx#MissionSpace reads{paseo.live.workspaces.where} runs{}
 view src/paseo/spaces-screen.tsx#WorkspacesScreen reads{?,paseo.live.reach.get} runs{}
-view src/paseo/subagent-list.tsx#History reads{paseo.subagents.historyOpen.get} runs{}
 view src/paseo/subagent-list.tsx#HistoryRows reads{?} runs{}
 view src/paseo/subagent-list.tsx#Rows reads{} runs{paseo.subagents.open}
 view src/paseo/subagent-list.tsx#StopJob reads{} runs{paseo.jobs.stop}
@@ -1017,4 +1016,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3540}
-outside tests files{221} lines{48301}
+outside tests files{221} lines{48341}

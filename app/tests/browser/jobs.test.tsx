@@ -142,15 +142,10 @@ async function mount(items: object[], subagents: object[] = [], listed: object[]
   return { fake, live, clock, host, close, end };
 }
 
-/** The list's one line, once it is drawn. */
-async function line(host: HTMLElement) {
-  await expect.poll(() => host.querySelector("[data-subagents] summary")).not.toBeNull();
-  const summary = host.querySelector("[data-subagents] summary");
-  if (!(summary instanceof HTMLElement)) throw new Error("no list line");
-  return summary;
-}
-
 const rows = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>("[data-job]")];
+
+const detail = (id: string) => document.querySelector(`[data-job-detail="${id}"]`);
+const stopButton = (id: string) => detail(id)?.querySelector("button");
 
 test("an agent's jobs show beside its sub-agents: kind, words, time, and Stop that asks first", async () => {
   const { fake, host, end } = await mount(
@@ -175,31 +170,33 @@ test("an agent's jobs show beside its sub-agents: kind, words, time, and Stop th
     ],
   );
 
-  const summary = await line(host);
-  // the count beside the sub-agents' count
-  await expect.poll(() => summary.textContent).toBe("1 sub-agent running · 3 jobs");
-  await act(async () => summary.click());
-
-  const group = host.querySelector("[aria-label=Jobs]");
-  if (!(group instanceof HTMLElement)) throw new Error("no Jobs group");
-  expect(group.checkVisibility()).toBe(true);
-  expect(host.textContent).toContain("Jobs");
+  await expect.poll(() => rows(host)).toHaveLength(3);
+  expect(host.querySelector("[data-entry=s1]")?.textContent).toContain("Config hunt");
   const [dev, tail, other] = rows(host);
-  if (!dev || !tail || !other) throw new Error("no job rows");
-  // its kind, as an icon; a kind Paseo has no icon for is "other"
+  if (!dev || !tail || !other) throw new Error("no job chips");
   expect([dev, tail, other].map((one) => one.dataset.kind)).toEqual(["shell", "monitor", "other"]);
   expect(dev.querySelector("svg")).not.toBeNull();
-  // its words, else its command, else "Job"
   expect(dev.textContent).toContain("Dev server");
-  expect(tail.textContent).toContain("tail -f app.log");
-  expect(other.textContent).toContain("Job");
-  // how long it has run
   expect(dev.querySelector("[data-elapsed]")?.textContent).toMatch(/^\d+[hm] \d+[ms]$/);
-  // Stop only where Paseo says it can stop
-  const stops = rows(host).map((one) => one.querySelector("button")?.textContent ?? "");
-  expect(stops).toEqual(["Stop", "", ""]);
 
-  const stop = dev.querySelector("button");
+  expect(tail.textContent).toContain("Monitor");
+  expect(other.textContent).toContain("Background task");
+  expect(host.innerHTML).not.toContain("tail -f app.log");
+  expect(host.innerHTML).not.toContain("run j1");
+  await act(async () => tail.click());
+
+  await expect.poll(() => detail("j2")?.textContent).toContain("tail -f app.log");
+  expect(stopButton("j2")).toBeNull();
+
+  await act(async () => tail.click());
+  await act(async () => other.click());
+  await expect.poll(() => detail("j3")).not.toBeNull();
+  expect(stopButton("j3")).toBeNull();
+  await act(async () => other.click());
+  await act(async () => dev.click());
+  await expect.poll(() => detail("j1")?.textContent).toContain("run j1");
+
+  const stop = stopButton("j1");
   if (!stop) throw new Error("no Stop");
   // it asks first: Keep leaves it running
   await act(async () => stop.click());
@@ -221,7 +218,7 @@ test("an agent's jobs show beside its sub-agents: kind, words, time, and Stop th
       'stopAgentBackgroundWork ["a1",{"id":"j1","kind":"shell","description":"Dev server","command":"run j1","startedAt":"2026-12-16T10:00:00Z","canStop":true,"stopToken":"t1"}]',
     ]);
   await expect.poll(() => rows(host).length).toBe(2);
-  expect(summary.textContent).toBe("1 sub-agent running · 2 jobs");
+  expect(host.querySelector("[data-entry=s1]")).not.toBeNull();
 
   await end();
 });
@@ -233,10 +230,9 @@ test("the jobs read again every 5 s while the list shows; a stop that fails says
     [listedAs("idle")],
   );
 
-  // jobs alone: the list is there, with their count
-  const summary = await line(host);
-  await expect.poll(() => summary.textContent).toBe("1 job");
-  await act(async () => summary.click());
+  // The running task opens its own stop confirmation.
+  await expect.poll(() => rows(host)).toHaveLength(1);
+  await act(async () => rows(host)[0]?.click());
 
   // a job comes: the next read, 5 s on, shows it
   fake.items.push(item("j2"));
@@ -248,11 +244,10 @@ test("the jobs read again every 5 s while the list shows; a stop that fails says
       return rows(host).length;
     })
     .toBe(2);
-  expect(summary.textContent).toBe("2 jobs");
+  expect(rows(host)[1]?.textContent).toContain("Job j2");
 
   // the stop fails: the row stays, and says why
-  const [first] = rows(host);
-  const stop = first?.querySelector("button");
+  const stop = document.querySelector<HTMLButtonElement>("[data-job-detail=j1] button");
   if (!stop) throw new Error("no Stop");
   await act(async () => stop.click());
   const confirm = () =>
@@ -262,7 +257,7 @@ test("the jobs read again every 5 s while the list shows; a stop that fails says
   await expect.poll(confirm).toBeDefined();
   await act(async () => confirm()?.click());
   await expect
-    .poll(() => host.querySelector("[data-jobs-error]")?.textContent)
+    .poll(() => document.querySelector("[data-jobs-error]")?.textContent)
     .toContain("the job would not stop");
   expect(rows(host)).toHaveLength(2);
 
@@ -292,8 +287,7 @@ test("the jobs read again every 5 s while the list shows; a stop that fails says
 
 test("a list that fails shows no job as current; the reads come slower while they fail, at 5 s again once one is read", async () => {
   const { fake, clock, host, end } = await mount([item("j1")], [], [working]);
-  const summary = await line(host);
-  await expect.poll(() => summary.textContent).toBe("1 job");
+  await expect.poll(() => rows(host)).toHaveLength(1);
 
   const reads = () => fake.asked.filter((one) => one.startsWith("listAgentBackgroundWork")).length;
   // the clock a second at a time; the second of each read
@@ -337,8 +331,7 @@ test("a slow read that lands after a newer one (Stop's) is dropped: the stopped 
     item("j1", { canStop: true, stopToken: "t1" }),
     item("j2"),
   ]);
-  const summary = await line(host);
-  await expect.poll(() => summary.textContent).toBe("2 jobs");
+  await expect.poll(() => rows(host)).toHaveLength(2);
 
   // a read goes out and its answer (j1 and j2) is slow to come
   const gate: { open: () => void } = { open: () => undefined };
@@ -372,8 +365,7 @@ test("a slow read that lands after a newer one (Stop's) is dropped: the stopped 
 
 test("an idle agent's list that fails once reads again until one is read: its job comes back", async () => {
   const { fake, clock, host, end } = await mount([item("j1")], [], [listedAs("idle")]);
-  const summary = await line(host);
-  await expect.poll(() => summary.textContent).toBe("1 job");
+  await expect.poll(() => rows(host)).toHaveLength(1);
 
   const step = async (seconds: number) => {
     for (let at = 0; at < seconds; at++) {
@@ -397,8 +389,7 @@ test("an idle agent's list that fails once reads again until one is read: its jo
 
 test("a read given up at the deadline does not leave the next wait long once the list is idle: a turn shows its jobs in 5 s", async () => {
   const { fake, clock, host, end } = await mount([item("j1")], [], [listedAs("idle")]);
-  const summary = await line(host);
-  await expect.poll(() => summary.textContent).toBe("1 job");
+  await expect.poll(() => rows(host)).toHaveLength(1);
 
   const reads = () => fake.asked.filter((one) => one.startsWith("listAgentBackgroundWork")).length;
   // the clock a second at a time; the second of each read
@@ -451,8 +442,7 @@ const counted = (fake: { asked: string[] }, clock: { advance: (ms: number) => vo
 
 test("an agent gone from Paseo is not read again; its failed read is kept, so it is read once when it comes back", async () => {
   const { fake, clock, host, end } = await mount([item("j1")], [], [listedAs("idle")]);
-  const summary = await line(host);
-  await expect.poll(() => summary.textContent).toBe("1 job");
+  await expect.poll(() => rows(host)).toHaveLength(1);
   const { reads, pass } = counted(fake, clock);
 
   // a read fails, so the list would read again with a longer wait
@@ -503,8 +493,7 @@ test("an agent gone from Paseo longer than 10 min: its failed read is forgotten,
 
 test("a read never answered counts as failed: an idle agent with no jobs is read again", async () => {
   const { fake, clock, host, end } = await mount([item("j1")], [], [working]);
-  const summary = await line(host);
-  await expect.poll(() => summary.textContent).toBe("1 job");
+  await expect.poll(() => rows(host)).toHaveLength(1);
   const { reads, pass } = counted(fake, clock);
 
   // the job ends: the next read shows none
@@ -533,8 +522,7 @@ test("a read never answered counts as failed: an idle agent with no jobs is read
 
 test("an agent listed whose read failed: its failed mark goes when its list closes, so the marks do not grow", async () => {
   const { fake, live, clock, host, close, end } = await mount([item("j1")], [], [listedAs("idle")]);
-  const summary = await line(host);
-  await expect.poll(() => summary.textContent).toBe("1 job");
+  await expect.poll(() => rows(host)).toHaveLength(1);
   const { pass } = counted(fake, clock);
 
   // a read fails while Paseo lists the agent: it is marked, so the list reads it again

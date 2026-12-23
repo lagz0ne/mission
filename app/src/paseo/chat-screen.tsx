@@ -45,6 +45,7 @@ import { Heading } from "./screens";
 import { ChatPanels, failures, installed, running, type Of, type Running } from "./state";
 import { subagentPanel } from "./subagents";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
+import type { Work } from "./working";
 
 // The chat loads with its route. A plugin's blocks load the plugin runtime, and only then. A sub-agent's side panel
 // loads when one first opens.
@@ -424,7 +425,7 @@ export function ChatBody({
   focus,
 }: {
   agent: string;
-  dock?: ReactNode;
+  dock?: (work: Work) => ReactNode;
   phoneAction?: ReactNode;
   /** who gets the words, in the box's hint ("the doer": "Message the doer, @files, /commands"); none: "Message, ..." */
   to?: string;
@@ -456,11 +457,11 @@ export function ChatBody({
           ref={reader.hold}
         >
           {/* The list fills the view from the first frame, its lines at the bottom: nothing moves when they come. */}
-          {/* Its foot (pb-6) is room for the working line's band that floats over it from the composer (working.tsx): h-6 and pb-0.5, less the composer's pt-1. */}
+          {/* The single working line uses the foot of this column (working.tsx), with a small gap above it. */}
           {/* 30rem on a phone, about 10 words a line; wide, 48rem (the human, 12-14: "squeezed a little bit too much to the middle") */}
           <div
             data-chat-column
-            className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 pt-4 pb-6 max-sm:gap-2.5 max-sm:px-3 max-sm:pt-3 md:max-w-3xl"
+            className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 pt-4 pb-11 sm:pb-9 sm:pointer-coarse:pb-11 max-sm:gap-2.5 max-sm:px-3 max-sm:pt-3 md:max-w-3xl"
           >
             {feed?.state === "out" ? (
               <Alert>
@@ -486,12 +487,11 @@ export function ChatBody({
             <Newest agent={agent} away={away} />
           </div>
         </div>
-        {/* bottom-8: clear of the working line's band, which floats over the chat's foot from the composer (working.tsx) */}
         <Tip label="Go to the newest" side="top">
           <button
             type="button"
             aria-label="Go to the newest"
-            className="absolute bottom-8 left-1/2 hidden size-9 -translate-x-1/2 cursor-pointer place-items-center rounded-full border bg-card text-muted-foreground shadow-sm hover:text-foreground group-data-away/scroll:grid"
+            className="absolute bottom-12 left-1/2 hidden size-9 -translate-x-1/2 cursor-pointer place-items-center rounded-full border bg-card text-muted-foreground shadow-sm hover:text-foreground group-data-away/scroll:grid"
             onClick={(event) =>
               event.currentTarget.parentElement
                 ?.querySelector("[data-scroller]")
@@ -502,8 +502,7 @@ export function ChatBody({
           </button>
         </Tip>
       </div>
-      {dock}
-      <Composer agent={agent} phoneAction={phoneAction} to={to} focus={focus} />
+      <Composer dock={dock} agent={agent} phoneAction={phoneAction} to={to} focus={focus} />
       <SubagentSheet agent={agent} />
     </FilesBeside>
   );

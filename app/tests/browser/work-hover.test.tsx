@@ -113,18 +113,19 @@ test("the work summary, sub-agent and job highlight individually over the compos
   const { element, close } = await view();
   try {
     await settled(element);
-    const summary = await row(element, "[data-subagents] > summary");
+    const summary = await row(element, "[data-subagent-history]");
     await highlight(summary);
     await userEvent.click(summary);
-    const panel = await row(element, "[data-subagents] > div");
+    const panel = await row(document.body, "[data-slot=popover-content]");
     await Promise.all(panel.getAnimations().map((animation) => animation.finished));
 
-    await userEvent.click(await row(element, "[data-subagent-history]"));
-    const entry = await row(element, "[data-subagents] [data-entry]");
+    await highlight(await row(panel, "[data-entry]"));
+    await userEvent.keyboard("{Escape}");
     const job = await row(element, "[data-job]");
-    await highlight(entry);
-    await highlight(job, await row(job, "button"));
-    expect(getComputedStyle(job).cursor).not.toBe("pointer");
+    await highlight(job);
+    expect(getComputedStyle(job).cursor).toBe("pointer");
+    await userEvent.click(job);
+    await row(document.body, "[data-job-detail] button");
   } finally {
     await close();
   }

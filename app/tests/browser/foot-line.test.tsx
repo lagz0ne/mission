@@ -4,14 +4,14 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { page as browser } from "vite-plus/test/browser";
+import { page as browser, userEvent } from "vite-plus/test/browser";
 
 import { paseo } from "@/paseo";
 import type { Link } from "@/paseo/bridge.server";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
 
-import { click, leg, mission, openMission } from "./mission-screen";
+import { leg, mission, openMission } from "./mission-screen";
 import { fakeLink, joined } from "./paseo-side";
 
 // b-foot-line (sweep run 19, a phone at 414x896): over the composer of a mission's chat, "ask-proof waits on you ·
@@ -37,7 +37,7 @@ const done = (id: string, minute: number) => ({
 /** The box `one` draws in, as the page shows it. */
 const box = (one: Element) => one.getBoundingClientRect();
 
-test("an ask and finished sub-agents over the composer: each its own line, neither over the other", async () => {
+test("an ask and finished sub-agents over the composer: one line, neither over the other", async () => {
   await browser.viewport(414, 896);
   const { element, close } = await openMission("/m/mission/app", {
     missions: [mission("app", [leg("plan", "done"), leg("ask-proof", "ask", "Proof?")])],
@@ -46,7 +46,7 @@ test("an ask and finished sub-agents over the composer: each its own line, neith
   });
   await expect
     .poll(
-      () => element.querySelector("[data-chat-pane] [data-work-line] [data-subagents] summary"),
+      () => element.querySelector("[data-chat-pane] [data-work-line] [data-subagent-history]"),
       {
         timeout: 10_000,
       },
@@ -54,26 +54,26 @@ test("an ask and finished sub-agents over the composer: each its own line, neith
     .not.toBeNull();
   const ask = element.querySelector("[data-chat-pane] [data-ask='ask-proof'] button");
   const work = element.querySelector("[data-chat-pane] [data-work-line]");
-  const facet = element.querySelector("[data-chat-pane] [data-work-line] [data-subagents]");
+  const facet = element.querySelector("[data-chat-pane] [data-work-line] [data-subagent-history]");
   if (!(ask instanceof HTMLElement) || !(work instanceof HTMLElement)) throw new Error("no lines");
-  if (!(facet instanceof HTMLDetailsElement)) throw new Error("no sub-agents facet");
+  if (!(facet instanceof HTMLButtonElement)) throw new Error("no sub-agents facet");
   expect(ask.textContent).toBe("ask-proof waits on you · Answer");
-  const summary = facet.querySelector("summary");
-  expect(summary?.textContent).toBe("4 sub-agents done");
-
-  // as the sweep did: the sub-agents open, then shut with a press outside
-  await click(summary);
-  expect(facet.open).toBe(true);
-  await act(async () =>
-    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })),
-  );
-  expect(facet.open).toBe(false);
-
-  // both in sight, one line each: the working line lies wholly under the ask's line, over the composer
+  expect(facet.textContent).toBe("History (4)");
+  const [above, under] = [box(ask), box(work)];
+  expect(box(facet).top).toBe(above.top);
+  expect(box(facet).left).toBeGreaterThan(above.right);
+  await userEvent.click(facet);
+  const history = () => document.querySelector('[aria-label="Sub-agent history"]');
+  await expect.poll(history).not.toBeNull();
+  expect(work.contains(history())).toBe(false);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(history).toBeNull();
+  await userEvent.click(facet);
+  await expect.poll(history).not.toBeNull();
+  await userEvent.click(element.querySelector("[data-chat-pane] [data-composer] textarea") ?? ask);
+  await expect.poll(history).toBeNull();
   expect(ask.checkVisibility()).toBe(true);
   expect(work.checkVisibility()).toBe(true);
-  const [above, under] = [box(ask), box(work)];
-  expect(under.top).toBeGreaterThanOrEqual(above.bottom);
   const composer = element.querySelector("[data-chat-pane] [data-composer]");
   if (!composer) throw new Error("no composer");
   expect(box(composer).top).toBeGreaterThanOrEqual(under.bottom - 8);
@@ -193,10 +193,10 @@ test("no ask: the working line never shows the chat's text through it, at the ch
   await browser.viewport(414, 896);
   const { host, end } = await longChat();
   await expect
-    .poll(() => host.querySelector("[data-work-line] [data-subagents] summary")?.textContent, {
+    .poll(() => host.querySelector("[data-work-line] [data-subagent-history]")?.textContent, {
       timeout: 10_000,
     })
-    .toBe("3 sub-agents done");
+    .toBe("History (3)");
   await expect.poll(() => host.textContent).toContain("Line 12.");
   const line = host.querySelector("[data-work-line]");
   const column = host.querySelector("[data-chat-column]");

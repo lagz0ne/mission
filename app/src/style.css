@@ -53,6 +53,14 @@
   }
 }
 
+/* The work line scrolls horizontally without a scrollbar consuming the chips' touch area. */
+[data-chat-items] {
+  scrollbar-width: none;
+}
+[data-chat-items]::-webkit-scrollbar {
+  display: none;
+}
+
 /* Stop vertical rubber-banding on the panes themselves and on the viewport when
    a list is too short to scroll. Leave horizontal swipes and nested content alone. */
 html:has([data-panes], [data-chat-scroll]),

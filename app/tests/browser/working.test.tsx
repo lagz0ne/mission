@@ -121,9 +121,14 @@ test("while the agent works the strip over the box counts its time and jobs; the
   expect(accounts()).toContain("workDaily 100%");
   expect(calls).toContain("listProviderUsage local");
 
+  const column = host.querySelector("[data-composer-column]");
+  if (!column) throw new Error("no composer column");
+  const top = column.getBoundingClientRect().top;
   // the turn ends: the strip goes; the ring stays
   await act(async () => fake.tell({ kind: "all", entries: [entry("idle", since)] }));
   await expect.poll(() => host.querySelector("[data-working]")).toBeNull();
+  expect(host.querySelector("[data-work-line]")?.getBoundingClientRect().height).toBe(0);
+  expect(column.getBoundingClientRect().top).toBe(top);
   expect(host.querySelector('[aria-label="Context 33% full"]')).not.toBeNull();
 
   await act(async () => root.unmount());
@@ -179,46 +184,19 @@ test("one line over the box: the turn's facets, then its sub-agents, whose rows 
     ),
   );
 
-  // one line: Working, its time, then the sub-agents and jobs; on a phone it never wraps
   const line = host.querySelector("[data-work-line]");
   if (!(line instanceof HTMLElement)) throw new Error("no working line");
-  const said = () =>
-    [...line.querySelectorAll("[data-working], summary")].map((one) => one.textContent).join("");
-  await expect.poll(said, { timeout: 3_000 }).toMatch(/^Working1m 1\ds1 sub-agent running/);
-  const list = line.querySelector("[data-subagents]");
-  const summary = list?.querySelector("summary");
-  if (!(list instanceof HTMLDetailsElement) || !summary) throw new Error("no sub-agents facet");
-  expect(line.querySelector("[data-working] + [data-subagents]")).toBe(list);
-  expect(line.offsetHeight).toBeLessThanOrEqual(26);
-
-  // its rows open over the chat: the line keeps its height and the box does not move
+  const timer = () => line.querySelector("[data-working]")?.textContent;
+  await expect.poll(timer).toMatch(/^Working1m 1\ds/);
+  const helper = () => line.querySelector("[data-entry=s1]")?.textContent;
+  await expect.poll(helper).toContain("Config hunt");
+  expect(line.offsetHeight).toBeLessThanOrEqual(40);
   const box = host.querySelector("[data-composer-column]");
-  if (!box) throw new Error("no column");
-  const [tall, top] = [line.offsetHeight, box.getBoundingClientRect().top];
-  await act(async () => summary.click());
-  expect(list.open).toBe(true);
-  expect(line.offsetHeight).toBe(tall);
-  expect(box.getBoundingClientRect().top).toBe(top);
-  const rows = list.querySelector("ul")?.parentElement;
-  if (!rows) throw new Error("no rows");
-  expect(getComputedStyle(rows).position).toBe("absolute");
-
-  // Escape shuts them; so does a press outside
-  await act(async () =>
-    summary.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
-  );
-  expect(list.open).toBe(false);
-  await act(async () => summary.click());
-  expect(list.open).toBe(true);
-  await act(async () =>
-    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })),
-  );
-  expect(list.open).toBe(false);
-
-  // the turn ends: its facets go, the sub-agents stay in the line
+  const top = box?.getBoundingClientRect().top;
   await act(async () => fake.tell({ kind: "all", entries: [entry("idle", since)] }));
-  await expect.poll(() => host.querySelector("[data-working]")).toBeNull();
-  expect(said()).toBe("1 sub-agent running");
+  await expect.poll(timer).toBeUndefined();
+  expect(helper()).toContain("Config hunt");
+  expect(box?.getBoundingClientRect().top).toBe(top);
 
   await act(async () => root.unmount());
   host.remove();
@@ -233,8 +211,10 @@ test("a linked mission shows Working without a turn timestamp and stops on its o
   });
   try {
     const box = () => screen.element.querySelector("[data-composer]");
-    await expect.poll(() => box()?.querySelector("[data-working]")?.textContent).toBe("Working");
-    expect(box()?.querySelector("[data-working] .working-ring")).toBeTruthy();
+    await expect
+      .poll(() => screen.element.querySelector("[data-working]")?.textContent)
+      .toBe("Working");
+    expect(screen.element.querySelector("[data-working] .working-ring")).toBeTruthy();
     expect(box()?.querySelector('[name="queue"]')).toBeTruthy();
 
     box()?.querySelector<HTMLButtonElement>('[aria-label="Stop"]')?.click();
@@ -245,7 +225,7 @@ test("a linked mission shows Working without a turn timestamp and stops on its o
     const lead = screen.server.resolve(farLeads.of({ id: "far-design" })).get();
     if (!lead) throw new Error("Missing linked lead");
     screen.server.controller(farLeads).set({ ...lead, stale: true });
-    await expect.poll(() => box()?.querySelector("[data-working]")).toBeNull();
+    await expect.poll(() => screen.element.querySelector("[data-working]")).toBeNull();
     expect(box()?.querySelector('[aria-label="Stop"]')).toBeNull();
     expect(box()?.querySelector('[aria-label="Account usage"]')).toBeTruthy();
   } finally {

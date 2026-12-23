@@ -53,11 +53,9 @@ test("over the composer, one chip per ask; it opens to the question and its box;
   expect(rail.contains(panel(line("logo")))).toBe(false);
   expect(getComputedStyle(one(line("logo"), "button")).borderTopWidth).toBe("1px");
   expect(panel(line("logo")).hidden).toBe(true);
-  // no working line over the box (no turn, no sub-agents): the room for one under the asks is kept all the same, so the
-  // line coming later moves nothing (b-foot-line, b-jobs-shift)
-  expect(element.querySelector("[data-chat-pane] [data-work-line]")?.childElementCount).toBe(0);
+  expect(rail.querySelector("[data-working]")).toBeNull();
   expect(getComputedStyle(one(element, "[data-chat-pane] [data-over-box]")).paddingBottom).toBe(
-    "24px",
+    "0px",
   );
   expect(bar.closest("[data-over-box]")).not.toBeNull();
 

@@ -194,7 +194,7 @@ test("Find in chat jumps to a row never drawn: it lands at the middle of the vie
   const { live, scroller, line, under, end } = await mount("61");
 
   // a match the chat has: find's marks scroll its row to the middle two frames after the feed's jump
-  const mark = await live.resolve(marks);
+  const mark = live.resolve(marks);
   mark.go(Promise.resolve({ jump: async () => true }), { kind: "found", seq: 61 }, "Line 61", "a1");
   const after = await lands(scroller, line, under);
   await end();
@@ -209,14 +209,13 @@ test("a tap on a sub-agent's row jumps to its card, never drawn: it lands at the
   const card = host.querySelector("[data-at='60'] [data-subagent=toolu_s1]");
   if (!card) throw new Error("no card in the chat");
 
-  const summary = host.querySelector<HTMLElement>("[data-subagents] > summary");
-  if (!summary) throw new Error("no sub-agents");
-  await act(async () => summary.click());
   const history = host.querySelector<HTMLElement>("[data-subagent-history]");
   if (!history) throw new Error("no history");
   await act(async () => history.click());
-  await expect.poll(() => host.querySelector("[data-entry=s1]")).toBeInstanceOf(HTMLButtonElement);
-  const row = host.querySelector<HTMLButtonElement>("[data-entry=s1]");
+  await expect
+    .poll(() => document.querySelector("[data-entry=s1]"))
+    .toBeInstanceOf(HTMLButtonElement);
+  const row = document.querySelector<HTMLButtonElement>("[data-entry=s1]");
   if (!row) throw new Error("no sub-agent row");
   await act(async () => row.click());
   const after = await lands(scroller, card, under);

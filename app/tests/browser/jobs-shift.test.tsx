@@ -42,8 +42,8 @@ test("scrolled up in a mission's chat with an ask, the lead's jobs coming and go
 
   const line = () => element.querySelector("[data-chat-pane] [data-work-line]");
   await expect
-    .poll(() => line()?.querySelector("summary")?.textContent, { timeout: 10_000 })
-    .toBe("1 job");
+    .poll(() => line()?.querySelector("[data-job]")?.textContent, { timeout: 10_000 })
+    .toContain("Dev server");
   expect(element.querySelector("[data-chat-pane] [data-ask-bar]")).not.toBeNull();
   const scroller = element.querySelector<HTMLElement>("[data-chat-pane] [data-scroller]");
   if (!scroller) throw new Error("no chat");
@@ -72,15 +72,19 @@ test("scrolled up in a mission's chat with an ask, the lead's jobs coming and go
       return now === undefined || now === top ? [] : [`${at}: ${top} to ${now}`];
     });
 
-  // the job ends: the next read (5 s on) lists none, and the line goes
+  // the job ends: the next read (5 s on) lists none, and the chip goes
   listed.length = 0;
-  await expect.poll(() => line()?.childElementCount, { timeout: 10_000 }).toBe(0);
+  await expect
+    .poll(() => line()?.querySelectorAll("[data-job], [data-working]").length, { timeout: 10_000 })
+    .toBe(0);
   for (let at = 0; at < 5; at++) await frame();
   expect(moved()).toEqual([]);
 
-  // the lead starts a turn: the line comes back
+  // the lead starts a turn: Working comes back
   leadsNow({ app: "running" });
-  await expect.poll(() => line()?.childElementCount, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect
+    .poll(() => line()?.querySelectorAll("[data-job], [data-working]").length, { timeout: 10_000 })
+    .toBeGreaterThan(0);
   for (let at = 0; at < 5; at++) await frame();
   expect(moved()).toEqual([]);
 }, 40_000);
