@@ -485,6 +485,7 @@ test.each(["chat", "brief", "dock"])(
     await expect.poll(() => chatNow(element).whose).toBe("b");
     await expect.poll(left).toBe(0);
     expect(pending).toBe(334);
+    expect(getComputedStyle(strip).transitionDuration).toBe("0s");
     expect(strip.hasAttribute("data-menu")).toBe(false);
     expect(strip.querySelector("[data-chat-pane]")?.hasAttribute("data-aside")).toBe(false);
 
@@ -503,3 +504,53 @@ test.each(["chat", "brief", "dock"])(
     expect(strip.querySelector("[data-chat-column]")).toBe(column);
   },
 );
+
+test("a long chat commits its newest rows first and keeps them while earlier matches become searchable", async () => {
+  await browser.viewport(390, 844);
+  const { element, close } = await openMission("/m/mission/a#missions", {
+    missions: [mission("a", [leg("build", "now")]), mission("b", [leg("look", "now")])],
+    leads: { a: "idle", b: "idle" },
+    timelines: {
+      "lead-a": entries([you("First mission")]),
+      "lead-b": entries(Array.from({ length: 60 }, (_, i) => said("Report number " + i, "m" + i))),
+    },
+    calls: {
+      searchAgentTimeline: () => ({ locations: [{ seq: 4, role: "assistant" }], nextCursor: null }),
+    },
+    fill: true,
+    switchFade: true,
+    store: memoryStore(),
+  });
+  onTestFinished(close);
+  await expect.poll(() => element.querySelector("[data-mission='mission/b'] a")).toBeTruthy();
+  const link = element.querySelector<HTMLElement>("[data-mission='mission/b'] a");
+  if (!link) throw new Error("missing mission row");
+
+  const rows = () => element.querySelectorAll('[data-chat-agent="lead-b"] [data-at]');
+  const first: Element[] = [];
+  const observer = new MutationObserver(() => {
+    if (!first.length) first.push(...rows());
+  });
+  observer.observe(element, { childList: true, subtree: true });
+  onTestFinished(() => observer.disconnect());
+  link.click();
+  await expect.poll(() => rows().length).toBe(60);
+  expect(first.length).toBeLessThan(60);
+  expect(first.at(-1)).toBe(rows()[59]);
+  expect(first.at(-1)?.textContent).toContain("Report number 59");
+  const scroller = first.at(-1)?.closest("[data-scroller]");
+  expect(scroller?.scrollTop).toBe(0);
+
+  const key = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true });
+  await act(async () => void window.dispatchEvent(key));
+  await expect.poll(() => element.querySelector("[data-find] input")).toBeTruthy();
+  const query = element.querySelector<HTMLInputElement>("[data-find] input");
+  if (!query) throw new Error("missing search field");
+  await userEvent.fill(query, "Report number 3");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => CSS.highlights.get("find")?.values().next().value?.toString())
+    .toBe("Report number 3");
+  expect(scroller?.scrollTop).toBeLessThan(0);
+  expect(rows()[59]).toBe(first.at(-1));
+});

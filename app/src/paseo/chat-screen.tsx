@@ -15,7 +15,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { memo, Suspense, type ComponentType, type ReactNode } from "react";
+import { memo, Suspense, useDeferredValue, type ComponentType, type ReactNode } from "react";
 
 import { AgentName } from "@/components/agent-name";
 import { Markdown } from "@/components/markdown";
@@ -435,6 +435,8 @@ export function ChatBody({
   const ids = useData(keyedRuns({ agent }));
   const reader = useData(reading({ agent }));
   const feed = useData(feeds.of({ agent }));
+  const away = feed?.away ?? false;
+
   // a file link in a line opens beside the chat (FilesBeside)
   return (
     <FilesBeside agent={agent}>
@@ -464,28 +466,23 @@ export function ChatBody({
                 <AlertDescription>{feed.error}</AlertDescription>
               </Alert>
             ) : null}
-            <Older agent={agent} />
             {ids ? (
-              ids.split(" ").map((run) => {
-                if (!run.startsWith("~")) return <Row key={run} agent={agent} id={run} />;
-
-                // a run of steps is one line under its key: a step that joins it, newer or older, keeps the line in
-                // place, open or shut
-                const [key = "", list = ""] = run.slice(1).split(":");
-                return <Steps key={`~${key}`} agent={agent} ids={list} />;
-              })
+              <ChatRows key={agent} agent={agent} ids={ids} away={away} />
             ) : feed ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>No messages yet</EmptyTitle>
-                  <EmptyDescription>Write the first one below.</EmptyDescription>
-                </EmptyHeader>
-              </Empty>
+              <>
+                <Older agent={agent} />
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyTitle>No messages yet</EmptyTitle>
+                    <EmptyDescription>Write the first one below.</EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              </>
             ) : (
               <Spinner className="mx-auto" />
             )}
             <Permits agent={agent} />
-            <Newest agent={agent} away={feed?.away ?? false} />
+            <Newest agent={agent} away={away} />
           </div>
         </div>
         {/* bottom-8: clear of the working line's band, which floats over the chat's foot from the composer (working.tsx) */}
@@ -681,6 +678,31 @@ export function Newest({ agent, away }: { agent: string; away: boolean }) {
 
 /** The items that are one line of type: a step. */
 const steps = new Set<Line["item"]["type"]>(["tool_call", "reasoning"]);
+
+/**
+ * Give the newest messages the first paint. The reversed scroller grows upward, so prepending
+ * history leaves those keyed rows in place. Defer only the initial mount, never a change of ids.
+ * Find and jumps need all the rows immediately, as does the observer that requests an older page.
+ */
+function ChatRows({ agent, ids, away }: { agent: string; ids: string; away: boolean }) {
+  const finding = Boolean(useData(finds.of({ agent })));
+  const ready = useDeferredValue(true, false);
+  const runs = ids.split(" ");
+  const all = ready || finding || away || runs.length <= 24;
+
+  return (
+    <>
+      {all ? <Older agent={agent} /> : null}
+      {(all ? runs : runs.slice(-16)).map((run) => {
+        if (!run.startsWith("~")) return <Row key={run} agent={agent} id={run} />;
+
+        // A run keeps its key as steps join it at either end, so an open run stays open.
+        const [key = "", list = ""] = run.slice(1).split(":");
+        return <Steps key={`~${key}`} agent={agent} ids={list} />;
+      })}
+    </>
+  );
+}
 
 /**
  * One line; it draws again only when its own item changes. Off screen, the browser skips it; a line with a menu open

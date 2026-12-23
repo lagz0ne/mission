@@ -301,14 +301,15 @@ export const swipe = resource({
       },
 
       /** The menu goes: the chat slides back over it, and the menu hides once it is covered. */
-      shut: (screen: Element | null) => {
+      shut: (screen: Element | null, slide = true) => {
         if (!(screen instanceof HTMLElement) || !screen.hasAttribute("data-menu")) return;
 
-        screen.style.transition = settle;
+        screen.style.transition = slide ? settle : "none";
         screen.style.transform = "";
         screen.toggleAttribute("data-menu", false);
         clearTimeout(settling);
-        settling = setTimeout(() => screen.toggleAttribute("data-moved", false), 180);
+        if (slide) settling = setTimeout(() => screen.toggleAttribute("data-moved", false), 180);
+        else screen.removeAttribute("data-moved");
       },
 
       /** The finger lifts after a move on a mission's screen that nothing else took: the screen comes back. */

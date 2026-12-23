@@ -20,11 +20,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { memo, use } from "react";
-import ReactMarkdown, {
-  defaultUrlTransform,
-  type Components,
-  type Options as Parse,
-} from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import rehypeHighlight, { type Options } from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 
@@ -68,10 +64,11 @@ const highlight: Options = {
   },
 };
 
-/** The parse's plugins, made once: a new array each draw would be a new parser for react-markdown. */
+/** Parse GitHub-flavoured Markdown in each block. */
 const remarkPlugins = [remarkGfm];
 
-const rehypePlugins: Parse["rehypePlugins"] = [[rehypeHighlight, highlight]];
+// Each Markdown block gets its own processor. Register the languages once across those processors.
+const highlightCode = rehypeHighlight(highlight);
 
 // a `mission road` fence draws as Mission's road (road-fence.tsx); any other stays code; a link Paseo makes or opens
 // goes to its Mission page (src/paseo/links.tsx)
@@ -104,7 +101,7 @@ function Rendered({
   return (
     <ReactMarkdown
       remarkPlugins={remarkPlugins}
-      rehypePlugins={rehypePlugins}
+      rehypePlugins={[() => highlightCode]}
       // A picture Paseo keeps for an agent's turn (file://…/paseo-attachments/…) comes through Mission's server, which
       // reads it from the daemon (src/paseo/attachment.server.ts); react-markdown would drop a file: URL.
       // A paseo: or file: link, or a file and its line ("a.ts:12", "Makefile:12"), stays for the link to place

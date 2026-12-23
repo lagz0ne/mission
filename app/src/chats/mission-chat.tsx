@@ -1192,13 +1192,13 @@ function Strip({ lead, children }: { lead: string; children: ReactNode }) {
   const flip = useRun(setChat);
 
   // The pending URL can already have lost #missions while the old chat is still on
-  // screen. Slide the strip back only when the router has committed its replacement.
+  // screen. Reveal the replacement on commit without another wait for the drawer slide.
   const place = useRouterState({ select: (state) => state.resolvedLocation });
   const reveal = useCallback(
     (strip: HTMLDivElement | null) => {
       if (!strip || !place) return;
       if (place.hash === "missions" && matchMedia("(width < 40rem)").matches) swiper.open(strip);
-      else swiper.shut(strip);
+      else swiper.shut(strip, false);
     },
     [swiper, place],
   );
