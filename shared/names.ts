@@ -81,13 +81,14 @@ export function nameStep(argv: readonly string[], names: Names, hasLedger: (key:
   return { argv: [...argv], refuse: `${name} is merged into ${lead}. Use: mission ${argv.slice(0, i).join(" ")} ${use}` };
 }
 
-/** Is root/rel... there? false only when a folder on the way lists without the next name; a folder that cannot be
- *  listed cannot rule it out, so it counts as there (codex round 4). */
-export function maybeThere(look: { exists(p: string): boolean; list(p: string): string[] | null }, root: string, rel: readonly string[]): boolean {
-  if (!look.exists(root)) return false;
-  let at = root;
-  for (const part of rel) {
-    const l = look.list(at);
+/** Is the path there? Yes when it is found (a file system that ignores case finds it by another case). Else each
+ *  folder from the root down is listed: false only when one lists without the next name; a folder that cannot be listed
+ *  (no right to it, or a file on the way) cannot rule it out, so it counts as there (codex rounds 4, 5). */
+export function maybeThere(look: { exists(p: string): boolean; list(p: string): string[] | null }, path: string): boolean {
+  if (look.exists(path)) return true;
+  let at = path.startsWith("/") ? "" : ".";
+  for (const part of path.split("/").filter((x) => x !== "" && x !== ".")) {
+    const l = look.list(at === "" ? "/" : at);
     if (l === null) return true;
     if (!l.includes(part)) return false;
     at = `${at}/${part}`;
@@ -99,6 +100,6 @@ export function maybeThere(look: { exists(p: string): boolean; list(p: string): 
 export function missionCheck(look: { exists(p: string): boolean; list(p: string): string[] | null }, dir: string, projects: Readonly<Record<string, string>>): (key: string) => boolean {
   return (k) => {
     const [p = "", s = ""] = k.split("/"), pd = projects[p] ?? "";
-    return maybeThere(look, dir, [p, `${s}.jsonl`]) || (pd !== "" && maybeThere(look, pd, ["docs", "handoff", `${s}.md`]));
+    return maybeThere(look, `${dir}/${p}/${s}.jsonl`) || (pd !== "" && maybeThere(look, `${pd}/docs/handoff/${s}.md`));
   };
 }

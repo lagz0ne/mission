@@ -85,12 +85,20 @@ describe("names.json, read", () => {
     expect(nameStep(["road", "create/tool-max"], h, none, { agent: false, isMission: (k) => k === "create/film" }).refuse).toBe("names.json: create/film is a mission already, so it cannot be a shown name of create/tool-max. Mend names.json.");
     expect(nameStep(["road", "create/tool-max"], h, none)).toEqual({ argv: ["road", "create/tool-max"] });
     // a folder on the way that cannot be listed cannot rule a mission out: it counts (codex round 4)
-    const fs: Record<string, string[] | null> = { "/p": ["docs"], "/p/docs": null, "/led": ["create"], "/led/create": ["tool-max.jsonl"] };
-    const look = { exists: (p: string) => p in fs, list: (p: string) => fs[p] ?? null };
+    const fs: Record<string, string[] | null> = { "/": ["p", "led"], "/p": ["docs"], "/p/docs": null, "/led": ["create"], "/led/create": ["tool-max.jsonl"] };
+    const look = { exists: (p: string) => p in fs || p === "/led/create/tool-max.jsonl", list: (p: string) => fs[p] ?? null };
     const isM = missionCheck(look, "/led", { create: "/p" });
-    expect([isM("create/film"), isM("create/tool-max")]).toEqual([true, true]);
-    expect(missionCheck({ ...look, list: (p: string) => (p === "/p/docs" ? ["other"] : fs[p] ?? null) }, "/led", { create: "/p" })("create/film")).toBe(false);
-    expect(maybeThere(look, "/none", ["x"])).toBe(false);
+    // /p/docs cannot be listed: no handoff there can be ruled out
+    expect([isM("create/film"), isM("create/tool-max"), isM("create/gym")]).toEqual([true, true, true]);
+    const open = missionCheck({ ...look, list: (p: string) => (p === "/p/docs" ? ["other"] : fs[p] ?? null) }, "/led", { create: "/p" });
+    expect([open("create/film"), open("create/tool-max")]).toEqual([false, true]);
+    expect(maybeThere(look, "/none/x")).toBe(false);
+    // a project folder whose parent cannot be gone into: exists says no, so the listing from the root decides
+    const shut = { exists: (p: string) => p === "/", list: (p: string) => (p === "/" ? ["home"] : null) };
+    expect(maybeThere(shut, "/home/p/docs/handoff/film.md")).toBe(true);
+    // a file system that ignores case: Gym.jsonl is found as gym.jsonl, though the listing has Gym.jsonl
+    const ci = { exists: (p: string) => p.toLowerCase() === "/led/create/gym.jsonl", list: (p: string) => ({ "/": ["led"], "/led": ["create"], "/led/create": ["Gym.jsonl"] })[p] ?? null };
+    expect(maybeThere(ci, "/led/create/gym.jsonl")).toBe(true);
     expect(() => parseNames(j({ "create/reporter": { key: "create/x" } }))).toThrow("a reporter has no other name");
     expect(() => parseNames(j({ "create/x": { key: "create/reporter" } }))).toThrow("a reporter has no other name");
   });
