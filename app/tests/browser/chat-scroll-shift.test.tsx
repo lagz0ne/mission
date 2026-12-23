@@ -342,24 +342,28 @@ test("a scroll and a row that grows under the view in the same frame: the reader
   const scroller = host.querySelector<HTMLElement>("[data-scroller]");
   if (!scroller) throw new Error("no chat");
 
-  // scrolled up a few screens, settled: the hold has its places
-  scroller.scrollBy(0, -2400);
+  // Center a short prompt so the growing reply below it is not itself the scroll anchor.
+  // A fixed pixel offset can land in the middle of that reply as the action bars change height.
+  const prompt = () => scroller.querySelector('[data-at="583"]');
+  await expect.poll(prompt).not.toBeNull();
+  const seen = prompt();
+  if (!seen) throw new Error("missing prompt");
+  seen.scrollIntoView({ block: "center" });
   await settle();
   await settle();
 
   const box = scroller.getBoundingClientRect();
+  const middle = box.top + box.height / 2;
+  expect(seen.getBoundingClientRect().top).toBeLessThan(middle);
+  expect(seen.getBoundingClientRect().bottom).toBeGreaterThan(middle);
   const rows = [...scroller.querySelectorAll("[data-at]")];
-  const seen = rows.find((one) => {
-    const at = one.getBoundingClientRect();
-    return at.top > box.top + 20 && at.top < box.top + box.height / 2;
-  });
   // a row under it, drawn (in the view): a row the browser skips keeps its size whatever it holds
   const under = rows.find((one) => {
     const at = one.getBoundingClientRect();
-    return seen && at.top > seen.getBoundingClientRect().bottom && at.top < box.bottom - 20;
+    return at.top > seen.getBoundingClientRect().bottom && at.top < box.bottom - 20;
   });
   const newest = rows.at(-1);
-  if (!seen || !under || !newest) throw new Error("no row in view, none under it, or no newest");
+  if (!under || !newest) throw new Error("no row in view, none under it, or no newest");
 
   // a row that grows alone: the hold keeps the reader's line where it was
   const alone = seen.getBoundingClientRect().top;

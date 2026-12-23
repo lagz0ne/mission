@@ -18,6 +18,7 @@ import {
 import { memo, Suspense, useDeferredValue, type ComponentType, type ReactNode } from "react";
 
 import { AgentName } from "@/components/agent-name";
+import { CopyButton } from "@/components/copy";
 import { Markdown } from "@/components/markdown";
 import { Tip } from "@/components/tip";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -738,7 +739,7 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
               <PluginBlock key={block.key} agent={agent} line={view.line} block={block} />
             ))}
           </LinkFrom>
-          <ForkBar line={view.line} />
+          <ReplyActions line={view.line} />
         </div>
       );
   }
@@ -825,11 +826,19 @@ function You({ line }: { line: Line }) {
     <div data-you className="flex flex-col gap-1">
       <History text={history} />
       <div className="group ml-auto flex w-fit max-w-[85%] items-start gap-1">
-        {item.messageId ? (
-          <div className="shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 max-sm:opacity-100">
-            <Rewind agent={line.agent} message={item.messageId} />
-          </div>
-        ) : null}
+        <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
+          {said ? (
+            // Feedback grows to the left, without changing the width of the message.
+            <div className="relative size-6 max-sm:size-9 pointer-coarse:size-9">
+              <CopyButton
+                label="Copy message"
+                text={() => said}
+                className="absolute right-0 h-full min-w-full cursor-pointer justify-center px-1 whitespace-nowrap focus-visible:-outline-offset-2 data-failed:[&_svg]:hidden"
+              />
+            </div>
+          ) : null}
+          {item.messageId ? <Rewind agent={line.agent} message={item.messageId} /> : null}
+        </div>
         <div
           data-said
           className="min-w-0 rounded-lg bg-card px-3 py-2 text-sm whitespace-pre-wrap wrap-anywhere sm:text-base [&_a]:underline [&_a]:underline-offset-2"
@@ -880,12 +889,19 @@ function Peer({ line }: { line: Line }) {
   );
 }
 
-/** Under the agent's reply, drawn by Mission or by a plugin: fork the chat from here (on hover; always on a phone). */
-function ForkBar({ line }: { line: Line }) {
+/** One set of actions for the entire reply, even when a plugin splits it into several blocks. */
+function ReplyActions({ line }: { line: Line }) {
   const item = line.item;
-  return item.type === "assistant_message" && item.messageId ? (
-    <div className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 max-sm:opacity-100">
-      <Fork agent={line.agent} message={item.messageId} />
+  return item.type === "assistant_message" ? (
+    <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
+      {item.messageId ? <Fork agent={line.agent} message={item.messageId} /> : null}
+      {item.text ? (
+        <CopyButton
+          label="Copy reply"
+          text={() => item.text}
+          className="min-w-6 cursor-pointer justify-center px-1 focus-visible:-outline-offset-2 max-sm:h-9 max-sm:min-w-9 pointer-coarse:h-9 pointer-coarse:min-w-9"
+        />
+      ) : null}
     </div>
   ) : null;
 }
@@ -947,7 +963,7 @@ function Reply({ line }: { line: Line }) {
     <div className="group flex flex-col gap-1 wrap-anywhere [&_table]:block [&_table]:overflow-x-auto [&_table]:wrap-normal">
       <Markdown>{item.text}</Markdown>
       {generative.test(item.text) ? <GenuiOff /> : null}
-      <ForkBar line={line} />
+      <ReplyActions line={line} />
     </div>
   ) : null;
 }

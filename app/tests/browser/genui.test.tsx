@@ -1,5 +1,5 @@
 import { act } from "react";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { lines } from "@/paseo/feed";
 import { homes } from "@/paseo/homes";
@@ -137,7 +137,17 @@ test("the Generative UI plugin draws a reply's ui block, as it streams and once 
   expect(chat.host.querySelector("[data-genui-off]")).toBeNull();
   expect(chat.host.querySelector('summary[aria-label="Fork from here"]')).not.toBeNull();
 
-  await chat.close();
+  // Copy the final source once for the whole reply, including the fence behind the card.
+  const copies = chat.host.querySelectorAll<HTMLButtonElement>('[aria-label="Copy reply"]');
+  expect(copies).toHaveLength(1);
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  try {
+    copies[0]?.click();
+    expect(write.mock.calls).toEqual([[said]]);
+  } finally {
+    write.mockRestore();
+    await chat.close();
+  }
 });
 
 // Mission's look (paseo/look.ts): the plugin draws with its own corners and the system font; in Mission each corner is

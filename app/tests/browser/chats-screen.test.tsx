@@ -12,7 +12,7 @@ import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, test } from "vite-plus/test";
+import { afterEach, expect, test, vi } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
@@ -459,6 +459,59 @@ test("long chat and project names keep both New buttons inside a narrow phone", 
       expect(document.elementFromPoint(rect.x + 18, rect.y + 18)?.closest("button")).toBe(button);
     }
   } finally {
+    await close();
+  }
+});
+
+test("a standalone chat copies each message, including a reply without a fork id", async () => {
+  await browser.viewport(1280, 800);
+  const prompt = "How do I check the docs locally?";
+  const reply =
+    "Run **the docs check** from the project root.\n\n```sh\nbun run docs:check\n```\n\nThe report lists broken links and missing pages.\n";
+  const fake = fakeLink(
+    JSON.parse(JSON.stringify([row("a1", "Fix the docs", {}, "mission", "2026-12-15T02:00:00Z")])),
+    false,
+    {
+      timeline: async () =>
+        JSON.parse(
+          JSON.stringify({
+            entries: [
+              { type: "user_message", text: prompt, messageId: "u1" },
+              { type: "assistant_message", text: reply },
+            ].map((item, at) => ({ seqStart: at + 1, timestamp: "2026-12-15T02:00:00Z", item })),
+            endCursor: { epoch: "e1", seq: 2 },
+            reset: false,
+            hasOlder: false,
+          }),
+        ),
+    },
+  );
+
+  const { element, close } = await open("/chats/a1", fake.link);
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  try {
+    await expect.poll(() => element.querySelector("[data-said]")?.textContent).toBe(prompt);
+    const message = element.querySelector<HTMLButtonElement>('[aria-label="Copy message"]');
+    const response = element.querySelector<HTMLButtonElement>('[aria-label="Copy reply"]');
+    if (!message || !response) throw new Error("missing message actions");
+
+    const bar = response.parentElement;
+    if (!bar) throw new Error("missing reply bar");
+    await userEvent.hover(element.querySelector("header") ?? element);
+    expect(getComputedStyle(bar).opacity).toBe("0");
+    response.focus();
+    expect(getComputedStyle(bar).opacity).toBe("1");
+
+    await userEvent.hover(element.querySelector("[data-said]") ?? element);
+    await browser.screenshot({ path: "../../.shots/chat-copy/desktop.png" });
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => response.nextElementSibling?.textContent).toBe("Copied");
+
+    await userEvent.hover(element.querySelector("[data-said]") ?? element);
+    await userEvent.click(message);
+    expect(write.mock.calls).toEqual([[reply], [prompt]]);
+  } finally {
+    write.mockRestore();
     await close();
   }
 });
