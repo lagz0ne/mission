@@ -208,10 +208,10 @@ export const paseoLinks = resource({
       const files = `/workspaces/${enc(space)}/files${text.search({ host })}`;
       const tabs: Readonly<Record<string, () => Place>> = {
         agent: () => agentPlace(id, server),
-        // Mission reaches this daemon's terminals only: one on another host, the host's page
+        // its page; one on another host through that host (the route and bridge.term take a host)
         terminal: () => ({
           kind: "route",
-          to: host ? homeOf(host) : `/terminals/${enc(id)}${text.search({ space })}`,
+          to: `/terminals/${enc(id)}${text.search({ space, host })}`,
         }),
         file: () => {
           const read = text.unb64(id);
