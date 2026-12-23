@@ -11,11 +11,14 @@ import { CreateDialog } from "@/components/create-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { hostList, hostViews, readHost } from "@/paseo/hosts";
 import { ServerField } from "@/paseo/server-field";
 
 import { type TermOwner, terms } from "./contract";
+import { termNames, type TermNames } from "./name";
+import { Notes, TermAbout, TermName } from "./term-label";
 import { endTerm, liveTerms, newOwned, terminalServer, termsKit, type LiveTerm } from "./terms";
 
 // The terminals, a first-level place (mission/terminal): one flat list of every live terminal of the daemon, each with
@@ -243,7 +246,17 @@ function NewTerm() {
 }
 
 /** A row's owner to set or change: the missions and the projects to pick from. */
-function OwnerForm({ id, name, owner }: { id: string; name: string; owner: string }) {
+function OwnerForm({
+  id,
+  name,
+  kept,
+  owner,
+}: {
+  id: string;
+  name: string;
+  kept: string;
+  owner: string;
+}) {
   const own = useRun(terms.api["terms.own"]);
 
   return (
@@ -255,7 +268,8 @@ function OwnerForm({ id, name, owner }: { id: string; name: string; owner: strin
           const value = new FormData(event.currentTarget).get("owner");
           const next = typeof value === "string" ? value : "";
           // an owner set on a terminal that is there adopts it (made: false): a retire or a sweep never ends it
-          if (next !== "") own.run({ input: { id, owner: next, name, made: false } });
+          // the record keeps the name given (its own, Paseo's), never the two words shown for none
+          if (next !== "") own.run({ input: { id, owner: next, name: kept, made: false } });
         }}
       >
         <select
@@ -406,8 +420,33 @@ function EndOne({ term }: { term: LiveTerm }) {
 
 /** A row's menu: its owner to set or change, its hand-over to its mission or back, its end. */
 function RowMenu({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined }) {
+  // the name its row shows (TermName), so its labels say the same terminal
+  return (
+    <Notes id={term.id}>
+      {(_, noted) => (
+        <MenuOf
+          term={term}
+          owner={owner}
+          named={{ id: term.id, names: [owner?.name, noted], paseo: term.name, title: term.title }}
+        />
+      )}
+    </Notes>
+  );
+}
+
+/** The menu itself, for the terminal its labels name. */
+function MenuOf({
+  term,
+  owner,
+  named,
+}: {
+  term: LiveTerm;
+  owner: TermOwner | undefined;
+  named: TermNames;
+}) {
   const read = useRun(readProjects);
-  const name = owner?.name || term.title || term.name;
+  const kit = useResource(termNames);
+  const name = kit.of(named);
 
   return (
     <details
@@ -421,7 +460,7 @@ function RowMenu({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
         <Ellipsis className="size-4" />
       </summary>
       <div className={pop}>
-        <OwnerForm id={term.id} name={name} owner={owner?.owner ?? ""} />
+        <OwnerForm id={term.id} name={name} kept={kit.kept(named)} owner={owner?.owner ?? ""} />
         <HandOver id={term.id} name={name} owner={owner} />
         <EndOne term={term} />
       </div>
@@ -433,23 +472,18 @@ function RowMenu({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
 const tag = "max-w-full break-all rounded-sm px-1.5 py-0.5 font-mono text-[10px]";
 
 /** A row's icon and name: the icon in the ask's colour while a lead waits on the human there. */
-function RowName({
-  term,
-  owner,
-  waits,
-}: {
-  term: LiveTerm;
-  owner: TermOwner | undefined;
-  waits: boolean;
-}) {
+function RowName({ term, waits }: { term: LiveTerm; waits: boolean }) {
   return (
     <>
       <SquareTerminal
         className={waits ? "size-4 shrink-0 text-signal" : "size-4 shrink-0 text-muted-foreground"}
       />
-      <span data-term-name className="min-w-0 flex-1 truncate text-sm">
-        {owner?.name || term.title || term.name}
-      </span>
+      <TermName
+        id={term.id}
+        name={term.name}
+        title={term.title}
+        className="min-w-0 flex-1 truncate text-sm"
+      />
     </>
   );
 }
@@ -490,7 +524,13 @@ function TermRow({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
     hostList,
     (list) => list.hosts.find((one) => one.serverId === term.server)?.label,
   );
-  const waits = useData(agents, (list) => list.some((one) => one.terminal?.id === term.id));
+  // a lead waits here: one of this daemon's, or a far lead or doer on a linked host (src/paseo/far.ts)
+  const here = useData(agents, (list) => list.some((one) => one.terminal?.id === term.id));
+  const far = [
+    ...useData(bridge.live.farLeads.where({})),
+    ...useData(bridge.live.farDoers.where({})),
+  ].some((one) => one.agent.terminal?.id === term.id);
+  const waits = [here, far].includes(true);
 
   return (
     <li data-terminal={term.id} className={placeRow}>
@@ -502,7 +542,7 @@ function TermRow({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
         className="flex min-w-0 flex-1 flex-col gap-1 py-2.5 pr-2 pl-4"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <RowName term={term} owner={owner} waits={waits} />
+          <RowName term={term} waits={waits} />
           {term.server ? (
             <span className="max-w-24 truncate text-xs text-muted-foreground" title={term.server}>
               {label || term.server}
@@ -510,8 +550,13 @@ function TermRow({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
           ) : null}
           <Age at={term.createdAt || owner?.t || ""} />
         </span>
-        <span className="flex min-h-5 flex-wrap items-center gap-1">
+        {/* the quiet line: whose it is and a lead's wait (tags), then what runs there */}
+        <span className="flex min-h-5 min-w-0 flex-wrap items-center gap-1">
           <RowTags owner={owner} waits={waits} />
+          {/* the command takes the room left; with too little it goes to its own line */}
+          <span className="flex min-w-32 flex-1">
+            <TermAbout id={term.id} name={term.name} title={term.title} bare />
+          </span>
         </span>
       </Link>
       <RowMenu term={term} owner={owner} />

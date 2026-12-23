@@ -5,6 +5,7 @@ import { SquareTerminal } from "lucide-react";
 import { agents } from "@/paseo/chat";
 
 import { terms } from "./contract";
+import { TermName } from "./term-label";
 import { liveTerms, termsKit } from "./terms";
 
 /**
@@ -44,7 +45,7 @@ export function OwnedTerms({ project, slug }: { project: string; slug: string })
                 : "size-3.5 text-muted-foreground"
             }
           />
-          {owners.find((each) => each.id === one.id)?.name || one.title || one.name}
+          <TermName id={one.id} name={one.name} title={one.title} />
         </Link>
       ))}
     </div>

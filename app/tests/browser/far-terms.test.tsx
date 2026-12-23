@@ -23,6 +23,7 @@ import type { Daemon } from "@/paseo/daemon";
 import { Permits } from "@/paseo/permits";
 import { terminalList } from "@/paseo/terminals";
 import { TerminalScreen } from "@/paseo/terminal-screen";
+import { TermsScreen } from "@/terms/terms-screen";
 import { endTerm, liveTerms, loadAll } from "@/terms/terms";
 
 import { fakeLink, joined } from "./paseo-side";
@@ -85,7 +86,10 @@ const farHosts = {
   hosts: [{ serverId: "srv-far", label: "far", targetDescription: "ssh://far", status: "online", enabled: true }],
 };
 
-const waits = "Waits for you in a terminal: For you: sudo trueOpen";
+/** The two words made from each terminal's id (src/terms/name.ts): no name was given. */
+const named: Readonly<Record<string, string>> = { t1: "honest-stork", t7: "warm-yak" };
+
+const waits = (id: string) => `Waits for you in a terminal: ${named[id] ?? id}Open`;
 
 /**
  * Home has its lead "a1", waiting in t1 (listed there); the host srv-far has the lead "far-a", waiting in t7. Home has
@@ -202,7 +206,7 @@ async function setUp(
   const all = createRoute({
     getParentRoute: () => root,
     path: "/terminals",
-    component: () => <p>every terminal</p>,
+    component: () => <TermsScreen />,
   });
   const router = createRouter({
     routeTree: root.addChildren([all, terminal, asks]),
@@ -250,7 +254,7 @@ test("a far lead's waiting terminal is asked of its host, not home: its link sta
     out: false,
   });
 
-  await expect.poll(() => host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  await expect.poll(() => host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits("t7"));
   // its host lists its workspace's terminals; they do not list t7, so its host is asked of it, and has it
   await expect
     .poll(() => calls)
@@ -258,12 +262,16 @@ test("a far lead's waiting terminal is asked of its host, not home: its link sta
   await expect.poll(() => heard()["srv-far wf t7"]).toBe("here");
   expect(follows).toEqual(["srv-far t7"]);
   await act(async () => new Promise((done) => setTimeout(done, 300)));
-  expect(host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  expect(host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits("t7"));
 
   // it opens through its host, and the keys go there
   await userEvent.click(host.querySelector("[data-term-wait=t7]") ?? host);
   await expect.poll(() => router.state.location.href).toBe("/terminals/t7?space=wf&host=srv-far");
   await expect.poll(() => shown(host), { timeout: 15_000 }).toContain("hello from t7 on srv-far");
+  // its head knows the far lead waits there, and what it runs (the lead's note), though its host lists no t7
+  await expect
+    .poll(() => host.querySelector("[data-terminal-head] [data-term-about]")?.textContent)
+    .toBe("waits for you·sudo true");
   await userEvent.click(host.querySelector(".xterm") ?? host);
   await userEvent.keyboard("x");
   await expect.poll(() => typed).toContain('srv-far t7 {"type":"input","data":"x"}');
@@ -289,7 +297,7 @@ test("a far lead's waiting terminal is asked of its host, not home: its link sta
 test("a home lead's waiting terminal is still asked of home", async () => {
   const { calls, follows, host, close } = await setUp("/a/a1", { listed: [], dead: [], out: false });
 
-  await expect.poll(() => host.querySelector("[data-term-wait=t1]")?.textContent).toBe(waits);
+  await expect.poll(() => host.querySelector("[data-term-wait=t1]")?.textContent).toBe(waits("t1"));
   await expect
     .poll(() => calls)
     .toContain('home listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]');
@@ -313,7 +321,7 @@ test("only the far lead's own host says its terminal is gone; a host out of reac
     .poll(() => out.calls)
     .toContain('srv-far listTerminals ["/far/wf",null,{"workspaceId":"wf"}]');
   await act(async () => new Promise((done) => setTimeout(done, 300)));
-  expect(out.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  expect(out.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits("t7"));
   expect(out.heard()).toEqual({});
   expect(out.follows.filter((one) => one.startsWith("home "))).toEqual([]);
   await out.close();
@@ -333,6 +341,23 @@ test("every terminal: home's and each far lead's host's; one ended on its host",
   expect(await live.run(endTerm, { input: { id: "t7" } })).toEqual({ kind: "ended" });
   expect(calls).toContain('srv-far killTerminal ["t7"]');
   expect(calls).not.toContain('home killTerminal ["t7"]');
+
+  await close();
+});
+
+test("every terminal: a far lead waiting in its host's terminal marks its row, as at home", async () => {
+  const { host, router, close } = await setUp("/terminals", { listed: ["t7"], dead: [], out: false });
+
+  await expect
+    .poll(() => host.querySelector("[data-terminal=t7] [data-term-waits]")?.textContent, { timeout: 15_000 })
+    .toBe("waits on you");
+  expect(host.querySelector("[data-terminal=t7] [data-term-name]")?.textContent).toBe("Far t7");
+
+  // its lead's wait in the chat names it as its row does: Paseo's name, not the lead's "For you:" note
+  await act(async () => router.history.push("/a/far-a"));
+  await expect
+    .poll(() => host.querySelector("[data-term-wait=t7]")?.textContent, { timeout: 15_000 })
+    .toBe("Waits for you in a terminal: Far t7Open");
 
   await close();
 });
@@ -406,7 +431,7 @@ test("a far lead's host that cannot follow its terminal: the ask ends with why, 
 
   await expect.poll(() => follows).toEqual(["srv-far t7"]);
   await expect.poll(() => heard()["srv-far wf t7"]).toBe("unknown");
-  expect(host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits);
+  expect(host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits("t7"));
   await close();
 
   const out = await setUp("/a/none", { listed: [], dead: [], out: true });

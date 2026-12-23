@@ -7,6 +7,8 @@ import { z } from "zod/mini";
 import { missions } from "@/board/contract";
 import { type Agent, agents } from "@/paseo/contract";
 import { farLeads } from "@/paseo/far";
+import { termOwners } from "@/terms/contract";
+import { termNames } from "@/terms/name";
 
 import { pushApi, type Subscription, subscription } from "./contract";
 
@@ -201,9 +203,10 @@ export const testOf = operation({
  * What the alerts saw last: the open asks, when the first scan ran (the server's start), each lead's status and
  * permissions.
  */
-const seen = resource({
+export const seen = resource({
   label: "push.seen",
-  factory: () => {
+  depends: { names: termNames },
+  factory: ({ names }) => {
     const state: {
       asks: Set<string>;
       started: number;
@@ -243,7 +246,7 @@ const seen = resource({
           .map((body) => ({ title: where, body, url: `/m/${where}`, tag: `lead:${where}` }));
       },
       /** A lead that waits on the human in a terminal it did not wait in before: the note opens that terminal. */
-      terminal: (lead: Agent) => {
+      terminal: (lead: Agent, owned?: string) => {
         const now = lead.terminal ?? null;
         const before = state.terms.get(lead.id) ?? "";
         state.terms.set(lead.id, now?.id ?? "");
@@ -253,7 +256,7 @@ const seen = resource({
         return [
           {
             title: where,
-            body: `The lead waits for you in a terminal: ${now.name}`,
+            body: `The lead waits for you in a terminal: ${names.of({ id: now.id, names: [owned, now.name] })}`,
             url: `/terminals/${now.id}?space=${now.workspace}`,
             tag: `term:${where}`,
           },
@@ -296,12 +299,23 @@ export const scanAsks = operation({
  */
 export const scanLeads = operation({
   label: "push.scan.leads",
-  depends: { agents: agents.controller, far: farLeads.controller, seen, notify },
-  run: async ({ agents, far, seen, notify }) => {
+  depends: {
+    agents: agents.controller,
+    far: farLeads.controller,
+    owners: termOwners.controller,
+    seen,
+    notify,
+  },
+  run: async ({ agents, far, owners, seen, notify }) => {
+    // a terminal's owner record names it first, as every screen does (src/terms/term-label.tsx)
+    const owned = new Map([...owners.get()].map((one) => [one.id, one.name]));
     const here = agents
       .get()
       .filter((one) => one.labels.role === "lead")
-      .flatMap((lead) => [...seen.lead(lead), ...seen.terminal(lead)]);
+      .flatMap((lead) => [
+        ...seen.lead(lead),
+        ...seen.terminal(lead, owned.get(lead.terminal?.id ?? "")),
+      ]);
     const fresh = [...here, ...far.get().flatMap((one) => seen.lead(one.agent))];
     for (const one of fresh) await notify.run({ input: one });
     return { kind: "told", count: fresh.length } as const;

@@ -11,7 +11,7 @@ import { missions, type Mission } from "@/board/contract";
 import { type Agent, agents } from "@/paseo/contract";
 import { farLeads } from "@/paseo/far";
 import { push } from "@/push";
-import { pushServer } from "@/push/push.server";
+import { pushServer, seen } from "@/push/push.server";
 
 // Push on the server, against a push service on this machine: it takes each request and answers 201, or 410 for a
 // device it no longer knows (`/gone`).
@@ -288,4 +288,29 @@ test("a lead on a linked host tells the same: its ended turn, a new permission, 
   await expect.poll(said).toBe(3);
   await tab.close();
   await live.close();
+});
+
+test("a lead's wait in a terminal names it as every screen does: the name given, else its two words, never the command", async () => {
+  const scope = createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] });
+  await scope.ready;
+  const notes = await scope.resolve(seen);
+
+  const bare = notes.terminal(
+    lead("idle", 0, { id: "t1", workspace: "w1", name: "For you: sudo apt update" }),
+  );
+  expect(bare.map((one) => one.body)).toEqual([
+    "The lead waits for you in a terminal: honest-stork",
+  ]);
+  const given = notes.terminal(
+    lead("idle", 0, { id: "t2", workspace: "w1", name: "Approve faster release" }),
+  );
+  expect(given.map((one) => one.body)).toEqual([
+    "The lead waits for you in a terminal: Approve faster release",
+  ]);
+  // the terminal's owner record names it first, as on every screen
+  const owned = notes.terminal(
+    lead("idle", 0, { id: "t3", workspace: "w1", name: "For you: sudo true" }),
+    "Build",
+  );
+  expect(owned.map((one) => one.body)).toEqual(["The lead waits for you in a terminal: Build"]);
 });

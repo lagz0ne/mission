@@ -7,6 +7,7 @@ import { Plus, SquareTerminal, Trash2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { PlaceTitle, TopBar } from "@/shell/top-bar";
+import { TermAbout, TermName } from "@/terms/term-label";
 import { liveTerms } from "@/terms/terms";
 
 import { bridge } from "./bridge";
@@ -138,8 +139,11 @@ function TerminalRows({
               search={{ space }}
               className="flex items-center gap-3 px-6 py-2.5 hover:bg-muted max-sm:px-4"
             >
-              <SquareTerminal className="size-4 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate text-sm">{one.title || one.name}</span>
+              <SquareTerminal className="size-4 shrink-0 text-muted-foreground" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <TermName id={one.id} name={one.name} title={one.title} className="truncate text-sm" />
+                <TermAbout id={one.id} name={one.name} title={one.title} />
+              </span>
             </Link>
           </li>
         ))}
@@ -157,7 +161,8 @@ function TermTitle({ terminal, space, host }: { terminal: string; space: string;
     list.terms[space]?.find((one) => one.id === terminal),
   );
   const listed = useData(liveTerms, (list) => list.terms.find((one) => one.id === terminal));
-  const shown = name ?? listed;
+  // the page's own read of every terminal is the newer one: its title says what runs now
+  const shown = listed ?? name;
 
   return (
     <>
@@ -175,8 +180,23 @@ function TermTitle({ terminal, space, host }: { terminal: string; space: string;
         </Link>
       )}
       <span className="text-muted-foreground max-sm:hidden">/</span>
-      <span className="truncate">{shown ? shown.title || shown.name : terminal}</span>
+      <TermName id={terminal} name={shown?.name} title={shown?.title} className="truncate" tab />
     </>
+  );
+}
+
+/** Under a terminal's head, its quiet line: whose it is, a lead's wait, and the command whole on a tap (TermAbout). */
+function TermHeadAbout({ terminal, space }: { terminal: string; space: string }) {
+  const name = useData(terminalList, (list) =>
+    list.terms[space]?.find((one) => one.id === terminal),
+  );
+  const listed = useData(liveTerms, (list) => list.terms.find((one) => one.id === terminal));
+  const shown = listed ?? name;
+
+  return (
+    <div className="min-w-0 border-b px-6 py-1 max-sm:px-3">
+      <TermAbout id={terminal} name={shown?.name} title={shown?.title} whole />
+    </div>
   );
 }
 
@@ -209,6 +229,7 @@ export function TerminalScreen({
         : state;
   return (
     <>
+      <div data-terminal-head className="min-w-0 shrink-0">
       <PlaceTitle
         actions={
           <Button
@@ -253,6 +274,8 @@ export function TerminalScreen({
           </span>
         </Heading>
       </PlaceTitle>
+      <TermHeadAbout terminal={terminal} space={space} />
+      </div>
       {problem ? (
         <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
           <AlertDescription>{problem}</AlertDescription>

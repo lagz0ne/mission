@@ -5,6 +5,7 @@ import { lazy, Suspense, type MouseEvent } from "react";
 import { z } from "zod/mini";
 
 import { Button } from "@/components/ui/button";
+import { TermName } from "@/terms/term-label";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
@@ -283,7 +284,9 @@ function Wait({
       className="flex items-center gap-2 border bg-card px-3 py-2 text-sm hover:bg-muted"
     >
       <SquareTerminal className="size-4 shrink-0 text-primary" />
-      <span className="min-w-0 flex-1 truncate">Waits for you in a terminal: {term.name}</span>
+      <span className="min-w-0 flex-1 truncate">
+        Waits for you in a terminal: <TermName id={term.id} />
+      </span>
       <span className="font-medium text-primary">Open</span>
     </Link>
   );
