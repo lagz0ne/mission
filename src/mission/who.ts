@@ -1,3 +1,4 @@
+import { slots } from "../../shared/doer-slots.ts";
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md): the caller's role in a mission, by
 // birth, not by a label it can set on itself. mission start tags its lead (Paseo metadata mission.key, lead-cmds.ts
 // mtag); the page's Doer: line names a doer, or mission doer start tags one (metadata mission.role doer), or the lead
@@ -19,13 +20,11 @@ export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "
  *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. */
 export interface WhoFacts { key: string; id: string; tty: boolean; record: unknown; doers: string[]; remote?: string; farDoer?: boolean; parent?: unknown; sole?: boolean; parentSole?: boolean }
 
-/** The ids the page's Doer: line names (7 or more chars each): its first, and the one after "second:". */
+/** The ids the page's Doer: line names (7 or more chars each): its first, and those after "second:" and "third:". */
 export const pageDoers = operation({
   label: "who.pageDoers",
   run: (_d, { input: page }: Operation.Ctx<string>): string[] => {
-    const line = /^Doer:.*$/m.exec(page)?.[0] ?? "";
-    const first = /^Doer:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})/.exec(line)?.[1], second = /second:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})/i.exec(line)?.[1];
-    return [first, second].filter((x) => x !== undefined);
+    return slots(page).map(x => x.id).filter(Boolean);
   },
 });
 

@@ -75,6 +75,7 @@ describe("mission mcp: the messages", () => {
     await handle(call("rules", { mission: m }), f.run, AGENT);
     await handle(call("send", { mission: "p/t", text: "hi" }), f.run, AGENT);
     await handle(call("send", { mission: "p/t", text: "why?", ask: true }), f.run, AGENT);
+    await handle(call("doer", { mission: m, action: "start", brief: "docs", third: "docs work" }), f.run, AGENT);
     await handle(call("doer", { mission: m, action: "start", brief: "build a", model: "codex/gpt-5", mode: "auto-review", second: "two legs", why: "w" }), f.run, AGENT);
     await handle(call("doer", { mission: m, action: "stop", id: "abc", why: "moved" }), f.run, AGENT);
     await handle(call("doer", { mission: m, action: "set", effort: "low" }), f.run, AGENT);
@@ -97,6 +98,7 @@ describe("mission mcp: the messages", () => {
       ["log", m, "-", "note: n"], ["close", m, "a.1", "done abc"], ["note", m, "a", "found: f"],
       ["claim", m, "a.ts", "b/"], ["who"], ["who", "a.ts"],
       ["free", m, "a.ts"], ["free", m, "--all"], ["rules", m], ["send", "p/t", "hi"], ["send", "p/t", "why?", "--ask"],
+      ["doer", "start", m, "docs", "--third", "docs work"],
       ["doer", "start", m, "build a", "--model", "codex/gpt-5", "--mode", "auto-review", "--second", "two legs", "--why", "w"],
       ["doer", "stop", m, "--id", "abc", "--why", "moved"], ["doer", "set", m, "--effort", "low"],
       ["doer", "answer", m, "deny", "not on main", "--id", "abc", "--ask", "perm-1"],

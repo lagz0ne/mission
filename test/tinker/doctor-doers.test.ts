@@ -48,7 +48,7 @@ test("doctor: each live doer who.ts would not know, with its place on the Doer: 
   const want = [
     row("proj/one", "doer-0001-aaaa", "no parent", "write the Doer: line of the page of proj/one: \"Doer: doer-0007-gggg (<date>); second: doer-0001-aaaa (<date>) <why>\""),
     row("proj/two", "doer-0003-cccc", "its parent lead-00 is not the tagged lead of proj/two", "write the Doer: line of the page of proj/two: \"Doer: doer-0002-bbbb (<date>); second: doer-0003-cccc (<date>) <why>\""),
-    row("proj/three", "doer-0006-ffff", "its parent lead-00 is not the tagged lead of proj/three", "the doer cap lets 2 doers of proj/three write (doer-00, doer-00): ask the lead to close one"),
+    row("proj/three", "doer-0006-ffff", "its parent lead-00 is not the tagged lead of proj/three", "write the Doer: line of the page of proj/three: \"Doer: doer-0004-dddd (<date>); second: doer-0005-eeee (<date>) <why>; third: doer-0006-ffff (<date>) <why>\""),
     row("proj/three", "doer-0005-eeee", "its parent lead-00 is not the tagged lead of proj/three", "write the Doer: line of the page of proj/three: \"Doer: doer-0004-dddd (<date>); second: doer-0005-eeee (<date>) <why>\""),
     row("proj/three", "doer-0004-dddd", "its parent lead-00 is not the tagged lead of proj/three", "start the Doer: line of the page of proj/three with \"Doer: doer-0004-dddd (<date>)\""),
     { level: "warn", key: "proj/four", what: "doer doer-00 would read only: who.ts finds no record of it in the Paseo homes here", use: "check paseoHome in the mission config" },

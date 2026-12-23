@@ -24,6 +24,14 @@ CLI output changed by the live-7b ask-shell-legs commit (the lead 12-22 16:5x: a
 The human, 13:04: no hand-offs or shared files inside a mission; the lead does mostly read-only, small recoverable work;
 the doer makes the mission meet its goal (builds, commits, ships). Text: docs/research/mediator-2/doer-rules.md.
 
+## Three doers (12-23, human approval on ask-mediator-plan)
+
+Start with one. Add a doer only for an independent ready leg. Use `--second "<why>"` with one active doer or `--third "<why>"` with two. The mission_doer tool takes second or third. Stop, set and answer take id when several are active. Keep the live ids on one line in creation order.
+
+    Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>
+
+A fourth cannot write. The first can still work from a legacy page. The other two require distinct reasons on that line. Each works on a separate branch. A stop frees its place without moving another doer. The sibling trees use -d2 and -d3 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
+
 ## Mission
 A lead on a long run works as a pair with one doer: the doer builds, tests, commits and ships toward the goal;
 the lead talks with the human and the other leads, reads, and takes every interruption (the human, 12-21 13:01, 13:04).

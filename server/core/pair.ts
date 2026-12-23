@@ -35,25 +35,7 @@ export function pageText(m: { hd: string; s: string }): string {
   return inside ? `${ho}\n${read(raw)}` : ho;
 }
 
-/** Does the page's Doer line name this agent after "second:" (its id, 7 or more chars of it), with a reason after it. */
-function secondNamed(page: string, me: string): boolean {
-  const line = /^Doer:.*$/m.exec(page)?.[0] ?? "";
-  const x = /second:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})`?\s*(?:\((?:\d{4}-)?\d\d-\d\d(?:[ T]\d\d:\d\d)?\)|\(<date>\))?\s*(.*)$/i.exec(line);
-  return x !== null && me.startsWith(x[1] ?? "-") && ((x[2] ?? "").replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length >= 2;
-}
-
-/** A doer's place among the doers of its mission (doer-cap; the human, 12-22 02:5x: "At most 2 doers"). doers: the
- *  mission's agents labelled role=doer, not archived (one at rest counts). Oldest first, the first writes; the second writes when
- *  the page's Doer line names it after "second:" with a reason; a third never. "" when it writes (one that is none of
- *  them too), else the line that refuses it. The same as src/mission/pair.ts doerCap. */
-export function doerCapSays({ key, doers, me, page }: { key: string; doers: readonly { id: string; created: string }[]; me: string; page: string }): string {
-  const at = (x: { created: string }): number => Date.parse(x.created) || 0;
-  const all = [...doers].sort((x, y) => at(x) - at(y) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
-  const i = all.findIndex((x) => x.id === me), a = all[0]?.id ?? "", b = all[1]?.id ?? "";
-  if (i <= 0) return "";
-  if (i >= 2) return `${key} has 2 doers (${a.slice(0, 7)}, ${b.slice(0, 7)}): at most 2. A third (${me.slice(0, 7)}) writes nothing here. Ask the lead to close one first.`;
-  return secondNamed(page, me) ? "" : `${key} has a doer (${a.slice(0, 7)}). A second (${me.slice(0, 7)}) needs a reason on the page's Doer line: Doer: ${a.slice(0, 8)} (<date>); second: ${me.slice(0, 8)} (<date>) <why>. Ask the lead to write it.`;
-}
+export { doerCapSays } from "../../shared/doer-slots.ts";
 
 /** The DOER cell of status and board: "<id7> <status>", or "-" for none. */
 export const doerCell = (d: Doer | null): string => (d ? `${d.id.slice(0, 7)} ${d.status}` : "-");

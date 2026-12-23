@@ -83,7 +83,7 @@ const argv = operation({
       case "rules": return ["rules", str(a.mission)];
       // answer: its verdict and why go as words (mission doer answer <key> allow|deny "<why>")
       case "doer": if (str(a.action) === "answer") return ["doer", "answer", str(a.mission), str(a.answer), str(a.why), ...opt("--id", a.id), ...opt("--ask", a.ask)];
-        return ["doer", str(a.action), str(a.mission), ...(str(a.action) === "start" ? [str(a.brief)] : []), ...opt("--model", a.model), ...opt("--effort", a.effort), ...opt("--mode", a.mode), ...opt("--second", a.second), ...opt("--id", a.id), ...opt("--why", a.why)];
+        return ["doer", str(a.action), str(a.mission), ...(str(a.action) === "start" ? [str(a.brief)] : []), ...opt("--model", a.model), ...opt("--effort", a.effort), ...opt("--mode", a.mode), ...opt("--second", a.second), ...opt("--third", a.third), ...opt("--id", a.id), ...opt("--why", a.why)];
       case "send": return ["send", str(a.mission), str(a.text), ...(a.ask === true ? ["--ask"] : []), ...(a.fyi === true ? ["--fyi"] : []), ...(a.now === true ? ["--now"] : [])];
       case "term": return ["term", ...opt("--name", a.name), "--wait", str(a.wait) || "9", "--", ...list(a.command)];
       case "terms": return ["terms", ...(str(a.read) !== "" ? ["--read", str(a.read)] : str(a.keys) !== "" ? ["--keys", str(a.keys), str(a.text), ...(a.enter === true ? ["--enter"] : [])] : [])];

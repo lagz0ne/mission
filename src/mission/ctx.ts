@@ -344,7 +344,7 @@ export const scope = operation({
     if (!caller.agentId) return;
     const mine = d.callerMission.run();
     if (mine !== `${m.p}/${m.s}`) throw new Die(`this ledger is ${m.p}/${m.s}. Your mission is ${mine || "none"}. Do not take its work. Ask its lead: mission send ${m.p}/${m.s} "..."`);
-    // a doer here (a far one goes by its lead's token, and its record is on its host): at most 2, the second with a reason
+    // a doer here (a far one goes by its lead's token, and its record is on its host): at most 3, additional doers with reasons
     const me = d.agentRecords.run({ input: { id: caller.agentId, exact: true } })[0];
     if (caller.remote || d.text.get(d.text.get(me, "labels"), "role") !== "doer") return;
     const says = d.doerGate.run({ input: { m, key: mine, me: caller.agentId } });

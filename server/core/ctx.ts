@@ -213,7 +213,7 @@ export function scope(c: Ctx, m: { p: string; s: string; hd?: string }): void {
   if (!c.agentId) return;
   const mine = callerMission(c);
   if (mine !== `${m.p}/${m.s}`) die(`this ledger is ${m.p}/${m.s}. Your mission is ${mine || "none"}. Do not take its work. Ask its lead: mission send ${m.p}/${m.s} "..."`);
-  // a doer here (a far one goes by its lead's token, and its record is on its host): at most 2, the second with a reason
+  // a doer here (a far one goes by its lead's token, and its record is on its host): at most 3, additional doers with reasons
   if (c.linkedMission !== undefined || agentRecord(c.cfg, c.agentId)?.labels?.role !== "doer") return;
   // the page's folder: m.hd, or, when the command gave none (a reporter's news and card), where split puts it
   const hd = m.hd ?? (m.s === "reporter" ? join(c.cfg.ledgerDir, "_reporter", m.p) : c.cfg.projects[m.p] ?? "");

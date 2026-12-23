@@ -39,8 +39,8 @@ describe("the rules of a mission name one doer", () => {
       expect(core).toContain("\nShip verified work. On retirement stop each live doer, then log each open stream the stops did not log.\n");
       // slice 5 (roles-build): the doer's controls and grants, started by mission doer, on to the next ready leg in the same turn
       expect(core).toContain("\nRun it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n");
-      expect(core).toContain("\n  start: the mission and the brief; for a second doer, also second (its reason). Then subscribe to it with Paseo's subscribe_agent.\n");
-      expect(core).toContain("\n  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With two doers, give id.\n");
+      expect(core).toContain("\n  start: the mission and the brief; for another independent ready leg, give second or third with its reason. Then subscribe to it with Paseo's subscribe_agent.\n");
+      expect(core).toContain("\n  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With multiple doers, give id.\n");
       expect(core).toContain("\nAllow only work inside the worktree that the brief allows. Read a Bash prompt's command in full before you allow it.\n");
       expect(core).toContain("\nA step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n");
       expect(core).toContain("\nAfter each ship it takes the next ready leg in the same turn.\n");

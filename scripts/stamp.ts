@@ -17,6 +17,7 @@ export function stampOf(root = ROOT): string {
   h.update("shared/names.ts\0").update(readFileSync(join(root, "shared", "names.ts"))).update("\0");
   h.update("server/names-file.ts\0").update(readFileSync(join(root, "server", "names-file.ts"))).update("\0");
   h.update("shared/provider-mode.ts\0").update(readFileSync(join(root, "shared", "provider-mode.ts"))).update("\0");
+  h.update("shared/doer-slots.ts\0").update(readFileSync(join(root, "shared", "doer-slots.ts"))).update("\0");
   return h.digest("hex").slice(0, 16);
 }
 export const stampText = (stamp: string): string => `// The mark of the core code. Written by scripts/stamp.ts; do not change it by hand.\nexport const STAMP = "${stamp}";\n`;

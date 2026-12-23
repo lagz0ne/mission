@@ -141,7 +141,7 @@ beforeAll(() => {
 test("only its lead, through its mission tool; the words of the command first", async () => {
   expect(await app(["doer", "start", "proj/one", "brief"], "one-lead", { tool: false })).toEqual({ code: 1, out: "", err: "mission: an agent's shell cannot start a doer of proj/one: use the mission tool mission_doer.\n" });
   await said("one-help", ["doer", "start", "proj/one", "brief"], "only its lead may start a doer of proj/one; agent one-hel is not the lead or a doer of proj/one: read only. Ask its lead: mission send proj/one \"...\"");
-  const use = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
+  const use = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\" | --third \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
   await said("one-lead", ["doer"], use);
   await said("one-lead", ["doer", "start"], "give <project>/<slug>: mission doer start <project>/<slug>");
   await said("one-lead", ["doer", "start", "proj/one", "b", "--bogus", "x"], "unknown: --bogus");
@@ -175,7 +175,7 @@ test("a mode above the doer cap is the human's; the plugin's core starts no far 
   expect(log.slice(at)).toEqual([]);
 });
 
-test("start: a doer tagged by birth, in the mission's workspace, inside the cap; a second only with its reason; never a third", async () => {
+test("start: a doer tagged by birth, in the mission's workspace, inside the cap; a second only with its reason; a third with its own reason", async () => {
   const day = new Date().toISOString().slice(0, 10);
   const one = await both("one-lead", ["doer", "start", "proj/one", "build the app, from the page"]);
   expect(one.out).toBe(`doer one-1doer-aaaa of proj/one: model claude/claude-opus-5-5, effort high, mode auto\nPut on the page: Doer: one-1doer-aaaa (${day})\nHear each turn end: subscribe with Paseo's subscribe_agent (agentId one-1doer-aaaa).\n`);
@@ -212,11 +212,32 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
     'tag one-2doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one-br-d2"}}']);
   expect(git(join(dir, "one-br-d2"), "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe("one-br-d2");
   expect(lines("one").at(-2)?.text).toBe(`doer worktree: ${join(dir, "one-br-d2")} on one-br-d2 for one-2doer-aaaa`);
-  await said("one-lead", ["doer", "start", "proj/one", "a third", "--second", "x"], "proj/one has 2 doers (one-1do, one-2do): at most 2. Stop one first: mission doer stop proj/one --id <id>");
+  for (const flags of [["--second", "wrong slot"], ["--third", "<why>"], ["--second", "app", "--third", "docs"], ["--third"], []]) {
+    const bad = await both("one-lead", ["doer", "start", "proj/one", "another", ...flags]);
+    expect(bad.code).toBe(1);
+    expect(bad.calls).toEqual([]);
+  }
   expect(decided("one")).toEqual([
     "decided: doer one-1doer-aaaa start: model claude/claude-opus-5-5, effort high, mode auto: by the lead",
     "decided: doer one-2doer-aaaa start: model review/gpt-5, effort medium, mode auto-review; second: the phone app is its own leg: two legs at once",
   ]);
+});
+
+test("third doer starts on d3, refuses a fourth and stops without touching d2", async () => {
+  const three = await both("one-lead", ["doer", "start", "proj/one", "docs", "--third", "docs are independent"]);
+  expect(three.code, three.err).toBe(0);
+  expect(three.out).toContain("one-br-d3");
+  expect(three.out).toContain("; second: one-2doer-aaaa");
+  expect(three.out).toContain("; third: one-3doer-aaaa");
+  expect(decided("one").at(-1)).toContain("; third: docs are independent");
+  const four = await both("one-lead", ["doer", "start", "proj/one", "extra", "--third", "more work"]);
+  expect(four.err).toContain("at most 3");
+  expect(four.calls).toEqual([]);
+  const stop = await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-3"]);
+  expect(stop.code, stop.err).toBe(0);
+  expect(existsSync(join(dir, "one-br-d3"))).toBe(false);
+  expect(existsSync(join(dir, "one-br-d2"))).toBe(true);
+  made.one = made.two = 2;
 });
 
 test("set: the doer's model, effort or mode; with two, name one", async () => {
@@ -334,7 +355,12 @@ test("a second doer's worktree: one doer at a time in it; kept while its branch 
   // the first stops; the one left works in the second's worktree: no new second goes there while it works
   await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-6"]);
   // (a first doer again would be refused as the one left counts: the cap says one more only with --second)
-  await said("one-lead", ["doer", "start", "proj/one", "x", "--second", "a leg of its own"], `doer one-7do works in ${d2} on one-br-d2: a second doer goes there only after it stops: mission doer stop proj/one --id one-7do`);
+  made.one = made.two = 37;
+  const replacement = await both("one-lead", ["doer", "start", "proj/one", "x", "--second", "a leg of its own"]);
+  expect(replacement.out).toContain("one-br-d3");
+  expect((await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-38"])).code).toBe(0);
+  expect(existsSync(d2)).toBe(true);
+  made.one = made.two = 7;
   // its work committed, not merged into the mission's branch: kept
   for (const s of ["one", "two"]) { git(join(dir, `${s}-br-d2`), "add", "-A"); git(join(dir, `${s}-br-d2`), "commit", "-q", "-m", "notes"); }
   const kept = await both("one-lead", ["doer", "stop", "proj/one"]);
@@ -405,7 +431,11 @@ test("a second doer's worktree: one doer at a time in it; kept while its branch 
   expect(own.calls.filter((x) => x.startsWith("archive-ws"))).toEqual([]);
   expect(existsSync(join(dir, "one-wt"))).toBe(true);
   expect(lines("one").filter((l) => String(l.text).startsWith("doer worktree")).map((l) => String(l.text))).toEqual([
-    ...["2", "7", "9", "10", "11", "12"].map((n) => `doer worktree: ${d2} on one-br-d2 for one-${n}doer-aaaa`), `doer worktree gone: ${d2}`, `doer worktree: ${join(dir, "one-own")} on one-br-d2 for one-0stray`,
+    `doer worktree: ${d2} on one-br-d2 for one-2doer-aaaa`,
+    `doer worktree: ${join(dir, "one-br-d3")} on one-br-d3 for one-3doer-aaaa`, `doer worktree gone: ${join(dir, "one-br-d3")}`,
+    `doer worktree: ${d2} on one-br-d2 for one-7doer-aaaa`,
+    `doer worktree: ${join(dir, "one-br-d3")} on one-br-d3 for one-38doer-aaaa`, `doer worktree gone: ${join(dir, "one-br-d3")}`,
+    ...["9", "10", "11", "12"].map((n) => `doer worktree: ${d2} on one-br-d2 for one-${n}doer-aaaa`), `doer worktree gone: ${d2}`, `doer worktree: ${join(dir, "one-own")} on one-br-d2 for one-0stray`,
     `doer worktree: ${d2} on one-br-d2 for one-13doer-aaaa`, `doer worktree gone: ${d2}`, `doer worktree: ${d2} on one-br-d2 for one-14doer-aaaa`, `doer worktree: ${d2} on one-other for one-14doer-aaaa`,
     `doer worktree: ${join(dir, "nowhere")} on one-br for one-8doer-aaaa`, `doer worktree gone: ${join(dir, "nowhere")}`,
     `doer worktree: ${join(dir, "one-wt")} on one-br for one-15doer-aaaa`]);

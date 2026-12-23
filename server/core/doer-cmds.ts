@@ -1,7 +1,8 @@
+import { pageText } from "./pair.ts";
+import { doerLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
-// (metadata mission.role doer), at a mode inside the cap (config doerModes); a second only with --second "<why>"; never a
-// third (the doer cap). stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
+// (metadata mission.role doer), at a mode inside the cap (config doerModes); up to three with --second and --third. stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
 // role retired) and archives it. set changes its model, effort or mode. answer allows or denies its open permission
 // prompt (roles.md: the lead answers routine prompts; a mode change is the human's). Each writes one decided: line.
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
@@ -18,8 +19,8 @@ import { gitOut, gitWorktrees, keyOf, meta, short, ws } from "./lead-cmds.ts";
 import type { PaseoPort, PortAgent } from "./port.ts";
 import { gate, ownerOf, whoIs } from "./who.ts";
 
-export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
-const FLAGS: Record<string, string[]> = { start: ["--model", "--effort", "--mode", "--second", "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
+export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\" | --third \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
+const FLAGS: Record<string, string[]> = { start: ["--model", "--effort", "--mode", "--second", "--third", "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
 
 /** The words of a doer command: its sub command, the mission, its one text (the brief of start, the why of stop, the
  *  verdict of answer), the next (the why of answer) and its flags. */
@@ -33,7 +34,7 @@ export function doerArgs(a: readonly string[]): { sub: string; key: string; text
     if (!x.startsWith("--")) { pos.push(x); continue; }
     if (!allowed.includes(x)) die(`unknown: ${x}`);
     const v = a[i + 1];
-    if (v === undefined) die(`give a value after ${x}`);
+    if (v === undefined || (["--second", "--third"].includes(x) && v.startsWith("--"))) die(`give a value after ${x}`);
     f[x.slice(2)] = v;
     i++;
   }
@@ -50,7 +51,7 @@ export const farSays = (key: string): string =>
 /** The live doers of a mission, in the doer cap's order: the oldest first, then by id. Live: not archived (Paseo lists no
  *  archived agent); a doer at rest is there too (Paseo says closed when its turn ended; doer stop archives). */
 export const liveDoers = (A: readonly PortAgent[], m: { p: string; s: string }): PortAgent[] =>
-  A.filter((a) => a.labels?.role === "doer" && a.labels?.project === m.p && a.labels?.mission === m.s && (a.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}`)
+  uniqueDoers(A.filter((a) => a.labels?.role === "doer" && a.labels?.project === m.p && a.labels?.mission === m.s && (a.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}`))
     .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
 /** The doer a stop or a set is for: the one named by --id (a start of its id), or the only one. */
 export function pickDoer(live: readonly PortAgent[], id: string, key: string): PortAgent {
@@ -126,15 +127,16 @@ export async function cmdDoer(c: Ctx, a: string[]): Promise<void> {
 async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, string>, why: string, firstMode: string): Promise<void> {
   const key = `${m.p}/${m.s}`;
   if (brief.trim() === "") die(`give the brief: mission doer start ${key} "<brief>"`);
-  const P = await c.paseo(), live = liveDoers(await P.agents("all"), m), first = live[0], second = f.second ?? "";
-  if (live.length >= 2) die(`${key} has ${live.length} doers (${live.map((x) => short(x.id)).join(", ")}): at most 2. Stop one first: mission doer stop ${key} --id <id>`);
-  if (first !== undefined && second === "") die(`${key} has a doer (${short(first.id)}): stop it first: mission doer stop ${key}, or start a second with --second "<why>"`);
-  if (first === undefined && second !== "") die(`${key} has no doer: start the first without --second`);
-  if (second !== "" && (second.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length < 2) die(`give the reason of the second: mission doer start ${key} "<brief>" --second "<why>"`);
+  const P = await c.paseo(), live = liveDoers(await P.agents("all"), m), extra = f.third ?? f.second ?? "";
+  const refusal = startRefusal(key, live, f.second, f.third);
+  if (refusal) die(refusal);
   const provider = f.model ?? c.cfg.doer ?? c.cfg.lead, thinking = f.effort ?? c.cfg.thinking;
   // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
   const request: DoerMode = { provider, firstMode, explicit: f.mode, cap: c.cfg.doerModes ?? DOER_MODES, key };
-  const tree = second !== "" ? await secondTree(c, P, m, live, request) : undefined, w = tree?.id ?? await ws(c, P, m);
+  const lines = readLedger(lfile(c, m));
+  const slot = extra ? siblingSlot(live, doerTrees(lines), m.br ?? "") : 1;
+  const tree = slot > 1 ? await secondTree(c, P, m, live, request, slot) : undefined, w = tree?.id ?? await ws(c, P, m);
+  if (live.some(a => a.workspaceId === w)) die(`a doer already works in workspace ${w}`);
   const mode = tree?.mode ?? await doerMode(P, w, request, die);
   let id = "";
   try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels: { project: m.p, mission: m.s, role: "doer" }, prompt: brief }); }
@@ -142,9 +144,9 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   // its birth: who.ts knows it by this tag (roles.md)
   if (!await meta(c, () => P.setAgentMetadata(id, { mission: { key, project: m.p, slug: m.s, role: "doer", by: c.agentId, workspace: w } }))) c.e(`mission: could not tag ${id} as a doer of ${key}`);
   if (tree !== undefined) append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `doer worktree: ${tree.dir} on ${tree.br} for ${id}` });
-  decided(c, m, `doer ${id} start: model ${provider}, effort ${thinking}, mode ${mode}${second !== "" ? `; second: ${second}` : ""}: ${why}`);
+  decided(c, m, `doer ${id} start: model ${provider}, effort ${thinking}, mode ${mode}${extra ? `; ${f.third ? "third" : "second"}: ${extra}` : ""}: ${why}`);
   c.w(`doer ${id} of ${key}: model ${provider}, effort ${thinking}, mode ${mode}${tree !== undefined ? `; its worktree: ${tree.dir} on ${tree.br} (${tree.how})` : ""}`);
-  c.w(first === undefined ? `Put on the page: Doer: ${id} (${day(c.now())})` : `Put on the page: Doer: ${first.id} (${day(Date.parse(first.createdAt) || c.now())}); second: ${id} (${day(c.now())}) ${second}`);
+  c.w(doerLine(live, id, day(c.now()), extra, pageText(m), lines));
   // Paseo's client makes no subscription for an agent it starts (only its create_agent tool subscribes the caller)
   c.w(`Hear each turn end: subscribe with Paseo's subscribe_agent (agentId ${id}).`);
 }
@@ -193,17 +195,17 @@ const treeKey = (w: { metadata?: Record<string, any> } | undefined): string => {
   return typeof t?.key === "string" && typeof t?.branch === "string" ? `${t.key} on ${t.branch}` : "";
 };
 
-/** The worktree of a second doer: on <mission branch>-d2, beside the mission's worktree (roles.md Worktrees). Only one
+/** The worktree of a second doer: on <mission branch>-d2 or -d3, beside the mission's worktree (roles.md Worktrees). Only one
  *  a stop of this mission kept is taken again (the ledger names it, its workspace carries the mission's doerTree tag),
  *  and only while it is on that branch and no agent works there; else Paseo makes it, off the local mission branch (a
  *  bare name would resolve to its remote first). A branch of that name that it did not make is not taken. */
-async function secondTree(c: Ctx, P: PaseoPort, m: Mission, live: PortAgent[], request: DoerMode): Promise<{ id: string; dir: string; br: string; how: string; mode?: string }> {
+async function secondTree(c: Ctx, P: PaseoPort, m: Mission, live: PortAgent[], request: DoerMode, slot: number): Promise<{ id: string; dir: string; br: string; how: string; mode?: string }> {
   const key = `${m.p}/${m.s}`;
   if (!m.wt || !m.br) return die(`${key} has no worktree of its own: a second doer works on a branch beside the mission's branch (roles.md Worktrees). Go on with one doer`);
-  const br0 = `${m.br}-d2`;
+  const br0 = `${m.br}-d${slot}`;
   gitOut(m.dir, ["worktree", "prune"]);
   const on = gitWorktrees(m.dir).find((x) => x.branch === br0 && existsSync(x.dir))?.dir, onW = on !== undefined ? (await P.workspaces("all")).find((y) => y.dir === on) : undefined;
-  const trees = doerTrees(readLedger(lfile(c, m))), kept = [...trees.keys()].filter((d) => d !== m.dir && existsSync(d)), off = kept.find((d) => d !== on);
+  const trees = doerTrees(readLedger(lfile(c, m))), kept = [...trees.keys()].filter((d) => trees.get(d)?.br === br0 && d !== m.dir && existsSync(d)), off = kept.find((d) => d !== on);
   if (on !== undefined && (trees.get(on)?.br !== br0 || onW === undefined || treeKey(onW) !== `${key} on ${br0}`)) die(`the worktree ${on} on ${br0} is not one a doer of ${key} left: a second doer does not go there. Move it, or remove it when nothing in it is needed`);
   if (off !== undefined) die(`the worktree ${off} that a doer of ${key} left is not on ${br0}: save its commits on a branch (git -C ${off} branch <name>), then put it back (git -C ${off} switch ${br0}), or remove it when nothing in it is needed; then start again`);
   if (onW !== undefined) return { id: await treeAgain(P, m, onW.id, onW.dir, br0, live), dir: onW.dir, br: br0, how: "there already" };
@@ -214,7 +216,7 @@ async function secondTree(c: Ctx, P: PaseoPort, m: Mission, live: PortAgent[], r
   catch (err) { c.e(`Error: ${err instanceof Error ? err.message : String(err)}`); die(`could not make the worktree of the second doer of ${key}`); }
   const w = r.id, head = (gitOut(r.dir, ["symbolic-ref", "-q", "HEAD"]) ?? "").trim();
   if (head !== `refs/heads/${br0}`) die(`Paseo made ${r.dir} on ${head || "no branch"}, not ${br0}: remove it when nothing in it is needed, then start again`);
-  if (!await meta(c, async () => { await P.setWorkspaceMetadata(w, { doerTree: { key, branch: br0 } }); await P.setWorkspaceTitle(w, `d2: ${key}`); }))
+  if (!await meta(c, async () => { await P.setWorkspaceMetadata(w, { doerTree: { key, branch: br0 } }); await P.setWorkspaceTitle(w, `d${slot}: ${key}`); }))
     die(`could not tag workspace ${w} of ${r.dir} as the second doer's of ${key}. Remove it when nothing in it is needed, then start again`);
   return { id: r.id, dir: r.dir, br: br0, mode, how: `new, from ${m.br}` };
 }
