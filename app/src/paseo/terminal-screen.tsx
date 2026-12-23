@@ -281,11 +281,14 @@ export function TerminalScreen({
           <AlertDescription>{problem}</AlertDescription>
         </Alert>
       ) : null}
-      <div
-        data-terminal-screen={terminal}
-        className="min-h-0 flex-1 bg-terminal p-2 font-mono text-terminal-foreground"
-        ref={kit.screen(terminal, host)}
-      />
+      {/* FitAddon measures its parent's full height and width, including any padding. */}
+      <div className="min-h-0 flex-1 bg-terminal p-2">
+        <div
+          data-terminal-screen={terminal}
+          className="h-full bg-terminal font-mono text-terminal-foreground"
+          ref={kit.screen(terminal, host)}
+        />
+      </div>
       <div
         role="toolbar"
         aria-label="Keys"

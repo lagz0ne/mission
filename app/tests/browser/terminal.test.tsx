@@ -314,6 +314,32 @@ test("a terminal's head: the page's own read wins over an older list; a cut \"Fo
   await close();
 });
 
+test("the terminal ends at or above the key bar: with no quiet line, with one, and when it opens on a tap", async () => {
+  const long = "ssh -t deploy@example.invalid 'cd /srv/app && git pull --rebase && bun install && systemctl restart app'";
+  // the black screen's bottom, and the key bar's top: the screen never covers the keys
+  const gap = (host: HTMLElement) => {
+    const keys = host.querySelector("[role=toolbar][aria-label=Keys]")?.getBoundingClientRect().top;
+    if (keys === undefined || !host.querySelector(".xterm-screen")) return -1;
+    const shown = [...host.querySelectorAll<HTMLElement>("[data-terminal-screen], [data-terminal-screen] .xterm, .xterm-screen")];
+    return keys - Math.max(...shown.map((one) => one.getBoundingClientRect().bottom));
+  };
+
+  for (const title of ["zsh", long]) {
+    const { host, close } = await setUp("/terminals/t1?space=w1", [], [], [{ id: "t1", name: "Terminal 1", title }]);
+    await expect.poll(() => host.querySelector("[data-terminal-state]")?.textContent, { timeout: 15_000 }).toBe("live");
+    await expect.poll(() => gap(host), { timeout: 3_000 }).toBeGreaterThanOrEqual(0);
+
+    const summary = host.querySelector<HTMLElement>("[data-term-command] summary");
+    expect(Boolean(summary)).toBe(title === long);
+    if (summary) {
+      await userEvent.click(summary);
+      expect(host.querySelector("details[open] [data-term-command-whole]")?.textContent).toBe(long);
+      await expect.poll(() => gap(host), { timeout: 3_000 }).toBeGreaterThanOrEqual(0);
+    }
+    await close();
+  }
+});
+
 test("terminal shortcuts: Ctrl+V is no ^V; the bar's Ctrl and Alt go with the next key and let go; Paste pastes, or asks", async () => {
   const { typed, host, close } = await setUp("/terminals/t1?space=w1");
   await expect.poll(() => host.querySelector("[data-terminal-state]")?.textContent, { timeout: 15_000 }).toBe("live");
