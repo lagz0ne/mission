@@ -163,10 +163,10 @@ test("a workspace link opens its files, or what its open= names: a terminal, an 
     to: "/workspaces/w1/files",
   });
 
-  // a terminal on another host: Mission opens this daemon's terminals only; the host's page
+  // a terminal on another host: its page, through that host (the route and bridge.term take a host)
   expect(place("/h/far/workspace/w3?open=terminal:t1")).toEqual({
     kind: "route",
-    to: "/hosts/far",
+    to: "/terminals/t1?space=w3&host=far",
   });
 
   await close();
