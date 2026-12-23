@@ -2571,7 +2571,196 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     return seen.length + " screens read: " + seen.join(", ") + "; no secret in clear";
   });
 
+  // b-cold-links: each direct link opened cold, as a link from outside opens it: a fresh context, no service worker,
+  // nothing cached. The frame (the rail) draws from the page's first data before the socket opens, and the content
+  // comes; each time is from the page's start (performance.now()). Only reads: no button is pressed.
+  const coldProbe = (content: string, empty: string) =>
+    "(() => { const w = window; const c = (w.__cold = { first: false, splash: 0, rail: 0, socket: 0, data: 0, content: 0 }); " +
+    "const W = w.WebSocket; w.WebSocket = class extends W { constructor(...a) { super(...a); " +
+    "this.addEventListener('open', () => { c.socket ||= performance.now(); }); " +
+    "this.addEventListener('message', () => { if (c.data) return; const t = performance.now(); " +
+    "if (!c.rail && seen(\"[aria-label='Places']\")) c.rail = t; c.data = t; }); } }; " +
+    "const seen = (s) => [...document.querySelectorAll(s)].some((e) => e.getClientRects().length > 0); " +
+    "const tick = () => { const t = performance.now(); if (document.getElementById('first')) c.first = true; " +
+    "if (!c.splash && seen('[data-splash]')) c.splash = t; " +
+    "if (!c.rail && seen(\"[aria-label='Places']\")) c.rail = t; " +
+    "const none = " +
+    JSON.stringify(empty) +
+    "; " +
+    "if (!c.content && (seen(" +
+    JSON.stringify(content) +
+    ") || (none && document.body?.innerText.includes(none)))) c.content = t; " +
+    "if (t < 30000) requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()";
+
+  const Cold = z.object({
+    first: z.boolean(),
+    splash: z.number(),
+    rail: z.number(),
+    socket: z.number(),
+    data: z.number(),
+    content: z.number(),
+  });
+
+  /**
+   * What a cold open showed: it passes when the page carried its first data, the rail drew before the socket brought
+   * any (on this box the socket opens within a few ms of the app's start, so its open alone says little), and the
+   * content came.
+   */
+  const coldSaid = (name: string, seen: z.infer<typeof Cold>) => {
+    const framed = seen.rail > 0 && (seen.data === 0 || seen.rail <= seen.data);
+    const ok = seen.first && framed && seen.content > 0;
+    const ms = (at: number) => (at > 0 ? Math.round(at) + " ms" : "none");
+    const parts = [
+      "first data " + (seen.first ? "yes" : "no"),
+      "rail " + ms(seen.rail),
+      "socket open " + ms(seen.socket),
+      "first socket data " + ms(seen.data),
+      "content " + ms(seen.content),
+      ...(seen.splash > 0 ? ["splash seen"] : []),
+    ];
+    return { ok, line: name + (ok ? " ok: " : " FAILED: ") + parts.join(", ") };
+  };
+
+  /** One link opened cold: what came and when, and an attribute of the first match of a selector (the next link's id). */
+  const cold = async (
+    name: string,
+    path: string,
+    content: string,
+    empty: string,
+    take: [string, string],
+  ) => {
+    const fresh = await browser.newContext({ ...viewports[view], serviceWorkers: "block" });
+    if (proxy) {
+      await fresh.addCookies([
+        { name: tokenName, value: token, url: app, httpOnly: true, sameSite: "Strict" },
+      ]);
+    }
+
+    try {
+      const tab = await fresh.newPage();
+      await tab.addInitScript({ content: coldProbe(content, empty) });
+      const went = await tab
+        .goto(app + path, { waitUntil: "load", timeout: 30000 })
+        .then(() => "")
+        .catch((error: unknown) => String(error).split("\n")[0] ?? "the page did not load");
+      if (went) return { ok: false, line: name + " FAILED: " + went.replace(app, ""), taken: "" };
+
+      await tab
+        .waitForFunction(
+          "(() => { const c = window.__cold; return !!c && c.content > 0; })()",
+          undefined,
+          {
+            timeout: 15000,
+          },
+        )
+        .catch(() => undefined);
+
+      const seen = Cold.parse(await tab.evaluate("window.__cold"));
+      const taken = take[0]
+        ? await tab
+            .locator(take[0])
+            .first()
+            .getAttribute(take[1], { timeout: 3000 })
+            .catch(() => null)
+        : null;
+      return { ...coldSaid(name, seen), taken: taken ?? "" };
+    } finally {
+      await fresh.close().catch(() => undefined);
+    }
+  };
+
+  /** No id to open the next link with: the link is skipped, and says why. */
+  const coldSkip = (name: string, why: string) => ({
+    ok: true,
+    line: name + " skipped: " + why,
+    taken: "",
+  });
+
+  await step("cold-links", async () => {
+    const none: [string, string] = ["", ""];
+    const spaces = await cold(
+      "/workspaces",
+      "/workspaces",
+      "[data-spaces='ready'] [data-space]",
+      "",
+      ["[data-space]", "data-space"],
+    );
+    const space = encodeURIComponent(spaces.taken);
+    const filesName = "/workspaces/{space}/files";
+    const files = space
+      ? await cold(
+          filesName,
+          "/workspaces/" + space + "/files",
+          "[data-files] [data-entry], [data-files] [role='alert']",
+          "This folder is empty.",
+          ["[data-entry] a[href*='/file?']", "href"],
+        )
+      : coldSkip(filesName, "no workspace listed");
+    const fileName = "/workspaces/{space}/file";
+    const file = files.taken
+      ? await cold(
+          fileName,
+          files.taken,
+          "[data-file-bar], [data-file] [role='alert'], [data-file] p",
+          "",
+          none,
+        )
+      : coldSkip(fileName, "no file in the workspace's top folder");
+
+    // a project's chat, not a scratch one: an empty scratch chat has no line to wait for
+    const chatsMenu = "nav[aria-label='Chats menu']";
+    const chats = await cold(
+      "/chats",
+      "/chats",
+      chatsMenu + " a[data-chat]",
+      "No chats in a project yet.",
+      [chatsMenu + " section:not([data-scratch]) a[data-chat]", "href"],
+    );
+    const chat = chats.taken
+      ? await cold(
+          "/chats/{agent}",
+          chats.taken,
+          "[data-scroller] [data-at], [data-scroller] [data-steps]",
+          "",
+          none,
+        )
+      : coldSkip("/chats/{agent}", "no chat listed");
+
+    // a host's id from Settings, read on the sweep's own page
+    await toSettings();
+    const hostLink = await page
+      .locator("a[href^='/hosts/']")
+      .first()
+      .getAttribute("href", { timeout: 10000 })
+      .catch(() => null);
+    const host = hostLink
+      ? await cold(
+          "/hosts/{server}",
+          hostLink,
+          "[data-host-page] li, [data-host-page] [role='alert']",
+          "No workspaces on this host.",
+          none,
+        )
+      : coldSkip("/hosts/{server}", "Settings lists no host to open");
+    const terminals = await cold(
+      "/terminals",
+      "/terminals",
+      "[data-terminal]",
+      "No terminals",
+      none,
+    );
+
+    const said = [spaces, files, file, chats, chat, host, terminals];
+    const failed = said.filter((one) => !one.ok);
+    const report = said.map((one) => one.line).join("; ");
+    if (failed.length) {
+      throw new Error(failed.length + " of " + said.length + " cold links failed: " + report);
+    }
+    return report;
+  });
+
   await page.close();
+
   return { build, steps, sent: Object.fromEntries(sent) };
 };
 
