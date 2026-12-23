@@ -682,7 +682,7 @@ const MCP_SECRET = /bearer|authorization|api[-_]?key|x-[a-z-]*token|[_-]token|to
  *  migrate <project/slug> --finish: step 4 again, when the command could not wait for that turn. */
 export const cmdMigrate = operation({
   label: "cmd.migrate",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, hostNote, lfile, append, actor, lastLine, idleSays },
+  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, hostNote, lfile, append, actor, lastLine, idleSays },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     const m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, rest = a.slice(1), h = d.host.get(), c = d.cfg;
     // the human's word, as retire (src/mission/who.ts NEED)
@@ -838,7 +838,7 @@ export const cmdMigrate = operation({
       try { target = await h.hostTarget({ project: m.p, host: to }); row(`host ${to}: linked, with a clone of ${m.p}`, ""); }
       catch (err) { row(`host ${to}`, err instanceof Error ? err.message : String(err)); }
       if (target && target.serverId === from.serverId) throw new Die(`the lead of ${key} is on host ${to} already`);
-      row(`harness ${c.lead.split("/")[0]}: takes a system prompt and an HTTP MCP server`, TAKES_SYSTEM.includes(c.lead.split("/")[0] ?? "") ? "" : `it is ${c.lead}; a lead on another host needs one of ${TAKES_SYSTEM.join(", ")}`);
+      row(`harness ${c.lead.split("/")[0]}: takes a system prompt and an HTTP MCP server`, await d.canHost.run({ input: to }) ? "" : `it is ${c.lead}; a lead on another host needs one of ${TAKES_SYSTEM.join(", ")}`);
       const idle = (x: PortAgent | null | undefined): string => d.idleSays.run({ input: x });
       const old = await agentOn(from);
       row(`lead ${from.agentId.slice(0, 7)} on host ${from.name}: idle`, idle(old));

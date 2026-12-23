@@ -81,7 +81,8 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
       ...(releaseLeads ? { releaseLeads: (k: string) => (hooks.release ? hooks.release() : releaseLeads(k)) } : {}) };
   } });
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [
-    { name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }, { name: "host hostc", port: fakePort(cState, NOW), strict: false, serverId: "srv-c" }]).port, close: async () => {} }) }) });
+    { name: "host hostb", port: { ...fakePort(bState, NOW), providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-b" },
+    { name: "host hostc", port: { ...fakePort(cState, NOW), providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-c" }]).port, close: async () => {} }) }) });
   const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
   const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   const scopeOf = () => createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
@@ -489,6 +490,16 @@ test("migrate: one stopped in its cutover (a kill) is undone by the next migrate
   expect((await W2.run("retire", "gamma/far")).code).toBe(0);
   expect(W2.held()).toBeUndefined();
   expect(W2.tokens()).toEqual([]);
+}));
+
+test("migrate preflights a Codex profile on the destination and keeps auto-review", () => withWait0(async (dir) => {
+  const W = await world(dir, { lead: "review/gpt-5" });
+  const start = await W.run("start", "gamma/far", "--host", "hostb");
+  expect(start.code, start.out).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  const moved = await W.run("migrate", "gamma/far", "--host", "hostc");
+  expect(moved.out).toContain("preflight pass harness review");
+  expect(loadState(W.cState).calls.filter(c => c.op === "run").map(c => c.mode)).toEqual(["auto-review"]);
 }));
 
 test("start refuses a held lead if migrate stopped before parking it", () => withWait0(async (dir) => {
