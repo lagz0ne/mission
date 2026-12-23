@@ -324,6 +324,18 @@ describe("join-missions", () => {
     expect(o).toMatchObject({ check: "test -f /nonexistent", proof: "proxy", baseline: "fail" });
   });
 
+  test("a reopen with no check keeps the check, not its old baseline", () => {
+    const w = world(), f = join(w.dir, "create", "b.jsonl");
+    writeFileSync(f, readFileSync(f, "utf8") + [
+      j({ t: "2026-12-20T03:42:00Z", by: LEAD, kind: "close", stream: "work.ship", text: "abc" }),
+      j({ t: "2026-12-20T03:43:00Z", by: LEAD, kind: "open", stream: "work.ship", text: "again", leg: "work" }),
+    ].join("\n") + "\n");
+    expect(join_(w).status).toBe(0);
+    const o = lines(join(w.dir, "create", "a.jsonl")).find((l) => l.kind === "open" && l.stream === "bx.work.ship");
+    expect(o).toMatchObject({ check: "test -f /nonexistent", text: "again" });
+    expect(o?.baseline).toBeUndefined();
+  });
+
   test("proof and baseline come from the line that set the check", () => {
     const w = world(), f = join(w.dir, "create", "b.jsonl");
     writeFileSync(f, readFileSync(f, "utf8") + j({ t: "2026-12-20T03:42:00Z", by: LEAD, kind: "step", stream: "work.ship", text: "new check", check: "bun test x" }) + "\n");

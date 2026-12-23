@@ -126,11 +126,12 @@ const streamsOf = (rows: readonly Row[]): Stream[] => {
     const last = e[e.length - 1];
     if (!last || typeof name !== "string" || name === "") return [];
     const leg = S([...e].reverse().map((r) => r.o.leg).find((x) => x != null && x !== false));
-    // the line that set the check: the first of the last run of lines with this same check, since the last open
+    // the line that set the check: the first of the last run of lines with this same check, since the last open (a
+    // reopen with no check of its own keeps the check, as lstate does, but no proof or baseline)
     const cs = e.filter((r) => r.o.check != null && r.o.check !== ""), since = [...e].reverse().find((r) => r.o.kind === "open")?.n ?? 0;
     let setAt = cs.length - 1;
     while (setAt > 0 && cs[setAt - 1]?.o.check === cs[setAt]?.o.check && (cs[setAt - 1]?.n ?? 0) >= since) setAt--;
-    return [{ name, leg, open: [...e].reverse().find((r) => r.o.kind === "open") ?? e.find((r) => STREAM_KINDS.includes(S(r.o.kind))), last, isOpen: last.o.kind !== "close", check: S(cs[cs.length - 1]?.o.check), checkRow: cs[setAt] }];
+    return [{ name, leg, open: [...e].reverse().find((r) => r.o.kind === "open") ?? e.find((r) => STREAM_KINDS.includes(S(r.o.kind))), last, isOpen: last.o.kind !== "close", check: S(cs[cs.length - 1]?.o.check), checkRow: (cs[setAt]?.n ?? 0) >= since ? cs[setAt] : undefined }];
   });
 };
 const byName = (s: string, id: string) => s === id || s.startsWith(`${id}.`) || s.startsWith(`ask.${id}.`) || s === `ask-${id}`;
