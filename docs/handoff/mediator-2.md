@@ -33,8 +33,7 @@ Start with one. Add a doer only for an independent ready leg. Use `--second "<wh
 A fourth cannot write. The first can still work from a legacy page. The other two require distinct reasons on that line. Each works on a separate branch. A stop frees its place without moving another doer. The sibling trees use -d2 and -d3 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
 
 ## Mission
-A lead on a long run works as a pair with one doer: the doer builds, tests, commits and ships toward the goal;
-the lead talks with the human and the other leads, reads, and takes every interruption (the human, 12-21 13:01, 13:04).
+The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief. The human can explicitly choose solo work.
 
 ## Done when
 (Rewritten 12-21 14:35 for the doer model. The first list, with workers per leg and claims per leg, is in git history.)
@@ -83,11 +82,12 @@ the lead talks with the human and the other leads, reads, and takes every interr
 - `bun test` and the golden tests pass; `mission rules` from this worktree shows the new lines.
 - The day count script prints before and after numbers on this page.
 
-## Open question for the human
-- Human 2026-12-21 08:03: "normal mission can also be turned to mediator based on demand".
-- Which missions start as mediator? Pick: a mission starts as mediator when the human says long run
-  (`mission new ... --long`) or its road grows to 3+ build legs; the rest start solo; any one switches with `mission mode`.
-  Reason: short missions stay fast, long ones get workers. The other: every mission starts as mediator.
+## Delegation and communication
+Human 2026-12-23 11:46 UTC, “Missions tend to still do too much work rather than delegation right now. Check and improve the com model”. Under the approved manager plan, the next release changes `mission rules` and the hook reminders. Both normal and long missions default to mediator. Honor an explicit human choice of solo. Existing sessions need refreshed rules.
+
+Give a live doer one scope and acceptance check. Queue routine changes by owner. Interrupt for harm or invalidated work. At review check the actual change and evidence, return a failed check to its owner, and mark the leg done only after verification. The launch brief and compaction reminder carry the same boundary. Tool enforcement remains on manager-tool.
+
+Compare completed build legs with `bun scripts/delegation.ts --since <iso> --until <iso> --home <daemon-home> --home <beside-home> --json`. Before this change, 20 of 42 had a doer close as of 11:46 UTC on Dec 23. The closing actor is a proxy. Retired far leads absent from records can count as doers.
 
 ## Done (shipped to main)
 - Lead rules + first message: mediator mode, goal loop, claims per leg (e9c8ed7e, f4a3d2d4, tests 0215cd3c 2268d503). Rules 7,853 -> ~6,416 chars.

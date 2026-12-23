@@ -71,6 +71,7 @@ describe("a lead's session on Mission's daemon", () => {
     const b = lastRun();
     expect(a?.session?.agentId).not.toBe(b?.session?.agentId);
     expect(a?.session?.systemPrompt).toContain("mission leg gamma/fresh <leg>");
+    expect(a?.session?.systemPrompt).toContain("Default to mediator for every mission.");
     expect(b?.session?.systemPrompt).toContain("mission leg gamma/other <leg>");
     expect(a?.prompt).toBe(FIRST("fresh", "a new goal", false) + POINTER);
   });
@@ -80,7 +81,7 @@ describe("a lead's session on Mission's daemon", () => {
     const c = lastRun(), system = c?.session?.systemPrompt ?? "";
     expect(c?.prompt).toBe(FIRST("busy", "keep watch", true) + POINTER);
     expect(system).toStartWith("Plan the work. Check the result. Report to the human.\n");
-    for (const line of ["\nGoal\n", "\nMode\n", "Start solo by default. Start as mediator for --long.\n", "\nSolo\nBuild it yourself.\n", "\nMediator\nTwo roles: the doer reaches the goal; you talk and watch.\n", "\nReport\n"]) expect(system).toContain(line);
+    for (const line of ["\nGoal\n", "\nMode\n", "Default to mediator for every mission.", "\nSolo\n", "\nMediator\n", "\nReport\n"]) expect(system).toContain(line);
     expect(system).not.toContain("orchestration mode");
     expect(system).toEndWith("End a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.");
   });

@@ -7,6 +7,7 @@ import { managementRefusal, doerLine, priorReason, stopLine, siblingSlot, startR
 // prompt (roles.md: the lead answers routine prompts; a mode change is the human's). Each writes one decided: line.
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
 // src/mission/doer-cmds.ts.
+import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import { doerMode, type DoerMode } from "../../shared/provider-mode.ts";
 import { canon } from "./claims.ts";
 import { existsSync, readdirSync, realpathSync } from "node:fs";
@@ -148,7 +149,7 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   if (live.some(a => a.workspaceId === w)) die(`a doer already works in workspace ${w}`);
   const mode = tree?.mode ?? await doerMode(P, w, request, die);
   let id = "";
-  try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels: { project: m.p, mission: m.s, role: "doer" }, prompt: brief }); }
+  try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels: { project: m.p, mission: m.s, role: "doer" }, prompt: DOER_ROLE + brief }); }
   catch (err) { c.e(`Error: ${err instanceof Error ? err.message : String(err)}`); die(`paseo run failed for the doer of ${key}`); }
   // its birth: who.ts knows it by this tag (roles.md)
   if (!await meta(c, () => P.setAgentMetadata(id, { mission: { key, project: m.p, slug: m.s, role: "doer", by: c.agentId, workspace: w } }))) c.e(`mission: could not tag ${id} as a doer of ${key}`);

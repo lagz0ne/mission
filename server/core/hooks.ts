@@ -3,6 +3,7 @@
 // Code both use the road nudge, so both say the same; the hold is the Stop hook's alone (Paseo cannot hold a turn back).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import type { Config } from "./config.ts";
 import { agentFiles, agentRecords } from "./ctx.ts";
 import { S } from "./jq.ts";
@@ -113,7 +114,7 @@ function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: 
     mkdirSync(dir, { recursive: true });
     appendFileSync(join(dir, "loop-hold.log"), `${new Date(now()).toISOString()} ${String(agentId).slice(0, 7)} ${ps} ${kind} ready:${ready.join(",")}\n`);
   } catch { /* the log is not worth a failure */ }
-  return `Go on. Ready on your road: ${ready.length > 4 ? `${ready.slice(0, 4).join(", ")} and ${ready.length - 4} more` : ready.join(", ")}. No doer of ${ps} runs. Do the next step now. `
+  return `Go on. Ready on your road: ${ready.length > 4 ? `${ready.slice(0, 4).join(", ")} and ${ready.length - 4} more` : ready.join(", ")}. No doer of ${ps} runs. Review returned work or delegate the next build to one doer. Build yourself only in explicit solo mode. `
     + "A turn ends only when nothing can move: a leg is ask (WAITING: human - <question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). "
     + `A leg that waits on another leg: mission leg ${ps} <leg> next "<what>" --waits <leg>.`;
 }
@@ -282,12 +283,12 @@ async function doerText(cfg: Config, D: Lead, agentId: string, run: (argv: strin
   // the road gives no leg by them is no doer's; a stream name that is no string is no name
   const home = (x: { leg: unknown; stream: unknown }): string =>
     typeof x.stream !== "string" ? "" : typeof x.leg === "string" && x.leg !== "" && R.some((g) => g.leg === x.leg) ? x.leg : R.find((g) => namedFor(S(x.stream), g.leg))?.leg ?? R.find((g) => wordFor(S(x.stream), g.leg))?.leg ?? "";
-  const legText = own.length === 0 ? `No leg of ${k} is yours now: take a next leg (mission road ${k}), or ask your lead.`
+  const legText = own.length === 0 ? `No leg of ${k} is yours now: check your assignment against mission road ${k}. If none, ask your lead.`
     : own.map((g) => `Your leg: ${g.leg} (now): ${line(g.text, 300)}\nIts card: mission leg show ${k} ${g.leg}`).join("\n");
   const open = lstate(lines).filter((x) => x.open && own.some((g) => g.leg === home(x)));
   const streams = open.length === 0 ? ["  none"] : open.map((x) => `  · ${line(x.stream, 60)}: ${line(x.last, 160)}`);
   const memory = await memoryOf(k, run);
-  return `Your context was just compacted. The ledger is the source of truth for your leg and the open work, not the summary.\n${legText}\n\n${memory}Your open streams:\n${streams.join("\n")}\nBefore you act on a stream, run: mission ledger ${k} --verify\n`;
+  return `Your context was just compacted. The ledger is the source of truth for your leg and the open work, not the summary.\n${DOER_ROLE}${legText}\n\n${memory}Your open streams:\n${streams.join("\n")}\nBefore you act on a stream, run: mission ledger ${k} --verify\n`;
 }
 
 

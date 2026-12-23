@@ -8,6 +8,7 @@ import { remoteSlots, managementRefusal, doerLine, priorReason, stopLine, siblin
 // A mission whose lead runs on another host (doer-far; docs/research/mediator-2/far-doer.md): its doer starts there, in the
 // mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); one doer
 // only. The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
+import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import { doerMode, type DoerMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -316,7 +317,7 @@ export const doerStart = operation({
     if (live.some(a => a.workspaceId === w)) throw new Die(`a doer already works in workspace ${w}`);
     const mode = tree?.mode ?? await doerMode(P, w, request, (message) => { throw new Die(message); });
     let id = "";
-    try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels, prompt: brief }); }
+    try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels, prompt: DOER_ROLE + brief }); }
     catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for the doer of ${key}`); }
     // its birth: who.ts knows it by this tag (roles.md)
     const { ok } = await d.meta.run({ input: { kind: "tagAgent", id, metadata: { mission: { key, project: m.p, slug: m.s, role: "doer", by: d.caller.agentId, workspace: w } }, ...(port !== undefined ? { port } : {}) } });

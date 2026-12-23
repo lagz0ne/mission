@@ -1,3 +1,4 @@
+import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import { manyPort } from "../../server/many-port.ts";
 // mission doer start|stop|set|answer (roles-build.4, 4b; roles.md level 2; the lead's shape, 12-22 09:0x): the lead runs its doer's
 // life inside the grants, through its mission tool. Both cores say the same: the mission command (src/mission) on
@@ -180,8 +181,10 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
   const day = new Date().toISOString().slice(0, 10);
   const one = await both("one-lead", ["doer", "start", "proj/one", "build the app, from the page"]);
   expect(one.out).toBe(`doer one-1doer-aaaa of proj/one: model claude/claude-opus-5-5, effort high, mode auto\nPut on the page: Doer: one-1doer-aaaa (${day})\nHear each turn end: subscribe with Paseo's subscribe_agent (agentId one-1doer-aaaa).\n`);
+  expect(one.calls[0]).toContain("ready for check <sha>");
+  expect(one.calls[0]).toContain("Never mark a leg done or use mission send");
   expect(one.calls).toEqual([
-    'run ws-one claude/claude-opus-5-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} build the app, from the page',
+    'run ws-one claude/claude-opus-5-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} ' + DOER_ROLE + 'build the app, from the page',
     'tag one-1doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one"}}',
   ]);
   for (const bad of ["  ", "<why>", "x", "123"]) await said("one-lead", ["doer", "start", "proj/one", "more", "--second", bad], "give the reason of the second: mission doer start proj/one \"<brief>\" --second \"<why>\"");
@@ -209,7 +212,7 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
   expect(two.out.split("\n").slice(0, 2)).toEqual([`doer one-2doer-aaaa of proj/one: model review/gpt-5, effort medium, mode auto-review; its worktree: ${join(dir, "one-br-d2")} on one-br-d2 (new, from one-br)`,
     `Put on the page: Doer: one-1doer-aaaa (2026-12-22); second: one-2doer-aaaa (${day}) the phone app is its own leg`]);
   expect(two.calls).toEqual([`worktree ${join(dir, "one-wt")} one-br-d2 from refs/heads/one-br fresh`, 'meta ws-one-br-d2 {"doerTree":{"key":"proj/one","branch":"one-br-d2"}}', "title ws-one-br-d2 d2: proj/one",
-    'run ws-one-br-d2 review/gpt-5 auto-review medium d: proj/one {"project":"proj","mission":"one","role":"doer"} the phone app',
+    'run ws-one-br-d2 review/gpt-5 auto-review medium d: proj/one {"project":"proj","mission":"one","role":"doer"} ' + DOER_ROLE + 'the phone app',
     'tag one-2doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one-br-d2"}}']);
   expect(git(join(dir, "one-br-d2"), "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe("one-br-d2");
   expect(lines("one").at(-2)?.text).toBe(`doer worktree: ${join(dir, "one-br-d2")} on one-br-d2 for one-2doer-aaaa`);
@@ -352,7 +355,7 @@ test("a second doer's worktree: one doer at a time in it; kept while its branch 
   writeFileSync(file, JSON.stringify({ ...JSON.parse(original), doerModes: ["auto"] }));
   const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg", "--model", "review/opus"]).finally(() => writeFileSync(file, original));
   expect(two.out.split("\n")[0]).toBe(`doer one-7doer-aaaa of proj/one: model review/opus, effort high, mode auto; its worktree: ${d2} on one-br-d2 (there already)`);
-  expect(two.calls[0]).toBe('run ws-one-br-d2 review/opus auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} the phone app');
+  expect(two.calls[0]).toBe('run ws-one-br-d2 review/opus auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} ' + DOER_ROLE + 'the phone app');
   // the first stops; the one left works in the second's worktree: no new second goes there while it works
   await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-6"]);
   // (a first doer again would be refused as the one left counts: the cap says one more only with --second)
@@ -485,7 +488,7 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     const at = log.length, s = await app1(["doer", "start", "proj/one", "build it"], { remote: true });
     expect(s).toEqual({ code: 0, err: "", out: `doer one-21doer-aaaa of proj/one: model claude/claude-far-1, effort high, mode auto\nPut on the page: Doer: one-21doer-aaaa (${day})\nHear each turn end: subscribe with Paseo's subscribe_agent (agentId one-21doer-aaaa).\n` });
     expect(log.slice(at)).toEqual([
-      'run ws-far claude/claude-far-1 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} build it',
+      'run ws-far claude/claude-far-1 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} ' + DOER_ROLE + 'build it',
       'tag one-21doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"far-lead","workspace":"ws-far"}}',
     ]);
     expect(onHost.get("one-21doer-aaaa")).toBe("far");
@@ -528,7 +531,7 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     const h = log.length, byHuman = await app1(["doer", "start", "proj/one", "build it", "--model", "codex/gpt-5"], { far: true, tty: true }, "");
     expect(byHuman.out.split("\n")[0]).toBe("doer one-22doer-aaaa of proj/one: model codex/gpt-5, effort high, mode auto-review");
     expect(log.slice(h)).toEqual([
-      'run ws-srv codex/gpt-5 auto-review high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} build it',
+      'run ws-srv codex/gpt-5 auto-review high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} ' + DOER_ROLE + 'build it',
       'tag one-22doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"","workspace":"ws-srv"}}',
     ]);
     // an agent here is not the far lead, even a lead's record of this mission left here: none of the four

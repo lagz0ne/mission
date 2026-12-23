@@ -47,7 +47,7 @@ test("the lead rules say it, the same in both cores: one doer, a second with a r
   const core = rulesLead(v);
   expect(app).toBe(core);
   expect(core).toContain("\nStart with one doer. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>.\nmission refuses a fourth doer's writes.\n");
-  expect(core).toContain("\nKeep the doer for the whole mission. Replace it only when its context is spent: stop it, then start the new one and write its id on the page.\n");
+  expect(core).toContain("\nReuse an idle doer. A closed turn can still occupy a slot. Before replacement, reconcile its work, stop it through mission_doer and record the new id on the page.\n");
 });
 
 test("the first doer writes; one with no doer list (a lead, a plain agent) writes", async () => {

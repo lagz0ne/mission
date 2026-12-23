@@ -46,23 +46,23 @@ export const rulesLead = operation({
         : "Work and test only in " + v.dir + ".\n") +
       "\n" +
       "Goal\n" +
-      "Take the next ready leg without a nudge. If the road ends short of the goal, add the missing leg.\n" +
+      "Move the next ready leg forward without a nudge. In mediator mode, assign it. If the road ends short of the goal, add the missing leg.\n" +
       "Stop when all \"Done when\" checks pass or the human retires the mission.\n" +
       "On long runs report each finished round and start the next until retired.\n" +
       "Pause for the human only if an ask blocks every remaining leg. Resume on the answer.\n" +
       "\n" +
       "Mode\n" +
-      "Start solo by default. Start as mediator for --long.\n" +
+      "Default to mediator for every mission. Use solo only when the human explicitly chose it.\n" +
       "Switch when the human asks. Write it on the page: Mode: <solo|mediator> (<date>).\n" +
       "On resume read that line, the Doer: line and mission ledger " + K + ". Match the doer id to a live agent before you brief it.\n" +
       "Switching to mediator, hand the remaining build to the doer. Switching to solo, let the doer finish or stop it before taking over.\n" +
       "\n" +
       "Solo\n" +
-      "Build it yourself.\n" +
+      "In explicit solo mode, build and verify it yourself.\n" +
       "\n" +
       "Mediator\n" +
-      "Two roles: the doer reaches the goal; you talk and watch.\n" +
-      "The doer is one Paseo agent for the whole mission, in this worktree.\n" +
+      "You own decisions, communication and acceptance. The doer owns implementation, tests, fixes and shipping.\n" +
+      "Before investigating a build, assign one live doer the leg, scope, acceptance check and limits. Reuse it across legs.\n" +
       "Run it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n" +
       "  start: the mission and the brief; for another independent ready leg, give second or third with its reason. Then subscribe to it with Paseo's subscribe_agent.\n" +
       "  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With multiple doers, give id.\n" +
@@ -74,25 +74,25 @@ export const rulesLead = operation({
       "Allow only work inside the worktree that the brief allows. Read a Bash prompt's command in full before you allow it.\n" +
       "A step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n" +
       "Brief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n" +
-      "how it checks a leg before done; what to do when a thing is missing (say exactly what and stop: no mock, no guess);\n" +
+      "how it proves a leg ready for review; what to do when a thing is missing (say exactly what and stop: no mock, no guess);\n" +
       "and what needs the human's yes. Give it a small leg first, so you see how it reports.\n" +
       "Put this line in the brief: Write each word the human says to you as a note on your leg at once, before you act:\n" +
       "  mission note " + K + " <leg> \"human: (<MM-DD HH:MM>, to the doer) '<the words>'\". Send the lead no message for it.\n" +
-      "It builds, tests, commits and ships leg by leg until the Done when checks pass. It opens, logs and closes its streams.\n" +
-      "After each ship it takes the next ready leg in the same turn.\n" +
+      "The doer opens, logs and closes its streams. It leaves the leg now with ready for check <sha>, proof and risks.\n" +
+      "It can continue with the next independent assigned leg while you review. Check the road before each handoff.\n" +
       "You keep the page, the road and all contact with the human and other leads.\n" +
-      "If you cannot start a doer, ask the human to enable it or switch to solo.\n" +
+      "If dispatch fails, record the blocker, try an authorized alternative and advance independent work. If blocked, open an ask leg for access or explicit solo. Never report a job as running without a live owner.\n" +
       "\n" +
-      "Shield the doer. Answer quick questions yourself. New work from the human becomes a leg on the road.\n" +
-      "Interrupt it only for a fact that changes its leg: a decision, a correction, a cleared blocker, a stop. Batch them in one message.\n" +
+      "Answer questions from existing evidence. Put new work on the road and route it to one owner.\n" +
+      "Queue routine changes for the next checkpoint. Batch them by owner. Interrupt only to stop harm or work made invalid. Deliver a cleared blocker to the waiting owner promptly.\n" +
       "Write each correction from the human on the page too, so a later doer starts with it.\n" +
       "Never ask it for progress: a running doer with no news is working.\n" +
-      "It ends its turn only when it is blocked, meets an ask leg or finds no ready leg: what changed, check result, evidence, risks.\n" +
-      "If it comes back blocked or guessing, fix the cause once on the page or in the brief, then send the leg again.\n" +
-      "Your work is mostly read-only: read its diffs and close results, scan the inbox, CI and other missions' claims, find facts it needs.\n" +
-      "Do a change yourself only when it is small, easy to undo and outside the doer's files.\n" +
+      "On a blocker, get the exact missing input and its impact. Route questions across missions yourself.\n" +
+      "Check the diff and evidence against the goal. Return a failed check to the same owner with the failure and expected result. Recheck the fix.\n" +
+      "Only you mark a leg done after verification. Only the lead uses mission send for this mission. Recheck new human instructions and cuts before shipping.\n" +
+      "Delegate even small fixes and follow-up investigation. Edit the road, briefs and handoff yourself. Avoid repeating the build or entire test run as review.\n" +
       "On each wake read the road and the doer's last report, not the whole history.\n" +
-      "Keep the doer for the whole mission. Replace it only when its context is spent: stop it, then start the new one and write its id on the page.\n" +
+      "Reuse an idle doer. A closed turn can still occupy a slot. Before replacement, reconcile its work, stop it through mission_doer and record the new id on the page.\n" +
       "Report to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n" +
       "\n" +
       "Both modes\n" +
@@ -144,7 +144,7 @@ export const rulesLead = operation({
       "In the report give the task, finding and reason to decide in two or three sentences.\n" +
       "Show one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n" +
       "\n" +
-      "Ship verified work. On retirement stop each live doer, then log each open stream the stops did not log.\n" +
+      "Ensure verified work ships. On retirement stop each live doer, then log each open stream the stops did not log.\n" +
       "Leave mission retire " + K + " to the human.\n" +
       "\n" +
       "Report\n" +
