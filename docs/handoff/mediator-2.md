@@ -74,6 +74,11 @@ the lead talks with the human and the other leads, reads, and takes every interr
 ## Way of work (trial for one day from 2026-12-23)
 - The lead holds the process and the check. Human 2026-12-23: "the mission manager should hold and enforce the process, quality check etc, and it'll orchestrate the message / task / or change the mission to doer". The doer ships to main, sets its leg's text to "ready for check <sha>" (state stays now) with the proof, and never sets its own leg done; the lead sets it done or sends it back once. The doer uses no mission send: a question for another mission goes to the lead.
 
+## How
+
+- Run `sh dist/mediator-2/check8.sh` from this worktree to verify the installed CLI and controller, both remote connections, the active shim files and an isolated queued-mail delivery. The script uses Mission's daemon for remote calls.
+- The release procedure is in `dist/mediator-2/golive-8.sh`. Its fallback `goback-7.sh` covers the local CLI, release and controller only. The Claude hook has a separate backup recorded in `dist/mediator-2/hook8.out`. Coordinate any app rollback with mission/app.
+
 ## Verify
 - `bun test` and the golden tests pass; `mission rules` from this worktree shows the new lines.
 - The day count script prints before and after numbers on this page.
@@ -96,6 +101,9 @@ the lead talks with the human and the other leads, reads, and takes every interr
   WAITING: jobs|workers (336d8bec, stamp cb9bed94). scripts/turn-times.ts measures turns per lead per hour (69ea9ab6).
 
 ## Next steps
+Current as of 2026-12-23 08:27 UTC. Live-8 is installed. The empty remote host answers requests but has no Mission workspace for shim setup. Recheck after a workspace exists. Verify a fresh lead's tool path before relying on doer management. Two existing Codex sessions have a bash launcher that fails the same check on both builds (see `dist/mediator-2/probes8.out`). Keep the shell restriction intact. The install approval did not cover credential issuance, retagging or migration. See the road for the remaining work.
+
+### Earlier rollout
 1. Live since 2026-12-21 10:33 (bin 273a0153, release -> src-273a0153, Stop hook --hold-only, skill says Done when).
    Way back: sh dist/mediator-2/goback.sh (in the mediator-2 worktree's dist, not in git).
 2. At a quiet time: restart the mission daemon, so running leads' MCP tools get the new code (it stops every lead).
