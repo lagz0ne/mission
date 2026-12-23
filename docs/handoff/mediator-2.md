@@ -2,6 +2,13 @@
 
 Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
 Mode: mediator (2026-12-21).
+### Resume on 2026-12-23
+
+The live command and controller use `4d54bddb`. Keep `live-9` blocked on `hold-doer-auto` and `manager-tool`. The permission change in `c273251e` is on main only. Resolve `ask-doer-paths` and check the actual provider mode before installation.
+
+The existing Mission doer owns `no-file-refs.1`. Remove file tracking from agent instructions and tool lists. Preserve the human CLI, historical ledgers and task ownership. Check conflicts at Git rebase. The lead reviews the local and remote tool lists before moving on to `doctor-page` and `manager-tool`.
+
+### Earlier decisions
 Pilot (12-23): A requested doer is a Mission doer. Verify role, mission and live id. On failed dispatch leave new implementation unassigned and report the error. Preserve existing work. The approved noninteractive launcher fix is live. Only tool-max was reloaded and verified. Older providers still need a fresh launch at a safe checkpoint. Check with bun scripts/tool-path-probe.ts --need <lead-id> after a fresh provider launch.
 Doer: 1a0340b5 (2026-12-21). The human, 13:01: one main doer for focus work; the lead talks and takes every interruption.
 Roles (the human, 12-22 04:2x): "approved. do that now" — the final design docs/research/mediator-2/roles.md, with the new command mission doer start|stop|set.
