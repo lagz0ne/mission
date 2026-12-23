@@ -64,7 +64,7 @@ test("a doer that comes leaves the lead's chat as it was: the same chat, scrolle
   expect(Math.abs(scroller.scrollTop - kept)).toBeLessThan(2);
 });
 
-test("a newer doer that takes over gets a chat of its own", async () => {
+test("removing the open doer closes the dock until the replacement is selected", async () => {
   await browser.viewport(1440, 900);
   const { element, pairNow, close } = await openMission("/m/mission/pair", {
     missions: [mission("pair", legs)],
@@ -89,7 +89,7 @@ test("a newer doer that takes over gets a chat of its own", async () => {
   old.scrollTop = -600;
   await expect.poll(() => old.scrollTop).toBeLessThan(-500);
 
-  // the daemon lists a newer doer of the mission: its own chat, at its newest line
+  // A replacement must never inherit the open chat or its send target.
   pairNow(
     { pair: "running" },
     {
@@ -101,7 +101,13 @@ test("a newer doer that takes over gets a chat of its own", async () => {
       },
     },
   );
+  await expect.poll(() => count(element, "[data-doer-dock]")).toBe(0);
+  await expect.poll(() => text(element, "[data-work-row='doer']")).toContain("New doer line 40.");
+  await click(one(element, "[data-work-row='doer']"));
   await expect.poll(() => text(element, "[data-doer-dock]")).toContain("New doer line 40.");
+  expect(one(element, "[data-doer-dock] [data-chat-agent]").getAttribute("data-chat-agent")).toBe(
+    "doer2-pair",
+  );
   const now = one(element, "[data-doer-dock] [data-scroller]");
   expect(now).not.toBe(old);
   expect(Math.abs(now.scrollTop)).toBeLessThan(2);
