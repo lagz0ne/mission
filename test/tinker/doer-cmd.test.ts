@@ -38,7 +38,16 @@ type Space = Awaited<ReturnType<PaseoPort["workspaces"]>>[number];
 const spaces: (Space & { gone?: boolean })[] = ["one", "two"].map((s) => ({ id: `ws-${s}`, name: `m: proj/${s}`, dir: proj, createdAt: "2026-12-01T00:00:00Z", metadata: { mission: { key: `proj/${s}`, project: "proj", slug: s } }, background: false }));
 const ag = (id: string, labels: Record<string, string>, metadata: Record<string, unknown> = {}, createdAt = "2026-12-22T00:00:00Z"): PortAgent =>
   ({ id, title: null, status: "idle", labels, metadata, workspaceId: null, cwd: proj, createdAt, background: false, model: "m0", mode: "auto", thinking: "high" });
+/** doer-far: the hosts this command's port reaches, and the host each agent runs on (none: this machine) */
+const hosts = new Set(["far", "srv"]), onHost = new Map<string, string>();
+/** a host's own daemon in the port (server/many-port.ts host): its agents and its far workspaces; a run there is its */
+const hostView = (sid: string): PaseoPort => {
+  const base = fake();
+  return { ...base, agents: async () => (await base.agents("all")).filter((a) => onHost.get(a.id) === sid), workspaces: async () => (await base.workspaces("all")).filter((w) => w.metadata["mission.host"] === sid),
+    run: async (r) => { const id = await base.run(r); onHost.set(id, sid); return id; } };
+};
 const fake = (): PaseoPort => ({
+  host: async (sid: string) => { if (!hosts.has(sid)) throw new Error(`no host ${sid} is connected to this daemon`); return hostView(sid); },
   agents: async () => agents.filter((a) => a.status !== "archived"),
   workspaces: async () => spaces.filter((w) => w.gone !== true),
   run: async (r) => {
@@ -390,18 +399,23 @@ test("a doer at rest (Paseo says closed: its turn ended) is still there until it
 
 test("a far mission (doer-far): the mission command starts its doer on the lead's host, in its workspace there, as a child of that lead, on its provider; one doer; set and stop find it", async () => {
   const day = new Date().toISOString().slice(0, 10);
-  // the far lead as the port lists it: on its host's account
-  const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1" };
+  // the far lead as its host lists it: on that host's account, in the workspace hostStart made there
+  const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1", workspaceId: "ws-far" };
   agents.push(lead);
-  // the workspace hostStart made on that host (by the lead's token: host far; by the tokens file here: host srv)
+  onHost.set("far-lead", "far");
   const farWs = (id: string, host: string): Space => ({ id, name: "m: proj/one", dir: join(dir, id), createdAt: "2026-12-23T00:00:00Z", metadata: { "mission.host": host, "mission.onHost": "proj/one" }, background: false });
+  const app1 = (argv: string[], extra: { remote?: boolean; far?: boolean; tty?: boolean }, id = "far-lead") => app(argv, id, extra);
+  const gone = (h: string) => `mission: host ${h} does not list a workspace of proj/one: it is offline, or its lead was not started there (mission start proj/one --host ${h})\n`;
   try {
-    const app1 = (argv: string[], extra: { remote?: boolean; far?: boolean; tty?: boolean }, id = "far-lead") => app(argv, id, extra);
-    expect(await app1(["doer", "start", "proj/one", "build it"], { remote: true })).toEqual({ code: 1, out: "", err: "mission: host far does not list a workspace of proj/one: it is offline, or its lead was not started there (mission start proj/one --host far)\n" });
-    // a workspace of the mission here, or one of another host, is not the one
-    spaces.push({ ...farWs("ws-other", "srv-2") });
-    expect((await app1(["doer", "start", "proj/one", "build it"], { remote: true })).err).toContain("host far does not list a workspace of proj/one");
+    expect(await app1(["doer", "start", "proj/one", "build it"], { remote: true })).toEqual({ code: 1, out: "", err: gone("far") });
+    // a tagged workspace that is not the lead's there (an older one), and one with the tags on this machine, are not it
+    spaces.push(farWs("ws-old", "far"), { ...farWs("ws-here", "far"), id: "ws-here", metadata: { "mission.onHost": "proj/one" } });
+    expect((await app1(["doer", "start", "proj/one", "build it"], { remote: true })).err).toBe(gone("far"));
     spaces.push(farWs("ws-far", "far"));
+    // the host is not in this command's port (offline): no start, and no read here stands for it
+    hosts.delete("far");
+    expect(await app1(["doer", "start", "proj/one", "build it"], { remote: true })).toEqual({ code: 1, out: "", err: gone("far") });
+    hosts.add("far");
     made.one = 20;
     const at = log.length, s = await app1(["doer", "start", "proj/one", "build it"], { remote: true });
     expect(s).toEqual({ code: 0, err: "", out: `doer one-21doer-aaaa of proj/one: model claude/claude-far-1, effort high, mode auto\nPut on the page: Doer: one-21doer-aaaa (${day})\nHear each turn end: subscribe with Paseo's subscribe_agent (agentId one-21doer-aaaa).\n` });
@@ -409,18 +423,30 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
       'run ws-far claude/claude-far-1 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} build it',
       'tag one-21doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"far-lead","workspace":"ws-far"}}',
     ]);
+    expect(onHost.get("one-21doer-aaaa")).toBe("far");
     expect(decided("one").at(-1)).toBe("decided: doer one-21doer-aaaa start: model claude/claude-far-1, effort high, mode auto: by the lead");
     // one doer on a far host: a second waits on a later leg; a first again is refused as at home
     expect(await app1(["doer", "start", "proj/one", "more", "--second", "the phone app is its own leg"], { remote: true })).toEqual({ code: 1, out: "", err: "mission: a second doer of proj/one on host far waits on a later leg: go on with one doer\n" });
     expect((await app1(["doer", "start", "proj/one", "more"], { remote: true })).err).toBe("mission: proj/one has a doer (one-21d): stop it first: mission doer stop proj/one, or start a second with --second \"<why>\"\n");
-    // set and stop find it by the port's list; their calls go by its id (the port sends them to its host)
+    // a start runs under the mission's start lock: one that another start holds is refused
+    const held = Bun.spawn(["flock", "-x", "-o", join(ledgers, "proj", ".one.lock"), "sleep", "5"]);
+    try {
+      for (let i = 0; i < 40 && !(spawnSync("flock", ["-n", join(ledgers, "proj", ".one.lock"), "true"]).status === 1); i++) await Bun.sleep(50);
+      expect(await app1(["doer", "start", "proj/one", "more"], { remote: true })).toEqual({ code: 1, out: "", err: "mission: another start of proj/one runs now. Wait a minute, then: mission status proj/one\n" });
+    } finally {
+      held.kill();
+      await held.exited;
+    }
+    // set and stop find it in its host's list; their calls go by its id
     const set = log.length;
     expect((await app1(["doer", "set", "proj/one", "--effort", "low"], { remote: true })).out).toBe("doer one-21doer-aaaa of proj/one: model m0, effort low, mode auto\n");
     expect(log.slice(set)).toEqual(['set one-21doer-aaaa {"thinking":"low"}']);
     const stop = log.length, r = await app1(["doer", "stop", "proj/one", "the leg moved"], { remote: true });
     expect(r.out).toBe("doer one-21doer-aaaa of proj/one stopped: 0 open streams logged, revoked, archived\nTake it off the page's Doer: line: one-21doer-aaaa\n");
     expect(log.slice(stop)).toEqual(["cancel one-21doer-aaaa", "archive one-21doer-aaaa", 'update one-21doer-aaaa {"labels":{"role":"retired"}}', 'tag one-21doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"retired"}}']);
-    // the human at home: its lead on another host (the tokens file here names it); the far lead's id is the parent
+    // the human at home: its lead on another host (the tokens file here names it on host srv); the far lead's id is the parent
+    onHost.set("far-lead", "srv");
+    lead.workspaceId = "ws-srv";
     spaces.push(farWs("ws-srv", "srv"));
     const h = log.length, byHuman = await app1(["doer", "start", "proj/one", "build it", "--model", "codex/gpt-5"], { far: true, tty: true }, "");
     expect(byHuman.out.split("\n")[0]).toBe("doer one-22doer-aaaa of proj/one: model codex/gpt-5, effort high, mode auto");
@@ -428,6 +454,11 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
       'run ws-srv codex/gpt-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} build it',
       'tag one-22doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"","workspace":"ws-srv"}}',
     ]);
+    // an agent here is not the far lead, even a lead's record of this mission left here: none of the four
+    for (const [sub, rest2] of [["start", ["x"]], ["stop", []], ["set", ["--effort", "low"]], ["answer", ["allow", "ok"]]] as const) {
+      const what = { start: "start a doer", stop: "stop a doer", set: "set a doer's model, effort or mode", answer: "answer a doer's prompt" }[sub];
+      expect(await app(["doer", sub, "proj/one", ...rest2], "one-lead", { far: true })).toEqual({ code: 1, out: "", err: `mission: only its lead may ${what} of proj/one; agent one-lea is not the lead or a doer of proj/one: read only. Ask its lead: mission send proj/one "..."\n` });
+    }
     expect((await app1(["doer", "stop", "proj/one"], { far: true, tty: true }, "")).code).toBe(0);
   } finally {
     agents.splice(agents.indexOf(lead), 1);
@@ -435,13 +466,22 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
   }
 });
 
-test("a far mission's doer (doer-far): answer finds it by its tag or its far lead as parent; an allow of a file is the human's, as its links are on its host", async () => {
+test("a far mission's doer (doer-far): answer finds it on the lead's host by its tag or its far lead as parent; an allow of a file is the human's; a doer here is not the far lead's", async () => {
   const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1" };
   agents.push(lead);
+  onHost.set("far-lead", "far");
   const app1 = (argv: string[]) => app(argv, "far-lead", { remote: true });
-  const doer = (id: string, labels: Record<string, string>, metadata: Record<string, unknown>): PortAgent => ({ ...ag(id, { project: "proj", mission: "one", role: "doer", ...labels }, metadata), cwd: join(dir, "ws-far"),
-    asks: [{ id: "perm-w1", name: "Write", kind: "tool", paths: ["src/a.ts"] }, { id: "perm-b1", name: "Bash", kind: "tool", title: "bun test" }] });
+  const asks = [{ id: "perm-w1", name: "Write", kind: "tool", paths: ["src/a.ts"] }, { id: "perm-b1", name: "Bash", kind: "tool", title: "bun test" }];
+  const doer = (id: string, labels: Record<string, string>, metadata: Record<string, unknown>, host = "far"): PortAgent => {
+    if (host !== "") onHost.set(id, host);
+    return { ...ag(id, { project: "proj", mission: "one", role: "doer", ...labels }, metadata), cwd: join(dir, "ws-far"), asks };
+  };
   try {
+    // a doer of the mission on this machine, tagged by its birth: the far lead's answer does not reach it
+    const here = doer("one-29here-aaaa", {}, { mission: { key: "proj/one", project: "proj", slug: "one", role: "doer" } }, "");
+    agents.push(here);
+    expect(await app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-b1"])).toEqual({ code: 1, out: "", err: "mission: proj/one has no live doer\n" });
+    here.status = "archived";
     // no tag, no parent: who.ts here has no record of it, so it is no doer this command knows
     const bare = doer("one-30far-aaaa", {}, {});
     agents.push(bare);

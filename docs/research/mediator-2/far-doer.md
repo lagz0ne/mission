@@ -33,6 +33,11 @@ So the change is small. In src only:
 - Drop the refusal at src/mission/doer-cmds.ts:434 for a far mission.
 - Find the far workspace, not the home one. Use the lookup `hostStart` uses: `metadata["mission.onHost"] === key` and
   `metadata["mission.host"] === serverId` (src/mission/lead-cmds.ts:470). Never make one: only `mission start --host` makes it.
+  It must also be the far lead's own workspace (`workspaceId` of the lead as its host lists it), so an older tagged one is
+  not picked.
+- Read the far agents and workspaces from that host's own port (`host(serverId)`, server/many-port.ts), not the merged
+  list: a home doer is not the far lead's, and a host that does not answer is refused with line 1, never read as "no doer".
+  Start takes the mission's start lock (`lock`, src/mission/lead-cmds.ts), so two starts cannot make two doers.
 - The serverId and the far lead's id come from `caller.remote` (the far lead), else `host.farLeadOf(key)` (the human at home;
   src/mission/types.ts:61, 124).
 
@@ -58,6 +63,7 @@ The same level rules as at home. The level check runs before the far branch (src
 | The human at home (a terminal, or the app as the human) | 3 | yes | src/mission/who.ts:99 |
 | A far doer, by its lead's token and x-mission-doer | 1, doer | no: `doer` needs level 2. lead-mcp also refuses a doer's call to a tool outside DOER_TOOLS. | src/mission/who.ts:97; server/lead-mcp.ts:587 |
 | A lead of another mission (`remote` = other) | 0 | no: read only | src/mission/who.ts:98 |
+| An agent at home, when the lead is on another host (a lead's record of this mission left here, too) | 0 | no: read only. Only the far lead or the human. | src/mission/doer-cmds.ts (cmdDoer) |
 | A home agent of the mission (not its lead) | below 2 | no | src/mission/who.ts:270 |
 
 No new rule. The far lead's agent id goes in the birth tag (`by`), as at home.

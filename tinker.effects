@@ -111,6 +111,7 @@ doer.answer value writes{}
 doer.answerSays value writes{}
 doer.args value writes{}
 doer.decided value writes{}
+doer.farGone value writes{}
 doer.gitTrees value writes{}
 doer.inside value writes{}
 doer.live value writes{}

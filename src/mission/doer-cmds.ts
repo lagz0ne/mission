@@ -14,12 +14,12 @@ import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { keyOf } from "./agents.ts";
-import { HOST_KEY, meta, ON_HOST, worktreeGit, ws } from "./lead-cmds.ts";
+import { HOST_KEY, lock, meta, ON_HOST, worktreeGit, ws } from "./lead-cmds.ts";
 import { legOf, legs, lstate, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
 import { text } from "./text.ts";
-import type { Line, PortAgent } from "./types.ts";
-import { gate, ownerOf, whoIs } from "./who.ts";
+import type { Line, PaseoPort, PortAgent } from "./types.ts";
+import { gate, levelSays, ownerOf, whoIs } from "./who.ts";
 
 /** The doer cap when the config file names none (server/core/config.ts DOER_MODES). */
 const DOER_MODES: readonly string[] = ["auto", "acceptEdits", "auto-review"];
@@ -267,27 +267,46 @@ export const treeEnd = operation({
 
 /** A mission whose lead runs on another host: that host (its serverId and name) and the lead's agent id. */
 export interface Far { serverId: string; name: string; lead: string }
+/** The line for a far mission whose host, its lead or its workspace there this command cannot read. */
+export const farGone = operation({
+  label: "doer.farGone",
+  run: (_, { input: { key, name } }: Operation.Ctx<{ key: string; name: string }>): string =>
+    `host ${name} does not list a workspace of ${key}: it is offline, or its lead was not started there (mission start ${key} --host ${name})`,
+});
 
 /** doer start: a doer for the mission; a second only with --second "<why>". On a far mission: in its workspace on that host
  *  (the one hostStart tagged), labelled as a child of the far lead (the far shim's childOf), on the far lead's provider. */
 export const doerStart = operation({
   label: "doer.start",
-  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, liveDoers, startSays, ws, meta, decided, secondTree, lfile, append, actor },
-  run: async (d, { input: { m, brief, f, why, firstMode, far }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; firstMode: string; far: Far | null }>): Promise<void> => {
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, liveDoers, startSays, ws, meta, decided, secondTree, lfile, append, actor, lock, farGone },
+  run: async (d, { input: { m, brief, f, why, firstMode, far, port }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; firstMode: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`, h = d.host.get(), day = (ms: number): string => d.text.iso(ms).slice(0, 10), now = clock.currentTimeMillis();
     if (brief.trim() === "") d.startSays.run({ input: { key, brief, live: [], second: "" } });
-    const P = await d.paseo.get().open(), A = await P.agents("all"), live = d.liveDoers.run({ input: { A, m } }), first = live[0], second = f.second ?? "";
+    // one start of a mission at a time (the lock of mission start): the doer count is read and the doer made under it
+    const free = await d.lock.run({ input: m });
+    try {
+    // a far mission: its host's own port (port), so a read that fails there stops the start, never an empty list
+    const P = port ?? await d.paseo.get().open();
+    let A: PortAgent[] = [];
+    try { A = await P.agents("all"); } catch (err) { if (far === null) throw err; throw new Die(d.farGone.run({ input: { key, name: far.name } })); }
+    const live = d.liveDoers.run({ input: { A, m } }), first = live[0], second = f.second ?? "";
     d.startSays.run({ input: { key, brief, live, second } });
     // a second doer's worktree is made by git here, on this machine's paths: not on a far host yet
     if (far !== null && second !== "") throw new Die(`a second doer of ${key} on host ${far.name} waits on a later leg: go on with one doer`);
     // on a far host: the account its lead runs on there (the config's doer may be an account of this machine only)
-    const lead = far === null ? undefined : A.find((a) => a.id === far.lead), leadsOwn = lead?.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
+    const lead = far === null ? undefined : A.find((a) => a.id === far.lead);
+    if (far !== null && lead === undefined) throw new Die(d.farGone.run({ input: { key, name: far.name } }));
+    const leadsOwn = lead?.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
     const mode = f.mode ?? firstMode, provider = f.model ?? (leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), thinking = f.effort ?? d.cfg.thinking;
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
     const tree = second !== "" ? await d.secondTree.run({ input: { m, live } }) : undefined;
-    // a far mission's workspace is the one hostStart made there (src/mission/lead-cmds.ts hostStart); never one made here
-    const there = far === null ? undefined : (await P.workspaces("all")).find((y) => y.metadata[ON_HOST] === key && y.metadata[HOST_KEY] === far.serverId);
-    if (far !== null && there === undefined) throw new Die(`host ${far.name} does not list a workspace of ${key}: it is offline, or its lead was not started there (mission start ${key} --host ${far.name})`);
+    // a far mission's workspace is its lead's there, the one hostStart made and tagged (src/mission/lead-cmds.ts hostStart):
+    // never one made here, nor another tagged one
+    let there: { id: string } | undefined;
+    if (far !== null) {
+      try { there = (await P.workspaces("all")).find((y) => y.id === lead?.workspaceId && y.metadata[ON_HOST] === key && y.metadata[HOST_KEY] === far.serverId); } catch { there = undefined; }
+      if (there === undefined) throw new Die(d.farGone.run({ input: { key, name: far.name } }));
+    }
     const w = tree?.id ?? there?.id ?? await d.ws.run({ input: m });
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: "doer", ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
     let id = "";
@@ -302,6 +321,7 @@ export const doerStart = operation({
     h.say(first === undefined ? `Put on the page: Doer: ${id} (${day(now)})` : `Put on the page: Doer: ${first.id} (${day(Date.parse(first.createdAt) || now)}); second: ${id} (${day(now)}) ${second}`);
     // Paseo's client makes no subscription for an agent it starts (only its create_agent tool subscribes the caller)
     h.say(`Hear each turn end: subscribe with Paseo's subscribe_agent (agentId ${id}).`);
+    } finally { await free(); }
   },
 });
 
@@ -309,8 +329,9 @@ export const doerStart = operation({
 export const doerStop = operation({
   label: "doer.stop",
   depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, treeEnd },
-  run: async (d, { input: { m, id, why }, clock }: Operation.Ctx<{ m: Mission; id: string; why: string }>): Promise<void> => {
-    const key = `${m.p}/${m.s}`, h = d.host.get(), P = await d.paseo.get().open();
+  run: async (d, { input: { m, id, why, port }, clock }: Operation.Ctx<{ m: Mission; id: string; why: string; port?: PaseoPort }>): Promise<void> => {
+    // a far mission: its host's own port, so only a doer there is found
+    const key = `${m.p}/${m.s}`, h = d.host.get(), P = port ?? await d.paseo.get().open();
     const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A: await P.agents("all"), m } }), id, key } });
     if (P.cancelAgent === undefined) throw new Die("this link to Paseo cannot end a doer's turn");
     // the ledger reads before Paseo changes: one it cannot read stops here, with the doer still live
@@ -340,12 +361,12 @@ export const doerStop = operation({
 export const doerSet = operation({
   label: "doer.set",
   depends: { host: host.required, paseo: paseo.required, liveDoers, pickDoer, decided },
-  run: async (d, { input: { m, f, why } }: Operation.Ctx<{ m: Mission; f: Record<string, string>; why: string }>): Promise<void> => {
+  run: async (d, { input: { m, f, why, port } }: Operation.Ctx<{ m: Mission; f: Record<string, string>; why: string; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`;
     if (f.model === undefined && f.effort === undefined && f.mode === undefined) throw new Die(`give --model, --effort or --mode: mission doer set ${key} --mode <mode>`);
     // Paseo sets a model of the doer's own provider: a provider/ part would go to it as part of the model's name
     if (f.model?.includes("/") === true) throw new Die(`give the model without its provider: mission doer set ${key} --model <model>`);
-    const P = await d.paseo.get().open();
+    const P = port ?? await d.paseo.get().open();
     const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A: await P.agents("all"), m } }), id: f.id ?? "", key } });
     if (P.setAgent === undefined) throw new Die("this link to Paseo cannot set a doer's model, effort or mode");
     await P.setAgent(doer.id, { ...(f.model !== undefined ? { model: f.model } : {}), ...(f.effort !== undefined ? { thinking: f.effort } : {}), ...(f.mode !== undefined ? { mode: f.mode } : {}) });
@@ -423,10 +444,11 @@ export const allowSays = operation({
 export const doerAnswer = operation({
   label: "doer.answer",
   depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, pickAsk, answerSays, allowSays, whoIs, decided },
-  run: async (d, { input: { m, verdict, why, f, far } }: Operation.Ctx<{ m: Mission; verdict: string; why: string; f: Record<string, string>; far: Far | null }>): Promise<void> => {
+  run: async (d, { input: { m, verdict, why, f, far, port } }: Operation.Ctx<{ m: Mission; verdict: string; why: string; f: Record<string, string>; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`;
     d.answerSays.run({ input: { key, verdict, why } });
-    const P = await d.paseo.get().open();
+    // a far mission: its host's own port, so a doer here is never answered as the far lead's
+    const P = port ?? await d.paseo.get().open();
     const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A: await P.agents("all"), m } }), id: f.id ?? "", key } });
     // labels are the agent's own to set: only a doer who.ts knows (its tag, the Doer: line, or its lead made it) gets an answer
     // a far doer's record is on its host: what the port lists of it says, its birth tag or its far lead as its parent
@@ -444,7 +466,7 @@ export const doerAnswer = operation({
 /** doer start|stop|set|answer <project>/<slug> ... */
 export const cmdDoer = operation({
   label: "cmd.doer",
-  depends: { caller, cfg, host: host.required, doerArgs, split, scope, gate, doerStart, doerStop, doerSet, doerAnswer },
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, doerArgs, split, scope, gate, levelSays, farGone, doerStart, doerStop, doerSet, doerAnswer },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
     const { sub, key, text: said, more, f } = d.doerArgs.run({ input: a }), m = d.split.run({ input: key }), cap = d.cfg.doerModes ?? DOER_MODES;
     d.scope.run({ input: m });
@@ -452,11 +474,20 @@ export const cmdDoer = operation({
     // a far mission: its lead's token (the lead calls), or its lead on another host here (the human calls; server/host-start.ts)
     const fl = d.caller.remote ? null : d.host.get().farLeadOf?.(key) ?? null;
     const far: Far | null = d.caller.remote ? { serverId: d.caller.remote.host, name: d.caller.remote.name, lead: d.caller.agentId } : fl !== null ? { serverId: fl.serverId, name: fl.name, lead: fl.agentId } : null;
+    // its lead runs there: an agent here (a lead's record left here) is not that lead. The human, and the far lead by its token
+    if (fl !== null && d.caller.agentId !== "") throw new Die(d.levelSays.run({ input: { w: { level: 0, role: "other", why: `agent ${d.caller.agentId.slice(0, 7)} is not the lead or a doer of ${key}: read only. Ask its lead: mission send ${key} "..."` }, key, a: { cmd: "doer", state: sub } } }));
     if (f.mode !== undefined && !cap.includes(f.mode)) throw new Die(`mode ${f.mode} is above the doer cap (${cap.join(", ")}): it is the human's. Add an ask leg: mission leg ${key} ask-mode ask "doer mode ${f.mode}: <why>"`);
-    const why = f.why ?? (sub === "stop" && said !== "" ? said : "by the lead");
-    if (sub === "start") await d.doerStart.run({ input: { m, brief: said, f, why, firstMode: cap[0] ?? "auto", far } });
-    else if (sub === "stop") await d.doerStop.run({ input: { m, id: f.id ?? "", why } });
-    else if (sub === "answer") await d.doerAnswer.run({ input: { m, verdict: said, why: more, f, far } });
-    else await d.doerSet.run({ input: { m, f, why } });
+    // a far mission: its host's own daemon in this command's port (server/many-port.ts host); a host not in it is offline
+    let port: PaseoPort | undefined;
+    if (far !== null) {
+      const P = await d.paseo.get().open();
+      port = await P.host?.(far.serverId).catch(() => undefined);
+      if (port === undefined) throw new Die(d.farGone.run({ input: { key, name: far.name } }));
+    }
+    const why = f.why ?? (sub === "stop" && said !== "" ? said : "by the lead"), on = port !== undefined ? { port } : {};
+    if (sub === "start") await d.doerStart.run({ input: { m, brief: said, f, why, firstMode: cap[0] ?? "auto", far, ...on } });
+    else if (sub === "stop") await d.doerStop.run({ input: { m, id: f.id ?? "", why, ...on } });
+    else if (sub === "answer") await d.doerAnswer.run({ input: { m, verdict: said, why: more, f, far, ...on } });
+    else await d.doerSet.run({ input: { m, f, why, ...on } });
   },
 });
