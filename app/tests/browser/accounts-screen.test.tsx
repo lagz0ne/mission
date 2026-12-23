@@ -531,6 +531,53 @@ test("Probe now updates the room and its age; a failed probe shows its reason", 
   }
 });
 
+test("Accounts lists only logins enabled somewhere, including in counts and Needs you", async () => {
+  await page.viewport(1440, 900);
+  const { live, host, close } = await mount();
+  const rows = () =>
+    [...host.querySelectorAll("[data-login]")].map((one) => one.getAttribute("data-login"));
+  const enableOn = async (...servers: string[]) => {
+    loginsNow.book = {
+      ...book(),
+      logins: logins().map((login) => {
+        const places = login.places.map((one) => ({
+          ...one,
+          enabled: servers.includes(one.server),
+        }));
+        const on = places.some((one) => one.enabled);
+        return {
+          ...login,
+          places,
+          status: on || login.status === "signedout" ? login.status : "off",
+        };
+      }),
+    };
+    await live.run(readLogins, { input: {} });
+  };
+
+  try {
+    await expect.poll(rows).toHaveLength(5);
+    // Max still runs on lab and the signed-out token still needs attention.
+    await enableOn("lab");
+    await expect.poll(rows).toEqual(["sub-max", "tok-out"]);
+    expect(text(host, "[data-harness-group='claude'] h3")).toContain("2 accounts");
+    expect(host.querySelector("[data-harness-group='codex']")).toBeNull();
+    expect(text(host, "[data-needs-you] h3")).toBe("Needs you · 1");
+    expect(text(host, "[data-needs='tok-out']")).toContain("Signed out on lab");
+
+    // A signed-out login can also be switched off.
+    await enableOn();
+    await expect.poll(rows).toEqual([]);
+    expect(host.querySelector("[data-needs-you]")).toBeNull();
+    expect(text(host, "[data-accounts]")).toContain("No account here.");
+
+    await enableOn("home", "lab");
+    await expect.poll(rows).toHaveLength(5);
+  } finally {
+    await close();
+  }
+});
+
 test("the menu has no chips; Use for puts an account in the rolling", async () => {
   await page.viewport(1440, 900);
   const { live, host, close } = await mount();
@@ -539,7 +586,7 @@ test("the menu has no chips; Use for puts an account in the rolling", async () =
 
   try {
     await expect.poll(rows).toHaveLength(5);
-    // as the other menus, no chip row: every login shows, by harness
+    // as the other menus, no chip row: enabled logins show by harness
     expect(host.querySelector("[data-filter]")).toBeNull();
     expect(
       [...host.querySelectorAll("[data-harness-group]")].map((one) =>

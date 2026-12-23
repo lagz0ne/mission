@@ -1,13 +1,13 @@
+import { Link, useParams } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { Activity, Ellipsis, ChevronRight, CircleAlert, RotateCw, Rocket } from "lucide-react";
-import { Link, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { PlacePanes, placeRow } from "@/chats/place-panes";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
-import { PlacePanes, placeRow } from "@/chats/place-panes";
 
 import { AddAccountButton, AddAccountDialog } from "./account-add-dialog";
 import {
@@ -165,13 +165,15 @@ function ReadAgain() {
 
 /** The menu: what needs you on top, where new leads go, then the logins by harness. */
 function LoginMenu({ book }: { book: LoginBook }) {
+  // A login can be both signed out and switched off. Keep it listed while any server has it on.
+  const enabled = book.logins.filter((login) => login.places.some((place) => place.enabled));
   return (
     <div data-accounts className="min-h-0 flex-1 overflow-y-auto">
-      <NeedsYou logins={book.logins} />
+      <NeedsYou logins={enabled} />
       <ul>
         <RollingLine logins={book.logins} />
       </ul>
-      <LoginList logins={book.logins} />
+      <LoginList logins={enabled} />
       {book.servers
         .filter((one) => one.note)
         .map((one) => (
@@ -419,7 +421,7 @@ function RollingTag({ login }: { login: Login }) {
 function LoginRow({ login }: { login: Login }) {
   const { left } = login.room;
   return (
-    <li className={placeRow + (login.status === "off" ? " opacity-60" : "")}>
+    <li className={placeRow}>
       <Link
         to="/accounts/$login"
         params={{ login: login.key }}
