@@ -1,12 +1,14 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser";
 
+import { terminalList } from "@/paseo/terminals";
+
 import { click, leg, memoryStore, mission, openMission, type DoerGiven } from "./mission-screen";
 
 // pair-phone (the human, 12-22 04:3x and 05:5x, via mediator-2): one mission screen for every mission. Over the lead's
 // box, the agents at work, one row each: the lead when it is not at rest, then the doer, "Doer · leg · state · its leg's
 // last word · age ›"; a solo mission at rest shows none. A doer row opens the doer: wide, in the brief, docked under its
-// blockers; on a phone, full screen with "‹ Lead" back. A red dot when the doer waits on the human. No Lead | Doer
+// blockers; on a phone, full screen with "‹ Lead" back. A warning icon when the doer waits on the human. No Lead | Doer
 // toggle and no side-by-side chats are left.
 
 const said = "Said at some length to fill the chat, and then some more of it. ";
@@ -131,13 +133,35 @@ test("on a phone, the doer row shows the doer full screen; ‹ Lead goes back to
   expect(text(element, "[data-chat-pane]")).toContain("Lead line 12.");
 });
 
-test("a doer that waits on the human has a red dot on its row", async () => {
+test("a doer that waits on the human has a warning icon instead of the usual user icon", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await open("idle", { status: "running", leg: "build", waits: true });
   onTestFinished(close);
 
   await expect.poll(() => row(element, "doer"), { timeout: 10_000 }).not.toBeNull();
-  expect(count(element, '[data-work-row="doer"] [data-waits]')).toBe(1);
+  const button = row(element, "doer");
+  expect(button?.firstElementChild?.matches("svg.lucide-message-square-warning[data-waits]")).toBe(true);
+  expect(button?.firstElementChild?.getAttribute("aria-label")).toBe("Waits on you");
+  expect(button?.querySelector(".lucide-user-round")).toBeNull();
+});
+
+test("a terminal wait replaces the user icon only until the terminal is gone", async () => {
+  const { element, tab, close } = await open("idle", { status: "idle", terminal: "t3" });
+  onTestFinished(close);
+  const icon = () => row(element, "doer")?.querySelector("svg");
+  await expect.poll(() => icon()?.getAttribute("aria-label")).toBe("Waits on you");
+
+  const list = tab.controller(terminalList);
+  list.set({ ...list.get(), heard: { "w1 t3": "gone" } });
+  await expect.poll(() => icon()?.matches(".lucide-user-round")).toBe(true);
+  expect(count(element, "[data-work-row=doer] [data-waits]")).toBe(0);
+});
+
+test("the Doer label signals an error and retains its user icon", async () => {
+  const { element, close } = await open("idle", { status: "error" });
+  onTestFinished(close);
+  await expect.poll(() => count(element, "[data-work-row=doer] .lucide-user-round")).toBe(1);
+  expect(text(element, "[data-work-row=doer] .text-signal-text")).toBe("Doer");
 });
 
 test("the doer open as the mission narrows goes full screen, the lead's chat under it out of reach; widened, docked again", async () => {
@@ -222,7 +246,7 @@ const rect = (node: Element | null | undefined) => node?.getBoundingClientRect()
 const dataName = (node: Element) =>
   node.getAttributeNames().find((name) => name.startsWith("data-"));
 
-test("asks first, then the doer row, in the chat's column, with the doer's state dot; the working line under them", async () => {
+test("asks first, then the doer row, in the chat's column, with a user icon on the doer", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await openMission("/m/mission/pair", {
     missions: [
@@ -245,7 +269,8 @@ test("asks first, then the doer row, in the chat's column, with the doer's state
     "data-at-work",
     "data-owned-terms",
   ]);
-  expect(count(element, "[data-work-row='doer'] [data-state-dot='running']")).toBe(1);
+  expect(count(element, "[data-work-row=doer] > svg.lucide-user-round:first-child")).toBe(1);
+  expect(count(element, "[data-work-row=doer] [data-state-dot]")).toBe(0);
   const ask = rect(rail?.querySelector("[data-ask='logo'] button"));
   const doer = rect(row(element, "doer"));
   expect(doer.top).toBe(ask.top);

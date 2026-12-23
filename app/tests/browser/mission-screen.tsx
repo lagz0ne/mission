@@ -116,6 +116,7 @@ export type DoerGiven = {
   status: string;
   leg?: string;
   waits?: boolean;
+  terminal?: string;
   mode?: string;
   /** the modes its provider takes, as the daemon lists them (availableModes) */
   modes?: { id: string; label: string }[];
@@ -135,6 +136,9 @@ const doersListed = (doers: Record<string, string | DoerGiven> = {}) =>
             labels: { ...one.agent.labels, ...(full.leg ? { leg: full.leg } : {}) },
             ...(full.mode ? { currentModeId: full.mode } : {}),
             ...(full.modes ? { availableModes: full.modes } : {}),
+            metadata: full.terminal
+              ? { terminal: { id: full.terminal, workspace: "w1", name: "Terminal 3" } }
+              : undefined,
             pendingPermissions: full.waits
               ? [
                   {

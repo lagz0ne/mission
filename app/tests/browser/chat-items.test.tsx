@@ -49,6 +49,13 @@ test("touch scrolls the mission chips alone, and a keyboard can open an ask with
   const ask = inside<HTMLButtonElement>(rail, "[data-ask] button");
   const term = inside<HTMLAnchorElement>(rail, "[data-owned-term]");
   const doer = inside(rail, "[data-work-row]");
+  expect(inside(ask, "[data-ask-leg] svg").checkVisibility()).toBe(true);
+  expect(inside(term, "svg.lucide-square-terminal").checkVisibility()).toBe(true);
+  expect(inside(doer, "svg.lucide-user-round").checkVisibility()).toBe(true);
+  expect(getComputedStyle(rail).columnGap).toBe("4px");
+  expect(getComputedStyle(ask).paddingInlineStart).toBe("6px");
+  expect(getComputedStyle(term).columnGap).toBe("4px");
+
   expect(term.getAttribute("href")).toBe("/terminals/t3?space=w1");
   expect(matchMedia("(pointer:fine)").matches).toBe(true);
   expect(getComputedStyle(rail).scrollbarWidth).toBe("none");
@@ -118,6 +125,8 @@ test("touch chips fit the work line on tablets and wide screens, keeping command
   const job = inside(rail, "[data-job=build]");
   expect(rail.innerHTML).not.toContain("sample-private-option");
   const status = inside(rail, "[role=status][data-working]");
+  expect(inside(status, "svg.working-ring").checkVisibility()).toBe(true);
+  expect(inside(job, "svg.lucide-square-terminal").checkVisibility()).toBe(true);
   expect(status.tabIndex).toBe(-1);
   expect(getComputedStyle(status).backgroundColor).toBe(getComputedStyle(job).backgroundColor);
 

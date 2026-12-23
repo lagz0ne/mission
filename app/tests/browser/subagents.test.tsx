@@ -303,6 +303,8 @@ test("over the composer, a list of the sub-agents links to their cards; one with
   // No finished rows until history opens, failures stay visible in the count.
   expect(list.querySelectorAll("[data-entry]")).toHaveLength(1);
   const history = control(list, "[data-subagent-history]");
+  expect(first.querySelector("svg.lucide-bot")).not.toBeNull();
+  expect(history.querySelector("svg.lucide-history")).not.toBeNull();
   expect(history.textContent).toContain("1 failed");
   await act(async () => history.click());
   const entries = () =>

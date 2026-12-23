@@ -49,7 +49,7 @@ export function SubagentList({ agent }: { agent: string }) {
   if (!shown.length && !done && !work.length) return null;
 
   return (
-    <div data-subagents key={agent} className="flex shrink-0 items-center gap-1.5">
+    <div data-subagents key={agent} className="flex shrink-0 items-center gap-1">
       {shown.length ? <Rows agent={agent} shown={shown} /> : null}
       {work.map((job, index) => (
         <JobChip key={job.id} job={job} number={work.length > 1 ? index + 1 : undefined} />
@@ -97,7 +97,7 @@ function Rows({
       className={
         trigger
           ? "flex max-h-[min(50dvh,var(--available-height))] flex-col overflow-y-auto"
-          : "flex gap-1.5"
+          : "flex gap-1"
       }
     >
       {shown.map((one) => (

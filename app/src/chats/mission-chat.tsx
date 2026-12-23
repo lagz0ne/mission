@@ -5,9 +5,11 @@ import { cn } from "cn";
 import {
   ChevronRight,
   Menu as MenuIcon,
+  MessageSquareWarning,
   PanelRightClose,
   PanelRightOpen,
   ScrollText,
+  UserRound,
 } from "lucide-react";
 import { useCallback, useId, type ReactNode } from "react";
 import { z } from "zod/mini";
@@ -394,7 +396,7 @@ function AskBar({
     <div data-over-box className="min-w-0 shrink-0 not-has-[:is(button,a,[data-working])]:hidden">
       <Working {...work}>
         {panels.length ? (
-          <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1.5">
+          <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1">
             {panels.map(({ ask, id }) => (
               <AskLine key={id} ask={ask} id={id} expanded={id === active} />
             ))}
@@ -434,7 +436,7 @@ function AskLine({ ask, id, expanded }: { ask: AskOf; id: string; expanded: bool
         onClick={() => panel.set(expanded ? "" : id)}
         className={cn(chatChip, "group/ask text-muted-foreground aria-expanded:bg-muted")}
       >
-        <AskLeg name={ask.leg} done={done} className="gap-1.5" icon="size-3.5" />
+        <AskLeg name={ask.leg} done={done} className="gap-1" icon="size-3.5" />
         <span className="sr-only">{done ? " waits on the lead" : " waits on you · "}</span>
         {done ? <AnsweredMark ask={ask} /> : <span className="text-foreground">Answer</span>}
         <ChevronRight aria-hidden className="size-3.5 shrink-0 group-aria-expanded/ask:rotate-90" />
@@ -756,10 +758,7 @@ function StateDot({ status }: { status: string }) {
   );
 }
 
-/**
- * The doer's row (the mockup, 12-22): "● Doer · leg · state · its newest line · age ›", in the chat's column as the
- * asks over it. Its dot says its state, red when it waits on the human (an ask or its terminal); a tap opens it.
- */
+/** Replace the doer's icon with a warning while it needs an answer. */
 function DoerRow({
   project,
   slug,
@@ -776,16 +775,23 @@ function DoerRow({
         type="button"
         data-work-row="doer"
         onClick={(event) => onDoer(event.currentTarget)}
-        className={cn(chatChip, "max-w-80 gap-1 text-left text-muted-foreground max-sm:max-w-64")}
+        className={cn(chatChip, "max-w-80 text-left text-muted-foreground max-sm:max-w-64")}
       >
         {live.asks.length > 0 ? (
-          <span data-waits aria-label="Waits on you" className="mr-1 size-2 shrink-0 rounded-full bg-signal" />
+          <DoerWait />
         ) : live.terminal ? (
-          <TermDot term={live.terminal} server={server} dir={server ? live.cwd : undefined} status={doer.status} />
+          <TermWait term={live.terminal} server={server} dir={server ? live.cwd : undefined} />
         ) : (
-          <StateDot status={doer.status} />
+          <UserRound aria-hidden className="size-3.5 shrink-0" />
         )}
-        <span className="shrink-0 text-foreground">Doer</span>
+        <span
+          className={cn(
+            "shrink-0 font-medium text-foreground",
+            doer.status === "error" && "text-signal-text",
+          )}
+        >
+          Doer
+        </span>
         <DoerWords project={project} slug={slug} doer={doer} server={server} />
         <span className="shrink-0"> · </span>
         <Age at={doer.updatedAt} />
@@ -795,22 +801,26 @@ function DoerRow({
   );
 }
 
-/**
- * The red dot of a doer that waits in a terminal: asked of the daemon that has it, as TermWaitAt (permits.tsx); none
- * once that daemon says the terminal is gone.
- */
-function TermDot({
+function DoerWait() {
+  return (
+    <MessageSquareWarning
+      data-waits
+      aria-label="Waits on you"
+      role="img"
+      className="size-3.5 shrink-0 text-signal-text"
+    />
+  );
+}
+
+/** Only show the wait while the doer's own daemon still has its terminal. */
+function TermWait({
   term,
   server,
   dir: far,
-  status,
 }: {
   term: { id: string; workspace: string };
   server?: string;
-  /** a doer on a linked host: its own folder (Mission's daemon does not list that host's workspaces) */
   dir?: string;
-  /** the doer's state: its dot once the terminal is gone */
-  status: string;
 }) {
   const kit = useResource(listKit);
   const spaces = useData(bridge.live.workspaces.where({}));
@@ -823,11 +833,7 @@ function TermDot({
       ref={kit.list(term.workspace, dir, term.id, server)}
       className="contents"
     >
-      {gone ? (
-        <StateDot status={status} />
-      ) : (
-        <span data-waits aria-label="Waits on you" className="size-2 shrink-0 rounded-full bg-signal" />
-      )}
+      {gone ? <UserRound aria-hidden className="size-3.5 shrink-0" /> : <DoerWait />}
     </span>
   );
 }

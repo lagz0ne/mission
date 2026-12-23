@@ -27,7 +27,7 @@ export function OwnedTerms({ project, slug }: { project: string; slug: string })
     <div
       ref={kit.once}
       data-owned-terms={key}
-      className={mine.length ? "flex shrink-0 gap-1.5" : "hidden"}
+      className={mine.length ? "flex shrink-0 gap-1" : "hidden"}
     >
       {mine.map((one) => (
         <Link
