@@ -54,7 +54,7 @@ import { Admin } from "./admin";
 import { Bar } from "./bar";
 import { BriefMore, HowItRuns } from "./brief-more";
 import { MenuGroups } from "./menu-groups";
-import { doerShown, showDoer } from "./pair";
+import { doerShown, plainLine, showDoer } from "./pair";
 import { PlaceFrame, PlaceMenu } from "./place-panes";
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
@@ -869,8 +869,8 @@ const doerLines = data<Readonly<Record<string, { read: string; ticket: number; l
 const readDoerLine = operation({
   label: "chats.doerLine.read",
   input: z.object({ agent: z.string(), server: z.optional(z.string()), at: z.string() }),
-  depends: { timeline: bridge.api["agent.timeline"], lines: doerLines.controller },
-  run: async ({ timeline, lines }, { input: { agent, server, at } }) => {
+  depends: { timeline: bridge.api["agent.timeline"], lines: doerLines.controller, plain: plainLine },
+  run: async ({ timeline, lines, plain }, { input: { agent, server, at } }) => {
     const of = `${server ?? ""} ${agent}`;
     const was = lines.get()[of] ?? { read: "", ticket: 0 };
     if (was.read === at) return;
@@ -893,7 +893,9 @@ const readDoerLine = operation({
         const item: { type: string; name?: unknown; detail?: unknown } = entry.item;
         if (item.type !== "tool_call") {
           const value: unknown = Reflect.get(item, wordField[item.type] ?? "");
-          const words = typeof value === "string" ? value.trim().split("\n")[0] : "";
+          // its first line as plain words: a reply's markdown marks (stars, backticks) do not show in a one-line row; an
+          // error is plain text already, as the chat draws it (chat-screen.tsx, Failure)
+          const words = typeof value === "string" ? plain(value, item.type === "assistant_message") : "";
           return words ? { words } : undefined;
         }
         // a peer's words (a message to the doer, an agent that finished): Paseo's calls the chat draws as lines, no tool

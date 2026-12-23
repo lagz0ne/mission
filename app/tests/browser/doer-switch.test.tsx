@@ -27,7 +27,12 @@ const legs = [
   leg("logo", "ask", "Which logo?"),
 ];
 
-const open = (doer?: DoerGiven, answerRefuses?: string, timelineFails?: string[]) =>
+const open = (
+  doer?: DoerGiven,
+  answerRefuses?: string,
+  timelineFails?: string[],
+  doerChat: readonly object[] = chatOf("Doer"),
+) =>
   openMission("/m/mission/pair", {
     missions: [
       {
@@ -39,7 +44,7 @@ const open = (doer?: DoerGiven, answerRefuses?: string, timelineFails?: string[]
     ],
     leads: { pair: "idle" },
     ...(doer ? { doers: { pair: doer } } : {}),
-    timelines: { "lead-pair": chatOf("Lead"), ...(doer ? { "doer-pair": chatOf("Doer") } : {}) },
+    timelines: { "lead-pair": chatOf("Lead"), ...(doer ? { "doer-pair": doerChat } : {}) },
     store: memoryStore(),
     fill: true,
     ...(answerRefuses ? { answerRefuses } : {}),
@@ -259,6 +264,51 @@ test("the Doer block and the Doer row share one read of the doer's line for each
   pairNow({ pair: "idle" }, { pair: { status: "running", at: "2026-12-22T14:00:00Z" } });
   await sleepFor(500);
   expect(doerReads()).toHaveLength(2);
+});
+
+test("the doer's line is plain words: its markdown marks do not show, in the block and the row", async () => {
+  await browser.viewport(1440, 900);
+  const chat = [
+    ...chatOf("Doer"),
+    {
+      seqStart: 13,
+      timestamp: "2026-12-21T10:12:00Z",
+      item: {
+        type: "assistant_message",
+        text: "\r\n## **Done:** fixed `x` in [the file](a.ts), ~~old~~ *new* _way_\nThe second line.",
+      },
+    },
+  ];
+  const { element, close } = await open({ status: "running" }, undefined, undefined, chat);
+  onTestFinished(close);
+
+  const plain = " · Done: fixed x in the file, old new way";
+  await expect
+    .poll(
+      () => [...element.querySelectorAll("[data-doer-line]")].map((one) => one.textContent ?? ""),
+      {
+        timeout: 10_000,
+      },
+    )
+    .toEqual([plain, plain]);
+});
+
+test("the doer's error line is shown as written: it is no markdown", async () => {
+  await browser.viewport(1440, 900);
+  const chat = [
+    ...chatOf("Doer"),
+    {
+      seqStart: 13,
+      timestamp: "2026-12-21T10:12:00Z",
+      item: { type: "error", message: "[ERROR]: **timeout**" },
+    },
+  ];
+  const { element, close } = await open({ status: "running" }, undefined, undefined, chat);
+  onTestFinished(close);
+
+  await expect
+    .poll(() => element.querySelector("[data-doer-line]")?.textContent ?? "", { timeout: 10_000 })
+    .toBe(" · [ERROR]: **timeout**");
 });
 
 test("a doer line whose read failed is read again when it shows again", async () => {
