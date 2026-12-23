@@ -34,8 +34,9 @@ type Turn = "queue" | "steer" | "interrupt";
 export const MAIL_MS = 10_000;
 /** How long a send whose outcome Paseo does not know (a pending receipt) is tried again before its batch is void. */
 export const OUTCOME_MS = 60_000;
-/** The lines the mediator reads (a line written by hand may have spaces around its colon: codex round 2). */
-const MAIL = /"kind"\s*:\s*"(?:msg|batch|delivered|void)"/;
+/** The lines the mediator reads (a line written by hand may have spaces around its colon, or a kind spelled with a JSON escape: it is parsed, and mailOf
+ *  keeps the mail kinds: codex rounds 2-3). */
+const MAIL = /"kind"\s*:\s*"(?:msg|batch|delivered|void|[^"]*\\u)/;
 /** The sign 127 as jq writes it (src/mission/ledger-cmds.ts append). */
 const DEL = "\\" + "u007f";
 /** Appends one line; a ledger whose last line has no end yet gets one first, so the two never run together (codex round 2). */
@@ -79,7 +80,7 @@ export async function mailForTurn(o: { ledgerDir: string; project: string; missi
   const read = (): string => { try { return readFileSync(file, "utf8"); } catch { return ""; } };
   const live = await createScope({ capsules: [mediator] }).ready;
   try {
-    const held = async (raw: string): Promise<Note[]> => (/"kind"\s*:\s*"msg"/.test(raw) ? (await live.run(mediator.state, { input: mailLines(raw) })).pending.filter((n) => n.cls === "fold" || n.cls === "fyi") : []);
+    const held = async (raw: string): Promise<Note[]> => (/"kind"\s*:\s*"(?:msg|[^"]*\\u)/.test(raw) ? (await live.run(mediator.state, { input: mailLines(raw) })).pending.filter((n) => n.cls === "fold" || n.cls === "fyi") : []);
     // the cheap look first, with no lock: most turns find nothing
     if ((await held(read())).length === 0) return 0;
     let free: () => Promise<void>;
@@ -135,6 +136,10 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         }
       } finally { closeSync(fd); }
     }
+    // a last line with no end yet that is whole JSON counts for this look, and is kept only once its end comes (it is
+    // read again then: codex round 3)
+    const tail = r.rest;
+    if (tail !== "" && MAIL.test(tail)) try { const v: unknown = JSON.parse(tail); if (v !== null && typeof v === "object" && !Array.isArray(v)) return [...r.lines, v as Line]; } catch { /* a line cut off: it waits */ }
     return r.lines;
   };
   const ledgers = (): { key: string; file: string }[] => {

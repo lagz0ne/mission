@@ -72,14 +72,17 @@ const ACK = new Set(["thanks", "thank", "you", "thank-you", "thankyou", "thx", "
 export const ackOnly = operation({
   label: "mail.ackOnly",
   run: (_, { input: t }: { input: string }): boolean => {
-    // a question is no ack, in any script
-    if (/[?？¿⁇]/u.test(t)) return false;
+    // a question is no ack, in any script (its signs, and the emoji of one)
+    if (/[?？¿⁇؟❓❔⁉‽]/u.test(t)) return false;
     // words at spaces and between-word signs (not . or /: a path stays one word), an emoji its own word; skin tones and
     // joiners go
-    const toks = t.toLowerCase().replace(/[\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}]/gu, "").replace(/\p{Extended_Pictographic}/gu, " $& ").split(/[\s,;!]+/u).filter((w) => w !== "");
-    // a word with a path or a file name in it (a/b, ./x, a.ok) is content and stays as it is; else the signs and the
-    // markdown around it go
-    const words = toks.map((w) => (/[/\\]|^\.\w|\w\.\w/u.test(w) ? w : w.replace(/^(?:(?!\p{Extended_Pictographic})[\p{P}\p{S}])+|(?:(?!\p{Extended_Pictographic})[\p{P}\p{S}])+$/gu, ""))).filter((w) => w !== "");
+    const toks = t.toLowerCase().replace(/[\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}]/gu, "").replace(/\p{Extended_Pictographic}/gu, " $& ").split(/[\s,;!—–]+/u).filter((w) => w !== "");
+    // a word with a path or a file name in it (a/b, ./x, a.ok), with its markdown or without, is content and stays as it
+    // is; else the signs and the markdown around it go
+    const words = toks.map((w) => {
+      const bare = w.replace(/^(?:(?!\p{Extended_Pictographic})[\p{P}\p{S}])+|(?:(?!\p{Extended_Pictographic})[\p{P}\p{S}])+$/gu, "");
+      return /[/\\]|^\.\w|\w\.\w/u.test(w.replace(/^[`*_~"'(\[<]+|[`*_~"')\]>:.,]+$/gu, "")) ? w : bare;
+    }).filter((w) => w !== "");
     return words.length > 0 && words.every((w) => ACK.has(w) || /^\p{Extended_Pictographic}+$/u.test(w));
   },
 });

@@ -119,6 +119,16 @@ test("off: a switch that went on while the look ran sends nothing new: the flush
   expect([x.sent, x.lines().filter((l) => l.kind === "batch")]).toEqual([[], []]);
 });
 
+test("off: a delivered line with no end yet, or with its kind spelled with an escape, still counts: the note is not sent again (codex round 3)", async () => {
+  for (const line of [JSON.stringify({ t: iso(1), kind: "delivered", id: "a", via: "turn" }), JSON.stringify({ t: iso(1), kind: "delivered", id: "a" }).replace('"delivered"', '"de\\u006civered"') + "\n"]) {
+    const x = world(), k = x.keeper();
+    x.note("a", 0);
+    appendFileSync(x.w.file, line);
+    x.w.min = 15; expect(await k.look()).toBe(0);
+    expect(x.sent).toEqual([]);
+  }
+});
+
 test("a crash between the batch line and Paseo: the next look, and a restart, send the same id and text; no new mix", async () => {
   const x = world(), k = x.keeper();
   x.note("a", 0); x.w.fail = true;

@@ -36,8 +36,9 @@ try {
       const [{ loadConfig }, hooks, d] = await Promise.all([import("../server/core/config.ts"), import("../server/core/hooks.ts"), import("../server/daemon-port.ts")]);
       const cfg = loadConfig(env);
       if (cfg.mediator === "on") {
-        // a lead of Mission's own daemon has its record in that daemon's home (as the Stop hook reads it)
-        const { live, own } = d.daemonHomes(env), other = d.otherHomeOf(cfg.paseoHome, live, own);
+        // a lead of Mission's own daemon has its record in that daemon's home, read while that daemon runs (as the mission
+        // command reads it: a stopped daemon's old records make no live lead the sole one: codex round 3)
+        const other = d.besideRunning(env, cfg.paseoHome);
         const L = hooks.mailLeadIn(cfg, id, other === "" ? [cfg.paseoHome] : [cfg.paseoHome, other]);
         if (L) {
           const { mailForTurn } = await import("../server/mediator.ts");
