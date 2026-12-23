@@ -434,3 +434,28 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     for (const w of spaces) if (w.metadata["mission.onHost"] !== undefined) w.gone = true;
   }
 });
+
+test("a far mission's doer (doer-far): answer finds it by its tag or its far lead as parent; an allow of a file is the human's, as its links are on its host", async () => {
+  const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1" };
+  agents.push(lead);
+  const app1 = (argv: string[]) => app(argv, "far-lead", { remote: true });
+  const doer = (id: string, labels: Record<string, string>, metadata: Record<string, unknown>): PortAgent => ({ ...ag(id, { project: "proj", mission: "one", role: "doer", ...labels }, metadata), cwd: join(dir, "ws-far"),
+    asks: [{ id: "perm-w1", name: "Write", kind: "tool", paths: ["src/a.ts"] }, { id: "perm-b1", name: "Bash", kind: "tool", title: "bun test" }] });
+  try {
+    // no tag, no parent: who.ts here has no record of it, so it is no doer this command knows
+    const bare = doer("one-30far-aaaa", {}, {});
+    agents.push(bare);
+    expect((await app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-b1"])).err).toBe("mission: agent one-30f of proj/one is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first\n");
+    bare.status = "archived";
+    for (const [n, x] of [["31", doer("one-31far-aaaa", {}, { mission: { key: "proj/one", project: "proj", slug: "one", role: "doer", by: "far-lead" } })], ["32", doer("one-32far-aaaa", { "paseo.parent-agent-id": "far-lead" }, {})]] as const) {
+      agents.push(x);
+      await expect(app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-w1"])).resolves.toEqual({ code: 1, out: "", err: `mission: doer one-${n}f asks for src/a.ts on host far, where mission cannot read its links (Write): that is the human's. Add an ask leg: mission leg proj/one ask-doer ask "doer prompt Write: <why>"\n` });
+      const at = log.length, ok = await app1(["doer", "answer", "proj/one", "allow", "a routine test run", "--ask", "perm-b1"]);
+      expect(ok).toEqual({ code: 0, err: "", out: `doer one-${n}far-aaaa of proj/one: allow bun test (perm-b1)\n` });
+      // a deny goes as at home
+      await app1(["doer", "answer", "proj/one", "deny", "not that file", "--ask", "perm-w1"]);
+      expect(log.slice(at)).toEqual([`answer one-${n}far-aaaa perm-b1 {"allow":true,"why":"a routine test run"}`, `answer one-${n}far-aaaa perm-w1 {"allow":false,"why":"not that file"}`]);
+      x.status = "archived";
+    }
+  } finally { agents.splice(agents.indexOf(lead), 1); }
+});

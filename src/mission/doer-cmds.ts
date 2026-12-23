@@ -406,10 +406,13 @@ export const inside = operation({
 export const allowSays = operation({
   label: "doer.allowSays",
   depends: { inside },
-  run: (d, { input: { key, ask, doer } }: Operation.Ctx<{ key: string; ask: Ask; doer: PortAgent }>): void => {
-    const id = doer.id.slice(0, 7), name = ask.title ?? ask.name, out = (ask.paths ?? []).find((p) => !d.inside.run({ input: { path: p, dir: doer.cwd } }));
+  run: (d, { input: { key, ask, doer, far } }: Operation.Ctx<{ key: string; ask: Ask; doer: PortAgent; far?: Far | null }>): void => {
+    const id = doer.id.slice(0, 7), name = ask.title ?? ask.name, out = far ? undefined : (ask.paths ?? []).find((p) => !d.inside.run({ input: { path: p, dir: doer.cwd } }));
     const human = (what: string): Die => new Die(`doer ${id} asks ${what} (${name}): that is the human's. Add an ask leg: mission leg ${key} ask-doer ask "doer prompt ${name}: <why>"`);
     if (ask.kind === "mode" || ask.kind === "plan") throw human(ask.kind === "plan" ? "to leave plan mode" : "for a mode change");
+    // a far doer's files are on its host: the links there are not on this disk, so no path of its is known to be inside
+    const farPath = far ? (ask.paths ?? [])[0] : undefined;
+    if (far && farPath !== undefined) throw human(`for ${farPath} on host ${far.name}, where mission cannot read its links`);
     if (out !== undefined) throw human(`for ${out}, outside its folder ${doer.cwd}`);
     if (ask.unsure === true) throw human("for a change whose files mission cannot read in full");
     if (ask.kind === "question") throw new Die(`doer ${id} asks a question (${name}): allow does not answer it. Answer it in Paseo's question view; deny only dismisses it`);
@@ -419,17 +422,19 @@ export const allowSays = operation({
 /** doer answer: allow or deny the doer's open permission prompt. */
 export const doerAnswer = operation({
   label: "doer.answer",
-  depends: { host: host.required, paseo: paseo.required, liveDoers, pickDoer, pickAsk, answerSays, allowSays, whoIs, decided },
-  run: async (d, { input: { m, verdict, why, f } }: Operation.Ctx<{ m: Mission; verdict: string; why: string; f: Record<string, string> }>): Promise<void> => {
+  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, pickAsk, answerSays, allowSays, whoIs, decided },
+  run: async (d, { input: { m, verdict, why, f, far } }: Operation.Ctx<{ m: Mission; verdict: string; why: string; f: Record<string, string>; far: Far | null }>): Promise<void> => {
     const key = `${m.p}/${m.s}`;
     d.answerSays.run({ input: { key, verdict, why } });
     const P = await d.paseo.get().open();
     const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A: await P.agents("all"), m } }), id: f.id ?? "", key } });
     // labels are the agent's own to set: only a doer who.ts knows (its tag, the Doer: line, or its lead made it) gets an answer
-    if (d.whoIs.run({ input: { m, id: doer.id, tty: false } }).role !== "doer") throw new Die(`agent ${doer.id.slice(0, 7)} of ${key} is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first`);
+    // a far doer's record is on its host: what the port lists of it says, its birth tag or its far lead as its parent
+    const tag = d.text.get(doer.metadata, "mission"), farKnown = far !== null && ((d.text.get(tag, "key") === key && d.text.get(tag, "role") === "doer") || doer.labels["paseo.parent-agent-id"] === far.lead);
+    if (!farKnown && d.whoIs.run({ input: { m, id: doer.id, tty: false } }).role !== "doer") throw new Die(`agent ${doer.id.slice(0, 7)} of ${key} is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first`);
     if (P.answerAgent === undefined) throw new Die("this link to Paseo cannot answer a doer's prompt");
     const ask = d.pickAsk.run({ input: { doer, ask: f.ask ?? "", key } }), name = ask.title ?? ask.name;
-    if (verdict === "allow") d.allowSays.run({ input: { key, ask, doer } });
+    if (verdict === "allow") d.allowSays.run({ input: { key, ask, doer, far } });
     await P.answerAgent(doer.id, ask.id, { allow: verdict === "allow", why });
     d.decided.run({ input: { m, said: `doer ${doer.id} answer ${verdict} ${name}: ${why}` } });
     d.host.get().say(`doer ${doer.id} of ${key}: ${verdict} ${name} (${ask.id})`);
@@ -451,7 +456,7 @@ export const cmdDoer = operation({
     const why = f.why ?? (sub === "stop" && said !== "" ? said : "by the lead");
     if (sub === "start") await d.doerStart.run({ input: { m, brief: said, f, why, firstMode: cap[0] ?? "auto", far } });
     else if (sub === "stop") await d.doerStop.run({ input: { m, id: f.id ?? "", why } });
-    else if (sub === "answer") await d.doerAnswer.run({ input: { m, verdict: said, why: more, f } });
+    else if (sub === "answer") await d.doerAnswer.run({ input: { m, verdict: said, why: more, f, far } });
     else await d.doerSet.run({ input: { m, f, why } });
   },
 });
