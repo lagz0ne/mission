@@ -133,6 +133,7 @@ export interface Host {
   unpark?(agentId: string): void;
   /** what a start of mission on host needs, its token minted (taken: this machine's agent ids); throws what to do when a
    *  piece is missing. revoke takes the token back when the start fails after. */
+  hostServer?(name: string): string;
   hostLead?(o: { mission: string; project: string; host: string; taken: string[] }): HostLeadPlan | Promise<HostLeadPlan>;
   /** whether the host (its serverId) answers through the home daemon's host link now */
   reachable?(serverId: string): Promise<boolean>;

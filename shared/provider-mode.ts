@@ -7,7 +7,7 @@ export function providerFamily(provider: string, bases: Record<string, string> =
 }
 
 interface ProviderPort {
-  providerBases?(): Promise<Record<string, string>>;
+  providerBases?(workspace?: string): Promise<Record<string, string>>;
   workspacePort?(workspace: string): Promise<ProviderPort>;
 }
 
@@ -18,7 +18,7 @@ export async function startMode(port: ProviderPort, workspace: string, provider:
     let family = providerFamily(provider);
     if (!family) {
       const target = await port.workspacePort?.(workspace).catch(() => undefined) ?? port;
-      family = providerFamily(provider, await target.providerBases?.().catch(() => ({})));
+      family = providerFamily(provider, await target.providerBases?.(workspace).catch(() => ({})));
     }
     if (family === "codex") return "auto-review";
   }

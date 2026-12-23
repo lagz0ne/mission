@@ -254,7 +254,7 @@ export const planMoves = operation({
         : old === "codex" && next === "claude" && lead.mode === "auto-review" ? "auto" : null;
       const mapped = review && listed.includes(review) ? review : null;
       const mode = mapped ?? (lead.mode && listed.includes(lead.mode) ? lead.mode : null);
-      if (picked.fallback || fallback.includes(from.id)) return [{ id: lead.id, from: from.id, to: picked.provider, model: null, mode, thinking: null, text }];
+      if (picked.fallback || fallback.includes(from.id) || (old && next && old !== next)) return [{ id: lead.id, from: from.id, to: picked.provider, model: null, mode, thinking: null, text }];
       return [{ id: lead.id, from: from.id, to: picked.provider, model: lead.model ?? null, mode: mapped ?? lead.mode ?? null, thinking: lead.thinking ?? null, text }];
     });
   },

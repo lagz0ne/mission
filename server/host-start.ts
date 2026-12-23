@@ -278,6 +278,7 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
       }
       return byTerm.length === 0 ? n : Promise.all(byTerm.map(([sid, ids]) => removeVia(hostTerm!, sid, ids))).then(() => n);
     },
+    hostServer: (name) => findHost(knownHosts(ledgerDir, configFile), name, readLeadState(ledgerDir)?.paseo !== undefined).serverId,
     hostLead: (o) => {
       const options = { ledgerDir, configFile, ...o, ...(term ? { term } : {}) };
       return verify ? managedHostLead(options, verify) : hostLead(options);

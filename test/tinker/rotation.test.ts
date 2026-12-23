@@ -423,6 +423,18 @@ test("a move to or from a fallback keeps the lead's mode where the target lists 
   expect(rolling.map((m) => [m.to, m.model, m.mode, m.thinking])).toEqual([["claude-b", "claude-opus-5-5", "bypassPermissions", "high"]]);
 });
 
+test("mixed rolling accounts drop model and thinking on a harness change", async () => {
+  const p = probe({ cfg: { ...base, rotation: { ...rot, accounts: ["claude", "codex"] } } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  try {
+    for (const [from, to, mode, want] of [["claude", "codex", "auto", "auto-review"], ["codex", "claude", "auto-review", "auto"]]) {
+      const input = { leads: [{ ...lead("aaaaaaa-1", from, "running"), mode }], usage: [used(from, [99, at(1)]), used(to, [10, at(2)])], now: NOW, modes: { [to]: [want] } };
+      const moves = await live.run(p.moves, { input });
+      expect(moves.map(m => [m.mode, m.model, m.thinking])).toEqual([[want, null, null]]);
+    }
+  } finally { await live.close(); }
+});
+
 test("auto review follows the base harness on the daemon that moves the lead", async () => {
   const rotation = { ...rot, accounts: ["primary"], fallback: ["reserve"] };
   const moves: (string | null)[] = [];

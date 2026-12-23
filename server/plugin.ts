@@ -83,6 +83,10 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       try { return await f(...a); } finally { h.calls--; h.last = Date.now(); if (h.retired > 0) arm(h); }
     };
     return {
+      providerBases: w(async (workspace?: string) => {
+        const target = workspace && p.workspacePort ? await p.workspacePort(workspace) : p;
+        return await target.providerBases?.() ?? {};
+      }),
       agents: w(p.agents), workspaces: w(p.workspaces), run: w(p.run), send: w(p.send), updateAgent: w(p.updateAgent), setAgentMetadata: w(p.setAgentMetadata),
       archiveAgent: w(p.archiveAgent), ...(p.cancelAgent ? { cancelAgent: w(p.cancelAgent) } : {}), ...(p.setAgent ? { setAgent: w(p.setAgent) } : {}), ...(p.answerAgent ? { answerAgent: w(p.answerAgent) } : {}), createWorkspace: w(p.createWorkspace), setWorkspaceMetadata: w(p.setWorkspaceMetadata), setWorkspaceTitle: w(p.setWorkspaceTitle),
       archiveWorkspace: w(p.archiveWorkspace), createWorktree: w(p.createWorktree), schedules: w(p.schedules), pauseSchedule: w(p.pauseSchedule),

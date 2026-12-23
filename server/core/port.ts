@@ -110,7 +110,7 @@ export interface PaseoPort {
   /** the providers the daemon has turned on (Paseo's providers snapshot): the accounts a lead there can move to */
   providers?(): Promise<string[]>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
-  providerBases?(): Promise<Record<string, string>>;
+  providerBases?(workspace?: string): Promise<Record<string, string>>;
   /** whether messages wait in an agent's queue, or its queue is held (Paseo's listAgentQueue) */
   queued?(agentId: string): Promise<boolean>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */

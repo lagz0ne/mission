@@ -17,7 +17,7 @@ import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { REPORTER_README } from "./texts.ts";
 import { pageText } from "./doer-cap.ts";
-import { placeHost, TAKES_SYSTEM } from "./place.ts";
+import { canHost, placeHost, TAKES_SYSTEM } from "./place.ts";
 import { doersToRetire } from "./pair.ts";
 import { gate } from "./who.ts";
 import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PaseoPort, PortAgent } from "./types.ts";
@@ -448,11 +448,11 @@ ${rules.run({ input: m })}`;
  *  daemon there made one. */
 export const hostStart = operation({
   label: "lead.hostStart",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, pickAccount, turnLimits, heartbeatOuts },
+  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, pickAccount, turnLimits, heartbeatOuts },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; name: string; fresh?: { goal: string; long: boolean; main: boolean } }>): Promise<number> => {
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`;
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
-    if (!TAKES_SYSTEM.includes(c.lead.split("/")[0] ?? "")) throw new Die(`a lead on another host needs a harness that takes a system prompt and an HTTP MCP server (${TAKES_SYSTEM.join(", ")}); the config's lead is ${c.lead}`);
+    if (!await d.canHost.run({ input: name })) throw new Die(`a lead on another host needs a harness that takes a system prompt and an HTTP MCP server (${TAKES_SYSTEM.join(", ")}); the config's lead is ${c.lead}`);
     // the handoff the new lead reads is on origin/main, where its worktree there starts; a home with no clone of the
     // project (or one with no origin/main) looks on the host's clone instead, once the worktree is there (the human's
     // yes 12-16: the source of truth at home, the agents and their repos on their machines)

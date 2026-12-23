@@ -134,7 +134,9 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   const provider = f.model ?? c.cfg.doer ?? c.cfg.lead, thinking = f.effort ?? c.cfg.thinking;
   // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
   const tree = second !== "" ? await secondTree(c, P, m, live) : undefined, w = tree?.id ?? await ws(c, P, m);
-  const mode = f.mode ?? await startMode(P, w, provider, firstMode);
+  const mode = f.mode ?? await startMode(P, w, provider, firstMode) ?? firstMode;
+  const refusal = capSays(mode, c.cfg.doerModes ?? DOER_MODES, key);
+  if (refusal) die(refusal);
   let id = "";
   try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels: { project: m.p, mission: m.s, role: "doer" }, prompt: brief }); }
   catch (err) { c.e(`Error: ${err instanceof Error ? err.message : String(err)}`); die(`paseo run failed for the doer of ${key}`); }

@@ -152,6 +152,16 @@ test("only its lead, through its mission tool; the words of the command first", 
   await said("one-lead", ["doer", "start", "proj/one", "b", "--second", "why"], "proj/one has no doer: start the first without --second");
 });
 
+test("a mapped Codex mode still has to fit the doer cap", async () => {
+  const file = join(dir, "config.json"), original = readFileSync(file, "utf8");
+  try {
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(original), doerModes: ["auto", "acceptEdits"] }));
+    const r = await both("one-lead", ["doer", "start", "proj/one", "build", "--model", "codex/gpt-5"]);
+    expect(r.err).toContain("mode auto-review is above the doer cap");
+    expect(r.calls.some(x => x.startsWith("run "))).toBe(false);
+  } finally { writeFileSync(file, original); }
+});
+
 test("a mode above the doer cap is the human's; the plugin's core starts no far mission's doer", async () => {
   await said("one-lead", ["doer", "start", "proj/one", "b", "--mode", "bypassPermissions"], "mode bypassPermissions is above the doer cap (auto, acceptEdits, auto-review): it is the human's. Add an ask leg: mission leg proj/one ask-mode ask \"doer mode bypassPermissions: <why>\"");
   // the plugin's port has no host in it (doer-far): its core refuses, by the lead's token or its lead on another host here.

@@ -5,12 +5,28 @@
 // "place": "home" turns the pick off. Ledgers stay at home; a lead on a host sends its commands home (server/lead-shim.ts).
 import { operation, type Operation } from "@tinkered/core";
 
-import { cfg, host } from "./deps.ts";
+import { providerFamily } from "../../shared/provider-mode.ts";
+import { cfg, host, paseo } from "./deps.ts";
 import type { Mission } from "./ctx.ts";
 import { Die } from "./fail.ts";
 
 /** The harnesses a lead on another host can run: they take a system prompt and an HTTP MCP server. */
 export const TAKES_SYSTEM = ["claude", "codex", "opencode", "omp", "pi"];
+
+/** Resolve an extended provider on the candidate host before minting a lead token. */
+export const canHost = operation({
+  label: "lead.canHost",
+  depends: { cfg, host: host.required, paseo: paseo.required },
+  run: async (d, { input: name }: Operation.Ctx<string>): Promise<boolean> => {
+    if (TAKES_SYSTEM.includes(d.cfg.lead.split("/")[0] ?? "")) return true;
+    try {
+      const id = d.host.get().hostServer?.(name);
+      if (!id) return false;
+      const target = await (await d.paseo.get().open()).host?.(id);
+      return providerFamily(d.cfg.lead, await target?.providerBases?.()) !== null;
+    } catch { return false; }
+  },
+});
 
 /** How much less a host must carry, per CPU, before a lead goes there instead of home. */
 export const GAIN = 0.25;
@@ -19,7 +35,7 @@ export const GAIN = 0.25;
  *  where the lead starts ("" home); picked: the pick chose it (the start notes it, so the next start stays). */
 export const placeHost = operation({
   label: "lead.placeHost",
-  depends: { cfg, host: host.required },
+  depends: { cfg, host: host.required, canHost },
   run: async (d, { input: { m, pin, fresh } }: Operation.Ctx<{ m: Mission; pin: string | null; fresh: boolean }>): Promise<{ name: string; picked: boolean }> => {
     const h = d.host.get();
     if (d.cfg.place === "home" || !h.hostLoads) return { name: pin ?? "", picked: false };
@@ -37,10 +53,12 @@ export const placeHost = operation({
     if (far.length === 0 && !h.exists(m.dir)) throw new Die("no host has a clone of " + m.p + ", home neither: clone it once");
 
     // no lead can start on another host from here (no host start, or the config's lead cannot run there): home
-    if (!h.hostLead || !TAKES_SYSTEM.includes(d.cfg.lead.split("/")[0] ?? "")) return { name: "", picked: false };
+    if (!h.hostLead) return { name: "", picked: false };
 
     // a read that came back odd (not finite) counts as down
-    const up = far.filter((x) => !x.down && Number.isFinite(x.score));
+    const candidates = far.filter((x) => !x.down && Number.isFinite(x.score));
+    const eligible = await Promise.all(candidates.map((x) => d.canHost.run({ input: x.name })));
+    const up = candidates.filter((_, i) => eligible[i]);
     if (up.length === 0 || !home || home.down || !Number.isFinite(home.score)) return { name: "", picked: false };
 
     const best = up.reduce((a, b) => (b.score < a.score ? b : a));

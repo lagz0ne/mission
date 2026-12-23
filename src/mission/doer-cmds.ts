@@ -310,7 +310,9 @@ export const doerStart = operation({
     }
     const w = tree?.id ?? there?.id ?? await d.ws.run({ input: m });
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: "doer", ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
-    const mode = f.mode ?? await startMode(P, w, provider, firstMode);
+    const mode = f.mode ?? await startMode(P, w, provider, firstMode) ?? firstMode;
+    const cap = d.cfg.doerModes ?? DOER_MODES;
+    if (!cap.includes(mode)) throw new Die(`mode ${mode} is above the doer cap (${cap.join(", ")}): it is the human's. Add an ask leg: mission leg ${key} ask-mode ask "doer mode ${mode}: <why>"`);
     let id = "";
     try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels, prompt: brief }); }
     catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for the doer of ${key}`); }
