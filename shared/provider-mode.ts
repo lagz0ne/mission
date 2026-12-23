@@ -17,7 +17,7 @@ export async function startMode(port: ProviderPort, workspace: string, provider:
   if (mode === "auto") {
     let family = providerFamily(provider);
     if (!family) {
-      const target = await port.workspacePort?.(workspace).catch(() => undefined) ?? port;
+      const target = workspace && port.workspacePort ? await port.workspacePort(workspace).catch(() => port) : port;
       family = providerFamily(provider, await target.providerBases?.(workspace).catch(() => ({})));
     }
     if (family === "codex") return "auto-review";

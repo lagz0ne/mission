@@ -133,6 +133,12 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   if (second !== "" && (second.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length < 2) die(`give the reason of the second: mission doer start ${key} "<brief>" --second "<why>"`);
   const provider = f.model ?? c.cfg.doer ?? c.cfg.lead, thinking = f.effort ?? c.cfg.thinking;
   // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
+  // A new sibling tree is created on the home daemon. Check its mode before creating anything.
+  if (second && f.mode === undefined) {
+    const requested = await startMode(P, "", provider, firstMode) ?? firstMode;
+    const whyNot = capSays(requested, c.cfg.doerModes ?? DOER_MODES, key);
+    if (whyNot) die(whyNot);
+  }
   const tree = second !== "" ? await secondTree(c, P, m, live) : undefined, w = tree?.id ?? await ws(c, P, m);
   const mode = f.mode ?? await startMode(P, w, provider, firstMode) ?? firstMode;
   const refusal = capSays(mode, c.cfg.doerModes ?? DOER_MODES, key);

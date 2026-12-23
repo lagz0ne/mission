@@ -15,7 +15,7 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { disk } from "../../server/disk.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { loadConfig } from "../../server/core/config.ts";
-import { type HostTerm, hostLeads, type TermOpen } from "../../server/host-start.ts";
+import { type HostTerm, placementHosts, hostLeads, type TermOpen } from "../../server/host-start.ts";
 import { leadStateFile } from "../../server/lead-mcp.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -87,6 +87,7 @@ async function world(place?: "home", lead?: string) {
 }
 
 test("a Codex profile on the destination host works for pinned and automatic placement", async () => {
+  expect(placementHosts({ lead: "review/gpt-5" }, ["start", "gamma/far"], [{ serverId: "srv-b", projects: { gamma: "/b" } }])).toEqual(["srv-b"]);
   const w = await world(undefined, "review/gpt-5");
   try {
     w.setLoads([home(40), hostb(0.4)]);

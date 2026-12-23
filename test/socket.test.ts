@@ -214,7 +214,7 @@ describe("the socket", () => {
     await expect(s.port.agents("ls")).rejects.toThrow("closed the socket");
     await expect(s.run({ argv: ["status"], cfg: worldConfig(), agentId: "", taskActor: "" }, () => {}, () => {})).rejects.toThrow("closed the socket");
     expect(Date.now() - t).toBeLessThan(500);
-    expect(VERSION).toBeGreaterThan(2);
+    expect(VERSION).toBeGreaterThan(4);
   });
   test("a failure of Paseo comes through with its words; a call that is not of the port is refused", async () => {
     const path = join(dir, "d.sock"), stop = await serveSocket(path, async () => ({ ...fakePort(STATE, NOW), archiveAgent: async () => { throw new Error("the agent is busy"); } }));

@@ -300,6 +300,12 @@ export const doerStart = operation({
     const leadsOwn = lead?.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
     const provider = f.model ?? (leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), thinking = f.effort ?? d.cfg.thinking;
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
+    // A new sibling tree is created on the home daemon. Check its mode before creating anything.
+    const cap = d.cfg.doerModes ?? DOER_MODES;
+    if (second && f.mode === undefined && !cap.includes("auto-review")) {
+      const requested = await startMode(P, "", provider, firstMode) ?? firstMode;
+      if (!cap.includes(requested)) throw new Die(`mode ${requested} is above the doer cap (${cap.join(", ")}): it is the human's. Add an ask leg: mission leg ${key} ask-mode ask "doer mode ${requested}: <why>"`);
+    }
     const tree = second !== "" ? await d.secondTree.run({ input: { m, live } }) : undefined;
     // a far mission's workspace is its lead's there, the one hostStart made and tagged (src/mission/lead-cmds.ts hostStart):
     // never one made here, nor another tagged one
@@ -311,7 +317,6 @@ export const doerStart = operation({
     const w = tree?.id ?? there?.id ?? await d.ws.run({ input: m });
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: "doer", ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
     const mode = f.mode ?? await startMode(P, w, provider, firstMode) ?? firstMode;
-    const cap = d.cfg.doerModes ?? DOER_MODES;
     if (!cap.includes(mode)) throw new Die(`mode ${mode} is above the doer cap (${cap.join(", ")}): it is the human's. Add an ask leg: mission leg ${key} ask-mode ask "doer mode ${mode}: <why>"`);
     let id = "";
     try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels, prompt: brief }); }

@@ -108,8 +108,10 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const c = here(now0, have);
     // Bound the profile and mode reads together. A rotation can also mix harnesses without a fallback.
     const ids = every(c);
+    let resolved: Record<string, string> = {};
     const metadata = async () => {
       const bases = await port.providerBases?.().catch(() => ({})) ?? {};
+      resolved = bases;
       const families = new Set(ids.map((id) => providerFamily(id, bases)));
       const mixed = families.has("claude") && families.has("codex");
       const modes = c.rotation?.fallback?.length || mixed ? await port.providerModes?.(ids).catch(() => null) ?? null : null;
@@ -117,7 +119,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     };
     const { bases, modes } = await Promise.race([metadata(), new Promise<null>((done) => {
       const t: any = setTimeout(() => done(null), MODES_MS); t.unref?.();
-    })]) ?? { bases: {}, modes: null };
+    })]) ?? { bases: resolved, modes: null };
     const p = rotation({ cfg: c });
     const live = await createScope({ capsules: [p] }).ready;
     let planned: Move[], goOn: Resume[];

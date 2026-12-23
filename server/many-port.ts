@@ -94,6 +94,7 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     createWorktree: async (req) => { const { host, ...rest } = req as HostWorktree; const p = hostAt(host); return p.createWorktree(rest).then(made(spacesAt, p, (w: { id: string; dir: string }) => w.id)); },
     pauseSchedule: async (id) => (await planAt(id)).pauseSchedule(id),
     // the accounts of the home: a lead starts there, and its usage is the home's to say
+    ...(home.providerBases ? { providerBases: () => home.providerBases!() } : {}),
     ...(home.usage ? { usage: () => home.usage?.() ?? Promise.resolve([]) } : {}),
     // the daemon of one host, for a start there that picks the account (src/mission/lead-cmds.ts hostStart)
     host: async (serverId) => hostAt(serverId),

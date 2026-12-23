@@ -188,6 +188,14 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
   for (const s of ["one", "two"]) gone(s, `worktree gone: ${join(dir, `${s}-wt`)}`);
   await said("one-lead", ["doer", "start", "proj/one", "more", "--second", "a leg of its own"], "proj/one has no worktree of its own: a second doer works on a branch beside the mission's branch (roles.md Worktrees). Go on with one doer");
   for (const s of ["one", "two"]) gone(s, `worktree: ${join(dir, `${s}-wt`)} on ${s}-br`);
+  const file = join(dir, "config.json"), original = readFileSync(file, "utf8");
+  try {
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(original), doerModes: ["auto"] }));
+    const denied = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "parallel work", "--model", "review/gpt-5"]);
+    expect(denied.err).toContain("mode auto-review is above the doer cap");
+    expect(denied.calls).toEqual([]);
+    expect(existsSync(join(dir, "one-br-d2"))).toBe(false);
+  } finally { writeFileSync(file, original); }
   const two = await both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg", "--model", "review/gpt-5", "--effort", "medium", "--why", "two legs at once"]);
   expect(two.out.split("\n").slice(0, 2)).toEqual([`doer one-2doer-aaaa of proj/one: model review/gpt-5, effort medium, mode auto-review; its worktree: ${join(dir, "one-br-d2")} on one-br-d2 (new, from one-br)`,
     `Put on the page: Doer: one-1doer-aaaa (2026-12-22); second: one-2doer-aaaa (${day}) the phone app is its own leg`]);

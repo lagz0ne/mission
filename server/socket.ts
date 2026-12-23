@@ -15,7 +15,7 @@ import type { PaseoPort } from "./core/port.ts";
 import { STAMP } from "./stamp.ts";
 
 /** Both ends say this first. Ends that differ do not talk: the bin then works alone. */
-export const VERSION = 4;
+export const VERSION = 5;
 /** So many whole commands run in the plugin at one time. One more is refused, and the bin runs it itself. */
 export const MAX_RUNS = 4;
 const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "providerBases", "run", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",

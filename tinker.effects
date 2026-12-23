@@ -130,6 +130,7 @@ doer.treeKey value writes{}
 doer.treeUsers value writes{}
 doer.treeWhose value writes{}
 doer.trees value writes{}
+lead.canHost value writes{}
 lead.dirtyOf value writes{}
 lead.hostNote value writes{}
 lead.hostStart value writes{}
