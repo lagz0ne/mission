@@ -96,7 +96,7 @@ accounts.pick exits{detail,list} faults{} reads{} writes{accounts.open.set} call
 accounts.place.menu exits{closed,open} faults{} reads{} writes{accounts.place.open.set} calls{} uses{} tree{?: ?:} own{2} depth{1} reach{0} weight{2}
 accounts.probe.tab exits{probed,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.logins.get} writes{} calls{accounts.logins.keep,accounts.logins.read,paseo.bridge.api/accounts.probe} uses{} tree{paseo.bridge.api/accounts.probe .catch && if(.map(?:) accounts.logins.keep) accounts.logins.read} own{5} depth{3} reach{6} weight{39}
 accounts.prompt exits{value} faults{} reads{} writes{} calls{} uses{} tree{if(fn && if) if fn(&&) if .some if} own{8} depth{2} reach{0} weight{8}
-accounts.remote.status exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{?: ?: ?: for(.map .find if(?:(?:))) .catch} own{13} depth{4} reach{0} weight{13}
+accounts.remote.status exits{value} faults{} reads{} writes{} calls{} uses{paseo.login.terminal,paseo.server.link} tree{?: ?: ?: for(.map .find if(?:(?:))) .catch} own{13} depth{4} reach{0} weight{13}
 accounts.retire exits{done,failed,refused,unknown} faults{} reads{} writes{} calls{accounts.inventory,accounts.retire.folders,accounts.retire.gone,accounts.retire.said,accounts.retire.why,accounts.retire.write} uses{accounts.busy} tree{if accounts.inventory if .find if(accounts.retire.gone) accounts.retire.why if accounts.retire.folders accounts.retire.write accounts.retire.said catch} own{5} depth{4} reach{16} weight{103}
 accounts.retire.ask exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: fn(.find(&&)) .filter(&&) &&} own{4} depth{2} reach{0} weight{4}
 accounts.retire.change exits{value} faults{} reads{accounts.logins.get,accounts.retire.draft.get} writes{accounts.retire.draft.set} calls{accounts.retire.ask,accounts.retire.one,accounts.retire.rolling} uses{} tree{??(?:) for(if accounts.retire.ask accounts.retire.one) accounts.retire.rolling} own{4} depth{3} reach{12} weight{41}
@@ -493,7 +493,7 @@ paseo.profiles.one exits{value} faults{} reads{} writes{} calls{paseo.profiles.s
 paseo.profiles.place exits{place,refused} faults{} reads{} writes{} calls{} uses{} tree{?? && if ??} own{2} depth{1} reach{0} weight{2}
 paseo.profiles.read exits{failed,read} faults{} reads{} writes{} calls{paseo.profiles.checks,paseo.profiles.hosts,paseo.profiles.usage} uses{paseo.profiles.local} tree{paseo.profiles.checks fn(?:) fn(.map(?: .map)) if(paseo.profiles.hosts) paseo.profiles.usage ?:(paseo.profiles.hosts) ?: ?: .map(??) ?: catch(?:)} own{13} depth{5} reach{9} weight{121}
 paseo.profiles.signed exits{value} faults{} reads{} writes{} calls{paseo.own.json} uses{paseo.profiles.cli} tree{fn(?:(||)) fn(&&) if if(paseo.own.json if ?: ??(.find)) if fn(?:(?:)) fn(?:) ?:} own{19} depth{3} reach{1} weight{22}
-paseo.profiles.signin exits{failed,opened,refused} faults{} reads{} writes{} calls{paseo.profiles.signin.line} uses{paseo.server.link} tree{if(if) .then(??) paseo.profiles.signin.line if ?:(||) catch(?:)} own{9} depth{2} reach{2} weight{17}
+paseo.profiles.signin exits{failed,opened,refused} faults{} reads{} writes{} calls{paseo.profiles.signin.line} uses{paseo.login.terminal,paseo.server.link} tree{if(if) .then(??) paseo.profiles.signin.line if catch(?:)} own{7} depth{2} reach{2} weight{15}
 paseo.profiles.signin.line exits{line,refused} faults{} reads{} writes{} calls{paseo.profiles.place} uses{paseo.profiles.cli} tree{paseo.profiles.place if && if ?? if ?: ?:} own{6} depth{1} reach{1} weight{8}
 paseo.profiles.signin.tab exits{failed,opened,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/profiles.signin} uses{paseo.profiles.reader} tree{paseo.bridge.api/profiles.signin if} own{1} depth{1} reach{1} weight{1}
 paseo.profiles.token exits{failed,refused,saved} faults{} reads{} writes{} calls{paseo.profiles.place,paseo.profiles.token.claude,paseo.profiles.token.codex} uses{paseo.server.link} tree{if ?? paseo.profiles.place if if ?:(paseo.profiles.token.claude paseo.profiles.token.codex) catch(?:)} own{7} depth{3} reach{5} weight{28}
@@ -1016,4 +1016,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3540}
-outside tests files{216} lines{47725}
+outside tests files{217} lines{47794}

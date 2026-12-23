@@ -16,6 +16,7 @@ import {
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { cli } from "@/paseo/profile-cli.server";
 
+import { loginWorkspace } from "./browser/login-workspace";
 import { fakeLink } from "./browser/paseo-side";
 
 // Move work here (account-move.server.ts) on a linked server "far": profiles a and b are two Codex logins, c shares
@@ -124,6 +125,8 @@ async function fixture() {
     call: async (method, args = [], server) => {
       if (state.down && method !== "getLastServerInfoMessage") throw new Error("offline");
 
+      const workspace = loginWorkspace(method, args, server);
+      if (workspace) return workspace;
       const read = reads[method];
       if (!read) throw new Error("Unexpected call " + method);
       return read(args, server);

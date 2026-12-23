@@ -33,6 +33,7 @@ import { readProfiles } from "@/paseo/profiles";
 
 import "@/style.css";
 
+import { loginWorkspace } from "./login-workspace";
 import { enginesChanges, fakeLink, joined, loginsNow } from "./paseo-side";
 
 // Accounts > Hand-over in a page: what runs on it, where it goes, confirm, hand over. Four Claude Code subscriptions:
@@ -218,6 +219,7 @@ async function mount() {
   };
   const fake = fakeLink([], false, {
     call: async (method, args, server) =>
+      loginWorkspace(method, args ?? [], server) ??
       (answers[method] ?? (() => null))(server ?? "home", args ?? []),
   });
   const run = async () => ({ code: 0, out: '{"loggedIn":true}' });

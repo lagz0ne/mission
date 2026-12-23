@@ -11,6 +11,7 @@ import {
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { modelRows } from "./engines";
+import { loginTerminal } from "./login-terminal.server";
 import { settingsSaid, snapshotSaid, signedIn } from "./profile-cli.server";
 
 const identity = z.object({ serverId: z.string().check(z.minLength(1)) });
@@ -166,9 +167,9 @@ export const accountInventory = operation({
 /** A remote CLI's stdout stays on its host. Only a fixed status word reaches the temporary terminal. */
 const remoteStatus = operation({
   label: "accounts.remote.status",
-  depends: { link },
+  depends: { link, loginTerminal },
   run: async (
-    { link },
+    { link, loginTerminal },
     {
       input,
       clock,
@@ -189,19 +190,13 @@ const remoteStatus = operation({
       (folder ? own + '="$1" ' : "") +
       '/bin/sh -c "$2"';
 
-    const made = await link.call(
-      "createTerminal",
-      [
-        "/",
-        "Check profile login",
-        undefined,
-        { command: "/bin/sh", args: ["-c", command, "check", folder, status + "; sleep 15"] },
-      ],
-      server,
-    );
-    const {
-      terminal: { id },
-    } = z.object({ terminal: z.object({ id: z.string() }) }).parse(made);
+    const id = await loginTerminal(server, "Check profile login", [
+      "-c",
+      command,
+      "check",
+      folder,
+      status + "; sleep 15",
+    ]);
     try {
       for (let attempt = 0; attempt < 20; attempt++) {
         await clock.sleep(400);

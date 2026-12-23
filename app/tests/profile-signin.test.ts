@@ -8,6 +8,7 @@ import { daemonEnv } from "@/paseo/own.server";
 import { cli } from "@/paseo/profile-cli.server";
 import { profileSignIn } from "@/paseo/profiles.server";
 
+import { loginWorkspace } from "./browser/login-workspace";
 import { fakeLink } from "./browser/paseo-side";
 
 // Settings signs a profile in: a terminal on the daemon runs the CLI's own login, with that profile's folder as the
@@ -24,12 +25,13 @@ const config = {
 };
 
 /** A server whose daemon answers createTerminal with `made`; each call kept as `<method> <args>`. */
-async function server(made: () => unknown) {
+async function server(made: () => unknown, workspace = loginWorkspace) {
   const asked: string[] = [];
   const fake = fakeLink([], false, {
-    call: async (method, args) => {
+    call: async (method, args = [], host) => {
+      if (method === "getLastServerInfoMessage") return { serverId: host };
       asked.push(`${method} ${JSON.stringify(args)}`);
-      return method === "getDaemonConfig" ? config : made();
+      return method === "getDaemonConfig" ? config : (workspace(method, args, host) ?? made());
     },
   });
 
@@ -47,8 +49,8 @@ async function server(made: () => unknown) {
     ],
   }).ready;
 
-  const signIn = (id: string, how: "login" | "token" = "login") =>
-    scope.run(profileSignIn, { input: { id, how }, tags: [daemonEnv({ HOME: "/h" })] });
+  const signIn = (id: string, how: "login" | "token" = "login", server?: string) =>
+    scope.run(profileSignIn, { input: { id, how, server }, tags: [daemonEnv({ HOME: "/h" })] });
   return { asked, signIn, scope };
 }
 
@@ -56,8 +58,15 @@ test("a profile signs in in a terminal: its CLI's login, with its own folder and
   const { asked, signIn, scope } = await server(() => ({ terminal: { id: "t7" }, error: null }));
 
   expect(await signIn("claude-work")).toEqual({ kind: "opened", terminal: "t7" });
+  const folder = JSON.parse(
+    asked.find((call) => call.startsWith("createWorkspace "))?.slice("createWorkspace ".length) ??
+      "[]",
+  )[0]?.source.path;
+  expect(folder).toMatch(/^\/scratch\/\.mission-login-[a-f0-9-]+$/);
   expect(asked.at(-1)).toBe(
-    'createTerminal ["/","Sign in: claude-work",null,{"command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","/bin/claude","auth","login"]}]',
+    'createTerminal ["' +
+      folder +
+      '","Sign in: claude-work",null,{"workspaceId":"login-home","command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","/bin/claude","auth","login"]}]',
   );
 
   // Codex by a device code; Paseo's own Claude in its usual home, its token never on the line
@@ -71,6 +80,9 @@ test("a profile signs in in a terminal: its CLI's login, with its own folder and
   expect(await signIn("claude-work", "token")).toEqual({ kind: "opened", terminal: "t7" });
   expect(asked.at(-1)).toContain('"CLAUDE_CONFIG_DIR=/p/w","/bin/claude","setup-token"]');
 
+  expect(asked.filter((call) => call.startsWith("createWorkspace "))).toHaveLength(1);
+  expect(await signIn("claude-work", "login", "box")).toEqual({ kind: "opened", terminal: "t7" });
+  expect(asked.at(-1)).toContain('"workspaceId":"login-box"');
   await scope.close();
 });
 
@@ -99,4 +111,27 @@ test("a provider Mission cannot sign in, no terminal, or no daemon: each says wh
   expect(await signIn("claude-work")).toEqual({ kind: "failed", error: "Paseo is down" });
 
   await scope.close();
+});
+
+test("a mismatched workspace never gets the login command and the next attempt starts fresh", async () => {
+  let wrong = true;
+  const { asked, signIn, scope } = await server(
+    () => ({ terminal: { id: "good" } }),
+    (method, args, host) =>
+      wrong && method === "createWorkspace"
+        ? { workspace: { id: "wrong", workspaceDirectory: "/project" }, error: null }
+        : loginWorkspace(method, args, host),
+  );
+  try {
+    expect(await signIn("claude-work")).toEqual({
+      kind: "failed",
+      error: "Paseo did not open the sign-in workspace.",
+    });
+    expect(asked.some((call) => call.startsWith("createTerminal "))).toBe(false);
+    wrong = false;
+    expect(await signIn("claude-work")).toEqual({ kind: "opened", terminal: "good" });
+    expect(asked.filter((call) => call.startsWith("createProjectDirectory "))).toHaveLength(2);
+  } finally {
+    await scope.close();
+  }
 });

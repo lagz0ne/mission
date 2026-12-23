@@ -9,6 +9,7 @@ import { link, paseoServer } from "@/paseo/bridge.server";
 import { pairAccount, loginProcess, loginPrompt } from "@/paseo/pairing.server";
 import { cli, signedIn } from "@/paseo/profile-cli.server";
 
+import { loginWorkspace } from "./browser/login-workspace";
 import { fakeLink } from "./browser/paseo-side";
 
 async function fixture() {
@@ -57,6 +58,8 @@ async function fixture() {
             { providerId: "b", status: "available", windows: [{ usedPct: state.full ? 100 : 30 }] },
           ],
         }),
+        createProjectDirectory: () => loginWorkspace(method, args, server),
+        createWorkspace: () => loginWorkspace(method, args, server),
         createTerminal: () => ({ terminal: { id: "temp" } }),
         captureTerminal: () => ({ lines: [state.login] }),
         killTerminal: () => ({}),

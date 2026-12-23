@@ -8,6 +8,7 @@ import { link, paseoServer } from "@/paseo/bridge.server";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { cli } from "@/paseo/profile-cli.server";
 
+import { loginWorkspace } from "./browser/login-workspace";
 import { fakeLink } from "./browser/paseo-side";
 
 // Engines > Harnesses on the server: each harness of every server, and a change written on each one. A fake daemon
@@ -136,6 +137,8 @@ async function servers(home = daemon(), box = daemon({ used: ["claude"] }), sign
   };
   const call = async (method: string, args: readonly unknown[], server?: string) => {
     calls.push({ method, server, args });
+    const workspace = loginWorkspace(method, args, server);
+    if (workspace) return workspace;
     const one = server === "srv_box" ? box : home;
     const read = reads[method];
     if (read) return read(one);
@@ -389,7 +392,13 @@ test("compact in --settings: on clears its own off flag; a field left null keeps
     });
 
     // on, with only a %: the window in --settings stays 500k, and its off flag turns to 0
-    const input = { kind: "compact", harness: "claude", off: false, window: null, pct: 70 } as const;
+    const input = {
+      kind: "compact",
+      harness: "claude",
+      off: false,
+      window: null,
+      pct: 70,
+    } as const;
     expect(states(await scope.run(harnessSet, { input }))[0]).toBe("set");
     expect(home.memory.claude?.options).toEqual(
       flag({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "500000", DISABLE_AUTO_COMPACT: "0" }),
@@ -613,6 +622,7 @@ test("compact keys on a linked server's base leave its login check working", asy
     // the check runs with the login folder alone: the compact values stay out of the terminal
     const made = calls.filter((one) => one.method === "createTerminal");
     expect(made.map((one) => one.server)).toEqual(["srv_box"]);
+    expect(made[0]?.args[3]).toMatchObject({ workspaceId: "login-srv_box" });
     expect(JSON.stringify(made)).not.toContain("300000");
   } finally {
     await scope.close();

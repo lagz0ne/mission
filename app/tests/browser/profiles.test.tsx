@@ -23,6 +23,7 @@ import { readProfiles } from "@/paseo/profiles";
 
 import "@/style.css";
 
+import { loginWorkspace } from "./login-workspace";
 import { fakeLink, joined, loginsNow } from "./paseo-side";
 
 /** Accounts at /accounts (a login at /accounts/$login), and a terminal's page that says which terminal it opened. */
@@ -122,6 +123,9 @@ test("a signed-out Claude or Codex profile signs in from its account: the termin
   const asked: string[] = [];
   const fake = fakeLink([], false, {
     call: async (method, args) => {
+      const workspace = loginWorkspace(method, args ?? []);
+      if (workspace) return workspace;
+
       asked.push(`${method} ${JSON.stringify(args)}`);
       const reads: Record<string, unknown> = {
         getLastServerInfoMessage: { serverId: "home" },
@@ -206,8 +210,8 @@ test("a signed-out Claude or Codex profile signs in from its account: the termin
   made.now = { terminal: { id: "t7" }, error: null };
   await tap();
   await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t7");
-  expect(asked.at(-1)).toBe(
-    'createTerminal ["/","Sign in: claude-work",null,{"command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","claude","auth","login"]}]',
+  expect(asked.at(-1)?.replace(/\/scratch\/\.mission-login-[a-f0-9-]+/, "/scratch")).toBe(
+    'createTerminal ["/scratch","Sign in: claude-work",null,{"workspaceId":"login-home","command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","claude","auth","login"]}]',
   );
 
   await act(async () => root.unmount());
@@ -229,6 +233,9 @@ test("a signed-out token or key is pasted from its account: Claude's in its fold
   const down = { now: false };
   const fake = fakeLink([], false, {
     call: async (method, args) => {
+      const workspace = loginWorkspace(method, args ?? []);
+      if (workspace) return workspace;
+
       asked.push(`${method} ${JSON.stringify(args)}`);
       if (down.now) throw new Error("Paseo is down");
 
@@ -354,8 +361,8 @@ test("a signed-out token or key is pasted from its account: Claude's in its fold
   if (!(make instanceof HTMLButtonElement)) throw new Error("no make");
   await act(async () => make.click());
   await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t9");
-  expect(asked.at(-1)).toBe(
-    'createTerminal ["/","Sign in: claude-work",null,{"command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","claude","setup-token"]}]',
+  expect(asked.at(-1)?.replace(/\/scratch\/\.mission-login-[a-f0-9-]+/, "/scratch")).toBe(
+    'createTerminal ["/scratch","Sign in: claude-work",null,{"workspaceId":"login-home","command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","claude","setup-token"]}]',
   );
 
   await act(async () => root.unmount());

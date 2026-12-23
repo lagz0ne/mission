@@ -11,8 +11,8 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { z } from "zod/mini";
 import { page } from "vite-plus/test/browser/context";
+import { z } from "zod/mini";
 
 import type { Login } from "@/paseo/account-contract";
 import { readLogins } from "@/paseo/account-logins";
@@ -25,6 +25,7 @@ import { readProfiles } from "@/paseo/profiles";
 
 import "@/style.css";
 
+import { loginWorkspace } from "./login-workspace";
 import { enginesChanges, fakeLink, joined, loginsNow } from "./paseo-side";
 
 // Accounts > Move work here in a page: pick, confirm, move; a lead in a turn waits, then shows verified. Two Claude
@@ -163,6 +164,7 @@ async function mount() {
   };
   const fake = fakeLink([], false, {
     call: async (method, args, server) =>
+      loginWorkspace(method, args ?? [], server) ??
       (answers[method] ?? (() => null))(server ?? "home", args ?? []),
   });
   const run = async () => ({ code: 0, out: '{"loggedIn":true}' });

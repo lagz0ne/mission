@@ -13,6 +13,7 @@ import {
   type ProfilesRead,
   type ProfileTokenSaved,
 } from "./contract";
+import { loginTerminal } from "./login-terminal.server";
 import { configWords, daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
 import { cli, settingsSaid, snapshotSaid, signedIn } from "./profile-cli.server";
 
@@ -406,18 +407,12 @@ export const signInLine = operation({
   },
 });
 
-/** What Paseo says when it makes a terminal. */
-const madeSaid = z.object({
-  terminal: z.optional(z.nullable(z.object({ id: z.string() }))),
-  error: z.optional(z.nullable(z.string())),
-});
-
 /** Settings signs a profile in: a terminal on the daemon runs its CLI's login; the app opens it. */
 export const profileSignIn = operation({
   label: "paseo.profiles.signin",
   input: paseoApi["profiles.signin"].input,
-  depends: { link, signInLine },
-  run: async ({ link, signInLine }, { input }): Promise<ProfileSigning> => {
+  depends: { link, signInLine, loginTerminal },
+  run: async ({ link, signInLine, loginTerminal }, { input }): Promise<ProfileSigning> => {
     try {
       const server = input.server;
       if (server !== undefined) {
@@ -444,16 +439,8 @@ export const profileSignIn = operation({
         "login",
         ...line.args,
       ];
-      const made = madeSaid.parse(
-        await link.call(
-          "createTerminal",
-          ["/", `Sign in: ${input.id}`, undefined, { command: "/bin/sh", args }],
-          server,
-        ),
-      );
-      return made.terminal
-        ? { kind: "opened", terminal: made.terminal.id }
-        : { kind: "failed", error: made.error || "Paseo made no terminal." };
+      const terminal = await loginTerminal(server, `Sign in: ${input.id}`, args);
+      return { kind: "opened", terminal };
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }
