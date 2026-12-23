@@ -1,4 +1,4 @@
-import { evidence, transition } from "../../shared/review.ts";
+import { evidence, shippingCount, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
@@ -74,7 +74,7 @@ export const runCheck = operation({
 export const addResult = operation({
   label: "ledger.addResult",
   depends: { cfg, host: host.required, text, actor, lfile, append, landed },
-  run: async ({ cfg, host, text: t, actor, lfile, append, landed }, { input, clock }: Operation.Ctx<{ m: Mission; stream: string; cmd: string; pk: Proof; when: string; r: CheckRun }>): Promise<string> => {
+  run: async ({ cfg, host, text: t, actor, lfile, append, landed }, { input, clock }: Operation.Ctx<{ m: Mission; stream: string; cmd: string; pk: Proof; when: string; at: number; r: CheckRun }>): Promise<string> => {
     const { m, r } = input;
     let ev = t.last(r.out.split("\n").filter((l) => /^evidence: ./.test(l)))?.slice(10) ?? "";
     if (ev.startsWith("~")) ev = cfg.home + ev.slice(1);
@@ -86,7 +86,7 @@ export const addResult = operation({
     const why = r.rc === 0 && m.wt ? await landed.notLanded(m.wt, input.cmd, ev) : "";
     append.run({ input: { file: lfile.run({ input: m }), line: {
       t: t.iso(clock.currentTimeMillis()), by: "mission", ran_by: actor.run(), stream: input.stream, kind: "result", res: r.rc === 0 ? "ok" : r.rc === 124 ? "timeout" : "fail", rc: r.rc,
-      proof: input.pk, ran: input.cmd, when: input.when, out: t.cutChars(t.lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}),
+      proof: input.pk, ran: input.cmd, when: input.when, ...(input.at ? { shippingCount: input.at } : {}), out: t.cutChars(t.lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}),
       ...(why !== "" ? { landed: false } : {}),
     } } });
     return why !== "" ? landed.notLandedLine(m.wt ?? "", why) : "";
@@ -174,9 +174,10 @@ export const ladd = operation({
     if (kind === "close" && stream !== "-") {
       const run = chk !== "" ? chk : cur;
       if (run !== "" && !run.startsWith("tool:")) {
+        const at = shippingCount(d.readLedger.run({ input: f }));
         const k = d.pkind.run({ input: run }), r = await d.runCheck.run({ input: { m, stream, cmd: run, pk: k } });
         if (r.notRun) { d.host.get().out(`check at close [${k}]: ${r.notRun}. No result is written: run it when the host is back (mission ledger ${m.p}/${m.s} --verify).\n`); return; }
-        const nl = await d.addResult.run({ input: { m, stream, cmd: run, pk: k, when: "close", r } });
+        const nl = await d.addResult.run({ input: { m, stream, cmd: run, pk: k, when: "close", at, r } });
         d.host.get().out(`check at close [${k}]: ${r.rc === 0 ? "ok" : r.rc === 124 ? "timeout" : "fail"}${r.rc === 0 ? "" : ". The work is not proven done. Not expected: open the stream again."}\n`);
         if (nl !== "") d.host.get().out(nl + "\n");
       }
@@ -202,14 +203,15 @@ export const cmdLedger = operation({
       // a caller below the lead runs the checks and writes no result; an agent's shell is sent to the mission tool
       try { d.scope.run({ input: m }); d.gate.run({ input: { m, a: { cmd: "ledger", state: "--verify" } } }); } catch (e) { if (e instanceof Die && e.message.startsWith("an agent's shell")) throw e; mayWrite = false; }
       // the open streams, and the dw.<n> streams closed too: a Done-when item stays proven only while its check passes
-      for (const x of d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => (x.open || DW.test(x.stream)) && x.check !== "")) {
+      const snapshot = d.readLedger.run({ input: f }), at = shippingCount(snapshot);
+      for (const x of d.lstate.run({ input: snapshot }).filter((x) => (x.open || DW.test(x.stream)) && x.check !== "")) {
         // every check runs as written, as open and close run it (the human, 12-15: the bash CLI passed it through jq @tsv
         // and "read -r", which doubled a backslash, so a check that passed at close failed at verify)
         const dwx = DW.test(x.stream), chk = x.check;
         if (chk.startsWith("tool:")) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
         const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, stream: x.stream, cmd: chk, pk } });
         if (r.notRun) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.notRun} [${pk}]`); continue; }
-        const nl = mayWrite ? await d.addResult.run({ input: { m, stream: x.stream, cmd: chk, pk, when: "verify", r } }) : "";
+        const nl = mayWrite ? await d.addResult.run({ input: { m, stream: x.stream, cmd: chk, pk, when: "verify", at, r } }) : "";
         h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${t.cutChars(t.lastLine(r.out), 160)}`);
         if (nl !== "") h.say(`    ${nl}`);
         if (dwx && !mayWrite) h.say(`    not written: this ledger is not yours, so the review of ${m.p}/${m.s} keeps its last result`);

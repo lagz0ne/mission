@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { legs, type Line } from "../server/core/ledger.ts";
 import { keepMail } from "../server/mediator.ts";
 import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
-import { latest, transition } from "../shared/review.ts";
+import { evidence, latest, transition } from "../shared/review.ts";
 
 function road() {
   const lines: Line[] = [];
@@ -99,4 +99,39 @@ test("controller recovers a lost report, retries failures, ignores an impostor a
     await tick(); await tick();
     expect(calls).toEqual(["manager false", "worker true", "manager false"]);
   } finally { k.close(); rmSync(dir,{recursive:true,force:true}); }
+});
+
+test("shipping retry checks current ownership, dependencies and latest revision", () => {
+  const r = road();
+  r.doer("shipping aaaaaaa");
+  r.doer("shipping aaaaaaa");
+  r.doer("shipping bbbbbbb");
+  expect(() => r.doer("ready for check aaaaaaa")).toThrow("no longer yours");
+  expect(() => r.doer("shipping ccccccc", "other")).toThrow("no longer yours");
+  r.lead("a", "next", "base");
+  r.lead("base", "done");
+  r.doer("build", "other");
+  r.doer("shipping ccccccc", "other");
+  expect(() => r.doer("shipping aaaaaaa")).toThrow("no longer yours");
+  r.lead("base", "next");
+  expect(() => r.doer("shipping ddddddd", "other")).toThrow("no longer yours");
+  r.lead("a", "cut");
+  expect(() => r.doer("shipping ccccccc", "other")).toThrow("no longer yours");
+});
+
+test("shipping retry ignores a delayed result and does not revive proof on a return to the original SHA", () => {
+  const r = road();
+  const stream = "checks";
+  const result = { kind: "result", stream, shippingCount: 1, res: "ok", proof: "behavior" };
+  r.doer("shipping aaaaaaa");
+  r.lines.push({ kind: "close", stream }, result);
+  r.doer("shipping bbbbbbb");
+  r.lines.push(result);
+  expect(evidence(r.lines, "a")).not.toContain(result);
+  r.doer("shipping aaaaaaa");
+  expect(evidence(r.lines, "a")).not.toContain(result);
+  r.lines.push({ kind: "open", stream }, { kind: "close", stream }, result);
+  expect(evidence(r.lines, "a")).not.toContain(result);
+  r.lines.push({ ...result, shippingCount: 3 });
+  expect(evidence(r.lines, "a").filter(l => l.kind === "result")).toHaveLength(1);
 });

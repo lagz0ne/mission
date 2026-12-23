@@ -212,3 +212,23 @@ test("manager review: a human word on a completed leg invalidates the previous r
   await ok("one-lead", ["leg", "proj/one", "a", "cut"]);
   await said("one-doer", ["leg", "proj/one", "a", "now", "shipping abcdef0"], "a is no longer yours to ship. Read the road and corrections.");
 });
+
+test("shipping retry in both cores retains open stream metadata and requires fresh proof for the latest SHA", async () => {
+  const leg = (text: string) => ["leg", "proj/one", "retry", "now", text];
+  await ok("one-lead", ["leg", "proj/one", "retry", "next", "test shipping"]);
+  await ok("one-doer", leg("test shipping"));
+  rmSync(flag, { force: true });
+  for (const stream of ["early", "current"]) {
+    await ok("one-doer", ["open", "proj/one", stream, "build", "--leg", "retry", "--check", `curl -sf file://${flag} >/dev/null`]);
+  }
+  writeFileSync(flag, "built");
+  await ok("one-doer", leg("shipping aaaaaaa"));
+  await ok("one-doer", ["close", "proj/one", "early", "passed on A"]);
+  await ok("one-doer", leg("shipping bbbbbbb"));
+  await said("one-doer", leg("ready for check aaaaaaa"), "retry is no longer yours to ship. Read the road and corrections.");
+  await said("one-doer", leg("ready for check bbbbbbb"), "retry has no passing check since work began. Close a checked stream first.");
+  await ok("one-doer", ["close", "proj/one", "current", "passed on B"]);
+  await ok("one-doer", leg("shipping bbbbbbb"));
+  await ok("one-doer", leg("ready for check bbbbbbb"));
+  await ok("one-lead", ["leg", "proj/one", "retry", "done", "checked bbbbbbb"]);
+});

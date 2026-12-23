@@ -2,7 +2,11 @@
 
 The lead owns completion and mail. A doer takes an unblocked next leg, records its
 checked work, rebases and tests, then sets now with `shipping <sha>` immediately
-before pushing. After landing, close the checked stream and set now with
+before pushing. If Git rejects the push, reread the road, rebase, retest and
+repeat the shipping check with the current SHA. The same owner may retry
+while unblocked. Changing the SHA requires a new passing close after that
+shipping mark, even if the stream opened earlier. Repeating the same SHA
+preserves its proof. After landing, close the checked stream and set now with
 `ready for check <sha>`. The lead reads the current mission, corrections, diff
 and proof. Include that SHA in the done text. To return work, set next with the
 findings. For a second return, review the brief first.

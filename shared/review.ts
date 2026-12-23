@@ -25,6 +25,10 @@ export function needsWatch(state: string, busy: boolean, blocked: boolean) {
 export const latest = (lines: readonly Line[], id: string) =>
   lines.findLast(x => x.kind === "leg" && x.leg === id);
 
+// Count only shipping marks. The cores can omit different unrelated ledger rows.
+export const shippingCount = (lines: readonly Line[]) =>
+  lines.reduce((n, l) => n + Number(l.kind === "leg" && l.review === "shipping"), 0);
+
 // Check the result in append order. Ledger times have second precision, and two takes can be in the same second.
 export function evidence(lines: readonly Line[], id: string) {
   let start = 0;
@@ -35,7 +39,26 @@ export function evidence(lines: readonly Line[], id: string) {
       break;
     }
   }
-  return lines.slice(start);
+  // Keep the check and explicit leg from a stream opened before a rebase.
+  // A changed SHA requires a new close and result, even if an old check finishes late.
+  let revision = "", reset = start;
+  for (let i = start; i < lines.length; i++) {
+    const l = lines[i]!;
+    if (l.kind !== "leg" || l.leg !== id || l.review !== "shipping") continue;
+    const sha = mark(l.text)?.[2]?.toLowerCase() ?? "";
+    if (revision && revision !== sha) reset = i + 1;
+    revision = sha;
+  }
+  const work = lines.slice(start);
+  if (reset === start) return work;
+  const minimum = shippingCount(lines.slice(0, reset));
+  const closed = new Set<unknown>();
+  return work.filter((l, i) => {
+    if (l.kind === "open") closed.delete(l.stream);
+    if (l.kind === "close" && start + i >= reset) closed.add(l.stream);
+    return l.kind !== "result" || (closed.has(l.stream) &&
+      typeof l.shippingCount === "number" && l.shippingCount >= minimum);
+  });
 }
 
 export function transition(lines: readonly Line[], road: Road, change: Line, role: Role, worker: string,
@@ -69,11 +92,12 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
       const request = mark(change.text);
       if (prior?.review === "recheck") return fail(`${id} is waiting for its lead to recheck it.`);
       if (request) {
-        const matching = prior?.review === "shipping" && request[1]?.toLowerCase() === "ready for check"
-          && mark(prior.text)?.[2]?.toLowerCase() === request[2]?.toLowerCase();
+        const shipping = request[1]!.toLowerCase() === "shipping";
+        const matching = prior?.review === "shipping" &&
+          (shipping || mark(prior.text)?.[2]?.toLowerCase() === request[2]?.toLowerCase());
         if (!canShip(old?.state ?? "", prior?.worker === worker && (prior.review === "building" || matching), !!blocked))
           return fail(`${id} is no longer yours to ship. Read the road and corrections.`);
-        if (request[1]!.toLowerCase() !== "shipping" && !passed()) return fail(`${id} has no passing check since work began. Close a checked stream first.`);
+        if (!shipping && !passed()) return fail(`${id} has no passing check since work began. Close a checked stream first.`);
       } else if (!canTake(old?.state ?? "", !!blocked)) return fail(`${id} is not ready to take. Read the road.`);
       Object.assign(change, { worker, owner: change.by, task: prior?.task ?? old?.text,
         review: request ? request[1]!.toLowerCase() === "shipping" ? "shipping" : "ready" : "building" });
