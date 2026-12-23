@@ -8,7 +8,7 @@ import { managementRefusal, doerLine, priorReason, stopLine, siblingSlot, startR
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
 // src/mission/doer-cmds.ts.
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
-import { doerMode, type DoerMode } from "../../shared/provider-mode.ts";
+import { doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-mode.ts";
 import { canon } from "./claims.ts";
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { DOER_MODES } from "./config.ts";
@@ -97,11 +97,11 @@ export function inside(path: string, dir: string): boolean {
 }
 /** "" when the lead may give this verdict to the prompt, else the line that refuses it. Allow of a mode change or of a
  *  plan (its approval leaves plan mode) is the human's (roles.md: a bypass mode goes to the human as an ask leg), as is
- *  allow of a file outside the doer's folder (roles.md: inside the mission's worktree); allow does not answer a question. */
-export function answerSays(ask: { kind: string; paths?: string[]; unsure?: boolean }, allow: boolean, key: string, d: { id: string; cwd: string }, name: string): string {
+ *  allow of a file outside the doer's folder in manual modes (roles.md: inside the mission's worktree); allow does not answer a question. */
+export function answerSays(ask: { kind: string; paths?: string[]; unsure?: boolean }, allow: boolean, key: string, d: { id: string; cwd: string; mode?: string | null }, name: string): string {
+  if (!allow || leadReviewsTool(d.mode, ask.kind)) return "";
   const human = (what: string): string => `doer ${short(d.id)} asks ${what} (${name}): that is the human's. Add an ask leg: mission leg ${key} ask-doer ask "doer prompt ${name}: <why>"`;
   const out = (ask.paths ?? []).find((p) => !inside(p, d.cwd));
-  if (!allow) return "";
   if (ask.kind === "mode" || ask.kind === "plan") return human(ask.kind === "plan" ? "to leave plan mode" : "for a mode change");
   if (out !== undefined) return human(`for ${out}, outside its folder ${d.cwd}`);
   if (ask.unsure === true) return human("for a change whose files mission cannot read in full");

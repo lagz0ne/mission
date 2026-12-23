@@ -9,7 +9,7 @@ import { remoteSlots, managementRefusal, doerLine, priorReason, stopLine, siblin
 // mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); one doer
 // only. The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
-import { doerMode, type DoerMode } from "../../shared/provider-mode.ts";
+import { doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
 import { canon } from "./claims.ts";
@@ -437,12 +437,13 @@ export const inside = operation({
 });
 
 /** The refusals of an allow: of a mode change or a plan (its approval leaves plan mode), the human's (roles.md: a bypass
- *  mode goes to the human as an ask leg); of a file outside the doer's folder (roles.md: inside the mission's
+ *  mode goes to the human as an ask leg); in manual modes, of a file outside the doer's folder (roles.md: inside the mission's
  *  worktree), the human's; of a question, which allow does not answer. */
 export const allowSays = operation({
   label: "doer.allowSays",
   depends: { inside },
   run: (d, { input: { key, ask, doer, far } }: Operation.Ctx<{ key: string; ask: Ask; doer: PortAgent; far?: Far | null }>): void => {
+    if (leadReviewsTool(doer.mode, ask.kind)) return;
     const id = doer.id.slice(0, 7), name = ask.title ?? ask.name, out = far ? undefined : (ask.paths ?? []).find((p) => !d.inside.run({ input: { path: p, dir: doer.cwd } }));
     const human = (what: string): Die => new Die(`doer ${id} asks ${what} (${name}): that is the human's. Add an ask leg: mission leg ${key} ask-doer ask "doer prompt ${name}: <why>"`);
     if (ask.kind === "mode" || ask.kind === "plan") throw human(ask.kind === "plan" ? "to leave plan mode" : "for a mode change");

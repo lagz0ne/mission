@@ -70,3 +70,13 @@ test("a diff with CRLF lines is read the same; the words Moved to: in an edit ar
   const [a] = await portOn(c).agents("all");
   expect(a?.asks?.[0]?.paths).toEqual(["file.ts"]);
 });
+
+test("Paseo reports the active approval mode independently of the provider name", async () => {
+  const agents = [
+    { id: "a", provider: "claude", currentModeId: "auto" },
+    { id: "b", provider: "codex", currentModeId: "auto-review" },
+    { id: "c", currentModeId: "auto" },
+  ];
+  const port = portOn({ fetchAgents: async () => ({ entries: agents.map(agent => ({ agent })) }) });
+  expect((await port.agents("all")).map(agent => agent.mode)).toEqual(["auto", "auto-review", "auto"]);
+});

@@ -283,7 +283,7 @@ test("stop: each open stream of the doer's legs gets a line, then its turn ends,
   expect(decided("one").slice(-2)).toEqual(["decided: doer one-1doer-aaaa stop: the leg moved", "decided: doer one-2doer-aaaa stop: by the lead"]);
 });
 
-test("answer: the doer's open prompt, allowed or denied with a reason; a mode change, a plan or a file outside its folder is the human's; allow does not answer a question", async () => {
+test("answer: the doer's open prompt, allowed or denied with a reason; the lead decides auto tool prompts across harnesses; allow does not answer a question", async () => {
   const how = "give allow or deny: mission doer answer proj/one allow|deny \"<why>\"";
   await said("one-lead", ["doer", "answer", "proj/one"], how);
   await said("one-lead", ["doer", "answer", "proj/one", "yes", "fine"], how);
@@ -324,11 +324,25 @@ test("answer: the doer's open prompt, allowed or denied with a reason; a mode ch
   const human = (what: string, name: string) => `doer one-3do asks ${what} (${name}): that is the human's. Add an ask leg: mission leg proj/one ask-doer ask \"doer prompt ${name}: <why>\"`;
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-b2"], human("to leave plan mode", "ExitPlanMode"));
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-d4"], human("for a mode change", "setMode"));
+  const doers = agents.filter(a => a.id.endsWith("-3doer-aaaa"));
+  for (const [provider, mode, prompt] of [
+    ["claude", "auto", "perm-e5"], ["codex", "auto-review", "perm-j0"],
+    ["review-profile", "auto-review", "perm-g7"], ["opencode", "auto", "perm-h8"],
+  ] as const) {
+    for (const a of doers) { a.provider = provider; a.mode = mode; }
+    const answer = await both("one-lead", ["doer", "answer", "proj/one", "allow", "reviewed the build inputs", "--ask", prompt]);
+    expect(answer.calls).toEqual([`answer one-3doer-aaaa ${prompt} {"allow":true,"why":"reviewed the build inputs"}`]);
+    expect(decided("one").at(-1)).toContain("reviewed the build inputs");
+  }
+  // A manual or unknown mode keeps the existing path checks.
+  for (const a of doers) a.mode = null;
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-e5"], human(`for ${proj}-other/a.ts, outside its folder ${proj}`, "Edit"));
+  for (const a of doers) a.mode = "acceptEdits";
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-g7"], human(`for ../x.ts, outside its folder ${proj}`, "Write"));
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-h8"], human(`for linked/a.ts, outside its folder ${proj}`, "Write"));
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-i9"], human(`for dangle, outside its folder ${proj}`, "Write"));
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-j0"], human("for a change whose files mission cannot read in full", "CodexFileChange"));
+  for (const a of doers) a.mode = "auto-review";
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-c3"], "doer one-3do asks a question (AskUserQuestion): allow does not answer it. Answer it in Paseo's question view; deny only dismisses it");
   canAnswer = false;
   try { await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-a1"], "this link to Paseo cannot answer a doer's prompt"); } finally { canAnswer = true; }
@@ -546,7 +560,7 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
   }
 }, 30_000);
 
-test("a far mission's doer (doer-far): answer finds it on the lead's host by its tag or its far lead as parent; an allow of a file is the human's; a doer here is not the far lead's", async () => {
+test("a far mission's doer (doer-far): answer finds it on the lead's host by its tag or its far lead as parent; the lead decides auto file prompts; a doer here is not the far lead's", async () => {
   const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1" };
   agents.push(lead);
   onHost.set("far-lead", "far");
@@ -569,6 +583,11 @@ test("a far mission's doer (doer-far): answer finds it on the lead's host by its
     bare.status = "archived";
     for (const [n, x] of [["31", doer("one-31far-aaaa", {}, { mission: { key: "proj/one", project: "proj", slug: "one", role: "doer", by: "far-lead" } })], ["32", doer("one-32far-aaaa", { "paseo.parent-agent-id": "far-lead" }, {})]] as const) {
       agents.push(x);
+      x.mode = n === "31" ? "auto" : "auto-review";
+      const allowFile = await app1(["doer", "answer", "proj/one", "allow", "reviewed this edit", "--ask", "perm-w1"]);
+      expect(allowFile.code).toBe(0);
+      expect(log.at(-1)).toBe(`answer one-${n}far-aaaa perm-w1 {"allow":true,"why":"reviewed this edit"}`);
+      x.mode = "acceptEdits";
       await expect(app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-w1"])).resolves.toEqual({ code: 1, out: "", err: `mission: doer one-${n}f asks for src/a.ts on host far, where mission cannot read its links (Write): that is the human's. Add an ask leg: mission leg proj/one ask-doer ask "doer prompt Write: <why>"\n` });
       const at = log.length, ok = await app1(["doer", "answer", "proj/one", "allow", "a routine test run", "--ask", "perm-b1"]);
       expect(ok).toEqual({ code: 0, err: "", out: `doer one-${n}far-aaaa of proj/one: allow bun test (perm-b1)\n` });

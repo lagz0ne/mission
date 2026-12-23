@@ -49,8 +49,7 @@ export function diffFiles(text: string): { files: string[]; unsure: boolean } {
 }
 /** The files a prompt would touch, as its structured detail or input names them (an edit, a write, a read; Claude's
  *  file_path, notebook_path or path; a shell's folder, Codex's input.cwd; each file of a Codex patch, whose edit names its
- *  first file only, and the place a move goes, "Moved to:"): mission doer answer allows no prompt for a file outside the
- *  doer's folder, nor one it cannot read in full (unsure). */
+ *  first file only, and the place a move goes, "Moved to:"). Manual modes use these paths to check the worktree. */
 const pathsOf = (p: any): { paths?: string[]; unsure?: true } => {
   const diff = typeof p?.detail?.unifiedDiff === "string" ? diffFiles(p.detail.unifiedDiff) : { files: [], unsure: false };
   // Codex's move notice is the whole of its newString ("\n\nMoved to: <path>"); the words in an edit's text are no move
@@ -60,7 +59,9 @@ const pathsOf = (p: any): { paths?: string[]; unsure?: true } => {
 };
 const agentOf = (a: any): PortAgent => ({
   id: a.id, title: a.title ?? null, status: a.status, labels: a.labels ?? {}, metadata: a.metadata ?? {}, workspaceId: a.workspaceId ?? null, cwd: a.cwd, createdAt: a.createdAt, background: a.background === true,
-  ...(typeof a.provider === "string" ? { provider: a.provider, model: a.model ?? null, mode: a.currentModeId ?? null, thinking: a.thinkingOptionId ?? null } : {}), ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}), ...(typeof a.updatedAt === "string" ? { updatedAt: a.updatedAt } : {}),
+  ...(typeof a.provider === "string" ? { provider: a.provider, model: a.model ?? null, thinking: a.thinkingOptionId ?? null } : {}),
+  ...(typeof a.currentModeId === "string" || typeof a.provider === "string" ? { mode: a.currentModeId ?? null } : {}),
+  ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}), ...(typeof a.updatedAt === "string" ? { updatedAt: a.updatedAt } : {}),
   ...(typeof a.lastUsage?.contextWindowUsedTokens === "number" ? { contextTokens: a.lastUsage.contextWindowUsedTokens } : {}),
   ...(typeof a.lastUsage?.inputTokens === "number" ? { inputTokens: a.lastUsage.inputTokens } : {}),
   ...(typeof a.lastUserMessageAt === "string" ? { lastUserMessageAt: a.lastUserMessageAt } : {}),

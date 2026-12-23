@@ -45,3 +45,9 @@ export async function doerMode(port: ProviderPort, workspace: string, request: D
   if (!cap.includes(mode)) return refuse(`mode ${mode} is above the doer cap (${cap.join(", ")}): it is the human's. Add an ask leg: mission leg ${key} ask-mode ask "doer mode ${mode}: <why>"`);
   return mode;
 }
+
+/** Auto-mode tool prompts are the mission lead's decision, regardless of harness or host.
+ * This only applies to an explicit answer, never a plan, mode switch or question. */
+export function leadReviewsTool(mode: string | null | undefined, kind: string): boolean {
+  return kind === "tool" && (mode === "auto" || mode === "auto-review");
+}

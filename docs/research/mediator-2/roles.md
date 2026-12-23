@@ -20,7 +20,7 @@ The owner of a leg is the writer of its winning now line. No assign step.
 
 Grants = the mode cap in the config file + part 5 of the doer brief (what needs the human's yes).
 Example cap: doerModes: ["auto", "acceptEdits"]. A mode above the cap is an ask leg.
-A prompt is covered when the action stays inside the mission's worktree and is not on part 5 of the brief.
+In auto and auto-review, the mission lead decides tool prompts on every harness and host. Review the full action against the brief. A path outside the worktree or a path Mission cannot resolve does not by itself require human approval. In other modes the worktree restriction still applies. Part 5 of the brief continues to reserve actions for the human.
 The lead cannot widen the grants by changing the doer's mode.
 
 ## How mission knows who calls
