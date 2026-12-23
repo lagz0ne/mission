@@ -131,7 +131,9 @@ export const taken = operation({
     const { m, me } = input, t = d.text, h = d.host.get();
     // a lead on another host holds a token until it retires: its host may be offline now, and a miss of a read there is
     // no proof that it is gone, so no second lead starts
-    const far = h.farLeadOf?.(`${m.p}/${m.s}`) ?? null;
+    // A killed migrate can leave the token held before the old lead is parked.
+    const key = `${m.p}/${m.s}`;
+    const far = h.farLeadOf?.(key) ?? h.heldOf?.(key)[0] ?? null;
     if (far !== null && far.agentId !== me) {
       h.say(`${m.p}/${m.s} has a lead on host ${far.name}: ${far.agentId.slice(0, 7)}. Its lead may be live there, also when that host is offline.`);
       h.say(`Talk to it: mission send ${m.p}/${m.s} "...". Or retire it: mission retire ${m.p}/${m.s}. Do not start a second lead.`);

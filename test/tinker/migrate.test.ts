@@ -491,6 +491,21 @@ test("migrate: one stopped in its cutover (a kill) is undone by the next migrate
   expect(W2.tokens()).toEqual([]);
 }));
 
+test("start refuses a held lead if migrate stopped before parking it", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  const file = leadTokensFile(W.led);
+  W.setAgents(W.bState, { status: "closed" }); // the old lead is missing from the live list
+  expect(tokenStore(file).hold((l) => l.mission === "gamma/far")).toBe(1);
+  const before = readFileSync(file, "utf8");
+  for (const args of [[], ["--host", "hostc"]]) {
+    const r = await W.run("start", "gamma/far", ...args);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("gamma/far has a lead on host hostb");
+    expect(readFileSync(file, "utf8")).toBe(before);
+  }
+}));
+
 test("start with no --host while the lead is on another host: refused, by the host note and without it; nothing placed, nothing started", () => withWait0(async (dir) => {
   const W = await world(dir);
   expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
