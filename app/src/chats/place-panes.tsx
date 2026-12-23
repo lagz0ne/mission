@@ -108,8 +108,13 @@ export function PlaceMenu({
         if (selected && strip instanceof HTMLElement) swiper.drop(event, strip);
       }}
       onClickCapture={(event) => {
-        if (selected && event.target instanceof Element && event.target.closest("a")) {
-          swiper.shut(event.currentTarget.nextElementSibling);
+        const link = event.target instanceof Element && event.target.closest("a");
+        if (selected && link) {
+          // Another mission can wait for its first chat page. Keep the current one at the edge
+          // until Strip commits the destination. A tap on the current row still closes it here.
+          const switching =
+            title === "Missions" && link.closest("[data-mission]") && !link.hasAttribute("aria-current");
+          if (!switching) swiper.shut(event.currentTarget.nextElementSibling);
           if (fold === "over") pick.run({ input: "open" });
         }
       }}

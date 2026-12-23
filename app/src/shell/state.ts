@@ -444,6 +444,9 @@ export const switchTypes = operation({
   input: z.object({ from: z.string(), to: z.string() }),
   run: (_, { input }) => {
     const missions = missionPath.test(input.from) && missionPath.test(input.to);
+    // A phone drawer already slides the new mission in. A view transition would freeze
+    // that slide in a snapshot and then jump to its final position when the fade ends.
+    if (globalThis.document?.querySelector("[data-panes] > [data-swipe][data-menu]")) return false;
     return missions && input.from !== input.to ? [switchType] : false;
   },
 });

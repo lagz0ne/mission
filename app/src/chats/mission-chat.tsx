@@ -1,4 +1,4 @@
-import { useLocation } from "@tanstack/react-router";
+import { useRouterState } from "@tanstack/react-router";
 import { data, operation } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
@@ -1191,19 +1191,23 @@ function Strip({ lead, children }: { lead: string; children: ReactNode }) {
   const shown = useData(chat);
   const flip = useRun(setChat);
 
-  const fromDock = useLocation({ select: (location) => location.hash === "missions" });
+  // The pending URL can already have lost #missions while the old chat is still on
+  // screen. Slide the strip back only when the router has committed its replacement.
+  const place = useRouterState({ select: (state) => state.resolvedLocation });
   const reveal = useCallback(
     (strip: HTMLDivElement | null) => {
-      if (strip && matchMedia("(width < 40rem)").matches) swiper.open(strip);
+      if (!strip || !place) return;
+      if (place.hash === "missions" && matchMedia("(width < 40rem)").matches) swiper.open(strip);
+      else swiper.shut(strip);
     },
-    [swiper],
+    [swiper, place],
   );
   const onChat = lead !== "" && shown;
   const onBrief = lead !== "" && !shown;
   return (
     <div
       data-swipe
-      ref={fromDock ? reveal : undefined}
+      ref={reveal}
       // the mission's width, not the window's, says whether the chat and its brief fit side by side (@container)
       className="@container/mission relative z-10 flex min-h-0 min-w-0 flex-1 touch-pan-y flex-col bg-background"
       onTouchStart={(event) => {
