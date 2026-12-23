@@ -52,7 +52,7 @@ test("an ask and finished sub-agents over the composer: each its own line, neith
       },
     )
     .not.toBeNull();
-  const ask = element.querySelector("[data-chat-pane] [data-ask='ask-proof'] summary");
+  const ask = element.querySelector("[data-chat-pane] [data-ask='ask-proof'] button");
   const work = element.querySelector("[data-chat-pane] [data-work-line]");
   const facet = element.querySelector("[data-chat-pane] [data-work-line] [data-subagents]");
   if (!(ask instanceof HTMLElement) || !(work instanceof HTMLElement)) throw new Error("no lines");

@@ -1,6 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
 import { data, operation } from "@tinkered/core";
-import { useData, useResource, useRun } from "@tinkered/react";
+import { useController, useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import {
   ChevronRight,
@@ -9,7 +9,7 @@ import {
   PanelRightOpen,
   ScrollText,
 } from "lucide-react";
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useId, type ReactNode } from "react";
 import { z } from "zod/mini";
 
 import { board } from "@/board";
@@ -22,6 +22,7 @@ import { AdminFailed, NewMission } from "@/board/life";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
 import { groupsOf } from "@/board/order";
 import { LegIcon } from "@/board/road";
+import { chatChip } from "@/components/chat-chip";
 import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { bridge } from "@/paseo/bridge";
@@ -367,66 +368,73 @@ function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }
   );
 }
 
-/**
- * What waits on you, over the lead's chat (the human could not find an ask from the chat: on a phone the brief lies
- * under it, folded wide it is a red count): one line a leg, "<leg> waits on you · Answer"; a tap opens the question
- * and its box, one at a time. Answered, it says so until the lead moves the leg on; the same leg asked again (a new
- * since) has its box again. Flat, as the brief's asks: a rule over it.
- */
-function AskBar({ project, slug, lead }: Key & { lead: string }) {
+/** One question open at a time. The lead and main doer have separate panel ids. */
+const openQuestion = data({ label: "chat.openQuestion", initial: "" });
+
+/** The controls scroll together. The answer stays the width of the chat, outside that scroll. */
+function AskBar({ project, slug, lead, children }: Key & { lead: string; children?: ReactNode }) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const asks = (mission?.legs ?? []).filter((leg) => leg.state === "ask");
-  if (asks.length === 0) return null;
+  const prefix = useId();
+  const active = useData(openQuestion);
+  const panels = asks.map(({ leg, since, answered, text }) => ({
+    ask: { project, slug, leg, since, answered },
+    id: prefix + encodeURIComponent(JSON.stringify([project, slug, leg])),
+    text,
+  }));
 
   return (
-    <ol
-      data-ask-bar
-      aria-label="Asks"
-      // the working line's room under it: its box (data-over-box)
-      className="divide-y border-t"
-    >
-      {asks.map((leg) => (
-        <AskLine
-          key={leg.leg}
-          ask={{ project, slug, leg: leg.leg, since: leg.since, answered: leg.answered }}
-          text={leg.text}
-          lead={lead}
-        />
-      ))}
-    </ol>
+    <div data-over-box className="min-w-0 shrink-0 border-t pb-6 not-has-[:is(button,a)]:hidden">
+      <div className="mx-auto min-w-0 max-w-[30rem] md:max-w-3xl">
+        <div
+          data-chat-items
+          className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain px-6 py-1.5 max-sm:px-3"
+        >
+          {panels.length ? (
+            <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1.5">
+              {panels.map(({ ask, id }) => (
+                <AskLine key={id} ask={ask} id={id} expanded={id === active} />
+              ))}
+            </ol>
+          ) : null}
+          {children}
+        </div>
+        {panels.map(({ ask, id, text }) => (
+          <div
+            key={id}
+            id={id}
+            data-ask-panel={ask.leg}
+            hidden={id !== active}
+            className="flex max-h-[50dvh] flex-col gap-2.5 overflow-y-auto px-6 pt-1 pb-3 max-sm:px-3"
+          >
+            <AskText text={text} small />
+            <Answer ask={ask} agent={lead} />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
-/** One ask over the chat: its line, Answered at its right end once answered; opened, the question with its box. */
-function AskLine(props: { ask: AskOf; text: string; lead: string }) {
+/** The leg stays available to answer again after its first answer. */
+function AskLine({ ask, id, expanded }: { ask: AskOf; id: string; expanded: boolean }) {
   const says = useResource(answerSays);
-  const done = says.shown(props.ask, useData(unsent));
+  const done = says.shown(ask, useData(unsent));
+  const panel = useController(openQuestion);
   return (
-    <li data-ask={props.ask.leg}>
-      {/* one name for all: the browser opens one at a time, so the bar stays short over the chat */}
-      <details name="ask" className="group/ask mx-auto max-w-[30rem] md:max-w-3xl">
-        <summary className="flex cursor-pointer list-none items-center gap-2 px-6 py-2 text-xs text-muted-foreground hover:bg-muted max-sm:px-3 [&::-webkit-details-marker]:hidden">
-          <AskLeg name={props.ask.leg} done={done} className="gap-2" icon="size-3.5" />
-          {done ? (
-            <span className="shrink-0"> waits on the lead</span>
-          ) : (
-            <>
-              <span className="shrink-0"> waits on you · </span>
-              <span className="shrink-0 text-foreground">Answer</span>
-            </>
-          )}
-          {/* answered (from the ledger, b-answered): said at the right end; it stays open to answer again */}
-          <span className="ml-auto flex shrink-0 items-center gap-2">
-            <AnsweredMark ask={props.ask} />
-            <ChevronRight className="size-3.5 shrink-0 transition-transform group-open/ask:rotate-90 motion-reduce:transition-none" />
-          </span>
-        </summary>
-        <div className="flex max-h-[50dvh] flex-col gap-2.5 overflow-y-auto px-6 pb-3 max-sm:px-3">
-          <AskText text={props.text} small />
-          {/* one Answer, answered or not: the answer it sent stays in sight under the question */}
-          <Answer ask={props.ask} agent={props.lead} />
-        </div>
-      </details>
+    <li data-ask={ask.leg}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={id}
+        onClick={() => panel.set(expanded ? "" : id)}
+        className={cn(chatChip, "group/ask text-muted-foreground aria-expanded:bg-muted")}
+      >
+        <AskLeg name={ask.leg} done={done} className="gap-1.5" icon="size-3.5" />
+        <span className="sr-only">{done ? " waits on the lead" : " waits on you · "}</span>
+        {done ? <AnsweredMark ask={ask} /> : <span className="text-foreground">Answer</span>}
+        <ChevronRight aria-hidden className="size-3.5 shrink-0 group-aria-expanded/ask:rotate-90" />
+      </button>
     </li>
   );
 }
@@ -597,19 +605,10 @@ function Chats({
             agent={lead}
             phoneAction={openBrief}
             dock={
-              <>
+              <AskBar project={project} slug={slug} lead={lead}>
+                <AtWork doer={doer} server={doerServer} project={project} slug={slug} onDoer={openDoer} />
                 <OwnedTerms project={project} slug={slug} />
-                {/* the working line (paseo/working.tsx) floats from the composer over the room just above it, which is
-                    the chat's foot when no row is there; with rows, they keep the line's room under them, so they stay
-                    in sight and to the tap, over the working line (b-foot-line: the two were drawn on top of each
-                    other). The room is kept whether the line is drawn or not: it comes and goes with a turn and with
-                    the lead's jobs, and rows that grew and shrank with it moved the chat above them (b-jobs-shift: 25
-                    px for a reader scrolled up). Asks first, then the doer (the mockup, 12-22) */}
-                <div data-over-box className="shrink-0 pb-6 empty:pb-0">
-                  <AskBar project={project} slug={slug} lead={lead} />
-                  <AtWork doer={doer} server={doerServer} project={project} slug={slug} onDoer={openDoer} />
-                </div>
-              </>
+              </AskBar>
             }
           />
         </div>
@@ -696,10 +695,7 @@ function DoerScreen({ project, slug, lead, doer, main }: Key & { lead: string; d
         focus={main}
         dock={
           main ? (
-            // the working line's room under the asks, as over the lead's box (data-over-box): it never covers them
-            <div data-over-box className="shrink-0 pb-6 empty:pb-0">
-              <AskBar project={project} slug={slug} lead={lead} />
-            </div>
+            <AskBar project={project} slug={slug} lead={lead} />
           ) : undefined
         }
       />
@@ -730,7 +726,7 @@ function AtWork({
   if (!doer) return null;
 
   return (
-    <ol data-at-work aria-label="At work" className="border-t text-xs">
+    <ol data-at-work aria-label="At work" className="shrink-0">
       <DoerRow project={project} slug={slug} doer={doer} server={server} onDoer={onDoer} />
     </ol>
   );
@@ -770,7 +766,7 @@ function DoerRow({
         type="button"
         data-work-row="doer"
         onClick={(event) => onDoer(event.currentTarget)}
-        className="mx-auto flex h-8 w-full max-w-[30rem] items-center gap-1 px-6 text-left text-muted-foreground hover:bg-muted max-sm:px-3 md:max-w-3xl"
+        className={cn(chatChip, "max-w-80 gap-1 text-left text-muted-foreground max-sm:max-w-64")}
       >
         {live.asks.length > 0 ? (
           <span data-waits aria-label="Waits on you" className="mr-1 size-2 shrink-0 rounded-full bg-signal" />

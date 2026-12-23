@@ -701,7 +701,7 @@ view src/chats/menu-groups.tsx#FoldToggle reads{} runs{shell.foldGroup}
 view src/chats/menu-groups.tsx#NewIn reads{} runs{board.pickNewFor}
 view src/chats/menu-groups.tsx#ProjectGroup reads{shell.folded.get} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
-view src/chats/mission-chat.tsx#AskBar reads{board.missions.of} runs{}
+view src/chats/mission-chat.tsx#AskBar reads{board.missions.of,chat.openQuestion.get} runs{}
 view src/chats/mission-chat.tsx#AskLine reads{board.unsent.get} runs{}
 view src/chats/mission-chat.tsx#BackToLead reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.briefOpen.get,shell.chat.get} runs{}
@@ -1017,4 +1017,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3540}
-outside tests files{220} lines{48209}
+outside tests files{221} lines{48301}

@@ -238,18 +238,18 @@ test("asks first, then the doer row, in the chat's column, with the doer's state
 
   await expect.poll(() => row(element, "doer"), { timeout: 10_000 }).not.toBeNull();
   await expect.poll(() => count(element, "[data-ask-bar]")).toBe(1);
-  // the mockup (12-22): the ask row, then the Doer row, then Working
-  const box = element.querySelector("[data-chat-pane] [data-over-box]");
-  expect([...(box?.children ?? [])].map(dataName)).toEqual(["data-ask-bar", "data-at-work"]);
-  expect(count(element, "[data-work-row='doer'] [data-state-dot='running']")).toBe(1);
-  // one column: the doer row starts where the ask row does, not at the pane's edge
-  const ask = rect(element.querySelector("[data-ask='logo'] summary"));
-  const doer = rect(row(element, "doer"));
-  expect([Math.round(doer.left), Math.round(doer.width)]).toEqual([
-    Math.round(ask.left),
-    Math.round(ask.width),
+  const rail = element.querySelector("[data-chat-pane] [data-chat-items]");
+  expect([...(rail?.children ?? [])].map(dataName)).toEqual([
+    "data-ask-bar",
+    "data-at-work",
+    "data-owned-terms",
   ]);
-  expect(doer.left).toBeGreaterThan(rect(element.querySelector("[data-chat-pane]")).left);
+  expect(count(element, "[data-work-row='doer'] [data-state-dot='running']")).toBe(1);
+  const ask = rect(rail?.querySelector("[data-ask='logo'] button"));
+  const doer = rect(row(element, "doer"));
+  expect(doer.top).toBe(ask.top);
+  expect(doer.left).toBeGreaterThan(ask.right);
+  expect(ask.left).toBeGreaterThan(rect(element.querySelector("[data-chat-pane]")).left);
   expect(doer.bottom).toBeLessThanOrEqual(rect(element.querySelector("[data-work-line]")).top + 1);
 });
 

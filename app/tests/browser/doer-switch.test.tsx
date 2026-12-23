@@ -473,9 +473,9 @@ test("a doer with no lead's chat drawn: the block shows, with no switch", async 
 const answerBox = (within: ParentNode | null | undefined) =>
   within?.querySelector<HTMLTextAreaElement>("textarea[aria-label='Answer logo']") ?? null;
 
-/** Opens the ask line over a chat's box (a details), so its answer box shows. */
+/** Opens the ask chip over a chat box, so its answer box shows. */
 const openAsk = async (within: ParentNode | null | undefined) => {
-  await click(within?.querySelector<HTMLElement>("[data-ask-bar] summary"));
+  await click(within?.querySelector<HTMLElement>("[data-ask-bar] button"));
 };
 
 test("an answer typed over the doer's box is kept by its ask: the lead's box and Blockers show it after a switch", async () => {
