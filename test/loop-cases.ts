@@ -2,7 +2,7 @@
 // recorder (scripts/golden-record-loop.ts) records them from the Tinker app; each was read by hand. A step with
 // bash: true is a read command the bash CLI has: the recorder also runs it with bash and stops when bash prints
 // something else, so a ledger with notes still reads the same with the bash CLI (the way back).
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Case, Step } from "./cases.ts";
@@ -159,12 +159,15 @@ export function loopCases(fx: Fx): LoopCase[] {
   // mission inbox shows what is held
   const M = "alpha/" + a0;
   cases.push({ name: "mailbox", prep: () => {
+    // Existing peer mail must still reach the peer, even though new mail goes to the manager.
+    appendFileSync(join(ROOT, "ledgers", M + ".jsonl"), JSON.stringify({ t: new Date(NOW - 60000).toISOString().slice(0,19) + "Z", by: "paseo-2222222",
+      kind: "msg", id: "legacy-note", from: "alpha/" + a1, cls: "fold", text: "legacy build evidence" }) + "\n");
     const f = join(ROOT, "config.json");
     writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, "utf8")), mediator: "on" }, null, 1));
   }, steps: [
     as(A.l1.id, "send", M, "the build is green on main"), as(A.l1.id, "send", M, "the cache moved to cfg.cacheDir", "--fyi"),
     as(A.l1.id, "send", M, "thanks!"), as(A.l1.id, "send", M, "ok, 1f71269d is on main"), s("inbox", M),
-    as(A.l1.id, "send", M, "stop the deploy", "--now"), s("send", M, "from the human"), as(A.l1.id, "send", M, "x", "--fyi", "--now"),
+    as(A.l1.id, "send", M, "stop the deploy", "--now"), s("send", M, "from the human"), as(A.rep.id, "send", M, "confirm build evidence", "--ask"), as(A.l1.id, "send", M, "x", "--fyi", "--now"),
     s("inbox", M), s("inbox", "alpha/" + a1), b("road", M), b("status", M),
   ] });
   return cases;
