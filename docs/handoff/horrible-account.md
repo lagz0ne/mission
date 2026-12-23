@@ -15,22 +15,18 @@ retire with hand-over. Compact and model pins once per harness. Good on desktop 
   439b7328 (2 s list timeout, server named) asked of mission/app 11:20.
 
 ## In flight
-- Mode: mediator. Doer: 389562b9-e6cc-46e3-8113-0cbeef8fa029. On Paseo 0.22.3 send_agent_prompt has no notifyOnFinish:
-  run subscribe_agent on the doer for finish notices.
-- Deploys go through mission/app (mission/migrate-to-smith has no lead). Proof: curl 172.18.0.1:38491/api/health and
-  the mission-build meta.
-- Take first: live.deploy4 (mission/app's reply), then live.try (the human's real account task).
+- Nothing. The human approved closing (12-23 02:24, via mission/app). Doer 389562b9 is archived.
+- live.try moved to mission/app as its leg accounts-try: Engines holds the accounts now.
 
 ## Next steps
-1. Check deploy of 439b7328 (health 200, new build stamp); close live.deploy4.
-2. live.try: the human opens Accounts and does one real task; fix what they report.
-3. end: run the Done when checks on the mission page.
+1. None. The human runs `mission retire mission/horrible-account`.
 
 ## Waiting on the human
-- live.try: one real account task on the live app (pick: Probe now on a Claude long-term token).
+- Retire this mission.
 - Codex CLI is signed out in ~/.codex; the human runs `codex login` (the doer used codex-mission's home).
 
 ## Waiting on others
+- mission/app accounts-try: the human's real account task on the live app.
 - mission/app leg usage-022: Paseo 0.22.3 gives no Claude usage report (codex, copilot only); 0.21.1 does. Until it is
   fixed, Claude logins show "Paseo gives no Claude usage on this server" and leave Needs you.
 
