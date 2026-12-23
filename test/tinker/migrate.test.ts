@@ -225,6 +225,18 @@ test("migrate: each refusal leaves the lead on B as it was; a good one moves it 
   expect((await W.run("migrate", "gamma/far", "--host", "hostc")).code).toBe(0);
   const cLead2 = W.tokens()[0]?.agentId ?? "";
   expect(cLead2).not.toBe(cLead);
+  // a bad turn after the lead worked there (a later message), or a usage limit, does not move it back by itself
+  const tokens2 = readFileSync(leadTokensFile(W.led), "utf8");
+  for (const late of [{ lastUserMessageAt: new Date(NOW + 1_200_000).toISOString(), updatedAt: new Date(NOW + 1_260_000).toISOString(), status: "idle", lastError: "boom" },
+    { ...after, status: "idle", lastError: "You've hit your usage limit" }]) {
+    W.setAgents(W.cState, late);
+    const kept = await W.run("migrate", "gamma/far", "--finish");
+    expect(kept.code).toBe(1);
+    expect(kept.out).toContain(`failed its last turn (${late.lastError}), after it worked there (or on a usage limit), so the move does not go back by itself`);
+    expect(readFileSync(leadTokensFile(W.led), "utf8")).toBe(tokens2);
+    expect(W.parked()).toEqual([expect.objectContaining({ agentId: bLead })]);
+  }
+  expect(loadState(W.cState).calls.filter((c) => c.op === "archive").map((c) => c.id)).toEqual([cLead]);
   W.setAgents(W.cState, { ...after, status: "idle", lastError: undefined });
   const fin = await W.run("migrate", "gamma/far", "--finish");
   expect(fin.code).toBe(0);
@@ -316,6 +328,18 @@ test("migrate: the old lead's schedules are paused for the move, resumed when it
   expect(states()).toEqual(ALL_AS_WAS);
   expect((loadState(W.cState).plans ?? []).map((p) => [p.name, p.status])).toEqual([["lead check", "paused"], ["m: far · nightly", "paused"]]);
   expect(back.out).toContain("schedules paused on host hostc: lead check; paused on host hostc: m: far · nightly; resumed on host hostb: lead check; resumed on host hostb: m: far · nightly; resumed on host hostb: m: far · elsewhere");
+  // again; then the human archives the new lead on C by hand: the next migrate moves it back the same way, and only this
+  // move's copies pause (the older ones are paused already)
+  expect((await W.run("migrate", "gamma/far", "--host", "hostc")).code).toBe(0);
+  const c2 = loadState(W.cState); c2.agents = c2.agents.filter((a) => a.id !== W.tokens()[0]?.agentId); writeFileSync(W.cState, JSON.stringify(c2));
+  const gone = await W.run("migrate", "gamma/far", "--finish");
+  expect(gone.code).toBe(1);
+  expect(gone.out).toContain("is not listed on its host (a migrate stopped in its cutover, or the lead was archived there by hand); it is not on its host");
+  expect(states()).toEqual(ALL_AS_WAS);
+  expect((loadState(W.cState).plans ?? []).map((p) => p.status)).toEqual(["paused", "paused", "paused", "paused"]);
+  expect(W.parked()).toEqual([]);
+  expect(W.held()).toBeUndefined();
+  expect(W.tokens()).toEqual([expect.objectContaining({ agentId: bLead })]);
 }));
 
 test("send: a start or a migrate holds the mission lock; a send waits for it, then sends nothing", () => withWait0(async (dir) => {
@@ -451,7 +475,7 @@ test("migrate: one stopped in its cutover (a kill) is undone by the next migrate
   tokenStore(leadTokensFile(W.led)).mint({ mission: "gamma/far", agentId: "c0000000-0000-4000-8000-00000000dead", serverId: "srv-c", name: "hostc" });
   const r1 = await W.run("migrate", "gamma/far", "--host", "hostc");
   expect(r1.code).toBe(1);
-  expect(r1.out).toContain("was stopped in its cutover, before a lead ran on host hostc. The lead");
+  expect(r1.out).toContain(`the new lead on host hostc is not listed on its host (a migrate stopped in its cutover, or the lead was archived there by hand); it is not on its host. The lead ${bLead.slice(0, 7)} on host hostb goes on as before: its token works again. Its schedules may still be paused on host hostb: resume them there`);
   expect(JSON.parse(readFileSync(leadTokensFile(W.led), "utf8")).leads).toEqual(before);
   expect(W.parked()).toEqual([]);
   // then it goes

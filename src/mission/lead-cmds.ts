@@ -4,7 +4,7 @@ import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, wsFind } from "./agents.ts";
 import { activeClaims } from "./claims.ts";
-import { heartbeatOuts, pickAccount, turnLimits } from "./accounts.ts";
+import { heartbeatOuts, LIMIT, pickAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
 import { actor, agentIndex, agentRecords, checkoutOf, hostNote, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, ids, paseo } from "./deps.ts";
@@ -670,17 +670,22 @@ export const cmdMigrate = operation({
       return all === null ? null : all.find((x) => x.id === far.agentId);
     };
     // the new lead's first turn has ended: idle, and changed after its prompt came (a turn only queued has not). ok: no
-    // error. Waits ms at most; null: not ended yet
-    const firstTurn = async (far: FarLeadInfo, ms: number): Promise<{ ok: boolean; why: string } | null> => {
+    // error. keep: a bad turn that is not a reason to move back (a usage limit, or a turn after its first prompt: the
+    // lead worked there). Waits ms at most; null: not ended yet
+    const firstTurn = async (far: FarLeadInfo, ms: number): Promise<{ ok: boolean; why: string; keep: boolean } | null> => {
       const end = clock.currentTimeMillis() + ms;
       for (;;) {
-        const x = await agentOn(far);
-        if (x === undefined) return { ok: false, why: "its host does not list it" };
+        let x = await agentOn(far);
+        // one answer right after a start can miss it: ask again before the move goes back
+        if (x === undefined) { await new Promise((r) => setTimeout(r, 5000)); x = await agentOn(far); }
+        if (x === undefined) return { ok: false, why: "its host does not list it", keep: false };
         // still starting or in a turn: not ended (as server/heartbeat.ts pending)
         const pending = x !== null && (x.status === "running" || x.status === "initializing" || x.busy === true);
         if (x && !pending && x.lastUserMessageAt && x.updatedAt && Date.parse(x.updatedAt) > Date.parse(x.lastUserMessageAt)) {
-          if (x.status !== "idle") return { ok: false, why: `its status is ${x.status}${x.lastError ? `: ${x.lastError}` : ""}` };
-          return x.lastError ? { ok: false, why: x.lastError } : { ok: true, why: "" };
+          // a user message 10 min or more after the agent was made: not its first prompt (a send, a schedule)
+          const keep = LIMIT.test(x.lastError ?? "") || Date.parse(x.lastUserMessageAt) - (Date.parse(x.createdAt) || 0) > 600_000;
+          if (x.status !== "idle") return { ok: false, why: `its status is ${x.status}${x.lastError ? `: ${x.lastError}` : ""}`, keep };
+          return x.lastError ? { ok: false, why: x.lastError, keep } : { ok: true, why: "", keep: false };
         }
         if (clock.currentTimeMillis() >= end) return null;
         await new Promise((r) => setTimeout(r, 5000));
@@ -691,46 +696,57 @@ export const cmdMigrate = operation({
         const done = await P.archiveAgent(o.agentId).then(() => true, () => false);
         // the host answers and no longer lists it: archived already (by hand there), as retire reads it
         if (!done && (await agentOn(o)) !== undefined) { h.err(`mission: could not archive the lead ${o.agentId.slice(0, 7)} on host ${o.name}; it stays parked: mission migrate ${key} --finish\n`); return 1; }
-        h.unpark?.(o.agentId);
-        // its held token goes for good only now: until the new lead's first good turn, the move can go back
+        // its held token goes for good only now: until the new lead's first good turn, the move can go back. Before the
+        // unpark: a kill between them leaves a parked lead, which --finish sees
         await dropHeld(key, o).catch((e: unknown) => h.err(`mission: the old token of ${o.agentId.slice(0, 7)} was not all removed (${e instanceof Error ? e.message : String(e)}); it no longer works\n`));
+        h.unpark?.(o.agentId);
         line(`migrate: lead ${o.agentId} on host ${o.name} ${done ? "archived" : "was gone already"} after the first good turn of ${now.agentId.slice(0, 7)} on host ${now.name}; its worktree there stays`);
         h.say(`${done ? "archived" : "gone already:"} the lead ${o.agentId.slice(0, 7)} on host ${o.name}`);
       }
       return 0;
     };
-    // the new lead failed its first turn (or its host does not list it): the move goes back. The new lead is archived and
-    // its token goes; the old lead's held token works again; the schedules made on the new host pause, the old ones run
-    const undoMove = async (old: FarLeadInfo[], now: FarLeadInfo, why: string): Promise<number> => {
-      const gone = await P.archiveAgent(now.agentId).then(() => "archived", () => "not archived (archive it there by hand)");
-      await Promise.resolve(h.revokeLeads?.(key)).catch(() => 0);
-      let back = 0;
-      for (let i = 0; i < 2 && back === 0; i++) { try { back = releaseLeads(key); } catch { back = 0; } }
-      const olds = old.map((o) => `${o.agentId.slice(0, 7)} on host ${o.name}`).join(", ");
-      if (back === 0) {
-        line(`migrate: the new lead ${now.agentId} on host ${now.name} failed its first turn (${why}) and is ${gone}; the token of lead ${olds} could not be given back: it is parked, with no token`);
-        h.err(`mission: the new lead on host ${now.name} failed its first turn (${why}) and is ${gone}, and the token of the lead ${olds} could not be given back. That lead is parked with no token. The mission's claims do not hold until a lead runs again. To go on: mission retire ${key}, then mission start ${key} --host <host>\n`);
-        return 1;
-      }
-      for (const o of old) unpark(o.agentId);
-      const notes: string[] = [];
-      // the schedules this move paused and made, by id, from its ledger lines (the last of each)
+    // the new lead failed its first turn (head, why), or its host does not list it: the move goes back. The new lead is
+    // archived; the schedules made for it pause; its token goes, and only then the old lead's held token works again and
+    // the old schedules this move paused run again. By id, from this move's ledger lines (its cutover line and after)
+    const undoMove = async (old: FarLeadInfo[], now: FarLeadInfo, head: string, why: string): Promise<number> => {
+      const gone = await P.archiveAgent(now.agentId).then(() => "archived", async () => (await agentOn(now)) === undefined ? "not on its host" : "not archived (archive it there by hand)");
+      const said = `${head}${why ? ` (${why})` : ""}`, olds = old.map((o) => `${o.agentId.slice(0, 7)} on host ${o.name}`).join(", "), names = old.map((o) => o.name).join(", ");
       const texts = (h.read(d.lfile.run({ input: m })) ?? "").split("\n").map((l) => { try { const v: unknown = JSON.parse(l); return v !== null && typeof v === "object" && "text" in v && typeof v.text === "string" ? v.text : ""; } catch { return ""; } });
-      const lastOf = (head: string): string => texts.filter((x) => x.startsWith(head)).at(-1) ?? "";
-      const pausedIds = [...(/; schedules paused: (.*)$/.exec(lastOf(`migrate: host ${old.map((o) => o.name).join(", ")} -> host `))?.[1] ?? "").matchAll(/\[([^\]\s]+)\]/g)].map((x) => x[1] ?? "");
-      const madeIds = (/\[made: ([^\]]+)\]$/.exec(lastOf("migrate: schedules made again") || lastOf("migrate: schedules none made again"))?.[1] ?? "").split(" ").filter((x) => x !== "");
-      const TN = await P.host?.(now.serverId).catch(() => undefined);
+      let cutAt = -1;
+      texts.forEach((x, i) => { if (x.startsWith(`migrate: host ${names} -> host `)) cutAt = i; });
+      const pausedIds = cutAt < 0 ? [] : [...(/; schedules paused: (.*)$/.exec(texts[cutAt] ?? "")?.[1] ?? "").matchAll(/\[([^\]\s]+)\]/g)].map((x) => x[1] ?? "");
+      const madeLine = (cutAt < 0 ? [] : texts.slice(cutAt + 1)).filter((x) => x.startsWith("migrate: schedules made again") || x.startsWith("migrate: schedules none made again")).at(-1) ?? "";
+      const madeIds = (/\[made: ([^\]]+)\]$/.exec(madeLine)?.[1] ?? "").split(" ").filter((x) => x !== "");
+      const notes: string[] = [];
+      // the copies on the new host pause first: whatever comes next, none runs with no lead
+      const TN = madeIds.length > 0 ? await P.host?.(now.serverId).catch(() => undefined) : undefined;
       for (const s of (await TN?.plans?.().catch(() => null)) ?? []) {
         if (s.status === "active" && madeIds.includes(s.id)) await TN?.setPlan?.(s.id, "pause").then(() => notes.push(`paused on host ${now.name}: ${s.name ?? s.id}`), () => notes.push(`not paused on host ${now.name}: ${s.name ?? s.id}`));
       }
+      const sched = notes.length > 0 ? `; schedules ${notes.join("; ")}` : "";
+      // the new token goes before the old one works again: never two
+      let revoked = false;
+      for (let i = 0; i < 2 && !revoked; i++) { try { await h.revokeLeads?.(key); revoked = true; } catch { revoked = false; } }
+      let back = 0;
+      for (let i = 0; revoked && i < 2 && back === 0; i++) { try { back = releaseLeads(key); } catch { back = 0; } }
+      if (back === 0) {
+        const lost = revoked ? `the token of lead ${olds} could not be given back: it is parked, with no token` : `the token of the new lead could not be taken away, so lead ${olds} stays parked, its token held`;
+        line(`migrate: the new lead ${now.agentId} on host ${now.name} ${head}${why ? `: ${why}` : ""}, and is ${gone}; ${lost}${sched}`);
+        h.err(`mission: the new lead on host ${now.name} ${said} and is ${gone}, and ${lost}${sched}. The mission's claims do not hold until a lead runs again. To go on: mission retire ${key}, then mission start ${key} --host <host>\n`);
+        return 1;
+      }
+      for (const o of old) unpark(o.agentId);
       for (const o of old) {
-        const TO = await P.host?.(o.serverId).catch(() => undefined);
+        const TO = pausedIds.length > 0 ? await P.host?.(o.serverId).catch(() => undefined) : undefined;
         for (const s of (await TO?.plans?.().catch(() => null)) ?? []) {
           if (s.status === "paused" && pausedIds.includes(s.id)) await TO?.setPlan?.(s.id, "resume").then(() => notes.push(`resumed on host ${o.name}: ${s.name ?? s.id}`), () => notes.push(`not resumed on host ${o.name}: ${s.name ?? s.id}`));
         }
       }
-      line(`migrate failed; lead on host ${old.map((o) => o.name).join(", ")} resumed (the new lead ${now.agentId} on host ${now.name} failed its first turn: ${why}; it is ${gone})${notes.length > 0 ? `; schedules ${notes.join("; ")}` : ""}`);
-      h.err(`mission: the new lead on host ${now.name} failed its first turn (${why}); it is ${gone}. The lead ${olds} goes on as before: its token works again${notes.length > 0 ? `; schedules ${notes.join("; ")}` : ""}. What the new lead pushed to m-${m.s}, if anything, is on origin\n`);
+      const sched2 = notes.length > 0 ? `; schedules ${notes.join("; ")}` : "";
+      // stopped before its cutover line: what it paused is not known
+      const hint = cutAt < 0 ? `. Its schedules may still be paused on host ${names}: resume them there` : "";
+      line(`migrate failed; lead on host ${names} resumed (the new lead ${now.agentId} on host ${now.name} ${head}${why ? `: ${why}` : ""}; it is ${gone})${sched2}`);
+      h.err(`mission: the new lead on host ${now.name} ${said}; it is ${gone}. The lead ${olds} goes on as before: its token works again${sched2}${hint}. What the new lead pushed to m-${m.s}, if anything, is on origin\n`);
       return 1;
     };
 
@@ -758,17 +774,9 @@ export const cmdMigrate = operation({
         // a token is minted before its agent runs: only an agent its host lists holds the mission
         const there = await agentOn(live);
         if (there === null) throw new Die(`a migrate of ${key} was stopped in its cutover, and host ${live.name} of the new lead does not answer: try again when it does`);
-        if (there === undefined) {
-          // its run may still be in flight there: archive it, best effort, so it never starts with no token
-          const late = await P.archiveAgent(live.agentId).then(() => "archived", () => "not found to archive");
-          h.say(`the lead ${live.agentId.slice(0, 7)} on host ${live.name}: ${late}; check that host for it`);
-          await h.revokeLeads?.(key);
-          const back = releaseLeads(key);
-          for (const x of held0) h.unpark(x.agentId);
-          line(`migrate: a move stopped in its cutover is undone: host ${live.name} has no lead ${live.agentId}, so lead ${held0.map((x) => `${x.agentId} on host ${x.name}`).join(", ")} resumed (${back} token(s) back)`);
-          h.err(`mission: a migrate of ${key} was stopped in its cutover, before a lead ran on host ${live.name}. The lead ${held0.map((x) => `${x.agentId.slice(0, 7)} on host ${x.name}`).join(", ")} has its token again and goes on. Its schedules may still be paused there: resume them on that host, then migrate again\n`);
-          return 1;
-        }
+        // not listed: stopped in its cutover before a lead ran, or the new lead was archived there by hand. Either way the
+        // move goes back (its run may still be in flight there: it is archived, best effort, so it never starts)
+        if (there === undefined) return await undoMove(held0, live, "is not listed on its host (a migrate stopped in its cutover, or the lead was archived there by hand)", "");
         // the new lead runs: the old token stays held until --finish sees its first turn (good: the old lead goes; bad: back)
       }
       if (finishing) {
@@ -776,7 +784,8 @@ export const cmdMigrate = operation({
         if (!now || old.length === 0) throw new Die(`${key} has no migrate to finish`);
         const turn = await firstTurn(now, 0);
         if (!turn) throw new Die(`the lead ${now.agentId.slice(0, 7)} on host ${now.name} has not ended a turn yet: try again later`);
-        if (!turn.ok) return await undoMove(old, now, turn.why);
+        if (!turn.ok && turn.keep) throw new Die(`the lead ${now.agentId.slice(0, 7)} on host ${now.name} failed its last turn (${turn.why}), after it worked there (or on a usage limit), so the move does not go back by itself. Fix it, then: mission migrate ${key} --finish. To move back by hand: mission retire ${key}, then mission start ${key} --host ${old[0]?.name ?? "<host>"}`);
+        if (!turn.ok) return await undoMove(old, now, "failed its first turn", turn.why);
         return await archiveOld(old, now);
       }
       from = h.farLeadOf(key);
@@ -950,12 +959,26 @@ export const cmdMigrate = operation({
     const wait = Number.isFinite(secs) && secs >= 0 ? secs : 1800;
     if (wait > 0) h.say(`waiting up to ${Math.round(wait / 60)} min for the first turn of ${now.agentId.slice(0, 7)} on host ${to}`);
     const turn = await firstTurn(now, wait * 1000);
-    if (turn && !turn.ok) return await undoMove([from], now, turn.why);
     if (!turn) {
       h.err(`mission: the new lead has not ended its first turn yet; the lead on host ${from.name} stays parked, its token held. After that turn: mission migrate ${key} --finish (a good turn lets the old lead go; a bad one moves the mission back)\n`);
       return 0;
     }
-    return await archiveOld([from], now);
+    if (!turn.ok && turn.keep) {
+      h.err(`mission: the new lead on host ${to} failed a turn (${turn.why}), after it worked there (or on a usage limit); the lead on host ${from.name} stays parked, its token held. Fix it, then: mission migrate ${key} --finish\n`);
+      return 1;
+    }
+    // the old lead goes, or the move goes back, under the mission lock again: no send lands in the middle, and a
+    // --finish in another shell did not do it already
+    const free2 = await d.lock.run({ input: m });
+    try {
+      if (h.farLeadOf(key)?.agentId !== now.agentId || !h.heldOf(key).some((x) => x.agentId === from?.agentId)) {
+        h.say(`the move of ${key} was finished or undone meanwhile (by mission migrate ${key} --finish?): nothing more to do`);
+        return 0;
+      }
+      return turn.ok ? await archiveOld([from], now) : await undoMove([from], now, "failed its first turn", turn.why);
+    } finally {
+      await free2();
+    }
   },
 });
 
