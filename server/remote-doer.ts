@@ -56,24 +56,26 @@ export function doerAccess(cfg: Config, snapshot: (hosts: string[]) => Promise<E
       const release = await flock(`${cfg.ledgerDir}/${p}/.${s}.lock`, 0, () => { throw new Error("mission busy"); });
       try {
         const active = (a: Evidence) => a.status === "idle" || a.status === "running";
+        const local = (a: Evidence) => a.host === "home" || a.host === "beside";
         let guard = () => requireFact(false);
         const refresh = async () => {
           const all = await snapshot(grants.hosts());
           const matches = all.filter(a => a.id.slice(0,7) === agentId.slice(0,7));
           const me = matches[0];
-          requireFact(matches.length === 1 && me?.id === agentId && me.host === serverId);
-          // agents("all") includes closed predecessors. Keep the identity check above
-          // unfiltered, then exclude only known history from the current roster.
-          const ours = all.filter(a => a.status !== "closed" && a.labels.project === p && a.labels.mission === s);
-          const leads = ours.filter(a => a.labels.role === "lead");
+          requireFact(matches.length === 1 && me?.id === agentId && me.host === serverId && active(me));
+          const ours = all.filter(a => a.labels.project === p && a.labels.mission === s);
+          // A closed lead can have a replacement in the same agents("all") snapshot.
+          const leads = ours.filter(a => a.labels.role === "lead" && a.status !== "closed");
           const lead = leads[0];
-          requireFact(leads.length === 1 && lead && ["home","beside"].includes(lead.host)
-            && leadOf(lead, mission) && active(lead));
-          const live = ours.filter(a => a.labels.role === "doer");
+          requireFact(leads.length === 1 && lead && local(lead) && leadOf(lead, mission) && active(lead));
+          // Home doers retain their slots between turns until archived. A closed remote
+          // predecessor can be omitted only after its grant has been withdrawn (checked below).
+          const live = ours.filter(a => a.labels.role === "doer" && (local(a) || a.status !== "closed"));
           requireFact(live.includes(me) && live.length <= 3 && uniqueDoers(live).length === live.length);
           for (const a of live) {
             const tag = a.metadata.mission;
-            requireFact(active(a) && a.workspaceId && Number.isFinite(Date.parse(a.createdAt))
+            const resting = local(a) && a.status === "closed";
+            requireFact((active(a) || resting) && a.workspaceId && Number.isFinite(Date.parse(a.createdAt))
               && tag?.key === mission && tag.role === "doer" && tag.workspace === a.workspaceId);
           }
           const slots = ordered(live.map(a => ({ id: a.id, created: a.createdAt })));

@@ -54,6 +54,17 @@ test("a remote doer under a home lead writes only while its separate grant and l
     expect(await post("open", { mission, leg:"build", stream:"build.1", text:"docs" })).toBe(true);
     expect(await post("log", { mission, stream:"build.1", text:"done" })).toBe(true);
     expect(await post("close", { mission, stream:"build.1", text:"docs" })).toBe(true);
+    // The home daemon returns unarchived doers at rest. They still occupy their slots.
+    for (const host of ["home", "beside"]) {
+      roster = [home[0]!, { ...home[1]!, host, status: "closed" }, home[2]!, me];
+      expect(await post("note", note)).toBe(true);
+      const held = readFileSync(ledger, "utf8");
+      writeFileSync(page, "Doer: bbbbbbb2 (12-20); second: " + agentId + " (12-20) docs");
+      expect(await post("note", note)).toBe(false);
+      expect(readFileSync(ledger, "utf8")).toBe(held);
+      writeFileSync(page, line);
+    }
+    roster = [...home, me];
     const stream = (name:string,leg:string,check = "") => JSON.stringify({ kind:"open",stream:name,leg,check,by:"human",text:"work",t:"2026-12-23T00:00:00Z" });
     writeFileSync(ledger, [stream("busy.1","busy"),stream("checked","build","false")].join("\n")+"\n",{flag:"a"});
     const before = readFileSync(ledger, "utf8");
