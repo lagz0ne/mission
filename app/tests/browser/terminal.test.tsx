@@ -17,8 +17,8 @@ import { paseo } from "@/paseo";
 import type { TermInput, TermSeen } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { Permits } from "@/paseo/permits";
-import { terminalList } from "@/paseo/terminals";
 import { TerminalScreen, TerminalsScreen } from "@/paseo/terminal-screen";
+import { terminalList } from "@/paseo/terminals";
 import { termsKit } from "@/terms/terms";
 
 import { fakeLink, joined } from "./paseo-side";
@@ -263,10 +263,14 @@ test("a workspace's terminals: one opens live, takes keys and the key bar's, end
 });
 
 test("a terminal's own page: its one name in its head and the tab's title; the command whole on a tap, with Copy", async () => {
-  const long = "ssh -t deploy@example.invalid 'cd /srv/app && git pull --rebase && bun install && systemctl restart app'";
-  const { host, close } = await setUp("/terminals/t1?space=w1", [], [], [
-    { id: "t1", name: "Terminal 1", title: long },
-  ]);
+  const long =
+    "ssh -t deploy@example.invalid 'cd /srv/app && git pull --rebase && bun install && systemctl restart app'";
+  const { host, close } = await setUp(
+    "/terminals/t1?space=w1",
+    [],
+    [],
+    [{ id: "t1", name: "Terminal 1", title: long }],
+  );
 
   await expect
     .poll(() => host.querySelector("[data-terminal-head] [data-term-name]")?.textContent, {
@@ -274,7 +278,9 @@ test("a terminal's own page: its one name in its head and the tab's title; the c
     })
     .toBe("honest-stork");
   await expect.poll(() => document.title).toContain("honest-stork");
-  await expect.poll(() => host.querySelector("[data-term-command] summary")?.textContent).toContain("…");
+  await expect
+    .poll(() => host.querySelector("[data-term-command] summary")?.textContent)
+    .toContain("…");
   const command = host.querySelector<HTMLElement>("[data-term-command] summary");
   await userEvent.click(command ?? host);
   expect(host.querySelector("[data-term-command-whole]")?.textContent).toBe(long);
@@ -297,12 +303,20 @@ test("a terminal's head: the page's own read wins over an older list; a cut \"Fo
   const { host, router, close } = await setUp("/workspaces/w1/terminals", [], [], [one]);
 
   await expect
-    .poll(() => host.querySelector("[data-terminal=t1] [data-term-command]")?.textContent, { timeout: 15_000 })
+    .poll(() => host.querySelector("[data-terminal=t1] [data-term-command]")?.textContent, {
+      timeout: 15_000,
+    })
     .toBe("bun test");
 
   // the command ran on, and its shell is back: the workspace's list is older than the page's own read
   one.title = "zsh";
-  await act(async () => router.navigate({ to: "/terminals/$terminal", params: { terminal: "t1" }, search: { space: "w1" } }));
+  await act(async () =>
+    router.navigate({
+      to: "/terminals/$terminal",
+      params: { terminal: "t1" },
+      search: { space: "w1" },
+    }),
+  );
   await expect
     .poll(() => host.querySelector("[data-terminal-head] [data-term-command]")?.textContent, {
       timeout: 15_000,
@@ -315,36 +329,90 @@ test("a terminal's head: the page's own read wins over an older list; a cut \"Fo
 });
 
 test("the terminal ends at or above the key bar: with no quiet line, with one, and when it opens on a tap", async () => {
-  const long = "ssh -t deploy@example.invalid 'cd /srv/app && git pull --rebase && bun install && systemctl restart app'";
+  const long =
+    "ssh -t deploy@example.invalid 'cd /srv/app && git pull --rebase && bun install && systemctl restart app'";
   // the black screen's bottom, and the key bar's top: the screen never covers the keys
   const gap = (host: HTMLElement) => {
     const keys = host.querySelector("[role=toolbar][aria-label=Keys]")?.getBoundingClientRect().top;
     if (keys === undefined || !host.querySelector(".xterm-screen")) return -1;
-    const shown = [...host.querySelectorAll<HTMLElement>("[data-terminal-screen], [data-terminal-screen] .xterm, .xterm-screen")];
+    const shown = [
+      ...host.querySelectorAll<HTMLElement>(
+        "[data-terminal-screen], [data-terminal-screen] .xterm, .xterm-screen",
+      ),
+    ];
     return keys - Math.max(...shown.map((one) => one.getBoundingClientRect().bottom));
   };
 
-  for (const title of ["zsh", long]) {
-    const { host, close } = await setUp("/terminals/t1?space=w1", [], [], [{ id: "t1", name: "Terminal 1", title }]);
-    await expect.poll(() => host.querySelector("[data-terminal-state]")?.textContent, { timeout: 15_000 }).toBe("live");
-    await expect.poll(() => gap(host), { timeout: 3_000 }).toBeGreaterThanOrEqual(0);
+  for (const width of [390, 960, 1400]) {
+    await browser.viewport(width, 844);
+    for (const title of ["zsh", long]) {
+      const { host, close, screens } = await setUp(
+        "/terminals/t1?space=w1",
+        [],
+        [],
+        [{ id: "t1", name: "Terminal 1", title }],
+      );
+      host.style.width = "100%";
+      try {
+        await expect
+          .poll(() => host.querySelector("[data-terminal-state]")?.textContent, { timeout: 15_000 })
+          .toBe("live");
+        const summary = () => host.querySelector<HTMLElement>("[data-term-command] summary");
+        await expect.poll(() => Boolean(summary())).toBe(title === long);
 
-    const summary = host.querySelector<HTMLElement>("[data-term-command] summary");
-    expect(Boolean(summary)).toBe(title === long);
-    if (summary) {
-      await userEvent.click(summary);
-      expect(host.querySelector("details[open] [data-term-command-whole]")?.textContent).toBe(long);
-      await expect.poll(() => gap(host), { timeout: 3_000 }).toBeGreaterThanOrEqual(0);
+        // Put real text on the last fitted row. The emulator clamps the cursor to its current height.
+        const last = () => host.querySelector(".xterm-rows > div:last-child");
+        const check = async (state: string) => {
+          await expect.poll(() => gap(host)).toBeGreaterThanOrEqual(0);
+          screens.get("t1")?.({ kind: "data", data: btoa("\x1b[999;1HLAST-ROW") });
+          await expect.poll(() => last()?.textContent).toContain("LAST-ROW");
+
+          const row = last()?.getBoundingClientRect();
+          const keys = host.querySelector("[aria-label=Keys]")?.getBoundingClientRect();
+          if (!row || !keys) throw new Error("missing terminal row or keys");
+          expect(row.height).toBeGreaterThan(0);
+          expect(row.bottom).toBeLessThanOrEqual(keys.top);
+          expect(host.getBoundingClientRect().width).toBe(width);
+
+          if (import.meta.env.VITE_SHOT && state !== "none") {
+            console.info(
+              "terminal-fit",
+              JSON.stringify({ width, state, bottom: row.bottom, keys: keys.top }),
+            );
+            await browser.screenshot({
+              path: `../../.vitest/shots/term-${width}-${state}.png`,
+              element: host,
+            });
+          }
+        };
+
+        await check(title === long ? "quiet" : "none");
+        if (title === long) {
+          await userEvent.click(summary() ?? host);
+          expect(host.querySelector("details[open] [data-term-command-whole]")?.textContent).toBe(
+            long,
+          );
+          await check("expanded");
+        }
+      } finally {
+        await close();
+      }
     }
-    await close();
   }
+  await browser.viewport(1280, 800);
 });
 
 test("terminal shortcuts: Ctrl+V is no ^V; the bar's Ctrl and Alt go with the next key and let go; Paste pastes, or asks", async () => {
   const { typed, host, close } = await setUp("/terminals/t1?space=w1");
-  await expect.poll(() => host.querySelector("[data-terminal-state]")?.textContent, { timeout: 15_000 }).toBe("live");
-  const inputs = () => typed.filter((one) => one.includes('"type":"input"')).map((one) => JSON.parse(one.slice(3)).data);
-  const button = (name: string) => host.querySelector<HTMLButtonElement>(`[aria-label='${name}']`) ?? host;
+  await expect
+    .poll(() => host.querySelector("[data-terminal-state]")?.textContent, { timeout: 15_000 })
+    .toBe("live");
+  const inputs = () =>
+    typed
+      .filter((one) => one.includes('"type":"input"'))
+      .map((one) => JSON.parse(one.slice(3)).data);
+  const button = (name: string) =>
+    host.querySelector<HTMLButtonElement>(`[aria-label='${name}']`) ?? host;
 
   // Ctrl+C with nothing selected is ^C; Ctrl+V is the browser's paste, never ^V to the shell
   await userEvent.click(host.querySelector(".xterm") ?? host);
@@ -371,7 +439,10 @@ test("terminal shortcuts: Ctrl+V is no ^V; the bar's Ctrl and Alt go with the ne
   // Paste reads the clipboard; a browser that will not read it asks for the text
   const prompt = window.prompt;
   let read: () => Promise<string> = async () => "echo hi";
-  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: () => read() } });
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { readText: () => read() },
+  });
   window.prompt = () => "pwd";
   try {
     await userEvent.click(button("Paste"));
@@ -476,9 +547,7 @@ test("a lead that waits for the human in a terminal says so where it asks, and t
   };
   const { host, router, close } = await setUp("/a/a1", [], [lead]);
 
-  await expect
-    .poll(() => host.querySelector("[data-term-wait=t1]")?.textContent)
-    .toBe(waits("t1"));
+  await expect.poll(() => host.querySelector("[data-term-wait=t1]")?.textContent).toBe(waits("t1"));
   await userEvent.click(host.querySelector("[data-term-wait=t1]") ?? host);
   await expect.poll(() => router.state.location.href).toBe("/terminals/t1?space=w1");
   await expect.poll(() => shown(host)).toContain("hello from t1");
@@ -521,9 +590,7 @@ test("a lead's terminal that is gone shows no Open link; one that is listed stil
 
   // t1 is listed: its link stays
   await act(async () => router.history.push("/a/a1"));
-  await expect
-    .poll(() => host.querySelector("[data-term-wait=t1]")?.textContent)
-    .toBe(waits("t1"));
+  await expect.poll(() => host.querySelector("[data-term-wait=t1]")?.textContent).toBe(waits("t1"));
   await close();
 
   // Paseo cannot list them: the app cannot know, so the link stays
@@ -569,7 +636,9 @@ test("an empty list keeps a lead's Open link; a list read before its terminal wa
   // the workspace's terminals are read before t7 is made
   const late = await setUp("/workspaces/w1/terminals", [], leads);
   await expect
-    .poll(() => late.host.querySelector("[data-terminal=t1] [data-term-name]")?.textContent, { timeout: 15_000 })
+    .poll(() => late.host.querySelector("[data-terminal=t1] [data-term-name]")?.textContent, {
+      timeout: 15_000,
+    })
     .toBe("honest-stork");
 
   // t7 is made, and its lead's wait shows: the old list does not hide it while the new read is on its way
@@ -580,7 +649,9 @@ test("an empty list keeps a lead's Open link; a list read before its terminal wa
   late.terms.push({ id: "t7", name: "For you: sudo true" });
   await act(async () => late.router.history.push("/a/a2"));
   await expect.poll(() => late.calls.filter((one) => one === listing).length).toBe(2);
-  await expect.poll(() => late.host.querySelector("[data-term-wait=t7]")?.textContent).toBe(waits("t7"));
+  await expect
+    .poll(() => late.host.querySelector("[data-term-wait=t7]")?.textContent)
+    .toBe(waits("t7"));
 
   // the new read lists it: the link stays
   await act(async () => land());

@@ -324,7 +324,9 @@ export const paseoLinks = resource({
       const known = agents.get().find((agent) => agent.id === id);
       if (!host) return known;
 
-      const lead = [...leads.get(), ...doers.get()].find((one) => one.server === host && one.agent.id === id);
+      const lead = [...leads.get(), ...doers.get()].find(
+        (one) => one.server === host && one.agent.id === id,
+      );
       const theirs = Object.hasOwn(views.get(), host) ? (views.get()[host]?.agents ?? []) : [];
       return lead?.agent ?? theirs.find((agent) => agent.id === id) ?? known;
     };
@@ -367,7 +369,10 @@ export const paseoLinks = resource({
       if (missionRoots.has(top)) {
         // a terminal page with no host, said by an agent on another host: that host's terminal (term-links gap 2)
         const away = top === "terminals" && !url.searchParams.get("host") ? hostOf(from) : "";
-        return { kind: "route", to: url.pathname + (away ? hostAdded(url.search, away) : url.search) };
+        return {
+          kind: "route",
+          to: url.pathname + (away ? hostAdded(url.search, away) : url.search),
+        };
       }
 
       return paseoPlace(url.pathname, url.search) ?? filePlace(raw, from, folder);
@@ -441,8 +446,7 @@ export function ChatLink({ href = "", children }: { href?: string; children?: Re
   const own = href.startsWith(`${location.origin}/`) ? href.slice(location.origin.length) : href;
   const web =
     own.startsWith("/api/") ||
-    (/^(https?:|mailto:|tel:|#)/i.test(own) &&
-      !/^https:\/\/app\.paseo\.sh([/?#]|$)/i.test(own));
+    (/^(https?:|mailto:|tel:|#)/i.test(own) && !/^https:\/\/app\.paseo\.sh([/?#]|$)/i.test(own));
   return web ? (
     <a href={href} target={href.startsWith("#") ? undefined : "_blank"} rel="noreferrer noopener">
       {children}
