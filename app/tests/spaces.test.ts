@@ -82,6 +82,9 @@ test("the server keeps Paseo's workspaces as rows, with their git, pull request,
     updatedAt: "2026-12-13T08:00:00Z",
   });
 
+  fake.tellSpaces({ kind: "space", entry: space("w1", { archivingAt: "2026-12-13T09:01:00Z" }) });
+  await expect.poll(() => rows().find((one) => one.id === "w1")?.archiving).toBe(true);
+
   // a label comes, a workspace changes, then each goes
   fake.tellSpaces({ kind: "label", label: { name: "ui", color: "sky" } });
   await expect.poll(named).toEqual([{ name: "ui", color: "sky" }]);

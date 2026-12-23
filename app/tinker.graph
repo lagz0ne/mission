@@ -520,11 +520,11 @@ paseo.server.folder.named exits{folder,none} faults{} reads{} writes{} calls{} u
 paseo.server.folder.refusal exits{value} faults{} reads{} writes{} calls{paseo.server.file.inside} uses{} tree{&&(paseo.server.file.inside) ?:} own{2} depth{3} reach{1} weight{20}
 paseo.server.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.follow .follow if(Promise)} own{1} depth{2} reach{0} weight{1}
 paseo.server.host.agents exits{value} faults{} reads{} writes{} calls{paseo.server.host.seen} uses{paseo.server.link} tree{.watchHost(paseo.server.host.seen if if) if(Promise)} own{5} depth{3} reach{5} weight{40}
-paseo.server.host.read exits{failed,read} faults{} reads{} writes{} calls{paseo.server.agent,paseo.server.workspace} uses{paseo.server.link} tree{.map(paseo.server.workspace) .map(paseo.server.agent) catch(?:)} own{3} depth{2} reach{6} weight{27}
+paseo.server.host.read exits{failed,read} faults{} reads{} writes{} calls{paseo.server.agent,paseo.server.workspace} uses{paseo.server.link} tree{.map(paseo.server.workspace) .map(paseo.server.agent) catch(?:)} own{3} depth{3} reach{6} weight{30}
 paseo.server.host.seen exits{agent,all,gone,out,value} faults{} reads{} writes{} calls{paseo.server.agent} uses{} tree{switch(case(.map(paseo.server.agent)) case(paseo.server.agent) case case(?:))} own{3} depth{2} reach{4} weight{21}
 paseo.server.observe exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{if .observe if(Promise)} own{2} depth{2} reach{0} weight{2}
 paseo.server.permit exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then(?:) ?:} own{3} depth{2} reach{0} weight{3}
-paseo.server.reporter exits{value} faults{} reads{} writes{} calls{} uses{} tree{if if if if ?:} own{5} depth{1} reach{0} weight{5}
+paseo.server.reporter exits{value} faults{} reads{} writes{} calls{} uses{} tree{if if if fn if ?:} own{5} depth{1} reach{0} weight{5}
 paseo.server.send exits{failed,sent} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then ?:} own{1} depth{1} reach{0} weight{1}
 paseo.server.term.follow exits{value} faults{} reads{} writes{} calls{} uses{} tree{.observeTerminal(?: if else(?? ??) else) .then(if) .then(&& ?:) fn fn(if(??)) fn(.catch)} own{13} depth{2} reach{0} weight{13}
 paseo.server.term.input exits{failed,sent} faults{} reads{} writes{} calls{} uses{} tree{catch(?:)} own{3} depth{2} reach{0} weight{3}
@@ -535,7 +535,7 @@ paseo.server.timeline exits{value} faults{} reads{} writes{} calls{} uses{paseo.
 paseo.server.timeline.via exits{value} faults{} reads{} writes{} calls{} uses{} tree{fn(&& if) fn(if .catch if .subscribeConnectionStatus(if)) fn(for)} own{12} depth{3} reach{0} weight{12}
 paseo.server.usage exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: ?? ?? ??} own{1} depth{1} reach{0} weight{1}
 paseo.server.wait exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
-paseo.server.workspace exits{value} faults{} reads{} writes{} calls{paseo.server.workspace.git} uses{} tree{?? ?? ?? paseo.server.workspace.git ?? ?: ??} own{1} depth{1} reach{1} weight{2}
+paseo.server.workspace exits{value} faults{} reads{} writes{} calls{paseo.server.workspace.git} uses{} tree{fn(?:) ?? ?? ?? paseo.server.workspace.git ?? ?: ??} own{3} depth{2} reach{1} weight{4}
 paseo.server.workspace.git exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ?:(??)} own{1} depth{1} reach{0} weight{1}
 paseo.spaces.label exits{failed,labelled} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?:} own{1} depth{1} reach{1} weight{1}
 paseo.subagents.after exits{value} faults{} reads{} writes{} calls{paseo.subagents.keep} uses{} tree{?:(paseo.subagents.keep ?:)} own{3} depth{3} reach{1} weight{8}
@@ -1026,4 +1026,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3540}
-outside tests files{223} lines{49178}
+outside tests files{223} lines{49180}

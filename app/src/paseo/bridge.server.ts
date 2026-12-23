@@ -1393,9 +1393,10 @@ export const workspaceOf = operation({
   depends: { spaceGitOf },
   run: ({ spaceGitOf }, { input: space }: Operation.Ctx<Space>): Workspace => {
     const meta = missionMeta.safeParse(space.metadata);
+    const archiving = () => (space.archivingAt == null ? {} : { archiving: true });
     return {
       id: space.id,
-      archiving: space.archivingAt != null,
+      ...archiving(),
       project: space.projectDisplayName ?? "",
       name: space.title ?? space.name,
       kind: space.workspaceKind,
