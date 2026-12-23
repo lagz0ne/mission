@@ -20,6 +20,7 @@ const SOURCE = [
   leg("2026-12-20T03:01:00Z", LEAD, "old-done", "next", "first"),
   note("2026-12-20T03:02:00Z", LEAD, "old-done", "human: (12-20 03:02) keep the blue"),
   note("2026-12-20T03:02:30Z", LEAD, "old-done", "found: a plain fact that stays behind"),
+  note("2026-12-20T03:02:40Z", LEAD, "old-done", "decided: a done decision that stays behind"),
   leg("2026-12-20T03:03:00Z", LEAD, "old-done", "done", "shipped abc"),
   leg("2026-12-20T03:04:00Z", LEAD, "work", "now", "build the thing"),
   note("2026-12-20T03:11:00Z", LEAD, "work", "decided: (lead) one slice"),
@@ -103,11 +104,12 @@ describe("join-missions", () => {
     const notes = added.filter((l) => l.kind === "note");
     expect(notes.map((l) => [l.leg, l.text])).toContainEqual(["bx.work", "decided: (from create/b, 12-20 03:11, paseo-1ca7841) (lead) one slice"]);
     expect(notes.map((l) => [l.leg, l.text])).toContainEqual(["bx.work", "(from create/b, 12-20 03:12, paseo-1ca7841) a plain note"]);
-    // human: and decided: notes of done legs go on the parent; other notes of done legs stay
+    // only the human: notes of done legs go on the parent; their decided: and other notes stay (the lead, 12-23)
     // a replaced human: note comes without its kind word in front; the replacing one names its mission
     expect(notes.map((l) => [l.leg, l.text])).toContainEqual(["bx", "(replaced in create/b) human: (12-20 03:02) (from create/b leg old-done, 12-20 03:02, paseo-1ca7841) keep the blue"]);
     expect(notes.map((l) => [l.leg, l.text])).toContainEqual(["bx.work", "human: (replaced 12-20 03:02 in create/b) (from create/b, 12-20 03:12, paseo-1ca7841) keep the red"]);
     expect(notes.some((l) => String(l.text).includes("a plain fact"))).toBe(false);
+    expect(notes.some((l) => String(l.text).includes("a done decision"))).toBe(false);
     expect(notes.map((l) => [l.leg, l.text])).toContainEqual(["bx", "human: (from create/b leg old-done, 12-20 03:12, paseo-1ca7841) indented words"]);
     // the open stream with its check; a closed one stays
     expect(added.filter((l) => l.kind === "open")).toEqual([expect.objectContaining({ stream: "bx.work.ship", leg: "bx.work", check: "test -f /nonexistent" })]);

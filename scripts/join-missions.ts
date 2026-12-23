@@ -11,7 +11,7 @@
 // its open streams (the home the road gives them: src/mission/ledger-cmds.ts homeOf) with their checks. An old parent
 // stays by its order and by name in the text: the road nests one level. A note keeps its line time and the order of its
 // ledger, and its first writer and time go in its text after its kind word, so the recall reads it as before; a human:
-// or decided: note of a done leg goes on <prefix>.
+// note of a done leg goes on <prefix> (its decided: notes stay in the old ledger).
 // What stays: mail (msg, batch, delivered, void: old mail could go out again), claims, done and cut legs, the legs
 // --omit and --keep name, each now leg that the agent --keep-by took or wrote on since it became now, the legs under a
 // leg that stays, and the parent of a leg that stays.
@@ -253,14 +253,15 @@ try {
       if (clash) die(`${into} has its own leg ${nu(l.id)}, or one from an older life of ${src.key} ${l.id}. Give one of them another name by hand.`);
     }
     if (target.some((r) => r.o.kind === "leg" && r.o.leg === src.prefix) && !history(src.prefix).some((r) => S(r.o.from) === `${src.key}#join`)) die(`${into} has its own leg ${src.prefix}`);
-    // the human: and decided: notes of done legs, on the parent; the notes of the legs that move; all in ledger order.
+    // the human: notes of done legs, on the parent (their decided: notes stay readable in the old ledger: the lead,
+    // 12-23, to keep the recall small); every note of the legs that move; all in ledger order.
     // A human: note a newer one replaced keeps no kind word in front; a "(replaces T)" names its mission: the recall of
     // the road hides the same notes as before and never one of the road's own.
     const doneOf = new Map(legs.filter((l) => l.state === "done").map((l) => [l.id, l])), gone = goneIn(rows);
     const kindOf = (o: Line) => (KIND.exec(S(o.text).trimStart())?.[1] ?? "").toLowerCase();
     const want = rows.filter((r) => r.o.kind === "note" && (
       (goIds.has(S(r.o.leg)) && r.n > (byId.get(S(r.o.leg))?.seg ?? Infinity))
-      || (doneOf.has(S(r.o.leg)) && r.n > (doneOf.get(S(r.o.leg))?.seg ?? Infinity) && ["human", "decided"].includes(kindOf(r.o)))));
+      || (doneOf.has(S(r.o.leg)) && r.n > (doneOf.get(S(r.o.leg))?.seg ?? Infinity) && kindOf(r.o) === "human")));
     if (go.length > 0 || moved.length > 0 || want.length > 0) {
       const end = byId.get("end");
       reserve(src.prefix);
