@@ -1,3 +1,4 @@
+import { noMail } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
 // The commands that start, talk to and end leads: start, new, send, retire, adopt, reporter.
@@ -9,7 +10,7 @@ import { keyOf, lsRows, wsFind } from "./agents.ts";
 import { activeClaims } from "./claims.ts";
 import { heartbeatOuts, LIMIT, pickAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
-import { actor, agentIndex, agentRecords, checkoutOf, hostNote, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
+import { callerMission, actor, agentIndex, agentRecords, checkoutOf, hostNote, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, ids, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { hasData, lstate, readLedger, readLines } from "./ledger.ts";
@@ -20,7 +21,7 @@ import { TABLES, text } from "./text.ts";
 import { pageText } from "./doer-cap.ts";
 import { canHost, placeHost, TAKES_SYSTEM } from "./place.ts";
 import { doersToRetire } from "./pair.ts";
-import { gate } from "./who.ts";
+import { gate, whoCalls } from "./who.ts";
 import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PaseoPort, PortAgent, PortPlan } from "./types.ts";
 
 /** The leads of a mission, as "paseo ls" lists them. */
@@ -1129,7 +1130,7 @@ export const cmdNew = operation({
  *  next turn (quiet-mail, the human 12-23); off, every send goes at once. Text that is only an ack is refused. */
 export const cmdSend = operation({
   label: "cmd.send",
-  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, append, actor, lfile, readLines, mailOf, mailBlock, ackOnly, ids },
+  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, callerMission, whoCalls, append, actor, lfile, readLines, mailOf, mailBlock, ackOnly, ids },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), agentId = d.caller.agentId, target = d.split.run({ input: a[0] });
     let own = false, fyi = false, now = false; const rest: string[] = [];
@@ -1142,6 +1143,15 @@ export const cmdSend = operation({
     const remote = d.caller.remote;
     const records = agentId && !remote ? d.agentRecords.run({ input: { id: agentId, exact: true } }) : [];
     const refuse = (message: string): never => { throw new Die(message); };
+    if (d.caller.farDoer) throw new Die(noMail);
+    // A helper on a Doer line is also a doer. Resolve its own checkout, even for a send to a different project.
+    if (records.length === 1 && t.get(records[0]?.labels, "role") !== "lead") {
+      const key = d.callerMission.run();
+      if (/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(key)) {
+        const source = d.split.run({ input: key });
+        if (d.whoCalls.run({ input: source }).role === "doer") throw new Die(noMail);
+      }
+    }
     const me = await leadSource(records, remote?.mission, agentId, async () => (await d.paseo.get().open()).agents("all"), refuse);
     const note = coordination(me, target, txt, { own, fyi, now, remote: !!remote });
     const m = note ? d.split.run({ input: `${target.p}/reporter` }) : target;

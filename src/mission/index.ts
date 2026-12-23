@@ -56,7 +56,7 @@ const main = operation({
         case "open": case "log": case "close": await d.ladd.run({ input: { kind: c === "log" ? "step" : c, argv: a } }); break;
         case "ledger": await d.cmdLedger.run({ input: a }); break;
         case "leg": if (a[0] === "show") d.cmdLegShow.run({ input: a.slice(1) }); else await d.cmdLeg.run({ input: a }); break;
-        case "note": await h.refreshDoer?.(); d.cmdNote.run({ input: a }); break;
+        case "note": await d.cmdNote.run({ input: a }); break;
         case "road": d.cmdRoad.run({ input: a }); break;
         case "rules": d.cmdRules.run({ input: a }); break;
         case "news": code = await d.cmdNews.run({ input: a }); break;

@@ -65,6 +65,8 @@ test("a remote doer under a home lead writes only while its separate grant and l
     expect(await post("open", { mission, leg:"build", stream:"build.1", text:"docs" })).toBe(true);
     expect(await post("log", { mission, stream:"build.1", text:"done" })).toBe(true);
     expect(await post("close", { mission, stream:"build.1", text:"docs" })).toBe(true);
+    expect(await post("leg", { mission, leg: "build", state: "done" })).toBe(false);
+    expect(await post("send", { mission: "p/other", text: "please reply" })).toBe(false);
     // The home daemon returns unarchived doers at rest. They still occupy their slots.
     for (const host of ["home", "beside"]) {
       roster = [home[0]!, { ...home[1]!, host, status: "closed" }, home[2]!, me];

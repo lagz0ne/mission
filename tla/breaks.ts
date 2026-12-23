@@ -18,6 +18,13 @@ const MAIL = "src/mission/mail.ts";
 const HOSTS = "app/src/paseo/hosts.ts";
 
 export const breaks: readonly Break[] = [
+  { model: "mediator", rule: "neverSilent", file: "shared/review.ts", old: "!busy && !blocked", next: "busy && !blocked" },
+  { model: "mediator", rule: "doneIsGood", file: "shared/review.ts", old: "ready && passed && !blocked", next: "ready && !blocked" },
+  { model: "mediator", rule: "cutNotPushed", file: "shared/review.ts", old: "state === \"now\" && own", next: "state !== \"next\" && own" },
+  { model: "mediator", rule: "fresh", file: "shared/review.ts", old: "state === \"next\" && !blocked", next: "state !== \"cut\" && !blocked" },
+  { model: "mediator", rule: "doneFits", file: "shared/review.ts", old: "if (l.state === \"done\") pending.add(l.leg);", next: "if (l.state === \"ask\") pending.add(l.leg);" },
+  { model: "mediator", rule: "wordSeen", file: "shared/review.ts", old: "next(id, prior.task ?? old?.text, \"now\", \"building\")", next: "next(id, prior.task ?? old?.text, \"done\", \"building\")" },
+  { model: "mediator", rule: "baseFirst", file: "shared/review.ts", old: "dependencies(l.waits).includes(base)", next: "false" },
   { model: "doer-cap", rule: "oldestWrites", file: PAIR, old: "if (i <= 0) return \"\";", next: "if (i < 0) return \"\";" },
   { model: "doer-cap", rule: "secondNeedsName", file: PAIR, old: "if (assigned(page, all, i))", next: "if (i === 1 || assigned(page, all, i))" },
   { model: "doer-cap", rule: "thirdNeedsName", file: PAIR, old: "if (assigned(page, all, i))", next: "if (i === 2 || assigned(page, all, i))" },

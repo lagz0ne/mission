@@ -1,3 +1,4 @@
+import { mark, noDone } from "../../shared/review.ts";
 import { pageIds } from "../../shared/doer-slots.ts";
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md): the caller's role in a mission, by
 // birth, not by a label it can set on itself. mission start tags its lead (Paseo metadata mission.key, server/core
@@ -8,7 +9,7 @@ import { pageIds } from "../../shared/doer-slots.ts";
 import { basename, join } from "node:path";
 
 import { type Ctx, actor, agentFiles, agentRecord, die, lfile, localCap, missionLeads } from "./ctx.ts";
-import { type Line, legs, lstate, proven, readLedger } from "./ledger.ts";
+import { type Line, legs, readLedger } from "./ledger.ts";
 import { pageText } from "./pair.ts";
 
 export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "other"; why: string }
@@ -106,7 +107,7 @@ export function recordOf(c: Ctx, id: string): Record<string, any> | null {
  *  whether it gave a text of its own. */
 export interface Act { cmd: string; state?: string; flags?: string[]; leg?: string; text?: string; streamLeg?: string }
 export const NEED: Record<string, 0 | 1 | 2 | 3> = {
-  log: 0, "log --check": 1, "log --leg": 1, open: 1, close: 1, claim: 1, free: 1, "leg now": 1, "leg done": 1,
+  log: 0, "log --check": 1, "log --leg": 1, open: 1, close: 1, claim: 1, free: 1, "leg now": 1, "leg done": 2,
   "leg next": 2, "leg ask": 2, "leg cut": 2, "leg --after": 2, "leg --waits": 2, "leg --under": 2, "leg add": 2, "ledger --verify": 2, inbox: 2,
   "doer start": 2, "doer stop": 2, "doer set": 2, "doer answer": 2,
   retire: 3,
@@ -125,6 +126,7 @@ export function needOf(a: Act): { key: string; need: 0 | 1 | 2 | 3 } {
 /** "" when the caller's level is enough, else the one line that refuses it, with the next step. */
 export function levelSays(w: Who, key: string, a: Act): string {
   const n = needOf(a);
+  if (w.role === "doer" && a.cmd === "leg" && a.state === "done") return noDone(key, a.leg ?? "<leg>");
   if (w.level >= n.need) return "";
   if (n.need === 3) return `only the human may ${WHAT[n.key] ?? n.key} ${key}. Ask the human.`;
   if (w.role === "doer") return `a doer cannot ${WHAT[n.key] ?? n.key} of ${key}. Put it in your report to the lead.`;
@@ -142,24 +144,18 @@ function tookLine(lines: readonly Line[], id: string): Line | null {
 /** The owner of a leg: the writer of the line that made it now, while it is now; else "". */
 export const ownerOf = (lines: readonly Line[], id: string): string => String(tookLine(lines, id)?.by ?? "");
 
-/** A doer's own rules: now takes a next leg that is ready, as it is; done only on its own leg with a passing check;
+/** A doer's own rules: now takes a next leg that is ready, as it is; the lead alone sets done;
  *  open, close, claim and free only on a leg it took. "" when it may. */
 export function doerSays(key: string, a: Act, lines: readonly Line[], me: string): string {
   const id = a.leg ?? "", L = legs(lines), g = L.find((l) => l.leg === id), owner = ownerOf(lines, id);
-  const notMine = `${id} is not yours (its owner: ${owner || "none"}): ${WHAT[a.cmd === "leg" ? `leg ${a.state}` : a.cmd] ?? a.cmd} only on a leg you took with now.`;
   if (a.cmd === "leg" && a.state === "now") {
+    if (mark(a.text)) return "";
     if (!g) return `${id} is not on the road of ${key}: a doer takes only a leg that is there. Put it in your report to the lead.`;
     if (g.state !== "next") return `${id} is ${g.state}: a doer takes only a next leg. See the next legs: mission road ${key}`;
     // waits: one leg, or legs with commas (as src/mission writes them)
-    const ws = (g.waits ?? "").split(",").map((x) => x.trim()).filter((x) => x !== ""), w = L.find((l) => ws.includes(l.leg) && l.state !== "done");
+    const ws = (g.waits ?? "").split(",").map((x) => x.trim()).filter((x) => x !== ""), w = L.find((l) => ws.includes(l.leg) && l.state !== "done" && l.state !== "cut");
     if (w) return `${id} waits on ${w.leg} (${w.state}): not ready. Take another next leg, or tell the lead.`;
     return a.text && a.text !== g.text ? `a doer takes a leg as it is: give no text. Put a change in your report to the lead.` : "";
-  }
-  if (a.cmd === "leg" && a.state === "done") {
-    if (owner !== me) return notMine;
-    // a check that passed since the doer took the leg: not one of an earlier life of it
-    const since = String(tookLine(lines, id)?.t ?? "");
-    return proven(lstate(lines).filter((x) => x.res_at >= since), id) ? "" : `${id} has no passing check yet: close a stream on it with a check that passes (--check "<cmd>"), then mark it done.`;
   }
   const kind = a.cmd === "log" && (a.flags ?? []).length > 0 ? `log ${(a.flags ?? [])[0]}` : a.cmd;
   if (!["open", "close", "claim", "free", "log --check", "log --leg"].includes(kind)) return "";

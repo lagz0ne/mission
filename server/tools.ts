@@ -39,9 +39,11 @@ export const TOOLS: ToolSpec[] = [
   tool("ledger", "The open streams of a mission. verify: run the check of each open stream now and write the results. all: closed streams too.",
     { mission: M, verify: flag("Run each check now and write the result"), all: flag("Show closed streams too") }, (i) => [i.mission, ...on("--verify", i.verify), ...on("--all", i.all)]),
   tool("open", "Open a stream in the ledger of your mission: a new task, slice, ship or design round. The tool runs the check now; a check that passes before the work is refused.", STREAM, streamArgs),
+  tool("note", "Save a fact or human correction on one leg. The lead records approved changes with decided: mission changed.",
+    { mission: M, leg: z.string(), text: z.string() }, (i) => [i.mission, i.leg, i.text]),
   tool("log", "Add a line to an open stream of your mission (a job started, a ship queued, a wait on the human), or a note of the mission with stream \"-\".", STREAM, streamArgs),
   tool("close", "Close a stream of your mission, with the reason (a sha or a task id). The tool runs its check and writes the result.", STREAM, streamArgs),
-  tool("leg", "Set a leg of the road of your mission: done (shipped), now (in work), next (not started), ask (waits on the human) or cut (off the road).",
+  tool("leg", "Only the lead marks done after checking the ready SHA. A doer takes next with now, checks shipping <sha> before pushing, then reports ready for check <sha> with now. Set a leg of the road of your mission: done (shipped), now (in work), next (not started), ask (waits on the human) or cut (off the road).",
     { mission: M, leg: z.string().describe("The leg: a-z 0-9 . _ - (such as p6, slice-6)"), state: z.string().describe("done, now, next, ask or cut"),
       text: z.string().optional().describe("What this leg is, short; with the sha when done. Left out: the text stays"), after: z.string().optional().describe("Put the leg behind this leg"),
       waits: z.string().optional().describe("The ask leg this leg waits on: its answer moves this leg. An empty text clears it"),
@@ -88,7 +90,7 @@ export const TOOLS: ToolSpec[] = [
 export async function runTool(spec: ToolSpec, input: unknown, agentId: string, deps: Omit<Deps, "agentId">): Promise<{ text: string; isError: boolean }> {
   // send runs on the app, as the bin's send: its mark, flags and shadow lines (mission-mediator; codex review 12-17)
   // inbox and a leg --under are the app's alone (roles-build.3: every lead command has its tool)
-  const argv = spec.argv(input), run = spec.command === "send" || spec.command === "inbox" || (spec.command === "leg" && argv.includes("--under")) ? runOnApp : runCli;
+  const argv = spec.argv(input), run = spec.command === "note" || spec.command === "send" || spec.command === "inbox" || (spec.command === "leg" && argv.includes("--under")) ? runOnApp : runCli;
   const r = await run([spec.command, ...argv], { ...deps, agentId });
   return { text: r.stdout + r.stderr, isError: r.code !== 0 };
 }

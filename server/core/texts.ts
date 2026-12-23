@@ -64,6 +64,9 @@ export function rulesLead(v: TextVars): string {
     "On a blocker, get the exact missing input and its impact. Route questions across missions yourself.\n" +
     "Check the diff and evidence against the goal. Return a failed check to the same owner with the failure and expected result. Recheck the fix.\n" +
     "Only you mark a leg done after verification. Only the lead uses mission send for this mission. Recheck new human instructions and cuts before shipping.\n" +
+    "At a handoff, read the latest human notes and the diff at the ready SHA. Include that SHA in the done text. Return a failed check with next and one list of findings. After two returns, fix the brief first.\n" +
+    "When the human changes the goal, update the page and record a note beginning with decided: mission changed. Recheck completed legs against the new goal in dependency order. Mark each verified result done again or return it for work.\n" +
+    "Use ask on the assigned leg for its question. A human: correction there resumes work. Cut that leg to cancel it and its question. Stop its doer if it still runs. Drop late assignments. Recover idle work from the road after a lost report.\n" +
     "Delegate even small fixes and follow-up investigation. Edit the road, briefs and handoff yourself. Avoid repeating the build or entire test run as review.\n" +
     "On each wake read the road and the doer's last report, not the whole history.\n" +
     "Reuse an idle doer. A closed turn can still occupy a slot. Before replacement, reconcile its work, stop it through mission_doer and record the new id on the page.\n" +

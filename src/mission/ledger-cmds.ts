@@ -1,10 +1,11 @@
+import { evidence, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
 
 import { accountWait } from "./account-wait.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
-import { cfg, host, names } from "./deps.ts";
+import { caller, cfg, host, names } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
 import { landed } from "./landed.ts";
@@ -19,8 +20,8 @@ import { gate } from "./who.ts";
 export const append = operation({
   label: "ledger.append",
   depends: { host: host.required },
-  run: ({ host }, { input }: { input: { file: string; line: Record<string, unknown> } }): void => {
-    host.get().append(input.file, JSON.stringify(input.line).replace(/\x7f/g, "\\" + "u007f") + "\n");
+  run: ({ host }, { input }: { input: { file: string; line: Record<string, unknown>; changes?: Record<string, unknown>[] } }): void => {
+    host.get().append(input.file, (input.changes ?? [input.line]).map(l => JSON.stringify(l)).join("\n").replace(/\x7f/g, "\\" + "u007f") + "\n");
   },
 });
 
@@ -254,7 +255,7 @@ export const missionPage = operation({
 /** leg <project/slug> <leg> done|now|next|ask|cut "<what>" [--after <leg>] [--waits <leg>[,<leg>]] [--under <leg>] */
 export const cmdLeg = operation({
   label: "cmd.leg",
-  depends: { host: host.required, text, split, lfile, readLedger, legs, legSpan, lstate, scope, gate, append, actor, missionPage },
+  depends: { host: host.required, text, split, lfile, readLedger, legs, legSpan, lstate, proven, scope, gate, append, actor, caller, cfg, missionPage },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, m = d.split.run({ input: a[0] });
     const id = a[1], state = a[2];
@@ -321,20 +322,20 @@ export const cmdLeg = operation({
     // a leg that is not on the road yet is added: the lead's (roles.md), whatever its state
     const act = { cmd: "leg", state, leg: id, text: a[3] ?? "", flags: [...(all.some((l) => l.leg === id) ? [] : ["add"]), ...(after !== "" ? ["--after"] : []), ...(waits !== undefined ? ["--waits"] : []), ...(under !== undefined ? ["--under"] : [])] };
     const line = { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "leg", leg: id, state, text: txt, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}), ...(under !== undefined ? { under } : {}) };
-    // a doer's now is one atomic step: under the road's lock, the leg is still next with no owner, so one doer wins
-    if (d.gate.run({ input: { m, a: act } }).role === "doer" && (state === "now" || d.host.get().refreshDoer)) {
-      const free = await d.host.get().flock(`${f}.road.lock`, 20);
-      if (free === "busy") throw new Die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`);
-      try {
-        await d.host.get().refreshDoer?.();
-        d.gate.run({ input: { m, a: act } });
-        if (!act.text) {
-          const current = d.legs.run({ input: d.readLedger.run({ input: f }) }).find(l => l.leg === id);
-          if (!current || t.S(current.text).replace(/\n+$/, "") !== line.text) throw new Die("the leg changed while waiting. Read the road and try again.");
-        }
-        d.append.run({ input: { file: f, line } });
-      } finally { await free(); }
-    } else d.append.run({ input: { file: f, line } });
+    // All road edits share the take lock. A cut, assignment or correction invalidates a waiting writer.
+    d.gate.run({ input: { m, a: act } });
+    d.host.get().mkdir(posix.dirname(f));
+    const free = await d.host.get().flock(`${f}.road.lock`, 20);
+    if (free === "busy") throw new Die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`);
+    try {
+      await d.host.get().refreshDoer?.();
+      const role = d.gate.run({ input: { m, a: act } }).role;
+      const current = d.readLedger.run({ input: f });
+      if (current.length !== lines.length) throw new Die("the leg changed while waiting. Read the road and try again.");
+      const changes = transition(current, all, line, role, d.caller.agentId, () =>
+        d.proven.run({ input: { st: d.lstate.run({ input: evidence(current, id) }).filter(x => !x.open), leg: id } }), why => { throw new Die(why); }, d.cfg.mediator === "on");
+      d.append.run({ input: { file: f, line, changes } });
+    } finally { await free(); }
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}${under ? `, under ${under}` : ""}\n`);
     // a leg that goes now: its 2 newest notes of this life, so the lead starts from what it learned (note-kinds, 12-04)
     if (state === "now") {
@@ -429,8 +430,8 @@ export const cmdLeg = operation({
  *  binary shows), kept on a leg of the road. A ledger line with no stream: stream and road readers pass over it. */
 export const cmdNote = operation({
   label: "cmd.note",
-  depends: { host: host.required, text, split, lfile, readLedger, legs, scope, gate, append, actor },
-  run: (d, { input: a, clock }: Operation.Ctx<string[]>): void => {
+  depends: { host: host.required, text, split, lfile, readLedger, legs, scope, gate, append, actor, caller },
+  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, m = d.split.run({ input: a[0] });
     const id = a[1], txt = a[2] ?? "";
     if (id === undefined) throw new Die("give <leg>, such as p6");
@@ -438,14 +439,23 @@ export const cmdNote = operation({
     if (a.length > 3) throw new Die(`unknown: ${a[3]}`);
     if ([...txt].length > NOTE_MAX) throw new Die(`a note is at most ${NOTE_MAX} signs: put long output in a file and note its path`);
     d.scope.run({ input: m });
-    d.gate.run({ input: { m, a: { cmd: "note", leg: id } } });
-    const f = d.lfile.run({ input: m }), lines = d.readLedger.run({ input: f });
-    const g = d.legs.run({ input: lines }).find((l) => l.leg === id);
-    if (!g) throw new Die(`no leg ${id} on the road`);
-    if (g.state === "cut") throw new Die(`leg ${id} is cut: put the note on a leg of the road`);
-    d.append.run({ input: { file: f, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "note", leg: id, text: txt } } });
-    const n = lines.filter((l) => l.kind === "note" && l.leg === id).length + 1;
-    d.host.get().out(`note ${m.p}/${m.s}: ${id} (${n} ${n === 1 ? "note" : "notes"})\n`);
+    const f = d.lfile.run({ input: m });
+    if (!d.host.get().exists(f)) throw new Die(`no leg ${id} on the road`);
+    const free = await d.host.get().flock(`${f}.road.lock`, 20);
+    if (free === "busy") throw new Die("the road is busy. Try again.");
+    try {
+      await d.host.get().refreshDoer?.();
+      const role = d.gate.run({ input: { m, a: { cmd: "note", leg: id } } }).role;
+      const lines = d.readLedger.run({ input: f });
+      const g = d.legs.run({ input: lines }).find((l) => l.leg === id);
+      if (!g) throw new Die(`no leg ${id} on the road`);
+      if (g.state === "cut") throw new Die(`leg ${id} is cut: put the note on a leg of the road`);
+      const line = { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "note", leg: id, text: txt };
+      const changes = transition(lines, d.legs.run({ input: lines }), line, role, d.caller.agentId, () => false, why => { throw new Die(why); });
+      d.append.run({ input: { file: f, line, changes } });
+      const n = lines.filter((l) => l.kind === "note" && l.leg === id).length + 1;
+      d.host.get().out(`note ${m.p}/${m.s}: ${id} (${n} ${n === 1 ? "note" : "notes"})\n`);
+    } finally { await free(); }
   },
 });
 

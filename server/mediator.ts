@@ -1,3 +1,4 @@
+import { reviewWatch, track, type WatchRoad } from "./review-watch.ts";
 // The mediator (docs/missions/mission-mediator.md, Design 2-9), beside the rotation keeper in the lead MCP of the home
 // daemon. Each look it reads what was added to each ledger since the last look (the whole ledger at its start, so held
 // notes and unfinished deliveries come back after a restart) and, per receiver:
@@ -112,14 +113,15 @@ export interface KeepMail {
 /** Starts the mediator. look: one look now (the tests call it); it gives the number of sends Paseo took. */
 export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () => void } {
   const now = o.now ?? Date.now;
+  const watch = reviewWatch(now, o.say);
   const updates = managerUpdates(o.ledgerDir, now, o.say);
   // per ledger: how far it was read, the piece of a line not yet ended, and its mail lines
-  const read = new Map<string, { off: number; rest: string; lines: Line[]; changes: Changes; ino: number }>();
+  const read = new Map<string, { off: number; rest: string; lines: Line[]; changes: Changes; road: WatchRoad; ino: number }>();
   const grow = (f: string): Line[] => {
     const stat = statSync(f, { throwIfNoEntry: false }), size = stat?.size ?? 0, ino = stat?.ino ?? 0;
     let r = read.get(f);
     // a ledger that got shorter was written again: read it from the start
-    if (!r || size < r.off || r.ino !== ino) { r = { off: 0, rest: "", lines: [], ino, changes: { count: 0, time: 0 } }; read.set(f, r); }
+    if (!r || size < r.off || r.ino !== ino) { r = { off: 0, rest: "", lines: [], ino, road: new Map(), changes: { count: 0, time: 0 } }; read.set(f, r); }
     if (size > r.off) {
       const fd = openSync(f, "r");
       try {
@@ -135,6 +137,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
             const v: unknown = JSON.parse(l);
             if (!v || typeof v !== "object" || Array.isArray(v)) continue;
             if (mail) r.lines.push(v as Line);
+            track(r.road, v as Line);
             observe(r.changes, f.endsWith("/reporter.jsonl"), v as Line);
           } catch { /* not a line of JSON */ }
         }
@@ -345,6 +348,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       for (const {key, file} of files) {
         const r = read.get(file);
         if (r) changes.set(key, r.changes);
+        if (mode === "on" && r && !r.rest) sent += await watch(key, file, r.off, r.ino, r.road, open);
       }
       sent += await updates(mode === "on", changes, open);
     } finally {

@@ -1,6 +1,7 @@
+import { evidence, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.ts";
 import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, sl, sortBy } from "./jq.ts";
 import { notLanded, notLandedLine } from "./landed.ts";
@@ -159,7 +160,7 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
     else if (rest[i] === "--waits") waits = rest[i + 1] ?? die('give the ask leg it waits on ("" to clear)');
     else die(`unknown: ${rest[i]}`);
   }
-  const f = lfile(c, m), all = legs(readLedger(f));
+  const f = lfile(c, m), lines = readLedger(f), all = legs(lines);
   if (text === "") text = all.filter((l) => l.leg === id).map((l) => S(l.text)).join("\n").replace(/\n+$/, "");
   if (text === "") die("give the text: what this leg is, short");
   if (after !== "" && !all.some((l) => l.leg === after)) die(`no leg ${after} on the road`);
@@ -168,11 +169,16 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
   // a leg that is not on the road yet is added: the lead's (roles.md), whatever its state
   const act = { cmd: "leg", state, leg: id, text: a[3] ?? "", flags: [...(all.some((l) => l.leg === id) ? [] : ["add"]), ...(after !== "" ? ["--after"] : []), ...(waits !== undefined ? ["--waits"] : [])] };
   const line = { t: iso(c.now()), by: actor(c), kind: "leg", leg: id, state, text, ...(after !== "" ? { after } : {}), ...(waits !== undefined ? { waits } : {}) };
-  // a doer's now is one atomic step: under the road's lock, the leg is still next with no owner, so one doer wins
-  if (gate(c, m, act).role === "doer" && state === "now") {
-    const free = await flock(`${f}.road.lock`, 20, () => die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`));
-    try { gate(c, m, act); append(f, line); } finally { await free(); }
-  } else append(f, line);
+  // Serialize the whole transition with other road edits and corrections.
+  gate(c, m, act);
+  mkdirSync(`${c.cfg.ledgerDir}/${m.p}`, { recursive: true });
+  const free = await flock(`${f}.road.lock`, 20, () => die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`));
+  try {
+    const role = gate(c, m, act).role, current = readLedger(f);
+    if (current.length !== lines.length) die("the leg changed while waiting. Read the road and try again.");
+    const changes = transition(current, all, line, role, c.agentId, () => proven(lstate(evidence(current, id)).filter(x => !x.open), id), die, c.cfg.mediator === "on");
+    appendLines(f, changes.map(jline).join(""));
+  } finally { await free(); }
   c.w(`road ${m.p}/${m.s}: ${id} ${state}`);
   // leg six (12-08): a --waits on a leg that is no ask moves nothing; a leg that starts while its ask is open brings it back
   const wk = waits ? all.find((l) => l.leg === waits) : undefined;

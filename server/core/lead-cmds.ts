@@ -1,3 +1,4 @@
+import { noMail } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
 // The commands that talk to Paseo about leads: start, new, send, status, list, retire, adopt, reporter.
@@ -8,12 +9,12 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { join } from "node:path";
 import { contextTokens } from "./budget.ts";
 import { agentRecordsLike, activeClaims } from "./claims.ts";
-import { actor, agentRecord, agentRecords, type Ctx, Die, die, lfile, type Mission, quit, split, title, checkoutOf, worktreeMade, worktreeSetup } from "./ctx.ts";
+import { callerMission, actor, agentRecord, agentRecords, type Ctx, Die, die, lfile, type Mission, quit, split, title, checkoutOf, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { collate, cps, iso, padBytes, S, tsvRead } from "./jq.ts";
 import { hasData, legs, lstate, readLedger } from "./ledger.ts";
 import { append, roadShort } from "./ledger-cmds.ts";
 import { flock } from "./lock.ts";
-import { gate } from "./who.ts";
+import { gate, whoCalls } from "./who.ts";
 import { PaseoFail, type PaseoPort, type PortAgent } from "./port.ts";
 import { rules, takeover } from "./rules.ts";
 import { ARCHIVE, SCHEDULE, SEND, table, WS_ARCHIVE } from "./table.ts";
@@ -339,6 +340,11 @@ export async function cmdSend(c: Ctx, a: string[]): Promise<void> {
   const text = flags.find(x => !["--ask", "--now", "--fyi"].includes(x)) || die("give the text");
   if (fyi && now) die("give --fyi or --now, not both");
   const records = c.agentId && !c.linkedMission ? agentRecords(c.cfg, c.agentId) : [];
+  if (c.farDoer) die(noMail);
+  if (records.length === 1 && records[0]?.labels?.role !== "lead") {
+    const key = callerMission(c);
+    if (/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(key) && whoCalls(c, split(c, key)).role === "doer") die(noMail);
+  }
   const me = await leadSource(records, c.linkedMission, c.agentId, async () => (await c.paseo()).agents("all"), die);
   const note = coordination(me, target, text, { own, fyi, now, remote: !!c.linkedMission });
   const m = note ? split(c, `${target.p}/reporter`) : target;

@@ -57,6 +57,24 @@ Leaves out: a lead or a note that changes in the middle of a look, fyi notes (he
 
 Last run: 4654 states, 30075 steps, no rule broken; 5 planted bugs caught.
 
+## mediator
+
+The manager plan's review, delivery and recovery decisions, using the same predicates and ledger transitions as both cores.
+
+- **neverSilent**: a quiet manager can see unblocked open work even if a report was lost.
+- **doneIsGood**: the done gate requires proof and rejects unmet prerequisites.
+- **cutNotPushed**: a cut or reassigned leg fails the pre-push check.
+- **fresh**: late assignments may take only next work.
+- **doneFits**: a changed mission reopens every completion for review.
+- **wordSeen**: the saved correction returns ready or done work to building and answers its question.
+- **baseFirst**: reopening the base sends its completed dependent to recheck.
+
+Bounds: two legs, b depends on a. All five road states for a, both outcomes for proof, ownership and blocking, one incoming event.
+
+Leaves out: actual Git, chat provenance, storage faults and scheduling. The design model separately explores event sequences.
+
+Last run: 40 states, 1601 steps, no rule broken; 7 planted bugs caught.
+
 ## road
 
 The road's legs, as its ledger grows (src/mission/ledger.ts legs, and the plugin's server/core/ledger.ts).
