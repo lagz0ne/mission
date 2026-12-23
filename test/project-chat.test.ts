@@ -95,6 +95,11 @@ for (const core of [true, false]) {
       for (const word of ["Project chat",page,"preferences","sources","secrets","--ask","mission send p/","subagents","queue"]) expect(prompt).toContain(word);
       expect(prompt).not.toContain("Ask the human for the right order");
       expect(prompt).not.toContain("End a turn only");
+      expect(prompt).toContain("Stay silent");
+      expect(prompt).toContain("verified result");
+      expect(prompt).not.toContain("welcome or update");
+      expect(prompt).not.toContain("report to the human has 5 parts");
+      expect(prompt.length).toBeLessThan(2450);
       if (resumed) {
         expect(prompt).toContain("Resume");
         expect(prompt.indexOf("mission board p")).toBeLessThan(prompt.indexOf(page));
