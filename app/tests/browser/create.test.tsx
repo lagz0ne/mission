@@ -722,7 +722,7 @@ test("the Doer is on by default: once the lead is there the app starts the doer,
       project: "mission",
       slug: "paired",
       brief:
-        'The goal of mission/paired: "a pair goal". Your lead writes the mission page first (docs/missions/paired.md). Do not change files until your lead sends you the first leg.',
+        'The goal of mission/paired: "a pair goal". Your lead writes the mission page first, at the top of docs/handoff/paired.md. Do not change files until your lead sends you the first leg.',
     },
   ]);
   await expect

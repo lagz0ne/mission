@@ -345,7 +345,7 @@ const startDoer = operation({
   run: async ({ run, doerArgs, stepTo, tellLead }, { input }) => {
     const { project, slug, goal } = input;
     const key = `${project}/${slug}`;
-    const brief = `The goal of ${key}: "${goal}". Your lead writes the mission page first (docs/missions/${slug}.md). Do not change files until your lead sends you the first leg.`;
+    const brief = `The goal of ${key}: "${goal}". Your lead writes the mission page first, at the top of docs/handoff/${slug}.md. Do not change files until your lead sends you the first leg.`;
     const ran: Ran = await run
       .run({
         input: { command: "start", project, slug, brief, ...doerArgs.run({ input: input.doer }) },

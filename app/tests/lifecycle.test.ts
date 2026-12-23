@@ -89,7 +89,7 @@ test("a new mission runs `mission new` with its goal, as the human, and says wha
   expect(made).toEqual({
     kind: "ran",
     code: 0,
-    out: 'new mission/app ["a box for every leg"] by human\n',
+    out: 'new mission/app ["a box for every leg","--host","here"] by human\n',
     err: "Using workspace w1\n",
   });
 
@@ -196,17 +196,17 @@ test("a new mission that runs long, in the main checkout, says so to `mission ne
   expect(both).toMatchObject({
     kind: "ran",
     code: 0,
-    out: 'new mission/app ["a goal","--long","--main"] by human\n',
+    out: 'new mission/app ["a goal","--long","--main","--host","here"] by human\n',
   });
 
-  // until done, in a worktree: no flag
+  // until done, in a worktree: no flag; Home is always a pin (--host here), so mission new does not place it
   const plain = await tab.run(board.api["mission.run"], {
     input: { ...call, command: "new", goal: "a goal", long: false, main: false },
   });
   expect(plain).toMatchObject({
     kind: "ran",
     code: 0,
-    out: 'new mission/app ["a goal"] by human\n',
+    out: 'new mission/app ["a goal","--host","here"] by human\n',
   });
 
   await tab.close();
@@ -275,7 +275,7 @@ test("a command that keeps saying lines runs on past the item time: each line is
   expect(steady).toMatchObject({
     kind: "ran",
     code: 0,
-    out: 'new mission/steady ["a goal"] by human\n',
+    out: 'new mission/steady ["a goal","--host","here"] by human\n',
   });
   expect(steady.kind === "ran" ? steady.err : "").toContain("item 30 done\n");
 

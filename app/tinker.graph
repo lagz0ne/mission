@@ -308,7 +308,7 @@ lifecycle.argv exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.watch
 lifecycle.doer exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.argv,lifecycle.program} uses{} tree{.flatMap(?:) ?? lifecycle.program lifecycle.argv} own{2} depth{3} reach{4} weight{37}
 lifecycle.goesOn exits{stop,wait} faults{} reads{} writes{} calls{} uses{} tree{if(?:) if(?:)} own{6} depth{2} reach{0} weight{6}
 lifecycle.program exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?? ||} own{2} depth{1} reach{0} weight{2}
-lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.argv,lifecycle.program} uses{} tree{.filter .map ?:(?:) lifecycle.program lifecycle.argv} own{3} depth{3} reach{4} weight{38}
+lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.argv,lifecycle.program} uses{} tree{.filter .map ?:(||) lifecycle.program lifecycle.argv} own{2} depth{3} reach{4} weight{37}
 lifecycle.watch exits{value} faults{} reads{} writes{} calls{lifecycle.goesOn} uses{} tree{while(lifecycle.goesOn && if ?:) catch(if)} own{9} depth{3} reach{1} weight{20}
 page.addProject exits{added,failed} faults{} reads{?} writes{} calls{page.config,page.where} uses{?} tree{page.where if || if page.config if ?:} own{5} depth{3} reach{2} weight{14}
 page.config exits{value} faults{} reads{?} writes{} calls{} uses{?} tree{?? ||(||) ?? catch ?:} own{4} depth{1} reach{0} weight{4}
