@@ -38,6 +38,9 @@ export function Age({ at }: { at: string }) {
 // A line's own menu, held (row-menu.tsx): Base UI's ContextMenu is not start code; until it loads the line is plain.
 const RowMenu = lazy(() => import("./row-menu").then((m) => ({ default: m.RowMenu })));
 
+// Only a lead waiting in a terminal needs the terminal list and name code.
+const TermName = lazy(() => import("@/terms/term-label").then((m) => ({ default: m.TermName })));
+
 // Every leg by name on hover: the tooltip's code is not start code; until it loads the road shows without it.
 const RoadPeek = lazy(() => import("./road-peek").then((m) => ({ default: m.RoadPeek })));
 
@@ -411,12 +414,12 @@ function Key({
         </span>
         <LeadName slug={slug} status={status} state={inTerminal ? "ask" : state} doer={doer} />
         {inTerminal ? (
-          <span
-            role="img"
-            aria-label="Lead waits on you in a terminal"
-            data-lead-waits
-            className="sr-only"
-          />
+          <span data-lead-waits className="ml-1.5 min-w-0 truncate text-xs text-muted-foreground">
+            <span className="sr-only">Lead waits on you in a terminal: </span>
+            <Suspense fallback={null}>
+              <TermName id={inTerminal} />
+            </Suspense>
+          </span>
         ) : null}
       </Link>
       <Marks project={project} slug={slug} quiet />

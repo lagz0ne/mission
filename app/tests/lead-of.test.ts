@@ -89,6 +89,13 @@ test("an old closed lead here never takes the page from the running one on a hos
   });
   expect(pick.same(calm, calm)).toBe(true);
   expect(pick.same(calm, waits)).toBe(false);
+  const next = pick.of({
+    ...base,
+    agents: [{ ...agent("t", "idle"), terminal: { id: "t2", workspace: "w1", name: "next" } }],
+    far: [],
+  });
+  expect(pick.same(waits, next)).toBe(false);
+  expect(pick.said(next).terminal).toBe("t2");
 
   // a retire's lead (retiring) shows over none and over an older closed one; never over an open lead or many
   const none = pick.of({ ...base, agents: [], far: [] });
