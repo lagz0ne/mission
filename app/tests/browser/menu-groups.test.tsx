@@ -1,3 +1,9 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
 import { createScope, operation } from "@tinkered/core";
 import { memory } from "@tinkered/core/testing";
@@ -50,6 +56,9 @@ function Shown() {
         onClick={(event) => event.currentTarget.setAttribute("data-opened", "yes")}
       />
       <MenuGroups
+        open={() => {
+          throw new Error("unexpected chat launch");
+        }}
         groups={groups.active}
         all={groups.all}
         row={(project, slug) => <Row project={project} slug={slug} />}
@@ -101,10 +110,14 @@ const open = async (more: Mission[] = []) => {
   const element = document.createElement("div");
   document.body.append(element);
   const page = createRoot(element);
+  const router = createRouter({
+    routeTree: createRootRoute({ component: Shown }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
   await act(async () =>
     page.render(
       <ScopeProvider scope={tab}>
-        <Shown />
+        <RouterProvider router={router} />
       </ScopeProvider>,
     ),
   );
@@ -248,12 +261,40 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
   await close();
 });
 
-test("a project's head folds its group: a chevron, a click or Enter, aria-expanded, its count; the tab keeps it; the open mission stays", async () => {
+async function fold(one: Element | null, keyboard = false) {
+  if (!(one instanceof HTMLElement)) throw new Error("no project link");
+  one.focus();
+  if (keyboard) await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  else {
+    await act(async () => {
+      one.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 50,
+          clientY: 80,
+        }),
+      );
+    });
+  }
+
+  const item = () =>
+    document.querySelector<HTMLElement>('[role="menu"]:not([data-closed]) [role="menuitem"]');
+  await expect
+    .poll(() => item()?.textContent)
+    .toBe(one.getAttribute("aria-expanded") === "true" ? "Collapse" : "Expand");
+  if (keyboard) {
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+  } else await act(async () => item()?.click());
+  await expect.poll(item).toBeNull();
+}
+
+test("a project's context menu folds by mouse and keyboard, keeps counts and the open mission", async () => {
   localStorage.removeItem("mission.folded");
   const first = await open();
   const toggle = (element: Element, project: string) =>
     element.querySelector<HTMLElement>(
-      `[data-group-of='${project}'] [data-project-head] [data-group-toggle]`,
+      `[data-group-of='${project}'] [data-project-head] [data-project-chat]`,
     );
   const shown = (element: Element, project: string) =>
     [...element.querySelectorAll<HTMLElement>(`[data-group-of='${project}'] [data-mission]`)]
@@ -263,14 +304,8 @@ test("a project's head folds its group: a chevron, a click or Enter, aria-expand
     element.querySelector(`[data-group-of='${project}'] [data-group-count]`)?.textContent ?? null;
 
   await expect.poll(() => toggle(first.element, "gamma"), { timeout: 5000 }).not.toBeNull();
-  // a button by its role, not a <button>: Firefox lets no drag start on a button inside the draggable head
-  const shape = (one: HTMLElement | null) => [
-    one?.tagName,
-    one?.getAttribute("role"),
-    one?.tabIndex,
-  ];
-  expect(shape(toggle(first.element, "gamma"))).toEqual(["SPAN", "button", 0]);
-  // open: every line, no count, the button says it is open and what it folds
+  expect(toggle(first.element, "gamma")?.tagName).toBe("A");
+  expect(toggle(first.element, "gamma")?.getAttribute("href")).toBe("/m/gamma/reporter");
   expect(toggle(first.element, "gamma")?.getAttribute("aria-expanded")).toBe("true");
   expect(toggle(first.element, "gamma")?.getAttribute("aria-controls")).toBe(
     first.element.querySelector("[data-group-of='gamma'] ul")?.id,
@@ -278,17 +313,16 @@ test("a project's head folds its group: a chevron, a click or Enter, aria-expand
   expect(shown(first.element, "gamma")).toEqual(["z"]);
   expect(count(first.element, "gamma")).toBeNull();
 
-  // a click folds gamma: its line hidden, its count shown
-  await act(async () => toggle(first.element, "gamma")?.click());
+  // the menu folds gamma: its line hidden, its count shown
+  await fold(toggle(first.element, "gamma"));
   await expect
     .poll(() => toggle(first.element, "gamma")?.getAttribute("aria-expanded"))
     .toBe("false");
   expect(shown(first.element, "gamma")).toEqual([]);
   expect(count(first.element, "gamma")).toBe("1");
 
-  // Enter on alpha's head folds it too, but the open mission (b) still shows
-  toggle(first.element, "alpha")?.focus();
-  await userEvent.keyboard("{Enter}");
+  // The keyboard menu folds alpha too, but the open mission (b) still shows
+  await fold(toggle(first.element, "alpha"), true);
   await expect
     .poll(() => toggle(first.element, "alpha")?.getAttribute("aria-expanded"))
     .toBe("false");
@@ -296,6 +330,7 @@ test("a project's head folds its group: a chevron, a click or Enter, aria-expand
   expect(count(first.element, "alpha")).toBe("2");
 
   // Alt+Shift+↓ on the focused head still moves the project
+  toggle(first.element, "alpha")?.focus();
   await userEvent.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");
   await expect
     .poll(() =>
@@ -306,14 +341,13 @@ test("a project's head folds its group: a chevron, a click or Enter, aria-expand
     .toEqual(["gamma", "alpha"]);
   await first.close();
 
-  // a new tab keeps what was folded; Space opens gamma again
+  // a new tab keeps what was folded; the menu opens gamma again
   const second = await open();
   await expect
     .poll(() => toggle(second.element, "gamma")?.getAttribute("aria-expanded"), { timeout: 5000 })
     .toBe("false");
   expect(toggle(second.element, "alpha")?.getAttribute("aria-expanded")).toBe("false");
-  toggle(second.element, "gamma")?.focus();
-  await userEvent.keyboard(" ");
+  await fold(toggle(second.element, "gamma"));
   await expect.poll(() => shown(second.element, "gamma")).toEqual(["z"]);
   expect(localStorage.getItem("mission.folded")).toBe(JSON.stringify(["alpha"]));
   await second.close();
@@ -335,7 +369,7 @@ test("a folded group hides the missions that wait on you, and its head counts th
     { ...mission("alpha", "d"), state: "ask", legs: [answered] },
   ]);
   const head = (project: string) =>
-    element.querySelector(`[data-group-of='${project}'] [data-group-toggle]`);
+    element.querySelector(`[data-group-of='${project}'] [data-project-chat]`);
   const shown = (project: string) =>
     [...element.querySelectorAll<HTMLElement>(`[data-group-of='${project}'] [data-mission]`)]
       .filter((one) => one.checkVisibility())
@@ -345,25 +379,23 @@ test("a folded group hides the missions that wait on you, and its head counts th
     .poll(() => element.querySelector("[data-mission='alpha/c']")?.getAttribute("data-state"))
     .toBe("ask");
   // open, the head is its name alone
-  expect(head("alpha")?.getAttribute("aria-label")).toBeNull();
+  expect(head("alpha")?.getAttribute("aria-label")).toBe("Project chat for alpha");
 
   // Folded, only the open mission stays. The head counts hidden asks.
-  await act(async () => {
-    const one = head("alpha");
-    if (one instanceof HTMLElement) one.click();
-  });
+  await fold(head("alpha"));
   await expect.poll(() => shown("alpha")).toEqual(["b"]);
   const asks = element.querySelector("[data-group-of='alpha'] [data-group-asks]");
   expect(asks?.textContent).toBe("1");
   expect(getComputedStyle(asks ?? document.body).color).toBe(computed("text-signal-text").color);
-  expect(head("alpha")?.getAttribute("aria-label")).toBe("alpha, 4 missions, 1 waits on you");
+  expect(head("alpha")?.getAttribute("aria-label")).toBe(
+    "Project chat for alpha, 4 missions, 1 waits on you",
+  );
 
   // one with none that asks: no red count; one mission, said so
-  await act(async () => {
-    const one = head("gamma");
-    if (one instanceof HTMLElement) one.click();
-  });
-  await expect.poll(() => head("gamma")?.getAttribute("aria-label")).toBe("gamma, 1 mission");
+  await fold(head("gamma"));
+  await expect
+    .poll(() => head("gamma")?.getAttribute("aria-label"))
+    .toBe("Project chat for gamma, 1 mission");
   expect(element.querySelector("[data-group-of='gamma'] [data-group-asks]")).toBeNull();
   expect(localStorage.getItem("mission.folded")).toBe(JSON.stringify(["alpha", "gamma"]));
   await close();
@@ -401,9 +433,9 @@ test("a folded head's red count reads AA on the head's band, at rest and focused
   localStorage.removeItem("mission.folded");
   const { element, close } = await open([{ ...mission("alpha", "c"), state: "ask" }]);
   const toggle = () =>
-    element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-group-toggle]");
+    element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-project-chat]");
   await expect.poll(toggle, { timeout: 5000 }).not.toBeNull();
-  await act(async () => toggle()?.click());
+  await fold(toggle());
   await expect
     .poll(() => element.querySelector("[data-group-of='alpha'] [data-group-asks]"))
     .not.toBeNull();
@@ -441,11 +473,11 @@ test("a folded head's red count reads AA on the head's band, at rest and focused
   await close();
 });
 
-test("a held key does not flap a group open and shut: the fold takes the first press only", async () => {
+test("a held Enter cannot fold or unfold the category", async () => {
   localStorage.removeItem("mission.folded");
   const { element, close } = await open();
   const toggle = () =>
-    element.querySelector<HTMLElement>("[data-group-of='gamma'] [data-group-toggle]");
+    element.querySelector<HTMLElement>("[data-group-of='gamma'] [data-project-chat]");
   const press = (repeat: boolean) =>
     act(
       async () =>
@@ -457,7 +489,7 @@ test("a held key does not flap a group open and shut: the fold takes the first p
 
   await press(true);
   expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
-  await press(false);
+  await fold(toggle());
   await expect.poll(() => toggle()?.getAttribute("aria-expanded")).toBe("false");
   await press(true);
   expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
@@ -481,14 +513,14 @@ test("in a folded group, Alt+Shift+↑/↓ leaves the order and focus alone", as
       .filter((one) => one.checkVisibility())
       .map((one) => one.getAttribute("data-mission")?.split("/")[1]);
   const toggle = () =>
-    element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-group-toggle]");
+    element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-project-chat]");
   await expect
     .poll(() => element.querySelector("[data-mission='alpha/d']")?.getAttribute("data-state"), {
       timeout: 5000,
     })
     .toBe("ask");
   expect(items()).toEqual(["a", "b", "c", "d"]);
-  await act(async () => toggle()?.click());
+  await fold(toggle());
   await expect.poll(shown).toEqual(["b"]);
   // folded, the one row it shows (not its last) draws no line under the group's own
   expect(
@@ -516,13 +548,13 @@ test("in a folded group, Alt+Shift+↑/↓ does nothing while a mission retires"
       (one) => one.getAttribute("data-mission")?.split("/")[1],
     );
   const toggle = () =>
-    element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-group-toggle]");
+    element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-project-chat]");
   await expect
     .poll(() => element.querySelector("[data-mission='alpha/d']")?.getAttribute("data-state"), {
       timeout: 5000,
     })
     .toBe("ask");
-  await act(async () => toggle()?.click());
+  await fold(toggle());
   await expect.poll(() => toggle()?.getAttribute("aria-expanded")).toBe("false");
   const link = element.querySelector<HTMLElement>("[data-mission='alpha/b'] a");
   link?.focus();

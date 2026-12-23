@@ -179,8 +179,6 @@ board.stopFromMenu exits{asked} faults{} reads{} writes{board.adminFailed.set} c
 board.waitReady exits{value} faults{} reads{board.making.get,board.newFrom.get,board.newOpen.get,paseo.agents.get} writes{board.newFor.set,board.newFrom.set,board.newOpen.set} calls{board.handOver,board.makeDoer,board.makeStep,board.makeWait} uses{} tree{fn(if board.handOver if) fn(board.makeStep board.makeWait) fn(|| if .map) if(if) if(board.makeStep board.makeDoer if) if board.makeStep if} own{15} depth{5} reach{8} weight{148}
 chats.doerLine.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{chats.doerLines.get} writes{chats.doerLines.set} calls{paseo.bridge.api/agent.timeline} uses{chats.plainLine} tree{?? ?? if paseo.bridge.api/agent.timeline .catch if ?: .map(if(?? ?: ?:) if if .find ?:) .findLast} own{17} depth{3} reach{1} weight{17}
 chats.openReporter exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{?,chats.projectLaunches.get} writes{?,chats.projectLaunches.update} calls{board.api/mission.run} uses{chats.reporters} tree{if && if fn(.update) if(board.api/mission.run .catch(?:) if if(||)) fn(&& if) .then .catch} own{15} depth{3} reach{1} weight{16}
-chats.projectRead exits{value} faults{} reads{} writes{chats.projectSeen.update} calls{} uses{} tree{.update} own{0} depth{1} reach{0} weight{0}
-chats.reporterPreview exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/agent.timeline} uses{chats.plainLine,chats.reporters} tree{|| if paseo.bridge.api/agent.timeline .catch .findLast(||) if if} own{5} depth{1} reach{1} weight{5}
 chats.scratch.make exits{failed,made} faults{} reads{} writes{} calls{} uses{module:node:fs/promises} tree{||(?:) ||(?:) if} own{5} depth{1} reach{0} weight{5}
 chats.scratch.moveToMission exits{opened} faults{} reads{} writes{board.newFrom.set} calls{board.setNewOpen} uses{} tree{board.setNewOpen} own{0} depth{1} reach{1} weight{4}
 chats.scratch.moveToProject exits{failed,moved} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{.find if paseo.bridge.api/daemon.call if if .filter paseo.bridge.api/daemon.call if paseo.bridge.api/daemon.call} own{4} depth{1} reach{1} weight{4}
@@ -703,10 +701,10 @@ view src/chats/brief-more.tsx#WhereItWorks reads{?} runs{}
 view src/chats/brief-more.tsx#WorktreeRow reads{?} runs{}
 view src/chats/chats-screen.tsx#ChatList reads{?} runs{}
 view src/chats/chats-screen.tsx#ScratchGroup reads{?} runs{}
-view src/chats/menu-groups.tsx#FoldToggle reads{} runs{shell.foldGroup}
 view src/chats/menu-groups.tsx#NewIn reads{} runs{board.pickNewFor}
 view src/chats/menu-groups.tsx#ProjectGroup reads{shell.folded.get} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
+view src/chats/menu-groups.tsx#ProjectName reads{} runs{shell.foldGroup}
 view src/chats/mission-chat.tsx#AskBar reads{board.missions.of,chat.openQuestion.get} runs{}
 view src/chats/mission-chat.tsx#AskLine reads{board.unsent.get} runs{}
 view src/chats/mission-chat.tsx#BackToLead reads{} runs{chats.showDoer}
@@ -722,7 +720,7 @@ view src/chats/mission-chat.tsx#DoerScreen reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerSwitch reads{chats.doerShown.get} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerWords reads{paseo.live.farReach.get,paseo.live.reach.get} runs{}
 view src/chats/mission-chat.tsx#Head reads{board.missions.of} runs{shell.setBrief}
-view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{}
+view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{chats.openReporter}
 view src/chats/mission-chat.tsx#MissionPage reads{board.missions.of,board.retiring.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
@@ -733,10 +731,7 @@ view src/chats/mission-chat.tsx#Waits reads{board.missions.of} runs{}
 view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.providers.get,paseo.new.unprovided.get} runs{harness.rows.read,paseo.new.default,paseo.new.pick,paseo.new.providers.load,paseo.new.scratch}
 view src/chats/place-panes.tsx#PlaceFrame reads{shell.panes.get} runs{}
 view src/chats/place-panes.tsx#PlaceMenu reads{shell.menu.get} runs{shell.setMenu}
-view src/chats/project-chat.tsx#Latest reads{?} runs{chats.reporterPreview}
-view src/chats/project-chat.tsx#OpenChat reads{} runs{chats.projectRead}
 view src/chats/project-chat.tsx#ProjectChat reads{?,chats.projectLaunches.get} runs{chats.openReporter}
-view src/chats/project-chat.tsx#ProjectChatRow reads{?} runs{chats.openReporter}
 view src/chats/purposes.tsx#Purposes reads{paseo.agents.get} runs{}
 view src/chats/splitter.tsx#Splitter reads{shell.panes.get} runs{shell.setPane}
 view src/chats/start.tsx#Start reads{?} runs{}
@@ -1026,4 +1021,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{178}
 outside scripts files{17} lines{3540}
-outside tests files{223} lines{49213}
+outside tests files{223} lines{49354}

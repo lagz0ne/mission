@@ -1,22 +1,15 @@
-import { Link } from "@tanstack/react-router";
 import { data, operation, resource, tag } from "@tinkered/core";
 import { useData, useRun } from "@tinkered/react";
-import { useCallback } from "react";
 import { z } from "zod/mini";
 
 import { board } from "@/board";
-import { Age } from "@/board/mission-row";
 import { Button } from "@/components/ui/button";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { ChatActions, ChatBody } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
 import { homes } from "@/paseo/homes";
-import { store } from "@/paseo/state";
-import { selectedRow } from "@/shell/selected";
 import { TopBar } from "@/shell/top-bar";
-
-import { plainLine } from "./pair";
 
 type Picked = Agent | "pending" | "missing" | "ambiguous" | "unverified" | "offline";
 
@@ -84,7 +77,7 @@ const launches = data<Readonly<Record<string, string>>>({
 });
 
 /** Only an explicit click runs this. Keep the request keyed to the project even if the user moves away. */
-const openReporter = operation({
+export const openReporter = operation({
   label: "chats.openReporter",
   input: z.string(),
   depends: {
@@ -136,120 +129,6 @@ const openReporter = operation({
   },
 });
 
-const preview = operation({
-  label: "chats.reporterPreview",
-  input: z.object({ project: z.string(), id: z.string() }),
-  depends: { timeline: bridge.api["agent.timeline"], reporters, plain: plainLine },
-  run: async ({ timeline, reporters, plain }, { input: { project, id } }) => {
-    const picked = reporters.pick(project);
-    if (typeof picked === "string" || picked.id !== id) return;
-    const page = await timeline.run({ input: { agent: id, limit: 20 } }).catch(() => undefined);
-    const last = page?.entries.findLast(
-      ({ item }) => item.type === "assistant_message" || item.type === "user_message",
-    );
-
-    if (!last) return;
-    const value: unknown = Reflect.get(last.item, "text");
-    if (typeof value !== "string") return;
-    return { id, at: last.timestamp, words: plain(value, last.item.type === "assistant_message") };
-  },
-});
-
-/** Record a viewed version per reporter locally, without changing the daemon's attention state. */
-const seen = data<Readonly<Record<string, string>>>({ label: "chats.projectSeen", initial: {} });
-
-const mark = operation({
-  label: "chats.projectRead",
-  input: z.object({ id: z.string(), at: z.string() }),
-  depends: { seen: seen.controller, store },
-  run: ({ seen, store }, { input: { id, at } }) => {
-    seen.update((old) => ({ ...old, [id]: at }));
-    store.setItem("mission.reporter.read." + id, at);
-  },
-});
-
-const readAt = resource({
-  label: "chats.projectReadAt",
-  config: { id: projectName.required },
-  depends: { seen, store },
-  factory: ({ seen, store }, { config }) =>
-    seen[config.id] ?? store.getItem("mission.reporter.read." + config.id),
-});
-
-function Latest({ project, agent }: { project: string; agent: Agent }) {
-  const read = useRun(preview);
-  const viewed = useData(readAt({ id: agent.id }));
-  const load = useCallback(
-    (node: HTMLElement | null) => {
-      if (node) read.run({ input: { project, id: agent.id } });
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- once per agent update
-    },
-    [project, agent.id, agent.updatedAt],
-  );
-
-  const last = read.data;
-  const at = last?.at && Number.isFinite(Date.parse(last.at)) ? last.at : agent.updatedAt;
-  return (
-    <>
-      {agent.attention && viewed !== agent.updatedAt ? (
-        <span
-          aria-label="Unread"
-          role="img"
-          className="size-1.5 shrink-0 rounded-full bg-primary"
-        />
-      ) : null}
-      <span ref={load} className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-        {last?.words}
-      </span>
-      <Age at={at} />
-    </>
-  );
-}
-
-export function ProjectChatRow({ project }: { project: string }) {
-  const picked = useData(current({ project }));
-  const launch = useRun(openReporter);
-  return (
-    <li data-project-chat={project} className={`border-b bg-muted/40 hover:bg-muted/60 ${selectedRow}`}>
-      <Link
-        to="/m/$project/$slug"
-        params={{ project, slug: "reporter" }}
-        preload={false}
-        aria-label={`Project chat for ${project}`}
-        className="flex min-h-10 items-center gap-2 px-4 py-2 text-sm"
-        onClick={(event) => {
-          if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
-            return;
-          }
-          launch.run({ input: project });
-        }}
-      >
-        Project chat
-        {typeof picked === "string" ? null : (
-          <Latest key={picked.id} project={project} agent={picked} />
-        )}
-      </Link>
-    </li>
-  );
-}
-
-function OpenChat({ agent }: { agent: Agent }) {
-  const viewed = useRun(mark);
-  const show = useCallback(
-    (node: HTMLElement | null) => {
-      if (node && !document.hidden) viewed.run({ input: { id: agent.id, at: agent.updatedAt } });
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- a newly viewed version
-    },
-    [agent.id, agent.updatedAt],
-  );
-  return (
-    <>
-      <span ref={show} hidden />
-      <ChatBody agent={agent.id} />
-    </>
-  );
-}
-
 export function ProjectChat({ project, menu }: { project: string; menu: React.ReactNode }) {
   const picked = useData(current({ project }));
   const launch = useRun(openReporter);
@@ -272,7 +151,7 @@ export function ProjectChat({ project, menu }: { project: string; menu: React.Re
         </h1>
       </TopBar>
       {typeof picked !== "string" ? (
-        <OpenChat key={picked.id} agent={picked} />
+        <ChatBody key={picked.id} agent={picked.id} />
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm">
           <p role="status">{message(picked)}</p>

@@ -1,5 +1,7 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
-import { page as browser } from "vite-plus/test/browser";
+import { page as browser, userEvent } from "vite-plus/test/browser";
+
+import { setMenu } from "@/shell/state";
 
 import { click, memoryStore, mission, openMission } from "./mission-screen";
 
@@ -45,7 +47,29 @@ const chat = (element: HTMLElement) =>
   element.querySelector("[data-chat-agent]")?.getAttribute("data-chat-agent");
 
 const row = (element: HTMLElement, project: string) =>
-  element.querySelector<HTMLElement>(`[data-project-chat="${project}"] a`);
+  element.querySelector<HTMLElement>(`a[data-project-chat="${project}"]`);
+
+function expectFits(link: HTMLElement) {
+  const header = link.closest("h3");
+  if (!header) throw new Error("missing header");
+  const plus = header.querySelector("button");
+  if (!plus) throw new Error("missing header controls");
+
+  const box = link.getBoundingClientRect();
+  expect(header.getBoundingClientRect().height).toBe(32);
+  expect(box.height).toBe(header.clientHeight);
+  expect(box.top).toBe(header.getBoundingClientRect().top);
+  expect(box.bottom).toBeLessThanOrEqual(header.getBoundingClientRect().bottom);
+  expect(box.right).toBeLessThanOrEqual(plus.getBoundingClientRect().left);
+
+  const name = link.firstElementChild?.getBoundingClientRect();
+  const slug = header.closest("li")?.querySelector("[data-mission] a")?.getBoundingClientRect();
+  if (!name || !slug) throw new Error("missing project or mission name");
+  const button = plus.getBoundingClientRect();
+  expect(name.left - header.getBoundingClientRect().left).toBe(16);
+  expect(name.left).toBe(slug.left);
+  expect(name.top + name.height / 2).toBe(button.top + button.height / 2);
+}
 
 for (const width of [390, 1280]) {
   test(`Project chat at ${width} launches only on click, keeps the project through a late tag and reuses it`, async () => {
@@ -61,7 +85,12 @@ for (const width of [390, 1280]) {
     expect(asked).toEqual([]);
     expect(element.querySelector('[data-mission="mission/reporter"]')).toBeNull();
     const link = row(element, "create");
-    expect(link?.closest("li")?.previousElementSibling).toBeNull();
+    if (!link) throw new Error("missing category");
+    expect(link.closest("[data-project-head]")).toBeTruthy();
+    expect(link.textContent).toBe("create");
+    expect(link.querySelector("svg")).toBeNull();
+    expect(link.getAttribute("aria-label")).toBe("Project chat for create");
+    expect(element.querySelector("ul [data-project-chat]")).toBeNull();
     await click(link);
     await expect.poll(() => asked).toEqual(["reporter create/reporter"]);
     await expect.poll(() => router.state.location.pathname).toBe("/m/create/reporter");
@@ -73,12 +102,9 @@ for (const width of [390, 1280]) {
     reportersNow([reporter("create", "full-id"), reporter("mission", "other")]);
     await expect.poll(() => chat(element)).toBe("full-id");
     expect(row(element, "create")?.getAttribute("aria-current")).toBe("page");
-    await expect.poll(() => row(element, "create")?.textContent).toContain("Latest project update");
-    expect(row(element, "create")?.querySelector("time")).toBeTruthy();
-    await expect
-      .poll(() => row(element, "create")?.querySelector('[aria-label="Unread"]'))
-      .toBeNull();
-    expect(row(element, "mission")?.querySelector('[aria-label="Unread"]')).toBeTruthy();
+    expect(getComputedStyle(row(element, "create") ?? element).textDecorationLine).toBe("none");
+    expect(row(element, "create")?.textContent).toBe("create");
+    expect(row(element, "create")?.querySelector("time")).toBeNull();
 
     await click(row(element, "mission"));
     await expect.poll(() => chat(element)).toBe("other");
@@ -163,9 +189,11 @@ test("a delayed launch never takes selection back from another project", async (
 
   pending.resolve({ code: 0, out: "other", err: "" });
   reportersNow([other, reporter("create", "full-id")]);
-  await expect.poll(() => row(element, "create")?.textContent).toContain("Latest project update");
+  await pending.promise;
   expect(chat(element)).toBe("other");
   expect(router.state.location.pathname).toBe("/m/mission/reporter");
+  await click(row(element, "create"));
+  await expect.poll(() => chat(element)).toBe("full-id");
   expect(asked).toEqual(["reporter create/reporter"]);
 });
 
@@ -203,7 +231,7 @@ test("an archiving workspace blocks its Project chat", async () => {
   expect(asked).toEqual([]);
 });
 
-test("Project chat uses a subtle tint without an icon and keeps the selected mission color in both themes", async () => {
+test("the category keeps its tint and the selected mission color in both themes", async () => {
   await browser.viewport(1280, 844);
   const screen = await openMission("/m/mission/app#missions", {
     ...base,
@@ -219,10 +247,7 @@ test("Project chat uses a subtle tint without an icon and keeps the selected mis
     if (!item) throw new Error("missing row " + selector);
     return getComputedStyle(item).backgroundColor;
   };
-  const pinned = '[data-project-chat="create"]';
-  expect(element.querySelector(pinned + " svg")).toBeNull();
-  expect(element.querySelector(pinned)?.classList.contains("hover:bg-muted/60")).toBe(true);
-
+  const pinned = '[data-group-of="create"] [data-project-head]';
   const accent = [];
   for (const dark of [false, true]) {
     element.classList.toggle("dark", dark);
@@ -238,4 +263,98 @@ test("Project chat uses a subtle tint without an icon and keeps the selected mis
     element.classList.toggle("dark", dark);
     expect(background(pinned)).toBe(accent[Number(dark)]);
   }
+});
+
+for (const width of [390, 1280]) {
+  test(`Project header at ${width} reserves hold and drag for their own actions, Enter opens the folded project`, async () => {
+    await browser.viewport(width, 844);
+    const screen = await openMission("/m/mission/app#missions", {
+      ...base,
+      store: memoryStore(),
+      reporterRun: async () => ({ code: 1, out: "", err: "test refusal" }),
+    });
+    onTestFinished(screen.close);
+    const { element, asked, router } = screen;
+    await expect.poll(() => row(element, "create")).toBeTruthy();
+    const link = row(element, "create");
+    if (!link) throw new Error("missing project");
+
+    screen.tab.run(setMenu, { input: "open" });
+    await expect.poll(() => link.checkVisibility()).toBe(true);
+    await expect.poll(() => link.getBoundingClientRect().height).toBe(31);
+    expectFits(link);
+    if (width === 1280) {
+      await userEvent.hover(link);
+      expect(link.matches(":hover")).toBe(true);
+      expect(getComputedStyle(link).textDecorationLine).toBe("none");
+    }
+
+    const transfer = new DataTransfer();
+    link.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: transfer }));
+    expect(transfer.getData("application/x-mission-project")).toBe("create");
+    link.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: transfer }));
+    await click(link);
+    expect(router.state.location.pathname).toBe("/m/mission/app");
+    expect(asked).toEqual([]);
+
+    const touch = new Touch({ identifier: 1, target: link, clientX: 50, clientY: 120 });
+    link.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+    if (width === 390) {
+      link.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [touch] }));
+    } else {
+      link.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 50,
+          clientY: 120,
+        }),
+      );
+    }
+    const action = () =>
+      document.querySelector<HTMLElement>('[role="menu"][aria-label="create"] [role="menuitem"]');
+    await expect.poll(() => action()?.textContent).toBe("Collapse");
+    if (width === 390) {
+      link.dispatchEvent(new TouchEvent("touchend", { bubbles: true, changedTouches: [touch] }));
+    }
+    await click(link);
+    await click(action());
+    await expect.poll(() => link.getAttribute("aria-expanded")).toBe("false");
+    await expect.poll(action).toBeNull();
+    expect(link.querySelector("[data-group-count]")?.textContent).toBe("1");
+    expect(asked).toEqual([]);
+    expect(router.state.location.pathname).toBe("/m/mission/app");
+
+    link.focus();
+    expect(document.activeElement).toBe(link);
+    expect(getComputedStyle(link).textDecorationLine).toBe("none");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => asked).toEqual(["reporter create/reporter"]);
+    await expect.poll(() => router.state.location.pathname).toBe("/m/create/reporter");
+    expect(row(element, "create")?.getAttribute("aria-expanded")).toBe("false");
+  });
+}
+
+test("the older section opens the same verified project, including projects only in older missions", async () => {
+  const older = { ...mission("old", []), last: "2024-01-01T00:00:00Z" };
+  const screen = await openMission("/m/mission/app#missions", {
+    ...base,
+    store: memoryStore(),
+    missions: [...base.missions, older, { ...older, project: "past" }],
+    reporters: [reporter("mission", "other"), reporter("past", "full-id")],
+  });
+  onTestFinished(screen.close);
+  const { element, asked } = screen;
+  const more = () => element.querySelector<HTMLElement>('[aria-label="Older missions"]');
+  await expect.poll(more).toBeTruthy();
+  await click(more());
+  await expect.poll(() => row(element, "past")).toBeTruthy();
+  await click(row(element, "past"));
+  await expect.poll(() => chat(element)).toBe("full-id");
+
+  const links = element.querySelectorAll<HTMLElement>('a[data-project-chat="mission"]');
+  expect(links.length).toBe(2);
+  await click(links[1]);
+  await expect.poll(() => chat(element)).toBe("other");
+  expect(asked).toEqual([]);
 });

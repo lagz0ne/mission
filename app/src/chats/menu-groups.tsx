@@ -1,23 +1,23 @@
+import { ContextMenu } from "@base-ui/react/context-menu";
 import autoAnimate from "@formkit/auto-animate";
+import { Link } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
-import { cn } from "cn";
-import { ChevronRight, Plus } from "lucide-react";
-import { Fragment, useId, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Plus } from "lucide-react";
+import { Fragment, useId, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { pickNewFor } from "@/board/new-for";
 import { type Group, moveMission, moveProject } from "@/board/order";
 import { Tip } from "@/components/tip";
+import { selectedRow } from "@/shell/selected";
 import { foldGroup, folded } from "@/shell/state";
 
 // The missions menu in groups by project, each mission at a place that stays (the human, 12-14: "Categorized the menu
 // mission by project, static position and can change position"). As Slack's sidebar sections: a project's name over
 // its missions; a drag moves a mission in its project, or a project among the projects (a line shows where it lands),
 // and so does Alt+Shift+↑/↓ on a focused line or name. The server keeps the order (src/board/order.ts), every tab
-// follows. A drop of a mission onto another project's line is refused: a mission belongs to its project. A head folds
-// its group (the human, 12-16: "the category group of mission on side panel should be collapsable"), as a Linear or
-// Slack sidebar section: its chevron and name are a button (a click, Enter or Space; aria-expanded), its count shows
-// while folded, the tab keeps it (shell.folded); the open mission's line still shows in a folded group (style.css).
+// follows. A drop of a mission onto another project's line is refused: a mission belongs to its project.
+// A project name opens its chat. Its context menu folds the group, keeping counts and the selected mission visible.
 //
 // A line is the menu's own row (`row`, an li with data-mission="<project>/<slug>"): its list listens for the drag
 // and the keys of each line in it, so the row stays as the menu draws it. Its link is what the drag carries.
@@ -71,7 +71,7 @@ const moves = resource({
  * in primary on a faint primary band.
  */
 export const projectHead =
-  "flex h-8 cursor-grab items-center gap-2 border-b bg-primary/5 pr-4 pl-2.5 pt-1 font-mono text-xs font-medium text-primary outline-none select-none active:cursor-grabbing";
+  "flex h-8 cursor-grab items-center border-b bg-primary/5 pr-4 font-mono text-xs font-medium text-primary outline-none select-none active:cursor-grabbing";
 
 /** Where a drop lands on a line, by the pointer's half: a line over it, or under it; the one carried, faded. */
 const drops =
@@ -87,7 +87,6 @@ function ProjectLines({
   project,
   shown,
   full,
-  pinned,
   row,
 }: {
   id: string;
@@ -95,7 +94,6 @@ function ProjectLines({
   project: string;
   shown: readonly string[];
   full: readonly string[];
-  pinned?: ReactNode;
   row: (project: string, slug: string) => ReactNode;
 }) {
   const move = useRun(moveMission);
@@ -154,7 +152,6 @@ function ProjectLines({
         move.run({ input: { project, slug, to: kit.place(full, slug, next, by > 0) } });
       }}
     >
-      {shut ? null : pinned}
       {shown.map((slug) => (
         <Fragment key={slug}>{row(project, slug)}</Fragment>
       ))}
@@ -194,17 +191,15 @@ function NewIn({ project }: { project: string }) {
   );
 }
 
-/**
- * A head's fold: its chevron, its name and, folded, its count of lines, in one button (WAI-ARIA's disclosure). The keys
- * of the head (Alt+Shift+↑/↓) reach it from here; a drag of the head starts on it too.
- */
-function FoldToggle({
+/** Only a fresh pointer press or Enter may activate the link after a hold or drag. */
+function ProjectName({
   project,
   projects,
   lines,
   shut,
   count,
   asks,
+  open,
 }: {
   project: string;
   projects: readonly string[];
@@ -212,52 +207,96 @@ function FoldToggle({
   shut: boolean;
   count: number;
   asks: number;
+  open: (project: string) => void;
 }) {
   const fold = useRun(foldGroup);
+  const link = useRef<HTMLAnchorElement>(null);
+  const head = () => link.current?.closest("h3");
+  const arm = () => head()?.removeAttribute("data-block-chat");
   const flip = () => fold.run({ input: { project, folded: !shut, projects: [...projects] } });
-  /** A folded head's name for a reader: the project, how many missions, how many wait on you. */
   const foldedName = () =>
     `${project}, ${count} ${count === 1 ? "mission" : "missions"}${asks > 0 ? `, ${asks} ${asks === 1 ? "waits" : "wait"} on you` : ""}`;
-  return (
-    // a span with the button's role, not a <button>: Firefox starts no drag on a button inside the draggable head
-    <span
-      role="button"
-      tabIndex={0}
-      data-group-toggle
-      aria-expanded={!shut}
-      aria-controls={lines}
-      aria-label={shut ? foldedName() : undefined}
-      className="flex h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-1 focus-visible:ring-primary active:cursor-grabbing"
-      onClick={flip}
-      onKeyDown={(event) => {
-        // Enter or Space, as a button; Alt+Shift+↑/↓ go on to the head
-        // a held key repeats: only its first press flips the group
-        if ((event.key !== "Enter" && event.key !== " ") || event.repeat) return;
 
-        event.preventDefault();
-        flip();
+  return (
+    <ContextMenu.Root
+      onOpenChange={(shown) => {
+        if (shown) head()?.setAttribute("data-block-chat", "");
       }}
     >
-      <ChevronRight
-        aria-hidden
-        className={cn(
-          "size-3.5 shrink-0 text-primary/60 transition-transform",
-          !shut && "rotate-90",
-        )}
-      />
-      <span className="min-w-0 truncate">{project}</span>
-      {shut ? (
-        <span data-group-count className="shrink-0 font-normal text-primary/60 tabular-nums">
-          {count}
-        </span>
-      ) : null}
-      {/* folded, how many of its missions wait on you, in the red as text */}
-      {shut && asks > 0 ? (
-        <span data-group-asks className="shrink-0 text-signal-text tabular-nums">
-          {asks}
-        </span>
-      ) : null}
-    </span>
+      <ContextMenu.Trigger render={<span />} className="h-full min-w-0 flex-1">
+        <Link
+          ref={link}
+          to="/m/$project/$slug"
+          params={{ project, slug: "reporter" }}
+          preload={false}
+          draggable={false}
+          data-project-chat={project}
+          aria-expanded={!shut}
+          aria-controls={lines}
+          aria-label={`Project chat for ${shut ? foldedName() : project}`}
+          aria-keyshortcuts="Shift+F10"
+          className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm px-4 text-left no-underline outline-none [-webkit-touch-callout:none] focus-visible:inset-ring-1 focus-visible:inset-ring-primary active:cursor-grabbing"
+          onPointerDown={arm}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              if (event.repeat) event.preventDefault();
+              else arm();
+            }
+            if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+            event.preventDefault();
+            const box = event.currentTarget.getBoundingClientRect();
+            event.currentTarget.dispatchEvent(
+              new MouseEvent("contextmenu", {
+                bubbles: true,
+                cancelable: true,
+                clientX: box.left,
+                clientY: box.bottom,
+              }),
+            );
+          }}
+          onClickCapture={(event) => {
+            if (!head()?.hasAttribute("data-block-chat")) return;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onClick={(event) => {
+            if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+              return;
+            }
+            open(project);
+          }}
+        >
+          <span className="min-w-0 truncate">{project}</span>
+          {shut ? (
+            <span data-group-count className="shrink-0 font-normal text-primary/60 tabular-nums">
+              {count}
+            </span>
+          ) : null}
+          {/* folded, how many of its missions wait on you, in the red as text */}
+          {shut && asks > 0 ? (
+            <span data-group-asks className="shrink-0 text-signal-text tabular-nums">
+              {asks}
+            </span>
+          ) : null}
+        </Link>
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Positioner className="z-50 outline-none">
+          <ContextMenu.Popup
+            aria-label={project}
+            className="min-w-40 rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10 outline-none"
+          >
+            <ContextMenu.Item
+              aria-controls={lines}
+              className="flex h-10 cursor-default items-center rounded-md px-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent"
+              onClick={flip}
+            >
+              {shut ? "Expand" : "Collapse"}
+            </ContextMenu.Item>
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
   );
 }
 
@@ -267,14 +306,14 @@ function ProjectGroup({
   full,
   projects,
   allProjects,
-  pinned,
+  open,
   row,
 }: {
   group: Group;
   full: readonly string[];
   projects: readonly string[];
   allProjects: readonly string[];
-  pinned?: ReactNode;
+  open: (project: string) => void;
   row: (project: string, slug: string) => ReactNode;
 }) {
   const lift = useRun(moveProject);
@@ -313,8 +352,9 @@ function ProjectGroup({
       <h3
         data-project-head
         draggable
-        className={projectHead}
+        className={`${projectHead} ${selectedRow}`}
         onDragStart={(event) => {
+          event.currentTarget.setAttribute("data-block-chat", "");
           event.dataTransfer.effectAllowed = "move";
           event.dataTransfer.setData(kind, group.project);
         }}
@@ -332,7 +372,8 @@ function ProjectGroup({
           });
         }}
       >
-        <FoldToggle
+        <ProjectName
+          open={open}
           projects={allProjects}
           project={group.project}
           lines={id}
@@ -346,7 +387,6 @@ function ProjectGroup({
         id={id}
         shut={shut}
         project={group.project}
-        pinned={pinned}
         shown={group.missions}
         full={full}
         row={row}
@@ -362,12 +402,13 @@ function ProjectGroup({
 export function MenuGroups({
   groups,
   all,
-  pinned,
+  open,
   row,
 }: {
   groups: readonly Group[];
   all: readonly Group[];
-  pinned?: (project: string) => ReactNode;
+  open: (project: string) => void;
+
   row: (project: string, slug: string) => ReactNode;
 }) {
   const kit = useResource(moves);
@@ -379,7 +420,7 @@ export function MenuGroups({
       {groups.map((group) => (
         <ProjectGroup
           key={group.project}
-          pinned={pinned?.(group.project)}
+          open={open}
           group={group}
           full={all.find((one) => one.project === group.project)?.missions ?? group.missions}
           projects={projects}

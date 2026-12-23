@@ -60,7 +60,7 @@ import { BriefMore, HowItRuns } from "./brief-more";
 import { MenuGroups } from "./menu-groups";
 import { doerShown, plainLine, showDoer } from "./pair";
 import { PlaceFrame, PlaceMenu } from "./place-panes";
-import { ProjectChat, ProjectChatRow } from "./project-chat";
+import { openReporter, ProjectChat } from "./project-chat";
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
 
@@ -1388,7 +1388,8 @@ function Menu({ lead }: { lead: string }) {
   const fold = useData(menu);
   const shape = fold === "auto" ? (lead ? "split" : "narrow") : fold;
   const groups = useData(groupsOf({}));
-  const pinned = (project: string) => <ProjectChatRow project={project} />;
+  const launch = useRun(openReporter);
+  const open = (project: string) => launch.run({ input: project });
   const row = (project: string, slug: string) => (
     <MissionRow project={project} slug={slug} grouped />
   );
@@ -1413,20 +1414,11 @@ function Menu({ lead }: { lead: string }) {
     >
       {/* in groups by project, each mission at its place (menu-groups.tsx); the older ones, when shown, under their row */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <MenuGroups groups={groups.active} all={groups.all} row={row} pinned={pinned} />
+        <MenuGroups groups={groups.active} all={groups.all} row={row} open={open} />
         <ul>
           <OlderRow hidden={groups.hidden} />
         </ul>
-        <MenuGroups
-          groups={groups.older}
-          all={groups.all}
-          row={row}
-          pinned={(project) =>
-            groups.active.some((one) => one.project === project) ? null : (
-              <ProjectChatRow project={project} />
-            )
-          }
-        />
+        <MenuGroups groups={groups.older} all={groups.all} row={row} open={open} />
       </div>
       {/* why a command from a mission's held menu failed, after the menu shut (src/board/row-menu.tsx) */}
       <AdminFailed />
