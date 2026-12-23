@@ -9,6 +9,8 @@ import { resource } from "@tinkered/core";
 
 import type { Host } from "mission-core/types.ts";
 
+import { appendLines } from "./core/append.ts";
+
 export const disk = resource({
   label: "host.disk",
   factory: (): Host => ({
@@ -19,14 +21,8 @@ export const disk = resource({
     isDir: (p) => { try { return statSync(p).isDirectory(); } catch { return false; } },
     list: (p) => { try { return readdirSync(p); } catch { return null; } },
     realpath: (p) => { try { return realpathSync(p); } catch { return null; } },
-    // a ledger (JSONL) whose last line has no end yet (a write cut off) gets one first, so a new line never runs into it
-    // (quiet-mail, codex round 3)
-    append: (p, text) => {
-      mkdirSync(dirname(p), { recursive: true });
-      let lead = "";
-      if (p.endsWith(".jsonl")) try { const fd = openSync(p, "r"); try { const n = fstatSync(fd).size, last = Buffer.alloc(1); if (n > 0 && readSync(fd, last, 0, 1, n - 1) === 1 && last[0] !== 10) lead = "\n"; } finally { closeSync(fd); } } catch { /* no file yet */ }
-      appendFileSync(p, lead + text);
-    },
+    // a ledger (JSONL) whose last line has no end yet gets one first (server/core/append.ts)
+    append: (p, text) => { if (p.endsWith(".jsonl")) appendLines(p, text); else { mkdirSync(dirname(p), { recursive: true }); appendFileSync(p, text); } },
     write: (p, text) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); },
     mkdir: (p) => { mkdirSync(p, { recursive: true }); },
     stat: (p) => { try { const s = statSync(p); return { mtime: s.mtimeMs, ctime: s.ctimeMs, size: s.size, ino: s.ino }; } catch { return null; } },

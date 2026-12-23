@@ -119,8 +119,8 @@ test("off: a switch that went on while the look ran sends nothing new: the flush
   expect([x.sent, x.lines().filter((l) => l.kind === "batch")]).toEqual([[], []]);
 });
 
-test("off: a delivered line with no end yet, or with its kind spelled with an escape, still counts: the note is not sent again (codex round 3)", async () => {
-  for (const line of [JSON.stringify({ t: iso(1), kind: "delivered", id: "a", via: "turn" }), JSON.stringify({ t: iso(1), kind: "delivered", id: "a" }).replace('"delivered"', '"de\\u006civered"') + "\n"]) {
+test("off: a delivered line with no end yet, or with its kind or its name spelled with an escape, still counts: the note is not sent again (codex round 3)", async () => {
+  for (const line of [JSON.stringify({ t: iso(1), kind: "delivered", id: "a", via: "turn" }), JSON.stringify({ t: iso(1), kind: "delivered", id: "a" }).replace('"delivered"', '"de\\u006civered"') + "\n", JSON.stringify({ t: iso(1), kind: "delivered", id: "a" }).replace('"kind"', '"k\\u0069nd"') + "\n"]) {
     const x = world(), k = x.keeper();
     x.note("a", 0);
     appendFileSync(x.w.file, line);

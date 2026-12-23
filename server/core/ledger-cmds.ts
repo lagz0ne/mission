@@ -1,11 +1,11 @@
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync, statSync } from "node:fs";
 import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.ts";
 import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, sl, sortBy } from "./jq.ts";
 import { notLanded, notLandedLine } from "./landed.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
+import { appendLines } from "./append.ts";
 import { flock } from "./lock.ts";
 import { memoryText } from "./memory.ts";
 import { gate } from "./who.ts";
@@ -13,7 +13,8 @@ import { gate } from "./who.ts";
 const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as \u007f). */
 export const jline = (obj: Record<string, unknown>): string => JSON.stringify(obj).replace(/\x7f/g, "\\u007f") + "\n";
-export const append = (file: string, obj: Record<string, unknown>): void => { mkdirSync(dirname(file), { recursive: true }); appendFileSync(file, jline(obj)); };
+// a ledger whose last line has no end yet gets one first (./append.ts; codex round 4)
+export const append = (file: string, obj: Record<string, unknown>): void => appendLines(file, jline(obj));
 
 async function runCheck(c: Ctx, m: Mission, cmd: string, pk: Proof): Promise<{ rc: number; out: string }> {
   return c.check(m.dir, cmd, pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout);

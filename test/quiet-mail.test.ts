@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { flock } from "../server/core/lock.ts";
 import { loadConfig } from "../server/core/config.ts";
 import { mailLeadIn } from "../server/core/hooks.ts";
+import { append as coreAppend } from "../server/core/ledger-cmds.ts";
 import { mailForTurn, mailLock } from "../server/mediator.ts";
 
 const root = mkdtempSync(join(tmpdir(), "quiet-mail-"));
@@ -114,4 +115,11 @@ test("quiet-mail: an untagged lead takes no mail while the other daemon has the 
   expect(mailLeadIn(cfg, "newb222", [A, B])).toEqual({ project: "p", mission: "m" });
   // alone, the old lead that steered a leg is the sole lead (a lead from before the tag)
   expect(mailLeadIn(cfg, "olda111", [A])).toEqual({ project: "p", mission: "m" });
+});
+
+test("quiet-mail: the plugin core's ledger append gives a line with no end its end first (codex round 4)", () => {
+  const x = ledger([note("a", 0)]);
+  appendFileSync(x.file, JSON.stringify({ t: iso(1), kind: "delivered", id: "a", via: "turn" }));
+  coreAppend(x.file, { t: iso(2), by: "x", kind: "step", text: "after" });
+  expect(x.read().map((l) => l.kind)).toEqual(["msg", "delivered", "step"]);
 });

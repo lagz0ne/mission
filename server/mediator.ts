@@ -10,7 +10,7 @@
 //    makes one queued send with the batch id as its messageId, then a delivered line for each note.
 // A batch saved with a steer or an interrupt (before quiet-mail) goes again as it was, while nothing holds it.
 // Shadow notes went at once and are never sent. A send that fails says why; its batch goes again at the next look.
-import { appendFileSync, closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { capsule, createScope, operation } from "@tinkered/core";
@@ -18,6 +18,7 @@ import { lsRows } from "mission-core/agents.ts";
 import { type Batch, mailBlock, mailOf, type MailState, type Note, planMail } from "mission-core/mail.ts";
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 
+import { appendLines } from "./core/append.ts";
 import { flock } from "./core/lock.ts";
 
 const state = operation({ label: "mediator.state", depends: { mailOf }, run: ({ mailOf }, { input }: { input: readonly Line[] }) => mailOf.run({ input }) });
@@ -34,20 +35,13 @@ type Turn = "queue" | "steer" | "interrupt";
 export const MAIL_MS = 10_000;
 /** How long a send whose outcome Paseo does not know (a pending receipt) is tried again before its batch is void. */
 export const OUTCOME_MS = 60_000;
-/** The lines the mediator reads (a line written by hand may have spaces around its colon, or a kind spelled with a JSON escape: it is parsed, and mailOf
- *  keeps the mail kinds: codex rounds 2-3). */
-const MAIL = /"kind"\s*:\s*"(?:msg|batch|delivered|void|[^"]*\\u)/;
+/** The lines the mediator reads (a line written by hand may have spaces around its colon, or any JSON escape, in a name or a value: such a line is parsed,
+ *  and mailOf keeps the mail kinds: codex rounds 2-4). */
+const MAIL = /"kind"\s*:\s*"(?:msg|batch|delivered|void)"|\\u/;
 /** The sign 127 as jq writes it (src/mission/ledger-cmds.ts append). */
 const DEL = "\\" + "u007f";
-/** Appends one line; a ledger whose last line has no end yet gets one first, so the two never run together (codex round 2). */
-const writeLine = (file: string, line: Record<string, unknown>): void => {
-  let lead = "";
-  try {
-    const fd = openSync(file, "r");
-    try { const size = fstatSync(fd).size, last = Buffer.alloc(1); if (size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 10) lead = "\n"; } finally { closeSync(fd); }
-  } catch { /* no ledger yet */ }
-  appendFileSync(file, lead + JSON.stringify(line).replace(/\x7f/g, DEL) + "\n");
-};
+/** Appends one line (server/core/append.ts: after a newline when the ledger's last line has no end yet). */
+const writeLine = (file: string, line: Record<string, unknown>): void => appendLines(file, JSON.stringify(line).replace(/\x7f/g, DEL) + "\n");
 const isoOf = (ms: number): string => new Date(ms).toISOString().slice(0, 19) + "Z";
 /** A part of a mission key (its project or its slug), as a ledger's folder and file are named. */
 const PART = /^[a-z0-9][a-z0-9._-]*$/;
@@ -80,7 +74,7 @@ export async function mailForTurn(o: { ledgerDir: string; project: string; missi
   const read = (): string => { try { return readFileSync(file, "utf8"); } catch { return ""; } };
   const live = await createScope({ capsules: [mediator] }).ready;
   try {
-    const held = async (raw: string): Promise<Note[]> => (/"kind"\s*:\s*"(?:msg|[^"]*\\u)/.test(raw) ? (await live.run(mediator.state, { input: mailLines(raw) })).pending.filter((n) => n.cls === "fold" || n.cls === "fyi") : []);
+    const held = async (raw: string): Promise<Note[]> => (/"kind"\s*:\s*"msg"|\\u/.test(raw) ? (await live.run(mediator.state, { input: mailLines(raw) })).pending.filter((n) => n.cls === "fold" || n.cls === "fyi") : []);
     // the cheap look first, with no lock: most turns find nothing
     if ((await held(read())).length === 0) return 0;
     let free: () => Promise<void>;
