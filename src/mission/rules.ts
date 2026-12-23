@@ -1,3 +1,4 @@
+import { projectChatPrompt } from "../../shared/project-chat.ts";
 // The texts a lead gets: its rules, and the first message of a new lead.
 import { type Operation, operation } from "@tinkered/core";
 
@@ -41,8 +42,9 @@ export const takeover = operation({
   label: "rules.takeover",
   depends: { ledgerShow, roadLines, rules },
   run: ({ ledgerShow, roadLines, rules }, { input: m }: { input: Mission }): string => {
+    if (m.s === "reporter") return projectChatPrompt(m, true, rules.run({ input: m }));
     const open = ledgerShow.run({ input: m });
-    const hf = m.s === "reporter" ? `${m.hd}/docs/handoff/${m.s}.md` : `docs/handoff/${m.s}.md`;
+    const hf = `docs/handoff/${m.s}.md`;
     return `${m.s}: lead this mission. You start with empty context.
 Read ${hf} first. Then run: mission ledger ${m.p}/${m.s} --verify. Follow its "Start here" list. Read no other file until a step needs it.
 The road of this mission now (no road: write it before other work):

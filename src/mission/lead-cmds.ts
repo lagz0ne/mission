@@ -1,3 +1,4 @@
+import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
 // The commands that start, talk to and end leads: start, new, send, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
 import { startMode } from "../../shared/provider-mode.ts";
@@ -15,7 +16,6 @@ import { append, missionPage } from "./ledger-cmds.ts";
 import { ackOnly, mailBlock, mailOf, type Note, SEND_MAX } from "./mail.ts";
 import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
-import { REPORTER_README } from "./texts.ts";
 import { pageText } from "./doer-cap.ts";
 import { canHost, placeHost, TAKES_SYSTEM } from "./place.ts";
 import { doersToRetire } from "./pair.ts";
@@ -264,6 +264,7 @@ export const spawnLead = operation({
     }
     // a session the port dropped (the lead went to a daemon Mission does not own) has no MCP server to tell
     if (session && !session.dropped && id !== session.agentId) h.err(`mission: the daemon gave the lead id ${id}, not ${session.agentId}: its MCP server cannot tell who it is\n`);
+    if (m.s === "reporter" && !validId(id)) throw new Die(`paseo run failed for ${m.p}/reporter`);
     await d.mtag.run({ input: { m, id, gen, prev, w } });
     h.say(id);
   },
@@ -1148,10 +1149,11 @@ export const cmdSend = operation({
     try {
       let me = "";
       const remote = d.caller.remote;
+      const records = agentId && !remote ? d.agentRecords.run({ input: { id: agentId, exact: true } }) : [];
       // a lead on another host has no agent file here: its token named its mission (server/lead-mcp.ts)
       if (remote) me = remote.mission;
       else if (agentId) {
-        const r = d.agentRecords.run({ input: { id: agentId, exact: true } })[0];
+        const r = records[0];
         // only a lead (role lead; a reporter is a lead of <project>/reporter) speaks for its mission: a worker, a chat or a
         // retired lead (role retired) with the same labels sends as it is, with no mark and no reporter's word (codex 12-17)
         if (r) { const l = t.get(r, "labels"), p = t.txt(t.get(l, "project")), s = t.txt(t.get(l, "mission")); if (t.txt(t.get(l, "role")) === "lead" && p !== "" && s !== "") me = `${p}/${s}`; }
@@ -1171,12 +1173,18 @@ export const cmdSend = operation({
       // always go
       if (!human && !me.endsWith("/reporter") && d.ackOnly.run({ input: txt })) throw new Die("that text is only an ack, and missions send no acks: send a fact, a sha, a path or a question, or nothing");
       // the receiver after the refusal: an ack costs no read of Paseo
-      const to = await d.leadOf.run({ input: m }), P = await d.paseo.get().open();
+      const P = await d.paseo.get().open();
+      const refuse = (message: string): never => { throw new Die(message); };
+      const roster = me.endsWith("/reporter") || m.s === "reporter" ? await P.agents("all") : null;
+      if (roster && me.endsWith("/reporter")) verifyReporter(records, roster, agentId, me.slice(0, -"/reporter".length), refuse);
+      const to = roster
+        ? projectOwner(roster, m, refuse)
+        : await d.leadOf.run({ input: m });
+      if (!to) throw new Die(`no lead for ${m.p}/${m.s}`);
       if (me.endsWith("/reporter")) {
         const mp = me.slice(0, -"/reporter".length);
         if (mp !== m.p && m.s !== "reporter") throw new Die(`you are the reporter of ${mp}. For ${m.p}, send to its reporter: mission send ${m.p}/reporter "..."`);
-        msg = own ? `Question from the reporter of ${mp} (its own question, not the human's word; answer with: mission send ${me} "..."): ${txt}` : `From the reporter of ${mp} (the human's word): ${txt}`;
-        d.append.run({ input: { file: `${d.cfg.ledgerDir}/${me}.jsonl`, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "sent", to: `${m.p}/${m.s}`, text: txt, ...(own ? { ask: true } : {}) } } });
+        msg = reporterMessage(mp, txt, own, d.cfg.mediator === "on");
       }
       // the config word mediator (docs/missions/mission-mediator.md): shadow and on keep each message in the receiver's
       // ledger before it goes, and its delivery after. cls: the human's word, --now and the reporter's notes go at once; the
@@ -1217,6 +1225,11 @@ export const cmdSend = operation({
       try {
         const body = along.length > 0 ? `${msg}\n\n${d.mailBlock.run({ input: { members: along, now: at, to: `${m.p}/${m.s}` } })}` : msg;
         r = await P.send(to, body, { steer: human, from: remote ? "" : agentId });
+        if (me.endsWith("/reporter")) {
+          try {
+            d.append.run({ input: { file: `${d.cfg.ledgerDir}/${me}.jsonl`, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "sent", to: `${m.p}/${m.s}`, text: txt, ...(own ? { ask: true } : {}) } } });
+          } catch { h.err("mission: message sent but the reporter ledger could not record it\n"); }
+        }
         // Paseo took it (a failed send threw: no delivered line, and the msg line waits in mission inbox)
         if (keep) {
           try {
@@ -1409,22 +1422,25 @@ export const cmdAdopt = operation({
 /** reporter <project>: start the reporter of a project, or show its lead */
 export const cmdReporter = operation({
   label: "cmd.reporter",
-  depends: { cfg, host: host.required, text, split, leadsOf, spawnLead, takeover, rules, nextGen },
-  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
+  depends: { cfg, host: host.required, paseo: paseo.required, split, spawnLead, rules, nextGen },
+  run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get();
     if (!a[0]) throw new Die("give the project: mission reporter <project>");
     const m = d.split.run({ input: `${a[0]}/reporter` }), hand = `${m.hd}/docs/handoff`;
-    h.mkdir(hand); h.mkdir(`${d.cfg.ledgerDir}/${m.p}`);
-    if (!h.exists(`${hand}/README.md`)) h.write(`${hand}/README.md`, REPORTER_README + "\n");
-    const have = await d.leadsOf.run({ input: m });
-    if (have.length > 0) { h.say(`reporter: lead ${have.map((x) => x.id.slice(0, 7)).join("\n")}. Talk to it in Paseo, or: mission send ${m.p}/reporter "..."`); return; }
-    const { gen, prev } = await d.nextGen.run({ input: m });
-    if (h.exists(`${hand}/reporter.md`)) { await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }) } }); return; }
-    await d.spawnLead.run({ input: { m, gen, prev, prompt: `reporter of ${m.p}: start. You are its first reporter, with empty context.
-1. Run: mission board ${m.p}. Then: mission news ${m.p} --mark --since ${d.text.iso(clock.currentTimeMillis() - 24 * 3600_000)}.
-2. Write your road: one leg for each live mission of ${m.p}, in the order of the board. Ask the human for the right order in your first report.
-3. Create ${m.hd}/docs/handoff/reporter.md from ${m.hd}/docs/handoff/README.md. Keep it current.
-4. Report to the human as the rules say.
-${d.rules.run({ input: m })}` } });
+    const dir = `${d.cfg.ledgerDir}/${m.p}`;
+    h.mkdir(dir);
+    // Wait for the winning open and discover its agent under the same lock as start/retire.
+    const free = await h.flock(`${dir}/.reporter.lock`, 30);
+    if (free === "busy") throw new Die(`${m.p}/reporter is busy. Try again in a minute.`);
+    try {
+      const P = await d.paseo.get().open();
+      const reuse = existingReporter(await P.agents("all"), m.p, message => { throw new Die(message); });
+      h.mkdir(hand);
+      if (!h.exists(`${hand}/README.md`)) h.write(`${hand}/README.md`, REPORTER_README + "\n");
+      if (reuse) { h.say(reuse); return; }
+      const { gen, prev } = await d.nextGen.run({ input: m });
+      const prompt = projectChatPrompt(m, h.exists(`${hand}/reporter.md`), d.rules.run({ input: m }));
+      await d.spawnLead.run({ input: { m, gen, prev, prompt } });
+    } finally { await free(); }
   },
 });

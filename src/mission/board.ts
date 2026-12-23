@@ -200,6 +200,7 @@ export const cmdStatus = operation({
     // a doer can run in the background: its finder reads every agent that is not archived (view all)
     const P = await d.paseo.get().open(), A = await P.agents("ls"), all = await P.agents("all");
     for (const r of d.lsRows.run({ input: { A, want } })) {
+      if (!a.length && r.labels.mission === "reporter") continue;
       const [id = "", pr = "", mi = "", st = "", gen = ""] = t.tsvRead([r.id, r.labels.project, r.labels.mission, r.status, r.labels.gen ?? "?"], 5);
       const road = d.roadShort.run({ input: d.legs.run({ input: d.readLedger.run({ input: `${d.cfg.ledgerDir}/${pr}/${mi}.jsonl` }) }) });
       // the age in hours: floor((now - CreatedAt) / 3600)
@@ -234,7 +235,7 @@ export const cmdList = operation({
       // the handoff files of the project, in glob order
       const names = (h.list(`${dir}/docs/handoff`) ?? []).filter((n) => n.endsWith(".md") && !n.startsWith(".")).sort(t.collate)
         .map((n) => n.slice(0, -3)).filter((s) => s !== "README");
-      for (const s of names) row(p, s);
+      for (const s of names) if (s !== "reporter") row(p, s);
     }
     // A linked or background lead can be the only evidence of its mission on this machine.
     let empty = "-";
@@ -243,7 +244,7 @@ export const cmdList = operation({
       for (const { id, labels } of d.lsRows.run({ input: { A, want: { role: "lead" } } })) {
         const p = labels.project, s = labels.mission;
         if (![p, s, id].every((name) => typeof name === "string" && name.trim() !== "" && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) || /\s/.test(id)) continue;
-        row(p, s).add(id);
+        if (s !== "reporter") row(p, s).add(id);
       }
     } catch (err) {
       // Keep the blank ID and error per handoff when discovery fails.

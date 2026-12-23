@@ -1,3 +1,4 @@
+import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
 // The commands that talk to Paseo about leads: start, new, send, status, list, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
 import { startMode } from "../../shared/provider-mode.ts";
@@ -6,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { join } from "node:path";
 import { contextTokens } from "./budget.ts";
 import { agentRecordsLike, activeClaims } from "./claims.ts";
-import { actor, agentRecord, type Ctx, Die, die, lfile, type Mission, quit, split, title, checkoutOf, worktreeMade, worktreeSetup } from "./ctx.ts";
+import { actor, agentRecord, agentRecords, type Ctx, Die, die, lfile, type Mission, quit, split, title, checkoutOf, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { collate, cps, iso, padBytes, S, tsvRead } from "./jq.ts";
 import { hasData, legs, lstate, readLedger } from "./ledger.ts";
 import { append, roadShort } from "./ledger-cmds.ts";
@@ -15,7 +16,6 @@ import { gate } from "./who.ts";
 import { PaseoFail, type PaseoPort, type PortAgent } from "./port.ts";
 import { rules, takeover } from "./rules.ts";
 import { ARCHIVE, SCHEDULE, SEND, table, WS_ARCHIVE } from "./table.ts";
-import { REPORTER_README } from "./texts.ts";
 import { doerCell, doerK, doerOf, doersToRetire, pageText } from "./pair.ts";
 
 const ORDER: Record<string, number> = { running: 0, idle: 1 };
@@ -105,6 +105,7 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
   let id = "";
   try { id = await P.run({ workspace: w, provider: c.cfg.lead, mode: await startMode(P, w, c.cfg.lead, c.cfg.mode), thinking: m.s === "reporter" ? c.cfg.reporterThinking : c.cfg.thinking, title: title(m), labels, prompt }); }
   catch (err) { c.e(`Error: ${(err as Error).message}`); die(`paseo run failed for ${m.p}/${m.s}`); }
+  if (m.s === "reporter" && !validId(id)) die(`paseo run failed for ${m.p}/reporter`);
   await mtag(c, P, m, id, gen, prev, w);
   c.w(id);
 }
@@ -340,18 +341,29 @@ export async function cmdSend(c: Ctx, a: string[]): Promise<void> {
   mkdirSync(join(c.cfg.ledgerDir, m.p), { recursive: true });
   const unlock = await flock(join(c.cfg.ledgerDir, m.p, `.${m.s}.lock`), 20, () => die(`${m.p}/${m.s} is being started or moved now: nothing was sent. Send it again in a minute`), true);
   try {
-  const to = await lead(c, m), P = await c.paseo();
+  const P = await c.paseo();
   let me = "";
-  if (c.agentId) { const r = agentRecord(c.cfg, c.agentId); if (r) me = `${r.labels?.project || ""}/${r.labels?.mission || ""}`; }
+  const records = c.agentId ? agentRecords(c.cfg, c.agentId) : [];
+  const labels = records[0]?.labels;
+  if (labels?.role === "lead" && labels.project && labels.mission) me = `${labels.project}/${labels.mission}`;
+  const roster = me.endsWith("/reporter") || m.s === "reporter" ? await P.agents("all") : null;
+  if (roster && me.endsWith("/reporter")) verifyReporter(records, roster, c.agentId, me.slice(0, -"/reporter".length), die);
+  const to = roster
+    ? projectOwner(roster, m, die)
+    : await lead(c, m);
+  if (!to) return die(`no lead for ${m.p}/${m.s}`);
   let msg = text;
   if (me.endsWith("/reporter")) {
     const mp = me.slice(0, -"/reporter".length);
     if (mp !== m.p && m.s !== "reporter") die(`you are the reporter of ${mp}. For ${m.p}, send to its reporter: mission send ${m.p}/reporter "..."`);
-    msg = own ? `Question from the reporter of ${mp} (its own question, not the human's word; answer with: mission send ${me} "..."): ${text}` : `From the reporter of ${mp} (the human's word): ${text}`;
-    append(join(c.cfg.ledgerDir, me + ".jsonl"), { t: iso(c.now()), by: actor(c), kind: "sent", to: `${m.p}/${m.s}`, text, ...(own ? { ask: true } : {}) });
+    msg = reporterMessage(mp, text, own, c.cfg.mediator === "on");
   }
   // an agent's message waits for the end of the running turn; the human's message joins it
   const r = await P.send(to, msg, { steer: !c.agentId, from: c.agentId });
+  if (me.endsWith("/reporter")) {
+    try { append(join(c.cfg.ledgerDir, me + ".jsonl"), { t: iso(c.now()), by: actor(c), kind: "sent", to: `${m.p}/${m.s}`, text, ...(own ? { ask: true } : {}) }); }
+    catch { c.e("mission: message sent but the reporter ledger could not record it"); }
+  }
   // Paseo 0.21 says "queued" to an idle agent too (its guidance says "is idle"): that one is sent, as the bash CLI said
   const waits = r.deliveryStatus === "queued" && !/\bis idle\b/.test(r.guidance ?? "");
   c.w(table(SEND, { agentId: to, status: waits ? "queued" : "sent",
@@ -373,6 +385,7 @@ export async function cmdStatus(c: Ctx, a: string[]): Promise<void> {
   // a doer can run in the background: its finder reads every agent that is not archived (view all)
   const P = await c.paseo(), A = await P.agents("ls"), all = await P.agents("all");
   for (const r of lsRows(A, want)) {
+    if (!a.length && r.labels.mission === "reporter") continue;
     const [id, pr, mi, st, gen] = tsvRead([r.id, r.labels.project, r.labels.mission, r.status, r.labels.gen ?? "?"], 5);
     const road = roadShort(legs(readLedger(join(c.cfg.ledgerDir, pr, mi + ".jsonl"))));
     let page = "";
@@ -399,7 +412,7 @@ export async function cmdList(c: Ctx): Promise<void> {
     rows.set(key, entry);
     return entry.ids;
   };
-  for (const [p, d] of Object.entries(c.cfg.projects)) for (const s of handoffs(d)) row(p, s);
+  for (const [p, d] of Object.entries(c.cfg.projects)) for (const s of handoffs(d)) if (s !== "reporter") row(p, s);
   // A linked or background lead can be the only evidence of its mission on this machine.
   let empty = "-";
   try {
@@ -407,7 +420,7 @@ export async function cmdList(c: Ctx): Promise<void> {
     for (const { id, labels } of lsRows(A, { role: "lead" })) {
       const p = labels.project, s = labels.mission;
       if (![p, s, id].every((name) => typeof name === "string" && name.trim() !== "" && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) || /\s/.test(id)) continue;
-      row(p, s).add(id);
+      if (s !== "reporter") row(p, s).add(id);
     }
   } catch (err) {
     // Keep the blank ID and error per handoff when discovery fails.
@@ -523,15 +536,14 @@ export async function cmdAdopt(c: Ctx, a: string[]): Promise<number> {
 export async function cmdReporter(c: Ctx, a: string[]): Promise<void> {
   if (!a[0]) die("give the project: mission reporter <project>");
   const m = split(c, `${a[0]}/reporter`), hand = `${m.hd}/docs/handoff`;
-  mkdirSync(hand, { recursive: true }); mkdirSync(join(c.cfg.ledgerDir, m.p), { recursive: true });
-  if (!existsSync(`${hand}/README.md`)) writeFileSync(`${hand}/README.md`, REPORTER_README + "\n");
-  const P = await c.paseo(), have = await leadsOf(P, m);
-  if (have.length > 0) { c.w(`reporter: lead ${have.map((x) => short(x.id)).join("\n")}. Talk to it in Paseo, or: mission send ${m.p}/reporter "..."`); return; }
-  if (existsSync(`${hand}/reporter.md`)) { await spawn(c, P, m, "1", "", takeover(c, m)); return; }
-  await spawn(c, P, m, "1", "", `reporter of ${m.p}: start. You are its first reporter, with empty context.
-1. Run: mission board ${m.p}. Then: mission news ${m.p} --mark --since ${iso(c.now() - 24 * 3600_000)}.
-2. Write your road: one leg for each live mission of ${m.p}, in the order of the board. Ask the human for the right order in your first report.
-3. Create ${m.hd}/docs/handoff/reporter.md from ${m.hd}/docs/handoff/README.md. Keep it current.
-4. Report to the human as the rules say.
-${rules(m, c.cfg)}`);
+  const dir = join(c.cfg.ledgerDir, m.p);
+  mkdirSync(dir, { recursive: true });
+  const free = await flock(join(dir, ".reporter.lock"), 30, () => die(`${m.p}/reporter is busy. Try again in a minute.`));
+  try {
+    const P = await c.paseo(), reuse = existingReporter(await P.agents("all"), m.p, die);
+    mkdirSync(hand, { recursive: true });
+    if (!existsSync(`${hand}/README.md`)) writeFileSync(`${hand}/README.md`, REPORTER_README + "\n");
+    if (reuse) { c.w(reuse); return; }
+    await spawn(c, P, m, "1", "", projectChatPrompt(m, existsSync(`${hand}/reporter.md`), rules(m, c.cfg)));
+  } finally { await free(); }
 }

@@ -1,3 +1,4 @@
+import { projectChatPrompt, projectChatRules, REPORTER_README } from "../shared/project-chat.ts";
 // The changes of output the human said yes to (docs/handoff/road-loop.md, "Decisions"), applied to what the bash CLI
 // printed when its golden files were recorded. The golden files stay as bash wrote them.
 import { DONE_HINT, USAGE, FENCE, VISUAL_CARD } from "../src/mission/texts.ts";
@@ -11,9 +12,9 @@ import { agents, fixtures, readGold, ROOT } from "./world.ts";
 /** The Bash list recorded only handoffs. The extra unarchived leads in the test world
  *  have no handoff. Keep the original rows and the unreadable-daemon case unchanged. */
 export function listed(name: string, argv: readonly string[], output: string): string {
+  if (argv[0] === "status" && argv.length === 1) return output.replace(/^\S+ +reporter +.*\n/gm, "");
   if (argv[0] !== "list" || name === "Paseo cannot be read") return output;
   const extra = [
-    "alpha   reporter                     3333333",
     name === "new" ? "beta    vogo-nohu                    a000000,aaaaaaa" : "beta    vogo-nohu                    aaaaaaa",
     "gamma   bgm                          bbbbbbb",
   ];
@@ -128,7 +129,17 @@ const recalled = (s: string): string => s
 const OLD_RULES = /These are your lead rules\. [\s\S]*?\nKeep docs\/handoff\/[^\n]*?\.md current: mission start reads it when the human starts this mission again\./g;
 const OLD_FIRST = /Write the mission page and get the human's yes\. Then create docs\/handoff\/([^\n]+?)\.md from docs\/handoff\/README\.md and keep it current\.\n/g;
 const OLD_LONG = "This is a long run: it goes on round after round, with no end. Its page has \"Each round\" in place of \"Done when\": where the work comes from, what one round does, how a round reports. Put each round on the road as a leg, with its legs under it (--under).\n";
-export const mediated = (s: string): string => s
+function chatDelta(s: string): string {
+  if (s.startsWith("# Reporter start notes (at most 40 lines")) return REPORTER_README + "\n";
+  const old = /You are the reporter of project (\S+): one lead above[\s\S]*?Keep (\S+)\/docs\/handoff\/reporter\.md current: mission reporter \S+ reads it when the human starts it again\./;
+  const match = old.exec(s);
+  if (!match) return s;
+  const m = { p: match[1]!, hd: match[2]! }, rules = projectChatRules(m);
+  const resume = s.startsWith("reporter: lead this mission.");
+  return resume || s.startsWith("reporter of ") ? projectChatPrompt(m, resume, rules) : s.replace(old, () => rules);
+}
+
+export const mediated = (s: string): string => chatDelta(s)
   .replace(OLD_RULES, (old) => {
     const [, p = "", sl = ""] = /The human runs: mission retire ([^/\s]+)\/(\S+?)\.\n/.exec(old) ?? [];
     const wt = /this mission works in its own worktree: (\S+) on branch (\S*)\./.exec(old), mail = /\(one a window, (\d+) min\)/.exec(old)?.[1];
