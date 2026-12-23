@@ -26,7 +26,8 @@ const opener = tag<Resource.Handle<PaseoLink>>({ label: "plugin.paseoOpener" });
 const linkOf = resource({ label: "plugin.paseoLink", config: { o: opener.required }, depends: (c) => ({ o: c.o }), factory: ({ o }) => o });
 
 /** One command of the app (send), with the plugin's config, Paseo and caller; its output and code as runCli gives them. */
-export async function runOnApp(argv: string[], deps: Deps): Promise<Result> {
+/** tool: false for the command line (bin/run.ts), which runs it as the bin does: as its caller, at its terminal or not. */
+export async function runOnApp(argv: string[], deps: Deps, o: { tool: boolean } = { tool: true }): Promise<Result> {
   const said = { out: "", err: "" };
   const host = resource({ label: "plugin.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk,
     out: (t) => { said.out += t; deps.onOut?.(t); },
@@ -42,7 +43,7 @@ export async function runOnApp(argv: string[], deps: Deps): Promise<Result> {
   const live = await createScope({ clock: deps.now ? makeTestClock({ now: deps.now() }) : undefined, capsules: [app] }).ready;
   try {
     // tool: the mission tool, whose agent id the daemon gives: steer and gate may run (roles-build.3)
-    const code = await live.run(app.main, { input: { argv, agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), tool: true } });
+    const code = await live.run(app.main, { input: { argv, agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), ...(o.tool ? { tool: true } : {}), ...(deps.tty !== undefined ? { tty: deps.tty } : {}) } });
     return { stdout: said.out, stderr: said.err, code };
   } finally { await live.close(); }
 }

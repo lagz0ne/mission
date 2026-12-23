@@ -31,11 +31,11 @@ export const TOOLS: Tool[] = [
     props: { paths: { type: "array", items: { type: "string" }, description: "files or folders, or @paseo-<id>" } }, required: [], writes: false },
   { name: "rules", description: "The lead rules of a mission: how a lead plans, claims, keeps the ledger, asks the human and reports. Read them when you take a mission.",
     props: { mission }, required: ["mission"], writes: false },
-  { name: "send", description: "Send a message to the lead of another mission (the only way to talk to another lead; never an agent id from a file). It returns at once: the message is queued until that lead's turn ends, and its answer comes later as a message. "
+  { name: "send", description: "Send a message to the lead of another mission (the only way to talk to another lead; never an agent id from a file). It returns at once. With the mediator on, a plain note waits for that lead's next turn and starts none; only now wakes it. Send no acks; reply only when it unblocks work. "
       + "From a reporter: without ask the message goes as the human's word; send only what the human said or agreed, else set ask.",
     props: { mission: { type: "string", description: "the mission whose lead gets it, <project>/<slug>" }, text: { type: "string", description: "the message" }, ask: { type: "boolean", description: "a reporter's own question, not the human's word" },
-      fyi: { type: "boolean", description: "a note that needs no turn of that lead: no answer, no hurry" },
-      now: { type: "boolean", description: "worth that lead's turn now: it is about to do harm, or you are blocked with no other work" } },
+      fyi: { type: "boolean", description: "the same as a plain note (kept for old callers)" },
+      now: { type: "boolean", description: "wakes that lead: only to unblock a leg, theirs or yours, or to stop harm" } },
     required: ["mission", "text"], writes: true },
   { name: "doer", description: "Run your mission's doer (the lead's, inside the grants): start one with a brief (a second only with second, its reason; never a third), stop it (each open stream of its legs gets a line first; it is revoked and archived), set its model, effort or mode, or answer its open permission prompt (answer allow or deny, why its reason; ask names the prompt when it has more). A mode change, or a prompt for an irreversible step, is the human's: an ask leg. A mode above the doer cap is the human's: an ask leg. Each writes a decided: line.",
     props: { mission, action: { type: "string", description: "start, stop, set or answer", enum: ["start", "stop", "set", "answer"] }, brief: { type: "string", description: "start: the doer's brief, from the page, in five parts" },

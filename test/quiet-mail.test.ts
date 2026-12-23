@@ -123,3 +123,12 @@ test("quiet-mail: the plugin core's ledger append gives a line with no end its e
   coreAppend(x.file, { t: iso(2), by: "x", kind: "step", text: "after" });
   expect(x.read().map((l) => l.kind)).toEqual(["msg", "delivered", "step"]);
 });
+
+test("quiet-mail: the plugin's command line (bin/run.ts) runs send and inbox on the app, as the bin and the mission tool do (codex round 5)", async () => {
+  const { runCommand } = await import("../bin/run.ts");
+  const x = ledger([note("a", 0)]), cfg = join(x.dir, "config.json");
+  writeFileSync(cfg, JSON.stringify({ projects: { p: x.dir }, ledgerDir: x.dir, paseoHome: join(x.dir, "ph"), mediator: "on" }));
+  let out = "";
+  const code = await runCommand(["inbox", "p/m"], { HOME: x.dir, MISSION_CONFIG: cfg, MISSION_SOCKET: "off", PASEO_HOME: join(x.dir, "ph"), MISSION_HUMAN: "1" }, (t) => { out += t; }, (t) => { out += t; });
+  expect([code, out.split("\n").at(-2)]).toEqual([0, "held notes go with the next turn of the lead of p/m (a Claude lead: its prompt hook), or with a --now note or the reporter's word to it; none of them starts one"]);
+});
