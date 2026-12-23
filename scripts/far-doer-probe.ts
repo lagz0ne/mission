@@ -74,7 +74,8 @@ const end = (): Promise<void> => (ended ??= (async () => {
   for (const [name, h] of Object.entries(homes)) { const r = daemon(h, "stop"); stopped &&= r.status === 0; line(r.status === 0, `daemon ${name} stop -> ${r.status}`); }
   // a daemon that did not stop keeps its folder (its pid file is how a stop finds it again)
   if (stopped) rmSync(base, { recursive: true, force: true });
-  else console.log(`kept its folder ${basename(base)} in the mission cache folder: stop its daemons (mission daemon stop, with MISSION_DAEMON_HOME), then remove it`);
+  // its own settings, all of them: with the shell's own config a stop would end the controller of the real ledgers
+  else for (const [name, h] of Object.entries(homes)) console.log(`kept its folder ${basename(base)} (in the mission cache folder). Stop daemon ${name} with the probe's own settings, then remove the folder: env -i PATH="$PATH" HOME=<folder>/home MISSION_CONFIG=<folder>/config.json MISSION_DAEMON_HOME=<folder>/${basename(h)} MISSION_DAEMON_SERVER=<the server of this run> MISSION_DAEMON_UNIT= dist/mission daemon stop`);
 })());
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { bad++; line(false, `stopped by ${sig}`); void end().finally(() => process.exit(130)); });
 try {
