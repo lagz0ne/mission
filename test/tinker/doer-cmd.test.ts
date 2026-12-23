@@ -137,11 +137,15 @@ test("only its lead, through its mission tool; the words of the command first", 
   await said("one-lead", ["doer", "start", "proj/one", "b", "--second", "why"], "proj/one has no doer: start the first without --second");
 });
 
-test("a mode above the doer cap is the human's; a far mission's doer is not started here", async () => {
+test("a mode above the doer cap is the human's; the plugin's core starts no far mission's doer", async () => {
   await said("one-lead", ["doer", "start", "proj/one", "b", "--mode", "bypassPermissions"], "mode bypassPermissions is above the doer cap (auto, acceptEdits, auto-review): it is the human's. Add an ask leg: mission leg proj/one ask-mode ask \"doer mode bypassPermissions: <why>\"");
-  await said("far-lead", ["doer", "start", "proj/one", "b"], "the lead of proj/one runs on another host: mission doer runs a doer at home only for now. Start the doer there with Paseo, and name it on the page's Doer: line.", { remote: true });
-  // its lead's token is in the tokens file here: the lead runs there, even when the caller here is the home lead's record
-  await said("one-lead", ["doer", "start", "proj/one", "b"], "the lead of proj/one runs on another host: mission doer runs a doer at home only for now. Start the doer there with Paseo, and name it on the page's Doer: line.", { far: true });
+  // the plugin's port has no host in it (doer-far): its core refuses, by the lead's token or its lead on another host here.
+  // The mission command starts it there (the last test of this file)
+  const far = "mission: the lead of proj/two runs on another host: mission doer runs a doer at home only for now. Start the doer there with Paseo, and name it on the page's Doer: line.\n";
+  const at = log.length;
+  expect(await core(["doer", "start", "proj/two", "b"], "far-lead", { remote: true })).toEqual({ code: 1, out: "", err: far });
+  expect(await core(["doer", "start", "proj/two", "b"], "two-lead", { far: true })).toEqual({ code: 1, out: "", err: far });
+  expect(log.slice(at)).toEqual([]);
 });
 
 test("start: a doer tagged by birth, in the mission's workspace, inside the cap; a second only with its reason; never a third", async () => {
@@ -382,4 +386,51 @@ test("a doer at rest (Paseo says closed: its turn ended) is still there until it
   await said("one-lead", ["doer", "set", "proj/one", "--effort", "low"], "proj/one has no live doer");
   await said("one-lead", ["doer", "stop", "proj/one"], "proj/one has no live doer");
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "proj/one has no live doer");
+});
+
+test("a far mission (doer-far): the mission command starts its doer on the lead's host, in its workspace there, as a child of that lead, on its provider; one doer; set and stop find it", async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  // the far lead as the port lists it: on its host's account
+  const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1" };
+  agents.push(lead);
+  // the workspace hostStart made on that host (by the lead's token: host far; by the tokens file here: host srv)
+  const farWs = (id: string, host: string): Space => ({ id, name: "m: proj/one", dir: join(dir, id), createdAt: "2026-12-23T00:00:00Z", metadata: { "mission.host": host, "mission.onHost": "proj/one" }, background: false });
+  try {
+    const app1 = (argv: string[], extra: { remote?: boolean; far?: boolean; tty?: boolean }, id = "far-lead") => app(argv, id, extra);
+    expect(await app1(["doer", "start", "proj/one", "build it"], { remote: true })).toEqual({ code: 1, out: "", err: "mission: host far does not list a workspace of proj/one: it is offline, or its lead was not started there (mission start proj/one --host far)\n" });
+    // a workspace of the mission here, or one of another host, is not the one
+    spaces.push({ ...farWs("ws-other", "srv-2") });
+    expect((await app1(["doer", "start", "proj/one", "build it"], { remote: true })).err).toContain("host far does not list a workspace of proj/one");
+    spaces.push(farWs("ws-far", "far"));
+    made.one = 20;
+    const at = log.length, s = await app1(["doer", "start", "proj/one", "build it"], { remote: true });
+    expect(s).toEqual({ code: 0, err: "", out: `doer one-21doer-aaaa of proj/one: model claude/claude-far-1, effort high, mode auto\nPut on the page: Doer: one-21doer-aaaa (${day})\nHear each turn end: subscribe with Paseo's subscribe_agent (agentId one-21doer-aaaa).\n` });
+    expect(log.slice(at)).toEqual([
+      'run ws-far claude/claude-far-1 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} build it',
+      'tag one-21doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"far-lead","workspace":"ws-far"}}',
+    ]);
+    expect(decided("one").at(-1)).toBe("decided: doer one-21doer-aaaa start: model claude/claude-far-1, effort high, mode auto: by the lead");
+    // one doer on a far host: a second waits on a later leg; a first again is refused as at home
+    expect(await app1(["doer", "start", "proj/one", "more", "--second", "the phone app is its own leg"], { remote: true })).toEqual({ code: 1, out: "", err: "mission: a second doer of proj/one on host far waits on a later leg: go on with one doer\n" });
+    expect((await app1(["doer", "start", "proj/one", "more"], { remote: true })).err).toBe("mission: proj/one has a doer (one-21d): stop it first: mission doer stop proj/one, or start a second with --second \"<why>\"\n");
+    // set and stop find it by the port's list; their calls go by its id (the port sends them to its host)
+    const set = log.length;
+    expect((await app1(["doer", "set", "proj/one", "--effort", "low"], { remote: true })).out).toBe("doer one-21doer-aaaa of proj/one: model m0, effort low, mode auto\n");
+    expect(log.slice(set)).toEqual(['set one-21doer-aaaa {"thinking":"low"}']);
+    const stop = log.length, r = await app1(["doer", "stop", "proj/one", "the leg moved"], { remote: true });
+    expect(r.out).toBe("doer one-21doer-aaaa of proj/one stopped: 0 open streams logged, revoked, archived\nTake it off the page's Doer: line: one-21doer-aaaa\n");
+    expect(log.slice(stop)).toEqual(["cancel one-21doer-aaaa", "archive one-21doer-aaaa", 'update one-21doer-aaaa {"labels":{"role":"retired"}}', 'tag one-21doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"retired"}}']);
+    // the human at home: its lead on another host (the tokens file here names it); the far lead's id is the parent
+    spaces.push(farWs("ws-srv", "srv"));
+    const h = log.length, byHuman = await app1(["doer", "start", "proj/one", "build it", "--model", "codex/gpt-5"], { far: true, tty: true }, "");
+    expect(byHuman.out.split("\n")[0]).toBe("doer one-22doer-aaaa of proj/one: model codex/gpt-5, effort high, mode auto");
+    expect(log.slice(h)).toEqual([
+      'run ws-srv codex/gpt-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} build it',
+      'tag one-22doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"","workspace":"ws-srv"}}',
+    ]);
+    expect((await app1(["doer", "stop", "proj/one"], { far: true, tty: true }, "")).code).toBe(0);
+  } finally {
+    agents.splice(agents.indexOf(lead), 1);
+    for (const w of spaces) if (w.metadata["mission.onHost"] !== undefined) w.gone = true;
+  }
 });

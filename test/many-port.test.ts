@@ -176,3 +176,23 @@ test("workspacePort: the daemon that holds a workspace, also through a member th
     expect(await Promise.all(["wks_h", "wks_b", "wks_c"].map((id) => port.workspaceHost?.(id)))).toEqual(["home", "", "srv_c"]);
   } finally { t.done(); }
 });
+
+// doer-far: a doer of a far lead runs in its workspace on that host, and mission doer set, stop and answer go there by its id
+test("a run in a host's workspace goes to that host; a doer's cancel, set and answer go to the host that holds it", async () => {
+  const t = three();
+  try {
+    const said: string[] = [];
+    const doerCalls = (name: string, p: PaseoPort): PaseoPort => ({ ...p,
+      cancelAgent: async (id) => { said.push(`${name} cancel ${id}`); },
+      setAgent: async (id, ch) => { said.push(`${name} set ${id} ${JSON.stringify(ch)}`); },
+      answerAgent: async (id, rid, x) => { said.push(`${name} answer ${id} ${rid} ${JSON.stringify(x)}`); } });
+    const { port } = manyPort(doerCalls("home", t.H), [{ name: "host b", port: doerCalls("b", t.B), strict: false, serverId: "srv_b" }, { name: "host c", port: doerCalls("c", t.C), strict: false, serverId: "srv_c" }]);
+    const id = await port.run({ workspace: "wks_b", provider: "claude/x", title: "d: p/s", labels: { role: "doer", "paseo.parent-agent-id": "lead-b" }, prompt: "go" });
+    expect(t.calls(t.f.b).map((c) => c.op)).toEqual(["run"]);
+    expect(t.calls(t.f.h)).toEqual([]);
+    await port.cancelAgent?.(id);
+    await port.setAgent?.(id, { mode: "auto" });
+    await port.answerAgent?.("c-1", "perm-1", { allow: false, why: "no" });
+    expect(said).toEqual([`b cancel ${id}`, `b set ${id} {"mode":"auto"}`, 'c answer c-1 perm-1 {"allow":false,"why":"no"}']);
+  } finally { t.done(); }
+});

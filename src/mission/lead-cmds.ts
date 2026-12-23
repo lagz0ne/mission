@@ -425,7 +425,7 @@ export const noHandoff = operation({
 /** The metadata of a mission's workspace on another host: the host (the many port's HOST_KEY, server/many-port.ts, here
  *  again as the core does not read server/) and the mission. Not the mission tag of a workspace here, so retire and the
  *  lookups of this machine leave it alone (its worktree there holds the lead's work); the next start there takes it. */
-const ON_HOST = "mission.onHost", HOST_KEY = "mission.host";
+export const ON_HOST = "mission.onHost", HOST_KEY = "mission.host";
 /** the harnesses that take a system prompt, and so the rules there and the MCP servers of a session (docs/research/embed.md) */
 
 /** Use the checkout chosen for the new lead in its first message and system rules. */
