@@ -32,9 +32,20 @@ test("keepers follow Paseo's hosts and the config's words; close ends them all",
     expect(log).toEqual(["start srv_1:47100:/r/p"]);
     expect(readLeadState(ledgerDir)?.hosts).toEqual({ box: { serverId: "srv_1", remotePort: 47100 } });
     expect(readLeadState(ledgerDir)?.paseo?.map((r) => r.label)).toEqual(["box", "bare"]);
+    // when each host was last online at a look, and when the controller started and last looked (a recover reads them)
+    const s1 = readLeadState(ledgerDir);
+    expect(Object.keys(s1?.seen ?? {})).toEqual(["srv_1", "srv_2"]);
+    expect(s1?.seen?.srv_1).toBe(s1?.lookedAt);
+    expect(s1?.since).toBeLessThanOrEqual(s1?.lookedAt ?? 0);
     // box goes from Paseo, new comes
     rows = [{ label: "new", serverId: "srv_3", status: "offline" }];
+    await Bun.sleep(5);
     await s.look();
+    // an offline host is not seen; the ones seen before keep their time
+    const s2 = readLeadState(ledgerDir);
+    expect(Object.keys(s2?.seen ?? {})).toEqual(["srv_1", "srv_2"]);
+    expect(s2?.seen?.srv_1).toBe(s1?.seen?.srv_1);
+    expect(s2?.lookedAt).toBeGreaterThan(s1?.lookedAt ?? 0);
     expect(log.slice(1)).toEqual(["close srv_1", "start srv_3:47100:/r/n"]);
     expect(Object.keys(readLeadState(ledgerDir)!.hosts)).toEqual(["new"]);
     // its port changes in the config: a new keeper

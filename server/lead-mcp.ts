@@ -76,7 +76,9 @@ export const leadStateFile = (ledgerDir: string): string => `${ledgerDir}/.lead-
  *  it is up */
 /** Where each host's way back to the lead MCP is: its port on the host's loopback, 0 while it is down. */
 export interface TunnelState { [name: string]: { serverId: string; remotePort: number } }
-export interface LeadState { linked?: string[]; pid: number; port: number; hosts: TunnelState; paseo?: PaseoHost[]; bridges?: Record<string, BridgeRow> }
+/** since: when this controller started; lookedAt: its last look at Paseo's hosts; seen: when each host (by serverId) was
+ *  last online at a look (a recover after a host loss reads them: a short blip must not make two leads). Epoch ms */
+export interface LeadState { linked?: string[]; pid: number; port: number; hosts: TunnelState; paseo?: PaseoHost[]; bridges?: Record<string, BridgeRow>; since?: number; lookedAt?: number; seen?: Record<string, number> }
 export interface BridgeRow { host: string; port: number; up: boolean }
 /** Where a stdio server's bridge runs: null for home, else a host's serverId and the folder of its terminal. */
 export type BridgeAt = { serverId: string; cwd: string } | null;
@@ -140,11 +142,13 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
   let stopLinks: (() => Promise<void>) | undefined;
   let paseo: PaseoHost[] | undefined;
   let closed = false;
+  const since = Date.now(), seen: Record<string, number> = {};
+  let lookedAt = 0;
   const rows = (): Record<string, BridgeRow> => Object.fromEntries([...bridges].map(([n, b]) => [n, { host: b.host, port: b.port, up: b.up }]));
   const save = (): void => {
     if (closed) return;
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts, ...(o.daemon ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges.size > 0 ? { bridges: rows() } : {}) }, null, 2)}\n`, { mode: 0o600 });
+    writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts, ...(o.daemon ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges.size > 0 ? { bridges: rows() } : {}), since, ...(lookedAt > 0 ? { lookedAt } : {}), seen }, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, file);
   };
   // where a stdio server's bridge runs: home here; another host by Paseo's rows of the last look and the config (its
@@ -227,6 +231,8 @@ export async function startLeadMcp(o: { ledgerDir: string; configFile: string; p
     // a look that came back after its deadline (a newer one runs), or after close: its rows go
     if (closed || mine !== round) return;
     paseo = rows;
+    lookedAt = Date.now();
+    for (const r of rows) if (r.online) seen[r.serverId] = lookedAt;
     const want = brokerHosts(joinHosts(hostWordsOf(o.configFile), rows));
     const gone: Promise<void>[] = [];
     for (const [name, k] of keepers) {
@@ -320,7 +326,12 @@ export function readLeadState(ledgerDir: string): LeadState | null {
   const b = "bridges" in raw && raw.bridges !== null && typeof raw.bridges === "object" ? raw.bridges as Record<string, any> : undefined;
   const bridges = b ? Object.fromEntries(Object.entries(b).filter(([, v]) => v !== null && typeof v === "object" && typeof v.host === "string" && typeof v.port === "number" && typeof v.up === "boolean").map(([n, v]) => [n, { host: v.host as string, port: v.port as number, up: v.up as boolean }])) : undefined;
   const linked = "linked" in raw && Array.isArray(raw.linked) ? raw.linked.filter((id): id is string => typeof id === "string") : undefined;
-  return { pid, port, hosts: out, ...(linked ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges ? { bridges } : {}) };
+  const R0: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
+  const num = (k: string): number | undefined => { const v = R0[k]; return typeof v === "number" && Number.isFinite(v) ? v : undefined; };
+  const since = num("since"), lookedAt = num("lookedAt");
+  const s0 = R0.seen;
+  const seen = s0 !== null && typeof s0 === "object" ? Object.fromEntries(Object.entries(s0).filter((e): e is [string, number] => typeof e[1] === "number")) : undefined;
+  return { pid, port, hosts: out, ...(linked ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges ? { bridges } : {}), ...(since !== undefined ? { since } : {}), ...(lookedAt !== undefined ? { lookedAt } : {}), ...(seen ? { seen } : {}) };
 }
 
 /** The hold of a far lead's turn at home: its mission's road in the ledger here, the doers and workers in this
