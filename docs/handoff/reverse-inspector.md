@@ -62,15 +62,13 @@ Read and drive a live Mission tab over the socket it holds: screen, look, errors
   server/, type imports too. Paseo 0.22.3 refuses such a plugin install (client/inspect.ts:6 did; plugin-paseo fixed it).
 
 ## In flight
-In the ledger: `mission ledger mission/reverse-inspector --verify`. Open: panel.x only (the plugin is off).
+Nothing. panel.x moved to mission/plugin-paseo (12-23, the human's yes via mission/app): they run its live check after their switch-over.
 
 ## Next steps
-1. Wait for plugin-paseo's ask-switch (their last leg, not before 12-23, no date): it turns mission-test on.
-2. The human opens the Mission panel in Paseo.
-3. Run `mission ledger mission/reverse-inspector --verify`; close panel.x. Then all Done when lines pass.
+None here. The human retires the mission: `mission retire mission/reverse-inspector`.
 
 ## Waiting on the human
-- Panel live: the human chose (12-22) to wait for plugin-paseo's switch-over; mission-test stays disabled. Leg plugin-switch.
+- The retire. The panel live check is on mission/plugin-paseo's road; legs live-panel and plugin-switch are cut.
 
 ## Traps
 - `vp fmt` wraps at 100, the repo is at 120: do not run it on whole files (it rewraps old code).
