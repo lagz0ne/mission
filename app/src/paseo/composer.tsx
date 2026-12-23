@@ -8,6 +8,7 @@ import {
   Check,
   ChevronRight,
   ListEnd,
+  LoaderCircle,
   Plus,
   Shield,
   ShieldEllipsis,
@@ -24,7 +25,6 @@ import { lazy, Suspense, useCallback, type ReactNode } from "react";
 
 import { ShutDetails } from "@/components/shut-outside";
 import { Tip } from "@/components/tip";
-import { Spinner } from "@/components/ui/spinner";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
@@ -558,7 +558,7 @@ function Act({ agent, busy, submitted }: { agent: string; busy: boolean; submitt
 
 function SendIcon({ submitted }: { submitted?: Submitted }) {
   return submitted && submitted.error === undefined ? (
-    <Spinner aria-label="Sending" />
+    <LoaderCircle aria-label="Sending" className="size-4 animate-spin" />
   ) : (
     <ArrowUp className="size-4" />
   );

@@ -5,7 +5,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
-import { Spinner } from "@/components/ui/spinner";
 import { paseo } from "@/paseo";
 import { Composer } from "@/paseo/composer";
 import type { Daemon } from "@/paseo/daemon";
@@ -103,12 +102,7 @@ test("while the agent works the strip over the box counts its time and jobs; the
     .poll(() => host.querySelector("[data-working]")?.textContent ?? "")
     .toMatch(/^Working/);
   const strip = host.querySelector("[data-working]");
-  const spinner = strip?.querySelector("svg[data-slot=spinner]");
-  expect(spinner?.getAttribute("aria-hidden")).toBe("true");
-  expect(spinner?.querySelectorAll("rect")).toHaveLength(2);
-  expect(spinner?.querySelectorAll("circle")).toHaveLength(3);
-  expect(spinner?.getBoundingClientRect().width).toBe(14);
-  expect(strip?.querySelector("[role=status]")).toBeNull();
+  expect(strip?.querySelector("svg.working-ring")).not.toBeNull();
   await expect.poll(() => strip?.textContent ?? "", { timeout: 3_000 }).toMatch(/^Working1m 1\ds$/);
   expect(host.querySelector('[aria-label="Working"]')).toBeNull();
 
@@ -240,7 +234,7 @@ test("a linked mission shows Working without a turn timestamp and stops on its o
   try {
     const box = () => screen.element.querySelector("[data-composer]");
     await expect.poll(() => box()?.querySelector("[data-working]")?.textContent).toBe("Working");
-    expect(box()?.querySelector("[data-working] [data-slot=spinner]")).toBeTruthy();
+    expect(box()?.querySelector("[data-working] .working-ring")).toBeTruthy();
     expect(box()?.querySelector('[name="queue"]')).toBeTruthy();
 
     box()?.querySelector<HTMLButtonElement>('[aria-label="Stop"]')?.click();
@@ -290,59 +284,5 @@ test("a mission without context still reads the accounts of its own host", async
     expect(screen.routed).not.toContain("listProviderUsage home");
   } finally {
     await screen.close();
-  }
-});
-
-test("the dot press keeps its size and label, and stays open with reduced motion", async () => {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  try {
-    await act(async () =>
-      root.render(
-        <>
-          <Spinner />
-          <Spinner className="size-3" aria-label="Sending" />
-          <Spinner aria-hidden />
-        </>,
-      ),
-    );
-
-    const icons = host.querySelectorAll("svg");
-    const press = icons.item(0);
-    const small = icons.item(1);
-    const quiet = icons.item(2);
-
-    expect(press.getBoundingClientRect().width).toBe(16);
-    expect(small.getBoundingClientRect().width).toBe(12);
-
-    expect(press.getAttribute("role")).toBe("status");
-    expect(press.getAttribute("aria-label")).toBe("Loading");
-    expect(small.getAttribute("aria-label")).toBe("Sending");
-    expect(quiet.hasAttribute("role")).toBe(false);
-    expect(quiet.hasAttribute("aria-label")).toBe(false);
-
-    const animations = press.getAnimations({ subtree: true });
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    expect(animations).toHaveLength(still ? 0 : 4);
-
-    const bars = press.querySelectorAll("rect");
-    const top = bars.item(0);
-    const bottom = bars.item(1);
-    const gap = () => bottom.getBoundingClientRect().top - top.getBoundingClientRect().bottom;
-
-    for (const motion of animations) {
-      motion.pause();
-      motion.currentTime = 0;
-    }
-    expect(gap()).toBeGreaterThan(4);
-
-    for (const motion of animations) {
-      motion.currentTime = 504;
-    }
-    expect(gap()).toBeCloseTo(still ? 16 / 3 : 0, 1);
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
   }
 });

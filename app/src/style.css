@@ -386,56 +386,14 @@ body:has([data-moved]) [data-under] {
   transition: none;
 }
 
-/* Advance by one dot spacing, then close the two bars on the leading dot. */
-@media (prefers-reduced-motion: no-preference) {
-  [data-slot="spinner"] {
-    overflow: hidden;
-    --press-beat: 720ms;
-  }
-  [data-slot="spinner"] rect {
-    --press-travel: 4px;
-    animation: press-bars var(--press-beat) ease-in-out infinite;
-  }
-  [data-slot="spinner"] rect + rect {
-    --press-travel: -4px;
-  }
-  [data-slot="spinner"] > g {
-    animation: feed-dots var(--press-beat) ease-out infinite;
-  }
-  [data-slot="spinner"] circle:first-child {
-    transform-origin: center;
-    transform-box: fill-box;
-    animation: press-dot var(--press-beat) ease-in-out infinite;
-  }
+/* An agent at work (src/components/working-ring.tsx): the ring turns, by its transform only, so the compositor draws
+   it and the page does no layout or paint (skills animate, animation-performance); linear, as constant motion is. */
+.working-ring {
+  animation: working-turn 0.8s linear infinite;
 }
-@keyframes press-bars {
-  0%,
-  44%,
-  100% {
-    transform: translateY(0);
-  }
-  68%,
-  74% {
-    transform: translateY(var(--press-travel));
-  }
-}
-@keyframes feed-dots {
-  from {
-    transform: translateX(7px);
-  }
-  60%,
-  100% {
-    transform: translateX(0);
-  }
-}
-@keyframes press-dot {
-  0%,
-  56% {
-    transform: scaleY(1);
-  }
-  68%,
-  100% {
-    transform: scaleY(0);
+@keyframes working-turn {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -482,6 +440,10 @@ body:has([data-moved]) [data-under] {
   /* the next mission in place, at once */
   ::view-transition-old(mission-pane),
   ::view-transition-new(mission-pane) {
+    animation: none;
+  }
+
+  .working-ring {
     animation: none;
   }
 

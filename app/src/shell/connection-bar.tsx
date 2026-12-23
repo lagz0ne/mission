@@ -1,9 +1,7 @@
 import { useData, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { Check, Info, Unplug, WifiOff } from "lucide-react";
+import { Check, Info, Loader2, Unplug, WifiOff, type LucideIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
-
-import { Spinner } from "@/components/ui/spinner";
 
 import { connection, type Status } from "./connection";
 
@@ -56,11 +54,14 @@ function Toast({ now }: { now: Status }) {
     case "signed-out":
       return null;
     case "back":
-      return <Line kind="back" title="Back online" detail="Back. The data is live again." />;
+      return (
+        <Line kind="back" icon={Check} title="Back online" detail="Back. The data is live again." />
+      );
     case "offline":
       return (
         <Line
           kind="offline"
+          icon={WifiOff}
           title="Offline"
           detail={`Offline. Mission reconnects when the network is back.${now.since === null ? "" : ` The data on screen is as of ${new Date(now.since).toLocaleTimeString([], hourMinute)}.`}`}
         />
@@ -71,6 +72,7 @@ function Toast({ now }: { now: Status }) {
       return (
         <Line
           kind="paseo"
+          icon={Unplug}
           title="Paseo out of reach"
           detail="Mission is up, but Paseo is out of reach; it keeps trying."
         />
@@ -90,7 +92,7 @@ function Reconnecting({ now }: { now: Extract<Status, { kind: "reconnecting" }> 
     `Reconnecting to Mission since ${since}. ${server[now.server]}It tries again at least every 5 s.` +
     `${next} The data on screen is as of ${since}.`;
   return (
-    <Line kind="reconnecting" title="Reconnecting…" detail={detail}>
+    <Line kind="reconnecting" icon={Loader2} title="Reconnecting…" detail={detail}>
       {/* aria-disabled while it asks, not disabled: the focus stays on it */}
       <button
         type="button"
@@ -106,11 +108,12 @@ function Reconnecting({ now }: { now: Extract<Status, { kind: "reconnecting" }> 
   );
 }
 
+/** How each kind's icon looks: muted; the reconnecting one turns (none for a phone set to reduce motion). */
 const icons = {
-  back: Check,
-  offline: WifiOff,
-  reconnecting: Spinner,
-  paseo: Unplug,
+  back: "",
+  offline: "",
+  reconnecting: "animate-spin motion-reduce:animate-none",
+  paseo: "",
 } as const;
 
 /**
@@ -119,11 +122,13 @@ const icons = {
  */
 function Line({
   kind,
+  icon: Icon,
   title,
   detail,
   children,
 }: {
   kind: keyof typeof icons;
+  icon: LucideIcon;
   title: string;
   detail: string;
   children?: ReactNode;
@@ -131,7 +136,6 @@ function Line({
   const open = useData(connection.detail);
   const show = useRun(connection.showDetail);
   const id = useId();
-  const Icon = icons[kind];
   return (
     <div
       data-connection-wrap
@@ -156,7 +160,10 @@ function Line({
           onClick={() => show.run({ input: !open })}
           className="flex h-6 min-w-0 cursor-pointer items-center gap-2 rounded px-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <Icon
+            className={cn("size-3.5 shrink-0 text-muted-foreground", icons[kind])}
+            aria-hidden
+          />
           <span data-connection-title className="truncate font-medium">
             {title}
           </span>
