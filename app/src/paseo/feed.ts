@@ -16,7 +16,7 @@ import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
 import { running, seed } from "./state";
 import { subagents, subagentViews, watchSubagents } from "./subagents";
-import { nextProfiles } from "./tune";
+import { nextProfiles, pickWaits } from "./tune";
 
 // A chat's feed and its sending: they load with the chat screen, not at start.
 
@@ -1562,8 +1562,21 @@ export const say = operation({
     composer: z.optional(z.boolean()),
     ...attachmentFields,
   }),
-  depends: { delivered, running, agents, switchAndSend, parseSlash, next: nextProfiles.controller },
-  run: async ({ delivered, running, agents, switchAndSend, parseSlash, next }, { input }) => {
+  depends: {
+    delivered,
+    running,
+    agents,
+    switchAndSend,
+    parseSlash,
+    next: nextProfiles.controller,
+    waits: pickWaits,
+  },
+  run: async (
+    { delivered, running, agents, switchAndSend, parseSlash, next, waits },
+    { input },
+  ) => {
+    // a model or a mode picked a moment ago: the message goes once the daemon has it (b-model-touch)
+    await waits.wait(input.agent);
     const { name, args } = parseSlash.run({ input: input.text });
     const command = Object.values(running)
       .flatMap((one) =>

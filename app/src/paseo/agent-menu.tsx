@@ -4,6 +4,7 @@ import { Ellipsis, GitFork, History } from "lucide-react";
 import { Purposes } from "@/chats/purposes";
 import { moveToMission, moveToProject } from "@/chats/scratch-move";
 import { chatsView } from "@/chats/threads";
+import { ShutDetails } from "@/components/shut-outside";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -67,7 +68,7 @@ export function Rewind({ agent, message }: { agent: string; message: string }) {
 export function Fork({ agent, message }: { agent: string; message: string }) {
   const forked = useRun(fork);
   return (
-    <details className="relative">
+    <ShutDetails className="relative">
       <summary
         aria-label="Fork from here"
         className="grid size-6 cursor-pointer list-none place-items-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
@@ -96,7 +97,7 @@ export function Fork({ agent, message }: { agent: string; message: string }) {
         </Button>
         <Failed answer={forked.data} />
       </form>
-    </details>
+    </ShutDetails>
   );
 }
 
@@ -206,7 +207,7 @@ export function AgentMenu({ agent }: { agent: string }) {
   const named = useRun(rename);
   const archived = useRun(archive);
   return (
-    <details className="relative">
+    <ShutDetails className="relative">
       <summary
         aria-label="Agent"
         className="grid size-8 cursor-pointer list-none place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
@@ -247,6 +248,6 @@ export function AgentMenu({ agent }: { agent: string }) {
         </Button>
         <Failed answer={archived.data} />
       </div>
-    </details>
+    </ShutDetails>
   );
 }

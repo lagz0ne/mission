@@ -189,16 +189,23 @@ test("mode, model and thinking are set from the chat's settings; the models are 
   await userEvent.fill(search, "");
   await expect.poll(names).toEqual(["Model One", "Model Two"]);
 
-  // a model with no thinking options: only the model is set, and the picker shuts
-  button(picker(), "Model Two").click();
+  // how hard it thinks, on the model now; then a model with no thinking options: only the model is set, the
+  // picker shuts, and it shows at once (b-model-touch), so its thinking track goes with it
+  await userEvent.keyboard("{Escape}");
   await expect.poll(() => document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
   the(sheet, '[role="radio"][aria-label="Low"]', HTMLButtonElement).click();
+  the(sheet, 'button[aria-label="Model"]', HTMLButtonElement).click();
+  await expect.poll(names).toEqual(["Model One", "Model Two"]);
+  button(picker(), "Model Two").click();
+  await expect.poll(() => document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
+  expect(chip()).toBe("Model Two");
+  expect(sheet.querySelector('[role="radio"][aria-label="Low"]')).toBeNull();
   await expect
     .poll(() => calls.slice(2))
     .toEqual([
       'setAgentMode ["a1","plan",{"expectedProvider":"claude"}]',
-      'setAgentModel ["a1","m2",{"expectedProvider":"claude"}]',
       'setAgentThinkingOption ["a1","low",{"expectedProvider":"claude"}]',
+      'setAgentModel ["a1","m2",{"expectedProvider":"claude"}]',
     ]);
 
   // the daemon says what changed; closed and open again, the models are not read again
@@ -219,7 +226,12 @@ test("mode, model and thinking are set from the chat's settings; the models are 
       'setAgentModel ["a1","m1",{"expectedProvider":"claude"}]',
       'setAgentThinkingOption ["a1","low",{"expectedProvider":"claude"}]',
     ]);
-  // the model alone: how hard it thinks stays, when the model has it
+  // the daemon says it; the model alone: how hard it thinks stays (here Low), when the model has it
+  fake.tell({
+    kind: "upsert",
+    entry: entry("a1", "claude", { currentModeId: "plan", model: "m1", thinkingOptionId: "low" }),
+  });
+  await expect.poll(chip).toBe("Model One Low");
   await expect.poll(() => document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
   the(sheet, 'button[aria-label="Model"]', HTMLButtonElement).click();
   await expect.poll(names).toEqual(["Model One", "Model Two"]);
@@ -228,7 +240,7 @@ test("mode, model and thinking are set from the chat's settings; the models are 
     .poll(() => calls.slice(7))
     .toEqual([
       'setAgentModel ["a1","m1",{"expectedProvider":"claude"}]',
-      'setAgentThinkingOption ["a1","high",{"expectedProvider":"claude"}]',
+      'setAgentThinkingOption ["a1","low",{"expectedProvider":"claude"}]',
     ]);
 
   the(sheet, 'button[aria-label="Close"]', HTMLButtonElement).click();
@@ -241,14 +253,21 @@ test("mode, model and thinking are set from the chat's settings; the models are 
   down = true;
   button(sheet, "Default").click();
   await expect.poll(() => chat.textContent).toContain("Not changed: Paseo is down");
-  // a model not set: the picker stays open and says why
+  // a model not set: the picker shuts on the pick, and the settings say why, where the human is (b-model-touch)
   the(sheet, 'button[aria-label="Model"]', HTMLButtonElement).click();
   await expect.poll(names).toEqual(["Model One", "Model Two"]);
   button(picker(), "Model Two").click();
-  await expect.poll(() => picker().textContent).toContain("Not changed: Paseo is down");
-  await userEvent.keyboard("{Escape}");
   await expect.poll(() => document.querySelector('[role="dialog"][aria-label="Model"]')).toBeNull();
+  await expect
+    .poll(
+      () =>
+        the(sheet, 'button[aria-label="Model"]', HTMLButtonElement).nextElementSibling?.textContent,
+    )
+    .toBe("Not changed: Paseo is down");
   const other = the(host, '[data-chat="a2"]', HTMLDivElement);
+  // a tap outside the open settings only shuts them (b-model-touch); the next tap opens the other chat's
+  the(other, "[data-controls] > summary", HTMLElement).click();
+  expect(the(chat, "[data-controls]", HTMLDetailsElement).open).toBe(false);
   the(other, "[data-controls] > summary", HTMLElement).click();
   await expect.poll(() => other.textContent).toContain("Models: Paseo is down");
 

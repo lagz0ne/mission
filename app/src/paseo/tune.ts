@@ -1,8 +1,9 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import type { Agent } from "./contract";
 import { agentCall } from "./homes";
 
 // An agent's mode, model and thinking, set as Paseo's composer sets them. A provider's models are read when the human
@@ -308,9 +309,199 @@ export const tune = operation({
     }),
 });
 
+/** One control to set: the mode, the model or how hard it thinks by id, or a provider feature by its id and value. */
+const control = z.union([
+  z.object({ control: z.enum(["mode", "model", "thinking"]), value: z.string() }),
+  z.object({
+    control: z.literal("feature"),
+    id: z.string(),
+    value: z.union([z.boolean(), z.string()]),
+  }),
+]);
+
+/**
+ * A pick on its way (b-model-touch: the human, 12-23, a tap on a model was "super slow ... and awkward to see it
+ * react"): its value, its turn (a newer pick of the same control wins), and whether the daemon took it.
+ */
+export type Pick = { value: string | boolean; turn: number; done: boolean };
+
+/** Each agent's picks, by control (`model`, `thinking`, `mode`, `feature:<id>`): shown at once, before the daemon. */
+export const picks = data<Readonly<Record<string, Readonly<Record<string, Pick>>>>>({
+  label: "paseo.chat.picks",
+  initial: {},
+});
+
+/** The turn of the last pick, so a newer pick of a control wins over an older one still on its way. */
+const pickTurn = data<number>({ label: "paseo.chat.pickTurn", initial: 0 });
+
+/**
+ * The calls of each agent's picks on their way: a message sent right after a pick waits for them, so it goes to the
+ * model picked (say).
+ */
+export const pickWaits = resource({
+  label: "paseo.chat.pickWaits",
+  factory: () => {
+    const open = new Map<string, Promise<unknown>>();
+    return {
+      track: <T>(agent: string, work: Promise<T>) => {
+        const chain = Promise.all([open.get(agent), work]).then(
+          () => undefined,
+          () => undefined,
+        );
+        open.set(agent, chain);
+        void chain.then(() => {
+          if (open.get(agent) === chain) open.delete(agent);
+        });
+        return work;
+      },
+      wait: (agent: string) => open.get(agent) ?? Promise.resolve(),
+    };
+  },
+});
+
+/** Settles one pick's controls: kept as taken (done), or left out; another pick's stay as they are. */
+export const settlePicks = operation({
+  label: "paseo.chat.picks.settle",
+  input: z.object({ agent: z.string(), turn: z.number(), done: z.boolean() }),
+  depends: { picks: picks.controller },
+  run: ({ picks }, { input: { agent, turn, done } }) => {
+    picks.update((all) => ({
+      ...all,
+      [agent]: Object.fromEntries(
+        Object.entries(all[agent] ?? {}).flatMap(([key, one]) =>
+          one.turn !== turn ? [[key, one]] : done ? [[key, { ...one, done }]] : [],
+        ),
+      ),
+    }));
+  },
+});
+
+/** How long a pick the daemon took is still shown, so the agent's update that follows does not flash the old value. */
+const pickGrace = 1500;
+
+/** Sets one control of pick `turn`; one a newer pick has taken since is not sent (that pick sends its own). */
+export const sendPick = operation({
+  label: "paseo.chat.picks.sendOne",
+  input: z.object({ agent: z.string(), provider: z.string(), one: control, turn: z.number() }),
+  depends: { tune, feature, picks: picks.controller },
+  run: ({ tune, feature, picks }, { input: { agent, provider, one, turn } }) => {
+    const key = one.control === "feature" ? `feature:${one.id}` : one.control;
+    if ((picks.get()[agent]?.[key]?.turn ?? turn) > turn) return { kind: "skipped" } as const;
+
+    return one.control === "feature"
+      ? feature.run({ input: { agent, provider, id: one.id, value: one.value } })
+      : tune.run({ input: { agent, provider, what: one.control, id: one.value } });
+  },
+});
+
+/** Sets the controls of pick `turn` one after the other, as the daemon's client does; the first refusal stops it. */
+export const sendPicks = operation({
+  label: "paseo.chat.picks.send",
+  input: z.object({
+    agent: z.string(),
+    provider: z.string(),
+    sets: z.array(control),
+    turn: z.number(),
+  }),
+  depends: { sendPick },
+  run: async ({ sendPick }, { input: { sets, ...rest } }) => {
+    for (const one of sets) {
+      const answer = await sendPick.run({ input: { ...rest, one } });
+      if (answer.kind === "failed") return answer;
+    }
+    return { kind: "sent" } as const;
+  },
+});
+
+/**
+ * Picks controls of the agent: shown at once (picks), then set on the daemon. Taken, the pick stays a short while,
+ * then the agent's own value shows; refused, the old value comes back and the answer says why. A newer pick of the
+ * same control is not touched by an older one's answer.
+ */
+export const pick = operation({
+  label: "paseo.chat.pick",
+  input: z.object({ agent: z.string(), provider: z.string(), sets: z.array(control) }),
+  depends: {
+    send: sendPicks,
+    settle: settlePicks,
+    picks: picks.controller,
+    turn: pickTurn.controller,
+    waits: pickWaits,
+  },
+  run: async ({ send, settle, picks, turn, waits }, { input, clock }) => {
+    const { agent, sets } = input;
+    const mine = turn.get() + 1;
+    turn.set(mine);
+    picks.update((all) => ({
+      ...all,
+      [agent]: {
+        ...all[agent],
+        ...Object.fromEntries(
+          // a control's key: its name, a feature as `feature:<id>`
+          sets.map((one) => [
+            one.control === "feature" ? `feature:${one.id}` : one.control,
+            { value: one.value, turn: mine, done: false },
+          ]),
+        ),
+      },
+    }));
+
+    // one agent's picks go one after the other: an older pick's last call never lands after a newer one's
+    const before = waits.wait(agent);
+    const answer = await waits.track(
+      agent,
+      before.then(() => send.run({ input: { ...input, turn: mine } })),
+    );
+    if (answer.kind === "failed") {
+      settle.run({ input: { agent, turn: mine, done: false } });
+      return answer;
+    }
+
+    settle.run({ input: { agent, turn: mine, done: true } });
+    await clock.sleep(pickGrace);
+    settle.run({ input: { agent, turn: mine, done: false } });
+    return { kind: "chosen" } as const;
+  },
+});
+
+/**
+ * How an agent shows with its picks: each control as picked, and `pending`, the controls the daemon has not taken
+ * yet (a quiet look until it does).
+ */
+export const pickView = resource({
+  label: "paseo.chat.pickView",
+  factory: () => ({
+    of: (row: Agent, mine: Readonly<Record<string, Pick>>) => {
+      // the model, thinking and mode picked, each by its name in Agent
+      const said = Object.fromEntries(
+        ["model", "thinking", "mode"].flatMap((key) => {
+          const value = mine[key]?.value;
+          return typeof value === "string" ? [[key, value]] : [];
+        }),
+      );
+      const features = row.features?.map((one) => {
+        const value = mine[`feature:${one.id}`]?.value;
+        if (value === undefined) return one;
+
+        return one.type === "toggle"
+          ? { ...one, value: typeof value === "boolean" ? value : one.value }
+          : { ...one, value: typeof value === "string" ? value : one.value };
+      });
+      return {
+        row: {
+          ...row,
+          ...said,
+          ...(features ? { features } : {}),
+        },
+        pending: Object.entries(mine).flatMap(([key, one]) => (one.done ? [] : [key])),
+      };
+    },
+  }),
+});
+
 /**
  * Sets the agent's model from the picker, then how hard it thinks when the model has options (as Paseo's picker
- * does), and shuts the picker. A refusal leaves the picker open to say why.
+ * does). The picker shuts at once and the pick shows (pick); a refusal puts the old model back and says why.
  */
 export const chooseModel = operation({
   label: "paseo.chat.model.choose",
@@ -320,19 +511,13 @@ export const chooseModel = operation({
     model: z.string(),
     thinking: z.optional(z.string()),
   }),
-  depends: { tune, picker: picker.controller },
-  run: async ({ tune, picker }, { input: { agent, provider, model, thinking } }) => {
-    const set = await tune.run({ input: { agent, provider, what: "model", id: model } });
-    if (set.kind === "failed") return set;
-
-    if (thinking !== undefined) {
-      const thought = await tune.run({
-        input: { agent, provider, what: "thinking", id: thinking },
-      });
-      if (thought.kind === "failed") return thought;
-    }
-    // a slow answer shuts only its own picker, not one opened since
+  depends: { pick, picker: picker.controller },
+  run: ({ pick, picker }, { input: { agent, provider, model, thinking } }) => {
     if (picker.get()?.for === agent) picker.set(null);
-    return { kind: "chosen" } as const;
+    const sets = [
+      { control: "model" as const, value: model },
+      ...(thinking === undefined ? [] : [{ control: "thinking" as const, value: thinking }]),
+    ];
+    return pick.run({ input: { agent, provider, sets } });
   },
 });

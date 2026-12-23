@@ -1,5 +1,5 @@
 import { data } from "@tinkered/core";
-import { useController, useData, useRun } from "@tinkered/react";
+import { useController, useData, useResource, useRun } from "@tinkered/react";
 import {
   ArrowUp,
   Asterisk,
@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useCallback, type ReactNode } from "react";
 
+import { ShutDetails } from "@/components/shut-outside";
 import { Tip } from "@/components/tip";
 
 import { bridge } from "./bridge";
@@ -39,13 +40,15 @@ import {
   nextProfiles,
   planProfile,
   chooseModel,
-  feature,
   loadModels,
   models,
   openPicker,
-  tune,
+  pick,
+  picks,
+  pickView,
   unlisted,
   type Model,
+  type Pick,
 } from "./tune";
 import { ContextRing, Working } from "./working";
 
@@ -60,6 +63,8 @@ const noPictures: readonly Picture[] = [];
 const noModels: readonly Model[] = [];
 const noOptions: readonly { id: string; label: string }[] = [];
 const noFeatures: readonly Feature[] = [];
+const noPicks: Readonly<Record<string, Pick>> = {};
+const noPending: readonly string[] = [];
 
 /** The provider's mark beside its model, as in Paseo's chip. */
 const marks: Readonly<Record<string, LucideIcon>> = { claude: Asterisk };
@@ -628,14 +633,21 @@ function ChatSettings({ current, server }: { current: Agent; server?: string }) 
     Object.hasOwn(list, agent) ? list[agent] : undefined,
   );
   const load = useRun(loadModels);
+  // a pick shows at once, before the daemon takes it (b-model-touch); quiet until it does
+  const mine = useData(picks, (all) => all[agent] ?? noPicks);
+  const view = useResource(pickView);
 
-  const row = next
+  const base = next
     ? { ...current, provider: next.provider, model: next.model ?? null, thinking: next.thinking }
     : current;
+  // a planned profile ("Next") shows what it plans, not the picks of the agent now
+  const { row, pending } = next ? { row: base, pending: noPending } : view.of(base, mine);
   const catalog = server ? JSON.stringify([server, row.provider]) : row.provider;
 
   return (
-    <details
+    // a tap or click outside shuts it at every width, and presses nothing under it; the model picker over it is its own
+    <ShutDetails
+      under='[role="dialog"][aria-label="Model"]'
       data-controls
       className="min-w-0 sm:relative"
       onToggle={(event) => {
@@ -651,7 +663,8 @@ function ChatSettings({ current, server }: { current: Agent; server?: string }) 
     >
       <summary
         aria-label="Agent settings"
-        className="flex h-8 min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-full px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
+        data-pending={pending.length > 0 || undefined}
+        className="flex h-8 min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-full px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground data-pending:animate-pulse motion-reduce:data-pending:animate-none [&::-webkit-details-marker]:hidden"
       >
         {next ? <span>Next</span> : null}
         <Chip row={row} catalog={catalog} />
@@ -680,18 +693,24 @@ function ChatSettings({ current, server }: { current: Agent; server?: string }) 
         </div>
         <div className="flex flex-col gap-2 px-3">
           <ProfileRow current={current} row={row} server={server} planned={!!next} />
-          <ModelRow row={row} catalog={catalog} server={server} planned={!!next} />
+          <ModelRow
+            row={row}
+            catalog={catalog}
+            server={server}
+            planned={!!next}
+            pending={pending.includes("model")}
+          />
           {!next ? (
             <>
-              <Thinking row={row} catalog={catalog} />
-              <Toggles row={row} />
-              <Modes row={row} />
+              <Thinking row={row} catalog={catalog} pending={pending} />
+              <Toggles row={row} pending={pending} />
+              <Modes row={row} pending={pending} />
             </>
           ) : null}
           <Unlisted provider={catalog} />
         </div>
       </div>
-    </details>
+    </ShutDetails>
   );
 }
 
@@ -808,11 +827,14 @@ function ModelRow({
   catalog,
   server,
   planned,
+  pending,
 }: {
   row: Agent;
   catalog: string;
   server?: string;
   planned: boolean;
+  /** the model picked is on its way to the daemon */
+  pending: boolean;
 }) {
   const label = useData(
     models,
@@ -834,16 +856,20 @@ function ModelRow({
         }
       >
         <span className="flex-1">Model</span>
-        <span className="max-w-[55%] truncate text-muted-foreground">
+        <span
+          data-pending={pending || undefined}
+          className="max-w-[55%] truncate text-muted-foreground data-pending:animate-pulse motion-reduce:data-pending:animate-none"
+        >
           {label ?? row.model ?? "Default"}
         </span>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
       </button>
+      {/* the picker shuts on a pick: a refusal says why here, where the human is */}
+      <Failed answer={choose.data} />
       <ModelPicker
         id={row.id}
         model={row.model}
         thinking={row.thinking}
-        failed={choose.data?.kind === "failed" ? choose.data.error : undefined}
         onChoose={(model, thinking) =>
           planned
             ? plan.run({
@@ -860,11 +886,14 @@ function ModelRow({
 function Choice({
   label,
   chosen,
+  pending = false,
   onChoose,
   Icon,
 }: {
   label: string;
   chosen: boolean;
+  /** chosen, and on its way to the daemon */
+  pending?: boolean;
   onChoose: () => void;
   Icon?: LucideIcon;
 }) {
@@ -872,7 +901,8 @@ function Choice({
     <button
       type="button"
       aria-pressed={chosen}
-      className="flex min-h-8 w-full items-center gap-3 rounded-md px-3 text-left text-sm hover:bg-muted"
+      data-pending={pending || undefined}
+      className="flex min-h-8 w-full items-center gap-3 rounded-md px-3 text-left text-sm hover:bg-muted data-pending:animate-pulse motion-reduce:data-pending:animate-none"
       onClick={onChoose}
     >
       {Icon ? <Icon className="size-4 shrink-0 text-muted-foreground" /> : null}
@@ -883,20 +913,33 @@ function Choice({
 }
 
 /** How hard the model thinks: its options as stops on one track, the least at the left. */
-function Thinking({ row, catalog }: { row: Agent; catalog: string }) {
+function Thinking({
+  row,
+  catalog,
+  pending = noPending,
+}: {
+  row: Agent;
+  catalog: string;
+  pending?: readonly string[];
+}) {
   const options = useData(
     models,
     (each) =>
       (each[catalog] ?? noModels).find((one) => one.id === row.model)?.thinkingOptions ?? noOptions,
   );
-  const set = useRun(tune);
+  const set = useRun(pick);
   const at = options.findIndex((one) => one.id === row.thinking);
   return options.length ? (
     <div data-thinking className="rounded-md border bg-card px-3 py-2">
       <div className="flex items-center gap-3 text-sm">
         <Brain className="size-4 text-muted-foreground" />
         <span className="flex-1">Thinking</span>
-        <span className="text-muted-foreground">{options[at]?.label}</span>
+        <span
+          data-pending={pending.includes("thinking") || undefined}
+          className="text-muted-foreground data-pending:animate-pulse motion-reduce:data-pending:animate-none"
+        >
+          {options[at]?.label}
+        </span>
       </div>
       <div role="radiogroup" aria-label="Thinking" className="mt-2 flex h-7 rounded-full bg-muted">
         {options.map((one, index) => (
@@ -907,7 +950,11 @@ function Thinking({ row, catalog }: { row: Agent; catalog: string }) {
             at={at}
             onChoose={() =>
               set.run({
-                input: { agent: row.id, provider: row.provider, what: "thinking", id: one.id },
+                input: {
+                  agent: row.id,
+                  provider: row.provider,
+                  sets: [{ control: "thinking", value: one.id }],
+                },
               })
             }
           />
@@ -957,24 +1004,28 @@ function Stop({
 }
 
 /** The provider's features the agent runs with: a toggle as a switch, a choice as a select. */
-function Toggles({ row }: { row: Agent }) {
+function Toggles({ row, pending = noPending }: { row: Agent; pending?: readonly string[] }) {
   const shown = row.features ?? noFeatures;
   return shown.length ? (
     <div className="divide-y rounded-md border bg-card">
       {shown.map((one) => (
-        <Toggle key={one.id} row={row} one={one} />
+        <Toggle key={one.id} row={row} one={one} pending={pending.includes(`feature:${one.id}`)} />
       ))}
     </div>
   ) : null;
 }
 
-function Toggle({ row, one }: { row: Agent; one: Feature }) {
-  const set = useRun(feature);
-  const input = { agent: row.id, provider: row.provider, id: one.id };
+function Toggle({ row, one, pending }: { row: Agent; one: Feature; pending: boolean }) {
+  const set = useRun(pick);
+  const input = { agent: row.id, provider: row.provider };
   const Sign = signs[one.label.toLowerCase()] ?? Sparkles;
   return (
     <>
-      <label data-settings-row className="flex min-h-9 items-center gap-2 px-3 text-sm">
+      <label
+        data-settings-row
+        data-pending={pending || undefined}
+        className="flex min-h-9 items-center gap-2 px-3 text-sm data-pending:animate-pulse motion-reduce:data-pending:animate-none"
+      >
         <Sign className="size-4 shrink-0 text-muted-foreground" />
         <span className="flex-1 truncate">{one.label}</span>
         {one.type === "toggle" ? (
@@ -984,7 +1035,12 @@ function Toggle({ row, one }: { row: Agent; one: Feature }) {
               role="switch"
               checked={one.value}
               onChange={(event) =>
-                set.run({ input: { ...input, value: event.currentTarget.checked } })
+                set.run({
+                  input: {
+                    ...input,
+                    sets: [{ control: "feature", id: one.id, value: event.currentTarget.checked }],
+                  },
+                })
               }
               className="peer absolute inset-0 cursor-pointer appearance-none rounded-full bg-muted transition-colors checked:bg-primary"
             />
@@ -993,7 +1049,14 @@ function Toggle({ row, one }: { row: Agent; one: Feature }) {
         ) : (
           <select
             value={one.value ?? ""}
-            onChange={(event) => set.run({ input: { ...input, value: event.currentTarget.value } })}
+            onChange={(event) =>
+              set.run({
+                input: {
+                  ...input,
+                  sets: [{ control: "feature", id: one.id, value: event.currentTarget.value }],
+                },
+              })
+            }
             className="min-w-0 max-w-[55%] truncate"
           >
             {one.options.map((option) => (
@@ -1010,8 +1073,8 @@ function Toggle({ row, one }: { row: Agent; one: Feature }) {
 }
 
 /** The provider's modes, each with its shield; the one now has a check. */
-function Modes({ row }: { row: Agent }) {
-  const set = useRun(tune);
+function Modes({ row, pending = noPending }: { row: Agent; pending?: readonly string[] }) {
+  const set = useRun(pick);
   const list = row.modes ?? noOptions;
   return list.length ? (
     <section className="flex flex-col gap-2">
@@ -1023,9 +1086,14 @@ function Modes({ row }: { row: Agent }) {
             label={one.label}
             Icon={shields[one.id] ?? Shield}
             chosen={one.id === row.mode}
+            pending={one.id === row.mode && pending.includes("mode")}
             onChoose={() =>
               set.run({
-                input: { agent: row.id, provider: row.provider, what: "mode", id: one.id },
+                input: {
+                  agent: row.id,
+                  provider: row.provider,
+                  sets: [{ control: "mode", value: one.id }],
+                },
               })
             }
           />

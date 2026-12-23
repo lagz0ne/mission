@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { ChevronRight, Import } from "lucide-react";
 
+import { ShutDetails } from "@/components/shut-outside";
 import { Button } from "@/components/ui/button";
 import { TopBar } from "@/shell/top-bar";
 
@@ -125,7 +126,7 @@ export function ImportSession() {
   const found = useData(sessions);
   const look = useRun(findSessions);
   return (
-    <details className="relative">
+    <ShutDetails className="relative">
       <summary
         aria-label="Import session"
         className="grid size-8 cursor-pointer list-none place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden"
@@ -164,7 +165,7 @@ export function ImportSession() {
         </form>
         <Found sessions={found} />
       </div>
-    </details>
+    </ShutDetails>
   );
 }
 
