@@ -22,6 +22,7 @@ import { Answer, AnsweredMark, AskLeg, type AskOf } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
 import { AdminFailed, NewMission } from "@/board/life";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
+import { making } from "@/board/new-mission";
 import { groupsOf } from "@/board/order";
 import { LegIcon } from "@/board/road";
 import { chatChip } from "@/components/chat-chip";
@@ -79,6 +80,7 @@ type Key = { project: string; slug: string };
  */
 function Head({ project, slug, lead }: Key & { lead: string }) {
   const mission = useData(board.live.missions.of({ project, slug }));
+  const placed = useData(making, (now) => now?.placed);
   const fold = useRun(setBrief);
   // its rows are there before the mission is read, so nothing under it moves
   const layout = "h-13 shrink-0 bg-card max-sm:order-1 max-sm:h-7 sm:border-b";
@@ -88,6 +90,11 @@ function Head({ project, slug, lead }: Key & { lead: string }) {
     <div data-head className={layout}>
       <div className="mx-auto flex h-full w-full max-w-2xl items-center gap-3 px-6 max-sm:px-4">
         <span className="shrink-0 text-xs text-muted-foreground max-sm:sr-only">Progress</span>
+        {placed?.lead === lead ? (
+          <span role="status" className="max-w-1/2 truncate text-xs">
+            Lead on {placed.name}
+          </span>
+        ) : null}
         <Bar legs={mission.legs} count className="min-w-0 flex-1" />
         {/* wide, beside a lead's chat, the brief folds to the right (BriefStrip) */}
         {lead ? (

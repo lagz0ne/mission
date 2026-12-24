@@ -11,6 +11,7 @@ import { ran, runCapSeconds, type Ran } from "./contract";
 import { handOver } from "./hand-over";
 import { board } from "./index";
 import { newFor, newFrom } from "./new-for";
+import { placement } from "./placement";
 
 // A new mission from the app: `mission new <project>/<slug> "<goal>" [--long] [--main]` on the server. Made, its dialog shuts and the
 // app opens the new mission's chat (bug b-create, the human 12-14: the dialog stayed open, and nothing led to it).
@@ -45,6 +46,16 @@ export const newMs = (runCapSeconds + 30) * 1000;
  */
 export type Making = {
   finish?: Finish;
+  pick?: {
+    project: string;
+    slug: string;
+    goal: string;
+    from?: string;
+    known: string[];
+    lead?: string;
+    name?: string;
+  };
+  placed?: { lead: string; name: string };
   project: string;
   slug: string;
   step: MakeStep | "ready";
@@ -154,6 +165,7 @@ const doerArgs = operation({
 
 /** What the dialog asks for: the mission, its goal, and how it runs (new-new): a long run, in the main checkout. */
 const asked = z.object({
+  least: z.optional(z.boolean()),
   project: z.string(),
   slug: z.string(),
   goal: z.string(),
@@ -294,7 +306,9 @@ const runNew = operation({
     const told = await Promise.race([
       life.run({ input: { ...input, command: "new" } }).catch((error: unknown) => ({
         kind: "failed" as const,
-        why: `mission new did not run: ${error instanceof Error ? error.message : String(error)}`,
+        why: input.least
+          ? "The server did not confirm creation. Check the menu for this mission before starting another."
+          : `mission new did not run: ${error instanceof Error ? error.message : String(error)}`,
       })),
       clock.sleep(newMs, late.signal).then(
         () => ({
@@ -652,6 +666,111 @@ export const failWords = operation({
   },
 });
 
+/** Check the completed create against the ledger and the same live routes the chat uses.
+ * A retry here can only read. It cannot submit mission new again. */
+export const checkLead = operation({
+  label: "board.checkLead",
+  input: mission,
+  depends: {
+    read: board.api["mission.read"],
+    placement,
+    stepTo,
+    making: making.controller,
+    draft: newDraft.controller,
+    open: newOpen.controller,
+    newFor: newFor.controller,
+    newFrom: newFrom.controller,
+    go,
+    handOver,
+  },
+  run: async (d, { input, clock }) => {
+    const now = d.making.get();
+    const { project, slug } = input;
+    const pick = now && now.pick;
+    if (!pick || now.step === "new") return;
+    const matches = () => pick.project === project && pick.slug === slug;
+    if (!matches()) return;
+    const late = new AbortController();
+    const failed = (why: string) =>
+      d.stepTo.run({
+        input: {
+          ...input,
+          step: d.making.get()?.step ?? "lead",
+          failed: true,
+          said: { kind: "failed", why },
+        },
+      });
+    const wait = async () => {
+      const detail = await d.read.run({ input });
+      if (late.signal.aborted) return;
+      const host = detail.kind === "found" ? detail.host : undefined;
+      const name = host ?? "Home";
+      if (pick.name && pick.name !== name) {
+        throw new Error("The recorded server changed. Check the mission in the menu.");
+      }
+      let next = { ...pick, name };
+      d.making.set({ ...now, pick: next, failed: false, said: null });
+
+      const result = Promise.withResolvers<{ lead: string; server?: string }>();
+      const look = () => {
+        const seen = d.placement.check({ ...next, host });
+        if (seen.error) return result.reject(new Error(seen.error));
+        if (!seen.lead) return;
+        if (!next.lead) {
+          next = { ...next, lead: seen.lead };
+          d.making.set({ ...now, pick: next, failed: false, said: null });
+          d.stepTo.run({ input: { ...input, step: "board", failed: false } });
+        }
+        if (seen.ready) result.resolve({ lead: seen.lead, server: seen.server });
+      };
+      const stop = d.placement.watch(look);
+      late.signal.addEventListener("abort", stop, { once: true });
+      look();
+      return result.promise;
+    };
+    const complete = async (lead: string, server?: string) => {
+      const current = d.making.get();
+      if (!current?.pick) return;
+      d.making.set({
+        ...current,
+        pick: undefined,
+        placed: { lead, name: current.pick.name ?? "Home" },
+      });
+      d.stepTo.run({ input: { ...input, step: "ready", failed: false } });
+      d.draft.set({ from: "", slug: "", goal: null });
+
+      if (d.open.get()) {
+        d.open.set(false);
+        d.newFor.set("");
+        d.go(`/m/${project}/${slug}`);
+      }
+      if (!pick.from) return;
+      await d.handOver.run({ input: { ...input, from: pick.from, host: server || undefined } });
+      if (d.newFrom.get() === pick.from) d.newFrom.set("");
+    };
+
+    d.making.set({ ...now, failed: false, said: null });
+    try {
+      const result = await Promise.race([
+        wait(),
+        clock.sleep(slowMs, late.signal).then(() => undefined),
+      ]);
+      late.abort();
+      if (!result) {
+        failed(
+          "Could not confirm the new lead on its server. Check again when the connection is back.",
+        );
+        return;
+      }
+      await complete(result.lead, result.server);
+    } catch (error) {
+      failed(error instanceof Error ? error.message : String(error));
+    } finally {
+      late.abort();
+    }
+  },
+});
+
 /**
  * Runs `mission new`, and says what it said with the mission it made; then waits until it is ready (waitReady).
  * Anything that throws on the way fails the step it was on, with what happened, so Start comes back.
@@ -664,24 +783,33 @@ export const newMission = operation({
     agents: agents.controller,
     far: bridge.live.farLeads.where({}),
     runNew,
+    checkLead,
     stepTo,
     waitReady,
     failWords,
     draft: newDraft.controller,
   },
   run: async (
-    { making, agents, far, runNew, stepTo, waitReady, failWords, draft },
+    { making, agents, far, runNew, checkLead, stepTo, waitReady, failWords, draft },
     { input, clock },
   ) => {
     // the scratch chat it is for stays here: mission new is asked only for the mission
     const { from, doer, ...asking } = input;
     const { project, slug } = asking;
+    if (making.get()?.pick) {
+      return { project, slug, kind: "failed" as const, why: "Check the existing request first." };
+    }
+
     // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them. A Start before
     // the tab has Paseo's list (just after the app opens) notes none, so an old lead could pass the step then.
     const known = [
       ...agents.get().map((one) => one.id),
       ...[...far.get()].map((one) => one.agent.id),
     ];
+    const setup = () =>
+      asking.least
+        ? { doer: false, pick: { project, slug, known, from, goal: asking.goal } }
+        : { doer: doer !== undefined };
     making.set({
       project,
       slug,
@@ -691,11 +819,21 @@ export const newMission = operation({
       failed: false,
       said: null,
       slow: false,
-      doer: doer !== undefined,
+      ...setup(),
     });
 
     // mission new made the mission: a throw after that says it is there, and where to find it
     let made = false;
+    const failed = (error: unknown) => {
+      const what = error instanceof Error ? error.message : String(error);
+      const step = making.get()?.step ?? "new";
+      const why = failWords.run({ input: { project, slug, step, made, what } });
+
+      const said = { kind: "failed", why } as const;
+      stepTo.run({ input: { project, slug, step, failed: true, said } });
+      return { ...said, project, slug };
+    };
+
     try {
       const sent = draft.get();
       const told = await runNew.run({ input: asking });
@@ -705,6 +843,12 @@ export const newMission = operation({
       }
 
       made = true;
+      if (asking.least) {
+        stepTo.run({ input: { project, slug, step: "lead", failed: false } });
+        await checkLead.run({ input: { project, slug } });
+        return { ...told, project, slug };
+      }
+
       // made: what was typed for it goes, so the next New mission is blank
       // only the draft it was made of: one edited while mission new ran is kept (each edit is a new draft)
       draft.update((now) => (now === sent ? { from: "", slug: "", goal: null } : now));
@@ -713,13 +857,7 @@ export const newMission = operation({
       });
       return { ...told, project, slug };
     } catch (error) {
-      const what = error instanceof Error ? error.message : String(error);
-      const step = making.get()?.step ?? "new";
-      const why = failWords.run({ input: { project, slug, step, made, what } });
-
-      const said = { kind: "failed", why } as const;
-      stepTo.run({ input: { project, slug, step, failed: true, said } });
-      return { ...said, project, slug };
+      return failed(error);
     }
   },
 });

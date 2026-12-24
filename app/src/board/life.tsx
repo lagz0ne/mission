@@ -30,11 +30,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
+import { enginesDefaults, readEngines } from "@/paseo/engines";
 import { stop } from "@/paseo/feed";
 import { loadHosts } from "@/paseo/hosts";
-import { enginesDefaults, readEngines } from "@/paseo/engines";
 import { leadOf, type LeadAt } from "@/paseo/lead-of";
-import { ServerField } from "@/paseo/server-field";
+import { leastBusy, ServerField } from "@/paseo/server-field";
 
 import {
   adminFailed,
@@ -60,6 +60,7 @@ import {
   makeSteps,
   keepNewDraft,
   newDraft,
+  checkLead,
   newHost,
   newMission,
   resumeDoer,
@@ -1070,7 +1071,9 @@ function DoerPart() {
     engines.kind !== "read"
       ? "The engine defaults are not read yet, so no doer starts with it. Actions can start one later."
       : host
-        ? "The lead runs on another server: mission doer runs a doer at home only for now."
+        ? host === leastBusy
+          ? "Choose Home to start a doer with the lead. Main checkout always runs at Home."
+          : "The lead runs on another server: mission doer runs a doer at home only for now."
         : "";
 
   return (
@@ -1227,6 +1230,7 @@ function MakingFailed({ now }: { now: Making }) {
       ) : null}
       <Button
         size="sm"
+        type="button"
         variant="plain"
         className="self-start"
         onClick={() => away.run({ input: { project: now.project, slug: now.slug } })}
@@ -1292,9 +1296,19 @@ export function NewMission() {
   const keepDraft = useRun(keepNewDraft);
   // a create on its way: no second Start, and no reset when the dialog opens again
   const going = useData(making, (now) => now !== null && now.step !== "ready" && !now.failed);
+  const check = useRun(checkLead);
+  const pick = useData(making, (now) => now?.pick);
+  const refused = useData(making, (now) => now?.step === "new" && now.failed);
   const retry = useRun(resumeDoer);
   const pending = useData(making, (now) => now?.finish);
-  const busy = going || life.status === "pending" || retry.status === "pending";
+  const action = useData(making, (now) => {
+    if (now?.pick) return "Check lead";
+    if (!now?.finish) return "Start";
+    if (now.finish.id) return "Retry notification";
+    return now.finish.check ? "Check doer" : "Retry doer";
+  });
+  const busy =
+    going || check.status === "pending" || life.status === "pending" || retry.status === "pending";
 
   return (
     <Dialog
@@ -1326,18 +1340,28 @@ export function NewMission() {
         form="new-mission"
         title="New mission"
         description="A lead will draft the mission page and ask you to review it."
-        action={
-          pending
-            ? pending.id
-              ? "Retry notification"
-              : pending.check
-                ? "Check doer"
-                : "Retry doer"
-            : "Start"
-        }
+        disabled={Boolean(pick && refused)}
+        action={action}
         busy={busy}
       >
-        {pending ? (
+        {pick ? (
+          <form
+            id="new-mission"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy && !refused) {
+                check.run({ input: { project: pick.project, slug: pick.slug } });
+              }
+            }}
+          >
+            <p className="font-medium">
+              {pick.project}/{pick.slug}
+            </p>
+            <p className="max-h-24 overflow-auto whitespace-pre-wrap">{pick.goal}</p>
+            <p role="status">{pick.name ? "Lead on " + pick.name : "Least busy server"}</p>
+            <MakingSteps />
+          </form>
+        ) : pending ? (
           <form
             id="new-mission"
             onSubmit={(event) => {
@@ -1373,7 +1397,7 @@ export function NewMission() {
                 const main = form.get("where") === "main";
                 const [from, host] = ["from", "host"].map((name) => {
                   const field = form.get(name);
-                  return typeof field === "string" ? field : "";
+                  return typeof field === "string" && field ? field : undefined;
                 });
                 // the Doer, on: its picks as they are ("": the default)
                 const doer =
@@ -1392,8 +1416,8 @@ export function NewMission() {
                     goal,
                     long,
                     main,
-                    host: host || undefined,
-                    ...(from ? { from } : {}),
+                    ...(host === leastBusy ? { least: true } : { host }),
+                    from,
                     doer,
                   },
                 });
@@ -1401,7 +1425,7 @@ export function NewMission() {
             >
               <div className="grid gap-4 sm:grid-cols-2">
                 <ProjectField />
-                <ServerField onPick={(server) => pickHost.run({ input: server })} />
+                <ServerField automatic onPick={(server) => pickHost.run({ input: server })} />
               </div>
               <label className="flex flex-col gap-1.5 text-sm">
                 Slug

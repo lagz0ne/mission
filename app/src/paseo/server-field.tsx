@@ -2,8 +2,16 @@ import { useData } from "@tinkered/react";
 
 import { hostList } from "./hosts";
 
+export const leastBusy = ":least";
+
 /** The empty option always names home. Unavailable links stay visible with their status. */
-export function ServerField({ onPick }: { onPick?: (server: string) => void }) {
+export function ServerField({
+  onPick,
+  automatic,
+}: {
+  automatic?: boolean;
+  onPick?: (server: string) => void;
+}) {
   const servers = useData(hostList);
   return (
     <label className="flex flex-col gap-1.5 text-sm">
@@ -13,6 +21,7 @@ export function ServerField({ onPick }: { onPick?: (server: string) => void }) {
           Home
           {servers.self && servers.self.trim().toLowerCase() !== "home" ? " · " + servers.self : ""}
         </option>
+        {automatic ? <option value={leastBusy}>Least busy server</option> : null}
         {servers.hosts.map((one) => (
           <option
             key={one.registrationId ?? one.serverId}
