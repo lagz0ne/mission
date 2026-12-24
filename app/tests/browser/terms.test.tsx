@@ -99,7 +99,7 @@ const mission = (slug: string, retired = ""): Mission => ({
 });
 
 /** `fails`: the daemon calls that fail, as when Paseo is down. */
-async function setUp(first: string, fails: string[] = []) {
+async function setUp(first: string, fails: string[] = [], second = "t2") {
   const calls: string[] = [];
   let scratch = "";
 
@@ -111,7 +111,7 @@ async function setUp(first: string, fails: string[] = []) {
     createdAt: string;
   }[] = [
     { id: "t1", name: "Terminal 1", workspaceId: "w1", createdAt: "2026-12-16T07:00:00Z" },
-    { id: "t2", name: "Terminal 2", title: LONG, createdAt: "2026-12-16T07:30:00Z" },
+    { id: second, name: "Terminal 2", title: LONG, createdAt: "2026-12-16T07:30:00Z" },
   ];
   const fake = fakeLink(
     [lead],
@@ -360,8 +360,8 @@ test("every live terminal in one list: its name, its owner or unmanaged, a lead 
   expect(calls[0]).toBe("listTerminals []");
   expect(part(host, "t1", "owner")).toBe("mission/app");
   expect(part(host, "t1", "waits")).toBe("waits on you");
-  // no name given (Paseo's "Terminal 2", its title the command): two words made from its id
-  expect(part(host, "t2", "name")).toBe("brisk-seal");
+  // no name given (Paseo's "Terminal 2", its title the command): a name made from its id
+  expect(part(host, "t2", "name")).toBe("brisk-seal-t2e");
   expect(part(host, "t2", "owner")).toBe("unmanaged");
   // under the name, one quiet line: whose, a lead waiting, and the command cut in the middle
   expect(part(host, "t1", "about")).toBe("sudo true");
@@ -382,30 +382,40 @@ test("every live terminal in one list: its name, its owner or unmanaged, a lead 
   await close();
 });
 
-test("a phone: a terminal's name and its quiet line stay inside its row", async () => {
-  await browser.viewport(390, 844);
-  const { host, close } = await setUp("/terminals");
+test.each([320, 390])(
+  "a %ipx phone: a terminal name and quiet line stay inside the row",
+  async (width) => {
+    await browser.viewport(width, 844);
+    const { host, close } = await setUp("/terminals", [], "t4786");
 
-  await expect.poll(() => part(host, "t2", "name"), { timeout: 15_000 }).toBe("brisk-seal");
-  const row = host.querySelector<HTMLElement>("[data-terminal=t2]");
-  const about = row?.querySelector<HTMLElement>("[data-term-about]");
-  expect(row && row.scrollWidth <= row.clientWidth).toBe(true);
-  expect(
-    (about?.getBoundingClientRect().right ?? 999) <= (row?.getBoundingClientRect().right ?? 0),
-  ).toBe(true);
+    await expect
+      .poll(() => part(host, "t4786", "name"), { timeout: 15_000 })
+      .toBe("patient-sparrow-jh6");
+    const row = pick(host, "[data-terminal=t4786]");
+    const name = pick(row, "[data-term-name]");
+    expect(name.textContent).toBe("patient-sparrow-jh6");
+    expect(name.clientWidth).toBeGreaterThan(0);
+    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    const about = pick(row, "[data-term-about]");
+    expect(about).not.toBe(row);
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    expect(about.getBoundingClientRect().right).toBeLessThanOrEqual(
+      row.getBoundingClientRect().right,
+    );
 
-  await close();
-  await browser.viewport(1280, 800);
-});
+    await close();
+    await browser.viewport(1280, 800);
+  },
+);
 
 test("from a row's menu: an owner set, handed to its mission and taken back, the terminal ended", async () => {
   const { calls, host, owners, close } = await setUp("/terminals");
   await expect.poll(() => part(host, "t2", "owner"), { timeout: 15_000 }).toBe("unmanaged");
 
   // an unmanaged one is handed to a mission with no owner given, and taken back
-  await userEvent.click(pick(host, "[aria-label='Menu of brisk-seal']"));
+  await userEvent.click(pick(host, "[aria-label='Menu of brisk-seal-t2e']"));
   await userEvent.selectOptions(
-    pick(host, "[aria-label='Mission to hand brisk-seal to']"),
+    pick(host, "[aria-label='Mission to hand brisk-seal-t2e to']"),
     "mission/other",
   );
   await userEvent.click(button(pick(host, "[data-terminal=t2]"), "Hand over"));
@@ -415,7 +425,7 @@ test("from a row's menu: an owner set, handed to its mission and taken back, the
   await expect.poll(() => part(host, "t2", "handed")).toBeNull();
 
   // the owners to pick, in the menu still open: the missions not retired, then the projects
-  const select = host.querySelector<HTMLSelectElement>("[aria-label='Owner of brisk-seal']");
+  const select = host.querySelector<HTMLSelectElement>("[aria-label='Owner of brisk-seal-t2e']");
   await expect
     .poll(() => [...(select?.options ?? [])].map((one) => one.value))
     .toEqual(["mission/app", "mission/other", "mission", "site"]);
@@ -430,7 +440,7 @@ test("from a row's menu: an owner set, handed to its mission and taken back, the
   expect(button(pick(host, "[data-terminal=t2]"), "Hand over to site").tagName).not.toBe("BUTTON");
 
   // handed to its mission, then taken back
-  await userEvent.click(pick(host, "[aria-label='Menu of brisk-seal']"));
+  await userEvent.click(pick(host, "[aria-label='Menu of brisk-seal-t2e']"));
   await userEvent.click(pick(host, "[aria-label='Menu of Build']"));
   await userEvent.click(button(host, "Hand over to mission/app"));
   await expect.poll(() => part(host, "t1", "handed")).toBe(" handed to mission/app");
@@ -439,7 +449,7 @@ test("from a row's menu: an owner set, handed to its mission and taken back, the
 
   // ended: the daemon kills it, its owner goes, the list comes back without it
   await userEvent.click(pick(host, "[aria-label='Menu of Build']"));
-  await userEvent.click(pick(host, "[aria-label='Menu of brisk-seal']"));
+  await userEvent.click(pick(host, "[aria-label='Menu of brisk-seal-t2e']"));
   await userEvent.click(button(pick(host, "[data-terminal=t2]"), "End terminal"));
   await expect.poll(() => host.querySelector("[data-terminal=t2]")).toBeNull();
   expect(calls).toContain('killTerminal ["t2"]');
@@ -520,7 +530,7 @@ test("Paseo cannot list, make or end one: each says why, and the list stays", as
     "createTerminal",
     "killTerminal",
   ]);
-  await expect.poll(() => part(host, "t2", "name"), { timeout: 15_000 }).toBe("brisk-seal");
+  await expect.poll(() => part(host, "t2", "name"), { timeout: 15_000 }).toBe("brisk-seal-t2e");
   await userEvent.click(button(host, "New terminal"));
   await userEvent.selectOptions(
     pick(document.body, "[aria-label='Owner of the new terminal']"),
@@ -533,7 +543,7 @@ test("Paseo cannot list, make or end one: each says why, and the list stays", as
   expect(router.state.location.pathname).toBe("/terminals");
   await userEvent.click(button(document.body, "Close"));
 
-  await userEvent.click(pick(host, "[aria-label='Menu of brisk-seal']"));
+  await userEvent.click(pick(host, "[aria-label='Menu of brisk-seal-t2e']"));
   await userEvent.click(button(pick(host, "[data-terminal=t2]"), "End terminal"));
   await expect
     .poll(() => host.querySelector("[data-terminal=t2] [role=alert]")?.textContent)

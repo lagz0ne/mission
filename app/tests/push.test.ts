@@ -290,7 +290,7 @@ test("a lead on a linked host tells the same: its ended turn, a new permission, 
   await live.close();
 });
 
-test("a lead's wait in a terminal names it as every screen does: the name given, else its two words, never the command", async () => {
+test("a lead's wait in a terminal names it as every screen does: the name given, else its generated name, never the command", async () => {
   const scope = createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] });
   await scope.ready;
   const notes = scope.resolve(seen);
@@ -299,7 +299,7 @@ test("a lead's wait in a terminal names it as every screen does: the name given,
     lead("idle", 0, { id: "t1", workspace: "w1", name: "For you: sudo apt update" }),
   );
   expect(bare.map((one) => one.body)).toEqual([
-    "The lead waits for you in a terminal: honest-stork",
+    "The lead waits for you in a terminal: honest-stork-12e",
   ]);
   const given = notes.terminal(
     lead("idle", 0, { id: "t2", workspace: "w1", name: "Approve faster release" }),

@@ -43,7 +43,7 @@ test("touch scrolls the mission chips alone, and a keyboard can open an ask with
   });
   await expect
     .poll(() => element.querySelector("[data-owned-term]")?.textContent)
-    .toBe("silver-pelican");
+    .toBe("silver-pelican-p2e");
 
   const rail = inside(element, "[data-chat-items]");
   const ask = inside<HTMLButtonElement>(rail, "[data-ask] button");

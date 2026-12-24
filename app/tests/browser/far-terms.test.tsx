@@ -95,8 +95,8 @@ const farHosts = {
   ],
 };
 
-/** The two words made from each terminal's id (src/terms/name.ts): no name was given. */
-const named: Readonly<Record<string, string>> = { t1: "honest-stork", t7: "warm-yak" };
+/** The name made from each terminal's id (src/terms/name.ts): no name was given. */
+const named: Readonly<Record<string, string>> = { t1: "honest-stork-12e", t7: "warm-yak-92e" };
 
 const waits = (id: string) => `Waits for you in a terminal: ${named[id] ?? id}Open`;
 

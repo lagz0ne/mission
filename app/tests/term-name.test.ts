@@ -4,7 +4,7 @@ import { expect, test } from "vite-plus/test";
 
 import { termNames } from "@/terms/name";
 
-// One name for a terminal (src/terms/name.ts): the name given, else two words made from its id. The command line makes
+// One name for a terminal (src/terms/name.ts): the name given, else a name made from its id. The command line makes
 // the same words (src/mission/term.ts): these ids and names are pinned in its test too.
 
 const names = async () =>
@@ -12,7 +12,7 @@ const names = async () =>
     termNames,
   );
 
-test("the same id gives the same two words, on every call", async () => {
+test("the same id gives the same words and suffix, on every call", async () => {
   const kit = await names();
   const pinned = {
     "f397eb6a-764e-4615-90df-1b15a8f84b07": kit.words("f397eb6a-764e-4615-90df-1b15a8f84b07"),
@@ -21,7 +21,16 @@ test("the same id gives the same two words, on every call", async () => {
   };
   expect(pinned).toEqual(PINNED);
   for (const [id, name] of Object.entries(pinned)) expect(kit.words(id)).toBe(name);
-  expect(kit.words("t1")).toMatch(/^[a-z]+-[a-z]+$/);
+  expect(kit.words("t1")).toMatch(/^[a-z]+-[a-z]+-[0-9a-v]{3}$/);
+});
+
+test("old word collisions separate and 500 distinct terminal ids keep distinct names", async () => {
+  const kit = await names();
+  expect(kit.words("t723")).toBe("vivid-cobra-cld");
+  expect(kit.words("t820")).toBe("vivid-cobra-ljq");
+
+  const sample = Array.from({ length: 500 }, (_, i) => kit.words("t" + i));
+  expect(new Set(sample).size).toBe(sample.length);
 });
 
 test("a name given wins; one that says nothing does not count", async () => {
@@ -86,7 +95,7 @@ test("what runs there: the title, else what the command line's name said; a long
 
 /** Pinned: a change of the word lists or the hash is a change of every terminal's name, here and in the command line. */
 const PINNED = {
-  "f397eb6a-764e-4615-90df-1b15a8f84b07": "clever-newt",
-  "82a9ede2-611a-4530-ba07-1627cdc3871f": "trusty-mole",
-  t1: "honest-stork",
+  "f397eb6a-764e-4615-90df-1b15a8f84b07": "clever-newt-pf1",
+  "82a9ede2-611a-4530-ba07-1627cdc3871f": "trusty-mole-uon",
+  t1: "honest-stork-12e",
 };
