@@ -14,6 +14,7 @@ import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
+import { paseo } from "@/paseo";
 import { routeTree } from "@/routes";
 import { shell } from "@/shell";
 
@@ -43,6 +44,8 @@ const open = async (path: "/terminals" | "/accounts") => {
     first: () => exits({ store: localStorage }),
     capsules: [
       shell({ store: localStorage }),
+      // The terminal list reads agents for duplicate names, even while the first list is held.
+      paseo({ store: { getItem: () => "[]", setItem: () => undefined }, go: () => undefined }),
       board.live({ serve: true }),
       board.api({ remote: memory.client }),
     ],

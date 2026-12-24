@@ -9,6 +9,7 @@ import { Fragment, useId, useRef, type DragEvent, type KeyboardEvent, type React
 import { pickNewFor } from "@/board/new-for";
 import { type Group, moveMission, moveProject, permissionWaits } from "@/board/order";
 import { Tip } from "@/components/tip";
+import { menuRowTall } from "@/shell/menu-row";
 import { selectedRow } from "@/shell/selected";
 import { foldGroup, folded } from "@/shell/state";
 
@@ -68,10 +69,10 @@ const moves = resource({
 
 /**
  * A project's head, the start of its area (the human, 12-14: "colored of primary to help separating areas"): its name
- * in primary on a faint primary band.
+ * in primary on a faint primary band. As tall as a mission's line (menuRowTall), its line under it as a mission's is;
+ * its name and its + fill it, each to that line too, so a tap anywhere on it, edge pixels and all, takes one of them.
  */
-export const projectHead =
-  "flex h-8 cursor-grab items-center border-b bg-primary/5 pr-4 font-mono text-xs font-medium text-primary outline-none select-none active:cursor-grabbing";
+export const projectHead = `box-content flex ${menuRowTall} cursor-grab items-stretch border-b bg-primary/5 font-mono text-xs font-medium text-primary outline-none select-none active:cursor-grabbing`;
 
 /** Where a drop lands on a line, by the pointer's half: a line over it, or under it; the one carried, faded. */
 const drops =
@@ -173,7 +174,8 @@ function NewIn({ project }: { project: string }) {
         type="button"
         aria-label={label}
         draggable={false}
-        className="-mr-2 grid size-6 shrink-0 cursor-pointer place-items-center rounded text-primary/60 outline-none hover:bg-primary/10 hover:text-primary focus-visible:ring-1 focus-visible:ring-primary"
+        // the head's height and its line, 40 px wide (a finger's), flush to the name: its mark is the small square inside
+        className="group -mb-px grid w-10 shrink-0 cursor-pointer place-items-center text-primary/60 outline-none hover:text-primary"
         onDragStart={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -185,7 +187,9 @@ function NewIn({ project }: { project: string }) {
           document.querySelector<HTMLElement>("button[aria-label='New mission']")?.click();
         }}
       >
-        <Plus className="size-3.5" />
+        <span className="grid size-6 place-items-center rounded group-hover:bg-primary/10 group-focus-visible:ring-1 group-focus-visible:ring-primary">
+          <Plus className="size-3.5" />
+        </span>
       </button>
     </Tip>
   );
@@ -223,7 +227,7 @@ function ProjectName({
         if (shown) head()?.setAttribute("data-block-chat", "");
       }}
     >
-      <ContextMenu.Trigger render={<span />} className="h-full min-w-0 flex-1">
+      <ContextMenu.Trigger render={<span />} className="-mb-px flex min-w-0 flex-1">
         <Link
           ref={link}
           to="/m/$project/$slug"
@@ -235,7 +239,7 @@ function ProjectName({
           aria-controls={lines}
           aria-label={`Project chat for ${shut ? foldedName() : project}`}
           aria-keyshortcuts="Shift+F10"
-          className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm px-4 text-left no-underline outline-none [-webkit-touch-callout:none] focus-visible:inset-ring-1 focus-visible:inset-ring-primary active:cursor-grabbing"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm px-4 text-left no-underline outline-none [-webkit-touch-callout:none] focus-visible:inset-ring-1 focus-visible:inset-ring-primary active:cursor-grabbing"
           onPointerDown={arm}
           onKeyDown={(event) => {
             if (event.key === "Enter") {

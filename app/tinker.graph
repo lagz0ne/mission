@@ -485,10 +485,11 @@ paseo.peer.mail exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? .r
 paseo.peer.send exits{value} faults{} reads{} writes{} calls{} uses{} tree{?:(??) .map(??) .filter(&&) ??} own{2} depth{1} reach{0} weight{2}
 paseo.peer.sent exits{value} faults{} reads{} writes{} calls{paseo.peer.send,paseo.peer.wrapped} uses{} tree{paseo.peer.wrapped ?? for(if(paseo.peer.send))} own{3} depth{3} reach{2} weight{11}
 paseo.peer.wrapped exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ?: if .map ?? ??} own{2} depth{1} reach{0} weight{2}
-paseo.plugins.approve exits{synced,unreachable} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{paseo.plugins.sync} uses{} tree{paseo.plugins.sync} own{0} depth{4} reach{2} weight{12}
-paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failures.update} calls{} uses{paseo.host} tree{.map .update(.filter(.some) .flatMap(?:)) .filter} own{3} depth{3} reach{0} weight{3}
+paseo.plugins.approve exits{synced,unreachable} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{paseo.plugins.sync} uses{} tree{paseo.plugins.sync} own{0} depth{0} reach{1} weight{0}
+paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failures.update} calls{} uses{paseo.host,paseo.plugins.approvals} tree{?:(.filter) .map .update(.filter(.some) .flatMap(?:)) .filter} own{4} depth{3} reach{0} weight{4}
+paseo.plugins.refresh exits{synced,unreachable} faults{} reads{} writes{paseo.plugins.approved.set,paseo.plugins.installed.set,paseo.reach.set} calls{paseo.plugins.launch} uses{paseo.daemon,paseo.plugins.approvals} tree{.catch if .map(?? ?? .some(&&)) .flatMap(&& ?:) ?:(paseo.plugins.launch) ??} own{6} depth{4} reach{1} weight{13}
 paseo.plugins.revoke exits{revoked} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{} uses{paseo.host} tree{.filter} own{0} depth{1} reach{0} weight{0}
-paseo.plugins.sync exits{synced,unreachable} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set,paseo.plugins.installed.set,paseo.reach.set} calls{paseo.plugins.launch} uses{paseo.daemon} tree{?? ?: .catch if .map(?? ?? .some(&&)) .flatMap(&& ?:) ?:(paseo.plugins.launch) ??} own{7} depth{4} reach{1} weight{12}
+paseo.plugins.sync exits{synced,unreachable} faults{} reads{} writes{} calls{} uses{paseo.plugins.reader} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.profiles.checks exits{value} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{} tree{if paseo.own.text ?:(paseo.own.json) if .map(.map)} own{3} depth{2} reach{2} weight{7}
 paseo.profiles.harness exits{refused,saved} faults{} reads{} writes{} calls{harness.save,paseo.profiles.load} uses{} tree{harness.save if paseo.profiles.load} own{1} depth{4} reach{7} weight{19}
 paseo.profiles.home exits{value} faults{} reads{} writes{} calls{paseo.own.words} uses{module:node:os} tree{paseo.own.words || if fn(||) fn fn(||) ??} own{4} depth{1} reach{3} weight{9}
@@ -1027,4 +1028,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3563}
-outside tests files{228} lines{51260}
+outside tests files{228} lines{51432}

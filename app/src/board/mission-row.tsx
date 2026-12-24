@@ -10,6 +10,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { doerOf } from "@/paseo/doer-of";
 import { leadOf } from "@/paseo/lead-of";
+import { menuRowTall } from "@/shell/menu-row";
 import { selectedRow } from "@/shell/selected";
 
 import { answerSays, unsent } from "./answered";
@@ -451,7 +452,10 @@ function Where({ host }: { host: string }) {
  * The box of a menu line's cells, padding and all: the held menu's trigger (row-menu.tsx), so a right click or a long
  * press anywhere on the line lands in it. Until the menu loads, the same box stands in, so nothing moves as it comes.
  */
-const box = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-2.5";
+const box = cn(
+  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-2.5",
+  menuRowTall,
+);
 
 type RowProps = { project: string; slug: string; grouped?: boolean };
 

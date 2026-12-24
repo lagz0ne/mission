@@ -357,9 +357,13 @@ paseo.plugins.approve synced writes{paseo.plugins.approved,paseo.plugins.failure
 paseo.plugins.approve synced writes{paseo.plugins.approved,paseo.plugins.installed,paseo.reach}
 paseo.plugins.approve unreachable writes{paseo.plugins.approved,paseo.reach}
 paseo.plugins.launch launched writes{paseo.plugins.failures}
+paseo.plugins.refresh synced writes{paseo.plugins.approved,paseo.plugins.failures,paseo.plugins.installed,paseo.reach}
+paseo.plugins.refresh synced writes{paseo.plugins.approved,paseo.plugins.installed,paseo.reach}
+paseo.plugins.refresh unreachable writes{paseo.plugins.approved,paseo.reach}
 paseo.plugins.revoke revoked writes{paseo.plugins.approved}
 paseo.plugins.sync synced writes{paseo.plugins.approved,paseo.plugins.failures,paseo.plugins.installed,paseo.reach}
 paseo.plugins.sync synced writes{paseo.plugins.approved,paseo.plugins.installed,paseo.reach}
+paseo.plugins.sync synced writes{}
 paseo.plugins.sync unreachable writes{paseo.plugins.approved,paseo.reach}
 paseo.profiles.checks value writes{}
 paseo.profiles.home value writes{}

@@ -268,3 +268,65 @@ test("a return while the first plugin read is pending is remembered if it fails"
     await live.close();
   }
 });
+
+test("a reconnect shares the plugin read already running in Settings", async () => {
+  const fake = fakeHost();
+  const daemon = fakeDaemon();
+  const catalog = Promise.withResolvers<Bundle[]>();
+  let calls = 0;
+
+  daemon.catalog = async () => {
+    if (++calls === 1) throw new Error("offline");
+    return catalog.promise;
+  };
+
+  const { backend, live } = await start(daemon, fake.host);
+
+  try {
+    await expect.poll(() => live.resolve(backend.reach).get()).toBe("out");
+    const settings = live.run(backend.sync);
+    await expect.poll(() => calls).toBe(2);
+
+    live.controller(linkRounds).set(1);
+    await new Promise((done) => setTimeout(done, 0));
+
+    catalog.resolve([genui]);
+    expect(await settings).toEqual({ kind: "synced", plugins: 2, running: 1 });
+    expect(calls).toBe(2);
+    expect(fake.started).toEqual(["genui"]);
+  } finally {
+    catalog.resolve([]);
+    await live.close();
+  }
+});
+
+test("a reconnect skips a plugin turned off in another tab during the read", async () => {
+  const fake = fakeHost();
+  const daemon = fakeDaemon();
+  const catalog = Promise.withResolvers<Bundle[]>();
+  let calls = 0;
+
+  daemon.catalog = async () => {
+    if (++calls === 1) throw new Error("offline");
+    return catalog.promise;
+  };
+  const store = memoryStore({ [approvalsKey]: '["other"]' });
+
+  const { backend, live } = await start(daemon, fake.host, store);
+
+  try {
+    await expect.poll(() => live.resolve(backend.reach).get()).toBe("out");
+
+    live.controller(linkRounds).set(1);
+    await expect.poll(() => calls).toBe(2);
+    store.setItem(approvalsKey, "[]");
+
+    catalog.resolve([{ ...genui, id: "other" }]);
+    await expect.poll(() => live.resolve(backend.reach).get()).toBe("on");
+    expect(fake.started).toEqual([]);
+    expect(live.resolve(backend.approved).get()).toEqual([]);
+  } finally {
+    catalog.resolve([]);
+    await live.close();
+  }
+});
