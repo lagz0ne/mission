@@ -551,7 +551,7 @@ const accountIndex = createRoute({
     return context.scope.run(readLogins, { input: { overview: true } });
   },
   component: onePlace
-    ? () => <Overview book={useHeld(accountIndex.useMatch({ shouldThrow: false })?.loaderData)} />
+    ? () => <Overview book={useHeld(accountIndex.useMatch({ shouldThrow: false })).loaderData} />
     : () => null,
   pendingMs: 0,
   pendingMinMs: 0,
@@ -592,7 +592,7 @@ const accountMission = createRoute({
   component: () => (
     <Assignments
       {...useHeld(accountMission.useParams({ shouldThrow: false }))}
-      {...useHeld(accountMission.useMatch({ shouldThrow: false })?.loaderData)}
+      {...useHeld(accountMission.useMatch({ shouldThrow: false })).loaderData}
     />
   ),
 });
