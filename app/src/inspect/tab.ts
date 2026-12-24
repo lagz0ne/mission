@@ -172,6 +172,33 @@ export const fiberOf = operation({
   },
 });
 
+/** Where the walk goes from a fiber, the last first: its sibling, then its child; from a Preact node, its children. */
+const nextOf = operation({
+  label: "inspect.react.next",
+  input: z.object({ fiber: z.unknown(), depth: z.number(), under: z.number() }),
+  run: (_, { input }): [unknown, number][] => {
+    const at = Object(input.fiber);
+    const kids: unknown = Reflect.get(at, "__k");
+    if (Array.isArray(kids)) return kids.toReversed().map((kid: unknown) => [kid, input.under]);
+    return [
+      [Reflect.get(at, "sibling"), input.depth],
+      [Reflect.get(at, "child"), input.under],
+    ];
+  },
+});
+
+/** Where the walk starts: Preact's root node on the container, or the fiber the tree on screen hangs from. */
+const firstOf = operation({
+  label: "inspect.react.first",
+  run: (): unknown => {
+    const root = Object(document.getElementById("app"));
+    const key = Object.keys(root).find((one) => one.startsWith("__reactContainer$")) ?? "";
+    // the container keeps the root's first fiber; the tree on screen hangs from the root's current one
+    const kept = Object(Reflect.get(Object(Reflect.get(root, key)), "stateNode"));
+    return Reflect.get(root, "__k") ?? Reflect.get(kept, "current");
+  },
+});
+
 /**
  * React's tree, from the root's fiber (as React DevTools reads it), or Preact's, from the node its root keeps on the
  * container (`__k`): every component by name and depth; with a `filter`, the components whose name has it, with their
@@ -180,14 +207,10 @@ export const fiberOf = operation({
 export const reactOf = operation({
   label: "inspect.react",
   input: narrow,
-  depends: { summary, fiberOf },
-  run: async ({ summary, fiberOf }, { input }) => {
-    const root = Object(document.getElementById("app"));
-    const key = Object.keys(root).find((one) => one.startsWith("__reactContainer$")) ?? "";
-    // the container keeps the root's first fiber; the tree on screen hangs from the root's current one
-    const current = Reflect.get(Object(Reflect.get(Object(Reflect.get(root, key)), "stateNode")), "current");
+  depends: { summary, firstOf, fiberOf, nextOf },
+  run: async ({ summary, firstOf, fiberOf, nextOf }, { input }) => {
     const rows: unknown[] = [];
-    const stack: [unknown, number][] = [[Reflect.get(root, "__k") ?? current, 0]];
+    const stack: [unknown, number][] = [[await firstOf.run(), 0]];
 
     while (stack.length > 0 && rows.length < 600) {
       const [fiber, depth] = stack.pop() ?? [null, 0];
@@ -198,10 +221,7 @@ export const reactOf = operation({
       if (seen.row) rows.push(seen.row);
 
       const under = depth + Number(seen.name !== "");
-      const kids: unknown = Reflect.get(at, "__k");
-      if (Array.isArray(kids)) {
-        stack.push(...kids.toReversed().map((kid: unknown): [unknown, number] => [kid, under]));
-      } else stack.push([Reflect.get(at, "sibling"), depth], [Reflect.get(at, "child"), under]);
+      stack.push(...(await nextOf.run({ input: { fiber: at, depth, under } })));
     }
     return summary.run({ input: { value: rows, depth: input.filter === "" ? 2 : 5 } });
   },

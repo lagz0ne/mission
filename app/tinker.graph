@@ -296,10 +296,13 @@ inspect.memory.measure exits{value} faults{} reads{} writes{} calls{} uses{} nee
 inspect.own-text exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{.filter .map(??) || || if && ?:} own{5} depth{1} reach{0} weight{5}
 inspect.picture exits{value} faults{} reads{} writes{} calls{inspect.target} uses{module:modern-screenshot} needs{await,given,page} tables{} tree{?:(inspect.target) if Promise(setTimeout) ?: .catch(?:) if if ?:} own{8} depth{2} reach{1} weight{13}
 inspect.pictures exits{value} faults{} reads{} writes{} calls{} uses{} needs{Date.now,await,node} tables{} tree{.map(if)} own{2} depth{2} reach{0} weight{2}
-inspect.react exits{value} faults{} reads{} writes{} calls{inspect.react.fiber,inspect.summary} uses{} needs{await,page} tables{} tree{??(.find) && while(?? if inspect.react.fiber if) inspect.summary ?:} own{7} depth{4} reach{4} weight{51}
-inspect.react.fiber exits{value} faults{} reads{} writes{} calls{inspect.react.hooks,inspect.react.name} uses{} needs{await} tables{} tree{inspect.react.name && ?:(?:(inspect.react.hooks))} own{4} depth{3} reach{2} weight{13}
+inspect.react exits{value} faults{} reads{} writes{} calls{inspect.react.fiber,inspect.react.first,inspect.react.next,inspect.summary} uses{} needs{await} tables{} tree{inspect.react.first && while(?? if inspect.react.fiber if inspect.react.next) inspect.summary ?:} own{7} depth{4} reach{7} weight{69}
+inspect.react.fiber exits{value} faults{} reads{} writes{} calls{inspect.react.hooks,inspect.react.name,inspect.react.preactHooks} uses{} needs{await,react} tables{} tree{|| ?:(inspect.react.name) || if if ?:(inspect.react.preactHooks inspect.react.hooks)} own{6} depth{3} reach{3} weight{23}
+inspect.react.first exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{??(.find) ??} own{0} depth{1} reach{0} weight{0}
 inspect.react.hooks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& for} own{2} depth{1} reach{0} weight{2}
 inspect.react.name exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& for(??) ?:(??)} own{3} depth{1} reach{0} weight{3}
+inspect.react.next exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if(.map)} own{1} depth{2} reach{0} weight{1}
+inspect.react.preactHooks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if .map(&& ?:)} own{4} depth{2} reach{0} weight{4}
 inspect.reload exits{value} faults{} reads{} writes{} calls{} uses{inspect.reloader} needs{given,page} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 inspect.scope exits{value} faults{} reads{inspect.book.get} writes{} calls{inspect.summary} uses{} needs{await} tables{} tree{?? .filter .map ?? .filter inspect.summary ?:} own{1} depth{4} reach{1} weight{24}
 inspect.screen exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.screen.row,inspect.shows} uses{} needs{await,page} tables{} tree{for(if inspect.screen.row if) .map(inspect.shows ?:(inspect.describe)) inspect.describe .filter} own{7} depth{2} reach{7} weight{36}
@@ -1144,5 +1147,5 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
-outside scripts files{18} lines{3608}
-outside tests files{250} lines{59423}
+outside scripts files{18} lines{3617}
+outside tests files{251} lines{59432}
