@@ -81,19 +81,7 @@ export function Said({
     <div data-you className="flex flex-col gap-1">
       <History text={history} />
       <div className="group ml-auto flex w-fit max-w-[85%] items-start gap-1">
-        <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
-          {said ? (
-            // Feedback grows to the left, without changing the width of the message.
-            <div className="relative size-6 max-sm:size-9 pointer-coarse:size-9">
-              <CopyButton
-                label="Copy message"
-                text={() => said}
-                className="absolute right-0 h-full min-w-full cursor-pointer justify-center px-1 whitespace-nowrap focus-visible:-outline-offset-2 data-failed:[&_svg]:hidden"
-              />
-            </div>
-          ) : null}
-          {message ? <Rewind agent={agent} message={message} /> : null}
-        </div>
+        <SaidActions agent={agent} said={said} message={message} going={!!state} />
         <div className="relative min-w-0">
           <div
             data-said
@@ -106,6 +94,37 @@ export function Said({
       </div>
       <SentFiles files={files} />
       {state ? <Where one={state.one} blocked={state.blocked} /> : null}
+    </div>
+  );
+}
+
+/** Beside the human's message on hover: copy, and rewind to before it once the daemon has it. */
+function SaidActions({
+  agent,
+  said,
+  message,
+  going,
+}: {
+  agent: string;
+  said: string;
+  message?: string;
+  going: boolean;
+}) {
+  return (
+    <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
+      {said ? (
+        // Feedback grows to the left, without changing the width of the message.
+        <div className="relative size-6 max-sm:size-9 pointer-coarse:size-9">
+          <CopyButton
+            label="Copy message"
+            text={() => said}
+            className="absolute right-0 h-full min-w-full cursor-pointer justify-center px-1 whitespace-nowrap focus-visible:-outline-offset-2 data-failed:[&_svg]:hidden"
+          />
+        </div>
+      ) : null}
+      {message ? <Rewind agent={agent} message={message} /> : null}
+      {/* on its way: no rewind yet, but its room, so the words wrap as they will on its line */}
+      {going && !message ? <span aria-hidden className="size-6" /> : null}
     </div>
   );
 }
@@ -273,8 +292,9 @@ function OutgoingRow({ one, blocked }: { one: Outgoing; blocked: boolean }) {
   const files = images.map((image) => ({ fileName: "", mimeType: image.mimeType }));
   return (
     // No content-visibility: at the newest end it is always seen, and a first frame at the guessed size would move rows.
+    // No rewind yet: the daemon has no such message until its line comes.
     <div data-outgoing={one.id}>
-      <Said agent={one.agent} text={text} message={one.id} files={files} state={{ one, blocked }} />
+      <Said agent={one.agent} text={text} files={files} state={{ one, blocked }} />
     </div>
   );
 }

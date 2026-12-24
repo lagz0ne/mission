@@ -192,28 +192,28 @@ async function open(o: { status?: string; unsentFirst?: boolean } = {}) {
 test("the message stands in the chat at once; its line takes its place, one copy, the same height, then the mark goes", async () => {
   const ui = await open();
   try {
-    await ui.send("Look at the send path");
+    await ui.send("Look at the send path and tell me where the time goes, then make it faster");
     // at once: in the chat, on its way, the box empty
-    expect(ui.must("Look at the send path").matches("[data-outgoing]")).toBe(true);
-    expect(ui.must("Look at the send path").querySelector("[data-sending]")).not.toBeNull();
+    expect(ui.must("Look at the send path and tell me where the time goes, then make it faster").matches("[data-outgoing]")).toBe(true);
+    expect(ui.must("Look at the send path and tell me where the time goes, then make it faster").querySelector("[data-sending]")).not.toBeNull();
     expect(ui.field.value).toBe("");
     await expect.poll(() => ui.held.length).toBe(1);
     expect(ui.held[0]?.id).toMatch(/^mission-human-[0-9a-f-]{36}$/);
-    const before = ui.must("Look at the send path").getBoundingClientRect();
-    const place = (box: DOMRect) => [box.top, box.height];
+    const before = ui.must("Look at the send path and tell me where the time goes, then make it faster").getBoundingClientRect();
+    const place = (box: DOMRect) => [box.top, box.height, box.width];
 
     // the line comes before the answer: it takes the place, and keeps the mark until the daemon answers
     await ui.line(0);
-    await expect.poll(() => ui.row("Look at the send path")?.matches("[data-at]")).toBe(true);
-    expect(ui.said("Look at the send path")).toHaveLength(1);
+    await expect.poll(() => ui.row("Look at the send path and tell me where the time goes, then make it faster")?.matches("[data-at]")).toBe(true);
+    expect(ui.said("Look at the send path and tell me where the time goes, then make it faster")).toHaveLength(1);
     expect(ui.host.querySelector("[data-outgoing]")).toBeNull();
-    const after = ui.must("Look at the send path").getBoundingClientRect();
+    const after = ui.must("Look at the send path and tell me where the time goes, then make it faster").getBoundingClientRect();
     expect(place(after)).toEqual(place(before));
-    expect(ui.must("Look at the send path").querySelector("[data-sending]")).not.toBeNull();
+    expect(ui.must("Look at the send path and tell me where the time goes, then make it faster").querySelector("[data-sending]")).not.toBeNull();
 
     await ui.answer(0);
     await expect.poll(() => ui.host.querySelector("[data-sending]")).toBeNull();
-    expect(ui.said("Look at the send path")).toHaveLength(1);
+    expect(ui.said("Look at the send path and tell me where the time goes, then make it faster")).toHaveLength(1);
   } finally {
     await ui.close();
   }
