@@ -8,6 +8,7 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import { Composer } from "@/paseo/composer";
 import type { Daemon } from "@/paseo/daemon";
+import { OutgoingRows } from "@/paseo/outgoing";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -80,7 +81,11 @@ test("images from a file and a paste go on the message; while the agent works it
       if (method === "listProviderSubagents") return { subagents: [] };
       // the jobs list reads its jobs while it shows (p-jobs): not what this test counts
       if (method === "listAgentBackgroundWork") return [];
-      calls.push(`${method} ${JSON.stringify(args)}`);
+
+      // the id the tab gives each message (sending.ts) is new each time: its shape is checked, then it is left out
+      const id: unknown = JSON.parse(JSON.stringify(args.at(-1) ?? {})).messageId;
+      if (id !== undefined) expect(id).toMatch(/^mission-human-[0-9a-f-]{36}$/);
+      calls.push(`${method} ${JSON.stringify(args).replace(/,"messageId":"[^"]*"/, "")}`);
       return undefined;
     },
   });
@@ -96,6 +101,7 @@ test("images from a file and a paste go on the message; while the agent works it
   await act(async () =>
     root.render(
       <ScopeProvider scope={live}>
+        <OutgoingRows agent="a1" />
         <Composer agent="a1" />
       </ScopeProvider>,
     ),
@@ -139,10 +145,17 @@ test("images from a file and a paste go on the message; while the agent works it
   await expect
     .poll(() => host.querySelector("[role=alert]")?.textContent)
     .toContain("Paseo is down");
-  expect(host.querySelector("[role=alert]")?.textContent).toContain("Again");
-  expect(host.querySelectorAll("[data-picture]").length).toBe(1);
+  // the failed message stands in the chat with its picture; Edit puts both back in the box
+  const failed = host.querySelector("[role=alert]")?.closest("[data-outgoing]");
+  expect(failed?.textContent).toContain("Again");
+  expect(failed?.querySelectorAll("[data-sent-file=image]")).toHaveLength(1);
+  // the queued one before it still says so, until its line comes
+  expect(
+    host.querySelector("[data-waits=queued]")?.closest("[data-outgoing]")?.textContent,
+  ).toContain("Look at this");
+  expect(host.querySelectorAll("[data-picture]").length).toBe(0);
 
-  the(host, "[data-restore]", HTMLButtonElement).click();
+  the(host, "[data-edit]", HTMLButtonElement).click();
   await expect.poll(() => text.value).toBe("Again");
   expect(host.querySelectorAll("[data-picture]")).toHaveLength(1);
   expect(host.querySelector('[aria-label="Stop"]')).not.toBeNull();

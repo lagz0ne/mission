@@ -6,11 +6,12 @@ import { pongRounds } from "@/shell/wake";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
-import { firstItems } from "./contract";
+import { firstItems, humanMessageId } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { finds } from "./find";
 import { agentCall, homes } from "./homes";
 import { leadOf as leadPick } from "./lead-of";
+import { outbox } from "./outbox";
 import { peerCalls } from "./peer";
 import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
@@ -210,9 +211,10 @@ const following = resource({
     feeds: feeds.controller,
     homes: homes.controller,
     forget,
+    outbox: outbox.controller,
   },
   factory: (
-    { timeline, stream, rounds, pongs, screen, seed, lines, feeds, homes, forget },
+    { timeline, stream, rounds, pongs, screen, seed, lines, feeds, homes, forget, outbox },
     { config, defer },
   ) => {
     const agent = config.agent;
@@ -260,11 +262,40 @@ const following = resource({
       // the lines' readers hear of them once, when the work ends: what reads the chat's lines builds once for all of
       // them, not once a line. A feed that ended makes none, and says so. A write that throws keeps the writes before
       // it, and its error goes to the writer.
-      together: (work: () => void) => {
+      together: (work: () => void, full = false) => {
         if (closed) return false;
 
-        batch(work);
+        batch(() => {
+          work();
+          feed.land(full);
+        });
         return true;
+      },
+
+      // A message the human sent whose line came (outbox.ts): in the same batch, so the line takes its place in one
+      // draw, with no double and no gap. One the daemon took, or that may have gone, is done; one still on its way, or
+      // not sent, keeps its mark on the line. A full page without a message the daemon took 10 s ago lets it go: its
+      // line is older than the page.
+      land: (full: boolean) => {
+        const mine = [...outbox.get()].filter((one) => one.agent === agent && !one.landed);
+        if (!mine.length) return;
+
+        const ids = new Set(
+          shown.flatMap((line) =>
+            line.item.type === "user_message"
+              ? [line.item.messageId, line.item.clientMessageId]
+              : [],
+          ),
+        );
+        const now = Date.now();
+        for (const one of mine) {
+          const done = ["sent", "queued", "unclear"].includes(one.stand);
+          const old = full && one.stand === "sent" && now - one.took > 10_000;
+          if (!ids.has(one.id) && !old) continue;
+
+          if (done) outbox.delete({ agent, id: one.id });
+          else outbox.set({ ...one, landed: true });
+        }
       },
 
       // The follow ended: it writes no more.
@@ -466,7 +497,7 @@ const following = resource({
 
           const now = new Set(shown.map((line) => line.id));
           for (const id of was.keys()) if (!now.has(id)) lines.delete({ agent, id });
-        });
+        }, true);
         if (!wrote) return false;
 
         last = page.endCursor?.seq ?? last;
@@ -1329,9 +1360,13 @@ export const turnOf = operation({
   },
 });
 
-// A submitted composer owns its snapshot. A road answer explicitly opts out of the chat's attachments.
+// A submitted composer owns its snapshot. A road answer explicitly opts out of the chat's attachments. The composer
+// gives the message its id (humanMessageId, outbox.ts): its line comes back with it.
 const attachmentFields = {
   images: z.optional(z.array(z.object({ mimeType: z.string(), data: z.string() }))),
+  messageId: z.optional(humanMessageId),
+  /** steer a running turn, as fixed at the message's first try (sending.ts); none: as turnOf says now */
+  steer: z.optional(z.boolean()),
 };
 
 /** The composer already set its images aside. A direct send can still take the attached images, as before. */
@@ -1371,6 +1406,7 @@ const switchAndSend = operation({
       text,
       images,
       activeTurnBehavior: "queue",
+      ...(input.messageId ? { messageId: input.messageId } : {}),
     };
 
     const answer = await call.run({
@@ -1407,16 +1443,21 @@ export const deliver = operation({
     turnOf,
   },
   run: async ({ send, call, outgoing, turnOf }, { input }) => {
-    const { agent, text, queue } = input;
+    const { agent, text, queue, messageId } = input;
     // an agent on another host (`homes`): each way goes to it, routed
-    const { server, steer } = turnOf.run({ input: { agent } });
+    const turn = turnOf.run({ input: { agent } });
+    const server = turn.server;
+    const steer = input.steer ?? turn.steer;
     const { images, accepted } = outgoing.take(agent, input.images);
     const behavior = queue ? "queue" : steer ? "steer" : undefined;
-    if (!images.length && !behavior) return send.run({ input: { agent, text, server } });
+    if (!images.length && !behavior) {
+      return send.run({ input: { agent, text, server, id: messageId } });
+    }
 
-    const options = { images, activeTurnBehavior: behavior };
+    // the tab's id only when it has one: Mission's server marks a peer-looking text itself (humanSend)
+    const options = () => ({ images, activeTurnBehavior: behavior, ...(messageId ? { messageId } : {}) });
     const answer = await call.run({
-      input: { method: "sendAgentMessage", args: [agent, text, options], server },
+      input: { method: "sendAgentMessage", args: [agent, text, options()], server },
     });
     switch (answer.kind) {
       case "failed":
@@ -1449,6 +1490,8 @@ export const landed = operation({
     since: z.number(),
     mark: z.number(),
     lost: z.boolean(),
+    /** the message's own id: its line has it, so no other message, same words or not, counts */
+    id: z.optional(z.string()),
   }),
   depends: { timeline: bridge.api["agent.timeline"], turnOf },
   run: async ({ timeline, turnOf }, { input }) => {
@@ -1469,12 +1512,14 @@ export const landed = operation({
         }),
       ]).finally(() => clearTimeout(late));
 
-      const seen = read.page?.entries.some(
-        (entry) =>
-          entry.seqStart > input.mark &&
-          entry.item.type === "user_message" &&
-          entry.item.text.trim() === input.text.trim() &&
-          Date.parse(entry.timestamp) >= input.since - SKEW_MS,
+      const seen = read.page?.entries.some((entry) =>
+        entry.item.type !== "user_message"
+          ? false
+          : input.id
+            ? entry.item.messageId === input.id || entry.item.clientMessageId === input.id
+            : entry.seqStart > input.mark &&
+              entry.item.text.trim() === input.text.trim() &&
+              Date.parse(entry.timestamp) >= input.since - SKEW_MS,
       );
       if (seen) return true;
       if (!read.again) return false;
@@ -1522,19 +1567,24 @@ export const delivered = operation({
     const mark = markOf.run({ input: { agent: input.agent } });
 
     let lost = false;
-    let unsent = false;
+    let unsent = "";
     const answer = await deliver.run({ input }).catch((failed: unknown) => {
       if (!bridge.api.fault.is(failed) || failed.fault !== "link") throw failed;
-      // a fault of this side that sent nothing: the server ran nothing, so the warning is right
-      unsent = failed.sent === false;
+      // a fault of this side that sent nothing: the server ran nothing, so the message surely did not go
+      unsent = failed.sent === false ? failed.message || "Not sent" : "";
       lost = !unsent;
       return { kind: "failed", error: failed.message } as const;
     });
-    const plain = input.images?.length === 0 && !input.queue;
-    if (answer.kind === "sent" || !plain || unsent || mark < 0) return answer;
+    if (unsent) return { kind: "failed", error: unsent, unsent: true } as const;
+
+    // with its own id, any message but a queued one can be found in the chat; else a plain one in a chat followed now
+    const id = input.messageId;
+    const findable = () =>
+      id ? !input.queue : input.images?.length === 0 && !input.queue && mark >= 0;
+    if (answer.kind === "sent" || !findable()) return answer;
 
     const seen = await landed.run({
-      input: { agent: input.agent, text: input.text, since, mark, lost },
+      input: { agent: input.agent, text: input.text, since, mark, lost, id },
     });
     return seen ? ({ kind: "sent" } as const) : answer;
   },
@@ -1546,6 +1596,19 @@ const parseSlash = operation({
   run: (_, { input }) => {
     const [, name, args = ""] = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/.exec(input) ?? [];
     return { name, args };
+  },
+});
+
+/** Whether a message starts with a running plugin's slash command: `say` gives it to that plugin, not the agent. */
+export const isCommand = operation({
+  label: "paseo.chat.isCommand",
+  input: z.string(),
+  depends: { running, parseSlash },
+  run: ({ running, parseSlash }, { input }) => {
+    const { name } = parseSlash.run({ input });
+    return Object.values(running).some((one) =>
+      one.items.some((item) => item.slot === "slash" && item.name === name),
+    );
   },
 });
 

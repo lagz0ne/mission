@@ -159,3 +159,24 @@ test("sending keeps an existing retry id, provenance, queue, images and provider
   }
   await scope.close();
 });
+
+test("a tab's message id marks the human's words; any other shape is refused, so text cannot make one", async () => {
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  const send = scope.resolve(humanSend);
+  const reader = scope.resolve(peerOf);
+  const given = "mission-human-0b6c3f0e-5a1d-4c55-9f3a-2d8e7b1c4a90";
+
+  expect(send.id("Hello", given)).toEqual({ messageId: given });
+  expect(send.id(coord("Done."), given)).toEqual({ messageId: given });
+  expect(
+    reader.of({ type: "user_message", text: coord("Done."), messageId: given }),
+  ).toBeUndefined();
+  for (const bad of ["mission-human-x", "mission-human-" + given, given + " ", "mission-human-7"]) {
+    expect(() => send.id("Hello", bad)).toThrow();
+    expect(() => send.args("sendAgentMessage", ["a", "Hello", { messageId: bad }])).toThrow();
+  }
+  // words that look like the id stay words: only the id the tab sends marks a message
+  expect(send.id(given)).toBeUndefined();
+  expect(reader.of(said(coord("Done.") + " " + given))?.notes.length).toBeGreaterThan(0);
+  await scope.close();
+});

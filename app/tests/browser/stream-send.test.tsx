@@ -32,11 +32,11 @@ function reply(count: number): Line {
 
 async function restoreOriginal(alert: HTMLElement | null, field: HTMLTextAreaElement) {
   if (!alert) throw new Error("The unconfirmed message has no alert");
-  expect(alert.innerText).toContain("Delivery unconfirmed");
+  expect(alert.innerText).toContain("Could not confirm");
   expect(alert.innerText).toContain("No reply");
-  expect(alert.innerText).toContain(draft);
+  expect(alert.closest<HTMLElement>("[data-outgoing]")?.innerText).toContain(draft);
 
-  const restore = alert.querySelector<HTMLButtonElement>("[data-restore]");
+  const restore = alert.querySelector<HTMLButtonElement>("[data-edit]");
   if (!restore) throw new Error("No way to recover the original message");
   await act(async () => restore.click());
   await expect.poll(() => field.value).toBe(draft);
@@ -89,9 +89,10 @@ test.each(["acknowledged", "unconfirmed"])(
 
       write.set(reply(2));
       await expect.poll(buttons).toContain("Still running");
-      expect(send.disabled).toBe(true);
+      // the message stands in the chat, on its way; the box is empty and free, and sends nothing empty
+      expect(field.value).toBe("");
       const pending = () =>
-        pane.querySelector<HTMLElement>("[data-composer] [role=status] [data-pending-message]");
+        pane.querySelector<HTMLElement>("[data-chat-column] [data-outgoing]:has([data-sending])");
       expect(pending()?.checkVisibility()).toBe(true);
       expect(pending()?.innerText).toContain(draft);
       await act(async () => field.form?.requestSubmit());
@@ -103,20 +104,31 @@ test.each(["acknowledged", "unconfirmed"])(
       write.set(reply(3));
       await expect.poll(buttons).toEqual(expect.arrayContaining(labels));
 
-      const alert = pane.querySelector<HTMLElement>("[data-composer] [role=alert]");
+      const alert = pane.querySelector<HTMLElement>(
+        "[data-chat-column] [data-outgoing] [role=alert]",
+      );
       expect(field.isConnected).toBe(true);
       if (delivery === "acknowledged") {
         expect(field.value).toBe("");
         expect(alert).toBeNull();
       } else {
-        expect(send.disabled).toBe(true);
         await restoreOriginal(alert, field);
       }
 
       expect(send.isConnected).toBe(true);
       expect(send.disabled).toBe(false);
 
-      expect(attempts).toEqual([[agent, draft, { images: [], activeTurnBehavior: "steer" }]]);
+      expect(attempts).toEqual([
+        [
+          agent,
+          draft,
+          {
+            images: [],
+            activeTurnBehavior: "steer",
+            messageId: expect.stringMatching(/^mission-human-/),
+          },
+        ],
+      ]);
       expect(screen.routed.filter((call) => call.startsWith("sendAgentMessage "))).toEqual([
         "sendAgentMessage srv-far",
       ]);

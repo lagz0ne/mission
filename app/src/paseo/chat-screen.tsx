@@ -9,10 +9,8 @@ import {
   ChevronRight,
   ChevronUp,
   CircleAlert,
-  Image,
   Mail,
   Network,
-  Paperclip,
   Search,
   X,
 } from "lucide-react";
@@ -28,7 +26,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Spinner } from "@/components/ui/spinner";
 import { PlaceTitle, TopBar } from "@/shell/top-bar";
 
-import { AgentMenu, Fork, Rewind } from "./agent-menu";
+import { AgentMenu, Fork } from "./agent-menu";
 import { agentsGlide, agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
@@ -38,8 +36,10 @@ import { filePanel, fileHold } from "./files";
 import { find, finds, marks, step, toggleFind } from "./find";
 import { homes } from "./homes";
 import { hostViews } from "./hosts";
-import { FilePanelHere, LinkedText, LinkFrom } from "./links";
+import { FilePanelHere, LinkFrom } from "./links";
 import { NewAgent } from "./new-agent";
+import { outbox } from "./outbox";
+import { Mine, OutgoingRows } from "./outgoing";
 import { peerCalls, peerOf } from "./peer";
 import { Permits } from "./permits";
 import { approve, startingPlugins } from "./plugins";
@@ -447,20 +447,28 @@ function ChatFailure({ feed }: { feed: Feed }) {
   );
 }
 
-/** A chat without rows is only known to be empty after a successful read. */
+/** A chat without rows is only known to be empty after a successful read; a first message on its way fills it. */
 function ChatStart({ feed }: { feed: Feed | undefined }) {
   if (!feed) return <Spinner className="mx-auto" />;
   if (feed.state === "out") return <ChatFailure feed={feed} />;
 
+  return <ChatEmpty agent={feed.agent} />;
+}
+
+/** No messages yet: the first one is written below. */
+function ChatEmpty({ agent }: { agent: string }) {
+  const sending = useData(outbox.where({ agent })).length > 0;
   return (
     <>
-      <Older agent={feed.agent} />
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle>No messages yet</EmptyTitle>
-          <EmptyDescription>Write the first one below.</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <Older agent={agent} />
+      {sending ? null : (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>No messages yet</EmptyTitle>
+            <EmptyDescription>Write the first one below.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
     </>
   );
 }
@@ -524,6 +532,8 @@ export function ChatBody({
             ) : (
               <ChatStart feed={feed} />
             )}
+            {/* what the human sent and its line has not brought yet, in its place at the newest end */}
+            <OutgoingRows agent={agent} />
             <Permits agent={agent} />
             <Newest agent={agent} away={away} />
           </div>
@@ -760,7 +770,7 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
       return (
         <div
           data-at={id}
-          className={`${steps.has(view.line.item.type) && !(view.line.item.type === "tool_call" && peerCalls.has(view.line.item.name)) ? "[contain-intrinsic-size:auto_1rem] has-[[data-subagent]]:[contain-intrinsic-size:auto_3.5rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible]`}
+          className={`${steps.has(view.line.item.type) && !(view.line.item.type === "tool_call" && peerCalls.has(view.line.item.name)) ? "[contain-intrinsic-size:auto_1rem] has-[[data-subagent]]:[contain-intrinsic-size:auto_3.5rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible] has-[[data-you]]:[content-visibility:visible]`}
         >
           {/* a link in it opens in this agent's workspace, a sub-agent's over this chat (links.tsx) */}
           <LinkFrom value={agent}>
@@ -810,85 +820,10 @@ export const Steps = memo(function Steps({ agent, ids }: { agent: string; ids: s
   );
 });
 
-/** The chat a fork began with, folded: Paseo sends it in the first message, before what the fork does. */
-function History({ text }: { text: string }) {
-  return text ? (
-    <details data-history className="ml-auto max-w-[85%] text-xs text-muted-foreground">
-      <summary className="cursor-pointer text-right select-none">
-        Forked with the chat so far · {text.split("\n").length} lines
-      </summary>
-      <pre className="mt-1 max-h-96 overflow-auto font-mono whitespace-pre-wrap">{text}</pre>
-    </details>
-  ) : null;
-}
-
-/** A fork's history at the start of a message, and what follows it. */
-const forked = /^<chat-history-summary>\n([^]*)\n<\/chat-history-summary>\n*([^]*)$/;
-
-/** A file the human sent with a message, as Paseo keeps it. */
-type Sent = { fileName: string; mimeType: string };
-
-/** Under the human's message, one chip for each file it carried: its kind's icon and its name. */
-function SentFiles({ files = [] }: { files?: readonly Sent[] }) {
-  return files.length ? (
-    <ul className="ml-auto flex max-w-[85%] flex-wrap justify-end gap-1">
-      {files.map((one, at) => {
-        const kind = one.mimeType.startsWith("image/") ? "image" : "file";
-        const name = one.fileName || kind;
-        const Icon = kind === "image" ? Image : Paperclip;
-        return (
-          <li
-            key={at}
-            data-sent-file={kind}
-            aria-label={`Attached: ${name}`}
-            title={name}
-            className="flex max-w-48 items-center gap-1 rounded-md border bg-card px-1.5 py-0.5 text-xs text-muted-foreground"
-          >
-            <Icon className="size-3.5 shrink-0" aria-hidden />
-            <span className="truncate">{name}</span>
-          </li>
-        );
-      })}
-    </ul>
-  ) : null;
-}
-
-/**
- * A message from the human, as written, its links live (links.tsx); beside it on hover, rewind to before it. A fork's
- * first message folds its history. Under it, a chip for each file it carried.
- */
+/** A message from the human (outgoing.tsx): the same look as one still on its way, which it takes the place of. */
 function You({ line }: { line: Line }) {
   const item = line.item;
-  if (item.type !== "user_message") return null;
-
-  const [, history = "", said = item.text] = forked.exec(item.text) ?? [];
-  return (
-    <div data-you className="flex flex-col gap-1">
-      <History text={history} />
-      <div className="group ml-auto flex w-fit max-w-[85%] items-start gap-1">
-        <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
-          {said ? (
-            // Feedback grows to the left, without changing the width of the message.
-            <div className="relative size-6 max-sm:size-9 pointer-coarse:size-9">
-              <CopyButton
-                label="Copy message"
-                text={() => said}
-                className="absolute right-0 h-full min-w-full cursor-pointer justify-center px-1 whitespace-nowrap focus-visible:-outline-offset-2 data-failed:[&_svg]:hidden"
-              />
-            </div>
-          ) : null}
-          {item.messageId ? <Rewind agent={line.agent} message={item.messageId} /> : null}
-        </div>
-        <div
-          data-said
-          className="min-w-0 rounded-lg bg-card px-3 py-2 text-sm whitespace-pre-wrap wrap-anywhere sm:text-base [&_a]:underline [&_a]:underline-offset-2"
-        >
-          <LinkedText text={said} />
-        </div>
-      </div>
-      <SentFiles files={item.images} />
-    </div>
-  );
+  return item.type === "user_message" ? <Mine agent={line.agent} item={item} /> : null;
 }
 
 /**
