@@ -855,3 +855,49 @@ for (const width of [390, 1400]) {
     }
   });
 }
+
+test("a keyboard resize during replay keeps the new height and the final prompt", async () => {
+  const { host, screens, typed, close } = await setUp(
+    "/terminals/t1?space=w1",
+    [],
+    [],
+    undefined,
+    [],
+    390,
+  );
+  try {
+    await expect.poll(() => shown(host)).toContain("hello from");
+    const size = () => JSON.parse(typed.at(-1)?.slice(3) ?? "{}");
+    const send = screens.get("t1");
+    const { rows, cols } = size();
+
+    send?.({ kind: "begin", rows, cols });
+    host.style.height = "265px";
+    await expect.poll(() => size().rows).toBeLessThan(rows);
+    const height = size().rows;
+
+    send?.({ kind: "data", data: btoa("\x1b[999;1Hlast") });
+    send?.({ kind: "ready" });
+    send?.({ kind: "data", data: btoa("\r\nprompt> ") });
+    await expect.poll(() => shown(host)).toContain("prompt>");
+    expect(host.querySelectorAll(".xterm-rows > div")).toHaveLength(height);
+  } finally {
+    await close();
+  }
+});
+
+test("an exit during replay shows the bytes already received and stays exited", async () => {
+  const { host, screens, close } = await setUp("/terminals/t1?space=w1");
+  try {
+    await expect.poll(() => shown(host)).toContain("hello from");
+    const send = screens.get("t1");
+    send?.({ kind: "begin", rows: 10, cols: 32 });
+    send?.({ kind: "data", data: btoa("last diagnostic") });
+
+    send?.({ kind: "end", error: null });
+    await expect.poll(() => shown(host)).toContain("last diagnostic");
+    expect(host.querySelector("[data-terminal-state]")?.textContent).toBe("exited");
+  } finally {
+    await close();
+  }
+});

@@ -219,6 +219,9 @@ test("two tabs share a PTY: only the last claimant can update it, and a closed t
   await size("desktop", "update", 122);
 
   await phone.return?.();
+  await expect.poll(() => sent.at(-1)).toBe(
+    '{"type":"resize","rows":24,"cols":122,"intent":"update"}',
+  );
   await size("phone", "claim", 42);
   await size("desktop", "claim", 123);
   await desktop.return?.();
@@ -226,6 +229,7 @@ test("two tabs share a PTY: only the last claimant can update it, and a closed t
   expect(sent).toEqual([
     '{"type":"resize","rows":24,"cols":121,"intent":"update"}',
     '{"type":"resize","rows":24,"cols":41,"intent":"claim"}',
+    '{"type":"resize","rows":24,"cols":122,"intent":"update"}',
     '{"type":"resize","rows":24,"cols":123,"intent":"claim"}',
   ]);
   await live.close();

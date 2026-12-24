@@ -1555,7 +1555,7 @@ const terminalViews = resource({
   label: "paseo.server.terminal.views",
   depends: { link },
   factory: async ({ link }) => {
-    type View = { at: string; size: Size };
+    type View = { at: string; size: Size; server: string | undefined };
     const owners = new Map<string, View>();
     const views = new Map<string, View>();
     const key = (terminal: string, server?: string) =>
@@ -1563,14 +1563,26 @@ const terminalViews = resource({
     return {
       open(terminal: string, server: string | undefined, grid: Size & { id: string }) {
         const at = key(terminal, server);
-        const view = { at, size: { rows: grid.rows, cols: grid.cols } };
+        const view = { at, server, size: { rows: grid.rows, cols: grid.cols } };
         views.set(grid.id, view);
         owners.set(at, view);
         return {
           preferred: () => (owners.get(at) === view ? view.size : undefined),
           close: () => {
             if (views.get(grid.id) === view) views.delete(grid.id);
-            if (owners.get(at) === view) owners.delete(at);
+            if (owners.get(at) !== view) return;
+            owners.delete(at);
+
+            // Resume the most recent surviving view, including any layout changes
+            // it made while another view owned the terminal. Never claim from another app.
+            const next = [...views.values()].findLast((other) => other.at === at);
+            if (!next) return;
+            owners.set(at, next);
+            try {
+              link.input(terminal, { ...next.size, type: "resize", intent: "update" }, next.server);
+            } catch {
+              // A dropped link will read the preferred size when the route opens again.
+            }
           },
         };
       },
@@ -1583,10 +1595,13 @@ const terminalViews = resource({
         const view = views.get(viewer);
         if (!view || view.at !== key(terminal, server)) return false;
 
-        if (size.intent === "claim") owners.set(view.at, view);
-        if (owners.get(view.at) !== view) return false;
         view.size = size;
-        return true;
+        if (size.intent === "claim") {
+          views.delete(viewer);
+          views.set(viewer, view);
+          owners.set(view.at, view);
+        }
+        return owners.get(view.at) === view;
       },
     };
   },
