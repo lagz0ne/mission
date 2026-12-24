@@ -41,8 +41,11 @@ function Failed({
   ) : null;
 }
 
-/** The owners to pick: the missions on the board that are not retired, then the projects. */
-function OwnerOptions() {
+/**
+ * The owners to pick: the missions on the board that are not retired, then the projects. The one picked is marked on its
+ * option: Preact gives a select's defaultValue only to options that are its direct children.
+ */
+function OwnerOptions({ picked }: { picked?: string }) {
   const missions = useData(board.live.missions.where({}));
   const named = useData(projectList, (list) => list.names.join(" "));
 
@@ -58,14 +61,14 @@ function OwnerOptions() {
     <>
       <optgroup label="Missions">
         {live.map((one) => (
-          <option key={one} value={one}>
+          <option key={one} value={one} selected={one === picked}>
             {one}
           </option>
         ))}
       </optgroup>
       <optgroup label="Projects">
         {projects.map((one) => (
-          <option key={one} value={one}>
+          <option key={one} value={one} selected={one === picked}>
             {one}
           </option>
         ))}
@@ -275,10 +278,9 @@ function OwnerForm({
         <select
           name="owner"
           aria-label={`Owner of ${name}`}
-          defaultValue={owner}
           className="min-w-0 flex-1 rounded-sm border bg-background px-2 py-1 text-sm"
         >
-          <OwnerOptions />
+          <OwnerOptions picked={owner} />
         </select>
         <Button type="submit" size="sm" variant="plain" disabled={own.status === "pending"}>
           Set owner

@@ -349,6 +349,8 @@ async function setUp(first: string, fails: string[] = [], extra: string[] = []) 
     host,
     router,
     owners: server.resolve(termOwners.where({})),
+    /** a new mission on the board, as another agent makes one */
+    add: (slug: string) => server.controller(missions).set(mission(slug)),
     close: async () => {
       await act(async () => page.unmount());
       host.remove();
@@ -490,6 +492,37 @@ test("from a row's menu: an owner set, handed to its mission and taken back, the
   expect(calls).toContain('killTerminal ["t2"]');
   expect(owners.get().map((one) => one.id)).toEqual(["t1"]);
 
+  await close();
+});
+
+test("a row's owner form that opens again shows the owner it has, and keeps it on Set owner", async () => {
+  const { add, host, owners, router, close } = await setUp("/terminals");
+  await expect.poll(() => part(host, "t2", "owner"), { timeout: 15_000 }).toBe("unmanaged");
+  const select = () =>
+    host.querySelector<HTMLSelectElement>("[aria-label='Owner of brisk-seal']") ?? undefined;
+  await userEvent.click(pick(host, "[aria-label='Menu of brisk-seal']"));
+  await expect.poll(() => select()?.options.length).toBe(4);
+  await userEvent.selectOptions(select() ?? host, "mission/other");
+  await userEvent.click(button(pick(host, "[data-terminal=t2]"), "Set owner"));
+  await expect.poll(() => part(host, "t2", "owner")).toBe("mission/other");
+
+  await act(async () => router.history.push("/m/app"));
+  await expect.poll(() => host.querySelector("[data-terminal=t2]")).toBeNull();
+  await act(async () => router.history.push("/terminals"));
+  await expect.poll(() => part(host, "t2", "owner"), { timeout: 15_000 }).toBe("mission/other");
+  await expect.poll(() => select()?.options.length).toBe(4);
+  // a form that shows another one gives the terminal away on Set owner
+  expect(select()?.value).toBe("mission/other");
+
+  // a pick stays as the list grows under it, and is the one that is sent
+  await userEvent.click(pick(host, "[aria-label='Menu of brisk-seal']"));
+  await userEvent.selectOptions(select() ?? host, "mission");
+  add("between");
+  await expect.poll(() => select()?.options.length).toBe(5);
+  expect(select()?.value).toBe("mission");
+  await userEvent.click(button(pick(host, "[data-terminal=t2]"), "Set owner"));
+  await expect.poll(() => owners.get().find((one) => one.id === "t2")?.owner).toBe("mission");
+  await expect.poll(() => select()?.value).toBe("mission");
   await close();
 });
 
