@@ -19,6 +19,12 @@ if (Bun.version !== want) {
   console.error(`build: this is Bun ${Bun.version}; package.json pins ${want}. Run it with that one: <bun ${want}> scripts/build.ts`);
   process.exit(1);
 }
+// the commit of the tag bun-v1.5.0: a canary can say 1.5.0 too. Change it with "packageManager"
+const RELEASED = "9749a871ac9f4fec0bc51eea60116890314e5e37";
+if (Bun.revision !== RELEASED) {
+  console.error(`build: this Bun ${Bun.version} is build ${Bun.revision.slice(0, 9)}, not the released ${want} (${RELEASED.slice(0, 9)}): a canary? Install the release`);
+  process.exit(1);
+}
 const out = resolve(at === -1 ? join(root, "dist", "mission") : args[at + 1] ?? "");
 const known = ["--bytecode", ...(at === -1 ? [] : ["--out", args[at + 1] ?? ""])], odd = args.filter((a) => !known.includes(a));
 if (odd.length > 0 || (at !== -1 && !args[at + 1])) { console.error("build: bun scripts/build.ts [--bytecode] [--out <file>]"); process.exit(1); }
