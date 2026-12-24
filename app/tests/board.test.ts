@@ -479,6 +479,26 @@ test("an answer to an ask goes on its leg as `mission note` writes it; no such l
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("a ledger with a line cut in the middle keeps its mission and every other one on the board", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
+  cpSync(fixtures, dir, { recursive: true });
+  const { server, tab } = await joined(dir);
+  const read = () => tab.run(board.api["board.read"], { input: {} });
+
+  try {
+    const whole = await read();
+    writeFileSync(`${dir}/alpha/temuro-gozako.jsonl`, '{"t":"2026-12-24T10:00:00Z","kind":"st', {
+      flag: "a",
+    });
+
+    expect(await read()).toEqual(whole);
+  } finally {
+    await tab.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a folder with no ledgers gives an empty board", async () => {
   const { server, tab } = await joined(new URL("./no-such-ledgers", import.meta.url).pathname);
   expect(await tab.run(board.api["board.read"], { input: {} })).toEqual({ projects: [], asks: [] });

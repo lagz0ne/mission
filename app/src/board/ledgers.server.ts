@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { accountWait } from "@repo/src/mission/account-wait.ts";
 import { host } from "@repo/src/mission/deps.ts";
 import { append } from "@repo/src/mission/ledger-cmds.ts";
-import { legOf, legs, legSpan, lstate, readLedger } from "@repo/src/mission/ledger.ts";
+import { legOf, legs, legSpan, lstate, MAIL_KINDS, readLedger } from "@repo/src/mission/ledger.ts";
 import { text } from "@repo/src/mission/text.ts";
 import type { Line } from "@repo/src/mission/types.ts";
 import { capsule, operation, resource, tag } from "@tinkered/core";
@@ -206,6 +206,28 @@ export const answeredOf = operation({
   },
 });
 
+const lineSaid = z.record(z.string(), z.unknown());
+
+/**
+ * The lines of a ledger as the board shows them. A line cut in the middle (a full disk, a stop in a write) is passed
+ * over: the mission tools stop on it, but one such line must not take every mission off the board.
+ */
+const boardLines = operation({
+  label: "ledgers.lines",
+  input: z.string(),
+  depends: { host: host.required },
+  run: ({ host }, { input }): Line[] =>
+    (host.get().read(input) ?? "").split("\n").flatMap((text) => {
+      try {
+        const said = lineSaid.safeParse(JSON.parse(text));
+        const mail = said.success && MAIL_KINDS.includes(String(said.data.kind));
+        return said.success && !mail ? [said.data] : [];
+      } catch {
+        return [];
+      }
+    }),
+});
+
 export const missionOf = operation({
   label: "ledgers.mission",
   input: z.object({ project: z.string(), slug: z.string(), file: z.string() }),
@@ -213,7 +235,7 @@ export const missionOf = operation({
     dir: ledgerDir,
     host: host.required,
     accountWait,
-    readLedger,
+    boardLines,
     legs,
     text,
     stateOf,
@@ -226,7 +248,7 @@ export const missionOf = operation({
     answeredOf,
   },
   run: (d, { input }) => {
-    const lines = d.readLedger.run({ input: input.file });
+    const lines = d.boardLines.run({ input: input.file });
     const road: Leg[] = d.legs.run({ input: lines }).map((l) => ({
       leg: l.leg,
       state: d.stateOf.run({ input: l.state }),
@@ -347,7 +369,7 @@ export const detailOf = operation({
   depends: {
     dir: ledgerDir,
     host: host.required,
-    readLedger,
+    boardLines,
     legs,
     legSpan,
     hostOf,
@@ -361,7 +383,7 @@ export const detailOf = operation({
       d.host.get().list(`${d.dir}/${input.project}`)?.includes(`${input.slug}.jsonl`) ?? false;
     if (!there || input.slug === "reporter") return { kind: "missing" } as const;
 
-    const lines = d.readLedger.run({ input: `${d.dir}/${input.project}/${input.slug}.jsonl` });
+    const lines = d.boardLines.run({ input: `${d.dir}/${input.project}/${input.slug}.jsonl` });
     const streams = d.lstate.run({ input: lines }).map((x) => ({
       leg: x.leg,
       stream: x.stream,
