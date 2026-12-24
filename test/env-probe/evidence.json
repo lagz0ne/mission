@@ -1,0 +1,12 @@
+{
+  "image": "myoung34/github-runner@sha256:23e3a4a1da30de5b462ad0ae13d901288e803a688075c3b9b5bb79b7148c07fa",
+  "missingGit": "stopped before work",
+  "ready": true,
+  "outsideRead": "ENOENT",
+  "outsideWrite": "ENOENT",
+  "hostCanary": "unchanged",
+  "build": "sum.pyz",
+  "testsPassed": 2,
+  "localCommit": "14f1dc6c29a097bd91fff70ec494656c85cd4347",
+  "remote": false
+}
