@@ -769,6 +769,64 @@ test("a Codex key kept in CODEX_HOME is its login; a report that proves nothing 
   }
 });
 
+test("with APP_ONE_PLACE on, account reads keep the logins seen exactly as with it off, and ask Paseo nothing more", async () => {
+  // home's subscription is signed in as the local email (same), or its live agent reads another account (handed)
+  const build =
+    (label: string) =>
+    (root: string): Record<string, Server> => {
+      writeFileSync(
+        root + "/.claude.json",
+        JSON.stringify({ oauthAccount: { emailAddress: "ann@example.com" } }),
+      );
+      const live = (agent: string): Server => ({
+        entries: [
+          { provider: "claude", label: "Claude" },
+          { provider: "kept", label: "Kept" },
+        ],
+        providers: { kept: { extends: "claude", env: { CLAUDE_CONFIG_DIR: root + "/kept" } } },
+        agents: [{ id: agent, provider: "claude" }],
+        reports: { [agent]: [{ ...report("acct-1.org-1", 10), account: { label } }] },
+      });
+      return { home: live("l1"), srv_a: live("c1") };
+    };
+  const run = async (label: string, on: boolean) => {
+    const made = await side(build(label), [online("srv_a", "Box A")]);
+    const env = {
+      ...(on ? { APP_ONE_PLACE: "1" } : {}),
+      APP_STATE_DIR: made.root + "/state",
+      HOME: made.root,
+    };
+    const read = (input: { management?: boolean }) =>
+      made.scope.run(accountBook, { input, tags: [daemonEnv(env)] });
+    const seen = () =>
+      JSON.parse(readFileSync(made.root + "/state/account-logins.json", "utf8")).seen;
+    try {
+      const overview = await read({});
+      const first = seen();
+      await read({ management: true });
+      const managed = seen();
+      return { first, managed, note: overview.note, asks: [...made.asks], calls: [...made.calls] };
+    } finally {
+      await made.close();
+    }
+  };
+
+  for (const label of ["ann@example.com", "bea@example.com"]) {
+    const off = await run(label, false);
+    const on = await run(label, true);
+
+    expect(off.first.length).toBe(3);
+    expect(on.first).toEqual(off.first);
+    expect(on.managed).toEqual(off.managed);
+    expect(on.note).toBe(off.note);
+    // the same email: the history costs no read the switch-off book does not make
+    if (label === "ann@example.com") {
+      expect(on.asks).toEqual(off.asks);
+      expect(on.calls).toEqual(off.calls);
+    }
+  }
+});
+
 test("keeping the logins seen is best-effort, one write at a time, and forgets a key once the profile signs in another way", async () => {
   const one = (agent: string, env: Record<string, string> = {}): Server => ({
     entries: [{ provider: "claude", label: "Claude" }],
@@ -1111,7 +1169,10 @@ for (const state of ["normal", "old", "unknown", "shared", "failed"]) {
       expect(JSON.stringify(read)).not.toMatch(
         /tok-test|never-show|fake\.|Empty|personal|id_token/,
       );
-      expect(readdirSync(made.root)).not.toContain("account-logins.json");
+      // the logins seen are kept as with the switch off, and hold no email, label or secret
+      expect(readFileSync(made.root + "/account-logins.json", "utf8")).not.toMatch(
+        /@example|ann|tok-test|never-show|personal|Label-test|Studio/i,
+      );
 
       expect(read.logins).toMatchObject([
         {
@@ -1204,7 +1265,10 @@ test("mission uses only its labelled agents, a project groups missions across ho
         ),
       ),
     ).toBe(true);
-    expect(readdirSync(made.root)).not.toContain("account-logins.json");
+    // the logins seen are kept as with the switch off, and hold no email, label or secret
+    expect(readFileSync(made.root + "/account-logins.json", "utf8")).not.toMatch(
+      /@example|ann|tok-test|never-show|personal|Label-test|Studio/i,
+    );
   } finally {
     await made.close();
   }
@@ -1252,7 +1316,10 @@ test("a profile label alone is neither a login nor an assignment, but remains av
     });
     expect(uses.missions[0]?.agents[0]?.login).toBeNull();
     expect(uses.missions[0]?.agents[0]?.room).toBeNull();
-    expect(readdirSync(made.root)).not.toContain("account-logins.json");
+    // the logins seen are kept as with the switch off, and hold no email, label or secret
+    expect(readFileSync(made.root + "/account-logins.json", "utf8")).not.toMatch(
+      /@example|ann|tok-test|never-show|personal|Label-test|Studio/i,
+    );
   } finally {
     await made.close();
   }

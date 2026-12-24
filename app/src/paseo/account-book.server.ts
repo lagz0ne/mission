@@ -454,12 +454,20 @@ export const loginOf = operation({
       const current = (one: Report) => matches(one) || (!one.account?.label && agent);
       if (sub.report && current(sub.report)) return { ...sub, email };
 
-      // Never borrow a previous sign-in's usage after a profile changes hands.
+      // Never borrow a previous sign-in's usage after a profile changes hands. The logins seen still keep the key
+      // the switch-off book gives (seenKey), so the history stays the same with the switch on.
       const list = await whole();
       const report = list
         ?.filter(matches)
         .sort((a, b) => Date.parse(b.fetchedAt) - Date.parse(a.fetchedAt))[0];
-      return { ...sub, key: server + "/" + entry.id, report, email, signedIn: null };
+      return {
+        ...sub,
+        key: server + "/" + entry.id,
+        seenKey: sub.key,
+        report,
+        email,
+        signedIn: null,
+      };
     };
     if (secret.kind === "none") return subscription();
 
@@ -592,6 +600,8 @@ export const serverLogins = operation({
         const name = () => (measured ? place.signInLabel || place.profileLabel || "" : entry.label);
         return {
           key: who.key,
+          // the key the logins seen keep: the same as with APP_ONE_PLACE off
+          seenKey: "seenKey" in who ? who.seenKey : who.key,
           kind: who.kind,
           named: who.named,
           live: who.live,
@@ -954,11 +964,11 @@ export const accountScan = operation({
       const { server, provider } = one.place;
       const when = { at: one.seenAt, seq: one.seenSeq };
       return one.live || one.kind !== "subscription"
-        ? [{ server, provider, key: one.key, ...when }]
+        ? [{ server, provider, key: one.seenKey, ...when }]
         : [];
     });
     const measured = env.APP_ONE_PLACE === "1" && !input.management;
-    const note = env.APP_ONE_PLACE === "1" ? "" : await seenWrite.run({ input: { path, now } });
+    const note = await seenWrite.run({ input: { path, now } });
 
     // each token login's last probe (account-probe.server.ts), as its room
     const probed = await probesRead.run({ input: probesFile.run() });
