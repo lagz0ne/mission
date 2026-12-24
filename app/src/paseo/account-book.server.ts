@@ -23,7 +23,7 @@ import { accountChecks } from "./profiles.server";
 
 // Accounts as logins (the human, 12-21: "Accounts lists each login once"): every server Mission sees, each profile on
 // it named by who it signs in as, so one subscription on three servers is one row. A token or a key is named by a hash
-// of it: the secret stays on the server, and no account label or email from Paseo's usage reports leaves it.
+// of it. Only the one-place option includes the sign-in label. Credentials never leave the server.
 
 const windowSaid = z.object({
   usedPct: z.nullish(z.number()),
@@ -43,11 +43,12 @@ export const usedOf = operation({
 
 /**
  * One of Paseo's usage reports (usage.list_reports), as far as a login needs it: its id ("<source>:<account key>"), its
- * windows, and when it was read. The account's label (an email) is not read.
+ * windows, and when it was read. The optional account label identifies the sign-in in the preview.
  */
 const reportSaid = z.object({
   id: z.string(),
   sourceId: z.string(),
+  account: z.catch(z.optional(z.object({ label: z.optional(z.string()) })), undefined),
   fetchedAt: z.string(),
   successfulAt: z.optional(z.string()),
   report: z.object({
@@ -517,25 +518,15 @@ export const serverLogins = operation({
           leads: entry.leads.length,
           ...(env.APP_ONE_PLACE === "1"
             ? {
+                signInLabel: who.report?.account?.label?.trim(),
+                profileLabel:
+                  config.providers?.[entry.id]?.label?.trim() ||
+                  (entry.label !== entry.id ? entry.label : ""),
                 work: on.map((agent) => {
-                  const { project = "", mission = "", role = "" } = agent.labels ?? {};
-                  const details = () => ({
-                    running: ["running", "starting"].includes(agent.status ?? ""),
-                    model: agent.model ?? "",
-                    effort: agent.thinkingOptionId ?? "",
-                    permission: agent.currentModeId ?? "",
-                  });
-
+                  const { project, mission } = agent.labels ?? {};
                   return {
-                    id: agent.id,
-                    project,
-                    mission,
-                    role,
-                    name:
-                      role === "lead" && mission
-                        ? [project, mission].filter(Boolean).join("/")
-                        : agent.title || agent.id,
-                    ...details(),
+                    mission: project && mission ? project + "/" + mission : "",
+                    running: ["running", "starting", "initializing"].includes(agent.status ?? ""),
                   };
                 }),
               }

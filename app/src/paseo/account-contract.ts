@@ -32,21 +32,6 @@ export type EnginesRead =
       thinking: string;
       /** the context window of a lead, in tokens */
       ctxMax: number;
-      /** App launches and the independently started controller can have different files. */
-      sources?: {
-        appOverride: boolean;
-        doer: string;
-        reporterThinking: string;
-        appRolling: boolean;
-        controller: {
-          lead: string;
-          thinking: string;
-          mode: string;
-          accounts: string[];
-          fallback: string[];
-          switchAt: number;
-        } | null;
-      };
       /** the doer cap (config doerModes, or the command line's default): the modes a doer may run in */
       doerModes: readonly string[];
       /** rolling, as the mission tools judge it (src/mission/accounts.ts): each account in the config's order with its
@@ -259,18 +244,11 @@ export type LoginPlace = {
   leads: number;
   /** other agents on it */
   chats: number;
-  /** The preview uses the same inventory as these counts. Never send arbitrary labels. */
-  work?: {
-    id: string;
-    name: string;
-    project: string;
-    mission: string;
-    role: string;
-    running: boolean;
-    model: string;
-    effort: string;
-    permission: string;
-  }[];
+  /** Only the preview receives the login and profile display labels. */
+  signInLabel?: string;
+  profileLabel?: string;
+  /** Preview only. Agents of one mission share a destination, even on different machines. */
+  work?: { mission: string; running: boolean }[];
   /** its last check by the controller (a usage read or a heartbeat chat), when it has made one */
   check?: AccountCheck;
   /** "none": Paseo on that server gives no usage report of this harness at all, so its room cannot read there */

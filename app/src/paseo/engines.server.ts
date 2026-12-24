@@ -1,4 +1,4 @@
-import { configPath, loadConfig } from "@repo/server/core/config.ts";
+import { loadConfig } from "@repo/server/core/config.ts";
 import { accountRooms, pickAccount, turnLimits } from "@repo/src/mission/accounts.ts";
 import { cfg } from "@repo/src/mission/deps.ts";
 import { host } from "@repo/src/mission/deps.ts";
@@ -11,7 +11,6 @@ import { configOf } from "@/board/page.server";
 import type { EnginesChange, EnginesRead, EnginesSaved } from "./account-contract";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
-import { daemonEnv } from "./own.server";
 import { snapshotSaid } from "./profile-cli.server";
 
 // Engines > Defaults and Rolling: the lead's engine as `mission` reads the config file (server/core/config.ts of the
@@ -149,48 +148,15 @@ const usageOf = operation({
 export const enginesRead = operation({
   label: "engines.read",
   input: paseoApi["engines.read"].input,
-  depends: { configOf, usageOf, turnAgents, env: daemonEnv },
-  run: async ({ configOf, usageOf, turnAgents, env }, { clock }): Promise<EnginesRead> => {
+  depends: { configOf, usageOf, turnAgents },
+  run: async ({ configOf, usageOf, turnAgents }, { clock }): Promise<EnginesRead> => {
     const { file, home } = configOf.run();
-    let config: ReturnType<typeof loadConfig>;
+    let config;
     try {
       config = loadConfig({ HOME: home }, file);
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }
-
-    // The controller inherits its launcher's environment, independently of the app unit.
-    // Keep the app's choice intact for every existing consumer of engines.read.
-    const sources = () => {
-      const preview = env.APP_ONE_PLACE === "1";
-      const standard = configPath({ HOME: home, XDG_CONFIG_HOME: env.XDG_CONFIG_HOME });
-      const controller = () => {
-        try {
-          const current = loadConfig({ HOME: home }, standard);
-          return {
-            lead: current.lead,
-            thinking: current.thinking,
-            mode: current.mode,
-            accounts: current.rotation?.accounts ?? [],
-            fallback: current.rotation?.fallback ?? [],
-            switchAt: current.rotation?.switchAt ?? 95,
-          };
-        } catch {
-          return null;
-        }
-      };
-      return preview
-        ? {
-            sources: {
-              appOverride: file !== standard,
-              doer: config.doer ?? "",
-              reporterThinking: config.reporterThinking,
-              appRolling: Boolean(config.rotation),
-              controller: controller(),
-            },
-          }
-        : {};
-    };
 
     const cut = config.lead.indexOf("/");
     const lead = {
@@ -203,7 +169,6 @@ export const enginesRead = operation({
       mode: config.mode,
       thinking: config.thinking,
       ctxMax: config.ctxMax,
-      ...sources(),
       // the config's doer cap; the loader fills the command line's default when the file names none
       doerModes: [config.doerModes].flat().filter((one) => typeof one === "string"),
     } as const;

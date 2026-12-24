@@ -33,7 +33,7 @@ import { fakeLink, joined, loginsNow, serverSide, tabSide } from "./browser/pase
 
 const now = Date.parse("2026-12-21T12:00:00Z");
 
-/** A usage report of Paseo's for one Claude account, `used` % into its session window; its label must never show. */
+/** A usage report of Paseo's for one Claude account, `used` % into its session window; its label stays private on the original pages. */
 function report(account: string, used: number, status: "available" | "expired" = "available") {
   return {
     id: `claude:${account}`,
@@ -976,7 +976,9 @@ test("one place reads assigned work without writing the identity cache", async (
   const made = await side(world, [], true);
   try {
     const read = await made.scope.run(accountBook, { input: {} });
-    expect(read.logins[0]?.places[0]?.work?.map((job) => job.name)).toEqual(["demo/fix", "c0"]);
+    expect(read.logins[0]?.places[0]?.signInLabel).toBe("Label-test-1");
+    expect(JSON.stringify(read)).not.toContain("acct-1.org-1");
+    expect(read.logins[0]?.places[0]?.work?.map((job) => job.mission)).toEqual(["demo/fix", ""]);
     expect(readdirSync(made.root)).not.toContain("account-logins.json");
     expect(
       made.calls.every((call) =>
