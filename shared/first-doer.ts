@@ -11,13 +11,24 @@ export const STATUS_USE = "mission doer status <project>/<slug> --json", CAPABIL
 
 const STATES = ["pending", "blocked", "confirmed", "cancelled"] as const;
 type State = (typeof STATES)[number];
-/** One creation the controller sent, or was about to: the ids it chose are on disk before the call. */
-export interface Attempt { id: string; agentId: string; at: string }
+/** One creation the controller sent, or was about to: what it chose is on disk before the call. id is also the key the
+ *  daemon keeps the creation by. end: null while nobody can say what became of it. */
+export interface Attempt { id: string; agentId: string; at: string; requestId: string; serverId: string | null; workspaceId: string; end: null | "no_create" | "confirmed" }
+/** What an agent is made with when its creation must happen at most once: the id it will have, the daemon's key for this one
+ *  creation, and its tag from birth. */
+export interface Birth { agentId: string; key: string; metadata: Record<string, unknown> }
+/** What a daemon says of a creation by its key. */
+export interface Creation { phase: string; agentId: string | null; error: string | null; failedStage: string | null; outcomeUnknown: boolean }
+/** The daemon's final word that no agent was made. A failure after the agent was there, or with its outcome unknown, is
+ *  not one, and neither is an empty answer: the request may still come. */
+export const madeNone = (c: Creation | null | undefined, a: Attempt): boolean =>
+  c?.phase === "failed" && !c.outcomeUnknown && c.failedStage === "agent" && (c.agentId === null || c.agentId === a.agentId);
+export interface Reason { code: string; message: string }
 export interface FirstDoer {
   version: 1; mission: string; requestId: string;
   /** one more at each change of state or reason; a click that names an older one is stale */
   revision: number;
-  state: State; reason: { code: string; message: string } | null;
+  state: State; reason: Reason | null;
   /** when it came to this state */
   since: string;
   leadId: string | null; doerId: string | null; serverId: string | null; workspaceId: string | null;
@@ -54,13 +65,21 @@ export function firstDoerAsk(args: readonly string[], slug: string, cap: readonl
   return { rest, ask: { model: f["--doer-model"] ?? null, effort: f["--doer-effort"] ?? null, mode }, no: "" };
 }
 
+/** The task of the first doer: it waits for its lead. */
+export const firstBrief = (m: { p: string; s: string }, goal: string): string =>
+  `The goal of ${m.p}/${m.s}: "${goal}". Your lead writes the mission page first, at the top of docs/handoff/${m.s}.md. Do not change files until your lead sends you the first leg.`;
+/** What the lead hears, once. */
+export const firstNotice = (id: string): string =>
+  `The human started a doer for this mission: ${id}. Work as mediator: write Doer on the page, and send the doer its first leg when the page is ready.`;
+
 /** Why mission new cannot promise a first doer now: no live controller here would start it. */
 export const noController = "the first doer needs the controller, and none that can start it runs here (" + CAPABILITIES_USE + "). Start it: mission daemon start. Or leave out --first-doer";
 
 const text = (x: unknown): x is string => typeof x === "string" && x !== "", orNull = (x: unknown): boolean => x === null || text(x);
 const isAttempt = (a: unknown): boolean => {
   const x = a as Attempt | null;
-  return x !== null && typeof x === "object" && text(x.id) && text(x.agentId) && Number.isFinite(Date.parse(x.at));
+  return x !== null && typeof x === "object" && text(x.id) && text(x.agentId) && Number.isFinite(Date.parse(x.at))
+    && text(x.requestId) && orNull(x.serverId) && text(x.workspaceId) && [null, "no_create", "confirmed"].includes(x.end);
 };
 function parse(raw: string, key: string): FirstDoer | null {
   let r: FirstDoer;
@@ -86,7 +105,7 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
   const save = (r: FirstDoer): void => store.replace(file, JSON.stringify(r) + "\n");
   const open = (r: FirstDoer | null): r is FirstDoer => r !== null && (r.state === "pending" || r.state === "blocked");
   /** a new state or reason, with its time and its revision */
-  const move = (r: FirstDoer, state: State, reason: FirstDoer["reason"], now: string): void =>
+  const move = (r: FirstDoer, state: State, reason: Reason | null, now: string): void =>
     save({ ...r, state, reason, revision: r.revision + 1, since: state === r.state ? r.since : now });
   return {
     read,
@@ -99,7 +118,37 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
     /** where the lead is, once its daemon lists it: the human sees it before the doer is there */
     placed(at: Placed): void {
       const r = read();
-      if (open(r)) save({ ...r, ...at });
+      if (open(r) && (r.leadId !== at.leadId || r.serverId !== at.serverId || r.workspaceId !== at.workspaceId)) save({ ...r, ...at });
+    },
+    /** the attempt about to be sent, on disk before the call. None while an earlier one has no end: it may still arrive. */
+    begin(at: { serverId: string | null; workspaceId: string }, now: string): Attempt {
+      const r = read();
+      if (r?.state !== "pending" || r.attempts.some((a) => a.end === null)) return refuse(`the first doer of ${key} cannot be started now`);
+      const a: Attempt = { id: crypto.randomUUID(), agentId: crypto.randomUUID(), at: now, requestId: r.requestId, ...at, end: null };
+      save({ ...r, attempts: [...r.attempts, a] });
+      return a;
+    },
+    /** why a pending request is not there yet; the same reason again changes nothing */
+    wait(reason: Reason | null, now: string): void {
+      const r = read();
+      if (r?.state === "pending" && (r.reason?.code !== reason?.code || r.reason?.message !== reason?.message)) move(r, "pending", reason, now);
+    },
+    /** surely nothing was made (attempt: the one that proved it): it waits for the human */
+    block(reason: Reason, now: string, attempt?: string): void {
+      const r = read();
+      if (r?.state === "pending") move({ ...r, attempts: r.attempts.map((a) => (a.id === attempt ? { ...a, end: "no_create" } : a)) }, "blocked", reason, now);
+    },
+    /** the doer of this attempt is there, in its place */
+    confirm(attempt: string, now: string): void {
+      const r = read();
+      if (!open(r)) return;
+      const attempts = r.attempts.map((a): Attempt => (a.id === attempt ? { ...a, end: "confirmed" } : a));
+      move({ ...r, attempts, doerId: attempts.find((a) => a.id === attempt)?.agentId ?? null }, "confirmed", null, now);
+    },
+    /** the lead has the notice */
+    told(): void {
+      const r = read();
+      if (r?.state === "confirmed") save({ ...r, notified: true });
     },
     /** takes an open request back: the launch has no owner now, so a start by hand may go */
     cancel(now: string): void {

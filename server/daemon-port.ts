@@ -1,6 +1,6 @@
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import { tokenKeys } from "./token-room.ts";
-import { BeforeCreate } from "../shared/home-launch.ts";
+import { BeforeCreate, OldHost } from "../shared/home-launch.ts";
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
 // command that needs Paseo, and only once for a call. The plugin keeps one open: the API a plugin gets from Paseo has
 // no schedules, no label change and no receipt for a message, so it cannot give what the paseo CLI gives.
@@ -157,6 +157,10 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
         const s = (r as { session?: LeadSession }).session;
         const w = (await c.fetchWorkspaces({ filter: { query: r.workspace }, page: { limit: 200 } })).entries.find((e: any) => e.id === r.workspace);
         if (!w) throw new Error(`Workspace not found: ${r.workspace}`);
+        // The id, the key and the tag must go with the create itself. The client drops or refuses them for a host without
+        // these features only after this call has begun, when nothing says whether it was sent.
+        const can = r.birth ? c.getLastServerInfoMessage?.()?.features : undefined;
+        if (r.birth && (can?.creationLifecycle !== true || can?.entityMetadata !== true)) throw new OldHost("the Paseo of this host cannot promise to start a doer only once: update it");
         // no callerAgentId: the lead starts as the human, with no parent
         // Read Mission's named defaults on the daemon actually starting this lead, after rotation.
         const config = r.labels.role === "lead" && c.getDaemonConfig ? (await c.getDaemonConfig()).config : undefined;
@@ -165,13 +169,14 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
         const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode, model: model ?? defaults?.model, thinkingOptionId: (!model || model === defaults?.model ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: r.prompt,
           labels: Object.keys(r.labels).length > 0 ? r.labels : undefined,
           // the session of a lead on Mission's daemon (src/mission/lead-cmds.ts leadSession); the core's RunRequest has none
-          ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}) };
+          ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}),
+          ...(r.birth ? { agentId: r.birth.agentId, idempotencyKey: r.birth.key, metadata: r.birth.metadata } : {}) };
         dispatched = true;
         const a = await c.createAgent(request);
         return a.id;
       } catch (err) {
         const message = "Failed to create agent: " + (err instanceof Error ? err.message : String(err));
-        throw dispatched ? new Error(message) : new BeforeCreate(message);
+        throw dispatched ? new Error(message) : err instanceof OldHost ? err : new BeforeCreate(message);
       }
     },
     // always a behaviour: with none and no sender, Paseo interrupts the running turn and clears its pending permissions
@@ -179,6 +184,13 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     // the turn's end; a host below 0.18.2 refuses it with no sender (the client says "Update the Paseo host..."): that error
     // goes on to the caller, never a fall back to the interrupt.
     send: (id, text, how) => as("Failed to send message", async () => (await c.sendAgentMessage(id, text, { sourceAgentId: how.from || undefined, activeTurnBehavior: how.interrupt ? "interrupt" : how.steer ? "steer" : "queue", ...(how.messageId ? { messageId: how.messageId } : {}) })) ?? {}),
+    // a read: with no subscription the daemon only says what it has on disk of this creation
+    creation: (key) => as("Failed to read the creation", async () => {
+      const r = await c.sendCorrelatedSessionRequest({ message: { type: "creation.subscribe.request", kind: "agent", idempotencyKey: key, subscribe: false }, responseType: "creation.subscribe.response", timeout: 15_000 });
+      if (r.error) throw new Error(r.error);
+      const s = r.snapshot;
+      return s ? { phase: String(s.phase), agentId: s.agentId ?? null, error: s.error ?? null, failedStage: s.failedStage ?? null, outcomeUnknown: s.outcomeUnknown === true } : null;
+    }),
     serverId: async () => c.getLastServerInfoMessage?.()?.serverId ?? null,
     updateAgent: (id, change) => as("Failed to update agent", async () => { await c.updateAgent(id, change); }),
     setAgentMetadata: async (id, metadata) => { await c.setAgentMetadata(id, metadata); },

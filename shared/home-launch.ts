@@ -2,6 +2,9 @@
 // after dispatch but before even the first agent listing shows the new lead.
 /** Only the port at the dispatch boundary can certify that createAgent was never called. */
 export class BeforeCreate extends Error {}
+/** A host whose Paseo cannot make an agent under an id and a key Mission chose, so a lost reply there could not be told
+ *  from a second doer. Nothing was sent. */
+export class OldHost extends BeforeCreate {}
 
 export interface LaunchStore {
   read(path: string): string | null;

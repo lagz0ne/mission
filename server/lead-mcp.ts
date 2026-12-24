@@ -326,7 +326,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
-  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, shownProbes, withBeats, withRead }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts")]);
+  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, shownProbes, withBeats, withRead }, { keepFirstDoers }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts")]);
   const ports = async () => {
     const d = await daemon();
     let listed = true;
@@ -421,6 +421,9 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     },
     say: (l) => say("lead-mcp: " + l + "\n"),
   });
+  // the first doer of a new mission (server/first-doer.ts): started once and its lead told once, on the same daemons;
+  // nothing while no request is open
+  const firstDoers = keepFirstDoers({ cfg: () => ({ ...loadConfig(process.env, configFile), ledgerDir, cacheDir: "" }), ports, say: (l) => say("lead-mcp: " + l + "\n") });
   // the mediator (server/mediator.ts): held notes go as one block per receiver a window; the config is read each look,
   // so "mediator": "off" sends what is held at the next look (the kill switch). It finds a lead as mission send does, on
   // the port the mission command gives (server/mission-port.ts); with none given, no mediator
@@ -464,6 +467,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   accounts.close();
   beats.close();
   await compacts.close();
+  await firstDoers.close();
   await codexWatch.close();
   mailer?.close();
   await s.close();

@@ -71,7 +71,15 @@ Commands agreed with the app on the leg's notes (12-24 07:48 to 07:51) and in fi
 
 How the app detects v1: run `capabilities` for each new request and use `--first-doer v1` only when both numbers are 1. An unknown command, a failure or a 0 means the release 7 way for that new request. `mission new` refuses the flag by itself when the controller's number is not 1, before anything changes. After a `mission new --first-doer v1`, whatever its exit, never start or notify from the app: read `status`.
 
-A lead that surely did not start takes its request along (cancelled). A lost reply keeps it pending. The controller writes no `firstDoer` yet, so v1 is off until its launch side ships.
+A lead that surely did not start takes its request along (cancelled). A lost reply keeps it pending.
+
+The controller's side is `server/first-doer.ts`, a loop of 5 s that opens no daemon while no request is open. Under the mission lock it finds the mission's one lead (every online daemon must answer), writes the attempt with the doer's own id and key, sends one keyed creation to the lead's daemon and confirms the doer only from that daemon's listing: id, workspace, labels and birth tag. Then the lead gets one notice with one message id; only the notice is ever sent again.
+
+- A lost answer stays `pending` with `launch_unknown` and is never sent again. Paseo keeps each creation by its key: only its own `failed` at the agent stage, outcome known, counts as "made none". An empty answer or an empty listing never does.
+- `blocked` means surely nothing was made: `slot_full`, `permission_refused`, `account_out`, `place_unsupported` (a host whose Paseo has no keyed creation or birth tag) and `launch_refused` (refused before the call, or the daemon's final no). It waits for the human.
+- `lead_unconfirmed` (pending) means that nothing was sent yet: two leads, no lead, a host that does not answer, a lead on the move. It goes on by itself.
+
+The controller writes no `firstDoer` in its state file yet, so v1 stays off until retry, cancel and release ship.
 
 ## Mission
 The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief.

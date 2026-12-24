@@ -1,5 +1,6 @@
 // The port to Paseo: the few things the mission tools ask of it. The plugin gives it its own Paseo API;
 // the bin gives it the running plugin (a local socket) or a daemon connection. It gives data; the core makes the text.
+import type { Birth, Creation } from "../../shared/first-doer.ts";
 
 export interface PortAgent {
   id: string;
@@ -61,6 +62,8 @@ export interface RunRequest {
   /** <provider>/<model> */
   provider: string;
   mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string;
+  /** a creation that must happen at most once (the first doer): a host that cannot promise it refuses before the call */
+  birth?: Birth;
 }
 /** "ls": what "paseo ls -g" and "paseo workspace ls" show: not archived, not in the background; agents the newest first.
  *  "all": the same with the background ones, in the order of the daemon (the doctor reads this). */
@@ -135,6 +138,8 @@ export interface PaseoPort {
   queued?(agentId: string): Promise<boolean>;
   /** whether a message with this id is in the agent's queue or the tail of its timeline (a resume's evidence) */
   messageSeen?(agentId: string, messageId: string, since?: string): Promise<boolean>;
+  /** what the daemon says of the agent creation with this key; null: it knows none (yet) */
+  creation?(key: string): Promise<Creation | null>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */

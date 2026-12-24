@@ -33,8 +33,8 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
   switch (call.op) {
     case "run": {
       const w = ws(call.workspace), n = String(++st.seq);
-      out = (st.ignoreId ? undefined : call.session?.agentId) ?? `a${n.padStart(7, "0")}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
-      st.agents.push({ id: out, title: call.title ?? null, status: "running", labels: call.labels ?? {}, metadata: {}, workspaceId: w.id, cwd: w.dir, createdAt: now, background: false, archivedAt: null });
+      out = (st.ignoreId ? undefined : call.session?.agentId) ?? call.birth?.agentId ?? `a${n.padStart(7, "0")}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
+      st.agents.push({ id: out, title: call.title ?? null, status: "running", labels: call.labels ?? {}, metadata: call.birth?.metadata ?? {}, workspaceId: w.id, cwd: w.dir, createdAt: now, background: false, archivedAt: null });
       break;
     }
     // as Paseo 0.21.3 answers (agent-messages/guidance.js): a queued message is "queued" to an idle agent too
@@ -97,7 +97,7 @@ export function fakePort(file: string, nowMs: number): PaseoPort {
     agents: async (view) => (view === "ls" ? lsAgents(file) : live(readState(file).agents)),
     workspaces: async (view) => (view === "ls" ? lsWorkspaces(file) : live(readState(file).workspaces)),
     run: async (r) => ch({ op: "run", ...r, asHuman: true }),
-    send: async (to, text, how) => ch({ op: "send", to, text, steer: how.steer, from: how.from }),
+    send: async (to, text, how) => ch({ op: "send", to, text, steer: how.steer, from: how.from, ...(how.messageId ? { messageId: how.messageId } : {}) }),
     updateAgent: async (id, c) => { ch({ op: "update", id, ...c }); },
     setAgentMetadata: async (id, metadata) => { ch({ op: "agent-meta", id, metadata }); },
     archiveAgent: async (id) => ch({ op: "archive", id }),
