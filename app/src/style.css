@@ -26,6 +26,30 @@
   --font-weight-medium: 560;
 }
 
+/*
+ * The Project chat's running marks (src/chats/chat-mark.tsx): one warm set for all three (the human, 12-24: amber),
+ * and their size in the 20 px place. Dark, as the approved picture; light, deeper bronze, 3:1 and more on the row's band.
+ */
+:root {
+  --run-1: #8f5a17;
+  --run-2: #8a6410;
+  --run-3: #9a4e2c;
+  --run-star: #7e5214;
+  --run-mark: 18px;
+}
+.dark {
+  --run-1: #e7ab66;
+  --run-2: #ffdf9e;
+  --run-3: #d98b67;
+  --run-star: #ffce88;
+}
+@theme inline {
+  --color-run-1: var(--run-1);
+  --color-run-2: var(--run-2);
+  --color-run-3: var(--run-3);
+  --color-run-star: var(--run-star);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -450,7 +474,78 @@ body:has([data-moved]) [data-under] {
   }
 }
 
+/* The running marks move in one 2.4 s turn, by transform and opacity alone (the compositor's work). Stopped while the
+   menu is hidden under the chat on a phone (PlaceMenu: invisible below md, or below sm without a fold), unless a swipe
+   shows it; a tab in the background draws no frames. */
+.run-move {
+  transform-box: view-box;
+  transform-origin: 10px 10px;
+  animation-duration: 2.4s;
+  animation-iteration-count: infinite;
+}
+.run-turn {
+  animation-name: run-turn;
+  animation-timing-function: linear;
+}
+.run-twinkle {
+  animation-name: run-twinkle;
+  animation-timing-function: ease-in-out;
+}
+.run-flip {
+  animation-name: run-flip;
+  animation-timing-function: ease-in-out;
+}
+.run-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation-name: run-ripple;
+  animation-timing-function: ease-in-out;
+}
+@keyframes run-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes run-twinkle {
+  50% {
+    transform: scale(0.8);
+    opacity: 0.75;
+  }
+}
+@keyframes run-flip {
+  50% {
+    transform: scaleX(-1);
+  }
+}
+@keyframes run-ripple {
+  0%,
+  60%,
+  100% {
+    transform: scale(0.6);
+    opacity: 0.4;
+  }
+  25% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (width < 48rem) {
+  body:not(:has([data-moved])) nav[data-under][data-fold] .run-move {
+    animation-play-state: paused;
+  }
+}
+@media (width < 40rem) {
+  body:not(:has([data-moved])) nav[data-under] .run-move {
+    animation-play-state: paused;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  /* the Project chat's running marks, still drawings */
+  .run-move {
+    animation: none;
+  }
+
   /* the next mission in place, at once */
   ::view-transition-old(mission-pane),
   ::view-transition-new(mission-pane) {

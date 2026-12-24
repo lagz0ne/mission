@@ -5,7 +5,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
-import { createScope, operation } from "@tinkered/core";
+import { createScope, operation, type Random } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider, useData } from "@tinkered/react";
 import { act, type ReactNode } from "react";
@@ -18,6 +18,7 @@ import { missions, type Mission } from "@/board/contract";
 import { MissionRow } from "@/board/mission-row";
 import { newDraft } from "@/board/new-draft";
 import { groupsOf, menuOrder, menus, order } from "@/board/order";
+import { markRun, runMarks } from "@/chats/chat-mark";
 import { MenuGroups } from "@/chats/menu-groups";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
@@ -149,7 +150,7 @@ const set = operation({
 });
 
 /** A server with alpha's two missions and gamma's one, its order in memory, and the menu drawn in a tab. */
-const open = async (more: Mission[] = [], row = standIn) => {
+const open = async (more: Mission[] = [], row = standIn, random?: Random.Handle) => {
   const side = sides(row);
   const server = await createScope({
     capsules: [
@@ -170,6 +171,7 @@ const open = async (more: Mission[] = [], row = standIn) => {
   }
 
   const tab = await createScope({
+    ...(random ? { random } : {}),
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server }),
@@ -865,28 +867,63 @@ const markOf = (element: Element, project: string) =>
     .querySelector(`[data-group-of='${project}'] [data-chat-dot]`)
     ?.getAttribute("data-chat-dot");
 
-/** At one width: not known, idle, then running, a head's parts stay where they were; the head is 65 px tall. */
+/** A random that gives these, in turn, round and round: a test picks the marks. */
+const picks = (...values: number[]): Random.Handle => {
+  let at = 0;
+  return {
+    next: () => values[at++ % values.length] ?? 0,
+    uuid: () => crypto.randomUUID(),
+  };
+};
+
+/** The running mark a head shows now, by kind. */
+const runMarkOf = (element: Element, project: string) =>
+  element
+    .querySelector(`[data-group-of='${project}'] [data-chat-dot]`)
+    ?.getAttribute("data-run-mark") ?? null;
+
+/**
+ * At one width: not known, idle, then each of the three running marks (a run each), a head's parts stay where they
+ * were, the mark's drawing 18 px in the middle of its 20 px place, inside it; the head is 65 px tall.
+ */
 async function placesStay(width: number, project: string) {
   await emulate(width, width < 640);
-  const { element, server, close } = await open([mission(project, "x")]);
+  const { element, server, close } = await open(
+    [mission(project, "x")],
+    standIn,
+    picks(0, 0.4, 0.8),
+  );
+  const agents = server.controller(liveAgents);
   const head = () => element.querySelector(`[data-group-of='${project}'] [data-project-head]`);
+  const box = () =>
+    element
+      .querySelector(`[data-group-of='${project}'] [data-chat-dot]`)
+      ?.getBoundingClientRect() ?? new DOMRect();
   await expect.poll(() => markOf(element, project), { timeout: 5000 }).toBe("unknown");
   await Promise.all(document.getAnimations().map((one) => one.finished));
 
   const first = placesOf(element, project);
   expect(head()?.getBoundingClientRect().height).toBe(65);
-  expect(
-    element.querySelector(`[data-group-of='${project}'] [data-chat-dot]`)?.getBoundingClientRect()
-      .width,
-  ).toBe(20);
+  expect([box().width, box().height]).toEqual([20, 20]);
 
   server.controller(daemonReach).set("on");
   await expect.poll(() => markOf(element, project)).toBe("idle");
   expect(placesOf(element, project)).toBe(first);
 
-  server.controller(liveAgents).set(worker(`r-${project}`, project, "reporter", "lead", "running"));
-  await expect.poll(() => markOf(element, project)).toBe("runs");
-  expect(placesOf(element, project)).toBe(first);
+  for (const kind of ["orbit", "ripple", "loop"]) {
+    agents.set(worker(`r-${project}`, project, "reporter", "lead", "running"));
+    await expect.poll(() => runMarkOf(element, project)).toBe(kind);
+    expect(placesOf(element, project)).toBe(first);
+    const drawn = element
+      .querySelector(`[data-group-of='${project}'] [data-chat-dot] svg`)
+      ?.getBoundingClientRect();
+    expect([drawn?.width, drawn?.left === undefined ? 0 : drawn.left - box().left]).toEqual([
+      18, 1,
+    ]);
+
+    agents.set(worker(`r-${project}`, project, "reporter", "lead", "idle"));
+    await expect.poll(() => markOf(element, project)).toBe("idle");
+  }
   await close();
 }
 
@@ -895,7 +932,109 @@ test("a head's mark has one place in every state: the name, the counts and the +
   await placesStay(390, "alpha");
   await placesStay(1400, "alpha");
 
-  // a long name is cut short before its mark, at a phone's width too
+  // a long name is cut short before its mark, on a phone and wide
   await placesStay(390, "a-very-long-project-name-that-cannot-fit");
+  await placesStay(1400, "a-very-long-project-name-that-cannot-fit-even-in-the-wide-menu-column");
   await emulate(414, false);
+});
+
+/** Whether any part of a head's mark moves now. */
+const moving = (element: Element, project: string) =>
+  [...element.querySelectorAll(`[data-group-of='${project}'] [data-chat-dot] .run-move`)].some(
+    (one) => one.getAnimations().some((each) => each.playState === "running"),
+  );
+
+test("a run keeps its mark at random over a redraw, a refresh, a fold and a moment not known; each project its own; a new run picks again", async () => {
+  localStorage.removeItem("mission.folded");
+  const { element, server, close } = await open([], standIn, picks(0.1, 0.5, 0.9));
+  const agents = server.controller(liveAgents);
+  server.controller(daemonReach).set("on");
+  await expect.poll(() => markOf(element, "alpha"), { timeout: 5000 }).toBe("idle");
+  expect(moving(element, "alpha")).toBe(false);
+
+  // two Project chats start: each its own mark, and only a running one moves
+  agents.set(worker("r-alpha", "alpha", "reporter", "lead", "running"));
+  await expect.poll(() => runMarkOf(element, "alpha")).toBe("orbit");
+  agents.set(worker("r-gamma", "gamma", "reporter", "lead", "running"));
+  await expect.poll(() => runMarkOf(element, "gamma")).toBe("ripple");
+  expect(moving(element, "alpha")).toBe(true);
+  expect(
+    element
+      .querySelector("[data-group-of='alpha'] [data-project-chat]")
+      ?.getAttribute("aria-label"),
+  ).toContain("Project chat runs");
+
+  // a status refresh, a fold, other agents changing, and a reconnect: the same marks
+  agents.set({
+    ...worker("r-alpha", "alpha", "reporter", "lead", "running"),
+    updatedAt: "2026-12-14T07:00:00Z",
+  });
+  agents.set(worker("l-a", "alpha", "a", "lead", "running"));
+  await fold(element.querySelector("[data-group-of='alpha'] [data-project-chat]"));
+  server.controller(daemonReach).set("out");
+  await expect.poll(() => markOf(element, "alpha")).toBe("unknown");
+  server.controller(daemonReach).set("on");
+  await expect.poll(() => runMarkOf(element, "alpha")).toBe("orbit");
+  expect(runMarkOf(element, "gamma")).toBe("ripple");
+
+  // alpha rests, then runs again: a new pick
+  agents.set(worker("r-alpha", "alpha", "reporter", "lead", "idle"));
+  await expect.poll(() => markOf(element, "alpha")).toBe("idle");
+  expect(moving(element, "alpha")).toBe(false);
+  agents.set(worker("r-alpha", "alpha", "reporter", "lead", "running"));
+  await expect.poll(() => runMarkOf(element, "alpha")).toBe("loop");
+  await close();
+  localStorage.removeItem("mission.folded");
+});
+
+test("a phone that reduces motion sees each running mark still", async () => {
+  localStorage.removeItem("mission.folded");
+  await cdp().send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+  });
+
+  const { element, server, close } = await open([], standIn, picks(0, 0.4, 0.8));
+  const agents = server.controller(liveAgents);
+  server.controller(daemonReach).set("on");
+
+  // each of the three runs in turn, drawn and still
+  for (const kind of ["orbit", "ripple", "loop"]) {
+    agents.set(worker("r-alpha", "alpha", "reporter", "lead", "running"));
+    await expect.poll(() => runMarkOf(element, "alpha"), { timeout: 5000 }).toBe(kind);
+    expect(moving(element, "alpha")).toBe(false);
+    agents.set(worker("r-alpha", "alpha", "reporter", "lead", "idle"));
+    await expect.poll(() => markOf(element, "alpha")).toBe("idle");
+  }
+  await close();
+  await cdp().send("Emulation.setEmulatedMedia", { features: [] });
+});
+
+test("markRun picks as a run starts, keeps it while it runs or is not known, and ends it as it rests", async () => {
+  const tab = await createScope({ random: picks(0.5), capsules: [exits({ store: localStorage })] })
+    .ready;
+  const marks = tab.controller(runMarks);
+
+  // at rest, nothing to end; a run starts: a pick
+
+  expect(tab.run(markRun, { input: { project: "p", state: "idle" } })).toEqual({
+    kind: "kept",
+  });
+  expect(tab.run(markRun, { input: { project: "p", state: "runs" } })).toEqual({
+    kind: "picked",
+    mark: "ripple",
+  });
+
+  // not known for a moment, or running on: the same pick
+  expect(tab.run(markRun, { input: { project: "p", state: "unknown" } })).toEqual({
+    kind: "kept",
+  });
+  expect(tab.run(markRun, { input: { project: "p", state: "runs" } })).toEqual({
+    kind: "kept",
+  });
+  expect(marks.get()).toEqual({ p: "ripple" });
+  expect(tab.run(markRun, { input: { project: "p", state: "idle" } })).toEqual({
+    kind: "ended",
+  });
+  expect(marks.get()).toEqual({});
+  await tab.close();
 });

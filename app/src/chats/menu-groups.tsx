@@ -336,9 +336,9 @@ function ProjectName({
           }}
         >
           {/* its name and its chat's dot; under them its counts, open or folded (so a folded head says them once) */}
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 items-center gap-[7px]">
             <span className="min-w-0 truncate">{project}</span>
-            <ChatMark state={chat} />
+            <ChatMark project={project} state={chat} />
           </span>
           <Counts missions={count} running={running} asks={asks} />
         </Link>

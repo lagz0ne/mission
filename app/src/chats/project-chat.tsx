@@ -79,6 +79,20 @@ export type ChatState = "runs" | "idle" | "unknown";
  * two agree. Out of reach, not read yet, or not one verified chat: not known. None at all: idle (nothing runs). It only
  * reads the agents the tab holds; it never opens a chat.
  */
+export const chatStates = resource({
+  label: "chats.chatStates",
+  depends: { reporters },
+  factory: ({ reporters }) => ({
+    of: (project: string): ChatState => {
+      const picked = reporters.pick(project);
+      if (picked === "missing") return "idle";
+      if (typeof picked === "string") return "unknown";
+      return picked.status === "running" || picked.status === "initializing" ? "runs" : "idle";
+    },
+  }),
+});
+
+/** One project's (chatStates), live: it draws again as the agents, the reach or the workspaces change. */
 export const projectChatState = resource({
   label: "chats.projectChatState",
   config: { project: projectName.required },
@@ -86,15 +100,10 @@ export const projectChatState = resource({
     agents,
     reach: bridge.live.reach,
     homes,
-    reporters,
+    chatStates,
     spaces: bridge.live.workspaces.where({}),
   },
-  factory: ({ reporters }, { config }): ChatState => {
-    const picked = reporters.pick(config.project);
-    if (picked === "missing") return "idle";
-    if (typeof picked === "string") return "unknown";
-    return picked.status === "running" || picked.status === "initializing" ? "runs" : "idle";
-  },
+  factory: ({ chatStates }, { config }) => chatStates.of(config.project),
 });
 
 const launches = data<Readonly<Record<string, string>>>({
