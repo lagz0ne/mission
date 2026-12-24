@@ -61,6 +61,9 @@ accounts.begin value writes{}
 accounts.change value writes{}
 accounts.defaults value writes{}
 accounts.eligible value writes{}
+accounts.identity.display value writes{}
+accounts.identity.email value writes{}
+accounts.identity.github value writes{}
 accounts.inventory value writes{}
 accounts.leads value writes{}
 accounts.login value writes{}
@@ -79,6 +82,8 @@ accounts.move.one value writes{}
 accounts.move.switch value writes{}
 accounts.move.verify value writes{}
 accounts.pair value writes{}
+accounts.preview.missions value writes{}
+accounts.preview.selection value writes{}
 accounts.prompt value writes{}
 accounts.remote.status value writes{}
 accounts.retire done writes{}
@@ -233,6 +238,9 @@ lifecycle.remoteMission value writes{}
 lifecycle.run failed writes{}
 lifecycle.run ran writes{}
 lifecycle.watch value writes{}
+missions.uses value writes{}
+missions.uses.agents value writes{}
+missions.uses.unavailable value writes{}
 page.addProject added writes{}
 page.addProject failed writes{}
 page.config value writes{}
@@ -304,6 +312,7 @@ paseo.accounts.probes.load read writes{}
 paseo.accounts.probes.next value writes{}
 paseo.accounts.probes.read value writes{}
 paseo.accounts.probes.room value writes{}
+paseo.accounts.scan value writes{}
 paseo.agent.fork failed writes{}
 paseo.agent.fork forked writes{}
 paseo.agent.resume failed writes{}

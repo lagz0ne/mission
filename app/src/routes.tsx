@@ -15,12 +15,12 @@ import { paseo } from "@/paseo";
 import { readPush } from "@/push/device";
 import { shell } from "@/shell";
 import { Frame } from "@/shell/frame";
+import { onePlace } from "@/shell/one-place";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
-const AccountsScreen = lazyRouteComponent(
-  () => import("@/paseo/profiles-screen"),
-  "AccountsScreen",
-);
+const AccountsScreen = onePlace
+  ? lazyRouteComponent(() => import("@/paseo/one-live"), "OneLive")
+  : lazyRouteComponent(() => import("@/paseo/profiles-screen"), "AccountsScreen");
 
 const HarnessesScreen = lazyRouteComponent(
   () => import("@/paseo/profiles-screen"),
@@ -455,6 +455,12 @@ const accounts = createRoute({
   getParentRoute: () => root,
   path: "/accounts",
   loader: ({ context }) => {
+    if (onePlace) {
+      void import("@/paseo/account-logins")
+        .then(({ readLogins }) => context.scope.run(readLogins, { input: {} }))
+        .catch(() => undefined);
+      return;
+    }
     void import("@/paseo/profiles")
       .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
       .catch(() => undefined);
@@ -477,12 +483,18 @@ const accounts = createRoute({
 const accountsLogin = createRoute({
   getParentRoute: () => accounts,
   path: "$login",
+  beforeLoad: () => {
+    if (onePlace) throw redirect({ to: "/accounts", replace: true });
+  },
   component: () => null,
 });
 
 const harnesses = createRoute({
   getParentRoute: () => root,
   path: "/harnesses",
+  beforeLoad: () => {
+    if (onePlace) throw redirect({ to: "/accounts", replace: true });
+  },
   loader: ({ context }) => {
     void import("@/paseo/profiles")
       .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))

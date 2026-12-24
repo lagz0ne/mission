@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "bun cmds/dev.ts",
     "build": "rm -rf dist && bun run build:client && bun run build:server && bun run check:client && bun run check:tests",
+    "build:one-place": "bun --bun vp build --config preview/vite.config.ts",
     "build:client": "bun --bun vp build && bun scripts/embed-client.ts",
     "build:server": "bun scripts/build-server.ts --outfile dist/server --metafile=dist/meta.json",
     "check:client": "bun scripts/check-client.ts dist/client-meta.json",

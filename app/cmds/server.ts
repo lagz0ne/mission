@@ -32,6 +32,7 @@ import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
+import { missionUses } from "@/paseo/mission-uses.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, usageRead } from "@/paseo/profiles.server";
 import { push } from "@/push";
@@ -244,6 +245,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "accounts.add": accountAdd,
           "accounts.work": accountWork,
           "accounts.move": accountMove,
+          "missions.uses": missionUses,
           "accounts.retire": accountRetire,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
