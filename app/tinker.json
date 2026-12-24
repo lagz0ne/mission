@@ -1,6 +1,11 @@
 {
   "plain": {
     "entries": {
+      "src/old-browsers.ts": {
+        "any": "AbortSignal.any for browsers without it. Tinker itself needs it during startup.",
+        "withResolvers": "Promise.withResolvers for browsers without it, installed before the first scope.",
+        "groupBy": "Map.groupBy for browsers without it, installed before the first scope."
+      },
       "tinker/base/main.ts": {
         "defineMain": "Type only: it gives a command's main its input type and runs nothing."
       },
