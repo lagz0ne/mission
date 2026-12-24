@@ -436,28 +436,56 @@ export const LinkFolder = createContext("");
 /** Whether the chat around the links has a file panel (chat-screen.tsx): a file link opens there, else on its page. */
 export const FilePanelHere = createContext(false);
 
+/** Resolve both original and pasted picture URLs at the image or link, including in plain human messages. */
+export function AttachmentUrl({
+  agent,
+  url,
+  children,
+}: {
+  agent: string;
+  url: string;
+  children: (url: string) => ReactNode;
+}) {
+  const host = useData(homes, (byId) => (Object.hasOwn(byId, agent) ? byId[agent] : undefined));
+  if (!host) return <>{children(url)}</>;
+  const own = url.startsWith(location.origin + "/") ? url.slice(location.origin.length) : url;
+  if (!own.startsWith("/api/attachment?")) return <>{children(url)}</>;
+
+  const target = new URL(own, location.origin);
+  if (target.searchParams.get("host")) return <>{children(url)}</>;
+  target.searchParams.set("host", host);
+  return <>{children(target.pathname + target.search + target.hash)}</>;
+}
+
 /**
  * A link in a chat. One for the web outside Mission and Paseo opens in a new tab; one Paseo would open in its app opens
  * the Mission page that shows the same thing, in the tab (its href is that page, for a new tab too); one Mission has no
  * page for is no link, and says why beside its words.
  */
-export function ChatLink({ href = "", children }: { href?: string; children?: ReactNode }) {
+export function ChatLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const agent = use(LinkFrom);
   // a link react-markdown dropped (javascript:, tel:): its words only, no link to this page
   if (!href) return <>{children}</>;
 
   // Mission's own address, as a path; its server's own files (a picture Paseo kept, through /api/attachment) and the web
   // outside Mission and Paseo open in a new tab, as before
   const own = href.startsWith(`${location.origin}/`) ? href.slice(location.origin.length) : href;
+  const external = (url: string) => (
+    <a href={url} target={url.startsWith("#") ? undefined : "_blank"} rel="noreferrer noopener">
+      {children}
+    </a>
+  );
+  if (agent && own.startsWith("/api/attachment?")) {
+    return (
+      <AttachmentUrl agent={agent} url={href}>
+        {external}
+      </AttachmentUrl>
+    );
+  }
   const web =
     own.startsWith("/api/") ||
     (/^(https?:|mailto:|tel:|#)/i.test(own) && !/^https:\/\/app\.paseo\.sh([/?#]|$)/i.test(own));
-  return web ? (
-    <a href={href} target={href.startsWith("#") ? undefined : "_blank"} rel="noreferrer noopener">
-      {children}
-    </a>
-  ) : (
-    <PaseoLink href={href}>{children}</PaseoLink>
-  );
+  return web ? external(href) : <PaseoLink href={href}>{children}</PaseoLink>;
 }
 
 /**

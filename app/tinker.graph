@@ -315,11 +315,11 @@ ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses
 ledgers.retired exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{.findLast(&&) if .some(&&) ?:} own{4} depth{1} reach{0} weight{4}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
 lifecycle.argv exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.watch} uses{} tree{?: .map(?: for(||) catch) lifecycle.watch .catch .map if catch(.forEach if .forEach .map ?:)} own{14} depth{3} reach{2} weight{34}
-lifecycle.doer exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.argv,lifecycle.program,lifecycle.remoteDoerOff} uses{} tree{lifecycle.remoteDoerOff if .flatMap(?:) ?? lifecycle.program lifecycle.argv} own{3} depth{3} reach{8} weight{54}
+lifecycle.doer exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.argv,lifecycle.program,lifecycle.remoteMission} uses{} tree{&&(lifecycle.remoteMission) if .flatMap(?:) ?? lifecycle.program lifecycle.argv} own{4} depth{3} reach{8} weight{54}
 lifecycle.goesOn exits{stop,wait} faults{} reads{} writes{} calls{} uses{} tree{if(?:) if(?:)} own{6} depth{2} reach{0} weight{6}
 lifecycle.program exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?? ||} own{2} depth{1} reach{0} weight{2}
-lifecycle.remoteDoerOff exits{value} faults{} reads{} writes{} calls{ledger.read,ledgers.host,page.config} uses{} tree{if page.config ?: || if .some(if ledger.read ledgers.host)} own{6} depth{2} reach{3} weight{15}
-lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.argv,lifecycle.program} uses{lifecycle.reporters} tree{&& if && if || if .filter .map fn(?:(||)) ?: lifecycle.program lifecycle.argv} own{10} depth{3} reach{4} weight{46}
+lifecycle.remoteMission exits{value} faults{} reads{} writes{} calls{ledger.read,ledgers.host,page.config} uses{} tree{page.config ?: || if .some(if ledger.read ledgers.host)} own{5} depth{2} reach{3} weight{14}
+lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.argv,lifecycle.program,lifecycle.remoteMission} uses{lifecycle.reporters} tree{fn(&& if if &&(lifecycle.remoteMission) if) if if .filter .map fn(?:(||)) ?: lifecycle.program lifecycle.argv} own{14} depth{3} reach{8} weight{74}
 lifecycle.watch exits{value} faults{} reads{} writes{} calls{lifecycle.goesOn} uses{} tree{while(lifecycle.goesOn && if ?:) catch(if)} own{9} depth{3} reach{1} weight{20}
 page.addProject exits{added,failed} faults{} reads{?} writes{} calls{page.config,page.where} uses{?} tree{page.where if || if page.config if ?:} own{5} depth{3} reach{2} weight{14}
 page.config exits{value} faults{} reads{?} writes{} calls{} uses{?} tree{?? ||(||) ?? catch ?:} own{4} depth{1} reach{0} weight{4}
@@ -714,7 +714,7 @@ view src/chats/brief-more.tsx#MissionPage reads{board.page.shown.get} runs{board
 view src/chats/brief-more.tsx#PageText reads{?} runs{}
 view src/chats/brief-more.tsx#Unread reads{} runs{board.page.again}
 view src/chats/brief-more.tsx#WhereItWorks reads{?} runs{}
-view src/chats/brief-more.tsx#WorktreeRow reads{?} runs{}
+view src/chats/brief-more.tsx#WorktreeRow reads{?,board.missions.of,paseo.agents.get,paseo.live.farLeads.where} runs{}
 view src/chats/chat-mark.tsx#ChatMark reads{chats.runMarks.get} runs{}
 view src/chats/chats-screen.tsx#ChatList reads{?} runs{}
 view src/chats/chats-screen.tsx#ScratchGroup reads{?} runs{}
@@ -754,7 +754,6 @@ view src/chats/splitter.tsx#Splitter reads{shell.panes.get} runs{shell.setPane}
 view src/chats/start.tsx#Start reads{?} runs{}
 view src/components/chat-image.tsx#ChatImage reads{paseo.chat.homes.get,paseo.plugins.approved.get} runs{}
 view src/components/chat-image.tsx#Loaded reads{} runs{paseo.chat.agentCall}
-view src/components/markdown.tsx#AttachmentBlock reads{paseo.chat.homes.get} runs{}
 view src/paseo/account-add-dialog.tsx#AddAccountButton reads{} runs{accounts.add.open}
 view src/paseo/account-add-dialog.tsx#AddAccountDialog reads{accounts.add.draft.get} runs{accounts.add.open}
 view src/paseo/account-add-dialog.tsx#AddSaid reads{accounts.add.draft.get} runs{}
@@ -889,6 +888,7 @@ view src/paseo/host-screen.tsx#HostScreen reads{?,paseo.hosts.get,paseo.hosts.vi
 view src/paseo/hosts-screen.tsx#AddHost reads{} runs{paseo.hosts.add}
 view src/paseo/hosts-screen.tsx#HostRow reads{} runs{paseo.hosts.remove,paseo.hosts.turn}
 view src/paseo/hosts-screen.tsx#HostsSection reads{paseo.hosts.get} runs{paseo.hosts.load}
+view src/paseo/links.tsx#AttachmentUrl reads{paseo.chat.homes.get} runs{}
 view src/paseo/links.tsx#PaseoLink reads{paseo.chat.homes.get,paseo.hosts.views.get} runs{paseo.files.open,paseo.subagents.open}
 view src/paseo/model-picker.tsx#ModelPicker reads{paseo.chat.models.get,paseo.chat.picker.get,paseo.chat.pinned.get,paseo.chat.unlisted.get} runs{paseo.chat.picker.close,paseo.chat.picker.search}
 view src/paseo/new-agent.tsx#Folders reads{paseo.agents.get} runs{}
@@ -1044,4 +1044,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3563}
-outside tests files{234} lines{54063}
+outside tests files{235} lines{54137}
