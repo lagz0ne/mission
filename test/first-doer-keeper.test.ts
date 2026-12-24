@@ -700,6 +700,23 @@ test("a look asks again at once after the human's retry, not at the end of its p
   expect(w.record()).toMatchObject({ state: "confirmed", notified: true });
 });
 
+test("a retry met while its command still holds the lock is no look: the next one takes it up, with no pause", async () => {
+  const w = await world();
+  w.over.home = { run: async () => { throw new BeforeCreate("no such model"); } };
+  const k = w.keeper({ everyMs: 10 });
+  for (let i = 0; i < 1500 && w.record().state !== "blocked"; i++) await Bun.sleep(10);
+  w.over.home = {};
+  // the retry's command as it stands between its write and its end: the lock held, the record changed
+  const free = await flock(join(w.ledgers, "proj", ".one.lock"), 10, () => { throw new Error("busy"); });
+  writeFileSync(w.file, JSON.stringify({ ...w.record(), state: "pending", reason: null }));
+  const looks = w.opened;
+  for (let i = 0; i < 1500 && w.opened < looks + 3; i++) await Bun.sleep(10);
+  await free();
+  for (let i = 0; i < 1500 && !w.record().notified; i++) await Bun.sleep(10);
+  await k.close();
+  expect(w.record()).toMatchObject({ state: "confirmed", notified: true });
+}, 40_000);
+
 test("a held mission lock is left alone, and with no request no daemon is asked", async () => {
   const w = await world(), free = await flock(join(w.ledgers, "proj", ".one.lock"), 0, () => { throw new Error("busy"); });
   await w.look();
