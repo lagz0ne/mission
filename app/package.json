@@ -48,6 +48,7 @@
     "micromark-extension-gfm": "^3.0.0",
     "modern-screenshot": "^4.7.0",
     "paseo-zod": "npm:zod@4.4.3",
+    "preact": "11.3.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-markdown": "^10",
