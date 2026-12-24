@@ -266,3 +266,78 @@ test("a project part overridden by every mission is information only", async () 
     await close();
   }
 });
+
+test("token choices start with the configured list, finish the turn and stay, and last only for the sample", async () => {
+  const first = await open("low");
+  const values = (host: HTMLElement) =>
+    [...host.querySelectorAll<HTMLInputElement>("input[type=radio]:checked")].map(
+      (input) => input.value,
+    );
+  const defaults = ["configured", "after-turn", "stay"];
+
+  try {
+    const { host } = first;
+    const disclosure = host.querySelector("details");
+    if (!disclosure) throw Error("missing token choices");
+    const summary = disclosure.querySelector("summary");
+
+    expect(disclosure.open).toBe(false);
+    expect(summary?.textContent).toContain("When tokens run out");
+
+    await act(async () => summary?.click());
+    expect(disclosure.open).toBe(true);
+    expect(disclosure.querySelectorAll("fieldset")).toHaveLength(3);
+    expect(values(host)).toEqual(defaults);
+
+    for (const option of [
+      "same-family-first",
+      "same-family-only",
+      "ask",
+      "interrupt",
+      "return-after-turn",
+    ]) {
+      const radio = host.querySelector<HTMLInputElement>('input[value="' + option + '"]');
+      await act(async () => radio?.click());
+      expect(radio?.checked).toBe(true);
+    }
+
+    await act(async () => summary?.click());
+    expect(summary?.textContent).toContain("Ask me");
+    expect(values(host)).toEqual(["ask", "interrupt", "return-after-turn"]);
+
+    await actions(host).menu("Actions for Market", "Move");
+    await actions(host).tap("Cancel");
+    expect(values(host)).toEqual(["ask", "interrupt", "return-after-turn"]);
+  } finally {
+    await first.close();
+  }
+
+  const fresh = await open("good");
+  try {
+    expect(values(fresh.host)).toEqual(defaults);
+  } finally {
+    await fresh.close();
+  }
+});
+
+test("Ask me lists only affected missions once on the empty account", async () => {
+  const { host, close } = await open("empty");
+  try {
+    const summary = host.querySelector("summary");
+    await act(async () => summary?.click());
+    expect(host.textContent).not.toContain("Waits on you");
+
+    const pick = async (key: string) =>
+      act(async () => host.querySelector<HTMLInputElement>('input[value="' + key + '"]')?.click());
+    await pick("ask");
+    expect(host.textContent?.match(/Waits on you/g)).toHaveLength(1);
+    const account = actions(host).button("Claude, ann@example.com, 0% left");
+
+    expect(account.textContent).toContain("Waits on you · Orders, Receipts");
+    expect(account.textContent).not.toContain("Stock");
+    await pick("configured");
+    expect(host.textContent).not.toContain("Waits on you");
+  } finally {
+    await close();
+  }
+});

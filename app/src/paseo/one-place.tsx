@@ -10,6 +10,7 @@ import { project, work, type Account, type Snapshot } from "./one-fixtures";
 import { plan, type Panel, type Pick } from "./one-missions";
 import { Move } from "./one-move";
 import { Service } from "./one-service";
+import { Strategy, strategy } from "./one-strategy";
 
 const row =
   "flex w-full min-h-12 cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2";
@@ -145,12 +146,22 @@ function Project({ pick }: { pick: Pick }) {
   );
 }
 
+function Waiting({ account }: { account: Account }) {
+  if (account.left !== 0 || account.issue) return null;
+  const names = work
+    .filter((one) => one.lead === account.key || one.doer === account.key)
+    .map((one) => one.name);
+  if (!names.length) return null;
+  return <span className="block text-signal-text">Waits on you · {names.join(", ")}</span>;
+}
+
 function AccountButton({
+  ask,
   account,
   single,
   panel,
   pick,
-}: Menu & { account: Account; single: boolean }) {
+}: Menu & { account: Account; single: boolean; ask: boolean }) {
   const id = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const { name, vendor, issue, left, service, age = 0, missions } = account;
@@ -196,6 +207,7 @@ function AccountButton({
         </span>
         <span id={id + "-age"} className={small + (single ? " pl-8" : "")}>
           {ago()}
+          {ask && <Waiting account={account} />}
         </span>
         {account.notice && <span className={small}>{account.notice}</span>}
       </span>
@@ -397,6 +409,7 @@ function Actions({
 }
 
 export function OnePlace({ snapshot, selector }: { snapshot: Snapshot; selector?: ReactNode }) {
+  const preferences = useRun(strategy);
   const preview = useRun(plan);
   const panel = preview.data;
   const updated = new Map(snapshot.accounts.map((one) => [one.key, one]));
@@ -434,6 +447,7 @@ export function OnePlace({ snapshot, selector }: { snapshot: Snapshot; selector?
                 <AccountButton
                   key={account.key}
                   account={account}
+                  ask={preferences.data?.fallback === "ask" && !panel?.pending.has(account.key)}
                   single={items.length === 1}
                   panel={panel}
                   pick={pick}
@@ -443,6 +457,11 @@ export function OnePlace({ snapshot, selector }: { snapshot: Snapshot; selector?
           ))}
           <Add tools={snapshot.tools} panel={panel} pick={pick} />
         </div>
+        <Strategy
+          row={row}
+          value={preferences.data}
+          change={(input) => preferences.run({ input })}
+        />
         <Project pick={pick} />
       </>
     );

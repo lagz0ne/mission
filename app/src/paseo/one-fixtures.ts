@@ -49,6 +49,7 @@ const tools = ["Claude", "Codex", "GitHub", "Cloudflare"];
 export const examples: Record<string, Snapshot & { label: string }> = {
   good: { label: "All good", tools, accounts: [personal, ...others] },
   low: { label: "One low", tools, accounts: [{ ...personal, left: 12 }, ...others] },
+  empty: { label: "One empty", tools, accounts: [{ ...personal, left: 0 }, ...others] },
   dead: {
     label: "One dead",
     tools,
