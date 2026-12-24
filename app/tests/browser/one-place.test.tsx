@@ -12,7 +12,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import type { Login } from "@/paseo/account-contract";
-import { examples } from "@/paseo/one-fixtures";
+import { examples, work } from "@/paseo/one-fixtures";
 import { OnePlace } from "@/paseo/one-place";
 import { ReadAccounts } from "@/paseo/one-read";
 import { Rail } from "@/shell/rail";
@@ -223,5 +223,46 @@ test("the read-only list dates the last number, separates failure from unknown a
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+test("project doer review includes only missions inheriting the project doer", async () => {
+  const { host, close } = await open("low");
+  const { menu, tap } = actions(host);
+  try {
+    await menu("Actions for Market", "Move");
+    expect(host.textContent).toContain("3 missions");
+    await tap("Doer · Claude");
+
+    await tap("Codexann@example.com");
+    expect(host.querySelector("h1")?.textContent).toBe("Review");
+    expect(host.textContent).toContain("Receipts");
+    expect(host.textContent).not.toMatch(/Orders|Stock|Postgres|After this turn/);
+    expect(host.textContent).toContain("1 mission");
+  } finally {
+    await close();
+  }
+});
+
+test("a project part overridden by every mission is information only", async () => {
+  const previous = work.map((one) => one.doer);
+  const { host, close } = await open("low");
+  try {
+    for (const one of work) one.doer = "codex";
+    await actions(host).menu("Actions for Market", "Move");
+    expect(host.textContent).toContain("Doer · Claude");
+
+    expect(
+      [...host.querySelectorAll("button")].some((node) =>
+        node.textContent?.includes("Doer · Claude"),
+      ),
+    ).toBe(false);
+    await actions(host).tap("Lead · Claude");
+    expect(host.textContent).toContain("2 missions");
+  } finally {
+    work.forEach((one, index) => {
+      one.doer = previous[index] ?? one.doer;
+    });
+    await close();
   }
 });

@@ -150,6 +150,10 @@ function Parts({
   data: boolean;
 }) {
   const use = work.find((one) => one.name === subject) ?? defaults;
+  const action = (part: keyof typeof defaults) => {
+    if (use === defaults && !work.some((one) => one[part] === defaults[part])) return;
+    return () => select(part);
+  };
   const login = (part: "lead" | "doer" | "git" | "cloud") => {
     const account = accounts.find((one) => one.key === use[part]);
     return (
@@ -158,7 +162,7 @@ function Parts({
           account={account}
           part={part}
           only={use[part] !== defaults[part]}
-          choose={() => select(part)}
+          choose={action(part)}
         />
       )
     );
@@ -172,7 +176,7 @@ function Parts({
         name="Machine"
         detail={use.machine}
         value="Reachable"
-        choose={() => select("machine")}
+        choose={action("machine")}
       />
       {login("git")}
       {login("cloud")}
@@ -348,10 +352,14 @@ export function Move({ panel, accounts, pick }: { panel: Panel; accounts: Accoun
 
   const selectedWork = () => {
     if (current) return [current];
-    if (!from) return work;
+    if (!from) {
+      if (!part || part === "account") return work;
+      return work.filter((one) => one[part] === defaults[part]);
+    }
     return work.filter((one) => [one.lead, one.doer, one.git, one.cloud].includes(from.key));
   };
   const rows = selectedWork();
+  const count = rows.length === 1 ? "1 mission" : rows.length + " missions";
   const data = rows.some((one) => one.data);
   const running = rows.some((one) => one.running);
   const choices = () => {
@@ -382,7 +390,7 @@ export function Move({ panel, accounts, pick }: { panel: Panel; accounts: Accoun
     if (current) return null;
     return (
       <>
-        <h2 className={heading}>{rows.length} missions</h2>
+        <h2 className={heading}>{count}</h2>
         <div className={group}>
           {rows.map((one) => (
             <Line
@@ -462,7 +470,7 @@ export function Move({ panel, accounts, pick }: { panel: Panel; accounts: Accoun
           mark={<Folder className={icon} />}
           name={project}
           detail={rows.map((one) => one.name).join(", ")}
-          value={rows.length + " missions"}
+          value={count}
         />
       );
     }
