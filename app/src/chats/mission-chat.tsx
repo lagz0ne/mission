@@ -390,8 +390,9 @@ function AskBar({
   slug,
   lead,
   work,
+  start,
   children,
-}: Key & { lead: string; work: Work; children?: ReactNode }) {
+}: Key & { lead: string; work: Work; start?: ReactNode; children?: ReactNode }) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const asks = (mission?.legs ?? []).filter((leg) => leg.state === "ask");
   const prefix = useId();
@@ -404,7 +405,7 @@ function AskBar({
 
   return (
     <div data-over-box className="min-w-0 shrink-0 not-has-[:is(button,a,[data-working],[data-work-stale])]:hidden">
-      <Working {...work}>
+      <Working {...work} start={start}>
         {panels.length ? (
           <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1">
             {panels.map(({ ask, id }) => (
@@ -868,13 +869,31 @@ function DoerScreen({
         dock={
           main
             ? (work) => (
-                <AskBar work={work} project={project} slug={slug} lead={lead}>
+                <AskBar
+                  work={work}
+                  project={project}
+                  slug={slug}
+                  lead={lead}
+                  start={
+                    // first on the strip, and in sight at its left edge as it scrolls sideways to the shown doer's card
+                    <div className="sticky -left-3 z-10 -ml-3 shrink-0 bg-background pl-3 sm:-left-6 sm:-ml-6 sm:pl-6">
+                      <button
+                        type="button"
+                        data-work-row="lead"
+                        onClick={(event) => back(event.currentTarget)}
+                        className={cn(chatChip, "text-muted-foreground")}
+                      >
+                        <ChevronLeft aria-hidden className="size-3.5 shrink-0" />
+                        Lead
+                      </button>
+                    </div>
+                  }
+                >
                   <AtWork
                     cards={cards}
                     project={project}
                     slug={slug}
                     shown={doer.id}
-                    onLead={back}
                     onDoer={onDoer}
                   />
                   <OwnedTerms project={project} slug={slug} />
@@ -896,40 +915,22 @@ const stateWord = new Map([
   ["closed", "at rest"],
 ]);
 
-/**
- * Each card opens its own agent, even while another doer is shown. Over a doer's box (shown, wide) the lead comes first,
- * the way back to its chat; the shown doer's card is the current one, and a tap on it does nothing.
- */
+/** Each card opens its own agent, even while another doer is shown; the shown doer's is current, and a tap on it does nothing. */
 function AtWork({
   project,
   slug,
   cards,
   shown,
-  onLead,
   onDoer,
 }: Key & {
   cards: DoerCard[];
   shown?: string;
-  onLead?: (node: HTMLElement) => void;
   onDoer: (node: HTMLElement, id: string) => void;
 }) {
   if (!cards.length) return null;
 
   return (
     <ol data-at-work aria-label="At work" className="flex shrink-0 gap-1">
-      {onLead ? (
-        <li>
-          <button
-            type="button"
-            data-work-row="lead"
-            onClick={(event) => onLead(event.currentTarget)}
-            className={cn(chatChip, "text-muted-foreground")}
-          >
-            <ChevronLeft aria-hidden className="size-3.5 shrink-0" />
-            Lead
-          </button>
-        </li>
-      ) : null}
       {cards.map(({ agent, server, slot }) => (
         <DoerRow
           key={agent.id}
@@ -980,11 +981,19 @@ function DoerRow({
   current?: boolean;
   onDoer: (node: HTMLElement) => void;
 }) {
+  // the shown doer's card comes into sight on the strip, which scrolls sideways when the cards do not fit; once, so a
+  // scroll of the strip stays
+  const reveal = useCallback(
+    (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest", inline: "nearest" }),
+    [],
+  );
+
   return (
     <li>
       <button
         type="button"
         data-work-row="doer"
+        ref={current ? reveal : undefined}
         aria-current={current ? "true" : undefined}
         onClick={(event) => (current ? undefined : onDoer(event.currentTarget))}
         className={cn(

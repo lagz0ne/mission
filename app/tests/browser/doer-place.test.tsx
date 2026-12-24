@@ -78,7 +78,7 @@ const box = (node: Element | null | undefined) => node?.getBoundingClientRect() 
 
 /** The strip over the shown doer's box: what each entry is, says and marks. */
 const strip = (element: HTMLElement) =>
-  [...(main(element)?.querySelectorAll<HTMLElement>("[data-at-work] [data-work-row]") ?? [])].map(
+  [...(main(element)?.querySelectorAll<HTMLElement>("[data-work-line] [data-work-row]") ?? [])].map(
     (one) => [one.tagName, one.dataset.workRow, one.getAttribute("aria-current")],
   );
 
@@ -125,6 +125,34 @@ test("1400: the doer's head says who and how; the strip leads with the lead and 
   await click(card(element, 2));
   expect(shownAgent(element)).toBe(first.id);
   expect(document.activeElement).toBe(doerBox(element));
+});
+
+/** Whether Lead lies on top at its place on the strip, over the cards scrolled under it. */
+const leadOnTop = (element: HTMLElement) => {
+  const lead = toLead(element);
+  const at = box(lead);
+  return document.elementFromPoint(at.left + 4, at.top + at.height / 2)?.closest("button") === lead;
+};
+
+test("1000: the shown doer's card comes into sight on a strip too narrow for every card", async () => {
+  await browser.viewport(1000, 900);
+  const { element, close } = await open({
+    legs: [leg("plan", "done"), leg("build", "now"), leg("logo", "ask", "Which logo?")],
+  });
+  onTestFinished(close);
+  await ready(element);
+
+  await click(card(element, 3));
+  await expect.poll(() => shownAgent(element), { timeout: 10_000 }).toBe(second.id);
+  const strip = main(element)?.querySelector("[data-at-work]")?.parentElement;
+  expect((strip?.scrollWidth ?? 0) > (strip?.clientWidth ?? 0)).toBe(true);
+  await expect.poll(() => box(card(element, 3)).right).toBeLessThanOrEqual(box(strip).right + 1);
+  expect(box(card(element, 3)).left).toBeGreaterThanOrEqual(box(strip).left - 1);
+  // the way back stays in sight at the strip's left edge, over the cards scrolled under it
+  expect(strip?.scrollLeft).toBeGreaterThan(0);
+  expect(box(toLead(element)).left).toBeGreaterThanOrEqual(box(strip).left);
+  expect(box(toLead(element)).left).toBeLessThan(box(strip).left + 30);
+  expect(leadOnTop(element)).toBe(true);
 });
 
 test("1400: the strip stays where it is over the lead's box and the doer's: nothing jumps", async () => {
