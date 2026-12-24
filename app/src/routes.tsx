@@ -162,6 +162,15 @@ export const missionChat = createRoute({
   component: () => <MissionChat {...missionChat.useParams()} />,
 });
 
+// Old bookmarks include request IDs and HQ fragments which Asks does not use.
+const queue = createRoute({
+  getParentRoute: () => root,
+  path: "/queue",
+  beforeLoad: () => {
+    throw redirect({ to: "/asks", replace: true });
+  },
+});
+
 // Asks: what waits on the human, from the live board; each answer goes to the mission's lead.
 const asks = createRoute({
   getParentRoute: () => root,
@@ -552,6 +561,7 @@ const tinker = createRoute({
 export const routeTree = root.addChildren([
   index,
   missionChat,
+  queue,
   asks,
   agents,
   spaces,

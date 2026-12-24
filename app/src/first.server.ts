@@ -115,6 +115,7 @@ export const firstScreen = operation({
 export const screens = {
   "GET /": firstPage,
   "GET /m/{project}/{slug}": firstPage,
+  "GET /queue": firstPage,
   "GET /asks": firstPage,
   "GET /agents": firstPage,
   // before {agent}: the archived agents' page is no chat, and the daemon has no agent named "archived"
@@ -146,6 +147,7 @@ export const screens = {
 export const screenPaths = [
   "/",
   "/m/:project/:slug",
+  "/queue",
   "/asks",
   "/agents",
   "/agents/archived",

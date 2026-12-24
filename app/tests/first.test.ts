@@ -296,3 +296,8 @@ test("a reload of Engines, or of the old Accounts link, gets the first page", ()
     screens["GET /harnesses/{id}"],
   ]).toEqual([firstPage, firstPage, firstPage, firstPage, firstPage]);
 });
+
+test("an old queue bookmark reaches the client router", () => {
+  expect(screenPaths).toContain("/queue");
+  expect(screens["GET /queue"]).toBe(firstPage);
+});

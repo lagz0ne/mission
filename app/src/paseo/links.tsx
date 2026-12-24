@@ -360,20 +360,20 @@ export const paseoLinks = resource({
       return { kind: "file", agent: from, space, host, path, line, to };
     };
 
+    const missionPlace = (top: string, url: URL, from: string): Place => {
+      // A terminal link with no host from a far agent belongs on that host.
+      const away = top === "terminals" && !url.searchParams.get("host") ? hostOf(from) : "";
+      return { kind: "route", to: url.pathname + (away ? hostAdded(url.search, away) : url.search) };
+    };
+
     /** A path on Mission's own address: Mission's page, Paseo's route, or a file. */
     const pathPlace = (raw: string, url: URL, from: string, folder: string): Place => {
       // "//evil.com/x" as a path is another site's address, never a route of Mission's
       if (url.pathname.startsWith("//")) return { kind: "web" };
 
       const top = url.pathname.split("/")[1] ?? "";
-      if (missionRoots.has(top)) {
-        // a terminal page with no host, said by an agent on another host: that host's terminal (term-links gap 2)
-        const away = top === "terminals" && !url.searchParams.get("host") ? hostOf(from) : "";
-        return {
-          kind: "route",
-          to: url.pathname + (away ? hostAdded(url.search, away) : url.search),
-        };
-      }
+      if (/^\/queue\/?$/.test(url.pathname)) return { kind: "route", to: "/asks" };
+      if (missionRoots.has(top)) return missionPlace(top, url, from);
 
       return paseoPlace(url.pathname, url.search) ?? filePlace(raw, from, folder);
     };
