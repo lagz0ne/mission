@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { accountMemory, memoryFile } from "../server/account-memory.ts";
+import { portOn } from "../server/daemon-port.ts";
 import { moveFiles, type MoveStore } from "../server/interrupt.ts";
 import { RecoveryRefused } from "../server/recovery-receipt.ts";
 import { keepAccounts } from "../server/rotation.ts";
@@ -39,7 +40,7 @@ function world(strategy: RotationStrategy | undefined = { running: "interrupt" }
     agents: async () => [structuredClone(a)],
     usage: async () => ["claude", "work"].map((id, i) => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct: i ? 10 : 97, resetsAt: "" }] })),
     providers: async () => ["claude", "work"], providerBases: async () => ({ work: "claude" }), providerModes: async () => ({}),
-    queued: async () => queue.length > 0, switching: async () => queue.some((m) => m.to),
+    movesOnce: async () => true, queued: async () => queue.length > 0, switching: async () => queue.some((m) => m.to),
     cancelAgent: async () => { calls.push("stop " + a.activeTurnId); on.stop(); end(); },
     switchProvider: async (_id: string, to: { provider: string }, text: string, id = "none") => {
       if (on.refuse) throw new RecoveryRefused("no");
@@ -220,10 +221,43 @@ test("an agent archived or closed in the middle of its move is left", async () =
   }
 });
 
-test("a move's file that does not read is said, and stops nothing", async () => {
-  const w = world(), bad: string[] = [];
-  writeFileSync(join(w.dir, ".move-" + "0".repeat(32) + ".json"), "{");
-  await w.controller(w.daemon, moveFiles(w.dir, (f) => bad.push(f))).look();
-  expect(bad.length).toBeGreaterThan(0);
+test("a move's file that does not read is said once, stays where it is, and stops nothing", async () => {
+  const w = world(), bad: string[] = [], file = join(w.dir, ".move-" + "0".repeat(32) + ".json");
+  writeFileSync(file, "{");
+  const store = moveFiles(w.dir, (f) => bad.push(f)), k = w.controller(w.daemon, store);
+  for (let i = 0; i < 3; i++) { await k.look(); w.clock.now += 60_000; }
+  expect(bad).toEqual([file]);
+  expect(readFileSync(file, "utf8")).toBe("{");
   expect(w.calls).toEqual(["stop t1", "switch"]);
+  // gone and broken again: a new word
+  rmSync(file); store.list(); writeFileSync(file, "["); store.list(); store.list();
+  expect(bad).toEqual([file, file]);
+});
+
+test("a stop that fails before anything was sent leaves no move under way, and the next look plans the agent again", async () => {
+  for (const what of ["queue", "file"]) {
+    const w = world(), real = moveFiles(w.dir);
+    let fails = true;
+    const once = (): void => { if (fails) { fails = false; throw new Error("no answer"); } };
+    const k = w.controller({ ...w.daemon, queued: async () => { if (what === "queue") once(); return w.daemon.queued(); } },
+      { ...real, put: (x) => { real.put(x); if (what === "file") once(); } });
+    await k.look();
+    expect([what, w.calls, w.files()]).toEqual([what, [], []]);
+    expect([what, w.said.at(-1)]).toEqual([what, expect.stringContaining("did not move to work: nothing was sent: no answer")]);
+    await k.look();
+    expect([what, w.calls, w.told.length]).toEqual([what, ["stop t1", "switch"], 1]);
+  }
+});
+
+test("a daemon without the switch features is never asked to stop a turn: the move waits for its end", async () => {
+  for (const movesOnce of [undefined, async () => false]) {
+    const w = world();
+    await w.controller({ ...w.daemon, movesOnce }).look();
+    expect(w.calls).toEqual(["switch"]);
+    expect(w.told).toEqual([]);
+    expect(w.said.at(-1)).toContain("after its turn (its daemon cannot move an agent at once)");
+  }
+  const features = async (f: object | undefined) => portOn({ getLastServerInfoMessage: () => (f ? { features: f } : undefined) } as never).movesOnce?.();
+  expect(await features({ providerSwitching: true, agentMessageQueue: true })).toBe(true);
+  for (const f of [undefined, {}, { providerSwitching: true }, { agentMessageQueue: true }]) expect(await features(f)).toBe(false);
 });

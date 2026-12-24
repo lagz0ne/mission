@@ -54,16 +54,22 @@ async function settledGit(cwd: string, wait: (ms: number) => Promise<void>): Pro
 export interface MoveStore { list(): MoveIntent[]; put(x: MoveIntent): void; drop(x: MoveIntent): void }
 const shape = (v: unknown): v is MoveIntent => v !== null && typeof v === "object" && Reflect.get(v, "version") === 1
   && ["host", "id", "key", "cwd", "at", "event", "turn", "from", "to"].every((k) => typeof Reflect.get(v, k) === "string") && ["stop", "switch", "stay"].includes(String(Reflect.get(v, "step")));
-/** The moves under way, a file each in the ledger folder. bad: hears a file that does not read. */
+/** The moves under way, a file each in the ledger folder. bad: hears a file that does not read, once; it stays there. */
 export function moveFiles(dir: string, bad?: (file: string) => void): MoveStore {
   const at = (x: MoveIntent): string => join(dir, ".move-" + createHash("sha256").update(x.host + "\n" + x.id).digest("hex").slice(0, 32) + ".json");
+  // the files that do not read, said once each while they are so
+  const odd = new Set<string>();
   const flush = (): void => { const d = openSync(dir, "r"); try { fsyncSync(d); } finally { closeSync(d); } };
   return {
-    list: () => (existsSync(dir) ? readdirSync(dir) : []).filter((f) => /^\.move-[0-9a-f]{32}\.json$/.test(f)).flatMap((f) => {
-      try { const v: unknown = JSON.parse(readFileSync(join(dir, f), "utf8")); if (shape(v)) return [v]; } catch { /* said below */ }
-      bad?.(join(dir, f));
-      return [];
-    }),
+    list: () => {
+      const files = (existsSync(dir) ? readdirSync(dir) : []).filter((f) => /^\.move-[0-9a-f]{32}\.json$/.test(f));
+      for (const f of odd) if (!files.includes(f)) odd.delete(f);
+      return files.flatMap((f) => {
+        try { const v: unknown = JSON.parse(readFileSync(join(dir, f), "utf8")); if (shape(v)) { odd.delete(f); return [v]; } } catch { /* said below */ }
+        if (!odd.has(f)) { odd.add(f); bad?.(join(dir, f)); }
+        return [];
+      });
+    },
     put: (x) => {
       const file = at(x), fd = openSync(file + ".tmp", "w", 0o600);
       try { writeFileSync(fd, JSON.stringify(x)); fsyncSync(fd); } finally { closeSync(fd); }
@@ -95,6 +101,8 @@ export function moveText(x: MoveIntent): string {
   return said.join(" ");
 }
 
+const notSent = (e: unknown): RecoveryRefused => new RecoveryRefused(`nothing was sent: ${e instanceof Error ? e.message : String(e)}`);
+
 export interface Interrupter {
   /** Stops the agent's turn and moves it. Gives why it was not stopped (it then moves after its turn, as before), or "". An
    *  error: how far it came is on disk, and settle goes on from there. */
@@ -110,7 +118,8 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
   // the agents whose stop came to nothing, and when: their next move waits for the turn's end, or each look would stop them
   const stayed = new Map<string, number>();
   const find = async (port: PaseoPort, id: string): Promise<PortAgent | undefined> => (await port.agents("all")).find((a) => a.id === id);
-  const advance = async (port: PaseoPort, x: MoveIntent, first: boolean): Promise<Stand> => {
+  // sending: hears that a call that changes the agent is about to go; until then nothing has reached the daemon
+  const advance = async (port: PaseoPort, x: MoveIntent, first: boolean, sending?: () => void): Promise<Stand> => {
     let a = await find(port, x.id);
     const over = (kind: Stand["kind"], why: string): Stand => { store.drop(x); return { kind, why }; };
     if (!a || a.status === "closed" || a.status === "archived") return over("left", "it is gone");
@@ -120,6 +129,7 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
       // before the first stop: a turn that just ended by itself is not started again for a move
       if (first && a.activeTurnId !== x.turn) return over("left", "its turn ended");
       if (running(a) && a.activeTurnId === x.turn) {
+        sending?.();
         await port.cancelAgent?.(x.id);
         for (let i = 0; i <= STOP_MS / 250; i++) {
           a = await find(port, x.id);
@@ -138,6 +148,7 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
     if (x.step === "switch" && x.tries < TRIES) {
       x.tries++;
       store.put(x);
+      sending?.();
       try {
         await port.switchProvider?.(x.id, { provider: x.to, model: x.model, mode: x.mode, thinking: x.thinking }, moveText(x), x.event);
         return { kind: "sent", why: "" };
@@ -153,11 +164,11 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
   return {
     stop: async (port, host, a, move, event) => {
       if (host !== "home") return "its checkout is on another machine and does not read from here";
-      if (!port.cancelAgent || !port.queued || !port.switchProvider) return "its daemon gives no stop";
+      if (!port.cancelAgent || !port.queued || !port.switchProvider || await port.movesOnce?.() !== true) return "its daemon cannot move an agent at once";
       if (now() - (stayed.get(host + "\n" + a.id) ?? -Infinity) < ASKED_MS) return "its daemon did not take the last move at once";
       if (a.status !== "running" || !a.activeTurnId) return "no turn of it is named";
       if (a.asks?.length) return "a question of it is open";
-      if (await port.queued(a.id)) return "a message waits in its queue";
+      try { if (await port.queued(a.id)) return "a message waits in its queue"; } catch (e) { throw notSent(e); }
       let before: GitState | null;
       try { before = await settledGit(a.cwd, wait); } catch (e) { return e instanceof Error ? e.message : String(e); }
       if (before?.locked) return "a Git command runs in its checkout";
@@ -165,8 +176,16 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
       const x: MoveIntent = { version: 1, host, id: a.id, role: a.labels.role === "doer" ? "doer" : "lead", key, cwd: a.cwd, at,
         event: event ?? createHash("sha256").update(JSON.stringify([host, a.id, a.activeTurnId, move.from, move.to, at])).digest("hex"),
         turn: a.activeTurnId, from: account(move.from), to: account(move.to), model: move.model, mode: move.mode, thinking: move.thinking, step: "stop", tries: 0, before, after: null };
-      store.put(x);
-      const s = await advance(port, x, true);
+      let asked = false, s: Stand;
+      try {
+        store.put(x);
+        s = await advance(port, x, true, () => { asked = true; });
+      } catch (e) {
+        if (asked) throw e;
+        // nothing was sent: no move is under way, and the agent is planned again
+        try { store.drop(x); } catch { /* still on disk: settle takes it on from there, once */ }
+        throw notSent(e);
+      }
       if (s.kind === "sent" || s.kind === "moved") return "";
       throw s.kind === "stayed" || s.kind === "left" ? new RecoveryRefused(s.why) : new Error(s.why || "its move is under way");
     },

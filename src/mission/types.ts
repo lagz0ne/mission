@@ -322,6 +322,8 @@ export interface PaseoPort {
   queued?(agentId: string): Promise<boolean>;
   /** whether a move to another provider waits in an agent's queue (an item of listAgentQueue with a providerSwitch) */
   switching?(agentId: string): Promise<boolean>;
+  /** whether the daemon moves an agent under a message id, so that a call repeated after a lost answer moves it once */
+  movesOnce?(): Promise<boolean>;
   /** whether a message with this id is in the agent's queue or the tail of its timeline (a resume's evidence) */
   messageSeen?(agentId: string, messageId: string, since?: string): Promise<boolean>;
   /** what the daemon says of the agent creation with this key; null: it knows none (yet), or surely keeps none (an

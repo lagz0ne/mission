@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { type AccountMemory, accountMemory } from "../server/account-memory.ts";
-import { moveFiles } from "../server/interrupt.ts";
+import { moveFiles, type MoveStore } from "../server/interrupt.ts";
 import { type CodexWatchPort, keepCodexWatch } from "../server/codex-watch.ts";
 import { keepAccounts } from "../server/rotation.ts";
 import { doerCredentials } from "../server/remote-doer.ts";
@@ -48,7 +48,7 @@ function world(host = "home") {
     send: async (to: string, text: string, opts: object) => { if (f.fail) throw new RecoveryRefused("offline before dispatch"); events.push({ name, to, opts, text }); },
   }) as unknown as PaseoPort;
   const local = port("home", home), linked = port("srv", far);
-  const keeper = (memory?: AccountMemory) => keepAccounts({ cfg, moves: moveFiles(dir), ...(memory ? { memory } : {}), say: line => logs.push(line), now: () => clock.now, everyMs: 0, ports: async () => ({
+  const keeper = (memory?: AccountMemory, moves: MoveStore = moveFiles(dir)) => keepAccounts({ cfg, moves, ...(memory ? { memory } : {}), say: line => logs.push(line), now: () => clock.now, everyMs: 0, ports: async () => ({
     listed: f.listed, ports: [{ id: "home", name: "home", port: local }, { id: "srv", name: "remote", port: linked }], close: async () => {},
   }) });
   return { a, lead, cfg, f, dir, home, far, local, linked, creds, row, page, ledger, keeper, events, logs, clock };
@@ -500,6 +500,7 @@ for (const lost of ["nothing", "the stop's answer", "the switch", "the switch's 
   expect(calls).toEqual(["stop"]);
   expect(w.events).toHaveLength(1);
   expect(w.events[0].opts).toMatchObject({ provider: "other", mode: "auto-review" });
+  w.local.movesOnce = async () => true;
   expect(w.events[0].text).toContain("Mission stopped your turn");
   expect(w.events[0].text).toContain("still assigned to your id");
   // both intents are over: the doer can be recovered again
@@ -520,9 +521,31 @@ test("a doer whose move is refused after its stop is told to go on, and its next
   refuse = false;
   await k.look();
   expect(calls).toHaveLength(2);
+for (const what of ["its queue", "the move's file"]) test("a doer whose stop fails before anything was sent (" + what + ") is planned again", async () => {
+  const w = world(), calls: string[] = [], swap = w.local.switchProvider!, queued = w.local.queued!;
+  w.cfg.rotationStrategy = { running: "interrupt" };
+  w.local.movesOnce = async () => true;
+  w.a.activeTurnId = "t1";
+  const intent = () => readdirSync(join(w.dir, "p")).some((f) => f.endsWith(".tmp"));
+  let fails = true;
+  const once = () => { if (fails && intent()) { fails = false; throw Error("no answer"); } };
+  // after its own intent is on disk, so in the stop itself
+  w.local.queued = async (id) => { if (what === "its queue") once(); return queued(id); };
+  w.local.cancelAgent = async () => { calls.push("stop"); Object.assign(w.a, { status: "idle", busy: false, activeTurnId: undefined }); };
+  w.local.switchProvider = async (to, opts, text, event) => { await swap(to, opts, text, event); Object.assign(w.a, { provider: opts.provider, mode: opts.mode, status: "running", busy: true, activeTurnId: "t2" }); };
+  const real = moveFiles(w.dir), k = w.keeper(undefined, { ...real, put: (x) => { if (what === "the move's file") once(); real.put(x); } });
+  await k.look();
+  expect([fails, calls, intent()]).toEqual([false, [], false]);
+  w.clock.now += 60_000;
+  await k.look();
+  expect(calls).toEqual(["stop"]);
   expect(w.events).toHaveLength(1);
 });
 
+  expect(w.events).toHaveLength(1);
+});
+
+  w.local.movesOnce = async () => true;
 for (const host of ["home", "srv"]) test("two accounts that fail at once move a doer once in ten minutes, over a restart too, and it is said once " + host, async () => {
   const w = world(host), port = host === "home" ? w.local : w.linked, went: string[] = [];
   const swap = port.switchProvider!;
