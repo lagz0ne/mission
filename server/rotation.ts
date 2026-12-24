@@ -109,6 +109,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: { id: string; at: number }[]): Limit[] =>
     memory.limits(key, found, accounts, (l) => o.say?.(`accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`),
       good, (id) => o.say?.(`accounts: ${id} on ${name} has room: the limit kept from before this controller started is dropped`));
+  // the hosts whose accounts' bases did not read at the last look, while the strategy needs them
+  const blind = new Set<string>();
   // the fields of the strategy that do not read, as last said
   let unread = "";
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
@@ -143,9 +145,11 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const ids = every(c);
     const profiles = o.probeFile && port.rotationProfiles
       ? await within(port.rotationProfiles(ids).catch(() => null), PROFILES_MS) : undefined;
-    let resolved: Record<string, string> = {};
+    let resolved: Record<string, string> = {}, based = false;
     const metadata = async () => {
-      const bases = profiles === undefined ? await port.providerBases?.().catch(() => ({})) ?? {} : profiles?.bases ?? {};
+      const got = profiles === undefined ? await port.providerBases?.().catch(() => undefined) : profiles?.bases;
+      const bases = got ?? {};
+      based = got !== undefined;
       resolved = bases;
       const families = new Set(ids.map((id) => providerFamily(id, bases)));
       const mixed = families.has("claude") && families.has("codex");
@@ -153,6 +157,11 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       return { bases, modes };
     };
     const { bases, modes } = await within(metadata(), MODES_MS) ?? { bases: resolved, modes: null };
+    // a strategy that asks for the same kind, and the kinds are not known: nobody moves in this look, or a Claude profile
+    // would look like another kind and go to Codex
+    const unsure = !based && (c.rotationStrategy?.fallback ?? "configured") !== "configured";
+    if (!unsure) blind.delete(key);
+    else if (!blind.has(key)) { blind.add(key); o.say?.(`accounts: ${name}: what its accounts are built on does not read: no move there until it does (rotationStrategy ${c.rotationStrategy?.fallback})`); }
     const usage = profiles && o.probeFile ? await withTokenRoom(o.probeFile, profiles.keys, reported, now()) : reported;
     // A failed read can hide a full destination. Only use confirmed room until both sources return.
     const partial = profiles === null || (reported === null && profiles?.keys.size);
@@ -171,7 +180,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         // a fallback with room: no lead waits
         const all = await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c) } });
         // with a strategy that allows its own harness only, a lead waits for those accounts
-        const only = c.rotationStrategy?.fallback === "same-family-only";
+        const only = !unsure && c.rotationStrategy?.fallback === "same-family-only";
         if (only || (all.length && all.every(r => r.out))) {
           for (const a of leads) {
             const rooms = only ? all.filter(r => providerFamily(r.id, bases) === providerFamily(a.provider ?? "", bases)) : all;
@@ -185,7 +194,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         }
       }
       const not = Object.fromEntries(leads.map((a) => [a.id, memory.held("rotation", key, a).not]));
-      planned = await live.run(p.moves, { input: { leads, usage, now: now(), limits: out, bases, modes, not } });
+      planned = unsure ? [] : await live.run(p.moves, { input: { leads, usage, now: now(), limits: out, bases, modes, not } });
       goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out } });
     } finally { await live.close(); }
     const done: Move[] = [];
@@ -239,7 +248,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         const input = { leads: rows, usage: reports, now: now(), limits, bases: families, modes: listed };
         return [...await check.run(p.moves, { input }), ...await check.run(p.resumes, { input })];
       };
-      const proposals = await propose(doers, usage, known, bases, modes);
+      const proposals = (await propose(doers, usage, known, bases, modes)).filter((x) => !unsure || !("to" in x));
       for (const proposal of proposals) {
         const a = doers.find(r => r.id === proposal.id)!;
         const current = () => {

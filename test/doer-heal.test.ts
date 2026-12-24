@@ -483,9 +483,24 @@ test("a doer follows the shared strategy: its own harness first, or only, or as 
   }
 });
 
+for (const how of ["fails", "never ends"]) test("a doer on a strategy of the same kind stays while the bases do not read (the read " + how + "), and moves when they do", async () => {
+  const w = world(), read = w.local.providerBases;
+  w.cfg.rotationStrategy = { fallback: "same-family-first" };
+  w.local.providerBases = how === "fails" ? async () => { throw Error("no answer"); } : () => new Promise(() => {});
+  const k = w.keeper();
+  await k.look();
+  if (how === "fails") await k.look();
+  expect(w.events).toEqual([]);
+  expect(w.logs.filter((l) => l.includes("what its accounts are built on does not read"))).toHaveLength(1);
+  w.local.providerBases = read;
+  await k.look();
+  expect(w.events).toHaveLength(1);
+}, 20_000);
+
 for (const lost of ["nothing", "the stop's answer", "the switch", "the switch's answer"]) test("a doer in its turn is stopped, moved and told once under one intent, with " + lost + " lost", async () => {
   const w = world(), calls: string[] = [], events = new Set<string>(), swap = w.local.switchProvider!;
   w.cfg.rotationStrategy = { running: "interrupt" };
+  w.local.movesOnce = async () => true;
   w.a.activeTurnId = "t1";
   let lose = lost;
   const gone = (what: string) => { if (lose === what) { lose = ""; throw Error("no answer"); } };
@@ -500,27 +515,12 @@ for (const lost of ["nothing", "the stop's answer", "the switch", "the switch's 
   expect(calls).toEqual(["stop"]);
   expect(w.events).toHaveLength(1);
   expect(w.events[0].opts).toMatchObject({ provider: "other", mode: "auto-review" });
-  w.local.movesOnce = async () => true;
   expect(w.events[0].text).toContain("Mission stopped your turn");
   expect(w.events[0].text).toContain("still assigned to your id");
   // both intents are over: the doer can be recovered again
   expect([...readdirSync(w.dir), ...readdirSync(join(w.dir, "p"))].filter((f) => f.startsWith(".move-") || f.endsWith(".tmp"))).toEqual([]);
 });
 
-test("a doer whose move is refused after its stop is told to go on, and its next move waits for the turn", async () => {
-  const w = world(), calls: string[] = [], swap = w.local.switchProvider!;
-  w.cfg.rotationStrategy = { running: "interrupt" };
-  w.a.activeTurnId = "t1";
-  let refuse = true;
-  w.local.cancelAgent = async () => { calls.push("stop"); Object.assign(w.a, { status: "idle", busy: false, activeTurnId: undefined }); };
-  w.local.switchProvider = async (...x) => { if (refuse) throw new RecoveryRefused("no"); await swap(...x); };
-  w.local.send = async (_to, text) => { calls.push(text.slice(0, 45)); Object.assign(w.a, { status: "running", busy: true, activeTurnId: "t2" }); return {}; };
-  const k = w.keeper();
-  await k.look(); await k.look();
-  expect(calls).toEqual(["stop", "Mission stopped your turn to move you from ac"]);
-  refuse = false;
-  await k.look();
-  expect(calls).toHaveLength(2);
 for (const what of ["its queue", "the move's file"]) test("a doer whose stop fails before anything was sent (" + what + ") is planned again", async () => {
   const w = world(), calls: string[] = [], swap = w.local.switchProvider!, queued = w.local.queued!;
   w.cfg.rotationStrategy = { running: "interrupt" };
@@ -542,10 +542,24 @@ for (const what of ["its queue", "the move's file"]) test("a doer whose stop fai
   expect(w.events).toHaveLength(1);
 });
 
+test("a doer whose move is refused after its stop is told to go on, and its next move waits for the turn", async () => {
+  const w = world(), calls: string[] = [], swap = w.local.switchProvider!;
+  w.cfg.rotationStrategy = { running: "interrupt" };
+  w.local.movesOnce = async () => true;
+  w.a.activeTurnId = "t1";
+  let refuse = true;
+  w.local.cancelAgent = async () => { calls.push("stop"); Object.assign(w.a, { status: "idle", busy: false, activeTurnId: undefined }); };
+  w.local.switchProvider = async (...x) => { if (refuse) throw new RecoveryRefused("no"); await swap(...x); };
+  w.local.send = async (_to, text) => { calls.push(text.slice(0, 45)); Object.assign(w.a, { status: "running", busy: true, activeTurnId: "t2" }); return {}; };
+  const k = w.keeper();
+  await k.look(); await k.look();
+  expect(calls).toEqual(["stop", "Mission stopped your turn to move you from ac"]);
+  refuse = false;
+  await k.look();
+  expect(calls).toHaveLength(2);
   expect(w.events).toHaveLength(1);
 });
 
-  w.local.movesOnce = async () => true;
 for (const host of ["home", "srv"]) test("two accounts that fail at once move a doer once in ten minutes, over a restart too, and it is said once " + host, async () => {
   const w = world(host), port = host === "home" ? w.local : w.linked, went: string[] = [];
   const swap = port.switchProvider!;

@@ -271,7 +271,7 @@ export const spawnLead = operation({
     const limits = c.rotation ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } })] : [];
     const usage = c.rotation && h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
     // a strategy that asks for the same harness reads what each profile is built on
-    const bases = c.rotationStrategy?.fallback && c.rotation ? await T.providerBases?.().catch(() => ({})) : undefined;
+    const bases = c.rotationStrategy?.fallback && c.rotation ? await T.providerBases?.().catch(() => undefined) : undefined;
     const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits, have, bases } });
     // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback ? account.provider : c.lead).split("/")[0] ?? "");
@@ -595,7 +595,7 @@ export const hostStart = operation({
           // and the accounts the controller's heartbeats found out there (by its serverId)
           const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } })];
           const usage = h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
-          const bases = c.rotationStrategy?.fallback ? await T.providerBases?.().catch(() => ({})) : undefined;
+          const bases = c.rotationStrategy?.fallback ? await T.providerBases?.().catch(() => undefined) : undefined;
           const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits, have, bases } });
           if (account.why !== "") h.err(`mission: ${account.why}\n`);
           if (account.fallback) h.err(`mission: every account is out on host ${name}; the lead starts on the fallback ${account.provider}\n`);

@@ -192,6 +192,7 @@ export const pickAccount = operation({
   run: (d, { input }: Operation.Ctx<{ lead: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string> }>): { provider: string; why: string; fallback?: true } => {
     const strategy = d.cfg.rotationStrategy?.fallback ?? "configured", rot = d.cfg.rotation;
     if (rot && strategy !== "configured") {
+      // bases undefined: they do not read. Only an account that is plainly the same (claude, codex) is known then
       const kind = providerFamily(input.lead, input.bases), slash = input.lead.indexOf("/");
       const free = (ids: string[]): AccountRoom[] => d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: ids.filter((id) => kind !== null && providerFamily(id, input.bases) === kind) } }).filter((r) => !r.out);
       // the same harness: the most room first, one that is not known last; then the fallback's, in its order
@@ -200,6 +201,9 @@ export const pickAccount = operation({
 
       const [next] = free(rot.fallback ?? []);
       if (next) return { provider: next.id, why: "", fallback: true };
+
+      // never to the other kind by accident: the caller hears why
+      if (!input.bases) return { provider: input.lead, why: `what the accounts are built on does not read, so none of the same kind as ${input.lead.split("/")[0] ?? ""} is known: the lead stays on it` };
 
       if (strategy === "same-family-only") return { provider: input.lead, why: kind ? `no ${kind === "claude" ? "Claude" : "Codex"} account has room, and the config allows no other kind: the lead waits` : `the kind of account ${input.lead.split("/")[0] ?? ""} is not known, and the config allows no other kind: the lead waits` };
     }

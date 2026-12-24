@@ -21,10 +21,11 @@ const BASES = { work: "claude", spare: "claude", gpt: "codex", "gpt-2": "codex" 
 const use = (o: Record<string, number>): PortUsage[] => Object.entries(o).map(([id, usedPct]) => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct, resetsAt: "" }] }));
 const rotation = { accounts: ["claude", "work", "gpt"], switchAt: 95, fallback: ["gpt-2", "spare"] };
 
-async function picked(fallback: RotationStrategy["fallback"], lead: string, usage: PortUsage[], bases: Record<string, string> | undefined = BASES) {
+/** bases null: they did not read */
+async function picked(fallback: RotationStrategy["fallback"], lead: string, usage: PortUsage[], bases: Record<string, string> | null = BASES) {
   const p = probe({ cfg: { ...base, rotation, ...(fallback ? { rotationStrategy: { fallback } } : {}) } });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
-  const out = await live.run(p.pick, { input: { lead, usage, now: NOW, bases } });
+  const out = await live.run(p.pick, { input: { lead, usage, now: NOW, ...(bases ? { bases } : {}) } });
   await live.close();
   return out;
 }
@@ -47,12 +48,20 @@ test("only the same kind: it waits when that kind is out, and when its kind is n
   expect(await picked("same-family-only", "claude/opus", use({ claude: 99, work: 10 }))).toEqual({ provider: "work/opus", why: "" });
 });
 
-test("no strategy, configured, and profiles whose base is not known: the pick of before", async () => {
+test("no strategy, and configured: the pick of before, also when the bases do not read", async () => {
   for (const usage of [use({ claude: 99, work: 60, gpt: 5 }), use({ claude: 99, work: 99, gpt: 99, "gpt-2": 5 }), use({ claude: 99, work: 99, gpt: 99, "gpt-2": 99, spare: 99 })]) {
-    const before = await picked(undefined, "claude/opus", usage, undefined);
+    const before = await picked(undefined, "claude/opus", usage, null);
     expect(await picked("configured", "claude/opus", usage)).toEqual(before);
-    if (usage[0]) expect(await picked("same-family-first", "work/opus", usage, {})).toEqual(await picked(undefined, "work/opus", usage, {}));
+    expect(await picked("configured", "claude/opus", usage, null)).toEqual(before);
   }
+});
+
+test("bases that do not read, with a strategy of the same kind: no lead starts on another account than one plainly of its kind", async () => {
+  for (const fallback of ["same-family-first", "same-family-only"] as const) for (const lead of ["claude/opus", "work/opus"]) {
+    const got = await picked(fallback, lead, use({ claude: 99, work: 99, gpt: 5, "gpt-2": 5, spare: 5 }), null);
+    expect([fallback, lead, got]).toEqual([fallback, lead, { provider: lead, why: `what the accounts are built on does not read, so none of the same kind as ${lead.split("/")[0]} is known: the lead stays on it` }]);
+  }
+  expect(await picked("same-family-first", "claude/opus", use({ claude: 50, work: 5, gpt: 5 }), null)).toEqual({ provider: "claude/opus", why: "" });
 });
 
 test("the config word: known values are kept, another one is named and keeps what was before", () => {
@@ -73,7 +82,7 @@ function daemon(strategy: unknown, mission: string) {
     switchProvider: async (_id: string, to: { provider: string }) => { went.push(to.provider); } } as unknown as PaseoPort;
   const keeper = keepAccounts({ cfg: { ...base, rotation: { accounts: ["claude", "work", "gpt"], switchAt: 95 }, ...rotationStrategyOf(strategy) }, memory: accountMemory(() => NOW), now: () => NOW, everyMs: 0,
     say: (l) => { said.push(l); }, waits: (w) => { waits.push(w); }, ports: async () => ({ ports: [{ name: "home", id: "home", port }], close: async () => {} }) });
-  return { keeper, said, went, waits, usage };
+  return { keeper, said, went, waits, usage, port, a };
 }
 
 test("a lead and the Project chat follow the strategy; with none they go where the most room is", async () => {
@@ -84,6 +93,26 @@ test("a lead and the Project chat follow the strategy; with none they go where t
       expect([mission, strategy, d.went]).toEqual([mission, strategy, [to]]);
       expect(d.said.filter((l) => l.includes("rotationStrategy: fallback not known here"))).toHaveLength(strategy?.fallback === "ask" ? 1 : 0);
     }
+  }
+});
+
+test("bases that do not read: a lead on a strategy of the same kind does not move, said once until they read; with no strategy it moves as before", async () => {
+  const lost = { "a read that fails": async () => { throw new Error("no answer"); }, "no such read": undefined };
+  for (const [how, read] of Object.entries(lost)) for (const fallback of ["same-family-first", "same-family-only", "configured", undefined] as const) {
+    const d = daemon(fallback && { fallback }, "m"), word = () => d.said.filter((l) => l.includes("what its accounts are built on does not read")).length;
+    d.a.provider = "work";
+    Object.assign(d.usage, { claude: 60, work: 99 });
+    const good = d.port.providerBases, same = fallback?.startsWith("same") ?? false;
+    d.port.providerBases = read;
+    await d.keeper.look(); await d.keeper.look();
+    expect([how, fallback, d.went, word()]).toEqual([how, fallback, same ? [] : ["gpt"], same ? 1 : 0]);
+    if (!same) continue;
+    d.port.providerBases = good;
+    await d.keeper.look();
+    expect([how, fallback, d.went]).toEqual([how, fallback, ["claude"]]);
+    d.port.providerBases = read;
+    await d.keeper.look();
+    expect(word()).toBe(2);
   }
 });
 
