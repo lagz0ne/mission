@@ -24,7 +24,7 @@ const open = async (slug: string, given: Omit<Parameters<typeof openMission>[1],
   const facts = () => screen.element.querySelector("[data-facts]");
   await expect
     .poll(() => screen.element.querySelector("[data-admin]")?.textContent, { timeout: 10_000 })
-    .toMatch(/lead/i);
+    .toContain("Actions");
 
   const texts = (tag: string) =>
     [...(facts()?.querySelectorAll(tag) ?? [])].map((one) => one.textContent?.trim());
@@ -53,6 +53,9 @@ test("a lead on a linked host: the Host is that host's name, from its live row, 
 
 test("Paseo's hosts not read: no Host, the read says why", async () => {
   const screen = await open("near", { leads: { near: "running" } });
-  expect(await screen.read()).toEqual({ kind: "failed", error: expect.stringMatching(/listHosts/) });
+  expect(await screen.read()).toEqual({
+    kind: "failed",
+    error: expect.stringMatching(/listHosts/),
+  });
   expect(screen.texts("dt")).toEqual(["Type"]);
 });

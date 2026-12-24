@@ -264,9 +264,18 @@ export const runMission = operation({
   input: boardApi["mission.run"].input,
   depends: { programOf, runArgv, reporters, cli },
   run: async ({ programOf, runArgv, reporters, cli }, { input }): Promise<Ran> => {
-    if (input.least && cli.env.APP_LEAST_BUSY !== "1") {
-      return { kind: "failed", why: "Least busy server is off. Choose Home or a named server." };
-    }
+    const refusal = () => {
+      if (input.least && cli.env.APP_LEAST_BUSY !== "1") {
+        return "Least busy server is off. Choose Home or a named server.";
+      }
+      if (input.command === "new" && (input.host || input.least) && cli.env.APP_FAR_DOER !== "1") {
+        return "This server cannot start a doer. Choose Home.";
+      }
+      return "";
+    };
+    const why = refusal();
+    if (why) return { kind: "failed", why };
+
     if (input.command === "reporter" && input.slug === "reporter") {
       return reporters.open(input.project);
     }

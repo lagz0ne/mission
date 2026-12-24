@@ -20,7 +20,14 @@ import "@/style.css";
 import { board } from "@/board";
 import { boardApi, missions, type Mission, type Ran } from "@/board/contract";
 import { NewMission } from "@/board/life";
-import { making, blankDraft, newDraft, editDraft, freshNew } from "@/board/new-draft";
+import {
+  completeDraft,
+  making,
+  blankDraft,
+  newDraft,
+  editDraft,
+  freshNew,
+} from "@/board/new-draft";
 import {
   awaitingDoer,
   failWords,
@@ -288,7 +295,10 @@ async function mount(
       if (drops(args[0])) {
         throw new Error("connection lost");
       }
-      if (/^lead-(untold-|auto-far-drop$)/.test(String(args[0]))) throw new Error("Paseo is down");
+      const unavailable = () =>
+        String(args[0]).startsWith("lead-untold-") ||
+        (args[0] === "lead-auto-far-drop" && daemonCalls.includes("buildAgentForkContext"));
+      if (unavailable()) throw new Error("Paseo is down");
       return undefined;
     },
   });
@@ -402,15 +412,12 @@ const closeDialog = async () => {
   await dialogGone();
 };
 
-/** Fills the mission's form and sends it; its Doer off unless `doer` (a test of the doer's step turns it on). */
-async function fill(box: HTMLFormElement | null, slug: string, goal: string, doer = false) {
+async function fill(box: HTMLFormElement | null, slug: string, goal: string) {
   const goalBox = box?.querySelector<HTMLTextAreaElement>('[name="goal"]');
   if (!box || !goalBox) throw new Error("no fields");
 
   await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
   await userEvent.fill(goalBox, goal);
-  const doerBox = box.querySelector<HTMLInputElement>('[name="doer"]');
-  if (doerBox && doerBox.checked !== doer) await click(doerBox);
 
   await act(async () => box.requestSubmit());
 }
@@ -426,15 +433,15 @@ test("a mission made: the dialog shows each step, waits for its lead and the boa
   await fill(form(), "fresh", "a goal");
 
   // mission new ran; the dialog stays and says what it waits for, the time on the one it waits for, no second Start
-  await expect.poll(steps).toEqual(["new done", "lead waiting", "board later"]);
+  await expect.poll(steps).toEqual(["new done", "lead waiting", "doer later", "board later"]);
   expect(asked).toEqual(['new mission/fresh "a goal"']);
   expect(router.state.location.pathname).toBe("/");
   expect(dialog()?.querySelector('[data-step="lead"] [data-elapsed]')).not.toBeNull();
   expect(button("Start")?.disabled).toBe(true);
 
-  // its lead is in Paseo: the board is next, and it says what that waits for
+  // With the lead and doer up, the board is next.
   fake.tell({ kind: "upsert", entry: lead("fresh") });
-  await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
+  await expect.poll(steps).toEqual(["new done", "lead done", "doer done", "board waiting"]);
   expect(dialog()?.querySelector('[data-step="board"]')?.textContent).toContain(
     "The lead writes its first line (the menu lists a mission from its ledger)",
   );
@@ -472,7 +479,7 @@ test("a typed slug and goal stay over a shut dialog; once the mission is made th
   await userEvent.keyboard("a kept goal");
 
   // shut (as a daemon drop folds it): opened again, the text is there
-  await act(async () => expect(await tab.run(setNewOpen, { input: false })).toBe(false));
+  await act(async () => expect(tab.run(setNewOpen, { input: false })).toBe(false));
   await dialogGone();
   await open(element);
   await expect.poll(() => field("slug")?.value).toBe("kept");
@@ -542,7 +549,7 @@ test("a + on a project's head opens the dialog on that project; until done in a 
   await expect.poll(() => asked.at(-1)).toBe('new zeta/held-long "a goal" --long --main');
 
   // Closing keeps the pending draft, including its project.
-  await act(async () => expect(await tab.run(setNewOpen, { input: false })).toBe(false));
+  await act(async () => expect(tab.run(setNewOpen, { input: false })).toBe(false));
   expect(tab.controller(newDraft).get().project).toBe("zeta");
   await dialogGone();
   await open(element);
@@ -555,7 +562,7 @@ test("a + on a project's head opens the dialog on that project; until done in a 
     out: "",
     err: "mission: unknown project: zeta\n",
   });
-  await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
+  await expect.poll(steps).toEqual(["new failed", "lead later", "doer later", "board later"]);
 
   // the dialog shuts by itself once the mission is ready: the pick goes too
   await act(async () => expect(tab.run(freshNew, { input: { project: "mission" } })).toBe(true));
@@ -565,11 +572,11 @@ test("a + on a project's head opens the dialog on that project; until done in a 
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/fresh-p");
   expect(tab.controller(newDraft).get().project).toBe("");
 
-  // and on Open anyway
+  // stale Open anyway must not discard a fresh entry
   await act(async () => expect(tab.run(freshNew, { input: { project: "zeta" } })).toBe(true));
-  const anyway = await tab.run(openAnyway, { input: { project: "zeta", slug: "other" } });
-  expect(anyway).toEqual({ project: "zeta", slug: "other" });
-  expect(tab.controller(newDraft).get().project).toBe("");
+  const anyway = tab.run(openAnyway, { input: { project: "zeta", slug: "other" } });
+  expect(anyway).toBeUndefined();
+  expect(tab.controller(newDraft).get().project).toBe("zeta");
 
   await act(async () => page.unmount());
   element.remove();
@@ -584,13 +591,17 @@ test("a board slow to show the mission: the dialog says so and opens it anyway; 
   await open(element);
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
   await fill(form(), "slow", "a goal");
+  await expect.poll(steps).toContain("lead waiting");
+  await act(async () => clock.advance(90_000));
+  await expect.poll(() => dialog()?.querySelector("[data-slow]")?.textContent).toContain("90 s");
+  expect(button("Open anyway")).toBeUndefined();
   fake.tell({ kind: "upsert", entry: lead("slow") });
-  await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
+  await expect.poll(steps).toEqual(["new done", "lead done", "doer done", "board waiting"]);
 
   // shut while it waits: it goes on; opened again, it shows the steps still, with Start off
   await closeDialog();
   await open(element);
-  await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
+  await expect.poll(steps).toEqual(["new done", "lead done", "doer done", "board waiting"]);
   expect(button("Start")?.disabled).toBe(true);
   expect(button("Open anyway")).toBeUndefined();
 
@@ -613,7 +624,7 @@ test("a board slow to show the mission: the dialog says so and opens it anyway; 
   await open(element);
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
   await fill(form(), "later", "a goal");
-  await expect.poll(steps).toEqual(["new done", "lead waiting", "board later"]);
+  await expect.poll(steps).toEqual(["new done", "lead waiting", "doer later", "board later"]);
   await closeDialog();
   fake.tell({ kind: "upsert", entry: lead("later") });
   server.controller(missions).set(row("later"));
@@ -637,7 +648,7 @@ test("a create that fails with the dialog shut: opened again, the failed step an
   await open(element);
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
   await fill(form(), "held-fail", "a goal");
-  await expect.poll(steps).toEqual(["new waiting", "lead later", "board later"]);
+  await expect.poll(steps).toEqual(["new waiting", "lead later", "doer later", "board later"]);
   await closeDialog();
 
   // mission new says no while the dialog is shut
@@ -651,14 +662,14 @@ test("a create that fails with the dialog shut: opened again, the failed step an
 
   // opened again: the failed step and its words, with Start back
   await open(element);
-  await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
+  await expect.poll(steps).toEqual(["new failed", "lead later", "doer later", "board later"]);
   expect(dialog()?.querySelector("[data-said]")?.textContent).toContain("unknown project: mission");
   expect(button("Start")?.disabled).toBe(false);
 
   // shut and opened again: still there, until it is put away
   await closeDialog();
   await open(element);
-  await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
+  await expect.poll(steps).toEqual(["new failed", "lead later", "doer later", "board later"]);
   await click(button("Put it away"));
   await expect.poll(steps).toEqual([]);
   expect(dialog()?.querySelector("[data-said]")).toBeNull();
@@ -685,7 +696,7 @@ test("Home stays locked if the watchdog stopped the command before the daemon li
       why: "mission new went quiet for 120 s after: Using workspace wks_a000000000000001",
     });
 
-    await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
+    await expect.poll(steps).toEqual(["new failed", "lead later", "doer later", "board later"]);
     expect(button("Start")).toBeUndefined();
     await closeDialog();
     await open(element);
@@ -717,16 +728,16 @@ test("mission new with no answer: still waiting while the server may work on its
   await open(element);
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
   await fill(form(), "held-stuck", "a goal");
-  await expect.poll(steps).toEqual(["new waiting", "lead later", "board later"]);
+  await expect.poll(steps).toEqual(["new waiting", "lead later", "doer later", "board later"]);
 
   // 150 s with no answer: the server stops a command only when it goes quiet, so a slow setup is still working
   await act(async () => clock.advance(150_000));
   await act(async () => new Promise((done) => setTimeout(done, 100)));
-  expect(steps()).toEqual(["new waiting", "lead later", "board later"]);
+  expect(steps()).toEqual(["new waiting", "lead later", "doer later", "board later"]);
 
   // the server's cap of 15 min and a margin, with no answer: failed, with the request still locked
   await act(async () => clock.advance(930_000 - 150_000));
-  await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
+  await expect.poll(steps).toEqual(["new failed", "lead later", "doer later", "board later"]);
   expect(dialog()?.querySelector("[data-said]")?.textContent).toContain("no answer after 930 s");
   expect(button("Start")).toBeUndefined();
   expect(button("Check lead")?.disabled).toBe(true);
@@ -745,7 +756,7 @@ test("mission new with no answer: still waiting while the server may work on its
     goal: "a goal",
     host: "",
   });
-  expect(steps()).toEqual(["new failed", "lead later", "board later"]);
+  expect(steps()).toEqual(["new failed", "lead later", "doer later", "board later"]);
   expect(button("Start")).toBeUndefined();
   expect(button("Check lead")?.disabled).toBe(true);
 
@@ -773,7 +784,7 @@ test("an old lead of the same mission in Paseo's list does not pass the lead ste
   await open(element);
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
   await fill(form(), "again", "a goal");
-  await expect.poll(steps).toEqual(["new done", "lead waiting", "board later"]);
+  await expect.poll(steps).toEqual(["new done", "lead waiting", "doer later", "board later"]);
 
   // the board has it, and the old lead changes: still the new lead it waits for
   server.controller(missions).set(row("again"));
@@ -824,7 +835,7 @@ test("a create that throws after it starts fails its step with what happened, an
 
   await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
   await open(element);
-  await expect.poll(steps).toEqual(["new done", "lead failed", "board later"]);
+  await expect.poll(steps).toEqual(["new done", "lead failed", "doer later", "board later"]);
   expect(button("Start")?.disabled).toBe(false);
 
   await act(async () => page.unmount());
@@ -859,7 +870,7 @@ test("a create that throws once the mission is ready keeps what happened: opened
 
   // opened again: the steps and what happened stay, with Start back, until put away
   await open(element);
-  await expect.poll(steps).toEqual(["new done", "lead done", "board done"]);
+  await expect.poll(steps).toEqual(["new done", "lead done", "doer done", "board done"]);
   expect(dialog()?.querySelector("[data-said]")?.textContent).toContain("the router fell");
   expect(button("Start")?.disabled).toBe(false);
   await click(button("Put it away"));
@@ -938,27 +949,27 @@ test("the expanded project form scrolls between the title and Start with a phone
   }
 });
 
-// doer-controls D (the lead, 12-22): the New mission dialog has a Doer part, on by default with its model, effort and
+// doer-controls D (the lead, 12-22): the New mission dialog has a Doer part with its model, effort and
 // mode; once the lead is there, the app runs mission doer start with the brief the page comes first in, and tells the
 // lead. A doer that does not start leaves the mission: its words show, with Open the mission. A far server uses its lead’s host.
 
 const doerPart = () => form()?.querySelector<HTMLElement>("[data-new-doer]");
 
-test("the Doer is on by default: once the lead is there the app starts the doer, tells its lead, then waits for the board", async () => {
+test("every new mission includes a doer: once the lead is there the app starts the doer, tells its lead, then waits for the board", async () => {
   doerAsked.length = 0;
   daemonCalls.length = 0;
   const { server, tab, router, element, page, fake } = await mount();
 
   await open(element);
   await expect
-    .poll(() => doerPart()?.querySelector<HTMLInputElement>('[name="doer"]')?.checked, {
+    .poll(() => !!doerPart()?.querySelector('[name="mode"]'), {
       timeout: 10_000,
     })
     .toBe(true);
   expect(doerPart()?.querySelector('[name="model"]')).not.toBeNull();
   expect(doerPart()?.querySelector('[name="effort"]')).not.toBeNull();
   expect(doerPart()?.querySelector('[name="mode"]')).not.toBeNull();
-  await fill(form(), "paired", "a pair goal", true);
+  await fill(form(), "paired", "a pair goal");
 
   await expect.poll(steps).toEqual(["new done", "lead waiting", "doer later", "board later"]);
   expect(doerAsked).toEqual([]);
@@ -997,15 +1008,17 @@ test("a doer that does not start: the mission stays; its words show, with Open t
 
   await open(element);
   await expect
-    .poll(() => doerPart()?.querySelector('[name="doer"]'), { timeout: 10_000 })
+    .poll(() => doerPart()?.querySelector('[name="mode"]'), { timeout: 10_000 })
     .not.toBeNull();
-  await fill(form(), "nodoer-x", "a goal", true);
+  await fill(form(), "nodoer-x", "a goal");
   fake.tell({ kind: "upsert", entry: lead("nodoer-x") });
   await expect.poll(steps).toEqual(["new done", "lead done", "doer failed", "board later"]);
   const said = dialog()?.querySelector("[data-said]")?.textContent ?? "";
   expect(said).toContain(refusal("nodoer-x").trim());
   expect(button("Retry doer")).toBeTruthy();
-  expect(said).toContain("The mission is made: Actions can start a doer.");
+  expect(said).toContain(
+    "The mission is made. No doer started. Retry here or start a doer in Actions.",
+  );
 
   await click(button("Open the mission"));
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/nodoer-x");
@@ -1016,43 +1029,58 @@ test("a doer that does not start: the mission stays; its words show, with Open t
   await server.close();
 });
 
-test("the Doer off: its fields hide, its words say off, and no doer starts; the box sits right beside its words", async () => {
+test("a legacy draft with Doer off still starts one doer and shows its choices without a switch", async () => {
   doerAsked.length = 0;
-  daemonCalls.length = 0;
-  await browser.viewport(1440, 900);
   const { server, tab, element, page, fake } = await mount();
+  try {
+    await open(element);
+    const draft = tab.controller(newDraft);
+    const old = { ...draft.get(), doer: false };
+    await act(async () => draft.set(old));
 
-  await open(element);
-  const box = () => doerPart()?.querySelector<HTMLInputElement>('[name="doer"]');
-  // the words shown: one label says on, the other off, by the box
-  const words = () =>
-    [...(doerPart()?.querySelectorAll<HTMLElement>("label[for='new-doer']") ?? [])]
-      .filter((one) => getComputedStyle(one).display !== "none")
-      .map((one) => one.textContent);
-  await expect.poll(box, { timeout: 10_000 }).not.toBeNull();
-  expect(words()).toEqual(["On: a doer starts once its lead is there"]);
-  // the box right beside its words, on one line: no gap of more than 16 px, the middles within 8 px
-  const rect = (one: Element | null | undefined) => one?.getBoundingClientRect() ?? new DOMRect();
-  const at = rect(box());
-  const on = rect(doerPart()?.querySelector("[data-doer-on]"));
-  expect(on.left - at.right).toBeLessThan(16);
-  expect(Math.abs(on.top + on.height / 2 - at.top - at.height / 2)).toBeLessThan(8);
-  await act(async () => box()?.click());
-  expect(words()).toEqual(["Off: no doer"]);
-  const fields = doerPart()?.querySelector<HTMLElement>('[name="model"]')?.closest("div.grid");
-  expect(fields ? getComputedStyle(fields).display : "").toBe("none");
-  await fill(form(), "solo", "a goal");
-  fake.tell({ kind: "upsert", entry: lead("solo") });
-  await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
-  expect(doerAsked).toEqual([]);
-  // the board has it: the create ends, so the tab closes with nothing waiting
-  server.controller(missions).set(row("solo"));
-  await dialogGone();
+    await expect.poll(() => doerPart()?.querySelector("[name=model]")).toBeTruthy();
+    expect(doerPart()?.querySelector("[name=doer]")).toBeNull();
+    expect(doerPart()?.textContent).not.toContain("Off: no doer");
+    expect(doerPart()?.querySelector("[name=model]")?.checkVisibility()).toBe(true);
 
-  await act(async () => page.unmount());
-  element.remove();
-  await tab.close();
-  await server.close();
+    await fill(form(), "legacy", "a goal");
+    fake.tell({ kind: "upsert", entry: lead("legacy") });
+    await expect.poll(steps).toEqual(["new done", "lead done", "doer done", "board waiting"]);
+    expect(doerAsked).toHaveLength(1);
+
+    server.controller(missions).set(row("legacy"));
+    await dialogGone();
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("an old submission without doer picks also starts one doer", async () => {
+  const { server, tab, element, page, fake } = await mount();
+  doerAsked.length = 0;
+  try {
+    for (const slug of ["omitted", "unchecked"]) {
+      const legacy = slug === "unchecked" ? { doer: false as const } : {};
+      const made = tab.run(newMission, {
+        input: { project: "mission", slug, goal: "Write a plan", ...legacy },
+      });
+      await expect.poll(() => tab.controller(making).get()?.step).toBe("lead");
+
+      fake.tell({ kind: "upsert", entry: lead(slug) });
+      server.controller(missions).set(row(slug));
+      await made;
+      expect(tab.controller(making).get()?.step).toBe("ready");
+    }
+    expect(doerAsked).toHaveLength(2);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
 });
 
 test("a far server picked: the Doer stays available there and at home", async () => {
@@ -1060,13 +1088,13 @@ test("a far server picked: the Doer stays available there and at home", async ()
 
   await open(element);
   await expect
-    .poll(() => doerPart()?.querySelector('[name="doer"]'), { timeout: 10_000 })
+    .poll(() => doerPart()?.querySelector('[name="mode"]'), { timeout: 10_000 })
     .not.toBeNull();
   // as the server field says its pick
   await act(async () => void tab.run(editDraft, { input: { host: "srv-far" } }));
-  expect(doerPart()?.querySelector<HTMLInputElement>('[name="doer"]')?.checked).toBe(true);
+  expect(!!doerPart()?.querySelector('[name="mode"]')).toBe(true);
   await act(async () => void tab.run(editDraft, { input: { host: "" } }));
-  await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).not.toBeNull();
+  await expect.poll(() => doerPart()?.querySelector('[name="mode"]')).not.toBeNull();
 
   await act(async () => page.unmount());
   element.remove();
@@ -1081,9 +1109,9 @@ test("an old closed lead of the same mission is not told of the doer: only its n
 
   await open(element);
   await expect
-    .poll(() => doerPart()?.querySelector('[name="doer"]'), { timeout: 10_000 })
+    .poll(() => doerPart()?.querySelector('[name="mode"]'), { timeout: 10_000 })
     .not.toBeNull();
-  await fill(form(), "again", "a goal", true);
+  await fill(form(), "again", "a goal");
   // Start came before Paseo's list: an old lead of the same mission, closed, shows with the new one
   const old = lead("again");
   old.agent = { ...old.agent, id: "lead-old", status: "closed", createdAt: "2026-12-01T10:00:00Z" };
@@ -1111,9 +1139,9 @@ test("a doer that started but whose lead could not be told: its id and the words
 
   await open(element);
   await expect
-    .poll(() => doerPart()?.querySelector('[name="doer"]'), { timeout: 10_000 })
+    .poll(() => doerPart()?.querySelector('[name="mode"]'), { timeout: 10_000 })
     .not.toBeNull();
-  await fill(form(), "untold-x", "a goal", true);
+  await fill(form(), "untold-x", "a goal");
   fake.tell({ kind: "upsert", entry: lead("untold-x") });
   await expect.poll(steps).toEqual(["new done", "lead done", "doer failed", "board later"]);
   const said = dialog()?.querySelector("[data-said]")?.textContent ?? "";
@@ -1136,8 +1164,8 @@ for (const slug of ["retry-tell", "retry-start", "retry-start-two"]) {
     const { server, tab, router, element, page, fake } = await mount();
     try {
       await open(element);
-      await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).toBeTruthy();
-      await fill(form(), slug, "Keep this exact goal", true);
+      await expect.poll(() => doerPart()?.querySelector('[name="mode"]')).toBeTruthy();
+      await fill(form(), slug, "Keep this exact goal");
       fake.tell({ kind: "upsert", entry: lead(slug) });
       await expect.poll(steps).toEqual(["new done", "lead done", "doer failed", "board later"]);
 
@@ -1193,7 +1221,7 @@ for (const slug of ["late-reply", "empty-reply"]) {
     const { server, tab, router, element, page, fake } = await mount();
     try {
       await open(element);
-      await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).toBeTruthy();
+      await expect.poll(() => doerPart()?.querySelector('[name="mode"]')).toBeTruthy();
       fake.tell({ kind: "upsert", entry: worker(slug, "existing") });
       await expect
         .poll(() =>
@@ -1203,7 +1231,7 @@ for (const slug of ["late-reply", "empty-reply"]) {
             .some((one) => one.id === "existing"),
         )
         .toBe(true);
-      await fill(form(), slug, "A brief", true);
+      await fill(form(), slug, "A brief");
       await expect.poll(steps).toContain("lead waiting");
 
       fake.tell({ kind: "remove", id: "existing" });
@@ -1251,8 +1279,8 @@ test("a similar CLI error stays unconfirmed and cannot start a second doer", asy
   const { server, tab, element, page, fake, clock } = await mount();
   try {
     await open(element);
-    await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).toBeTruthy();
-    await fill(form(), slug, "Original goal", true);
+    await expect.poll(() => doerPart()?.querySelector('[name="mode"]')).toBeTruthy();
+    await fill(form(), slug, "Original goal");
     fake.tell({ kind: "upsert", entry: lead(slug) });
     await expect.poll(() => doerAsked.length).toBe(1);
 
@@ -1260,6 +1288,7 @@ test("a similar CLI error stays unconfirmed and cannot start a second doer", asy
     await expect.poll(() => button("Check doer")).toBeTruthy();
     expect(dialog()?.textContent).toContain("doer start is unconfirmed");
     expect(button("Retry doer")).toBeUndefined();
+    expect(button("Open the mission")).toBeUndefined();
     expect(doerAsked).toHaveLength(1);
   } finally {
     await act(async () => page.unmount());
@@ -1275,8 +1304,8 @@ test("uncertain delivery only checks, never repeats creation, and never redirect
   const { server, tab, element, page, fake, clock } = await mount();
   try {
     await open(element);
-    await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).toBeTruthy();
-    await fill(form(), slug, "Original goal", true);
+    await expect.poll(() => doerPart()?.querySelector('[name="mode"]')).toBeTruthy();
+    await fill(form(), slug, "Original goal");
     fake.tell({ kind: "upsert", entry: lead(slug) });
     await expect.poll(() => doerAsked.length).toBe(1);
 
@@ -1375,8 +1404,8 @@ test("a closed or replaced doer blocks retrying the original notification", asyn
   const { server, tab, element, page, fake } = await mount();
   try {
     await open(element);
-    await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).toBeTruthy();
-    await fill(form(), slug, "Keep this", true);
+    await expect.poll(() => doerPart()?.querySelector('[name="mode"]')).toBeTruthy();
+    await fill(form(), slug, "Keep this");
     fake.tell({ kind: "upsert", entry: lead(slug) });
     await expect.poll(steps).toContain("doer failed");
 
@@ -1476,7 +1505,7 @@ for (const width of [390, 1400]) {
         server.controller(farLeads).set(far);
         await click(button("Check lead"));
 
-        await expect.poll(steps).toEqual(["new done", "lead waiting", "board later"]);
+        await expect.poll(steps).toEqual(["new done", "lead waiting", "doer later", "board later"]);
         expect(router.state.location.pathname).toBe("/");
 
         server.controller(farLeads).set({ ...far, stale: false });
@@ -1572,7 +1601,8 @@ test("least busy server never substitutes a different lead while the board catch
     await expect.poll(() => dialog()?.textContent).toContain("Lead on Home");
     fake.tell({ kind: "upsert", entry: lead(slug) });
 
-    await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
+    await expect.poll(() => tab.controller(making).get()?.pick?.lead).toBe("lead-" + slug);
+    expect(steps()).toEqual(["new done", "lead waiting", "doer later", "board later"]);
     await act(async () => clock.advance(90_000));
     await expect.poll(() => dialog()?.textContent).toContain("Could not confirm");
     expect(button("Open anyway")).toBeUndefined();
@@ -1782,7 +1812,7 @@ test("a least busy refusal while closed keeps the placement and choices on the c
     await expect.poll(() => button("Start")?.disabled).toBe(false);
 
     expect(form()?.querySelector<HTMLSelectElement>('[name="host"]')?.value).toBe(":least");
-    expect(form()?.querySelector<HTMLInputElement>('[name="doer"]')?.checked).toBe(false);
+    expect(form()?.querySelector('[name="mode"]')).toBeTruthy();
     await fill(form(), "auto-taken", goal);
     await expect
       .poll(() => asked.slice(count))
@@ -1838,6 +1868,7 @@ for (const slug of ["auto-far-drop", "auto-far-sent"]) {
 
       expect(asked.length).toBe(count + 1);
       expect(daemonCalls).toEqual([
+        "sendAgentMessage far-id lead-" + slug,
         "buildAgentForkContext",
         "sendAgentMessage far-id lead-" + slug,
         ...(slug === "auto-far-sent" ? ['archiveAgent ["lead-source"]'] : []),
@@ -1902,12 +1933,10 @@ for (const [slug, width] of [
       } else {
         await automatic(element);
       }
-      await expect
-        .poll(() => doerPart()?.querySelector<HTMLInputElement>("[name=doer]")?.checked)
-        .toBe(true);
+      await expect.poll(() => !!doerPart()?.querySelector("[name=mode]")).toBe(true);
 
       if (import.meta.env.VITE_SHOT) await browser.screenshot({ path: `../../.shots/${slug}.png` });
-      await fill(form(), slug, "Review the layout", true);
+      await fill(form(), slug, "Review the layout");
       await expect.poll(() => dialog()?.textContent).toContain("Lead on Build Mac");
       const far = { agent: lead(slug).agent, server: "far-id", host: "Build Mac", stale: false };
 
@@ -1961,16 +1990,40 @@ for (const [slug, width] of [
   });
 }
 
+test("without far doers a remote choice cannot start a lead alone", async () => {
+  enableFarDoer = false;
+  const { element, page, server, tab } = await mount();
+  const before = asked.length;
+  try {
+    await open(element);
+    const host = () => form()?.querySelector<HTMLSelectElement>("select[name=host]");
+    await expect.poll(() => host()?.options.length).toBe(3);
+    for (const id of ["far-id", ":least"]) {
+      await userEvent.selectOptions(host() ?? document.body, id);
+      await expect.poll(() => doerPart()?.textContent).toContain("Choose Home");
+      await fill(form(), "blocked", "Keep these choices");
+      expect(button("Start")?.disabled).toBe(true);
+      expect(asked.slice(before)).toEqual([]);
+    }
+  } finally {
+    enableFarDoer = true;
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
 test("a named server going offline before Start never turns the request into Home", async () => {
   const { element, page, server, tab } = await mount();
-  enableLeast = enableFarDoer = false;
+  enableLeast = false;
   const before = asked.length;
   try {
     await open(element);
     const host = () => form()?.querySelector<HTMLSelectElement>("select[name=host]");
     await expect.poll(() => host()?.options.length).toBe(2);
     await userEvent.selectOptions(host() ?? document.body, "far-id");
-    await expect.poll(() => doerPart()?.textContent).toContain("at home only");
+    await expect.poll(() => doerPart()?.textContent).toContain("Mode");
     expect(doerPart()?.querySelector("[name=doer]")).toBeNull();
 
     buildStatus = "offline";
@@ -1979,7 +2032,7 @@ test("a named server going offline before Start never turns the request into Hom
     });
     await expect.poll(() => host()?.options[1]?.disabled).toBe(true);
     expect(host()?.value).toBe("far-id");
-    await fill(form(), "auto-taken", "Build on the Mac", true);
+    await fill(form(), "auto-taken", "Build on the Mac");
 
     expect(asked.slice(before)).toEqual([]);
     expect(button("Start")?.disabled).toBe(true);
@@ -2005,7 +2058,7 @@ test("a named server going offline before Start never turns the request into Hom
   }
 });
 
-test("a named Start reopened before refusal keeps its server and Doer off on correction", async () => {
+test("a named Start reopened before refusal keeps its server and doer choices on correction", async () => {
   await browser.viewport(390, 844);
   const { server, tab, element, page } = await mount();
 
@@ -2016,8 +2069,7 @@ test("a named Start reopened before refusal keeps its server and Doer off on cor
     await open(element);
     await expect.poll(() => form()?.querySelector("option[value=far-id]")).not.toBeNull();
     await userEvent.selectOptions(field("host") ?? document.body, "far-id");
-    await expect.poll(() => field("doer")?.checked).toBe(true);
-    await click(field("doer"));
+    await expect.poll(() => field("mode")).toBeTruthy();
 
     await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
     await userEvent.fill(field("goal") ?? document.body, "Build on the Mac");
@@ -2027,7 +2079,7 @@ test("a named Start reopened before refusal keeps its server and Doer off on cor
 
     await closeDialog();
     await open(element);
-    await expect.poll(() => button("Start")?.disabled).toBe(true);
+    await expect.poll(() => button("Check lead")?.disabled).toBe(true);
     held.get(slug)?.({
       kind: "ran",
       code: 1,
@@ -2038,7 +2090,8 @@ test("a named Start reopened before refusal keeps its server and Doer off on cor
     await browser.getByRole("textbox", { name: "Slug", exact: true }).fill("auto-taken");
     await click(button("Start"));
     await expect.poll(() => asked.length).toBe(count + 2);
-    expect([lastTarget, tab.controller(making).get()?.doer]).toEqual(["far-id", false]);
+    expect(lastTarget).toBe("far-id");
+    expect(field("mode")).toBeTruthy();
   } finally {
     held.delete(slug);
     await act(async () => page.unmount());
@@ -2097,7 +2150,6 @@ test("every submitted field survives reopening before a refusal and a second Sta
         from: "scratch-a",
         runs: "long",
         where: "main",
-        doer: "on",
         mode: "acceptEdits",
         ...(host === ":least" ? {} : { provider: "claude", model: "m1", effort: "high" }),
       });
@@ -2174,7 +2226,11 @@ for (const path of ["another project", "Put it away"]) {
 
       await dialogGone();
       expect(asked.at(-1)).toBe('new mission/public "A different goal"');
-      expect(daemonCalls).toEqual([]);
+      expect(daemonCalls).toEqual([
+        expect.stringMatching(
+          /^sendAgentMessage \["lead-public","The human started a doer for this mission: doer-public\./,
+        ),
+      ]);
       expect(before).toMatchObject({ from: "", slug: "", goal: "", where: "worktree" });
     } finally {
       held.delete(slug);
@@ -2196,7 +2252,6 @@ test("only the same dialog restores a submission, every fresh entry isolates all
     goal: "Private goal",
     host: "far-id",
     runs: "long",
-    doer: "on",
     provider: "claude",
     model: "m1",
     effort: "high",
@@ -2210,7 +2265,6 @@ test("only the same dialog restores a submission, every fresh entry isolates all
     goal: "",
     host: "",
     runs: "done",
-    doer: "on",
     provider: "claude",
     model: "",
     effort: "",
@@ -2283,11 +2337,10 @@ test("only the same dialog restores a submission, every fresh entry isolates all
         took: [],
         said: null,
         slow: false,
-        doer: true,
         revision: 0,
       });
 
-      if (name === "success") tab.run(openAnyway, { input: { project, slug } });
+      if (name === "success") tab.run(completeDraft, {});
       await enter();
       await expect.poll(() => fields().from, { message: name }).toBe(expected.from);
       expect(fields().where, name).toBe(expected.where);
@@ -2305,13 +2358,10 @@ test("only the same dialog restores a submission, every fresh entry isolates all
       took: [],
       said: null,
       slow: false,
-      doer: false,
 
-      pick: { project, slug, goal, from, known: [], server: host },
+      pick: { project, slug, goal, from, known: [], server: host, doer: {} },
     };
-    tab
-      .controller(newDraft)
-      .set({ ...blankDraft, project, from, slug, goal, host, main: true, doer: false });
+    tab.controller(newDraft).set({ ...blankDraft, project, from, slug, goal, host, main: true });
     tab.controller(making).set(locked);
 
     for (const [name, enter] of paths) {
@@ -2399,12 +2449,11 @@ test("each correction survives a refusal and a reopen and reaches the next Start
     [{ mode: "acceptEdits" }, () => choose("mode", "acceptEdits")],
     [{ model: "m1" }, () => choose("model", "m1")],
     [{ effort: "high" }, () => choose("effort", "high")],
-    [{ doer: false }, () => click(field("doer"))],
     [{ host: "", model: "", effort: "" }, () => userEvent.selectOptions(field("host"), "")],
   ] as const;
 
   const submit = async () => {
-    const { slug, goal, from, project, host, main, long, doer, mode, model, effort } = expected;
+    const { slug, goal, from, project, host, main, long, mode, model, effort } = expected;
     await expect.poll(() => button("Start")?.disabled).toBe(false);
     await click(button("Start"));
     await expect.poll(() => held.has(slug)).toBe(true);
@@ -2414,8 +2463,8 @@ test("each correction survives a refusal and a reopen and reaches the next Start
       `new ${project}/${slug} "${goal}"${long ? " --long" : ""}${main ? " --main" : ""}`,
     );
     expect(lastTarget).toBe(host || undefined);
-    expect(state?.doer).toBe(doer);
-    if (doer) {
+
+    if (host) {
       expect(state?.pick).toMatchObject({
         project,
         slug,
@@ -2424,6 +2473,9 @@ test("each correction survives a refusal and a reopen and reaches the next Start
         server: host,
         doer: { provider: "claude", model, effort, mode },
       });
+    } else {
+      expect(state?.pick).toBeUndefined();
+      expect(tab.controller(newDraft).get()).toMatchObject({ from, goal, model, effort, mode });
     }
 
     held.get(slug)?.({
@@ -2451,7 +2503,7 @@ test("each correction survives a refusal and a reopen and reaches the next Start
       await expect
         .poll(() => tab.controller(newDraft).get())
         .toMatchObject({ ...expected, revision: expect.any(Number) });
-      await expect.poll(() => form()?.querySelector("input[name=doer]")).toBeTruthy();
+      await expect.poll(() => form()?.querySelector("[name=mode]")).toBeTruthy();
       await submit();
     }
   } finally {
@@ -2484,8 +2536,8 @@ for (const path of ["Home", "far-id", "Open anyway"]) {
 
         tab.controller(newDraft).set({ ...blankDraft, host, from: "lead-source" });
         await open(element);
-        await expect.poll(() => form()?.querySelector("input[name=doer]")).toBeTruthy();
-        await fill(form(), slug, "First", !!host);
+        await expect.poll(() => form()?.querySelector("[name=mode]")).toBeTruthy();
+        await fill(form(), slug, "First");
         await expect.poll(() => held.has(slug)).toBe(true);
 
         await userEvent.fill(form()?.querySelector("textarea") ?? document.body, "Next goal");
@@ -2567,7 +2619,7 @@ for (const change of [true, false]) {
         expect(select("model")?.value).toBe(expected.model);
         expect(select("effort")?.value).toBe(expected.effort);
 
-        await fill(form(), slug, "Start here", true);
+        await fill(form(), slug, "Start here");
         await expect.poll(() => held.has(slug)).toBe(true);
         expect(tab.controller(making).get()?.pick?.doer).toEqual({
           provider: "claude",

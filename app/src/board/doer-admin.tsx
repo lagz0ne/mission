@@ -45,7 +45,7 @@ import { setChat } from "@/shell/state";
 
 import { askFoot, footAsked } from "./admin";
 import { briefMax, type DoerCommand, type Ran } from "./contract";
-import { editDraft, type Draft } from "./new-draft";
+import { editDraft, making, type Draft } from "./new-draft";
 import { awaitingDoer, clearDoerWait } from "./new-mission";
 
 // doer-controls (the human, 12-22 15:20: "Options for doer are not on the new dialog"): a mission's doer from its
@@ -66,7 +66,7 @@ export type DoerAsk = {
 
 /**
  * A mission's doer (doerOf: the newest not archived, at rest or not, as the command line counts them), once its chat can be read: here, or on its linked host once homes
- * routes it there (far-homes.ts). None: a solo mission.
+ * routes it there (far-homes.ts). None: no current assignment.
  */
 export function DoerOf({
   project,
@@ -113,8 +113,15 @@ export function DoerItems(props: {
   onHalt: (agent: string) => void;
 }) {
   const waiting = useData(awaitingDoer, (all) => all[props.project + "/" + props.slug]);
+  // Closing New mission leaves its assignment running. Actions must not race that start.
+  const setup = useData(making, (now) => {
+    if (now?.project !== props.project || now.slug !== props.slug) return "";
+    if (now.finish?.check) return "Doer start unconfirmed. Check in New mission.";
+    if (now.failed || now.step === "ready") return "";
+    return "New mission is setting up the doer.";
+  });
   const hold = () => {
-    if (!waiting) return "";
+    if (!waiting) return setup;
     return waiting.expired
       ? "No doer seen. Check the server, then try again"
       : "Waiting for confirmation from the doer’s server. No second start will be sent.";
@@ -159,7 +166,7 @@ function DoerMenu(props: {
     <>
       <DropdownMenuSeparator />
       <DropdownMenuGroup data-doer-items>
-        <DropdownMenuLabel>Doer</DropdownMenuLabel>
+        <DropdownMenuLabel>{!props.off && !props.doer ? "No doer" : "Doer"}</DropdownMenuLabel>
         {props.off ? (
           <DropdownMenuItem disabled data-doer-off className="max-w-64 whitespace-normal">
             {props.off}

@@ -195,8 +195,26 @@ test("a doer command's input is checked: no empty brief, no word that reads as a
   }
 });
 
+test("remote creation requires remote doers even for direct requests", async () => {
+  const { server, tab } = await joined({ env: { APP_LEAST_BUSY: "1" } });
+  try {
+    for (const placement of [{ host: "srv-far" }, { least: true }]) {
+      const answer = await tab.run(board.api["mission.run"], {
+        input: { ...call, command: "new", goal: "a goal", ...placement },
+      });
+      expect(answer).toEqual({
+        kind: "failed",
+        why: "This server cannot start a doer. Choose Home.",
+      });
+    }
+  } finally {
+    await tab.close();
+    await server.close();
+  }
+});
+
 test("the chosen Paseo server goes to mission new with the goal and flags", async () => {
-  const { server, tab } = await joined({});
+  const { server, tab } = await joined({ env: { APP_FAR_DOER: "1" } });
   const made = await tab.run(board.api["mission.run"], {
     input: { ...call, command: "new", goal: "a goal", long: true, host: "srv-far" },
   });
@@ -226,7 +244,9 @@ test("Least busy is off by default even for a direct request", async () => {
 });
 
 test("only Least busy server leaves a new lead unpinned", async () => {
-  const { server, tab } = await joined({ env: { ...process.env, APP_LEAST_BUSY: "1" } });
+  const { server, tab } = await joined({
+    env: { ...process.env, APP_LEAST_BUSY: "1", APP_FAR_DOER: "1" },
+  });
   try {
     const made = await tab.run(board.api["mission.run"], {
       input: { ...call, command: "new", goal: "a goal", long: true, least: true },

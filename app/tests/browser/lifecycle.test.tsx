@@ -120,6 +120,7 @@ const leads = fakeLink(
           hosts: [{ label: "Away", serverId: "srv-far", status: "online", enabled: true }],
         };
       }
+      if (method === "sendAgentMessage") return true;
       const place = places[method];
       if (place) {
         placedAsks.push(`${method} ${JSON.stringify(args[0])}`);
@@ -201,6 +202,7 @@ const api = board.api({
       run: () => {
         if (configDown.length > 0) throw new Error("the config is away");
         return {
+          farDoer: true,
           projects: [
             { name: "tools", dir: "/dev/tools" },
             { name: "mission", dir: "/dev/mission" },
@@ -225,7 +227,13 @@ const api = board.api({
     "doer.run": operation({
       label: "test.lifecycle.doer",
       input: boardApi["doer.run"].input,
-      run: () => ({ kind: "failed", why: "not here" }) as const,
+      run: () =>
+        ({
+          kind: "ran",
+          code: 0,
+          err: "",
+          out: "doer worker of mission/fresh: model claude",
+        }) as const,
     }),
     "mission.run": operation({
       label: "test.life.run",
@@ -400,7 +408,7 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   expect(went).toEqual([]);
 
   // A lead at work: stop and retire, after a yes; its turn stops first, then the mission retires.
-  expect(lead("busy").textContent).toContain("The lead works");
+  expect(lead("busy").textContent).toContain("Actions");
   await pick(lead("busy"), "Stop and retire");
   await expect.poll(() => sure().textContent).toContain("Stop and retire mission/busy?");
   await click(button(sure(), "Stop and retire"));
@@ -435,9 +443,6 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
     const goalBox = box.querySelector<HTMLTextAreaElement>('[name="goal"]');
     if (!slugBox || !goalBox) throw new Error("no fields");
     await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
-    // no doer with it (doer-controls D: create.test.tsx tests the Doer)
-    const doerBox = box.querySelector<HTMLInputElement>('[name="doer"]');
-    if (doerBox?.checked) await click(doerBox);
     await userEvent.fill(goalBox, "  a goal  ");
 
     await act(async () => box.requestSubmit());

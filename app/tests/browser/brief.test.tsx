@@ -97,9 +97,8 @@ test("a lead: the foot's menu is Stop and Retire; Stop, after a yes, stops a run
     missions: [mission("busy", [leg("build", "now")]), mission("calm", [leg("build", "now")])],
     leads: { busy: "running", calm: "idle" },
   });
-  await expect
-    .poll(() => foot(element).textContent, { timeout: 10_000 })
-    .toContain("The lead works");
+  await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain("Actions");
+  expect(foot(element).textContent).not.toContain("The lead works");
   expect(words(foot(element))).toEqual(["Actions"]);
   expect(document.querySelector("[aria-label='All legs'], [aria-label='Progress']")).toBeNull();
   await click(named(foot(element), "Actions"));
@@ -113,7 +112,8 @@ test("a lead: the foot's menu is Stop and Retire; Stop, after a yes, stops a run
   await act(() =>
     router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "calm" } }),
   );
-  await expect.poll(() => foot(element).textContent).toContain("The lead waits");
+  await expect.poll(() => foot(element).querySelector("[data-lead-status=idle]")).toBeTruthy();
+  expect(foot(element).textContent).not.toContain("The lead waits");
   await click(named(foot(element), "Actions"));
   await expect.poll(items).toEqual(["Stop", "Retire"]);
   expect(named(menu(), "Stop")?.getAttribute("aria-disabled")).toBe("true");

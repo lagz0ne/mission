@@ -22,12 +22,12 @@ import { placement } from "./placement";
 // is on the board (board.missions has it; the menu is made from it). A board slow to show it says so, and the human
 // can open it anyway. A shut dialog does not stop it.
 
-/** The steps of a new mission, in order; "doer" only when the dialog's Doer is on (doer-controls D). */
+/** Every new mission waits for its lead, doer and board entry. */
 export const makeSteps = ["new", "lead", "doer", "board"] as const;
 
 export type MakeStep = (typeof makeSteps)[number];
 
-/** How long a step may wait before the dialog says so, and offers to open the mission anyway. */
+/** How long a step may wait before the dialog explains the delay. */
 export const slowMs = 90_000;
 
 /**
@@ -56,7 +56,7 @@ export type Making = {
     goal: string;
     from?: string;
     known: string[];
-    doer?: Record<string, string>;
+    doer: Record<string, string>;
     server?: string;
     lead?: string;
     name?: string;
@@ -70,8 +70,6 @@ export type Making = {
   failed: boolean;
   said: Ran | null;
   slow: boolean;
-  /** the dialog's Doer was on: a doer starts once its lead is there (its step shows) */
-  doer: boolean;
 };
 
 export const leastBusy = ":least";
@@ -118,8 +116,8 @@ const asked = z.object({
   host: z.optional(z.string()),
   /** The scratch chat it is for: its lead gets that chat once it is up (hand-over.ts). */
   from: z.optional(z.string()),
-  /** A doer to start once the lead is there (doer-controls D); none: no doer. */
-  doer: z.optional(doerAsk),
+  /** Older tabs omitted the picks when the switch was off. Use defaults then. */
+  doer: z.optional(z.union([doerAsk, z.literal(false)])),
 });
 
 /** Moves the mission being made on to a step, if it is still the one being made: the last step's time is kept. */
@@ -561,7 +559,7 @@ const assignment = operation({
       const refused = () => doerRefused.run({ input: { key, result } });
       if (refused()) {
         return {
-          why: `${result.err.trim()}\nThe mission is made: Actions can start a doer.`,
+          why: `${result.err.trim()}\nThe mission is made. No doer started. Retry here or start a doer in Actions.`,
           retry: true,
         };
       }
@@ -698,7 +696,7 @@ const waitReady = operation({
     known: z.array(z.string()),
     host: z.optional(z.string()),
     goal: z.string(),
-    doer: z.optional(doerAsk),
+    doer: doerAsk,
     from: z.optional(z.string()),
   }),
   depends: {
@@ -725,10 +723,7 @@ const waitReady = operation({
       stepTo.run({ input: { project, slug, step, failed: false } });
       return waitStep.run({ input: { project, slug, step, known, host: input.host } });
     };
-    const prepare = (
-      lead?: Pick<Agent, "id" | "workspaceId" | "createdAt">,
-    ): Finish | undefined => {
-      if (!doer || !lead) return;
+    const prepare = (lead: Pick<Agent, "id" | "workspaceId" | "createdAt">): Finish => {
       return {
         project,
         slug,
@@ -747,14 +742,13 @@ const waitReady = operation({
     let finish = making.get()?.finish;
     if (!finish) {
       const out = await wait("lead");
-      if (out.kind === "let go") return complete();
+      if (out.kind === "let go" || !out.lead) return;
       finish = prepare(out.lead);
     }
 
-    if (finish) {
-      stepTo.run({ input: { project, slug, step: "doer", failed: false } });
-      if (!(await startDoer.run({ input: finish }))) return;
-    }
+    stepTo.run({ input: { project, slug, step: "doer", failed: false } });
+    if (!(await startDoer.run({ input: finish }))) return;
+
     const listed = await wait("board");
     if (listed.kind === "let go") return complete();
 
@@ -849,7 +843,6 @@ export const checkLead = operation({
         if (!next.lead) {
           next = { ...next, lead: seen.agent.id };
           d.making.set({ ...now, pick: next, failed: false, said: null });
-          if (!pick.doer) d.stepTo.run({ input: { ...input, step: "board", failed: false } });
         }
         if (seen.ready) result.resolve({ lead: seen.agent, server: seen.server });
       };
@@ -865,7 +858,6 @@ export const checkLead = operation({
       return sent?.kind === "handed";
     };
     const assign = async (lead: Agent, server?: string) => {
-      if (!pick.doer) return true;
       const finish = now.finish ?? {
         project,
         slug,
@@ -1030,6 +1022,7 @@ export const newRefused = operation({
     };
 
     if (result.kind === "failed") {
+      if (result.why === "This server cannot start a doer. Choose Home.") return true;
       if (result.why === "Least busy server is off. Choose Home or a named server.") return true;
       return (
         slug === "reporter" && result.why === "The reporter name is reserved for Project chat."
@@ -1070,16 +1063,18 @@ export const newMission = operation({
     { input, clock },
   ) => {
     // the scratch chat it is for stays here: mission new is asked only for the mission
-    const { from, doer, ...asking } = input;
+    const { from, doer: picks, ...asking } = input;
+    const doer = picks || {};
     const { project, slug } = asking;
-    if (making.get()?.pick) {
+    const pendingSetup = () => making.get()?.pick || making.get()?.finish;
+    if (pendingSetup()) {
       return { project, slug, kind: "failed" as const, why: "Check the existing request first." };
     }
 
     // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them. A Start before
     // the tab has Paseo's list (just after the app opens) notes none, so an old lead could pass the step then.
     const known = [...roster.known(), ...[...far.get()].map((one) => one.agent.id)];
-    const checking = () => asking.least || (asking.host && doer);
+    const checking = () => asking.least || asking.host;
     const pending = { project, slug, known, from, goal: asking.goal, doer, server: asking.host };
     making.set({
       project,
@@ -1090,7 +1085,6 @@ export const newMission = operation({
       failed: false,
       said: null,
       slow: false,
-      doer: doer !== undefined,
       revision: draft.get().revision,
       pick: checking() ? pending : undefined,
     });
@@ -1166,6 +1160,11 @@ export const openAnyway = operation({
   input: mission,
   depends: { making: making.controller, open: newOpen.controller, completeDraft, go },
   run: ({ making, open, completeDraft, go }, { input }) => {
+    const now = making.get();
+    if (now?.project !== input.project || now.slug !== input.slug) return;
+    const failed = () => now.step === "doer" && now.failed && now.finish && !now.finish.check;
+    if (now.step !== "board" && !failed()) return;
+
     completeDraft.run({});
     making.set(null);
     open.set(false);
