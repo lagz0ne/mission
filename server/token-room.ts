@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import type { PortUsage } from "mission-core/types.ts";
+import type { Host, PortUsage } from "mission-core/types.ts";
 
 export function roomFile(env: NodeJS.ProcessEnv): string {
   const data = env.XDG_DATA_HOME || (env.HOME && join(env.HOME, ".local/share"));
@@ -60,3 +60,23 @@ export async function withTokenRoom(file: string, keys: Map<string, string>, usa
     return extra.length ? [...(usage ?? []), ...extra] : usage;
   } catch { return usage; }
 }
+
+// Match the host route budget. A late mode list can be omitted, but a profile identifies a login.
+export const PROFILES_MS = 20_000;
+export async function within<T>(read: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([read, new Promise<null>(done => {
+      timer = setTimeout(() => done(null), ms);
+      (timer as unknown as { unref?: () => void }).unref?.();
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+export const startRoom: NonNullable<Host["tokenRoom"]> = async (port, rotation, usage, now) => {
+  const file = roomFile(process.env);
+  if (!file || !port.rotationProfiles) return usage;
+  const ids = [...rotation.accounts, ...(rotation.fallback ?? [])];
+  const profiles = await within(port.rotationProfiles(ids).catch(() => null), PROFILES_MS);
+  return profiles ? withTokenRoom(file, profiles.keys, usage, now) : usage;
+};

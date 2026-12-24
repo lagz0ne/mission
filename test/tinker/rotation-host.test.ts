@@ -38,7 +38,7 @@ test("start --host picks the account with room on that host: its accounts, its u
     spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
     spawnSync("git", ["clone", "-q", origin, proj]);
     mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
-    for (const s of ["pick", "beat", "allout", "noread", "nolist"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
+    for (const s of ["tokenpick", "pick", "beat", "allout", "noread", "nolist"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
     git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
     spawnSync("git", ["clone", "-q", origin, bRepo]);
     const cfgFile = join(dir, "config.json");
@@ -73,6 +73,22 @@ test("start --host picks the account with room on that host: its accounts, its u
     const providerOf = (title: string): string => String(loadState(bState).calls.find((c) => c.op === "run" && c.title === title)?.provider ?? "");
 
     // claude is full on B, claude-z is not on B, claude-c stopped on its limit there: claude-b, though the home says it is full
+    bUsage = [];
+    b.rotationProfiles = async () => ({ bases: {}, keys: new Map([["claude", "tok:b"]]) });
+    writeFileSync(join(dir, "account-probes.json"), JSON.stringify({ probes: [
+      { key: "tok:b", at: at(0), windows: [{ id: "5h", usedPct: 97, resetsAt: at(2) }] },
+    ] }));
+    const prior = process.env.APP_STATE_DIR;
+    process.env.APP_STATE_DIR = dir;
+    const token = await run("start", "gamma/tokenpick", "--host", "hostb").finally(() => {
+      if (prior === undefined) delete process.env.APP_STATE_DIR;
+      else process.env.APP_STATE_DIR = prior;
+      delete b.rotationProfiles;
+      bUsage = [used("claude", 99, at(2))];
+    });
+    expect(token.code, token.out).toBe(0);
+    expect(providerOf("m: gamma/tokenpick").split("/")[0]).toBe("claude-b");
+
     const s1 = await run("start", "gamma/pick", "--host", "hostb");
     expect(s1.code, s1.out).toBe(0);
     expect(providerOf("m: gamma/pick").split("/")[0]).toBe("claude-b");

@@ -33,6 +33,12 @@ async function start(rotation: object | null, usage: PortUsage[], slug: string, 
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
   const port: PaseoPort = { ...fakePort(STATE, NOW), providerBases: async () => ({ reserve: "codex" }), usage: async () => usage };
+  if (slug === "toknew") {
+    port.rotationProfiles = async () => ({ bases: {}, keys: new Map([["claude", "tok:new"]]) });
+    writeFileSync(join(ROOT, "account-probes.json"), JSON.stringify({ probes: [
+      { key: "tok:new", at: at(0), windows: [{ id: "5h", usedPct: 97, resetsAt: at(1) }] },
+    ] }));
+  }
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
   const app = mission({ cfg: { ...worldConfig(env), cacheDir: `${ROOT}/cache` }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
@@ -43,6 +49,19 @@ async function start(rotation: object | null, usage: PortUsage[], slug: string, 
 }
 
 const rotation = { accounts: ["claude", "claude-b"], switchAt: 95 };
+
+test("mission new skips the first unreported account when its token is at 97%", async () => {
+  const before = process.env.APP_STATE_DIR;
+  try {
+    process.env.APP_STATE_DIR = ROOT;
+    const r = await start(rotation, [], "toknew");
+    expect(r.code).toBe(0);
+    expect(r.provider.split("/")[0]).toBe("claude-b");
+  } finally {
+    if (before === undefined) delete process.env.APP_STATE_DIR;
+    else process.env.APP_STATE_DIR = before;
+  }
+});
 
 test("a new Codex lead and a Codex fallback profile start in auto review", async () => {
   const direct = await start(null, [], "modedirect", undefined, "codex/gpt-5");

@@ -1,4 +1,4 @@
-import { withTokenRoom } from "./token-room.ts";
+import { PROFILES_MS, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
 // Mission's daemon and of each online host linked to it every minute (each daemon has its own accounts), and moves a lead whose account is out to the account with the most room
 // (src/mission/accounts.ts planMoves). A move waits for the lead's running turn (Paseo's switchAgentProvider, queued): a
@@ -67,18 +67,6 @@ export interface KeepAccounts {
 
 /** How long a look waits for the modes of the accounts; past it, a move to another harness takes the target's own mode. */
 const MODES_MS = 5000;
-// Match the host route budget. A late mode list can be omitted, but a profile identifies a login.
-const PROFILES_MS = 20_000;
-async function within<T>(read: Promise<T>, ms: number): Promise<T | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([read, new Promise<null>(done => {
-      timer = setTimeout(() => done(null), ms);
-      timer.unref?.();
-    })]);
-  } finally { clearTimeout(timer); }
-}
-
 /** Starts the keeper; no rotation in the config: it does nothing. look: one look now (the tests call it). */
 export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; close: () => void } {
   const now = o.now ?? Date.now;
