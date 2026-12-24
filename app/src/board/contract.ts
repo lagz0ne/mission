@@ -220,6 +220,7 @@ export const doerRun = z.object({
  */
 export const projectList = z.object({
   least: z.optional(z.boolean()),
+  farDoer: z.optional(z.boolean()),
   projects: z.array(z.object({ name: z.string(), dir: z.string() })),
   parent: z.string(),
 });

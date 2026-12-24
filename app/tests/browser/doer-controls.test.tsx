@@ -35,6 +35,7 @@ const open = (
   doer?: DoerGiven,
   more: {
     clock?: ReturnType<typeof makeTestClock>;
+    farDoer?: boolean;
     host?: string;
     refuses?: string;
     calls?: Record<string, () => unknown>;
@@ -55,6 +56,7 @@ const open = (
     ...(more.calls ? { calls: more.calls } : {}),
     ...(more.leadModes ? { leadModes: more.leadModes } : {}),
     clock: more.clock,
+    farDoer: more.farDoer,
     store: memoryStore(),
   });
 
@@ -437,13 +439,15 @@ test("a refusal says the command's words in the said box, and keeps the brief", 
 
 test("a mission whose lead runs on another host: the doer items are off, and say why", async () => {
   await browser.viewport(1440, 900);
-  const { element, close } = await open(undefined, { host: "far" });
+  const { element, close } = await open(undefined, { host: "far", farLeads: { pair: "idle" } });
   onTestFinished(close);
 
   await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
   await click(actions(element));
   const off = () => menu().querySelector<HTMLElement>("[data-doer-off]");
-  await expect.poll(() => off()?.textContent ?? "").toContain("The lead runs on far");
+  await expect
+    .poll(() => off()?.textContent ?? "")
+    .toContain("The lead runs on far: mission doer runs a doer at home only for now.");
   expect(
     off()?.getAttribute("aria-disabled") ?? off()?.getAttribute("data-disabled"),
   ).not.toBeNull();
@@ -550,6 +554,7 @@ for (const width of [390, 1400]) {
     const { element, doerRan, close, routed } = await openMission("/m/mission/pair", {
       missions: [{ ...mission("pair", [leg("build", "now", "Review the layout")]), host: "far" }],
       farLeads: { pair: "idle" },
+      farDoer: true,
       fill: true,
       timelines: { "far-pair": [] },
       store: memoryStore(),
@@ -578,6 +583,7 @@ test("an unconfirmed remote doer start leaves Actions watching the roster instea
   const { element, close, doerRan, server } = await open(undefined, {
     host: "far",
     farLeads: { pair: "idle" },
+    farDoer: true,
     refuses: "reply lost",
   });
   onTestFinished(close);
@@ -613,6 +619,7 @@ test("a far lead going offline closes the remote doer form without starting anyt
   const { element, close, doerRan, farOut } = await open(undefined, {
     host: "far",
     farLeads: { pair: "idle" },
+    farDoer: true,
   });
   onTestFinished(close);
   await startForm(element);
@@ -628,6 +635,7 @@ test("a lost start can be cleared after two minutes without sending another star
     clock,
     host: "far",
     farLeads: { pair: "idle" },
+    farDoer: true,
     refuses: "reply lost",
   });
   onTestFinished(close);

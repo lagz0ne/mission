@@ -216,6 +216,7 @@ export async function openMission(
   path: string,
   given: {
     clock?: Clock.Handle;
+    farDoer?: boolean;
     missions: Mission[];
     leads?: Record<string, string>;
     reporters?: object[];
@@ -463,7 +464,7 @@ export async function openMission(
       "projects.read": operation({
         label: "test.screen.projects",
         input: boardApi["projects.read"].input,
-        run: () => ({ projects: [], parent: "" }),
+        run: () => ({ projects: [], parent: "", farDoer: given.farDoer }),
       }),
       "project.add": operation({
         label: "test.screen.addProject",

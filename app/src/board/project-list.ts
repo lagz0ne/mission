@@ -10,6 +10,7 @@ import { board } from "./index";
 export type Projects = {
   state: "idle" | "loading" | "done" | "failed";
   least?: boolean;
+  farDoer?: boolean;
   names: readonly string[];
   parent: string;
   /** a project made in this dialog: the mission's project picks it */
@@ -37,6 +38,7 @@ export const readProjects = operation({
         names: got.projects.map((one) => one.name),
         parent: got.parent,
         least: got.least,
+        farDoer: got.farDoer,
       });
       return { kind: "read", count: got.projects.length } as const;
     } catch (error) {

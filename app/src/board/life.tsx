@@ -597,9 +597,22 @@ function FootAsks(props: {
  * keeps 32 px drawn, room round it in the 40 px header row, and a 40 px tap area (as the theme's icon size). It opens the commands over the foot; a pick runs only from the open menu, and one that cannot be undone asks first (FootAsks). While a command
  * runs (the menu has shut by then), it spins and says it is busy, so the human does not pick again.
  */
-function FootMenu({ busy, children }: { busy: boolean; children: ReactNode }) {
+function FootMenu({
+  busy,
+  children,
+  remote,
+}: {
+  busy: boolean;
+  children: ReactNode;
+  remote: boolean;
+}) {
+  const read = useRun(readProjects);
+  const state = useData(projectList, (list) => list.state);
+  const opened = (open: boolean) => {
+    if (open && remote && (state === "idle" || state === "failed")) read.run({ input: {} });
+  };
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={opened}>
       <DropdownMenuTrigger
         aria-busy={busy || undefined}
         render={
@@ -729,7 +742,7 @@ function FootLine(props: {
       <HeadWord retiring={props.retiring} far={props.far} status={status} />
       {/* a retire that runs: nothing to do here until it ends */}
       {props.retiring ? null : (
-        <FootMenu busy={props.busy || props.stopping}>
+        <FootMenu busy={props.busy || props.stopping} remote={Boolean(props.far)}>
           {/* the lead's word whole: the header's line may cut it (a far host out of reach says why here) */}
           <div data-admin-word className="flex max-w-64 px-2.5 py-1.5 [&_*]:whitespace-normal">
             <FootWord retiring={props.retiring} far={props.far} status={status} />
@@ -813,8 +826,12 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
       reach === "on"
     );
   };
+  const enabled = useData(projectList, (list) => list.farDoer);
+  const remote = host || far?.host;
   const doerHost = () => {
     if (host === null) return "The mission is not read yet.";
+    if (remote && !enabled)
+      return "The lead runs on " + remote + ": mission doer runs a doer at home only for now.";
     if (pick.kind === "many") return "More than one lead is listed.";
     if (!host) return far ? "The lead runs on another server. Waiting for its ledger." : "";
 
@@ -1097,6 +1114,7 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
  * off, the fields hide. Named servers use their own catalog. Automatic placement uses the chosen server’s defaults.
  */
 function DoerPart() {
+  const enabled = useData(projectList, (list) => list.farDoer);
   const on = useData(making, (now) => now?.automatic?.doer ?? true);
 
   const engines = useData(enginesDefaults);
@@ -1117,7 +1135,13 @@ function DoerPart() {
       className="group/doer flex flex-col gap-2 border-t pt-4 text-sm"
     >
       <legend className="float-left mb-1">Doer</legend>
-      {engines.kind !== "read" ? (
+      {host && !enabled ? (
+        <p data-doer-off className="clear-left text-xs text-muted-foreground">
+          {host === leastBusy
+            ? "Choose Home to start a doer with the lead."
+            : "The lead runs on another server: mission doer runs a doer at home only for now."}
+        </p>
+      ) : engines.kind !== "read" ? (
         <p data-doer-off className="clear-left text-xs text-muted-foreground">
           The engine defaults are not read yet, so no doer starts with it. Actions can start one
           later.

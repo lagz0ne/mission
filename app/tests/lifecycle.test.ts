@@ -1,6 +1,9 @@
-import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+import { disk } from "@repo/server/disk.ts";
+import { leadTokensFile, tokenStore } from "@repo/server/lead-tokens.ts";
+import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope, operation } from "@tinkered/core";
 import { memory } from "@tinkered/core/testing";
@@ -19,13 +22,24 @@ const fake = new URL("./fixtures/fake-mission.ts", import.meta.url).pathname;
 
 /** A server with the lifecycle on `cli`, and a tab joined to it by the memory transport. */
 async function joined(cli: Partial<Cli>) {
+  const env = {
+    ...process.env,
+    PASEO_AGENT_ID: "a1",
+    APP_FAR_DOER: undefined,
+    MISSION_LEDGER_DIR: tmpdir(),
+    APP_LEDGER_DIR: tmpdir(),
+    MISSION_CONFIG: tmpdir() + "/empty.json",
+    ...cli.env,
+  };
   const life = missionLife({
+    env,
+    host: hostOf({ backend: disk }),
     cli: {
       argv: [process.execPath, fake],
       itemSeconds: 20,
       capSeconds: 60,
-      env: { ...process.env, PASEO_AGENT_ID: "a1" },
       ...cli,
+      env,
     },
   });
   const server = await createScope({
@@ -421,5 +435,49 @@ echo "$* $APP_MISSION_BIN $MISSION_SELF $MISSION_HUMAN [$PASEO_AGENT_ID]"
     await tab.close();
     await server.close();
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the server refuses remote doer commands by default, even before the host step", async () => {
+  const dir = mkdtempSync(tmpdir() + "/doer-");
+  mkdirSync(dir + "/mission");
+  writeFileSync(
+    dir + "/mission/away.jsonl",
+    JSON.stringify({ stream: "-", kind: "step", text: "host: Build Mac" }) + "\n",
+  );
+  tokenStore(leadTokensFile(dir)).mint({
+    mission: "mission/early",
+    serverId: "far",
+    agentId: "remote-lead",
+  });
+
+  for (const flag of [undefined, "0", "1"]) {
+    const { server, tab } = await joined({ env: { MISSION_LEDGER_DIR: dir, APP_FAR_DOER: flag } });
+    try {
+      for (const slug of ["away", "early"]) {
+        for (const command of ["start", "set", "stop"] as const) {
+          const input = {
+            project: "mission",
+            slug,
+            command,
+            ...(command === "start"
+              ? { brief: "Build it" }
+              : command === "set"
+                ? { mode: "auto" }
+                : {}),
+          };
+          const result = await tab.run(board.api["doer.run"], { input });
+          if (flag === "1") expect(result).toMatchObject({ kind: "ran", code: 0 });
+          else
+            expect(result).toMatchObject({
+              kind: "failed",
+              why: expect.stringContaining("home only"),
+            });
+        }
+      }
+    } finally {
+      await tab.close();
+      await server.close();
+    }
   }
 });

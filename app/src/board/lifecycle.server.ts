@@ -1,7 +1,12 @@
+import { farLeadIdOf } from "@repo/server/lead-tokens.ts";
+import { host } from "@repo/src/mission/deps.ts";
+import { readLedger } from "@repo/src/mission/ledger.ts";
 import { capsule, operation, type Operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { boardApi, type Ran } from "./contract";
+import { hostOf } from "./ledgers.server";
+import { configOf, env } from "./page.server";
 
 // A mission's lifecycle from the app: new, start, retire, worktree. The server runs the command line the human runs
 // (`mission`), so a lead starts, a mission retires and a worktree is made through the same core: the same locks, the
@@ -288,6 +293,31 @@ export const runMission = operation({
 /** The words the app's doer commands carry as their why: the ledger says the human did it, from the app. */
 export const doerWhy = "by the human, in the app";
 
+// Do not trust a host supplied by the tab. The CLI consults its active remote lead
+// before the board necessarily has the host step. Refuse on either source while off.
+const remoteDoerOff = operation({
+  label: "lifecycle.remoteDoerOff",
+  input: boardApi["doer.run"].input,
+  depends: { cli, configOf, readLedger, hostOf },
+  run: ({ cli, configOf, readLedger, hostOf }, { input }) => {
+    if (cli.env.APP_FAR_DOER === "1") return false;
+    const { home, raw } = configOf.run();
+    const configured =
+      typeof raw?.ledgerDir === "string" ? raw.ledgerDir : "~/.local/share/mission";
+    const dir = (cli.env.MISSION_LEDGER_DIR || configured).replace(/^~(?=\/|$)/, home);
+    const key = input.project + "/" + input.slug;
+
+    if (farLeadIdOf(dir)(key)) return true;
+    const dirs = new Set([dir, cli.env.APP_LEDGER_DIR]);
+    for (const folder of dirs) {
+      if (!folder) continue;
+      const lines = readLedger.run({ input: folder + "/" + key + ".jsonl" });
+      if (hostOf.run({ input: lines }) !== "here") return true;
+    }
+    return false;
+  },
+});
+
 /**
  * Runs `mission doer start|stop|set <project>/<slug>` as the human, as runMission runs the lifecycle (runArgv): start with
  * its brief and --why; stop with its why as its text; set with --why; each with the flags given (--model, --effort,
@@ -296,8 +326,15 @@ export const doerWhy = "by the human, in the app";
 export const runDoer = operation({
   label: "lifecycle.doer",
   input: boardApi["doer.run"].input,
-  depends: { programOf, runArgv },
-  run: ({ programOf, runArgv }, { input }) => {
+  depends: { programOf, runArgv, remoteDoerOff },
+  run: async ({ programOf, runArgv, remoteDoerOff }, { input }): Promise<Ran> => {
+    if (remoteDoerOff.run({ input })) {
+      return {
+        kind: "failed",
+        why: "The lead runs on another server: mission doer runs a doer at home only for now.",
+      };
+    }
+
     const flags = (
       [
         ["--model", input.model],
@@ -328,6 +365,6 @@ export const runDoer = operation({
  */
 export const missionLife = capsule({
   label: "lifecycle",
-  config: { cli: cli.required },
+  config: { cli: cli.required, host: host.required, env: env.required },
   exports: { run: runMission, doer: runDoer },
 });

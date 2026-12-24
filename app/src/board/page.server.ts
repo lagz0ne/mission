@@ -10,7 +10,7 @@ import { boardApi } from "./contract";
 // it, so a change to the config needs no restart.
 
 /** The env the server runs with: where the config file is (MISSION_CONFIG, XDG_CONFIG_HOME, HOME). */
-const env = tag<Record<string, string | undefined>>({ label: "page.env" });
+export const env = tag<Record<string, string | undefined>>({ label: "page.env" });
 
 /** The folder of the ledgers the board reads: one folder per project, one `<slug>.jsonl` per mission. */
 const ledgers = tag<string>({ label: "page.ledgers" });
@@ -182,6 +182,7 @@ export const projectsOf = operation({
         .map(([name, dir]) => ({ name, dir }))
         .sort((a, b) => a.name.localeCompare(b.name)),
       parent: most[0],
+      ...(env.APP_FAR_DOER === "1" ? { farDoer: true } : {}),
       ...(env.APP_LEAST_BUSY === "1" ? { least: true } : {}),
     };
   },

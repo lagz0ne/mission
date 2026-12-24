@@ -115,6 +115,7 @@ function refusal(slug: string) {
 }
 
 let enableLeast = true;
+let enableFarDoer = true;
 let buildStatus = "online";
 let lastTarget: string | undefined;
 
@@ -152,6 +153,7 @@ const api = board.api({
         projects: [{ name: "mission", dir: "/dev/mission" }],
         parent: "/dev",
         least: enableLeast,
+        farDoer: enableFarDoer,
       }),
     }),
     "project.add": operation({
@@ -1827,14 +1829,15 @@ for (const [slug, width] of [
 
 test("a named server going offline before Start never turns the request into Home", async () => {
   const { element, page, server, tab } = await mount();
-  enableLeast = false;
+  enableLeast = enableFarDoer = false;
   const before = asked.length;
   try {
     await open(element);
     const host = () => form()?.querySelector<HTMLSelectElement>("select[name=host]");
     await expect.poll(() => host()?.options.length).toBe(2);
     await userEvent.selectOptions(host() ?? document.body, "far-id");
-    await expect.poll(() => doerPart()?.querySelector("[name=doer]")).not.toBeNull();
+    await expect.poll(() => doerPart()?.textContent).toContain("at home only");
+    expect(doerPart()?.querySelector("[name=doer]")).toBeNull();
 
     buildStatus = "offline";
     await act(async () => {
@@ -1858,7 +1861,7 @@ test("a named server going offline before Start never turns the request into Hom
       .toEqual(['new mission/auto-taken "Build on the Mac"']);
     expect(lastTarget).toBe("far-id");
   } finally {
-    enableLeast = true;
+    enableLeast = enableFarDoer = true;
     buildStatus = "online";
 
     await act(async () => page.unmount());

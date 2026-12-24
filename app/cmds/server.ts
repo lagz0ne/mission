@@ -24,8 +24,8 @@ import { inspectServer } from "@/inspect/inspect.server";
 import { accountAdd, tokenReplace } from "@/paseo/account-add.server";
 import { accountBook } from "@/paseo/account-book.server";
 import { accountMove, accountWork } from "@/paseo/account-move.server";
-import { accountRetire } from "@/paseo/account-retire.server";
 import { accountProbe, accountProbes } from "@/paseo/account-probe.server";
+import { accountRetire } from "@/paseo/account-retire.server";
 import { accountChange } from "@/paseo/accounts.server";
 import { attachment } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
@@ -159,7 +159,11 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   // A mission's lifecycle (new, start, retire, worktree): the server runs the command line the human runs
   // (APP_MISSION_BIN, else `mission` where the user has it). Each line it says is an item done: it is stopped when it
   // goes quiet for 120 s (a worktree's setup can take long, and says its line when done), or after runCapSeconds.
-  const life = missionLife({ cli: { argv: [], itemSeconds: 120, capSeconds: runCapSeconds, env } });
+  const life = missionLife({
+    env,
+    host: hostOf({ backend: disk }),
+    cli: { argv: [], itemSeconds: 120, capSeconds: runCapSeconds, env },
+  });
   // Paseo: the server holds the one link to the daemon (`PASEO_URL`, or Mission's own when the config file says
   // "daemon": "own"); tabs get what they need.
   const daemonSide = paseoServer({ url: { ...defaults, ...env }.PASEO_URL, env });

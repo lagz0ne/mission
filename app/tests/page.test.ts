@@ -283,6 +283,13 @@ test("the config's projects, and a new one put in it: the rest of the file kept;
   await enabled.tab.close();
   await enabled.server.close();
 
+  const far = await joined(root, { MISSION_CONFIG: config, HOME: home, APP_FAR_DOER: "1" });
+  const flags = await far.tab.run(board.api["projects.read"], { input: {} });
+  expect(flags.farDoer).toBe(true);
+  expect(flags.least).toBeUndefined();
+  await far.tab.close();
+  await far.server.close();
+
   const none = await joined(root, { MISSION_CONFIG: `${root}/none.json`, HOME: home });
   expect(await none.tab.run(board.api["projects.read"], { input: {} })).toEqual({
     projects: [],
