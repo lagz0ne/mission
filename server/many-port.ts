@@ -136,10 +136,10 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
       return memberOf.get(p)?.serverId ?? "";
     },
     // a move goes to the daemon that holds the agent
-    switchProvider: async (id, to, text) => {
+    switchProvider: async (id, to, text, messageId) => {
       const p = await agentAt(id);
       if (!p.switchProvider) throw new Error("this daemon cannot move an agent to another provider");
-      return p.switchProvider(id, to, text);
+      return p.switchProvider(id, to, text, messageId);
     },
   };
   const offline = (): string[] => [...down];

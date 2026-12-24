@@ -1,5 +1,6 @@
+import { RecoveryRefused } from "../server/recovery-receipt.ts";
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { keepAccounts } from "../server/rotation.ts";
@@ -32,7 +33,7 @@ function world(host = "home") {
   (host === "home" ? home : far).push(a);
   const creds = doerCredentials(dir);
   if (host !== "home") creds.issue({ mission: "p/m", agentId: id, createdAt: at, serverId: host });
-  const events: any[] = [];
+  const events: any[] = [], logs: string[] = [];
   const f = { listed: true, full: true, fail: false, installed: ["claude","other"], modes: ["auto-review"], target: 10 };
   const port = (name: string, rows: PortAgent[]) => ({
     queued: async () => false, agents: async () => structuredClone(rows), workspaces: async () => [{ id: "w", dir }],
@@ -40,14 +41,14 @@ function world(host = "home") {
     providerModes: async () => ({ other: f.modes, claude: ["auto"] }),
     usage: async () => ["claude","other"].map((account, i) => ({ id: account, status: "available", error: "",
       windows: [{ id: "5h", usedPct: i ? f.target : f.full ? 97 : 10, resetsAt: "" }] })),
-    switchProvider: async (to: string, opts: object, text: string) => { if (f.fail) throw Error("offline"); events.push({ name, to, opts, text }); },
-    send: async (to: string, text: string, opts: object) => { if (f.fail) throw Error("offline"); events.push({ name, to, opts, text }); },
+    switchProvider: async (to: string, opts: object, text: string) => { if (f.fail) throw new RecoveryRefused("offline before dispatch"); events.push({ name, to, opts, text }); },
+    send: async (to: string, text: string, opts: object) => { if (f.fail) throw new RecoveryRefused("offline before dispatch"); events.push({ name, to, opts, text }); },
   }) as unknown as PaseoPort;
   const local = port("home", home), linked = port("srv", far);
-  const keeper = () => keepAccounts({ cfg, now: () => now, everyMs: 0, ports: async () => ({
+  const keeper = () => keepAccounts({ cfg, say: line => logs.push(line), now: () => now, everyMs: 0, ports: async () => ({
     listed: f.listed, ports: [{ id: "home", name: "home", port: local }, { id: "srv", name: "remote", port: linked }], close: async () => {},
   }) });
-  return { a, lead, cfg, f, dir, home, far, local, linked, creds, row, page, ledger, keeper, events };
+  return { a, lead, cfg, f, dir, home, far, local, linked, creds, row, page, ledger, keeper, events, logs };
 }
 
 for (const host of ["home","srv"]) test("assigned doer moves only on its owner and once across retries and restart " + host, async () => {
@@ -186,4 +187,97 @@ test("the common fallback preserves review, never promotes Codex default permiss
       expect(w.events[0].opts).toMatchObject({ mode: "auto", provider: "claude", model: null });
     }
   }
+});
+
+for (const host of ["home", "srv"]) test("unknown acceptance survives restart, empty queue and turn changes until provider evidence " + host, async () => {
+  const w = world(host), port = host === "home" ? w.local : w.linked;
+  let attempts = 0;
+  port.switchProvider = async () => { attempts++; throw new Error("timeout"); };
+  await w.keeper().look();
+  await w.keeper().look();
+  w.a.lastUserMessageAt = new Date(now + 3000).toISOString();
+  await w.keeper().look();
+  expect(attempts).toBe(1);
+  expect(w.logs.join(" ")).toContain("unconfirmed");
+  w.a.provider = "other"; w.a.mode = "auto-review";
+  await w.keeper().look();
+  expect(w.logs.join(" ")).toContain("confirmed");
+  // A later turn, back on the original account, is a distinct exhaustion event.
+  w.a.provider = "claude"; w.a.mode = "auto"; w.a.lastUserMessageAt = new Date(now + 10000).toISOString();
+  await w.keeper().look();
+  expect(attempts).toBe(2);
+});
+
+test("a crash between daemon acceptance and receipt commit leaves restart-safe intent", async () => {
+  const w = world();
+  let dispatched = 0, intent = "", file = "";
+  w.local.switchProvider = async (_id, _opts, _text, messageId) => {
+    dispatched++;
+    file = join(w.dir, "p", readdirSync(join(w.dir, "p")).find(n => n.endsWith(".tmp"))!);
+    intent = readFileSync(file, "utf8");
+    expect(JSON.parse(intent).event).toBe(messageId);
+  };
+  await w.keeper().look();
+  expect(dispatched).toBe(1);
+  expect(JSON.parse(intent)).toMatchObject({ version: 1, target: "other", mode: "auto-review" });
+  // Reconstruct exactly the filesystem snapshot taken inside the RPC.
+  rmSync(file.slice(0, -4));
+  writeFileSync(file, intent);
+  w.a.updatedAt = new Date(now + 60000).toISOString();
+  await w.keeper().look();
+  expect(dispatched).toBe(1);
+  expect(w.logs.some(s => s.includes("unconfirmed"))).toBe(true);
+  w.a.provider = "other"; w.a.mode = "auto-review";
+  await w.keeper().look();
+  expect(readFileSync(file.slice(0, -4), "utf8")).toEqual(intent);
+});
+
+test("only the client's explicit refusal and a verified preflight failure permit another switch", async () => {
+  const { portOn } = await import("../server/daemon-port.ts");
+  const { AgentProviderSwitchError } = await import("@getpaseo/client/internal/daemon-client-core");
+  for (const outcome of ["preflight","refused","timeout","generic"]) {
+    const w = world(), ids: string[] = [];
+    let enabled = outcome !== "preflight";
+    w.local.switchProvider = portOn({
+      getLastServerInfoMessage: () => ({ features: { providerSwitching: enabled, agentMessageQueue: true } }),
+      switchAgentProvider: async (_id: string, { messageId }: { messageId: string }) => {
+        ids.push(messageId);
+        if (ids.length === 1) {
+          if (outcome === "refused") throw new AgentProviderSwitchError("refusal");
+          if (outcome === "timeout") throw Error("timeout");
+          if (outcome === "generic") throw Object.assign(Error("switchAgentProvider rejected"), { name: "AgentProviderSwitchError" });
+        }
+      },
+    }).switchProvider!;
+    await w.keeper().look();
+    enabled = true;
+    await w.keeper().look();
+    await w.keeper().look();
+    expect(ids.length, outcome).toBe(outcome === "refused" ? 2 : 1);
+    expect(new Set(ids).size).toBe(1);
+    expect(ids[0]).toMatch(/^[0-9a-f]{64}$/);
+  }
+});
+
+test("a receipt is tied to the turn, independent of changing token counts or update times", async () => {
+  const w = world();
+  w.a.activeTurnId = "original";
+  await w.keeper().look();
+  w.a.lastUserMessageAt = new Date(now).toISOString();
+  w.a.updatedAt = new Date(now).toISOString();
+  await w.keeper().look();
+  expect(w.events).toHaveLength(1);
+  w.a.activeTurnId = "later";
+  await w.keeper().look();
+  expect(w.events).toHaveLength(2);
+});
+
+test("a provisional legacy receipt stays visible and prevents replay", async () => {
+  const w = world();
+  const { createHash } = await import("node:crypto");
+  const file = join(w.dir, "p", "m.heal-" + createHash("sha256").update(JSON.stringify(id)).digest("hex") + ".tmp");
+  writeFileSync(file, "a".repeat(64));
+  await w.keeper().look();
+  expect(w.events).toEqual([]);
+  expect(w.logs.some(s => s.includes("unconfirmed"))).toBe(true);
 });

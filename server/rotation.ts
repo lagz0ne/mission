@@ -1,5 +1,5 @@
 import { bornDoer } from "../shared/doer-slots.ts";
-import { candidate, recover, safePlan } from "./doer-heal.ts";
+import { candidate, observeRecovery, recover, safePlan } from "./doer-heal.ts";
 import { PROFILES_MS, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
 // Mission's daemon and of each online host linked to it every minute (each daemon has its own accounts), and moves a lead whose account is out to the account with the most room
@@ -178,7 +178,12 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     }
     // Doers need more evidence than a lead. Use the same planners and host limits,
     // but keep their pending switches, resume messages and retries independent.
-    const doers = agents.filter(a => candidate(a) && ours(a) && ids.includes(a.provider!));
+    const doers: PortAgent[] = [];
+    for (const a of agents) {
+      if (a.labels.role !== "doer" || !bornDoer(a.metadata?.mission)) continue;
+      if (await observeRecovery(c, key, a, line => o.say?.(line))) continue;
+      if (candidate(a) && ours(a) && ids.includes(a.provider!)) doers.push(a);
+    }
     if (!routes.length || !doers.length || !have || !usage || profiles === null) return done;
     const check = await createScope({ capsules: [p] }).ready;
     try {
@@ -212,7 +217,10 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
           }, current);
           if (result && "to" in result) done.push(result);
           if (result) o.say?.("accounts: recovered doer " + a.id.slice(0,7) + " on " + name);
-        } catch { o.say?.("accounts: doer " + a.id.slice(0,7) + " on " + name + " waits for verified recovery"); }
+        } catch {
+          if (!await observeRecovery(c, key, a, line => o.say?.(line)))
+            o.say?.("accounts: doer " + a.id.slice(0,7) + " on " + name + " waits for verified recovery");
+        }
       }
     } finally { await check.close(); }
     return done;

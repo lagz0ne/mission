@@ -1,3 +1,4 @@
+import { RecoveryRefused } from "./recovery-receipt.ts";
 import { tokenKeys } from "./token-room.ts";
 import { BeforeCreate } from "../shared/home-launch.ts";
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
@@ -67,6 +68,7 @@ const agentOf = (a: any): PortAgent => ({
   ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}), ...(typeof a.updatedAt === "string" ? { updatedAt: a.updatedAt } : {}),
   ...(typeof a.lastUsage?.contextWindowUsedTokens === "number" ? { contextTokens: a.lastUsage.contextWindowUsedTokens } : {}),
   ...(typeof a.lastUsage?.inputTokens === "number" ? { inputTokens: a.lastUsage.inputTokens } : {}),
+  ...(typeof a.activeTurn?.turnId === "string" ? { activeTurnId: a.activeTurn.turnId } : {}),
   ...(typeof a.lastUserMessageAt === "string" ? { lastUserMessageAt: a.lastUserMessageAt } : {}),
   // its open permission prompts, for mission doer answer
   ...(Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0
@@ -300,9 +302,21 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
       return [p, !r || r.error || !Array.isArray(r.modes) ? [] : r.modes.map((m: any) => String(m?.id ?? ""))];
     })))),
     // after the running turn (queue), so a lead is never moved inside one
-    switchProvider: (id, to, text) => as("Failed to switch provider", async () => {
-      await c.switchAgentProvider(id, { provider: to.provider, model: to.model, modeId: to.mode, thinkingOptionId: to.thinking, text, activeTurnBehavior: "queue" });
-    }),
+    switchProvider: async (id, to, text, messageId) => {
+      if (messageId && c.getLastServerInfoMessage) {
+        const features = c.getLastServerInfoMessage()?.features;
+        if (!features?.providerSwitching || !features.agentMessageQueue) throw new RecoveryRefused("switch unavailable before dispatch");
+      }
+      try {
+        await c.switchAgentProvider(id, { provider: to.provider, model: to.model, modeId: to.mode, thinkingOptionId: to.thinking,
+          text, activeTurnBehavior: "queue", ...(messageId ? { messageId } : {}) });
+      } catch (e) {
+        // The client constructs this class only for a matching response with accepted:false.
+        if (messageId && e instanceof (await import("@getpaseo/client/internal/daemon-client-core")).AgentProviderSwitchError)
+          throw new RecoveryRefused("daemon declined provider switch");
+        throw new Error("Failed to switch provider: " + (e instanceof Error ? e.message : String(e)));
+      }
+    },
     // terminals, as the Paseo app shows them (mission term)
     openTerminal: (r) => as("Failed to create terminal", async () => {
       const made = await c.createTerminal(r.cwd, r.name, undefined, { workspaceId: r.workspaceId, command: r.command, args: r.args });

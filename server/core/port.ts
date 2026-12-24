@@ -28,6 +28,7 @@ export interface PortAgent {
   busy?: boolean;
   /** when the last user message came (Paseo's lastUserMessageAt) */
   lastUserMessageAt?: string;
+  activeTurnId?: string;
   /** the input tokens of its last turn (Paseo's lastUsage.inputTokens): Codex's context size when it gives no other; for
    *  Claude a sum over the turn without cache reads, never a context size */
   inputTokens?: number;
@@ -147,7 +148,7 @@ export interface PaseoPort {
   workspaceHost?(workspace: string): Promise<string>;
   /** moves an agent to another provider (account) after its running turn, with text as its first prompt there (Paseo's
    *  switchAgentProvider: a new session with a handoff of the timeline's tail) */
-  switchProvider?(agentId: string, to: { provider: string; model: string | null; mode: string | null; thinking: string | null }, text: string): Promise<void>;
+  switchProvider?(agentId: string, to: { provider: string; model: string | null; mode: string | null; thinking: string | null }, text: string, messageId?: string): Promise<void>;
 }
 /** One account's usage: "available", or why not (error: its words); each window, how full (null: not said), and when it
  *  resets ("": not said). */

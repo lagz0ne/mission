@@ -1,7 +1,10 @@
 // Recovery is a continuation of an existing assignment. Nothing here creates agents,
 // changes a grant, chooses a workspace or issues a lead instruction.
 import { createHash } from "node:crypto";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, openSync, readFileSync, renameSync } from "node:fs";
+import { dirname } from "node:path";
+import { launchStore } from "./core/launch-store.ts";
+import { RecoveryRefused } from "./recovery-receipt.ts";
 import type { Config, Line, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 import { LIMIT, type Move, type Resume } from "mission-core/accounts.ts";
 import { exactRoster, ordered } from "../shared/doer-slots.ts";
@@ -122,12 +125,56 @@ export function safePlan(a: PortAgent, plan: Plan, c: Config, bases: Record<stri
   return !!wanted && plan.mode === wanted && cap.includes(wanted) && modes[next]?.includes(wanted) === true;
 }
 
+// A .tmp left by the previous keeper also represents a possible dispatch.
+// It has no target information, so only an operator can resolve it.
+const receiptPath = (c: Config, a: PortAgent) => c.ledgerDir + "/" + keyOf(a) + ".heal-" + hash(a.id);
+const binding = (a: PortAgent, host: string) => hash([host, keyOf(a), a.id, a.createdAt, a.workspaceId, a.cwd]);
+const turn = (a: PortAgent) => a.activeTurnId || a.lastUserMessageAt || null;
+const finish = (marker: string, accepted: boolean) => {
+  if (accepted) renameSync(marker + ".tmp", marker);
+  else launchStore.remove(marker + ".tmp");
+  const dir = openSync(dirname(marker), "r");
+  try { fsyncSync(dir); } finally { closeSync(dir); }
+};
+
+// Observe even when the new provider has plenty of room and the planner is idle.
+// An unrelated queue item or a later turn cannot prove that a switch failed.
+export async function observeRecovery(c: Config, host: string, a: PortAgent, say: (s: string) => void) {
+  if (!MISSION.test(keyOf(a)) || !born(a)) return false;
+  const marker = receiptPath(c,a), pending = marker + ".tmp";
+  const info = "accounts: doer " + a.id.slice(0,7) + " of " + keyOf(a) + " on " + host;
+  try {
+    const text = launchStore.read(pending);
+    if (text === null) return false;
+    const record = JSON.parse(text);
+    if (record.version === 1 && record.binding === binding(a, host) && record.target &&
+      record.target === a.provider && record.mode === a.mode && a.status !== "archived") {
+      const release = await flock(c.ledgerDir + "/" + a.labels.project + "/." + a.labels.mission + ".lock", 0, blocked);
+      try {
+        if (launchStore.read(pending) === text) {
+          finish(marker, true);
+          say(info + " switch confirmed by provider and mode");
+        }
+      } finally { await release(); }
+      return true;
+    }
+  } catch { /* malformed or legacy intent, or a concurrent keeper still dispatching */ }
+  say(info + " recovery unconfirmed. Check the original daemon's provider and queue against " + pending + " before any retry.");
+  return true;
+}
+
+function born(a: PortAgent) {
+  const tag = tagOf(a);
+  return a.labels.role === "doer" && tag?.role === "doer" && tag.key === keyOf(a) &&
+    !!a.workspaceId && tag.workspace === a.workspaceId;
+}
+
 export async function recover(c: Config, routes: Route[], host: string, port: PaseoPort, original: PortAgent,
   proposal: Plan, refresh: (rows: Seen[]) => Promise<Plan | undefined>, current: () => boolean) {
   if (!candidate(original) || !host || !routes.some(r => "port" in r && r.id === "home") ||
     routes.some(r => !("port" in r) || !r.id) || new Set(routes.map(r => "id" in r && r.id)).size !== routes.length) return;
   const key = keyOf(original), base = c.ledgerDir + "/" + key, id = original.id;
-  const file = base + ".jsonl", marker = base + ".heal-" + hash(id);
+  const file = base + ".jsonl", marker = receiptPath(c, original);
   const snapshot = async () => (await Promise.all(routes.map(async r => {
     if (!("port" in r) || !r.id) return blocked();
     return (await r.port.agents("all")).map(a => ({ ...a, host: r.id! }));
@@ -135,7 +182,7 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
   const read = () => readFileSync(file, "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l) as Line);
   // Token counts and update times can change on every running turn.
   const identity = (r: PortAgent) => hash([r.id, r.createdAt, r.workspaceId, r.cwd, r.status, r.labels, tagOf(r),
-    r.provider, r.mode, r.model, r.thinking, r.lastUserMessageAt, r.status === "running" ? null : [r.lastError, r.updatedAt]]);
+    r.provider, r.mode, r.model, r.thinking, turn(r), r.status === "running" ? null : [r.lastError, r.updatedAt]]);
   const find = (all: Seen[]) => {
     const a = all.find(r => r.id === id && r.host === host);
     if (!a || !candidate(a) || identity(a) !== identity(original)) return blocked();
@@ -144,10 +191,15 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
   const all = await snapshot(), a = find(all), task = assignment(c, a, all, read());
   if (!task) return;
   const event = hash([key, host, id, a.createdAt, a.provider, a.workspaceId,
-    a.status === "running" ? a.lastUserMessageAt : [a.updatedAt, a.lastError]]);
+    a.status === "running" ? turn(a) : [a.updatedAt, a.lastError]]);
   const sent = () => {
-    try { return readFileSync(marker, "utf8") === event; }
-    catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; return false; }
+    if (launchStore.read(marker + ".tmp") !== null) return true;
+    const receipt = launchStore.read(marker);
+    if (receipt === null) return false;
+    if (/^[0-9a-f]{64}$/.test(receipt)) return receipt === event;
+    const prior = JSON.parse(receipt);
+    if (prior.version !== 1 || !prior.event) return blocked();
+    return prior.event === event;
   };
   if (sent() || !current()) return;
   const plan = await refresh(all.filter(r => r.host === host));
@@ -163,16 +215,25 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
       if (!current() || sent() || task.stamp !== assignment(c, me, fresh, read())?.stamp) return;
       const text = "Mission doer account recovery for " + key + ". Recheck your road, ledger, current instructions and worktree. "
         + "Continue only unfinished, unblocked work still assigned to your id. Stop if ownership changed. Report blockers and proof to your lead.";
-      // Verify receipt storage before dispatch. The daemon deduplicates resume messages by id.
-      writeFileSync(marker + ".tmp", event, { mode: 0o600 });
-      if ("to" in plan) {
-        if (!port.switchProvider) return;
-        await port.switchProvider(id, { provider: plan.to, model: plan.model, thinking: plan.thinking, mode: plan.mode }, text);
-      } else {
-        const receipt = await port.send(id, text, { steer: false, from: "", messageId: event });
-        if (receipt?.deliveryStatus === "failed" || receipt?.deliveryStatus === "rejected") return;
+      if ("to" in plan && !port.switchProvider) return;
+      // Exclusive create and fsync of both file and directory before the RPC.
+      // If the process dies anywhere up to receipt commit, the intent remains.
+      const intent = { version: 1, event, binding: binding(a, host), at: new Date().toISOString(),
+        target: "to" in plan ? plan.to : null, mode: "to" in plan ? plan.mode : null };
+      launchStore.create(marker + ".tmp", JSON.stringify(intent));
+      try {
+        if ("to" in plan) {
+          await port.switchProvider!(id, { provider: plan.to, model: plan.model, thinking: plan.thinking, mode: plan.mode }, text, event);
+        } else {
+          const receipt = await port.send(id, text, { steer: false, from: "", messageId: event });
+          if (receipt?.deliveryStatus === "rejected") throw new RecoveryRefused("resume declined");
+          if (receipt?.deliveryStatus === "failed") throw Error("resume outcome unknown");
+        }
+      } catch (e) {
+        if (e instanceof RecoveryRefused) finish(marker, false);
+        throw e;
       }
-      renameSync(marker + ".tmp", marker);
+      finish(marker, true);
       return { ...plan, text };
     } finally { await unlock(); }
   } finally { await free(); }
