@@ -333,7 +333,7 @@ export const wrapKey = "mission.file.wrap";
 
 /** A choice in the file's bar: a check box that looks like a toggle button. */
 const choice =
-  "inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2.5 text-[0.8rem] font-medium text-muted-foreground select-none hover:bg-muted hover:text-foreground has-checked:bg-muted has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring/50 [&_svg]:size-3.5";
+  "inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2.5 text-[0.8rem] font-medium text-muted-foreground select-none hover:bg-muted hover:text-foreground has-checked:bg-muted has-checked:text-foreground has-focus-visible:inset-ring has-focus-visible:inset-ring-current [&_svg]:size-3.5";
 
 /**
  * A file's text as Paseo's file pane shows it (getpaseo/paseo, file-panels): a Markdown file rendered (its Preview),
