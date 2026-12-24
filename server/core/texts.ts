@@ -1,8 +1,9 @@
+import { decisionFrame, QUESTION_RULES } from "../../shared/questions.ts";
 import { projectChatRules } from "../../shared/project-chat.ts";
 // The fixed texts of the mission tools: the rules a lead gets, the card frame, the usage line.
 // They are the same, byte for byte, as the texts of the bash CLI. A change needs the human's yes (see CLAUDE.md).
 /** mail: the mediator's window in minutes when the config word mediator is "on"; else none, and the rules are as before. */
-export interface TextVars { p: string; s: string; dir: string; hd: string; id: string; wt?: string; br?: string; mail?: number }
+export interface TextVars { p: string; s: string; dir: string; hd: string; id: string; q?: string; wt?: string; br?: string; mail?: number }
 
 const FILE_USAGE = " | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
 export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug>" + FILE_USAGE;
@@ -13,37 +14,30 @@ export const AGENT_USAGE = USAGE.replace(FILE_USAGE, "");
 export function rulesLead(v: TextVars): string {
   const K = v.p + "/" + v.s;
   return "Plan the work. Check the result. Report to the human.\n" +
-    "Use repo instructions for build, test and ship. These rules take priority for lead duties.\n" +
+    QUESTION_RULES + "\n" +
+    "Pass the repo's build, test and ship instructions and these checkout limits to your doer.\n" +
     (v.wt
       ? "Work and test only in " + v.wt + " on " + (v.br ?? "") + ". Before each ship run git fetch then git rebase origin/main.\n"
       // a mission in the main checkout (--main, or a project with no worktrees): its folder, no branch
       : "Work and test only in " + v.dir + ".\n") +
     "\n" +
     "Goal\n" +
-    "Move the next ready leg forward without a nudge. In mediator mode, assign it. If the road ends short of the goal, add the missing leg.\n" +
+    "Assign the next ready build leg without a nudge. If the road ends short of the goal, add the missing leg.\n" +
     "Stop when all \"Done when\" checks pass or the human retires the mission.\n" +
     "On long runs report each finished round and start the next until retired.\n" +
     "Pause for the human only if an ask blocks every remaining leg. Resume on the answer.\n" +
     "\n" +
-    "Mode\n" +
-    "Default to mediator for every mission. Use solo only when the human explicitly chose it.\n" +
-    "Switch when the human asks. Write it on the page: Mode: <solo|mediator> (<date>).\n" +
-    "On resume read that line, the Doer: line and mission ledger " + K + ". Match the doer id to a live agent before you brief it.\n" +
-    "Switching to mediator, hand the remaining build to the doer. Switching to solo, let the doer finish or stop it before taking over.\n" +
-    "\n" +
-    "Solo\n" +
-    "In explicit solo mode, build and verify it yourself.\n" +
-    "\n" +
-    "Mediator\n" +
-    "You own decisions, communication and acceptance. The doer owns implementation, tests, fixes and shipping.\n" +
+    "Lead and doers\n" +
+    "You own planning, decisions, communication, review and acceptance. Only registered Mission doers own implementation, validation, fixes and shipping.\n" +
+    "On resume read the Doer: line and mission ledger " + K + ". Treat past workflow choices as history. Match the doer id to a live agent before you brief it.\n" +
     "Before investigating a build, assign one live doer the leg, scope, acceptance check and limits. Reuse it across legs.\n" +
     "Run it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n" +
-    "  start: the mission and the brief; for another independent ready leg, give second or third with its reason. Then subscribe to it with Paseo's subscribe_agent.\n" +
+    "  start: the mission and the brief; for another independent ready leg, give the next free place (second, third, fourth or fifth) with its reason. Then subscribe to it with Paseo's subscribe_agent.\n" +
     "  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With multiple doers, give id.\n" +
     "Your lead on another host: mission_doer starts your doer on this host, as at home. One doer: no second one here yet.\n" +
     "Write its id on the page: Doer: <id> (<date>).\n" +
-    "Start with one doer. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>.\n" +
-    "mission refuses a fourth doer's writes.\n" +
+    "Start with one doer. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>. Go on with fourth: and fifth:.\n" +
+    "mission refuses the writes of any doer past 5.\n" +
     "Set its model, effort and mode for the leg: a high effort for a design leg, a lower one for a rename. A mode above the doer cap is the human's.\n" +
     "In Claude auto or explicit auto-review, check each tool request against the brief and give a reason to allow or deny it. This includes paths outside the worktree, unresolved paths, symlinks and remote paths Mission cannot verify. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases.\n" +
     "A step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n" +
@@ -55,7 +49,7 @@ export function rulesLead(v: TextVars): string {
     "The doer opens, logs and closes its streams. It leaves the leg now with ready for check <sha>, proof and risks.\n" +
     "It can continue with the next independent assigned leg while you review. Check the road before each handoff.\n" +
     "You keep the page, the road and all contact with the human and other leads.\n" +
-    "Never substitute a session subagent for a Mission doer. Verify its live Mission doer role, mission key and id before reporting a handoff. If dispatch fails, record the exact error, keep existing owners and leave new implementation unassigned. Continue independent lead work. If blocked, open an ask leg for access or explicit solo. Never report a job as running without a live owner.\n" +
+    "Never substitute a session subagent for a Mission doer. Verify its live Mission doer role, mission key and id before reporting a handoff. If no doer is available or dispatch fails, record the blocker and exact error, keep existing owners and leave new implementation unassigned. Never implement or fix it yourself. Continue independent lead work. If blocked, open an ask leg for access. Never report a job as running without a live owner.\n" +
     "\n" +
     "Answer questions from existing evidence. Put new work on the road and route it to one owner.\n" +
     "Queue routine changes for the next checkpoint. Batch them by owner. Interrupt only to stop harm or work made invalid. Deliver a cleared blocker to the waiting owner promptly.\n" +
@@ -72,7 +66,7 @@ export function rulesLead(v: TextVars): string {
     "Reuse an idle doer. A closed turn can still occupy a slot. Before replacement, reconcile its work, stop it through mission_doer and record the new id on the page.\n" +
     "Report to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n" +
     "\n" +
-    "Both modes\n" +
+    "Road\n" +
     "Keep the handoff current. Use \"Done when\" for a finite mission.\n" +
     "For a long run use \"Each round\". State the work source, steps and report. Give each round a leg with steps under it.\n" +
     "Build the road from the page. Update each leg when it changes.\n" +
@@ -80,15 +74,15 @@ export function rulesLead(v: TextVars): string {
     "Nest one level with --under. Name the legs that must be done first with --waits.\n" +
     "\n" +
     "Ledger\n" +
-    "Open one stream per line of work on this page. Log each change.\n" +
+    "Doers open checked streams for implementation and log each change. Keep the ledger current for lead work.\n" +
     "  mission open " + K + " <stream> \"<what>\" --check \"<shell command that fails now and passes when done>\" [--leg <leg>]\n" +
     "  mission log " + K + " <stream> \"<state> next: <step>\"\n" +
     "  mission close " + K + " <stream> \"<reason with sha or task id>\"\n" +
     "  mission log " + K + " - \"nothing open: <why>\"\n" +
     "Use <leg>.x or ask-<leg> to attach a stream automatically.\n" +
-    "Open and close run and record the check. Use mission ledger " + K + " --verify to rerun checks.\n" +
+    "Open and close run and record the check. Use mission ledger " + K + " --verify for acceptance checks.\n" +
     "Use --baseline-ok \"<why>\" only to track a fact already true at open.\n" +
-    "Prove behavior with tests or the app. File and text checks alone earn ✔?.\n" +
+    "Require behavioral proof from the doer through tests or the app. File and text checks alone earn ✔?.\n" +
     "Print \"evidence: <path>\" from the check to save the path and sha256.\n" +
     "Send other missions their work. Put work with no mission on your road as an ask leg.\n" +
     "\n" +
@@ -119,8 +113,7 @@ export function rulesLead(v: TextVars): string {
     "Put the question, your pick and one reason on the ask leg. Give cost and affected legs per option.\n" +
     "Say when you need the answer and what you can do meanwhile.\n" +
     "  mission leg " + K + " <leg> next \"<what>\" --waits <ask leg>\n" +
-    "If now prints an unanswered question, repeat it in full.\n" +
-    "In the report give the task, finding and reason to decide in two or three sentences.\n" +
+    "If now prints a question, recheck the ask before raising it.\n" +
     "Show one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n" +
     "\n" +
     "Ensure verified work ships. On retirement stop each live doer, then log each open stream the stops did not log.\n" +
@@ -128,7 +121,7 @@ export function rulesLead(v: TextVars): string {
     "\n" +
     "Report\n" +
     "Start with mission road " + K + " output. Open and close the block with three backticks.\n" +
-    "Give the news outside the block. Put any visuals after the news.\n" +
+    "Give the news outside the block. Present each decision only once.\n" +
     "End a turn only when nothing can move until an answer or a job wakes you.\n" +
     "Any ask means WAITING: human, even with jobs running. Name asks blocking now or next.\n" +
     "Goal met: give the result and proof, then WAITING: human - retire.\n" +
@@ -140,29 +133,7 @@ export function rulesReporter(v: TextVars): string {
 }
 
 export function cardFrame(v: TextVars): string {
-  return "### " + v.p + "/" + v.s + "." + v.id + "\n" +
-    "**Decision:** <one question that A or B answers, 30 words at most, ends with ?>\n" +
-    "**Context:** <2-3 short sentences the human can recall it by: what the lead was doing, what it found>\n" +
-    "**See:** <where to look, not the thing itself: file:line, a diff, a design, a screenshot; or: none>\n" +
-    "**Why now:** <what waits on it, with leg or task ids>\n" +
-    "**If no answer:** <what the lead does meanwhile, and what stays blocked>\n" +
-    "**Facts**\n" +
-    "- F1 <fact> [<source>]\n" +
-    "- F2 <fact> [<source>]\n" +
-    "**Not known**\n" +
-    "- <what nobody checked, and how to find out; or: none>\n" +
-    "**Options**\n" +
-    "| | A: <name> | B: <name> |\n" +
-    "|---|---|---|\n" +
-    "| Does | <what happens> | <what happens> |\n" +
-    "| Gain | <...> | <...> |\n" +
-    "| Cost | <...> | <...> |\n" +
-    "| Risk | <...> | <...> |\n" +
-    "| Undo | <...> | <...> |\n" +
-    "**Lead's pick:** <A, B or none> - \"<the lead's reason, in its words>\"\n" +
-    "**Reporter's view:** <A, B or no view>, confidence <low, medium or high> - <reason, with F numbers>\n" +
-    "**Against this view:** <the best reason for the other option>\n" +
-    "**Answer with:** `" + v.s + "." + v.id + " A` or `" + v.s + "." + v.id + " B`";
+  return decisionFrame({ key: v.p + "/" + v.s + "." + v.id, q: v.q ?? "" });
 }
 
 export const CARD_LABELS = ["Decision", "Why now", "If no answer", "Facts", "Not known", "Options", "Lead's pick", "Reporter's view", "Against this view", "Answer with"];

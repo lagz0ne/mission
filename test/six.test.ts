@@ -53,7 +53,7 @@ describe("leg six: questions that shape the road", () => {
     await run(["leg", K, "data", "ask", "the rejection exports? pick: yes, they feed the eval"]);
     await run(["leg", K, "eval", "next", "the eval", "--waits", "data"]);
     const r = await run(["leg", K, "eval", "now", "the eval"], NOW + 3 * H);
-    expect(r.stdout).toContain("eval waits on data (ask, asked 3h ago): ask the human again now, in full. The question:\n  the rejection exports? pick: yes, they feed the eval\n");
+    expect(r.stdout).toContain("eval waits on data (ask, asked 3h ago): recheck the current ask with mission card. Doers route blockers through the lead. The question:\n  the rejection exports? pick: yes, they feed the eval\n");
     await run(["leg", K, "eval", "next", "the eval"]);
     await run(["leg", K, "data", "done", "the human sent them"]);
     expect((await run(["leg", K, "eval", "now", "the eval"])).stdout).not.toContain("waits on");
@@ -75,7 +75,7 @@ describe("leg six: questions that shape the road", () => {
     buildWorld();
     await run(["leg", K, "data", "ask", "the exports?"]);
     const r = await run(["leg", K, "eval", "now", "the eval", "--waits", "data"], NOW + 2 * H);
-    expect(r.stdout).toContain("eval waits on data (ask, asked 2h ago): ask the human again now, in full. The question:\n  the exports?\n");
+    expect(r.stdout).toContain("eval waits on data (ask, asked 2h ago): recheck the current ask with mission card. Doers route blockers through the lead. The question:\n  the exports?\n");
     await run(["leg", K, "data", "cut", "not needed"]);
     expect(await road(NOW)).not.toContain("shapes:");
     expect((await run(["leg", K, "eval", "now", "the eval"])).stdout).not.toContain("waits on");

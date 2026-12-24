@@ -1,3 +1,4 @@
+import { homeLaunch } from "../../shared/home-launch.ts";
 import { noMail } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
@@ -128,7 +129,7 @@ export const lock = operation({
 /** Says where the lead of this mission is, when another open lead holds it. */
 export const taken = operation({
   label: "lead.taken",
-  depends: { host: host.required, paseo: paseo.required, text, leadsOf },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, leadsOf },
   run: async (d, { input }: Operation.Ctx<{ m: Mission; me: string }>): Promise<boolean> => {
     const { m, me } = input, t = d.text, h = d.host.get();
     // a lead on another host holds a token until it retires: its host may be offline now, and a miss of a read there is
@@ -148,7 +149,10 @@ export const taken = operation({
       return true;
     }
     const P = await d.paseo.get().open();
-    const j = (await d.leadsOf.run({ input: m })).filter((a) => a.status !== "closed" && a.id !== me);
+    const leads = await d.leadsOf.run({ input: m });
+    const launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m);
+    if (!launch.confirm(leads)) throw new Die(launch.message);
+    const j = leads.filter((a) => a.status !== "closed" && a.id !== me);
     if (j.length === 0) return false;
     const names = new Map((await P.workspaces("ls")).map((w) => [w.id, w.name]));
     for (const a of j) {
@@ -221,7 +225,7 @@ export const leadSession = operation({
 export const spawnLead = operation({
   label: "lead.spawn",
   depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount, turnLimits, heartbeatOuts },
-  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string }>): Promise<void> => {
+  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     const w = await d.ws.run({ input: m });
     const P = await d.paseo.get().open();
@@ -239,7 +243,7 @@ export const spawnLead = operation({
     const now = clock.currentTimeMillis();
     // of the daemon that runs the lead: the one that holds its workspace (a port of several daemons holds them all)
     const T = c.rotation && P.workspacePort ? await P.workspacePort(w).catch(() => P) : P;
-    const [usage, agents, have] = c.rotation ? await Promise.all([
+    const [reported, agents, have] = c.rotation ? await Promise.all([
       T.usage ? T.usage().catch(() => null) : null,
       T.agents("all").catch((): PortAgent[] => []),
       // an empty list is a daemon with no account on: none is picked; a read that fails or none to read: not known
@@ -249,6 +253,7 @@ export const spawnLead = operation({
     // daemon of this machine is not checked ("" gives none), nor one whose owner cannot be read
     const probed = c.rotation && P.workspaceHost ? await P.workspaceHost(w).catch(() => "") : "home";
     const limits = c.rotation ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } })] : [];
+    const usage = c.rotation && h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
     const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits, have } });
     // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback ? account.provider : c.lead).split("/")[0] ?? "");
@@ -256,17 +261,22 @@ export const spawnLead = operation({
     if (account.why !== "") h.err(`mission: ${account.why}\n`);
     // a fallback is another account, maybe another harness: it starts on its own defaults
     if (account.fallback) h.err(`mission: every account is out; the lead starts on the fallback ${account.provider}\n`);
-    try { id = await P.run({ workspace: w, provider: account.provider, mode: await startMode(T, w, account.provider, c.mode, account.fallback), thinking: account.fallback ? undefined : m.s === "reporter" ? c.reporterThinking : c.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}) }); }
+    const mode = await startMode(T, w, account.provider, c.mode, account.fallback);
+    const launch = homeLaunch(h.launchStore, c.ledgerDir, m);
+    if (!input.chat) labels.launch = launch.begin(w, gen);
+    try { id = await P.run({ workspace: w, provider: account.provider, mode, thinking: account.fallback ? undefined : m.s === "reporter" ? c.reporterThinking : c.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}) }); }
     catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       h.err(`Error: ${msg}\n`);
       // a daemon older than the client takes no id from the caller
       if (session && !session.dropped && /caller-selected creation IDs/.test(msg)) h.err("mission: the daemon is older than this command line: mission daemon stop, then mission daemon start\n");
-      throw new Die(`paseo run failed for ${m.p}/${m.s}`);
+      const uncertain = labels.launch && !launch.refused(err, labels.launch, w, gen);
+      throw new Die(`paseo run failed for ${m.p}/${m.s}${uncertain ? ". " + launch.message : ""}`);
     }
     // a session the port dropped (the lead went to a daemon Mission does not own) has no MCP server to tell
     if (session && !session.dropped && id !== session.agentId) h.err(`mission: the daemon gave the lead id ${id}, not ${session.agentId}: its MCP server cannot tell who it is\n`);
     if (m.s === "reporter" && !validId(id)) throw new Die(`paseo run failed for ${m.p}/reporter`);
+    if (labels.launch && (!validId(id) || !launch.confirm(await P.agents("ls").catch(() => []), id))) throw new Die(launch.message);
     await d.mtag.run({ input: { m, id, gen, prev, w } });
     h.say(id);
   },
@@ -551,7 +561,7 @@ export const hostStart = operation({
         // config's lead then, as before
         const miss: string[] = [], now = clock.currentTimeMillis();
         if (!T) miss.push("its daemon");
-        const [usage, agents, have] = T ? await Promise.all([
+        const [reported, agents, have] = T ? await Promise.all([
           T.usage ? T.usage().catch(() => { miss.push("its usage"); return null; }) : null,
           T.agents("all").catch((): PortAgent[] => { miss.push("its agents (the usage limits they stopped on)"); return []; }),
           T.providers?.().catch(() => null) ?? null,
@@ -561,6 +571,7 @@ export const hostStart = operation({
         if (T && have?.length) {
           // and the accounts the controller's heartbeats found out there (by its serverId)
           const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } })];
+          const usage = h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
           const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits, have } });
           if (account.why !== "") h.err(`mission: ${account.why}\n`);
           if (account.fallback) h.err(`mission: every account is out on host ${name}; the lead starts on the fallback ${account.provider}\n`);
@@ -674,24 +685,22 @@ export const cmdStart = operation({
     let m = d.split.run({ input: a[0] });
     const rest = a.slice(1), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
     if (given === "" || (at < 0 ? rest.length > 0 : rest.length !== 2)) throw new Die("start takes <project/slug> [--host <name>|here]");
-    // a pin (--host, else the ledger's host note) wins; else a mission with no lead before goes to the least-loaded host
-    const note = d.hostNote.run({ input: m });
-    const pin = given !== null ? (given === "here" ? "" : given) : note.noted ? note.name : null;
-    const fresh = pin === null && (await d.startFresh.run({ input: { m, isNew: false } }));
-    const place = await d.placeHost.run({ input: { m, pin, fresh } });
-    const onHost = place.name;
-    const free0 = onHost !== "" ? await d.lock.run({ input: m }) : null;
-    if (free0) {
-      try {
+    // startFresh reads the memoized lead list. Its first read must follow the lock.
+    const free = await d.lock.run({ input: m });
+    try {
+      // a pin (--host, else the ledger's host note) wins; else a mission with no lead before goes to the least-loaded host
+      const note = d.hostNote.run({ input: m });
+      const pin = given !== null ? (given === "here" ? "" : given) : note.noted ? note.name : null;
+      const fresh = pin === null && (await d.startFresh.run({ input: { m, isNew: false } }));
+      const place = await d.placeHost.run({ input: { m, pin, fresh } });
+      const onHost = place.name;
+      if (onHost !== "") {
         if (await d.taken.run({ input: { m, me: "" } })) return 1;
         const far = await d.placedLaunch.run({ input: { m, name: onHost, picked: place.picked } });
         if (far !== null) return far;
-      } finally { await free0(); }
-    }
-    const no = await d.noHandoff.run({ input: m });
-    if (no !== "") throw new Die(no);
-    const free = await d.lock.run({ input: m });
-    try {
+      }
+      const no = await d.noHandoff.run({ input: m });
+      if (no !== "") throw new Die(no);
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
       // back to this machine: the note says so, so the next start stays here too
       if (given === "here") d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
@@ -1114,8 +1123,8 @@ export const cmdWorktree = operation({
   },
 });
 
-/** What a long run's lead reads first, before the page: it starts as mediator (mediator-2, the human's yes 12-21). */
-const LONG_WORDS = "Long run. Start as mediator. Repeat until stopped.\n";
+/** What a long run's lead reads first, before the page. */
+const LONG_WORDS = "Long run. Repeat until stopped.\n";
 
 /** new <project/slug> "<goal>" [--main] [--long] [--host <name>]: a mission with no handoff file yet. It works in a worktree of its own in
  *  any git project with origin/main (the setup from the config, or none), unless --main or the config sets the project
@@ -1337,7 +1346,7 @@ export const dirtyOf = operation({
 /** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire },
+  depends: { cfg, lock, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -1348,6 +1357,13 @@ export const cmdRetire = operation({
     d.gate.run({ input: { m, a: { cmd: "retire" } } });
     const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open(), leads = await d.leadsOf.run({ input: m }), ids = leads.map((l) => l.id);
     for (const l of leads) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
+    // Reconcile a late registration before archive makes it invisible.
+    const launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m);
+    if (launch.pending()) {
+      const free = await d.lock.run({ input: m });
+      try { if (!launch.confirm(leads)) throw new Die(launch.message); }
+      finally { await free(); }
+    }
     // a lead on another host: its token goes first, before anything that can fail, so a half retire leaves no lead that
     // counts as live here and holds its claims for good
     const far = h.farLeadOf?.(`${m.p}/${m.s}`) ?? null;
@@ -1485,13 +1501,15 @@ export const cmdReporter = operation({
     if (free === "busy") throw new Die(`${m.p}/reporter is busy. Try again in a minute.`);
     try {
       const P = await d.paseo.get().open();
-      const reuse = existingReporter(await P.agents("all"), m.p, message => { throw new Die(message); });
+      const agents = await P.agents("all"), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m);
+      if (!launch.confirm(agents)) throw new Die(launch.message);
+      const reuse = existingReporter(agents, m.p, message => { throw new Die(message); });
       h.mkdir(hand);
       if (!h.exists(`${hand}/README.md`)) h.write(`${hand}/README.md`, REPORTER_README + "\n");
       if (reuse) { h.say(reuse); return; }
       const { gen, prev } = await d.nextGen.run({ input: m });
       const prompt = projectChatPrompt(m, h.exists(`${hand}/reporter.md`), d.rules.run({ input: m }));
-      await d.spawnLead.run({ input: { m, gen, prev, prompt } });
+      await d.spawnLead.run({ input: { m, gen, prev, prompt, chat: true } });
     } finally { await free(); }
   },
 });

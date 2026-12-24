@@ -77,6 +77,15 @@ test("a remote doer under a home lead writes only while its separate grant and l
       expect(readFileSync(ledger, "utf8")).toBe(held);
       writeFileSync(page, line);
     }
+    // up to five doers, home's and remote ones together; a sixth, or one the page does not name, stops the write
+    const fourth = record("ddddddd4", "home", 5), fifth = record("eeeeeee5", "home", 6);
+    const longer = line + "; fourth: ddddddd4 (12-20) tests; fifth: eeeeeee5 (12-20) bench";
+    for (const [n, text, ok] of [[1, longer.split("; fifth:")[0]!, true], [2, longer, true], [2, longer.split("; fifth:")[0]!, false], [3, longer, false]] as const) {
+      writeFileSync(page, text);
+      roster = [...home, me, ...[fourth, fifth, record("fffffff6", "home", 7)].slice(0, n)];
+      expect(await post("note", note)).toBe(ok);
+    }
+    writeFileSync(page, line);
     roster = [...home, me];
     const stream = (name:string,leg:string,check = "") => JSON.stringify({ kind:"open",stream:name,leg,check,by:"human",text:"work",t:"2026-12-23T00:00:00Z" });
     writeFileSync(ledger, [stream("busy.1","busy"),stream("checked","build","false")].join("\n")+"\n",{flag:"a"});

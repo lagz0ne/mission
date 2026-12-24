@@ -1,3 +1,6 @@
+import { RecoveryRefused } from "./recovery-receipt.ts";
+import { tokenKeys } from "./token-room.ts";
+import { BeforeCreate } from "../shared/home-launch.ts";
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
 // command that needs Paseo, and only once for a call. The plugin keeps one open: the API a plugin gets from Paseo has
 // no schedules, no label change and no receipt for a message, so it cannot give what the paseo CLI gives.
@@ -65,6 +68,7 @@ const agentOf = (a: any): PortAgent => ({
   ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}), ...(typeof a.updatedAt === "string" ? { updatedAt: a.updatedAt } : {}),
   ...(typeof a.lastUsage?.contextWindowUsedTokens === "number" ? { contextTokens: a.lastUsage.contextWindowUsedTokens } : {}),
   ...(typeof a.lastUsage?.inputTokens === "number" ? { inputTokens: a.lastUsage.inputTokens } : {}),
+  ...(typeof a.activeTurn?.turnId === "string" ? { activeTurnId: a.activeTurn.turnId } : {}),
   ...(typeof a.lastUserMessageAt === "string" ? { lastUserMessageAt: a.lastUserMessageAt } : {}),
   // its open permission prompts, for mission doer answer
   ...(Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0
@@ -84,10 +88,10 @@ const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w
 export const clientIdOf = (): string => `mission-${process.pid}-${crypto.randomUUID().slice(0, 8)}`;
 
 /** connectMs: how long the first connect may take (the second daemon of bothDaemons waits less). */
-export async function daemonPort(cfg: Config, env: Record<string, string | undefined> = process.env, connectMs = 5000): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
-  const c = await daemonClient(cfg, env, connectMs);
+export async function daemonPort(cfg: Config, env: Record<string, string | undefined> = process.env, connectMs = 5000, connect = daemonClient): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
+  const c = await connect(cfg, env, connectMs);
   // the client does not connect again by itself: who keeps the port asks "alive" and makes a new one
-  return { port: portOn(c), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
+  return { port: portOn(c, !env.PASEO_HOST), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
 }
 
 /** A host that Mission's daemon is connected to (Settings > Hosts), through a client of that daemon: closing the link
@@ -124,7 +128,12 @@ export async function daemonClient(cfg: Config, env: Record<string, string | und
 }
 
 /** The port over one client of a daemon: a client of the daemon itself, or one routed to a host through it (hostPort). */
-export function portOn(c: any): PaseoPort {
+export function portOn(c: any, localProfiles = false): PaseoPort {
+  const profiles = async (ids: string[]) => {
+    const providers = c.getDaemonConfig ? (await c.getDaemonConfig()).config?.providers ?? {} : {};
+    const bases = Object.fromEntries(Object.entries(providers).flatMap(([id, p]: [string, any]) => (typeof p?.extends === "string" ? [[id, p.extends]] : [])));
+    return { bases, keys: await tokenKeys(providers, ids, localProfiles) };
+  };
   const visible = terminalVisibility((id) => c.fetchWorkspace(id, { timeout: 3000 }), Date.now);
   /** every page of a list */
   const pages = async (fetch: (page: object) => Promise<any>): Promise<any[]> => {
@@ -141,22 +150,30 @@ export function portOn(c: any): PaseoPort {
       .map((e) => e.agent).filter((a) => !a.archivedAt).map(agentOf),
     workspaces: async (view) => (await pages((page) => c.fetchWorkspaces(view === "ls" ? { page } : { filter: { includeBackground: true }, page })))
       .filter((w) => view === "ls" || !w.archivingAt).map(workspaceOf),
-    run: (r) => as("Failed to create agent", async () => {
-      const i = r.provider.indexOf("/"), provider = i === -1 ? r.provider : r.provider.slice(0, i), model = i === -1 ? undefined : r.provider.slice(i + 1);
-      const s = (r as { session?: LeadSession }).session;
-      const w = (await c.fetchWorkspaces({ filter: { query: r.workspace }, page: { limit: 200 } })).entries.find((e: any) => e.id === r.workspace);
-      if (!w) throw new Error(`Workspace not found: ${r.workspace}`);
-      // no callerAgentId: the lead starts as the human, with no parent
-      // Read Mission's named defaults on the daemon actually starting this lead, after rotation.
-      const config = r.labels.role === "lead" && c.getDaemonConfig ? (await c.getDaemonConfig()).config : undefined;
-      if (config?.providers?.[provider]?.enabled === false) throw new Error("Lead profile disabled. Choose an enabled account.");
-      const defaults = config?.agentProfiles?.find((one: { provider: string; id: string }) => one.provider === provider && one.id === "mission-" + provider);
-      const a = await c.createAgent({ provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode, model: model ?? defaults?.model, thinkingOptionId: (!model || model === defaults?.model ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: r.prompt,
-        labels: Object.keys(r.labels).length > 0 ? r.labels : undefined,
-        // the session of a lead on Mission's daemon (src/mission/lead-cmds.ts leadSession); the core's RunRequest has none
-        ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}) });
-      return a.id;
-    }),
+    run: async (r) => {
+      let dispatched = false;
+      try {
+        const i = r.provider.indexOf("/"), provider = i === -1 ? r.provider : r.provider.slice(0, i), model = i === -1 ? undefined : r.provider.slice(i + 1);
+        const s = (r as { session?: LeadSession }).session;
+        const w = (await c.fetchWorkspaces({ filter: { query: r.workspace }, page: { limit: 200 } })).entries.find((e: any) => e.id === r.workspace);
+        if (!w) throw new Error(`Workspace not found: ${r.workspace}`);
+        // no callerAgentId: the lead starts as the human, with no parent
+        // Read Mission's named defaults on the daemon actually starting this lead, after rotation.
+        const config = r.labels.role === "lead" && c.getDaemonConfig ? (await c.getDaemonConfig()).config : undefined;
+        if (config?.providers?.[provider]?.enabled === false) throw new Error("Lead profile disabled. Choose an enabled account.");
+        const defaults = config?.agentProfiles?.find((one: { provider: string; id: string }) => one.provider === provider && one.id === "mission-" + provider);
+        const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode, model: model ?? defaults?.model, thinkingOptionId: (!model || model === defaults?.model ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: r.prompt,
+          labels: Object.keys(r.labels).length > 0 ? r.labels : undefined,
+          // the session of a lead on Mission's daemon (src/mission/lead-cmds.ts leadSession); the core's RunRequest has none
+          ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}) };
+        dispatched = true;
+        const a = await c.createAgent(request);
+        return a.id;
+      } catch (err) {
+        const message = "Failed to create agent: " + (err instanceof Error ? err.message : String(err));
+        throw dispatched ? new Error(message) : new BeforeCreate(message);
+      }
+    },
     // always a behaviour: with none and no sender, Paseo interrupts the running turn and clears its pending permissions
     // (server session.js handleSendAgentMessageRequest: send() with "interrupt", clearPendingPermissions true). "queue" waits for
     // the turn's end; a host below 0.18.2 refuses it with no sender (the client says "Update the Paseo host..."): that error
@@ -268,14 +285,41 @@ export function portOn(c: any): PaseoPort {
     providers: () => as("Failed to list providers", async () =>
       ((await c.getProvidersSnapshot({})).entries ?? []).filter((e: any) => e.enabled !== false).map((e: any) => String(e.provider))),
     // each provider's base in the daemon's config ("extends"): a profile account of claude is claude (idle compaction)
-    providerBases: () => as("Failed to read the daemon config", async () => {
-      const providers = c.getDaemonConfig ? (await c.getDaemonConfig()).config?.providers ?? {} : {};
-      return Object.fromEntries(Object.entries(providers).flatMap(([id, p]: [string, any]) => (typeof p?.extends === "string" ? [[id, p.extends]] : [])));
-    }),
+    providerBases: () => as("Failed to read the daemon config", async () => (await profiles([])).bases),
+    rotationProfiles: profiles,
     // whether messages wait in the agent's queue, or the queue is held (idle compaction sends nothing then)
     queued: (id) => as("Failed to list the agent queue", async () => {
       const q = await c.listAgentQueue(id);
       return q.held === true || (Array.isArray(q.items) && q.items.length > 0);
+    }),
+    // a queued item's id is its messageId (withdraw and promote take it); a delivered one is a user_message in the timeline.
+    // Not found proves nothing: the caller keeps holding.
+    // The queue and the timeline are read independently: either one proves it; a miss in one that read is not proof.
+    // The timeline is paged back to before the intent (since, with an hour's allowance for clock skew), or its start.
+    messageSeen: (id, messageId, since) => as("Failed to look for the message", async () => {
+      const inQueue = async () => {
+        const q = await c.listAgentQueue(id);
+        return Array.isArray(q.items) && q.items.some((i: any) => i?.id === messageId);
+      };
+      const inTimeline = async () => {
+        const floor = since ? Date.parse(since) - 3600e3 : NaN;
+        let page = await c.fetchAgentTimeline(id, { direction: "tail", limit: 200, projection: "projected" });
+        for (const epoch = page.epoch; ;) {
+          const entries: any[] = page.entries ?? [];
+          if (entries.some(e => e.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId))) return true;
+          const oldest = Date.parse(entries[0]?.timestamp ?? "");
+          if (!page.hasOlder || !page.startCursor || (Number.isFinite(floor) && Number.isFinite(oldest) && oldest < floor)) return false;
+          const cursor = page.startCursor;
+          page = await c.fetchAgentTimeline(id, { direction: "before", cursor, limit: 200, projection: "projected" });
+          // A reset history cannot show what was before it; stop rather than loop.
+          if (page.epoch !== epoch || page.staleCursor || page.reset ||
+            (page.startCursor && page.startCursor.seq >= cursor.seq)) return false;
+        }
+      };
+      const [q, t] = await Promise.allSettled([inQueue(), inTimeline()]);
+      if ((q.status === "fulfilled" && q.value) || (t.status === "fulfilled" && t.value)) return true;
+      if (q.status === "rejected" && t.status === "rejected") throw t.reason;
+      return false;
     }),
     // the tail of an agent's timeline, each item's kind and time (idle compaction: when the model last answered)
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () =>
@@ -287,9 +331,21 @@ export function portOn(c: any): PaseoPort {
       return [p, !r || r.error || !Array.isArray(r.modes) ? [] : r.modes.map((m: any) => String(m?.id ?? ""))];
     })))),
     // after the running turn (queue), so a lead is never moved inside one
-    switchProvider: (id, to, text) => as("Failed to switch provider", async () => {
-      await c.switchAgentProvider(id, { provider: to.provider, model: to.model, modeId: to.mode, thinkingOptionId: to.thinking, text, activeTurnBehavior: "queue" });
-    }),
+    switchProvider: async (id, to, text, messageId) => {
+      if (messageId && c.getLastServerInfoMessage) {
+        const features = c.getLastServerInfoMessage()?.features;
+        if (!features?.providerSwitching || !features.agentMessageQueue) throw new RecoveryRefused("switch unavailable before dispatch");
+      }
+      try {
+        await c.switchAgentProvider(id, { provider: to.provider, model: to.model, modeId: to.mode, thinkingOptionId: to.thinking,
+          text, activeTurnBehavior: "queue", ...(messageId ? { messageId } : {}) });
+      } catch (e) {
+        // The client constructs this class only for a matching response with accepted:false.
+        if (messageId && e instanceof (await import("@getpaseo/client/internal/daemon-client-core")).AgentProviderSwitchError)
+          throw new RecoveryRefused("daemon declined provider switch");
+        throw new Error("Failed to switch provider: " + (e instanceof Error ? e.message : String(e)));
+      }
+    },
     // terminals, as the Paseo app shows them (mission term)
     openTerminal: (r) => as("Failed to create terminal", async () => {
       const made = await c.createTerminal(r.cwd, r.name, undefined, { workspaceId: r.workspaceId, command: r.command, args: r.args });

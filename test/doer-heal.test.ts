@@ -1,0 +1,426 @@
+import { RecoveryRefused } from "../server/recovery-receipt.ts";
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { keepAccounts } from "../server/rotation.ts";
+import { doerCredentials } from "../server/remote-doer.ts";
+import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
+import type { Config, PaseoPort, PortAgent } from "../src/mission/types.ts";
+
+const roots: string[] = [];
+afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", boss = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const now = Date.parse("2026-12-24T08:00:00Z"), at = new Date(now - 60000).toISOString();
+function world(host = "home") {
+  const dir = mkdtempSync(join(tmpdir(), "heal-"));
+  roots.push(dir);
+  const cfg: Config = { projects: { p: dir }, ledgerDir: dir, lead: "claude", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
+    checkTimeout: "1", checkTimeoutRun: "1", home: dir, paseoHome: dir, claudeHome: dir, cacheDir: dir, worktrees: {},
+    rotation: { accounts: ["claude", "other"], switchAt: 95 } };
+  mkdirSync(join(dir, "p"));
+  mkdirSync(join(dir, "docs/handoff"), { recursive: true });
+  const page = (s: string) => writeFileSync(join(dir, "docs/handoff/m.md"), s);
+  page("Doer: " + id + " (12-24)");
+  const row = { kind: "leg", leg: "task", state: "now", review: "building", owner: "paseo-aaaaaaa" + (host === "home" ? "" : "@srv"), worker: id };
+  const ledger = (...extra: object[]) => writeFileSync(join(dir, "p/m.jsonl"), [row, ...extra].map(x => JSON.stringify(x)).join("\n") + "\n");
+  ledger();
+  const a: PortAgent = { id, title: null, createdAt: at, updatedAt: at, status: "running", busy: true, workspaceId: "w", cwd: dir, background: false,
+    labels: { project: "p", mission: "m", role: "doer" }, metadata: { mission: { key: "p/m", role: "doer", workspace: "w", by: boss } },
+    provider: "claude", model: "model", mode: "auto" };
+  const lead = { ...a, id: boss, status: "idle", busy: false, labels: { ...a.labels, role: "lead" }, metadata: { mission: { key: "p/m", workspace: "w" } } };
+  const home: PortAgent[] = [lead], far: PortAgent[] = [];
+  (host === "home" ? home : far).push(a);
+  const creds = doerCredentials(dir);
+  if (host !== "home") creds.issue({ mission: "p/m", agentId: id, createdAt: at, serverId: host });
+  const events: any[] = [], logs: string[] = [];
+  const f = { listed: true, full: true, fail: false, installed: ["claude","other"], modes: ["auto-review"], target: 10 };
+  const port = (name: string, rows: PortAgent[]) => ({
+    queued: async () => false, agents: async () => structuredClone(rows), workspaces: async () => [{ id: "w", dir }],
+    providers: async () => f.installed, providerBases: async () => ({ other: "codex" }),
+    providerModes: async () => ({ other: f.modes, claude: ["auto"] }),
+    usage: async () => ["claude","other"].map((account, i) => ({ id: account, status: "available", error: "",
+      windows: [{ id: "5h", usedPct: i ? f.target : f.full ? 97 : 10, resetsAt: "" }] })),
+    switchProvider: async (to: string, opts: object, text: string) => { if (f.fail) throw new RecoveryRefused("offline before dispatch"); events.push({ name, to, opts, text }); },
+    send: async (to: string, text: string, opts: object) => { if (f.fail) throw new RecoveryRefused("offline before dispatch"); events.push({ name, to, opts, text }); },
+  }) as unknown as PaseoPort;
+  const local = port("home", home), linked = port("srv", far);
+  const keeper = () => keepAccounts({ cfg, say: line => logs.push(line), now: () => now, everyMs: 0, ports: async () => ({
+    listed: f.listed, ports: [{ id: "home", name: "home", port: local }, { id: "srv", name: "remote", port: linked }], close: async () => {},
+  }) });
+  return { a, lead, cfg, f, dir, home, far, local, linked, creds, row, page, ledger, keeper, events, logs };
+}
+
+for (const host of ["home","srv"]) test("assigned doer moves only on its owner and once across retries and restart " + host, async () => {
+  const { events, f, keeper } = world(host);
+  const k = keeper();
+  f.fail = true;
+  await k.look();
+  expect(events).toHaveLength(0);
+  f.fail = false;
+  await Promise.all([k.look(), k.look()]);
+  await k.look();
+  await keeper().look();
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({ name: host, to: id, opts: { provider: "other", mode: "auto-review", model: null } });
+  expect(events[0].text).toContain("Mission doer");
+  expect(events[0].text).toContain("p/m");
+});
+
+test("limit reset queues one doer resume only after reset and retries a rejected send", async () => {
+  const { a, events, f, keeper } = world();
+  Object.assign(a, { status: "error", busy: false, lastError: "usage limit reached|" + (now / 1000 + 30) });
+  f.full = false; f.target = 100;
+  const k = keeper();
+  await k.look();
+  expect(events).toHaveLength(0);
+  a.lastError = "usage limit reached|" + (now / 1000 - 5);
+  const next = keeper();
+  f.fail = true; await next.look(); f.fail = false;
+  await next.look(); await next.look();
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({ to: id, opts: { steer: false } });
+  expect(events[0].text).toContain("Mission doer");
+});
+
+test("linked lead's doer requires exact current registration and host ledger", async () => {
+  const { events, home, far, creds, ledger, keeper, dir, linked } = world("srv");
+  creds.withdraw(id);
+  far.push(home.pop()!);
+  far[0]!.labels["paseo.parent-agent-id"] = boss;
+  ledger({ kind: "step", stream: "-", text: "host: srv (main folder " + dir + " there; gen 1)" });
+  const k = keeper();
+  await k.look();
+  expect(events).toHaveLength(0);
+  tokenStore(leadTokensFile(dir)).mint({ agentId: boss, mission: "p/m", serverId: "srv", name: "srv" });
+  await k.look();
+  expect(events).toHaveLength(0);
+  linked.workspaces = async () => [{ id: "w", dir, name: "m", createdAt: at, background: false,
+    metadata: { "mission.onHost": "p/m", "mission.host": "srv" } }];
+  await k.look();
+  expect(events).toHaveLength(1);
+  expect(events[0].name).toBe("srv");
+});
+
+test("deny missing, conflicting or changed evidence", async () => {
+  const cases: ((w: ReturnType<typeof world>) => void)[] = [
+    w => { w.cfg.rotation = undefined; }, w => { w.cfg.doerModes = ["auto"]; }, w => { w.f.modes = ["auto"]; },
+    w => { w.f.installed = ["claude"]; }, w => { w.local.usage = async () => []; },
+    w => { w.local.queued = async () => { w.cfg.rotation = undefined; return false; }; },
+    w => { w.f.listed = false; }, w => { w.local.queued = async () => true; }, w => { w.a.labels.role = "lead"; },
+    w => { w.ledger({ kind: "step", stream: "-", text: "decided: doer " + id + " stop: withdrawn" }); },
+    w => { w.a.asks = [{ id: "1", name: "Edit", kind: "tool" }]; }, w => { w.a.metadata.mission = {}; },
+    w => { w.a.labels.role = "helper"; }, w => { w.a.cwd = "/elsewhere"; }, w => { w.a.workspaceId = "stale"; },
+    w => { w.page("Doer: another"); }, w => { w.home.pop(); }, w => { w.far.push(w.a); },
+    w => { w.ledger({ ...w.row, worker: boss }); }, w => { w.ledger({ ...w.row, waits: "missing" }); },
+    w => { w.ledger({ ...w.row, review: "ready" }); }, w => { w.ledger({ ...w.row, owner: "paseo-unknown" }); },
+    w => { w.ledger({ kind: "step", stream: "-", text: "host: elsewhere" }); },
+    w => { w.ledger({ kind: "step", stream: "-", text: "retired: parked" }); },
+    ...["cut","done","ask","next"].map(state => (w: ReturnType<typeof world>) => w.ledger({ ...w.row, state })),
+    ...["idle","closed","stopped","archived","ended","detached","error"].map(status => (w: ReturnType<typeof world>) => {
+      Object.assign(w.a, { status, busy: false, lastError: status === "error" ? "cancelled" : status === "idle" ? "" : "usage limit" });
+    }),
+    w => { const read = w.local.usage!; let count = 0; w.local.usage = async () => { if (++count > 1) w.f.full = false; return read(); }; },
+    w => { const read = w.local.agents; let count = 0; w.local.agents = async v => { if (++count > 1) w.ledger({ ...w.row, state: "cut" }); return read(v); }; },
+  ];
+  for (const change of cases) {
+    const w = world(); change(w); await w.keeper().look(); expect(w.events, String(change)).toEqual([]);
+  }
+  const w = world("srv"); w.creds.withdraw(id); await w.keeper().look(); expect(w.events).toEqual([]);
+});
+
+test("a fifth doer recovers when the page names all five, and not when it leaves one out", async () => {
+  const w = world(), before = ["11111111", "22222222", "33333333", "44444444"].map((x) => x + "-dddd-4ddd-8ddd-dddddddddddd");
+  before.forEach((other, i) => w.home.push({ ...structuredClone(w.a), id: other, createdAt: new Date(now - (600 - i) * 1000).toISOString(), status: "closed",
+    workspaceId: "w" + i, metadata: { mission: { key: "p/m", role: "doer", workspace: "w" + i, by: boss } } }));
+  const parts = ["Doer: " + before[0], "second: " + before[1] + " app", "third: " + before[2] + " docs", "fourth: " + before[3] + " bench", "fifth: " + id + " tests"];
+  w.page(parts.slice(0, 4).join("; "));
+  await w.keeper().look();
+  expect(w.events).toEqual([]);
+  w.page(parts.join("; "));
+  await w.keeper().look();
+  expect(w.events).toHaveLength(1);
+});
+
+test("a second doer retains its own tree and same-harness settings, without falling back to the lead workspace", async () => {
+  const w = world(), first = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  w.home.push({ ...structuredClone(w.a), id: first, createdAt: new Date(now - 120000).toISOString(), status: "closed" });
+  w.page("Doer: " + first + " (12-24); second: " + id + " (12-24) separate tests");
+  w.a.cwd = w.dir + "/second";
+  w.a.workspaceId = "second";
+  w.a.metadata.mission = { key: "p/m", workspace: "second", role: "doer" };
+  w.local.workspaces = async () => [{ id: "second", dir: w.a.cwd, name: "second", createdAt: at, background: false, metadata: {} }];
+  w.local.providerBases = async () => ({ other: "claude" });
+  w.f.modes = ["auto"];
+  const k = w.keeper();
+  await k.look();
+  expect(w.events).toEqual([]);
+  w.ledger({ kind: "step", stream: "-", text: "doer worktree: " + w.a.cwd + " on m-m-d2 for " + id });
+  await k.look();
+  expect(w.events).toHaveLength(1);
+  expect(w.events[0]).toMatchObject({ to: id, opts: { provider: "other", model: "model", mode: "auto" } });
+});
+
+test("an exhausted idle doer moves on a confirmed limit, a late permission request or a withdrawn grant blocks it", async () => {
+  for (const change of ["permission", "grant", "none"]) {
+    const w = world("srv");
+    Object.assign(w.a, { status: "idle", busy: false, lastError: "usage limit reached|" + (now / 1000 + 100) });
+    w.f.full = false;
+    w.linked.queued = async () => {
+      if (change === "permission") w.a.asks = [{ id: "1", name: "Edit", kind: "tool" }];
+      if (change === "grant") w.creds.withdraw(id);
+      return false;
+    };
+    await w.keeper().look();
+    expect(w.events.length).toBe(change === "none" ? 1 : 0);
+  }
+});
+
+test("a running switch uses the daemon queue and the original agent id", async () => {
+  const { portOn } = await import("../server/daemon-port.ts");
+  const w = world(), calls: any[] = [];
+  w.local.switchProvider = portOn({ switchAgentProvider: async (...args: any[]) => { calls.push(args); } }).switchProvider!;
+  await w.keeper().look();
+  expect(calls).toHaveLength(1);
+  expect(calls[0][0]).toBe(id);
+  expect(calls[0][1]).toMatchObject({ activeTurnBehavior: "queue", provider: "other", modeId: "auto-review" });
+});
+
+test("the common fallback preserves review, never promotes Codex default permissions", async () => {
+  for (const mode of ["auto", "auto-review"]) {
+    const w = world();
+    w.a.mode = mode;
+    w.cfg.rotation = { accounts: ["claude"], fallback: ["other"], switchAt: 95 };
+    w.a.provider = "other";
+    w.f.full = false; w.f.target = 100;
+    await w.keeper().look();
+    if (mode === "auto") expect(w.events).toEqual([]);
+    else {
+      expect(w.events).toHaveLength(1);
+      expect(w.events[0].opts).toMatchObject({ mode: "auto", provider: "claude", model: null });
+    }
+  }
+});
+
+for (const host of ["home", "srv"]) test("unknown acceptance survives restart, empty queue and turn changes until provider evidence " + host, async () => {
+  const w = world(host), port = host === "home" ? w.local : w.linked;
+  let attempts = 0;
+  port.switchProvider = async () => { attempts++; throw new Error("timeout"); };
+  await w.keeper().look();
+  await w.keeper().look();
+  w.a.lastUserMessageAt = new Date(now + 3000).toISOString();
+  await w.keeper().look();
+  expect(attempts).toBe(1);
+  expect(w.logs.join(" ")).toContain("unconfirmed");
+  w.a.provider = "other"; w.a.mode = "auto-review";
+  await w.keeper().look();
+  expect(w.logs.join(" ")).toContain("confirmed");
+  // A later turn, back on the original account, is a distinct exhaustion event.
+  w.a.provider = "claude"; w.a.mode = "auto"; w.a.lastUserMessageAt = new Date(now + 10000).toISOString();
+  await w.keeper().look();
+  expect(attempts).toBe(2);
+});
+
+test("a crash between daemon acceptance and receipt commit leaves restart-safe intent", async () => {
+  const w = world();
+  let dispatched = 0, intent = "", file = "";
+  w.local.switchProvider = async (_id, _opts, _text, messageId) => {
+    dispatched++;
+    file = join(w.dir, "p", readdirSync(join(w.dir, "p")).find(n => n.endsWith(".tmp"))!);
+    intent = readFileSync(file, "utf8");
+    expect(JSON.parse(intent).event).toBe(messageId);
+  };
+  await w.keeper().look();
+  expect(dispatched).toBe(1);
+  expect(JSON.parse(intent)).toMatchObject({ version: 1, target: "other", mode: "auto-review" });
+  // Reconstruct exactly the filesystem snapshot taken inside the RPC.
+  rmSync(file.slice(0, -4));
+  writeFileSync(file, intent);
+  w.a.updatedAt = new Date(now + 60000).toISOString();
+  await w.keeper().look();
+  expect(dispatched).toBe(1);
+  expect(w.logs.some(s => s.includes("unconfirmed"))).toBe(true);
+  w.a.provider = "other"; w.a.mode = "auto-review";
+  await w.keeper().look();
+  expect(readFileSync(file.slice(0, -4), "utf8")).toEqual(intent);
+});
+
+test("only the client's explicit refusal and a verified preflight failure permit another switch", async () => {
+  const { portOn } = await import("../server/daemon-port.ts");
+  const { AgentProviderSwitchError } = await import("@getpaseo/client/internal/daemon-client-core");
+  for (const outcome of ["preflight","refused","timeout","generic"]) {
+    const w = world(), ids: string[] = [];
+    let enabled = outcome !== "preflight";
+    w.local.switchProvider = portOn({
+      getLastServerInfoMessage: () => ({ features: { providerSwitching: enabled, agentMessageQueue: true } }),
+      switchAgentProvider: async (_id: string, { messageId }: { messageId: string }) => {
+        ids.push(messageId);
+        if (ids.length === 1) {
+          if (outcome === "refused") throw new AgentProviderSwitchError("refusal");
+          if (outcome === "timeout") throw Error("timeout");
+          if (outcome === "generic") throw Object.assign(Error("switchAgentProvider rejected"), { name: "AgentProviderSwitchError" });
+        }
+      },
+    }).switchProvider!;
+    await w.keeper().look();
+    enabled = true;
+    await w.keeper().look();
+    await w.keeper().look();
+    expect(ids.length, outcome).toBe(outcome === "refused" ? 2 : 1);
+    expect(new Set(ids).size).toBe(1);
+    expect(ids[0]).toMatch(/^[0-9a-f]{64}$/);
+  }
+});
+
+test("a receipt is tied to the turn, independent of changing token counts or update times", async () => {
+  const w = world();
+  w.a.activeTurnId = "original";
+  await w.keeper().look();
+  w.a.lastUserMessageAt = new Date(now).toISOString();
+  w.a.updatedAt = new Date(now).toISOString();
+  await w.keeper().look();
+  expect(w.events).toHaveLength(1);
+  w.a.activeTurnId = "later";
+  await w.keeper().look();
+  expect(w.events).toHaveLength(2);
+});
+
+test("a provisional legacy receipt stays visible and prevents replay", async () => {
+  const w = world();
+  const { createHash } = await import("node:crypto");
+  const file = join(w.dir, "p", "m.heal-" + createHash("sha256").update(JSON.stringify(id)).digest("hex") + ".tmp");
+  writeFileSync(file, "a".repeat(64));
+  await w.keeper().look();
+  expect(w.events).toEqual([]);
+  expect(w.logs.some(s => s.includes("unconfirmed"))).toBe(true);
+});
+
+for (const host of ["home", "srv"]) test("a switch is confirmed only by a fresh read on its owning daemon, not the caller's snapshot " + host, async () => {
+  const w = world(host), port = host === "home" ? w.local : w.linked, rows = host === "home" ? w.home : w.far;
+  let attempts = 0;
+  port.switchProvider = async () => { attempts++; throw new Error("timeout"); };
+  await w.keeper().look();
+  expect(attempts).toBe(1);
+  // The listing the keeper starts from claims the target, but the daemon itself still holds the original provider.
+  let reads = 0;
+  port.agents = async () => {
+    const r = structuredClone(rows);
+    if (reads++ === 0) { const d = r.find(x => x.id === id)!; d.provider = "other"; d.mode = "auto-review"; }
+    return r;
+  };
+  await w.keeper().look();
+  expect(readdirSync(join(w.dir, "p")).some(n => n.endsWith(".tmp"))).toBe(true);
+  expect(w.logs.some(s => s.includes("switch confirmed"))).toBe(false);
+  expect(w.logs.at(-1)).toContain("unconfirmed");
+  expect(attempts).toBe(1);
+  // Once the owning daemon reports the target, it confirms.
+  port.agents = async () => structuredClone(rows);
+  w.a.provider = "other"; w.a.mode = "auto-review";
+  await w.keeper().look();
+  expect(w.logs.some(s => s.includes("switch confirmed"))).toBe(true);
+  expect(attempts).toBe(1);
+});
+
+for (const host of ["home", "srv"]) test("a resume with a lost reply is confirmed by its message id on the daemon, never repeated " + host, async () => {
+  const w = world(host), port = host === "home" ? w.local : w.linked;
+  w.f.full = false; w.f.target = 100;
+  Object.assign(w.a, { status: "error", busy: false, lastError: "usage limit reached|" + (now / 1000 - 5) });
+  const seen = new Set<string>(), ids: string[] = [];
+  port.send = async (_to: string, _text: string, how: any) => { ids.push(how.messageId); throw new Error("timeout"); };
+  (port as any).messageSeen = async (_id: string, m: string) => seen.has(m);
+  await w.keeper().look();
+  expect(ids).toHaveLength(1);
+  // Not in the queue or timeline: hold, say so, never resend.
+  await w.keeper().look();
+  await w.keeper().look();
+  expect(ids).toHaveLength(1);
+  expect(w.logs.at(-1)).toMatch(/resume unconfirmed.*holding/);
+  // The daemon shows the message later: confirmed once, the receipt is final.
+  seen.add(ids[0]!);
+  await w.keeper().look();
+  expect(w.logs.some(s => s.includes("resume confirmed"))).toBe(true);
+  expect(readdirSync(join(w.dir, "p")).some(n => n.endsWith(".tmp"))).toBe(false);
+  await w.keeper().look();
+  expect(ids).toHaveLength(1);
+});
+
+test("the daemon port finds a resume by message id in the queue or the timeline, nothing else", async () => {
+  const { portOn } = await import("../server/daemon-port.ts");
+  const items: any[] = [], entries: any[] = [];
+  const p = portOn({ listAgentQueue: async () => ({ held: false, items }), fetchAgentTimeline: async () => ({ entries }) });
+  expect(await p.messageSeen!(id, "m1")).toBe(false);
+  items.push({ id: "m1" });
+  expect(await p.messageSeen!(id, "m1")).toBe(true);
+  items.length = 0;
+  entries.push({ item: { type: "assistant_message", messageId: "m1" } }, { item: { type: "user_message", messageId: "m2" } });
+  expect(await p.messageSeen!(id, "m1")).toBe(false);
+  entries.push({ item: { type: "user_message", messageId: "m1" } });
+  expect(await p.messageSeen!(id, "m1")).toBe(true);
+});
+
+for (const reset of ["epoch", "derived"]) test("a confirmed resume is not sent again for the same out episode when only updatedAt moves (" + reset + ")", async () => {
+  const w = world(), ids: string[] = [], seen = new Set<string>();
+  w.f.full = false; w.f.target = 100;
+  const error = reset === "epoch" ? "usage limit reached|" + (now / 1000 - 5) : "usage limit reached";
+  Object.assign(w.a, { status: "error", busy: false, lastError: error, updatedAt: new Date(now - 6 * 3600e3).toISOString() },
+    reset === "epoch" ? { lastUserMessageAt: new Date(now - 7 * 3600e3).toISOString() } : {});
+  w.local.send = async (_to: string, _text: string, how: any) => { ids.push(how.messageId); seen.add(how.messageId); throw new Error("timeout"); };
+  (w.local as any).messageSeen = async (_id: string, m: string) => seen.has(m);
+  await w.keeper().look();
+  expect(ids).toHaveLength(1);
+  await w.keeper().look();
+  expect(w.logs.some(s => s.includes("resume confirmed"))).toBe(true);
+  // Same error, queue empty, only the update time moves (a status refresh, not a new episode).
+  w.a.updatedAt = new Date(now - 5 * 3600e3).toISOString();
+  await w.keeper().look();
+  w.a.updatedAt = new Date(now - 4 * 3600e3).toISOString();
+  await w.keeper().look();
+  expect(ids).toHaveLength(1);
+  // A turn that took a message and ran out again is a new episode: one more resume once there is room.
+  w.a.lastUserMessageAt = new Date(now - 5.6 * 3600e3).toISOString();
+  w.a.updatedAt = new Date(now - 5.5 * 3600e3).toISOString();
+  await w.keeper().look();
+  await w.keeper().look();
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(2);
+});
+
+test("the timeline is paged back to the intent time, so an older delivered resume is still found", async () => {
+  const { portOn } = await import("../server/daemon-port.ts");
+  const since = new Date(now - 3 * 3600e3).toISOString();
+  // 600 entries, 200 a page, newest last; the resume is the oldest entry of the oldest page.
+  const all = Array.from({ length: 600 }, (_, i) => ({ seq: i + 1, timestamp: new Date(now - 2 * 3600e3 + i * 1000).toISOString(),
+    item: i === 0 ? { type: "user_message", messageId: "m1" } : { type: "assistant_message", text: "x" } }));
+  const calls: any[] = [];
+  const page = (end: number) => {
+    const entries = all.slice(Math.max(0, end - 200), end);
+    return { epoch: "e", entries, hasOlder: end - 200 > 0, startCursor: entries.length ? { epoch: "e", seq: entries[0]!.seq } : null };
+  };
+  const p = portOn({ listAgentQueue: async () => ({ held: false, items: [] }), fetchAgentTimeline: async (_id: string, o: any) => {
+    calls.push(o);
+    return page(o.direction === "tail" ? all.length : o.cursor.seq - 1);
+  } });
+  expect(await p.messageSeen!(id, "m1", since)).toBe(true);
+  expect(calls.length).toBe(3);
+  expect(await p.messageSeen!(id, "absent", since)).toBe(false);
+  // Paging stops once a page is older than the intent (less an hour for clock skew).
+  calls.length = 0;
+  expect(await p.messageSeen!(id, "absent", new Date(now - 2 * 3600e3 + 590 * 1000 + 3600e3).toISOString())).toBe(false);
+  expect(calls.length).toBe(1);
+});
+
+test("queue and timeline are read independently; either proves delivery, a single failure is no proof", async () => {
+  const { portOn } = await import("../server/daemon-port.ts");
+  let queue: any = Error("queue down"), timeline: any = [{ timestamp: at, item: { type: "user_message", messageId: "m1" } }];
+  const p = portOn({
+    listAgentQueue: async () => { if (queue instanceof Error) throw queue; return { held: false, items: queue }; },
+    fetchAgentTimeline: async () => { if (timeline instanceof Error) throw timeline; return { epoch: "e", entries: timeline, hasOlder: false, startCursor: null }; },
+  });
+  expect(await p.messageSeen!(id, "m1")).toBe(true);
+  expect(await p.messageSeen!(id, "m2")).toBe(false);
+  queue = [{ id: "m2" }]; timeline = Error("timeline down");
+  expect(await p.messageSeen!(id, "m2")).toBe(true);
+  expect(await p.messageSeen!(id, "m1")).toBe(false);
+  queue = Error("queue down");
+  await expect(p.messageSeen!(id, "m1")).rejects.toThrow();
+});

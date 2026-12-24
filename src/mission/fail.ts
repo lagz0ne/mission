@@ -9,5 +9,5 @@ export class Die extends Error {
 /** A call to Paseo that failed. The message is what the paseo CLI prints after "Error: ". */
 export class PaseoFail extends Error {
   /** A text, or any thrown value: its message. */
-  constructor(err: unknown) { super(err instanceof Error ? err.message : String(err)); }
+  constructor(err: unknown) { super(err instanceof Error ? err.message : String(err), { cause: err }); }
 }

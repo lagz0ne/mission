@@ -2,6 +2,7 @@
 // the command line takes, runs the same core, and gives back the same text.
 import { z } from "zod";
 import { type Deps, runCli } from "./core/cli.ts";
+import { ORDINALS, PLACES } from "../shared/doer-slots.ts";
 import { runOnApp } from "./send-app.ts";
 
 export interface ToolSpec {
@@ -74,16 +75,16 @@ export const TOOLS: ToolSpec[] = [
   tool("adopt", "This chat becomes the lead of the mission. The only way to take over a mission by hand.", { mission: M }, (i) => [i.mission]),
   tool("reporter", "Start the reporter of a project, or show its lead.", { project: P }, (i) => [i.project]),
   tool("inbox", "The messages that wait for the lead of your mission, the oldest first, and when the next delivery goes.", { mission: M }, (i) => [i.mission]),
-  tool("doer", "Run your mission's doer (the lead's, inside the grants): start one with a brief (second or third gives the reason for an additional independent leg), stop it (each open stream of its legs gets a line first; it is revoked and archived), set its model, effort or mode, or answer its open permission prompt (answer allow or deny, why its reason; ask names the prompt when it has more). In Claude auto or explicit auto-review, the lead decides tool prompts even for outside, unresolved, symlink or unverifiable remote paths. Keep ordinary safeguards for Codex auto and unknown providers in auto. A mode change, or a prompt for an irreversible step, is the human's: an ask leg. A mode above the doer cap (config doerModes) is the human's: an ask leg. Each writes a decided: line.",
+  tool("doer", "Run your mission's doer (the lead's, inside the grants): start one with a brief (second, third, fourth or fifth, the next free place, gives the reason for an additional independent leg), stop it (each open stream of its legs gets a line first; it is revoked and archived), set its model, effort or mode, or answer its open permission prompt (answer allow or deny, why its reason; ask names the prompt when it has more). In Claude auto or explicit auto-review, the lead decides tool prompts even for outside, unresolved, symlink or unverifiable remote paths. Keep ordinary safeguards for Codex auto and unknown providers in auto. A mode change, or a prompt for an irreversible step, is the human's: an ask leg. A mode above the doer cap (config doerModes) is the human's: an ask leg. Each writes a decided: line.",
     { mission: M, action: z.enum(["start", "stop", "set", "answer"]).describe("start, stop, set or answer"), brief: z.string().optional().describe("start: the doer's brief, from the page, in five parts"),
       model: z.string().optional().describe("start: <provider>/<model>; set: the model"), effort: z.string().optional().describe("The thinking option, such as high"), mode: z.string().optional().describe("The permission mode, inside the doer cap"),
-      third: z.string().optional().describe("start: a third doer while two run, and why"), second: z.string().optional().describe("start: a second doer while one runs, and why"), id: z.string().optional().describe("stop, set, answer: which doer, when there is more than one (a start of its id)"),
+      ...Object.fromEntries(PLACES.map((x) => [x.label, z.string().optional().describe(x.says)])), id: z.string().optional().describe("stop, set, answer: which doer, when there is more than one (a start of its id)"),
       answer: z.enum(["allow", "deny"]).optional().describe("answer: allow or deny the prompt"), ask: z.string().optional().describe("answer: which prompt, when the doer has more (its whole id)"),
       why: z.string().optional().describe("Why, for the decided: line; left out: by the lead. answer: needed; a deny gives it to the doer") },
     // an empty value is left out, as the stdio tool leaves it out (cmds/mcp.ts opt)
     // answer: its verdict and why go as words, not flags (mission doer answer <key> allow|deny "<why>")
     (i) => [i.action, i.mission, ...(i.action === "start" ? [i.brief ?? ""] : i.action === "answer" ? [i.answer ?? "", i.why ?? ""] : []),
-      ...(i.action === "answer" ? ["id", "ask"] : ["model", "effort", "mode", "second", "third", "id", "why"]).flatMap((k) => (typeof i[k] === "string" && i[k] !== "" ? [`--${k}`, i[k]] : []))]),
+      ...(i.action === "answer" ? ["id", "ask"] : ["model", "effort", "mode", ...ORDINALS, "id", "why"]).flatMap((k) => (typeof i[k] === "string" && i[k] !== "" ? [`--${k}`, i[k]] : []))]),
 ];
 
 /** Runs a tool for an agent. The text is what the command line prints: stdout, then stderr. */

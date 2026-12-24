@@ -1,16 +1,20 @@
 # Mission: mediator-2
 
 Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
-Mode: mediator (2026-12-21).
+
 ### Resume on 2026-12-24
 
+At 07:02 UTC on 12-24 the human approved only `cc7a230f` through the reporter. The CLI and controller have run that revision since 07:03 UTC after one restart. Three brokers and two remote reads passed verification. At 07:08 UTC the app pins also matched `cc7a230f`. The app team owns those pins. Check with `sh dist/mediator-2/check-home.sh`. Roll back to `b3eeb692` with `sh dist/mediator-2/goback-7.sh cc7a230f`. The human deferred the Docker trial and Create contact.
+
+On 12-24 the human removed solo work. Old Mode: lines are historical only. Leads plan, communicate, review and accept. Only registered Mission doers build, validate, fix and ship. If a doer is missing or dispatch fails, record the blocker and ask for access. Never take over or use session subagents. These rules are not installed.
+
+Question rules shipped in `52d52b07` and are not installed. Each mission numbers legs by their first ask in ledger order, including closed asks. Read `mission card <project>/<slug> <leg>` for the number and full key. Recheck the current question before presenting it or acting on a reply. Show each topic once with brief context, proof, impact, tradeoff, recommendation and what waits. Give each GenUI question separate, initially empty custom input and topic-labeled buttons. Use the full key for offered choices and free text, including in plain text. Never infer consent from a default, blank, ambiguous or stale reply. Doers tell their lead about blockers. Existing cards remain readable.
+
+Home launch recovery. Both cores hold the mission lock for `new` and `start`. Before dispatch they sync `<ledgerDir>/<project>/.<slug>.home-launch` with the key, workspace, generation and unique `launch` label. A retry, including a different command or host, must reconcile that attempt first. A daemon preflight refusal before creation releases the guard. A timeout, lost reply, missing listing or old file never does.
+
+If a launch is unconfirmed, check `mission status <key>` and the home daemon's creation records. Compare the exact launch label, mission, lead role, workspace and generation. A normal retry recognizes a registered active lead. Use the normal retirement path for a lead you intend to replace. If registration cannot be established, stop retries and preserve the record. Only an operator with proof that the attempt never launched and cannot complete may move the matching record aside for audit while holding the same exclusive `.<slug>.lock` and after rechecking the record. An empty agent list alone is insufficient. The separate Project chat opener retains its own retry behavior.
+
 The human chose B on `ask-doer-paths` at 00:02 UTC on 2026-12-24. For Claude auto and explicit auto-review, leads decide each tool prompt against the brief, including outside, unresolved, symlink and unverifiable remote paths. Give a reason to allow or deny. Keep `d818bbaa` safeguards for Codex Default Permissions and ambiguous auto profiles. Native permissions, plans, questions, mode changes and irreversible actions keep their existing rules.
-
-The human chose A on `ask-live-launch`. The command and controller now use `b3eeb692`, including the duplicate launch fix in `257d15c5` and the doer placement check after remote retirement. Both app pins still used `9989e071` at verification. The app lead owns their update. One broker reported a busy port after restart and recovered automatically by 03:53 UTC. Both remote lists passed repeatedly.
-
-Check this deployment with `sh dist/mediator-2/check-launch.sh`. It expects the app pins at deployment time, so check the running app environment for later updates. Roll back to live-9 with `sh dist/mediator-2/goback-7.sh b3eeb692`. Verify controller host membership as well as direct remote calls.
-
-The synthetic offline probe in `a1828272` passed independently. Wait for the human on `ask-env-trial` before using the sandbox for a real task. Only task execution would run in Docker. The agent would remain on the host with its existing permissions.
 
 Included in live-9. `4650903c` removes file tracking from agent instructions and tool lists while preserving human CLI commands and historical ledgers. `14bbad82` names the original handoff file for all three doer slots after a rename.
 
@@ -40,16 +44,18 @@ CLI output changed by the live-7b ask-shell-legs commit (the lead 12-22 16:5x: a
 The human, 13:04: no hand-offs or shared files inside a mission; the lead does mostly read-only, small recoverable work;
 the doer makes the mission meet its goal (builds, commits, ships). Text: docs/research/mediator-2/doer-rules.md.
 
-## Three doers (12-23, human approval on ask-mediator-plan)
+## Five doers (12-24, the human)
 
-Start with one. Add a doer only for an independent ready leg. Use `--second "<why>"` with one active doer or `--third "<why>"` with two. The mission_doer tool takes second or third. Stop, set and answer take id when several are active. Keep the live ids on one line in creation order.
+The human, 12-24 08:45: "let's raise the limit to 5 doers max", "for all". This replaces the limit of three of 12-23 (ask-mediator-plan). The limit is `MAX_DOERS` and the places are `ORDINALS` in `shared/doer-slots.ts`; the flags, tool fields, page labels, both cores, remote grants and doer recovery read them there.
 
-    Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>
+Start with one. Add a doer only for an independent ready leg, with the flag of the next free place: `--second`, `--third`, `--fourth` or `--fifth` `"<why>"`. The mission_doer tool takes the same names as fields. Stop, set and answer take id when several are active. Keep the live ids on one line in creation order.
 
-A fourth cannot write. The first can still work from a legacy page. The other two require distinct reasons on that line. Each works on a separate branch. A stop frees its place without moving another doer. The sibling trees use -d2 and -d3 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
+    Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>; fourth: <id> (<date>) <why>; fifth: <id> (<date>) <why>
+
+A sixth cannot write. Doers here and on other hosts count together. The first can still work from a legacy page. Each other one requires a reason on that line that no earlier one has. Each works on a separate branch. A stop frees its place without moving another doer, and prints the line for those left. The sibling trees use -d2 to -d5 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
 
 ## Mission
-The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief. The human can explicitly choose solo work.
+The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief.
 
 ## Project chat
 
@@ -67,8 +73,8 @@ Verify with `bun test test/project-chat.test.ts test/session.test.ts test/send-m
 
 ## Done when
 (Rewritten 12-21 14:35 for the doer model. The first list, with workers per leg and claims per leg, is in git history.)
-- `mission rules <p>/<s>` prints the pair: one doer builds, the lead talks; --long starts as mediator; any mission
-  switches with a `Mode:` line on its page (test/doer.test.ts, test/session.test.ts). Shipped d2b30cf9.
+- Both finite and long missions delegate builds to registered Mission doers. Test startup and resume in test/doer-only.test.ts and test/session.test.ts.
+
 - After a compaction or a new lead, the lead finds its doer from the page (`Doer: <id>`) (rules text; test/doer.test.ts).
 - The two cores print the same rules (golden tests).
 - The loop: the Stop hook holds a lead's turn end while a leg is ready and no doer runs; WAITING: jobs passes; on smith
@@ -113,7 +119,7 @@ Verify with `bun test test/project-chat.test.ts test/session.test.ts test/send-m
 - The day count script prints before and after numbers on this page.
 
 ## Delegation and communication
-Human 2026-12-23 11:46 UTC, “Missions tend to still do too much work rather than delegation right now. Check and improve the com model”. Under the approved manager plan, the next release changes `mission rules` and the hook reminders. Both normal and long missions default to mediator. Honor an explicit human choice of solo. Existing sessions need refreshed rules.
+Human 2026-12-23 11:46 UTC, “Missions tend to still do too much work rather than delegation right now. Check and improve the com model”. The 12-24 decision supersedes the original workflow choice.
 
 Give a live doer one scope and acceptance check. Queue routine changes by owner. Interrupt for harm or invalidated work. At review check the actual change and evidence, return a failed check to its owner, and mark the leg done only after verification. The launch brief and compaction reminder carry the same boundary. Tool enforcement remains on manager-tool.
 

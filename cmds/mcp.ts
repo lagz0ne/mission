@@ -9,6 +9,8 @@ import { StringDecoder } from "node:string_decoder";
 
 import { capsule, type Operation, operation, resource } from "@tinkered/core";
 
+import { ORDINALS } from "../shared/doer-slots.ts";
+import { leadDuties } from "../shared/mission-skill.ts";
 import pkg from "../package.json" with { type: "json" };
 
 /** The versions of the protocol this server speaks, the newest first; a client that asks another gets the newest. */
@@ -19,6 +21,7 @@ export const CALL_MS = 600_000;
 
 /** What the server says it is for; a client may put it in the agent's prompt. */
 export const INSTRUCTIONS = "The mission tools: the road and ledger of a mission (<project>/<slug>). Start with road. "
+  + leadDuties + " "
   + "Use git rebase to surface conflicts before shipping from a worktree. Keep the ledger current: open a stream with a check, log its state, close it with the sha. "
   + "A fact you learn goes on its leg with note. Coordinate through the project manager with send. The lead rules of a mission: rules.";
 
@@ -80,7 +83,7 @@ const argv = operation({
       case "rules": return ["rules", str(a.mission)];
       // answer: its verdict and why go as words (mission doer answer <key> allow|deny "<why>")
       case "doer": if (str(a.action) === "answer") return ["doer", "answer", str(a.mission), str(a.answer), str(a.why), ...opt("--id", a.id), ...opt("--ask", a.ask)];
-        return ["doer", str(a.action), str(a.mission), ...(str(a.action) === "start" ? [str(a.brief)] : []), ...opt("--model", a.model), ...opt("--effort", a.effort), ...opt("--mode", a.mode), ...opt("--second", a.second), ...opt("--third", a.third), ...opt("--id", a.id), ...opt("--why", a.why)];
+        return ["doer", str(a.action), str(a.mission), ...(str(a.action) === "start" ? [str(a.brief)] : []), ...opt("--model", a.model), ...opt("--effort", a.effort), ...opt("--mode", a.mode), ...ORDINALS.flatMap((o) => opt(`--${o}`, a[o])), ...opt("--id", a.id), ...opt("--why", a.why)];
       case "send": return ["send", str(a.mission), str(a.text), ...(a.ask === true ? ["--ask"] : []), ...(a.fyi === true ? ["--fyi"] : []), ...(a.now === true ? ["--now"] : [])];
       case "term": return ["term", ...opt("--name", a.name), "--wait", str(a.wait) || "9", "--", ...list(a.command)];
       case "terms": return ["terms", ...(str(a.read) !== "" ? ["--read", str(a.read)] : str(a.keys) !== "" ? ["--keys", str(a.keys), str(a.text), ...(a.enter === true ? ["--enter"] : [])] : [])];

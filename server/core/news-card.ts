@@ -1,3 +1,4 @@
+import { answerErrors, heading, questionNumber, type Question } from "../../shared/questions.ts";
 // news and card: what the reporter of a project reads. The tool sums up the ledgers, so the reporter's context
 // holds only decisions.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -70,7 +71,7 @@ const asciiLower = (s: string): string => s.replace(/[A-Z]/g, (ch) => ch.toLower
 const sortU = (xs: string[]): string => [...new Set(xs)].sort(collate).join(",");
 
 /** The card has the standard shape. Gives the lines to print and if it is ok. */
-export function cardLint(f: string, cid: string): { ok: boolean; lines: string[] } {
+export function cardLint(f: string, cid: string, question?: Question): { ok: boolean; lines: string[] } {
   if (!existsSync(f) || !statSync(f).isFile()) die(`no card file: ${f}. Make it with --new`);
   const body = readFileSync(f, "utf8").replace(/\n+$/, ""), L = body.split("\n"), e: string[] = [];
   const open = L.findIndex((l) => /<[^<>]{2,}>/u.test(l));
@@ -107,7 +108,7 @@ export function cardLint(f: string, cid: string): { ok: boolean; lines: string[]
   if (!L.some((l) => /^\*\*Lead's pick:\*\* (A|B|C|none)(?![\p{L}\p{N}_])/u.test(l))) e.push("Lead's pick starts with A, B, C or none");
   if (!L.some((l) => /^\*\*Reporter's view:\*\* (A|B|C|no view), confidence (low|medium|high) - [\s\S]/.test(l))) e.push("Reporter's view: \"<A, B or no view>, confidence <low, medium or high> - <reason>\"");
   if (words(after("**Against this view:**")) < 5) e.push("Against this view is too short (5 words or more)");
-  if (!L.some((l) => l.includes("**Answer with:**") && l.includes(`${cid} A`))) e.push(`Answer with must show: ${cid} A`);
+  e.push(...answerErrors(L, cid, question));
   if (L.filter((l) => l !== "").length > 45) e.push("the card has more than 45 lines");
   if (e.length > 0) return { ok: false, lines: [`card not ok: ${f}`, ...e.map((m) => `  - ${m}`)] };
   return { ok: true, lines: [`card ok: ${f}`] };
@@ -122,20 +123,22 @@ export async function cmdCard(c: Ctx, a: string[]): Promise<number> {
   if (s === "reporter") die(`give the mission of the question, such as ${p}/model-a`);
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)) die(`bad leg or stream name: ${id}`);
   const cf = join(c.cfg.ledgerDir, "_reporter", p, "decisions", `${s}.${id}.md`);
-  if (mode === "--lint") { const r = cardLint(cf, `${s}.${id}`); for (const l of r.lines) c.w(l); return r.ok ? 0 : 1; }
+  const A = readLedger(lfile(c, m)), question = { key: p + "/" + s + "." + id, q: questionNumber(A, id) };
+  if (mode === "--lint") { const r = cardLint(cf, `${s}.${id}`, question); for (const l of r.lines) c.w(l); return r.ok ? 0 : 1; }
   if (mode === "--new") {
     if (existsSync(cf)) die(`the card is there: ${cf}. Update it, then: mission card ${p}/${s} ${id} --lint`);
     scope(c, { p, s: "reporter" });
     mkdirSync(dirname(cf), { recursive: true });
-    writeFileSync(cf, cardFrame({ p, s, id, dir: m.dir, hd: m.hd }) + "\n");
+    writeFileSync(cf, cardFrame({ p, s, id, q: question.q, dir: m.dir, hd: m.hd }) + "\n");
     c.w(`card frame: ${cf}`); c.w(`Fill each <...>. Then: mission card ${p}/${s} ${id} --lint`);
     return 0;
   }
   if (mode !== "") die("use: mission card <project>/<mission> <leg> [--new|--lint]");
   c.w(`card ${p}/${s} ${id} · ledger facts · ${mdhm(c.now())} UTC`);
+  if (question.q) c.w(heading(question));
   if (!hasData(lfile(c, m))) c.w(`no ledger for ${p}/${s}`);
   else {
-    const A = readLedger(lfile(c, m)), L = legs(A);
+    const L = legs(A);
     const SL = unique(A.filter((l) => l.kind === "open" && (l.leg || "") === id).map((l) => l.stream));
     const M = A.filter((l) => !NOT_STREAM.includes(l.kind)).filter((l) => {
       const x: string = l.stream || "";

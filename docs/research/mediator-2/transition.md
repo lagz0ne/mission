@@ -1,5 +1,7 @@
 # Transition prompt: live leads to the lead + doer pair (draft, 12-21)
 
+Historical draft only. For current lead duties use [the agreed prompt](prompt-next.md).
+
 Sent with mission send <key> once the doer rules are live (leg tell). Not sent yet.
 
 ```text

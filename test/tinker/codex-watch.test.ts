@@ -425,6 +425,7 @@ test("the step: the same week keeps its state, a new one starts watching again a
 test("the moves: Codex by the word's list or a base chain; leads in any state but closed, running or starting agents, and the pending; a pending one on the new account is confirmed", async () => {
   await inScope((live, p) => {
     const agents = [agent("lead", { labels: { role: "lead" } }), agent("starting", { status: "initializing" }), agent("idle"), agent("held", { provider: "work/gpt" }),
+      agent("doer", { status: "running", labels: { role: "doer" } }), agent("relabeled", { status: "running", metadata: { mission: { role: "doer" } } }),
       agent("chain", { provider: "deep/gpt", status: "running" }), agent("done", { provider: "claude-longterm/claude-opus-5-5" }), agent("claude", { provider: "claude", status: "running" })];
     const r = live.run(p.plan, { input: { agents, bases: { deep: "codex" }, pending: { held: 1, done: 2 }, provider: "claude-longterm", from: ["codex", "work"] } });
     expect(r.targets.map((a) => a.id)).toEqual(["lead", "starting", "held", "chain"]);

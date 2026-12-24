@@ -1,3 +1,4 @@
+import { bornDoer } from "../../shared/doer-slots.ts";
 // The Codex usage watch (slice 2 of the box jobs, the human 12-21): it replaces the box timer that read one Codex
 // account's weekly use each minute and, at the switch point, moved the work to Claude. It reads only what the daemon gives
 // (Paseo's usage reports and agents), so it works the same for the agents of a linked host. The keeper is
@@ -106,7 +107,9 @@ export const codexSwitches = operation({
   run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; provider: string; from: string[] }>):
     { targets: PortAgent[]; confirmed: string[] } => {
     const codex = (a: PortAgent): boolean => a.provider !== undefined && d.isCodex.run({ input: { provider: a.provider, bases: input.bases, from: input.from } });
-    const targets = input.agents.filter((a) => codex(a) && a.status !== "closed" && (a.labels.role === "lead" || a.status === "running" || a.status === "initializing" || a.id in input.pending));
+    // The rotation keeper alone checks doer assignments, host grants and permission caps.
+    const targets = input.agents.filter((a) => a.labels.role !== "doer" && !bornDoer(a.metadata?.mission)
+      && codex(a) && a.status !== "closed" && (a.labels.role === "lead" || a.status === "running" || a.status === "initializing" || a.id in input.pending));
     const confirmed = input.agents.filter((a) => a.id in input.pending && (a.provider ?? "").split("/")[0] === input.provider).map((a) => a.id);
     return { targets, confirmed };
   },

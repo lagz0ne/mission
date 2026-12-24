@@ -1,3 +1,4 @@
+import { BeforeCreate } from "../shared/home-launch.ts";
 // The local socket between the running plugin and the bin. The plugin serves two things on it:
 // - the Paseo port, so a call of the command line needs no connection of its own to the daemon (the code of that
 //   connection alone loads longer than a whole command runs);
@@ -84,7 +85,7 @@ export async function serveSocket(path: string, port: () => Promise<PaseoPort>, 
       const m = q.m as keyof PaseoPort;
       if (!METHODS.includes(m)) { say(sock, { id: q.id, e: `no such call: ${String(q.m)}` }); return; }
       port().then((p) => { const f = p[m]; if (typeof f !== "function") throw new Error(`no such call: ${String(m)}`); return Reflect.apply(f, p, Array.isArray(q.a) ? q.a : []) as Promise<unknown>; })
-        .then((r) => say(sock, { id: q.id, r: r ?? null }), (err) => say(sock, { id: q.id, e: words(err) }));
+        .then((r) => say(sock, { id: q.id, r: r ?? null }), (err) => say(sock, { id: q.id, e: words(err), beforeCreate: m === "run" && err instanceof BeforeCreate }));
     });
   });
   await new Promise<void>((ok, no) => { server.once("error", no); server.listen(path, () => { server.off("error", no); ok(); }); });
@@ -147,7 +148,7 @@ export function socketPort(path: string, waits: Waits | number = {}, stamp = STA
       if (r.out !== undefined) { arm(r.id, runMs); w.out?.(String(r.out)); return; }
       if (r.err !== undefined) { arm(r.id, runMs); w.err?.(String(r.err)); return; }
       waiting.delete(r.id); clearTimeout(w.timer);
-      if (r.e !== undefined) w.no(new Error(String(r.e))); else if (r.code !== undefined) w.ok(r.code); else w.ok(r.r === null ? undefined : r.r);
+      if (r.e !== undefined) w.no(r.beforeCreate === true ? new BeforeCreate(String(r.e)) : new Error(String(r.e))); else if (r.code !== undefined) w.ok(r.code); else w.ok(r.r === null ? undefined : r.r);
     });
   });
 }

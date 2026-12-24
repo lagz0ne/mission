@@ -12,7 +12,12 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
-    "paths": { "~/*": ["../../app/tinker/*"], "@/*": ["../../app/src/*"] }
+    "paths": {
+      "~/*": ["../../app/tinker/*"],
+      "@/*": ["../../app/src/*"],
+      "react": ["../../app/node_modules/@types/react"],
+      "react/*": ["../../app/node_modules/@types/react/*"]
+    }
   },
-  "include": ["."]
+  "include": [".", "../../app/src/react-native-web.d.ts"]
 }

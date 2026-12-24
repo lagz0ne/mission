@@ -4,7 +4,7 @@
 // config's "place": "home" turns it off. The pick is noted, so the next start stays.
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +12,9 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
+import { runCli } from "../../server/core/cli.ts";
+import { runCheckProcess } from "../../server/core/check.ts";
+import { portOn } from "../../server/daemon-port.ts";
 import { disk } from "../../server/disk.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { loadConfig } from "../../server/core/config.ts";
@@ -86,8 +89,32 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
       },
     };
   } });
-  const remote = fakePort(bState, NOW);
-  const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: {
+  const remote = fakePort(bState, NOW), local = fakePort(homeState, NOW);
+  let delay: "lost" | "reply" | undefined;
+  type Refusal = "missing" | "config" | "disabled" | "dispatched" | "enabled";
+  let refusal: Refusal | undefined;
+  const homePort = { ...local, run: async (req: Parameters<typeof local.run>[0]) => {
+    if (refusal) return portOn({
+      fetchWorkspaces: async () => ({ entries: refusal === "missing" ? [] : [{ id: req.workspace, workspaceDirectory: proj }] }),
+      getDaemonConfig: async () => {
+        if (refusal === "config") throw Error("config offline");
+        return { config: { providers: { claude: { enabled: refusal !== "disabled" } } } };
+      },
+      createAgent: async () => {
+        if (refusal === "dispatched") throw Error("Lead profile disabled. Choose an enabled account.");
+        return { id: await local.run(req) };
+      },
+    }).run(req);
+    const id = await local.run(req);
+    if (delay) {
+      const st = loadState(homeState);
+      writeFileSync(homeState, JSON.stringify({ ...st, agents: [] }));
+      writeFileSync(homeState + ".delayed", JSON.stringify(st));
+      if (delay === "lost") throw Error("lost reply");
+    }
+    return id;
+  } };
+  const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(homePort, [{ name: "host hostb", port: {
     ...remote, providerBases: async () => ({ review: "codex" }),
     run: async req => {
       if (fault === "wrong") writeFileSync(bState, JSON.stringify({ ...loadState(bState), ignoreId: true }));
@@ -122,7 +149,8 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
   const runs = (state: string): number => loadState(state).calls.filter((c) => c.op === "run").length;
   // the leads at home end their turn, so a retire may go on
   const idle = (): void => { const s = loadState(homeState); for (const a of s.agents) a.status = "idle"; writeFileSync(homeState, JSON.stringify(s)); };
-  return { run, ledger, runs, archives, revoked: () => revoked, homeState, bState, git, proj, idle, setLoads: (x: HostLoad[]) => { loads = x; }, reads: () => reads, end: () => rmSync(dir, { recursive: true, force: true }) };
+  const plugin = async (...argv: string[]) => runCli(argv, { cfg, cwd: dir, agentId: "", check: runCheckProcess, paseo: async () => homePort });
+  return { run, plugin, refuse: (reason: Refusal) => { refusal = reason; }, ledger, runs, led, dir, cfgFile, delay: (x?: "lost" | "reply") => { delay = x; }, archives, revoked: () => revoked, homeState, bState, git, proj, idle, setLoads: (x: HostLoad[]) => { loads = x; }, reads: () => reads, end: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 for (const cmd of ["new", "start"]) {
@@ -363,3 +391,102 @@ test("after home was picked, the note pins the next start there", async () => {
     expect(w.runs(w.bState)).toBe(0);
   } finally { w.end(); }
 });
+
+const launchArgs = (cmd: string) => cmd === "new" ? ["new", "gamma/pin", "goal", "--main"] : ["start", "gamma/pin"];
+for (const first of ["new", "start"]) {
+  test(`home launch: delayed ${first} blocks both retries and explicit remote until the same registration appears`, async () => {
+    const w = await world();
+    try {
+      w.delay(first === "new" ? "lost" : "reply");
+      const initial = await w.run(...launchArgs(first), "--host", "here");
+      expect(w.runs(w.homeState), initial.out).toBe(1);
+      w.delay();
+      const file = join(w.led, "gamma", ".pin.home-launch");
+      const marker = readFileSync(file, "utf8");
+      utimesSync(file, 1, 1);
+      const accepted = loadState(w.homeState + ".delayed");
+      const a = accepted.agents[0];
+      if (!a) throw Error("missing fake lead");
+      for (const cmd of ["start", "new"]) {
+        const retry = await w.run(...launchArgs(cmd), "--host", "here");
+        expect(retry.code, retry.out).toBe(1);
+        expect(retry.out).toContain("mission status gamma/pin");
+      }
+      expect((await w.plugin(...launchArgs("new"))).code).toBe(1);
+      expect((await w.plugin(...launchArgs("start"))).code).toBe(1);
+      expect(readFileSync(file, "utf8")).toBe(marker);
+      expect((await w.run("start", "gamma/pin", "--host", "hostb")).code).toBe(1);
+      expect(w.runs(w.bState)).toBe(0);
+      expect(w.runs(w.homeState)).toBe(1);
+      // An old closed lead of the same generation and workspace is not this attempt.
+      writeFileSync(w.homeState, JSON.stringify({ ...accepted, agents: [{ ...a, status: "closed", labels: { ...a.labels, launch: "older" } }] }));
+      expect((await w.run("start", "gamma/pin")).code).toBe(1);
+      writeFileSync(w.homeState, JSON.stringify(accepted));
+      const seen = await w.run("start", "gamma/pin");
+      expect(seen.code).toBe(1);
+      expect(seen.out).toContain("has a lead:");
+      expect(w.runs(w.homeState)).toBe(1);
+      w.idle();
+      expect((await w.run("retire", "gamma/pin")).code).toBe(0);
+      const restart = await w.run("start", "gamma/pin");
+      expect(restart.code, restart.out).toBe(0);
+      expect(w.runs(w.homeState)).toBe(2);
+    } finally { w.end(); }
+  }, 30000);
+}
+
+test("home launch: SIGTERM inside plugin run leaves the app retry guarded", async () => {
+  const w = await world();
+  try {
+    // Kill only the child using this world's fake daemon, after acceptance but before visibility.
+    const child = spawnSync(process.execPath, ["-e", `
+      import { runCli } from "./server/core/cli.ts";
+      import { loadConfig } from "./server/core/config.ts";
+      import { fakePort, loadState } from "./test/fake-paseo.ts";
+      import { writeFileSync } from "node:fs";
+      const state = process.env.FAKE_STATE, p = fakePort(state, ${NOW});
+      const cfg = loadConfig({ HOME: process.env.FAKE_HOME, MISSION_CONFIG: process.env.FAKE_CFG });
+      await runCli(["new","gamma/pin","goal","--main"], { cfg, cwd: process.cwd(), agentId:"", taskActor:"",
+        paseo: async () => ({ ...p, run: async req => {
+          await p.run(req);
+          const st = loadState(state);
+          writeFileSync(state + ".delayed", JSON.stringify(st));
+          writeFileSync(state, JSON.stringify({ ...st, agents: [] }));
+          process.kill(process.pid, "SIGTERM");
+          await new Promise(() => {});
+        } }) });
+    `], { env: { ...process.env, FAKE_STATE: w.homeState, FAKE_HOME: join(w.dir, "home"), FAKE_CFG: w.cfgFile }, timeout: 10000, encoding: "utf8" });
+    expect(child.signal, child.stderr).toBe("SIGTERM");
+    const retry = await w.run("start", "gamma/pin");
+    expect(retry.code, retry.out).toBe(1);
+    expect(w.runs(w.homeState)).toBe(1);
+    const st = loadState(w.homeState + ".delayed");
+    for (const a of st.agents) a.status = "idle";
+    writeFileSync(w.homeState, JSON.stringify(st));
+    expect((await w.run("retire", "gamma/pin")).code).toBe(0);
+    const restart = await w.run("start", "gamma/pin");
+    expect(restart.code, restart.out).toBe(0);
+  } finally { w.end(); }
+}, 30000);
+
+for (const core of ["run", "plugin"] as const) {
+  test(`home launch: ${core} permits retry after proven preflight refusal, never by message alone`, async () => {
+    const w = await world("home", "claude");
+    try {
+      for (const reason of ["missing", "config", "disabled"] as const) {
+        w.refuse(reason);
+        const result = await w[core](...launchArgs("new"));
+        expect(result.code).toBe(1);
+        expect("out" in result ? result.out : result.stderr).toContain({ missing: "Workspace not found", config: "config offline", disabled: "Lead profile disabled" }[reason]);
+      }
+      w.refuse("enabled");
+      expect((await w[core](...launchArgs("start"))).code).toBe(0);
+      expect(w.runs(w.homeState)).toBe(1);
+      w.refuse("dispatched");
+      expect((await w[core]("start", "gamma/near")).code).toBe(1);
+      w.refuse("enabled");
+      expect((await w[core]("start", "gamma/near")).code).toBe(1);
+      expect(w.runs(w.homeState)).toBe(1);
+    } finally { w.end(); }
+  });
+}

@@ -1,7 +1,7 @@
 # mission
 
 Mission-based development, as a Paseo client. A mission is one piece of work. One agent, its lead, holds it: it
-plans, does the work, checks it and reports. Mission gives the human and the leads three things:
+plans, delegates, reviews, accepts and reports. Only registered Mission doers build, validate and fix the work. Mission gives the human and the leads three things:
 
 - a **ledger** for each mission: an append-only JSONL file of streams (one line of work each), with a check for each
   stream that the tool runs itself;

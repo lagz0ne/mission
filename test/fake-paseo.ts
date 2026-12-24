@@ -1,3 +1,4 @@
+import { BeforeCreate } from "../shared/home-launch.ts";
 // A made-up Paseo for the tests. Its state is one JSON file, so the bash CLI (through a "paseo" on its PATH and a
 // copy of mission-meta with this client) and the new core (through the port) see and change the same things.
 // Every change is written down in "calls": a test compares them with what the bash CLI did.
@@ -25,6 +26,8 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
   const agent = (id: string): FakeAgent => { const a = st.agents.find((x) => x.id === id); if (!a) throw new Error(`Agent not found: ${id}`); return a; };
   const ws = (id: string): FakeWorkspace => { const w = st.workspaces.find((x) => x.id === id && !x.archivedAt); if (!w) throw new Error(`Workspace not found: ${id}`); return w; };
   let out: any = null;
+  // fail.run refuses before the fake records or dispatches a creation.
+  if (call.op === "run" && st.fail?.run) throw new BeforeCreate(st.fail.run);
   if (st.fail?.[call.op]) throw new Error(st.fail[call.op]);
   st.calls.push(call);
   switch (call.op) {
