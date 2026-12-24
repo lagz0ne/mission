@@ -380,6 +380,10 @@ body:has([data-moved]) [data-under] {
 [data-swipe][data-moved] {
   box-shadow: -1px 0 0 var(--border);
 }
+/* The doer's screen sliding off the lead's chat on a phone (swipe.ts slide, leave), a hairline at its edge. */
+[data-doer-full][data-sliding] {
+  box-shadow: -1px 0 0 var(--border);
+}
 /* The chat sliding over its brief on a phone (swipe.ts slide): the brief shows under it while the finger moves. */
 [data-sliding] [data-brief-pane] {
   visibility: visible;
@@ -460,8 +464,13 @@ body:has([data-moved]) [data-under] {
     transform: translate(-16px, -2px) !important;
   }
 
-  [data-swipe] {
+  [data-swipe],
+  [data-doer-full] {
     transition: none !important;
+  }
+  /* still while the finger moves; a swipe that counts takes it away at once (swipe.ts leave) */
+  [data-doer-full] {
+    transform: none !important;
   }
   /* still while the finger moves; with the menu open it rests at the right edge, so the menu shows */
   [data-swipe]:not([data-menu]) {
