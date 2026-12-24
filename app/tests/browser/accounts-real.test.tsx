@@ -180,3 +180,46 @@ test("on a phone a 23-letter e-mail fits, a 40-letter one is cut, each row 56 px
     await one.close();
   }
 });
+
+test("two rows that open one login: each page shows its own row, and only its own sign-in", async () => {
+  const room = (left: number) => ({ left, resetsAt: "", source: "usage", at: ago(2) }) as const;
+  const a = place("home", "claude", { signInLabel: "a@example.com", signedIn: false });
+  const b = place("home", "claude-work", { signInLabel: "b@example.com", chats: 1 });
+  const book: LoginBook = {
+    kind: "read",
+    logins: [
+      login("sub:1a2b3c4d5e6f", "claude", "a@example.com", a, { room: room(49) }),
+      login("home/claude-work", "claude", "b@example.com", b, { room: room(70) }),
+    ],
+    github: [],
+    servers,
+    note: "",
+  };
+  const both = place("home", "claude", { signedIn: true });
+  const managed: LoginBook = {
+    ...book,
+    logins: [
+      {
+        ...login("sub:1a2b3c4d5e6f", "claude", "Claude", both),
+        places: [both, place("home", "claude-work", { signedIn: true })],
+      },
+    ],
+  };
+  const one = await openAccounts({ book, managed });
+  const signIn = () =>
+    [...one.main().querySelectorAll("button[data-row]")].some(
+      (row) => row.textContent === "Sign in again",
+    );
+
+  try {
+    await one.atList();
+    await one.atAccount("home/claude-work", "b@example.com");
+    await expect.poll(() => one.main().textContent).toContain("70% left");
+    expect(signIn()).toBe(false);
+
+    await one.atAccount("sub:1a2b3c4d5e6f", "a@example.com");
+    await expect.poll(signIn).toBe(true);
+  } finally {
+    await one.close();
+  }
+});

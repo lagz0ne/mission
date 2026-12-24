@@ -40,7 +40,8 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
         name={<span className="block truncate">{name}</span>}
         detailRef={timestamp}
       />
-      <RowEnd width="w-16 sm:w-24">
+      {/* a number and bar: a fixed column, 64 px on a phone; words: their own width, on one line */}
+      <RowEnd width={problem ? "whitespace-nowrap sm:w-24" : "w-16 sm:w-24"}>
         <span
           key={at + left}
           className={"block " + color()}
@@ -98,7 +99,7 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
             />
           </span>
         )}
-        {problem && <span className="block text-xs text-signal-text sm:text-sm">{problem}</span>}
+        {problem && <span className="block text-signal-text">{problem}</span>}
       </RowEnd>
     </>
   );

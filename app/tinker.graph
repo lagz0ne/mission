@@ -931,7 +931,6 @@ view src/paseo/one-account.tsx#Parts reads{paseo.profiles.get} runs{}
 view src/paseo/one-account.tsx#PlacesCard reads{} runs{accounts.place.menu}
 view src/paseo/one-account.tsx#RetireRow reads{} runs{accounts.retire.open}
 view src/paseo/one-account.tsx#Rolling reads{engines.defaults.get} runs{}
-view src/paseo/one-account.tsx#RoomCard reads{accounts.overview.get} runs{}
 view src/paseo/one-account.tsx#SignInRow reads{} runs{accounts.place.menu}
 view src/paseo/one-account.tsx#WorkCard reads{} runs{accounts.move.open}
 view src/paseo/one-live.tsx#Add reads{} runs{accounts.add.open,paseo.profiles.load}
@@ -1144,4 +1143,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{249} lines{59189}
+outside tests files{249} lines{59235}

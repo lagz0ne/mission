@@ -46,7 +46,7 @@ export function OneAccount({ login }: { login: string }) {
 
   const managed = got.kind === "read" ? got.logins : [];
   const found = find(managed, login);
-  const row = rowOf(managed, overview.kind === "read" ? overview.logins : [], found);
+  const row = rowOf(managed, overview.kind === "read" ? overview.logins : [], found, login);
 
   return (
     <div ref={kit.shows} data-one-account={login} className="contents">
@@ -113,26 +113,26 @@ const accountPage = resource({
     /** the login a row opened, by the rule More uses too */
     find: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
     /** the list's row that opens this login: the page shows its name, age, number and problem */
-    rowOf: (managed: readonly Login[], overview: readonly Login[], login: Login | undefined) =>
+    rowOf: (
+      managed: readonly Login[],
+      overview: readonly Login[],
+      login: Login | undefined,
+      key: string,
+    ) =>
       login
-        ? overview.find((row) => opens.run({ input: { logins: managed, key: row.key } }) === login)
+        ? (overview.find((row) => row.key === key) ??
+          overview.find((row) => opens.run({ input: { logins: managed, key: row.key } }) === login))
         : undefined,
     /**
-     * A sign-in that failed (Paseo says it expired or was refused, or a usage read was refused), here or in the list's
-     * row that holds one of its places: the list says "Sign in again" from that row.
+     * A sign-in that failed (Paseo says it expired or was refused, or a usage read was refused), on the login or on
+     * this page's list row only: another row that shares a place says its own.
      */
-    failedAny: (login: Login, overview: readonly Login[]) => {
-      const keys = new Set(login.places.map((place) => place.server + "/" + place.provider));
-      const rows = overview.filter((row) =>
-        row.places.some((place) => keys.has(place.server + "/" + place.provider)),
-      );
-
-      return [login, ...rows].some(
+    failedAny: (login: Login, row: Login | undefined) =>
+      [login, ...(row ? [row] : [])].some(
         (one) =>
           one.places.some((place) => place.signedIn === false) ||
           /^(expired|rejected|request failed: status (401|403))$/.test(one.room.failed?.why ?? ""),
-      );
-    },
+      ),
     /** its room as the list's row reads it; a failed sign-in asks for a new one */
     roomOf: (shown: Login, failed: boolean) =>
       failed && !shown.room.failed
@@ -223,12 +223,10 @@ function Parts({ login, row }: { login: Login; row: Login | undefined }) {
 /** Its room as the list shows it; "Sign in again" only when a sign-in failed; "Check now" for a token. */
 function RoomCard({ login, row }: { login: Login; row: Login | undefined }) {
   const { failedAny, outOf, roomOf } = useResource(accountPage);
-  const overview = useData(overviewBook, (book) => (book.kind === "read" ? book.logins : []));
-
   const vendor = vendors[login.harness] ?? login.harness;
-  const failed = failedAny(login, overview);
+  const failed = failedAny(login, row);
   const room = roomOf(row ?? login, failed);
-  const out = outOf(login);
+  const out = outOf(row ?? login);
 
   return (
     <div className={group}>

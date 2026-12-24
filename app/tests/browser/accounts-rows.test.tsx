@@ -40,6 +40,14 @@ function checkTargets(one: Accounts) {
   expect(github.tagName).toBe("DIV");
   expect(github.querySelector(".lucide-chevron-right")).toBeNull();
 
+  // words at the right ("Sign in again") stay on one line at 14 px, at the same right edge
+  const words = one
+    .rowOf("Sign in again")
+    .querySelector<HTMLElement>("[data-end] .text-signal-text")!;
+  expect(getComputedStyle(words).fontSize).toBe("14px");
+  expect(words.getClientRects()).toHaveLength(1);
+  expect(words.getBoundingClientRect().height).toBeLessThan(24);
+
   expect(one.rowOf("Orders").textContent).toContain("Claude");
   expect(one.main().querySelector(".lucide-circle-dot")).toBeNull();
 }
