@@ -151,7 +151,8 @@ it is (relay, plugins, the accounts set from home), and a new one is Mission's o
 be paired. The shell's `CLAUDE_CODE_OAUTH_TOKEN` never reaches the daemon; other logins do unless `daemonDropEnv` names
 them. `scripts/linked-host.sh` installs, updates, checks and takes back such a daemon. Where the daemon runs in a
 container whose start script watches it, `WORKER=` in the script's settings names that start script: the change is then
-made at the container's next start.
+made at the container's next start. An install that is killed in the middle goes on by itself, or goes back; after a
+reboot too, where the user's systemd starts at boot (`loginctl enable-linger`). With no systemd, run `resume` then.
 
 On Mission's daemon a lead started by `mission start` or `new` gets its rules as its system prompt, and the
 `mission mcp` server in its session (tools road, leg, open, log, close, note, rules, send, doer, term, terms). A
