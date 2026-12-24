@@ -320,9 +320,10 @@ const runNew = operation({
     const told = await Promise.race([
       life.run({ input: { ...input, command: "new" } }).catch((error: unknown) => ({
         kind: "failed" as const,
-        why: input.least
-          ? "The server did not confirm creation."
-          : `mission new did not run: ${error instanceof Error ? error.message : String(error)}`,
+        why:
+          input.least || input.host
+            ? "The server did not confirm creation."
+            : `mission new did not run: ${error instanceof Error ? error.message : String(error)}`,
       })),
       clock.sleep(newMs, late.signal).then(
         () => ({
@@ -1111,14 +1112,13 @@ export const newMission = operation({
     // the tab has Paseo's list (just after the app opens) notes none, so an old lead could pass the step then.
     const known = [...roster.known(), ...[...far.get()].map((one) => one.agent.id)];
     const checking = () => asking.least || (asking.host && doer);
+    const pending = { project, slug, known, from, goal: asking.goal, doer, server: asking.host };
     const setup = () => ({
       doer: doer !== undefined,
       automatic: asking.least
         ? { long: asking.long, main: asking.main, from, doer: doer !== undefined }
         : undefined,
-      pick: checking()
-        ? { project, slug, known, from, goal: asking.goal, doer, server: asking.host }
-        : undefined,
+      pick: checking() ? pending : undefined,
     });
     making.set({
       project,
@@ -1133,8 +1133,10 @@ export const newMission = operation({
     });
 
     const refused = (result: Ran) => {
-      if (checking() && newRefused.run({ input: { project, slug, result } })) {
-        making.update((now) => (now ? { ...now, pick: undefined } : now));
+      // Even without a doer, a named host may have launched before its reply was lost.
+      if (asking.least || asking.host) {
+        const pick = newRefused.run({ input: { project, slug, result } }) ? undefined : pending;
+        making.update((now) => (now ? { ...now, pick } : now));
       }
       stepTo.run({ input: { project, slug, step: "new", failed: true, said: result } });
     };

@@ -13,6 +13,8 @@ import type { z } from "zod/mini";
 import { board } from "@/board";
 import { boardApi, doerRun } from "@/board/contract";
 import { type Cli, missionLife } from "@/board/lifecycle.server";
+import { awaitingDoer, doerCommand, making, newMission } from "@/board/new-mission";
+import { bridge } from "@/paseo/bridge";
 
 type DoerInput = z.infer<typeof doerRun>;
 
@@ -87,7 +89,12 @@ async function joined(cli: Partial<Cli>) {
     ],
   }).ready;
   const tab = await createScope({
-    capsules: [memory.client({ peer: server }), board.api({ remote: memory.client })],
+    capsules: [
+      memory.client({ peer: server }),
+      board.api({ remote: memory.client }),
+      bridge.live({ serve: true }),
+      board.live({ serve: true }),
+    ],
   }).ready;
   return { server, tab };
 }
@@ -480,5 +487,78 @@ test("the server refuses remote doer commands by default, even before the host s
       await tab.close();
       await server.close();
     }
+  }
+});
+
+test("both switches: uncertain launches stay locked, placement refusals release the doer", async () => {
+  const dir = mkdtempSync(tmpdir() + "/placement-");
+  const bin = dir + "/mission";
+  await Bun.write(
+    bin,
+    `#!/bin/sh
+printf '%s\\n' "$@" >> "$HOME/args"
+if [ "$1" = new ]; then
+  echo 'mission: the start of mission/app on host build did not finish. Lead abc1234: could not confirm archive. Check that host before retrying.' >&2
+  echo 'mission: paseo run failed for mission/app on host build' >&2
+else
+  echo 'mission: host build does not list a workspace of mission/app: it is offline, or its lead was not started there (mission start mission/app --host build)' >&2
+fi
+exit 1
+`,
+  );
+
+  chmodSync(bin, 0o755);
+  const { server, tab } = await joined({
+    argv: [],
+    env: { HOME: dir, APP_MISSION_BIN: bin, APP_FAR_DOER: "1", APP_LEAST_BUSY: "1" },
+  });
+  try {
+    for (const placement of [{ least: true }, { host: "build" }]) {
+      const input = { ...call, goal: "Check placement", long: true, ...placement };
+      expect(await tab.run(newMission, { input })).toMatchObject({ kind: "ran", code: 1 });
+      expect(tab.controller(making).get()?.pick?.slug).toBe("app");
+      expect(await tab.run(newMission, { input })).toMatchObject({
+        kind: "failed",
+        why: "Check the existing request first.",
+      });
+      tab.controller(making).set(null);
+    }
+    const request = {
+      command: "start" as const,
+      project: "mission",
+      slug: "app",
+      brief: "Review timings",
+      mode: "auto",
+    };
+    const result = await tab.run(doerCommand, {
+      input: { request, server: "build", lead: "abc1234" },
+    });
+    expect(result).toMatchObject({ kind: "ran", code: 1 });
+    expect(tab.controller(awaitingDoer).get()["mission/app"]).toBeUndefined();
+
+    expect((await Bun.file(dir + "/args").text()).trim().split("\n")).toEqual([
+      "new",
+      "mission/app",
+      "Check placement",
+      "--long",
+      "new",
+      "mission/app",
+      "Check placement",
+      "--long",
+      "--host",
+      "build",
+      "doer",
+      "start",
+      "mission/app",
+      "Review timings",
+      "--mode",
+      "auto",
+      "--why",
+      "by the human, in the app",
+    ]);
+  } finally {
+    await tab.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

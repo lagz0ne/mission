@@ -234,7 +234,12 @@ const api = board.api({
         targets.push(input.host);
 
         if (input.slug === "taken") {
-          return { kind: "failed", why: "mission/taken has a lead" } as const;
+          return {
+            kind: "ran",
+            code: 1,
+            err: "",
+            out: 'mission/taken has a lead: abc1234 (idle) in workspace "Roadmap".\nTalk to it: mission send mission/taken "...". Do not start a second lead.\n',
+          } as const;
         }
 
         if (input.command === "retire" && input.slug === "alone") {
