@@ -126,7 +126,12 @@ function Projects({ failed }: { failed: readonly string[] }) {
             );
             const vendor = lead ? (vendors[lead.provider] ?? lead.provider) : "";
             return (
-              <Row key={slug} link={{ to: "/accounts/$project/$slug", params: { project, slug } }}>
+              <Row
+                key={slug}
+                link={{ to: "/accounts/$project/$slug", params: { project, slug } }}
+                // its name under its project's name, as an account's is under its service's
+                mark={<span aria-hidden="true" className="w-5 shrink-0" />}
+              >
                 <RowText name={slug} detail={last ? "Last known" : undefined} />
                 {vendor && (
                   <span className="flex shrink-0 items-center" title={vendor}>

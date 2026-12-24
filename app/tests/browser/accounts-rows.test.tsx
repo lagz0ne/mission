@@ -180,6 +180,16 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
         // a mission row: the service of its lead, no circle
         expect(rowOf("Orders").textContent).toContain("Claude");
         expect(main().querySelector(".lucide-circle-dot")).toBeNull();
+        // a mission's name starts under its project's name, as an account's under its service's
+        const nameAt = (one: HTMLElement) =>
+          Math.round(one.querySelector("span.flex-1")!.getBoundingClientRect().left);
+        expect(nameAt(rowOf("Orders"))).toBe(nameAt(rowOf("12% left")));
+        const project = [...main().querySelectorAll("h3")].find(
+          (one) => one.textContent === "mission",
+        )!;
+        const text = document.createRange();
+        text.selectNodeContents(project.lastChild!);
+        expect(nameAt(rowOf("Orders"))).toBe(Math.round(text.getBoundingClientRect().left));
 
         if (import.meta.env.VITE_SHOT) {
           scroller().scrollTop = 0;
@@ -187,6 +197,22 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
           await page.screenshot({
             path: "../../.shots/accounts-rows-" + theme + "-" + width + ".png",
           });
+          // one account and More, for the pictures
+          for (const [to, name] of [
+            ["/accounts/claude-ann", "one"],
+            ["/accounts/manage", "more"],
+          ] as const) {
+            await router.navigate({ to });
+            await expect
+              .poll(() => main().querySelector("[data-one-account], [data-more]"))
+              .not.toBeNull();
+            await expect.poll(() => main().textContent).not.toContain("Loading");
+            await page.screenshot({
+              path: "../../.shots/final-" + name + "-" + theme + "-" + width + ".png",
+            });
+          }
+          await router.navigate({ to: "/accounts" });
+          await atList();
         }
         if (theme === "light") continue;
 
