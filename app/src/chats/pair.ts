@@ -37,33 +37,66 @@ export const showDoer = operation({
 });
 
 /**
- * The first line of a markdown text as the words a person reads (the doer's line in its row and block): its text and code, in order,
- * with no marks (stars, backticks, a heading's #, a link's address); spaces run together. Raw HTML and a picture say
- * nothing. Not markdown (an error's message): the first line as written. A line whose marks say no words (a link's
- * definition, "[x]: y") is shown as written too.
+ * The first line of words a person reads in a markdown text (the doer's line in its row and block): the first block
+ * that has any (a paragraph, a heading, a list, a quote, a table's head, an indented code block), its first line, its
+ * text and code in order, with no marks (stars, backticks, a heading's #, a link's address); spaces run together. A
+ * rule, raw HTML, a link's definition ("[x]: y"), a picture and a fenced block (a ```ui or ```app block above all,
+ * also one still open at the end) say nothing; a text with nothing else says nothing (""). Not markdown (an error's
+ * message): the first line as written.
  */
 export const plainLine = resource({
   label: "chats.plainLine",
   factory: () => {
     const parse = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
-    return (text: string, markdown: boolean) => {
-      // the first line with words, its indent kept: four spaces make it code, which shows as written
-      const line = text
-        .replace(/^(?:[ \t]*\r?\n)+/, "")
-        .split(/\r?\n/, 1)
-        .join("");
-      const first = line.trim();
-      if (!markdown) return first;
-
+    // blocks with no words a person reads; a fenced block is a code block that starts with its fence
+    const silent = new Set(["thematicBreak", "html", "definition", "footnoteDefinition", "yaml"]);
+    const fence = /^[ \t]*(```|~~~)/;
+    // what goes between the parts of a block: a new line between the blocks in it, a space between a table's cells;
+    // nothing between the words of one line
+    const gaps = new Map([
+      ["list", "\n"],
+      ["listItem", "\n"],
+      ["blockquote", "\n"],
+      ["table", "\n"],
+      ["tableRow", " "],
+    ]);
+    // the first line of a block's words, in order
+    const lineOf = (block: Nodes) => {
       const words: string[] = [];
-      const left: Nodes[] = [fromMarkdown(line, parse)];
-      for (let node = left.pop(); node; node = left.pop()) {
+      const left: (Nodes | string)[] = [block];
+      for (let node = left.pop(); node !== undefined; node = left.pop()) {
+        if (typeof node === "string") {
+          words.push(node);
+          continue;
+        }
         if (["text", "inlineCode", "code"].includes(node.type) && "value" in node) {
           words.push(node.value);
         }
-        if ("children" in node) left.push(...node.children.toReversed());
+        if (node.type === "break") words.push("\n");
+        if ("children" in node) {
+          const gap = gaps.get(node.type) ?? "";
+          left.push(...node.children.toReversed().flatMap((one) => [one, gap]));
+        }
       }
-      return words.join("").replace(/\s+/g, " ").trim() || first;
+      const lines = words.join("").split("\n");
+      return lines.map((one) => one.replace(/\s+/g, " ").trim()).find(Boolean);
+    };
+
+    return (text: string, markdown: boolean) => {
+      if (!markdown) {
+        return text
+          .replace(/^(?:[ \t]*\r?\n)+/, "")
+          .split(/\r?\n/, 1)
+          .join("")
+          .trim();
+      }
+
+      const fenced = (node: Nodes) =>
+        node.type === "code" && fence.test(text.slice(node.position?.start.offset ?? 0));
+      const blocks = fromMarkdown(text, parse).children.filter(
+        (one) => !silent.has(one.type) && !fenced(one),
+      );
+      return blocks.map(lineOf).find(Boolean) ?? "";
     };
   },
 });

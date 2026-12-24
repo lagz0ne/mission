@@ -411,6 +411,43 @@ test("after the doer's plain line, an item with no words, or a message to it, is
   );
 });
 
+// the live app (the human, 12-24: "bug, trên app render không đúng này"): a Codex reply starts with "---", and the row
+// showed "---" as the doer's line. The line is the first block with words a person reads; a reply with none says nothing
+test("a reply that starts with a rule shows its first words, not the rule", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await withDoerChat([
+    { type: "assistant_message", text: "---\n\n**Checked** the build: `bun test` is green.\n\nMore after." },
+  ]);
+  onTestFinished(close);
+  await expect
+    .poll(() => row(element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer 1 · build · at work · Checked the build: bun test is green\. · /);
+});
+
+test("a reply that is only a ui block, or one still open, says nothing: the line before it stays", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await withDoerChat([
+    { type: "assistant_message", text: '```ui\n{"type":"card","title":"Road"}\n```' },
+    { type: "assistant_message", text: "<!-- note -->\n\n[road]: https://example.com\n\n* * *" },
+    { type: "assistant_message", text: '```app\n{"open": "still' },
+  ]);
+  onTestFinished(close);
+  await expect
+    .poll(() => row(element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer 1 · build · at work · Doer line 12\. /);
+});
+
+test("a reply that starts with a table shows its head's words, not its rule", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await withDoerChat([
+    { type: "assistant_message", text: "| Path | Result |\n| --- | --- |\n| a.ts | OK |" },
+  ]);
+  onTestFinished(close);
+  await expect
+    .poll(() => row(element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer 1 · build · at work · Path Result · /);
+});
+
 test("wide, on a first visit the brief is folded (slice 3): the doer row shows the doer and leaves the brief folded", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await openMission("/m/mission/pair", {
