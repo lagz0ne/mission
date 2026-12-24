@@ -61,6 +61,7 @@ import {
   keepNewDraft,
   newDraft,
   checkLead,
+  doerCommand,
   newHost,
   newMission,
   resumeDoer,
@@ -798,6 +799,27 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   // its one lead, here or on a linked host (bugee xr2 item 5: a far lead stops and retires from here too)
   const lead = leads.agentOf(pick);
   const far = leads.farOf(pick);
+  const selected = () =>
+    host && (hosts[host] ?? Object.values(hosts).find((one) => one.server === host));
+  const available = () => {
+    const target = selected();
+    return (
+      target && target.reach === "on" && far && !far.stale &&
+      far.server === target.server && reach === "on"
+    );
+  };
+  const doerHost = () => {
+    if (host === null) return "The mission is not read yet.";
+    if (pick.kind === "many") return "More than one lead is listed.";
+    if (!host) return far ? "The lead runs on another server. Waiting for its ledger." : "";
+
+    if (!available()) return "The lead runs on " + host + ". Its server is unavailable.";
+    return "";
+  };
+  const doerTarget = () => ({
+    off: doerHost(), lead: lead?.id, server: far?.server,
+  });
+  const target = doerTarget();
   const key = `${project}/${slug}`;
   const held = useData(retiring, (now) => now[key]?.lead ?? "");
   const ask = useRun(askFoot);
@@ -806,14 +828,15 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const halt = useRun(stop);
   const hold = useResource(footHold);
   // the doer's commands (doer-controls): mission doer as the human, and a stop of its turn
-  const doerRun = useRun(board.api["doer.run"]);
+  const doerRun = useRun(doerCommand);
   const doerHalt = useRun(stop);
-  const runDoer = (ask: DoerAsk) => doerRun.run({ input: { project, slug, ...ask } });
+  const runDoer = (ask: DoerAsk) =>
+    doerRun.run({ input: { request: { project, slug, ...ask }, server: target.server } });
   // the questions' commands (DoerAsks) wait for what it said: Start lets its kept brief go only on code 0; a throw
   // shows in its said box, as with run, and keeps the brief
   const askDoer = (ask: DoerAsk) =>
     doerRun
-      .runAsync({ input: { project, slug, ...ask } })
+      .runAsync({ input: { request: { project, slug, ...ask }, server: target.server } })
       .catch((error: unknown) => ({ kind: "failed", why: String(error) }) as const);
 
   const working = lead?.status === "running";
@@ -845,8 +868,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
           <DoerItems
             project={project}
             slug={slug}
-            // the lead found on a linked host counts too, before its ledger names that host
-            host={far ? far.host : host}
+            {...target}
             busy={busy}
             onRun={runDoer}
             onHalt={(agent) => doerHalt.run({ input: { agent } })}
@@ -865,7 +887,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
           doerRun.reset,
         ]}
       />
-      <DoerAsks project={project} slug={slug} lead={lead} onRun={askDoer} />
+      <DoerAsks project={project} slug={slug} lead={lead} off={target.off} host={far?.host} onRun={askDoer} />
       <FootAsks
         project={project}
         slug={slug}
@@ -1058,8 +1080,7 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
 
 /**
  * The New mission dialog's Doer (doer-controls D): on by default, with its model, effort and mode (each its default);
- * off, the fields hide. Off with why: the engine defaults not read (no provider to start it on is known), or a far
- * server picked (mission doer runs a doer at home only).
+ * off, the fields hide. Named servers use their own catalog. Automatic placement uses the chosen server’s defaults.
  */
 function DoerPart() {
   const engines = useData(enginesDefaults);
@@ -1073,15 +1094,6 @@ function DoerPart() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once a showing
     [],
   );
-  const off =
-    engines.kind !== "read"
-      ? "The engine defaults are not read yet, so no doer starts with it. Actions can start one later."
-      : host
-        ? host === leastBusy
-          ? "Choose Home to start a doer with the lead."
-          : "The lead runs on another server: mission doer runs a doer at home only for now."
-        : "";
-
   return (
     <fieldset
       data-new-doer
@@ -1089,9 +1101,9 @@ function DoerPart() {
       className="group/doer flex flex-col gap-2 border-t pt-4 text-sm"
     >
       <legend className="float-left mb-1">Doer</legend>
-      {off || engines.kind !== "read" ? (
+      {engines.kind !== "read" ? (
         <p data-doer-off className="clear-left text-xs text-muted-foreground">
-          {off}
+          The engine defaults are not read yet, so no doer starts with it. Actions can start one later.
         </p>
       ) : (
         <div className="clear-left flex flex-wrap items-center gap-x-2 gap-y-3">
@@ -1104,7 +1116,13 @@ function DoerPart() {
             Off: no doer
           </label>
           <div className="grid basis-full gap-3 peer-not-checked:hidden sm:grid-cols-3">
-            <DoerFields mission="new" provider={engines.lead.provider} cwd="" />
+            <DoerFields
+              key={host}
+              mission="new"
+              provider={host === leastBusy ? "" : engines.lead.provider}
+              server={host && host !== leastBusy ? host : undefined}
+              cwd=""
+            />
           </div>
         </div>
       )}

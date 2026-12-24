@@ -2,6 +2,7 @@ import { resource } from "@tinkered/core";
 
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
+import type { Agent } from "@/paseo/contract";
 import { homes } from "@/paseo/homes";
 import { hostRead, leadOf } from "@/paseo/lead-of";
 
@@ -11,11 +12,12 @@ type Request = {
   project: string;
   slug: string;
   host?: string;
+  server?: string;
   known: readonly string[];
   lead?: string;
 };
 
-type Progress = { error?: string; lead?: string; server?: string; ready?: boolean };
+type Progress = { error?: string; agent?: Agent; server?: string; ready?: boolean };
 
 /** Resolve a ledger host name to the route the mission chat actually uses. No catalog refresh or launch here. */
 export const placement = resource({
@@ -58,8 +60,9 @@ export const placement = resource({
       return one.agent;
     };
 
-    const routed = (input: Request, id: string, server?: string): Progress => {
+    const routed = (input: Request, agent: Agent, server?: string): Progress => {
       const { project, slug, host } = input;
+      const { id } = agent;
       if (input.lead && input.lead !== id) {
         return { error: "The original lead is no longer listed." };
       }
@@ -67,7 +70,7 @@ export const placement = resource({
       if ((routes.get()[id] ?? "") !== server) return {};
       const row = rows.get().find((one) => one.project === project && one.slug === slug);
       const ready = row && !row.retired && row.host === host;
-      return { lead: id, server, ready: Boolean(ready) };
+      return { agent, server, ready: Boolean(ready) };
     };
     return {
       watch: (look: () => void) => {
@@ -84,13 +87,19 @@ export const placement = resource({
           };
         }
         if (!at.ready) return {};
+        if (input.server && input.server !== at.server) {
+          return {
+            error:
+              "The selected server does not match the mission ledger. Check the mission in the menu.",
+          };
+        }
 
         const agent = current(input, at.server);
         if (agent === "ambiguous") {
           return { error: "More than one lead is listed. Check the mission before opening it." };
         }
         if (!agent) return {};
-        return routed(input, agent.id, at.server);
+        return routed(input, agent, at.server);
       },
     };
   },

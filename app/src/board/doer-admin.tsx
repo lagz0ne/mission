@@ -45,11 +45,12 @@ import { setBrief, setChat } from "@/shell/state";
 
 import { askFoot, footAsked } from "./admin";
 import { briefMax, type DoerCommand, type Ran } from "./contract";
+import { awaitingDoer } from "./new-mission";
 
 // doer-controls (the human, 12-22 15:20: "Options for doer are not on the new dialog"): a mission's doer from its
 // Actions menu, as the human. With a doer: open its chat, its mode, model and effort (each with its value now), stop its
-// turn, end it (mission doer stop: ask first). With none: start one, from a small form. The command line refuses a
-// mission whose lead runs on another host: the items say so, off. The modes are the doer cap's (config doerModes, read
+// turn, end it (mission doer stop: ask first). With none: start one, from a small form. The CLI routes to the lead’s host.
+// The modes are the doer cap's (config doerModes, read
 // through Engines); the models and efforts, the composer's list for the doer's own provider.
 
 /** What a doer command takes from the menu: the command line checks the rest (lifecycle.doer). */
@@ -93,7 +94,7 @@ export function DoerOf({
       {children(
         shown ? pick.doer : undefined,
         shown && pick.server ? pick.server : undefined,
-        pick.kind !== "unknown",
+        pick.kind === "none" || (shown && !pick.stale),
       )}
     </>
   );
@@ -103,35 +104,37 @@ export function DoerOf({
 export function DoerItems(props: {
   project: string;
   slug: string;
-  /** the lead's host: its ledger's, or the linked host its lead is found on; "here" or none: here; null: not read */
-  host?: string | null;
+  off: string;
+  server?: string;
+  lead?: string;
   busy: boolean;
   onRun: (ask: DoerAsk) => void;
   onHalt: (agent: string) => void;
 }) {
+  const waiting = useData(awaitingDoer, (all) => all[props.project + "/" + props.slug]);
+  const hold = waiting
+    ? "Waiting for confirmation from the doer’s server. No second start will be sent."
+    : "";
   return (
     <DoerOf project={props.project} slug={props.slug}>
       {(doer, server, known) => {
-        // the command line runs a doer at home only (src/mission/doer-cmds.ts): off, with why
-        const away =
-          (props.host ?? "here") !== "here"
-            ? `The lead runs on ${props.host}`
-            : server
-              ? `The doer runs on ${server}`
-              : "";
-        // not read yet (the mission, or the doers): where it runs is not known, so nothing is offered on a guess
-        const unread =
-          props.host === null ? "The mission is not read yet." : "The doers are not read yet.";
-        const off = away ? `${away}: mission doer runs a doer at home only for now.` : "";
-        return (
-          <DoerMenu {...props} doer={doer} off={known && props.host !== null ? off : unread} />
-        );
+        const mismatch = doer && server !== props.server;
+        const off =
+          props.off ||
+          (!doer && hold) ||
+          (!known
+            ? "The doers are not read yet."
+            : mismatch
+              ? "The doer and lead are on different servers."
+              : "");
+        return <DoerMenu {...props} doer={doer} off={off} />;
       }}
     </DoerOf>
   );
 }
 
 function DoerMenu(props: {
+  lead?: string;
   project: string;
   slug: string;
   doer: Agent | undefined;
@@ -161,7 +164,7 @@ function DoerMenu(props: {
         ) : (
           <DropdownMenuItem
             disabled={props.busy}
-            onClick={() => ask.run({ input: { ask: "doer-start", key } })}
+            onClick={() => ask.run({ input: { ask: "doer-start", key, id: props.lead } })}
           >
             Start a doer
           </DropdownMenuItem>
@@ -373,7 +376,9 @@ function ModelChoice({
   busy: boolean;
   onPick: (id: string) => void;
 }) {
-  const rows = useData(models, (all) => all[doer.provider] ?? noRows);
+  const server = useData(homes, (all) => all[doer.id]);
+  const catalog = server ? JSON.stringify([server, doer.provider]) : doer.provider;
+  const rows = useData(models, (all) => all[catalog] ?? noRows);
   const load = useRun(loadModels);
   const model = doer.model ?? "";
 
@@ -389,7 +394,9 @@ function ModelChoice({
       )}
       busy={busy}
       onPick={onPick}
-      onSeen={() => load.run({ input: { provider: doer.provider, cwd: doer.cwd, again: true } })}
+      onSeen={() =>
+        load.run({ input: { provider: doer.provider, server, cwd: doer.cwd, again: true } })
+      }
     />
   );
 }
@@ -404,11 +411,12 @@ function EffortChoice({
   busy: boolean;
   onPick: (id: string) => void;
 }) {
+  const server = useData(homes, (all) => all[doer.id]);
+  const catalog = server ? JSON.stringify([server, doer.provider]) : doer.provider;
   const options = useData(
     models,
     (all) =>
-      (all[doer.provider] ?? noRows).find((one) => one.id === doer.model)?.thinkingOptions ??
-      noRows,
+      (all[catalog] ?? noRows).find((one) => one.id === doer.model)?.thinkingOptions ?? noRows,
   );
   const effort = doer.thinking ?? "";
 
@@ -429,6 +437,8 @@ function EffortChoice({
  * its form.
  */
 export function DoerAsks(props: {
+  host?: string;
+  off: string;
   project: string;
   slug: string;
   /** the lead: its provider's models are offered for a new doer, and its folder reads them */
@@ -441,6 +451,7 @@ export function DoerAsks(props: {
   const shut = (open: boolean) => (open ? undefined : ask.run({ input: { ask: "", key: "" } }));
   const endId = asked?.ask === "doer-end" ? asked.id : undefined;
   const starting = asked?.ask === "doer-start";
+  const ready = !props.off && asked?.id === props.lead?.id;
 
   return (
     <DoerOf project={props.project} slug={props.slug}>
@@ -452,7 +463,7 @@ export function DoerAsks(props: {
           endId={endId}
           starting={starting}
           ending={endId !== undefined && endId === doer?.id}
-          startOpen={starting && known && doer === undefined}
+          startOpen={ready && starting && known && doer === undefined}
           onShut={() => shut(false)}
         />
       )}
@@ -465,6 +476,7 @@ export function DoerAsks(props: {
  * counts; an archived one is gone). A question whose doer is gone, or a Start once another doer is there, is put away, so it does not come back by itself later.
  */
 function DoerQuestions(props: {
+  host?: string;
   mission: string;
   lead: Agent | undefined;
   known: boolean;
@@ -498,6 +510,7 @@ function DoerQuestions(props: {
       <Dialog open={startOpen} onOpenChange={shut}>
         <StartForm
           mission={key}
+          host={props.host}
           lead={props.lead}
           onStart={(start) => {
             shut(false);
@@ -547,6 +560,7 @@ function EndQuestion({ mission, onYes }: { mission: string; onYes: () => void })
  * models of its provider, the efforts of the model picked, the modes of the doer cap. Its provider goes with the form.
  */
 export function DoerFields(props: {
+  server?: string;
   /** whose picks: a mission's start form, or "new" for the New mission dialog */
   mission: string;
   provider: string;
@@ -555,7 +569,10 @@ export function DoerFields(props: {
   lead?: Agent;
 }) {
   const { provider, cwd } = props;
-  const rows = useData(models, (all) => all[provider] ?? noRows);
+  const linked = useData(homes, (all) => props.lead && all[props.lead.id]);
+  const server = props.server || linked;
+  const catalog = server ? JSON.stringify([server, provider]) : provider;
+  const rows = useData(models, (all) => all[catalog] ?? noRows);
   const load = useRun(loadModels);
   const read = useRun(readEngines);
   // the efforts of the model picked (none picked: the default model's, so only the default effort)
@@ -570,11 +587,21 @@ export function DoerFields(props: {
       if (!node) return;
       pick.run({ input: { mission: props.mission, model: "" } });
       read.run({ input: { automatic: true } });
-      if (provider) load.run({ input: { provider, cwd, again: true } });
+      if (provider) load.run({ input: { provider, cwd, server, again: true } });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once a showing, or a new provider
-    [provider, cwd],
+    [provider, cwd, server],
   );
+  if (!provider) {
+    return (
+      <>
+        <p className="text-xs text-muted-foreground sm:col-span-2">
+          The doer starts beside the lead with the server’s defaults.
+        </p>
+        <ModePick picked="" lead={undefined} />
+      </>
+    );
+  }
   return (
     <div
       ref={seen}
@@ -603,6 +630,7 @@ export function DoerFields(props: {
 
 /** A new doer: its brief (needed), and its model, effort and mode (DoerFields). */
 function StartForm(props: {
+  host?: string;
   mission: string;
   lead: Agent | undefined;
   onStart: (start: Omit<DoerAsk, "command">) => Promise<Ran>;
@@ -624,7 +652,10 @@ function StartForm(props: {
     >
       <DialogHeader>
         <DialogTitle>Start a doer</DialogTitle>
-        <DialogDescription>For {props.mission}. Its lead sends it its legs.</DialogDescription>
+        <DialogDescription>
+          For {props.mission}
+          {props.host ? " on " + props.host : ""}. Its lead sends it its legs.
+        </DialogDescription>
       </DialogHeader>
       <form
         id="doer-start"

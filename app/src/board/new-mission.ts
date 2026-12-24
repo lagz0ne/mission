@@ -7,7 +7,7 @@ import type { Agent, Called } from "@/paseo/contract";
 import { leadOf } from "@/paseo/lead-of";
 import { go } from "@/paseo/state";
 
-import { ran, runCapSeconds, type Ran } from "./contract";
+import { doerRun, ran, runCapSeconds, type Ran } from "./contract";
 import { handOver } from "./hand-over";
 import { board } from "./index";
 import { newFor, newFrom } from "./new-for";
@@ -52,6 +52,8 @@ export type Making = {
     goal: string;
     from?: string;
     known: string[];
+    doer?: Record<string, string>;
+    server?: string;
     lead?: string;
     name?: string;
   };
@@ -328,6 +330,7 @@ type Finish = {
   project: string;
   slug: string;
   lead: string;
+  server?: string;
   workspace: string;
   created: string;
   known: string[];
@@ -339,15 +342,34 @@ type Finish = {
   id?: string;
 };
 
-/** Local assignments only. Recheck both ends of the handoff after each async boundary. */
+/** Assignments on the confirmed server only. Recheck both ends of the handoff after each async boundary. */
 const roster = resource({
   label: "board.makeRoster",
-  depends: { agents: agents.controller, pick: leadOf },
-  factory: ({ agents, pick }) => {
+  depends: {
+    agents: agents.controller,
+    pick: leadOf,
+    far: bridge.live.farLeads.where({}),
+    doers: bridge.live.farDoers.where({}),
+    hosts: bridge.live.farReach,
+    reach: bridge.live.reach,
+  },
+  factory: ({ agents, pick, far, doers, hosts, reach }) => {
+    const assigned = (server?: string) =>
+      server
+        ? [...doers.get()]
+            .filter((one) => one.server === server && !one.stale)
+            .map((one) => one.agent)
+        : agents.get();
+    const known = () => [
+      ...agents.get().map((one) => one.id),
+      ...[...doers.get()].map((one) => one.agent.id),
+    ];
+    const parentMatches = (agent: Agent, task: Finish) =>
+      !task.server || agent.labels["paseo.parent-agent-id"] === task.lead;
     const matches = (task: Finish) =>
       new Set(
-        agents
-          .get()
+        assigned(task.server)
+          .filter((one) => parentMatches(one, task))
           .filter(
             (one) =>
               one.labels.role === "doer" &&
@@ -363,47 +385,53 @@ const roster = resource({
       );
     return {
       matches,
+      known,
+      watch: (look: () => void) => {
+        const stops = [agents.watch(look), doers.watch(look)];
+        return () => stops.forEach((stop) => stop());
+      },
       original: (task: Finish) => {
-        const one = pick.agentOf(
-          pick.of({
-            project: task.project,
-            slug: task.slug,
-            agents: agents.get(),
-            far: [],
-            reach: "on",
-          }),
-        );
+        const selected = pick.of({
+          project: task.project,
+          slug: task.slug,
+          agents: agents.get(),
+          far: far.get(),
+          reach: reach.get(),
+        });
+        if (
+          selected.kind !== "one" ||
+          selected.lead.stale ||
+          selected.lead.server !== (task.server ?? "")
+        ) {
+          return false;
+        }
+        const one = selected.lead.agent;
+        const connected = () =>
+          !task.server ||
+          (reach.get() === "on" &&
+            Object.values(hosts.get()).some(
+              (host) => host.server === task.server && host.reach === "on",
+            ));
         return (
-          one?.id === task.lead && one.workspaceId === task.workspace && one.status !== "closed"
+          connected() &&
+          one.id === task.lead &&
+          one.workspaceId === task.workspace &&
+          one.status !== "closed"
         );
       },
       safe: (task: Finish, id: string) => {
-        const assigned = agents.get().find((one) => one.id === id);
+        const listed = assigned(task.server).find((one) => one.id === id);
         const candidates = matches(task);
-        return assigned ? candidates.size === 1 && candidates.has(id) : candidates.size === 0;
+        return listed ? candidates.size === 1 && candidates.has(id) : candidates.size === 0;
       },
     };
   },
 });
 
-/** A start is acknowledged by its CLI receipt or by a new local assignment while the reply is in flight. */
-const assignment = operation({
-  label: "board.makeAssignment",
-  depends: { agents: agents.controller, run: board.api["doer.run"], doerArgs, roster },
-  run: async ({ agents, run, doerArgs, roster }, { input, clock }: Operation.Ctx<Finish>) => {
-    const { project, slug, known, goal, doer } = input;
-    const unknown = {
-      why: "The mission is made. The doer start is unconfirmed. Check again without starting another.",
-      retry: false,
-    };
-    const current = roster.matches(input);
-    if (current.size > 0 || input.check) {
-      const [id] = current;
-      return current.size === 1 && id ? { id } : unknown;
-    }
-
-    const key = `${project}/${slug}`;
-    const brief = `The goal of ${key}: "${goal}". Your lead writes the mission page first, at the top of docs/handoff/${slug}.md. Do not change files until your lead sends you the first leg.`;
+const doerRefused = operation({
+  label: "board.doerRefused",
+  input: z.object({ key: z.string(), result: ran }),
+  run: (_, { input: { key, result } }) => {
     // A nonzero exit can follow creation. Only explicit preflight refusals allow another attempt.
     // startRefusal (shared/doer-slots.ts) without --second or --third. Match the entire
     // diagnostic, including both occurrences of the mission key and the reported count.
@@ -423,6 +451,12 @@ const assignment = operation({
     };
     const preflight = (err: string) => {
       const line = err.trim();
+      const gone =
+        /^mission: host (.+) does not list a workspace of (\S+): it is offline, or its lead was not started there \(mission start \2 --host \1\)$/.exec(
+          line,
+        );
+      if (gone) return gone[2] === key;
+
       if (/^mission: cannot check the doer mode for \S+$/.test(line)) return true;
       const mode =
         /^mission: mode (\S+) is above the doer cap \([^()\r\n]*\): it is the human's\. Add an ask leg: mission leg (\S+) ask-mode ask "doer mode \1: <why>"$/.exec(
@@ -433,6 +467,64 @@ const assignment = operation({
       const refusal = /^mission: (\S+) has (.+)$/.exec(line);
       return refusal?.[1] === key && slotRefusal(refusal[2] ?? "");
     };
+    return (
+      result.kind === "ran" && result.code !== 0 && !result.out.trim() && preflight(result.err)
+    );
+  },
+});
+
+/** An unconfirmed remote start stays check-only across dialog and menu closes. */
+export const awaitingDoer = data<Readonly<Record<string, string>>>({
+  label: "board.awaitingDoer",
+  initial: {},
+});
+
+export const doerCommand = operation({
+  label: "board.doerCommand",
+  input: z.object({ request: doerRun, server: z.optional(z.string()) }),
+  depends: { run: board.api["doer.run"], waiting: awaitingDoer.controller, doerRefused },
+  run: async ({ run, waiting, doerRefused }, { input: { request, server } }): Promise<Ran> => {
+    const key = request.project + "/" + request.slug;
+    const starting = server && request.command === "start";
+    if (starting && waiting.get()[key]) {
+      return { kind: "failed", why: "Waiting for the original doer. No second start was sent." };
+    }
+    if (starting) waiting.update((now) => ({ ...now, [key]: server }));
+
+    const result = await run.run({ input: request }).catch((error: unknown) => ({
+      kind: "failed" as const,
+      why: error instanceof Error ? error.message : String(error),
+    }));
+    const confirmed = () => {
+      if (!server || result.kind !== "ran" || result.code !== 0) return false;
+      if (request.command === "stop") return true;
+      return starting && /^doer \S+ of (\S+): /m.exec(result.out)?.[1] === key;
+    };
+    if (confirmed() || (starting && doerRefused.run({ input: { key, result } }))) {
+      waiting.update((now) => ({ ...now, [key]: "" }));
+    }
+    return result;
+  },
+});
+
+/** A start is acknowledged by its CLI receipt or by a new assignment on the lead’s server while the reply is in flight. */
+const assignment = operation({
+  label: "board.makeAssignment",
+  depends: { run: doerCommand, doerArgs, roster, doerRefused },
+  run: async ({ run, doerArgs, roster, doerRefused }, { input, clock }: Operation.Ctx<Finish>) => {
+    const { project, slug, known, goal, doer } = input;
+    const unknown = {
+      why: "The mission is made. The doer start is unconfirmed. Check again without starting another.",
+      retry: false,
+    };
+    const current = roster.matches(input);
+    if (current.size > 0 || input.check) {
+      const [id] = current;
+      return current.size === 1 && id ? { id } : unknown;
+    }
+
+    const key = `${project}/${slug}`;
+    const brief = `The goal of ${key}: "${goal}". Your lead writes the mission page first, at the top of docs/handoff/${slug}.md. Do not change files until your lead sends you the first leg.`;
     const receiptOf = (
       result: Ran,
     ): { id: string } | { why: string; retry: boolean } | undefined => {
@@ -441,7 +533,7 @@ const assignment = operation({
       const id = receipt?.[1];
       if (result.code === 0 && id && receipt[2] === key && !known.includes(id)) return { id };
 
-      const refused = () => result.code !== 0 && !result.out.trim() && preflight(result.err);
+      const refused = () => doerRefused.run({ input: { key, result } });
       if (refused()) {
         return {
           why: `${result.err.trim()}\nThe mission is made: Actions can start a doer.`,
@@ -453,7 +545,10 @@ const assignment = operation({
     const late = new AbortController();
     const command: Promise<Ran> = run
       .run({
-        input: { command: "start", project, slug, brief, ...doerArgs.run({ input: doer }) },
+        input: {
+          server: input.server,
+          request: { command: "start", project, slug, brief, ...doerArgs.run({ input: doer }) },
+        },
       })
       .catch((error: unknown) => ({
         kind: "failed",
@@ -467,7 +562,7 @@ const assignment = operation({
       const [id] = ids;
       if (ids.size === 1 && id) visible.resolve({ id });
     };
-    const stop = agents.watch(look);
+    const stop = roster.watch(look);
     look();
     try {
       const timeout = clock.sleep(slowMs, late.signal).then(
@@ -520,7 +615,12 @@ const startDoer = operation({
       return false;
     };
     if (!roster.original(finish)) {
-      return fail("The original lead is unavailable. No message was sent.", finish);
+      return fail(
+        finish.server
+          ? "The original lead or its server is unavailable. Reconnect and check again."
+          : "The original lead is unavailable. No message was sent.",
+        finish,
+      );
     }
 
     const result = finish.id ? { id: finish.id } : await assignment.run({ input: finish });
@@ -538,6 +638,7 @@ const startDoer = operation({
       ? await tell
           .run({
             input: {
+              server: finish.server,
               method: "sendAgentMessage",
               args: [
                 finish.lead,
@@ -570,6 +671,9 @@ const waitReady = operation({
     slug: z.string(),
     known: z.array(z.string()),
     host: z.optional(z.string()),
+    confirmed: z.optional(
+      z.object({ id: z.string(), workspaceId: z.string(), createdAt: z.string() }),
+    ),
     goal: z.string(),
     doer: z.optional(doerAsk),
     from: z.optional(z.string()),
@@ -584,10 +688,10 @@ const waitReady = operation({
     handOver,
     newFrom: newFrom.controller,
     making: making.controller,
-    agents: agents.controller,
+    roster,
   },
   run: async (
-    { open, newFor, stepTo, waitStep, startDoer, go, handOver, newFrom, making, agents },
+    { open, newFor, stepTo, waitStep, startDoer, go, handOver, newFrom, making, roster },
     { input, random },
   ) => {
     const { project, slug, known, doer } = input;
@@ -601,7 +705,9 @@ const waitReady = operation({
       stepTo.run({ input: { project, slug, step, failed: false } });
       return waitStep.run({ input: { project, slug, step, known, host: input.host } });
     };
-    const prepare = (lead?: Agent): Finish | undefined => {
+    const prepare = (
+      lead?: Pick<Agent, "id" | "workspaceId" | "createdAt">,
+    ): Finish | undefined => {
       if (!doer || !lead) return;
       return {
         project,
@@ -610,16 +716,19 @@ const waitReady = operation({
         doer,
         from: input.from,
         lead: lead.id,
+        server: input.host,
         workspace: lead.workspaceId,
         created: lead.createdAt,
-        known: [...new Set([...known, ...agents.get().map((one) => one.id)])],
+        known: [...new Set([...known, ...roster.known()])],
         messageId: random.uuid(),
       };
     };
 
+    const first = () =>
+      input.confirmed ? { kind: "seen" as const, lead: input.confirmed } : wait("lead");
     let finish = making.get()?.finish;
     if (!finish) {
-      const out = await wait("lead");
+      const out = await first();
       if (out.kind === "let go") return complete();
       finish = prepare(out.lead);
     }
@@ -674,14 +783,10 @@ export const checkLead = operation({
   depends: {
     read: board.api["mission.read"],
     placement,
+    waitReady,
     stepTo,
     making: making.controller,
     draft: newDraft.controller,
-    open: newOpen.controller,
-    newFor: newFor.controller,
-    newFrom: newFrom.controller,
-    go,
-    handOver,
   },
   run: async (d, { input, clock }) => {
     const now = d.making.get();
@@ -711,42 +816,45 @@ export const checkLead = operation({
       let next = { ...pick, name };
       d.making.set({ ...now, pick: next, failed: false, said: null });
 
-      const result = Promise.withResolvers<{ lead: string; server?: string }>();
+      const result = Promise.withResolvers<{ lead: Agent; server?: string }>();
       const look = () => {
         const seen = d.placement.check({ ...next, host });
         if (seen.error) return result.reject(new Error(seen.error));
-        if (!seen.lead) return;
+        if (!seen.agent) return;
         if (!next.lead) {
-          next = { ...next, lead: seen.lead };
+          next = { ...next, lead: seen.agent.id };
           d.making.set({ ...now, pick: next, failed: false, said: null });
-          d.stepTo.run({ input: { ...input, step: "board", failed: false } });
+          if (!pick.doer) d.stepTo.run({ input: { ...input, step: "board", failed: false } });
         }
-        if (seen.ready) result.resolve({ lead: seen.lead, server: seen.server });
+        if (seen.ready) result.resolve({ lead: seen.agent, server: seen.server });
       };
       const stop = d.placement.watch(look);
       late.signal.addEventListener("abort", stop, { once: true });
       look();
       return result.promise;
     };
-    const complete = async (lead: string, server?: string) => {
+    const complete = async (lead: Agent, server?: string) => {
       const current = d.making.get();
       if (!current?.pick) return;
       d.making.set({
         ...current,
         pick: undefined,
-        placed: { lead, name: current.pick.name ?? "Home" },
+        placed: { lead: lead.id, name: current.pick.name ?? "Home" },
       });
-      d.stepTo.run({ input: { ...input, step: "ready", failed: false } });
       d.draft.set({ from: "", slug: "", goal: null });
 
-      if (d.open.get()) {
-        d.open.set(false);
-        d.newFor.set("");
-        d.go(`/m/${project}/${slug}`);
-      }
-      if (!pick.from) return;
-      await d.handOver.run({ input: { ...input, from: pick.from, host: server || undefined } });
-      if (d.newFrom.get() === pick.from) d.newFrom.set("");
+      const { id, workspaceId, createdAt } = lead;
+      await d.waitReady.run({
+        input: {
+          ...input,
+          host: server || undefined,
+          confirmed: { id, workspaceId, createdAt },
+          doer: pick.doer,
+          goal: pick.goal,
+          known: pick.known,
+          from: pick.from,
+        },
+      });
     };
 
     d.making.set({ ...now, failed: false, said: null });
@@ -853,9 +961,9 @@ export const newMission = operation({
   input: asked,
   depends: {
     making: making.controller,
-    agents: agents.controller,
     far: bridge.live.farLeads.where({}),
     runNew,
+    roster,
     newRefused,
     checkLead,
     stepTo,
@@ -864,7 +972,7 @@ export const newMission = operation({
     draft: newDraft.controller,
   },
   run: async (
-    { making, agents, far, runNew, newRefused, checkLead, stepTo, waitReady, failWords, draft },
+    { making, far, runNew, roster, newRefused, checkLead, stepTo, waitReady, failWords, draft },
     { input, clock },
   ) => {
     // the scratch chat it is for stays here: mission new is asked only for the mission
@@ -876,14 +984,14 @@ export const newMission = operation({
 
     // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them. A Start before
     // the tab has Paseo's list (just after the app opens) notes none, so an old lead could pass the step then.
-    const known = [
-      ...agents.get().map((one) => one.id),
-      ...[...far.get()].map((one) => one.agent.id),
-    ];
-    const setup = () =>
-      asking.least
-        ? { doer: false, pick: { project, slug, known, from, goal: asking.goal } }
-        : { doer: doer !== undefined };
+    const known = [...roster.known(), ...[...far.get()].map((one) => one.agent.id)];
+    const checking = () => asking.least || (asking.host && doer);
+    const setup = () => ({
+      doer: doer !== undefined,
+      pick: checking()
+        ? { project, slug, known, from, goal: asking.goal, doer, server: asking.host }
+        : undefined,
+    });
     making.set({
       project,
       slug,
@@ -897,7 +1005,7 @@ export const newMission = operation({
     });
 
     const refused = (result: Ran) => {
-      if (asking.least && newRefused.run({ input: { project, slug, result } })) {
+      if (checking() && newRefused.run({ input: { project, slug, result } })) {
         making.update((now) => (now ? { ...now, pick: undefined } : now));
       }
       stepTo.run({ input: { project, slug, step: "new", failed: true, said: result } });
@@ -924,7 +1032,7 @@ export const newMission = operation({
       }
 
       made = true;
-      if (asking.least) {
+      if (checking()) {
         stepTo.run({ input: { project, slug, step: "lead", failed: false } });
         await checkLead.run({ input: { project, slug } });
         return { ...told, project, slug };
@@ -954,9 +1062,9 @@ export const resumeDoer = operation({
       return;
     }
 
-    const { goal, doer, from, known } = now.finish;
+    const { goal, doer, from, known, server } = now.finish;
     making.set({ ...now, failed: false, said: null });
-    await waitReady.run({ input: { ...input, known, goal, doer, from } });
+    await waitReady.run({ input: { ...input, known, goal, doer, from, host: server } });
   },
 });
 

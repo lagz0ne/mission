@@ -34,9 +34,10 @@ import {
   waitStep,
 } from "@/board/new-mission";
 import { paseo } from "@/paseo";
+import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import type { Daemon } from "@/paseo/daemon";
-import { farLeads, farReach } from "@/paseo/far";
+import { farDoers, farLeads, farReach } from "@/paseo/far";
 import { shell } from "@/shell";
 
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
@@ -66,6 +67,7 @@ const doerAsked: object[] = [];
 
 /** The daemon calls a test made that the fake takes (a message to an agent), as "<method> <args>". */
 const daemonCalls: string[] = [];
+const routes: (string | undefined)[] = [];
 
 /** The answers `mission new` holds back, by slug: a slug that starts "held-" waits until the test answers it. */
 const held = new Map<string, (ran: Ran) => void>();
@@ -158,10 +160,12 @@ const api = board.api({
         if (input.slug === "late-reply") {
           return new Promise<Ran>((done) => held.set(input.slug, done));
         }
-        if (input.slug === "unknown-start") return { kind: "failed", why: "wire lost" } as const;
+        if (["unknown-start", "auto-far-lost"].includes(input.slug)) {
+          return { kind: "failed", why: "wire lost" } as const;
+        }
 
         if (
-          input.slug.startsWith("nodoer-") ||
+          /^(nodoer-|auto-far-cap)/.test(input.slug) ||
           (input.slug.startsWith("retry-start") && doerAsked.length === 1)
         ) {
           return { kind: "ran", code: 1, out: "", err: refusal(input.slug) } as const;
@@ -216,7 +220,7 @@ async function mount(
 ) {
   // the daemon's calls: a message to an agent is kept (sendAgentMessage); any other call is refused, as before
   const fake = fakeLink([], false, {
-    call: async (method, args) => {
+    call: async (method, args, server) => {
       if (method === "listHosts") {
         return {
           self: { label: "home" },
@@ -236,6 +240,7 @@ async function mount(
 
       if (method !== "sendAgentMessage") throw new Error("no calls in this test");
       daemonCalls.push(`${method} ${JSON.stringify(args)}`);
+      routes.push(server);
       // a lead of a slug that starts "untold-" does not take the message, as one Paseo cannot reach
       const drops = (id: unknown) =>
         typeof id === "string" && ["lead-retry-tell", "lead-scratch", "lead-closed"].includes(id);
@@ -807,7 +812,7 @@ test("the expanded project form scrolls between the title and Start with a phone
 
 // doer-controls D (the lead, 12-22): the New mission dialog has a Doer part, on by default with its model, effort and
 // mode; once the lead is there, the app runs mission doer start with the brief the page comes first in, and tells the
-// lead. A doer that does not start leaves the mission: its words show, with Open the mission. A far server: off, why.
+// lead. A doer that does not start leaves the mission: its words show, with Open the mission. A far server uses its lead’s host.
 
 const doerPart = () => form()?.querySelector<HTMLElement>("[data-new-doer]");
 
@@ -922,7 +927,7 @@ test("the Doer off: its fields hide, its words say off, and no doer starts; the 
   await server.close();
 });
 
-test("a far server picked: the Doer is off, with why; home again, it is on", async () => {
+test("a far server picked: the Doer stays available there and at home", async () => {
   const { server, tab, element, page } = await mount();
 
   await open(element);
@@ -931,10 +936,7 @@ test("a far server picked: the Doer is off, with why; home again, it is on", asy
     .not.toBeNull();
   // as the server field says its pick
   await act(async () => void tab.run(pickNewHost, { input: "srv-far" }));
-  await expect
-    .poll(() => doerPart()?.querySelector("[data-doer-off]")?.textContent ?? "")
-    .toBe("The lead runs on another server: mission doer runs a doer at home only for now.");
-  expect(doerPart()?.querySelector('[name="doer"]')).toBeNull();
+  expect(doerPart()?.querySelector<HTMLInputElement>('[name="doer"]')?.checked).toBe(true);
   await act(async () => void tab.run(pickNewHost, { input: "" }));
   await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).not.toBeNull();
 
@@ -1568,3 +1570,82 @@ test("only complete mission new preflight refusals for this request allow anothe
     await server.close();
   }
 });
+
+for (const [slug, width] of [
+  ["auto-far-named", 390],
+  ["auto-far-lost", 1400],
+  ["auto-far-cap", 390],
+] as const) {
+  test("new mission remote doer " + slug, async () => {
+    await browser.viewport(width, width === 390 ? 844 : 900);
+    const { server, tab, router, element, page, clock } = await mount();
+
+    const named = slug === "auto-far-named";
+    doerAsked.length = daemonCalls.length = routes.length = 0;
+    const reach = (state: "on" | "out") =>
+      server
+        .controller(farReach)
+        .set({ "Build Mac": { server: "far-id", listed: true, reach: state } });
+    try {
+      reach("on");
+      await automatic(element);
+      if (named) {
+        await userEvent.selectOptions(
+          form()?.querySelector("select[name=host]") ?? document.body,
+          "far-id",
+        );
+      }
+      await expect
+        .poll(() => doerPart()?.querySelector<HTMLInputElement>("[name=doer]")?.checked)
+        .toBe(true);
+
+      if (import.meta.env.VITE_SHOT) await browser.screenshot({ path: `../../.shots/${slug}.png` });
+      await fill(form(), slug, "Review the layout", true);
+      await expect.poll(() => dialog()?.textContent).toContain("Lead on Build Mac");
+      const far = { agent: lead(slug).agent, server: "far-id", host: "Build Mac", stale: false };
+
+      server.controller(farLeads).set(far);
+      server.controller(missions).set({ ...row(slug), host: "Build Mac" });
+      await expect.poll(() => doerAsked.length).toBe(1);
+      if (slug === "auto-far-cap") {
+        await expect.poll(() => dialog()?.textContent).toContain("at most 3");
+        expect(button("Retry doer")).toBeDefined();
+        expect(routes).toEqual([]);
+        return;
+      }
+
+      if (slug === "auto-far-lost") {
+        await act(async () => clock.advance(6000));
+        await expect.poll(() => button("Check doer")).toBeDefined();
+        const agent = {
+          ...far.agent,
+          id: "found",
+          labels: { ...far.agent.labels, role: "doer", "paseo.parent-agent-id": far.agent.id },
+        };
+        const roster = tab.resolve(bridge.live.farDoers.where({}));
+        server.controller(farDoers).set({ ...far, agent, server: "wrong" });
+
+        await expect.poll(() => roster.get()[0]?.server).toBe("wrong");
+        await click(button("Check doer"));
+
+        await expect.poll(() => button("Check doer")?.disabled).toBe(false);
+        expect(routes).toEqual([]);
+        server.controller(farDoers).set({ ...far, agent });
+
+        await expect.poll(() => roster.get()[0]?.server).toBe("far-id");
+        await click(button("Check doer"));
+      }
+      await expect.poll(() => router.state.location.pathname).toBe("/m/mission/" + slug);
+      expect(doerAsked).toHaveLength(1);
+      expect(routes).toEqual(["far-id"]);
+      expect(daemonCalls[0]).toContain('sendAgentMessage ["lead-' + slug + '"');
+    } finally {
+      await act(async () => page.unmount());
+      element.remove();
+      await tab.close();
+
+      await server.close();
+      await browser.viewport(1024, 768);
+    }
+  });
+}

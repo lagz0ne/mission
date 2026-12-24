@@ -538,3 +538,67 @@ test("the doer's Model list leaves out an id with a slash: mission doer set refu
     )
     .toEqual(["Model One"]);
 });
+
+for (const width of [390, 1400]) {
+  test("Actions starts one remote doer beside a far lead at " + width, async () => {
+    await browser.viewport(width, width === 390 ? 844 : 900);
+    const { element, doerRan, close, routed } = await openMission("/m/mission/pair", {
+      missions: [{ ...mission("pair", [leg("build", "now", "Review the layout")]), host: "far" }],
+      farLeads: { pair: "idle" },
+      fill: true,
+      timelines: { "far-pair": [] },
+      store: memoryStore(),
+    });
+    onTestFinished(close);
+    await startForm(element);
+
+    startShown()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']")?.focus();
+    await userEvent.keyboard("Review the phone layout.");
+    expect(startShown()?.textContent).toContain("mission/pair on far");
+    await expect.poll(() => routed).toContain("listProviderModels srv-far");
+
+    if (import.meta.env.VITE_SHOT)
+      await browser.screenshot({ path: `../../.shots/far-actions-${width}.png` });
+    await startGo();
+    await expect
+      .poll(() => doerRan)
+      .toEqual([
+        { command: "start", project: "mission", slug: "pair", brief: "Review the phone layout." },
+      ]);
+  });
+}
+
+test("an unconfirmed remote doer start leaves Actions watching the roster instead of offering Start again", async () => {
+  const { element, close, doerRan } = await open(undefined, {
+    host: "far",
+    farLeads: { pair: "idle" },
+    refuses: "reply lost",
+  });
+  onTestFinished(close);
+  await startForm(element);
+
+  startShown()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']")?.focus();
+  await userEvent.keyboard("Review the layout");
+  await startGo();
+  await expect.poll(startShown).toBeNull();
+
+  await click(actions(element));
+  await expect
+    .poll(() => menu().querySelector("[data-doer-off]")?.textContent)
+    .toContain("Waiting for confirmation");
+  expect(named(menu(), "Start a doer")).toBeUndefined();
+  expect(doerRan).toHaveLength(1);
+});
+
+test("a far lead going offline closes the remote doer form without starting anything", async () => {
+  const { element, close, doerRan, farOut } = await open(undefined, {
+    host: "far",
+    farLeads: { pair: "idle" },
+  });
+  onTestFinished(close);
+  await startForm(element);
+  farOut();
+
+  await expect.poll(startShown).toBeNull();
+  expect(doerRan).toEqual([]);
+});
