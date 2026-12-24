@@ -19,18 +19,18 @@ if (app && example) {
         <OnePlace
           snapshot={example}
           selector={
-            <select
-              aria-label="Example"
-              className="h-8 rounded-md border bg-card px-2 text-xs"
-              defaultValue={state}
-              onChange={(event) => location.assign("/accounts?state=" + event.target.value)}
-            >
+            <nav aria-label="Examples" className="flex items-center gap-3">
               {Object.entries(examples).map(([key, value]) => (
-                <option value={key} key={key}>
+                <a
+                  key={key}
+                  href={"/accounts?state=" + key}
+                  aria-current={example === value ? "page" : undefined}
+                  className="flex min-h-11 items-center whitespace-nowrap aria-[current=page]:text-foreground aria-[current=page]:underline underline-offset-4"
+                >
                   {value.label}
-                </option>
+                </a>
               ))}
-            </select>
+            </nav>
           }
         />
       </div>

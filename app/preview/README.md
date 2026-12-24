@@ -20,7 +20,7 @@ prefers the sign-in label in the matching usage report, then the profile
 label. An unnamed token gets a number within its service. The sample includes two services
 for which the app has no inventory yet.
 
-Open an account to see its missions. A lead and doer in one mission share
-a destination. Running work waits until the turn ends. Other work blocks
-removal. Confirming shows a local example only. Add and Sign in again
-cannot start a login.
+Open an account for the mission count and actions. Tapping a destination
+starts a local example. Cancel goes back before a choice. Undo remains
+available on the source row until the example reloads. No credentials,
+account changes or settings are submitted.
