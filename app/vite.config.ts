@@ -146,7 +146,9 @@ export default defineConfig({
     missionBuild,
     vitestTmp,
   ],
-  resolve: { alias: page },
+  // A test project takes this list too, beside its own: the server's tests draw with React's server renderer, so only
+  // the page and its browser tests get Preact's names.
+  resolve: { alias: process.env.VITEST ? alias : page },
   build: {
     outDir: at("dist/client"),
     emptyOutDir: true,
