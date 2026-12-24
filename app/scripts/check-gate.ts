@@ -163,6 +163,18 @@ const kept = await tab.evaluate(
 
 expect(kept === true, "signed in, the worker kept no shell");
 
+// The built page draws itself: no browser test loads its start file (cmds/browser.tsx).
+const drawn = await tab
+  .waitForFunction(
+    "!document.querySelector('[data-splash]') && document.querySelector('#app a[href=\"/settings\"]') !== null",
+    undefined,
+    { timeout: 15_000 },
+  )
+  .then(() => true)
+  .catch(() => false);
+
+expect(drawn, "signed in, the page drew nothing");
+
 await again.clearCookies();
 await tab.goto(url.href);
 
