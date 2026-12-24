@@ -127,12 +127,14 @@ async function open(
       if (act) actions.push(act());
       if (method === "sendAgentMessage") {
         const options: unknown = args[2];
-        const id =
+        const read = () =>
           options && typeof options === "object" && "messageId" in options
             ? options.messageId
             : undefined;
+        const id = read();
         return hold(String(args[1]), typeof id === "string" ? id : undefined);
       }
+
       if (method === "listProviderSubagents") return { subagents: [] };
       return [];
     },
@@ -527,13 +529,15 @@ test("a profile picked after the second Send belongs to the third message", asyn
     await ui.send("first");
     await expect.poll(() => ui.held.length).toBe(1);
     await ui.send("second");
-    await ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "other" } } });
+    ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "other" } } });
+
     await ui.send("third");
 
     await ui.answer(0);
     await expect.poll(() => ui.held.length).toBe(2);
     expect(ui.held.map((one) => one.text)).toEqual(["first", "second"]);
     await ui.answer(1);
+
     await expect.poll(() => ui.actions).toEqual(["switch third"]);
   } finally {
     await ui.close();
@@ -546,9 +550,10 @@ test("Edit gives a message's profile back to the box; Remove drops it", async ()
   try {
     await ui.send("first");
     await expect.poll(() => ui.row("first")?.querySelector("[data-trouble=unsent]")).not.toBeNull();
-    await ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "kept" } } });
+    ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "kept" } } });
     await ui.send("second");
-    await ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "dropped" } } });
+
+    ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "dropped" } } });
     await ui.send("third");
     expect(pick()).toBeUndefined();
 
@@ -817,6 +822,7 @@ test("Send now promotes the queued row once and a late answer never brings it ba
         (b) => b.textContent === "Send now",
       );
     expect(button()).toBeUndefined();
+
     await ui.answer(0);
     await expect.poll(() => button()).toBeDefined();
     const tap = button();
@@ -824,10 +830,12 @@ test("Send now promotes the queued row once and a late answer never brings it ba
       tap?.click();
       tap?.click();
     });
+
     expect(promote).toHaveBeenCalledExactlyOnceWith(["a1", ui.held[0]?.id, "steer"], undefined);
     expect(ui.said("Bring the review forward")).toHaveLength(1);
     await ui.line(0);
     await act(async () => response.resolve({ promoted: true }));
+
     expect(ui.held).toHaveLength(1);
     expect(ui.said("Bring the review forward")).toHaveLength(1);
     expect(button()).toBeUndefined();
@@ -855,16 +863,19 @@ test.each([
     await expect.poll(() => ui.held.length).toBe(1);
     await ui.answer(0);
     const row = () => ui.must("After this turn");
+
     const action = () =>
       Array.from(row().querySelectorAll("button")).find((b) => b.textContent === "Send now");
     await expect.poll(() => action()).toBeDefined();
     await act(async () => action()?.click());
     if (words) await expect.poll(() => row().textContent).toContain(words);
     else await expect.poll(() => row().querySelector("[data-waits]")).toBeNull();
+
     expect(ui.said("After this turn")).toHaveLength(1);
     await ui.line(0);
     expect(ui.said("After this turn")).toHaveLength(1);
     expect(ui.held).toHaveLength(1);
+
     await expect.poll(() => row().querySelector("[data-waits]")).toBeNull();
   } finally {
     await ui.close();

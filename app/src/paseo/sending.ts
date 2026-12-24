@@ -369,7 +369,9 @@ export const sendNow = operation({
   run: async ({ outbox, call, turnOf }, { input }) => {
     const row = outbox.of(input);
     const one = row.get();
-    if (one?.stand !== "queued" || one.promotion || one.landed) return;
+    const queued = () => one?.stand === "queued" && !one.promotion && !one.landed;
+    if (!one || !queued()) return;
+
     if (turnOf.run({ input: { agent: one.agent } }).server !== one.server) {
       outbox.set({ ...one, promotion: "moved" });
       return;
@@ -388,18 +390,16 @@ export const sendNow = operation({
     const now = row.get();
     if (now?.promotion !== "sending") return;
 
-    const result = promotion.safeParse(reply?.kind === "done" ? reply.value : null).data;
-    if (result?.promoted) {
-      outbox.set({ ...now, stand: "sent", promotion: undefined, took: Date.now() });
-      return;
-    }
-    const reason = result?.reason;
-    const state =
-      reason === "not_found"
-        ? "missing"
-        : reason === "already_dispatching"
-          ? "dispatching"
-          : "unknown";
-    outbox.set({ ...now, promotion: state });
+    const status = (): Outgoing["promotion"] => {
+      const result = promotion.safeParse(reply?.kind === "done" ? reply.value : null).data;
+      if (!result) return "unknown";
+      if (result.promoted) return undefined;
+      if (result.reason === "not_found") return "missing";
+
+      return result.reason === "already_dispatching" ? "dispatching" : "unknown";
+    };
+    const state = status();
+    if (state) outbox.set({ ...now, promotion: state });
+    else outbox.set({ ...now, stand: "sent", promotion: undefined, took: Date.now() });
   },
 });

@@ -1073,6 +1073,7 @@ export const stepsOf = resource({
     const more = names.length > 3 ? ` +${names.length - 3}` : "";
     const busy = !ended && calls.some((call) => call.status === "running") ? "running" : "";
     const tools = names.length ? names.slice(0, 3).join(", ") + more : "Thinking";
+
     const count = `${ids.size} step${ids.size === 1 ? "" : "s"}`;
     return [count, tools, busy].filter(Boolean).join(" · ");
   },
