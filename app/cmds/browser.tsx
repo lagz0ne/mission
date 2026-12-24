@@ -1,3 +1,5 @@
+import "@/old-browsers";
+
 import { createBrowserHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { ws } from "@tinkered/bun/client";
 import { createScope } from "@tinkered/core";
