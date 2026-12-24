@@ -691,6 +691,12 @@ test("the host a mission's lead runs on, as its ledger's last host step names it
   );
   expect(by).toEqual({ far: "far", back: undefined, old: undefined, mac: "Build Mac" });
 
+  // A fresh read after creation sees only the last host step on stream "-", even before board refresh.
+  const detail = (slug: string) => tab.run(board.api["mission.read"], { input: { project: "p", slug } });
+  expect(await detail("mac")).toMatchObject({ kind: "found", host: "Build Mac" });
+  expect(await detail("back")).not.toHaveProperty("host");
+  expect(await detail("old")).not.toHaveProperty("host");
+
   await tab.close();
   await server.close();
   rmSync(dir, { recursive: true, force: true });

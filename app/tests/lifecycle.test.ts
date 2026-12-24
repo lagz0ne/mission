@@ -187,6 +187,19 @@ test("the chosen Paseo server goes to mission new with the goal and flags", asyn
   await server.close();
 });
 
+test("only Least busy server leaves a new lead unpinned", async () => {
+  const { server, tab } = await joined({});
+  try {
+    const made = await tab.run(board.api["mission.run"], {
+      input: { ...call, command: "new", goal: "a goal", long: true, least: true },
+    });
+    expect(made).toMatchObject({ kind: "ran", code: 0, out: 'new mission/app ["a goal","--long"] by human\n' });
+  } finally {
+    await tab.close();
+    await server.close();
+  }
+});
+
 test("a new mission that runs long, in the main checkout, says so to `mission new`: --long, --main (new-new)", async () => {
   const { server, tab } = await joined({});
 

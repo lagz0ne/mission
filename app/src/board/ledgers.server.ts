@@ -350,6 +350,7 @@ export const detailOf = operation({
     readLedger,
     legs,
     legSpan,
+    hostOf,
     lstate,
     legOf,
     text,
@@ -391,7 +392,14 @@ export const detailOf = operation({
       };
     });
 
-    return { kind: "found", project: input.project, slug: input.slug, legs: road } as const;
+    const away = d.hostOf.run({ input: lines });
+    return {
+      kind: "found",
+      project: input.project,
+      slug: input.slug,
+      legs: road,
+      ...(away === "here" ? {} : { host: away }),
+    } as const;
   },
 });
 

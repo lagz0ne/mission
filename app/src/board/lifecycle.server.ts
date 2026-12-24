@@ -275,12 +275,9 @@ export const runMission = operation({
     )
       .filter(([, on]) => on === true)
       .map(([flag]) => flag);
-    const words =
-      input.command === "new"
-        ? // always a pin: the picked server, else "here", so mission new does not place the lead on a linked host
-          // (src/mission/place.ts) while the dialog waits for it at home
-          [input.goal, ...flags, "--host", input.host || "here"]
-        : [];
+    // Only the explicit least-busy choice leaves placement to the CLI. Home stays pinned.
+    const pin = input.least ? [] : ["--host", input.host || "here"];
+    const words = input.command === "new" ? [input.goal, ...flags, ...pin] : [];
     const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
     return runArgv.run({ input: { argv, command: input.command } });
   },
