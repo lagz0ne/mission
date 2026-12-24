@@ -7,6 +7,15 @@ Leads so far: paseo-863273b (generation 1). Do not resume it.
 Mission is the app people use; Paseo is only its backend. Swiss, compact, fast, kind to a phone's battery.
 Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
 
+## Release 5 (2026-12-24)
+- Live build `2026.12.24-0657` is `c3c30707`. Merge `a1838279` has the same app tree. Project rows show
+  running and waiting counts and Project chat state. Linked chats read helpers, jobs, files and commit cards
+  on their own server. A lost Home creation reply locks Start so a retry cannot create a second lead.
+- Next up on `mission-app/next-8` (`45f06c44`): Scratch dialog, linked attachments and worktree guards,
+  and scheduled token checks. Only the live service should set `APP_TOKEN_PROBES=1` in production.
+  Coordinate with mediator-2 on `mission-app/roll-token-room` (`3f931ec5`) before changing the command or
+  controller. Check the `roll-token-room` leg for approval before changing the daemon environment or restarting it.
+
 ## Done
 - Brand and theme (4f0b498, 68e3ca2), app shell and frame (9e31733, b8b321e).
 - Plugin host (2ff928b): Paseo plugins run unchanged; approval per plugin on the device; Rail, palette,
