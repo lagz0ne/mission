@@ -16,6 +16,7 @@ import { type Runner, serveSocket } from "./socket.ts";
 import { halfWrite, LEAD_WORDS } from "./both-port.ts";
 import { besideRunning } from "./daemon-port.ts";
 import { farLeadIdOf } from "./lead-tokens.ts";
+import { controllerVersion } from "./lead-state.ts";
 import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
 import { z } from "zod";
@@ -247,7 +248,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
         const argv = [spec.command, ...spec.argv(args.data)];
         if (spec.command === "road" && input.all) argv.push("--all");
         const result = await runCli(argv, {
-          cfg: current, agentId, cwd: request.cwd, paseo, farLeadOf: farLeadIdOf(current.ledgerDir),
+          cfg: current, agentId, cwd: request.cwd, paseo, farLeadOf: farLeadIdOf(current.ledgerDir), controllerVersion: () => controllerVersion(current.ledgerDir),
           check: (dir, cmd, seconds) => runCheckProcess(dir, cmd, seconds, { ...clean.env, MISSION_IN_CHECK: "1" }),
         });
         return { text: result.stdout + result.stderr, isError: result.code !== 0,
@@ -348,7 +349,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   // The bin asks this process for its Paseo data, and passes it the commands that only read: here the code is loaded
   // and the connection is open. Such a command runs with the config that the bin read, and runs no check.
   const run: Runner = async (req, onOut, onErr) => (await runCli(req.argv, {
-    cfg: req.cfg, agentId: req.agentId, taskActor: req.taskActor, paseo, onOut, onErr, farLeadOf: farLeadIdOf(req.cfg.ledgerDir),
+    cfg: req.cfg, agentId: req.agentId, taskActor: req.taskActor, paseo, onOut, onErr, farLeadOf: farLeadIdOf(req.cfg.ledgerDir), controllerVersion: () => controllerVersion(req.cfg.ledgerDir),
     check: async () => { throw new Error("a command that the plugin runs for the bin runs no check"); },
   })).code;
   stopSocket = (): void => {};

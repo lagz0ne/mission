@@ -143,6 +143,8 @@ export interface PaseoPort {
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   localAgent?(id: string): Promise<boolean>;
   host?(serverId: string): Promise<PaseoPort>;
+  /** the serverId of the daemon behind this port, as Paseo names it (null: it did not say) */
+  serverId?(): Promise<string | null>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
   workspacePort?(workspace: string): Promise<PaseoPort>;
   /** which daemon holds a workspace, as the controller's account checks name it: "home" (Mission's daemon), a host's
@@ -178,6 +180,7 @@ export function remember(p: PaseoPort): PaseoPort {
   return {
     ...(p.localAgent ? { localAgent: p.localAgent.bind(p) } : {}),
     ...(p.workspacePort ? { workspacePort: p.workspacePort.bind(p) } : {}),
+    ...(p.serverId ? { serverId: p.serverId.bind(p) } : {}),
     ...(p.agentProviderBases ? { agentProviderBases: p.agentProviderBases.bind(p) } : {}),
     ...(p.providerBases ? { providerBases: p.providerBases.bind(p) } : {}),
     agents: (v) => read("a:" + v, () => p.agents(v)), workspaces: (v) => read("w:" + v, () => p.workspaces(v)), schedules: () => read("s", () => p.schedules()),

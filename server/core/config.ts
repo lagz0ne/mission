@@ -4,9 +4,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { CodexWatchWord } from "mission-core/codex-watch.ts";
+import { DOER_MODES } from "../../shared/provider-mode.ts";
 
 /** The doer cap when the config file names none: claude's auto and codex's auto-review are one level (the lead, 12-22 09:0x). */
-export const DOER_MODES: readonly string[] = ["auto", "acceptEdits", "auto-review"];
+export { DOER_MODES };
 
 export interface Config {
   /** project name -> its folder */

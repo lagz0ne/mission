@@ -25,6 +25,7 @@ export interface Deps {
   linkedMission?: string;
   /** the id of the mission's lead when it runs on another host (server/lead-tokens.ts farLeadIdOf), else null; unset: none */
   farLeadOf?(mission: string): string | null;
+  controllerVersion?: Ctx["controllerVersion"];
   /** false: no real terminal (a caller with no agent id reads only); unset: code in this process */
   tty?: boolean;
   taskActor?: string;
@@ -50,7 +51,7 @@ export const COMMANDS: Record<string, Cmd> = {
 export async function runCli(argv: string[], deps: Deps): Promise<Result> {
   let stdout = "", stderr = "", port: PaseoPort | null = null;
   const c: Ctx = {
-    cfg: deps.cfg, linkedMission: deps.linkedMission, ...(deps.farLeadOf !== undefined ? { farLeadOf: deps.farLeadOf } : {}), ...(deps.tty !== undefined ? { tty: deps.tty } : {}), cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
+    cfg: deps.cfg, linkedMission: deps.linkedMission, ...(deps.farLeadOf !== undefined ? { farLeadOf: deps.farLeadOf } : {}), ...(deps.controllerVersion !== undefined ? { controllerVersion: deps.controllerVersion } : {}), ...(deps.tty !== undefined ? { tty: deps.tty } : {}), cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
     w: (text) => { stdout += text + "\n"; deps.onOut?.(text + "\n"); },
     e: (text) => { stderr += text + "\n"; deps.onErr?.(text + "\n"); },
     check: deps.check, paseo: async () => (port ??= remember(await connect(deps.paseo))),

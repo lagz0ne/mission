@@ -20,6 +20,7 @@ import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { loadConfig } from "../../server/core/config.ts";
 import { type HostTerm, hostLeads, type TermOpen } from "../../server/host-start.ts";
 import { leadStateFile, remoteCaller } from "../../server/lead-mcp.ts";
+import { controllerVersion } from "../../server/lead-state.ts";
 import { leadTokensFile } from "../../server/lead-tokens.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -60,7 +61,7 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     };
     const term: TermOpen = open;
     const hostTerm: HostTerm = (serverId) => open(serverId, "", "");
-    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read, term, hostTerm) });
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, controllerVersion: () => controllerVersion(led), out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read, term, hostTerm) });
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
     const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
     const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -217,6 +218,21 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     expect(registration("gamma/home-away", main?.session?.agentId)?.checkout)
       .toEqual({ dir: termCalls.at(-1)!.cwd, branch: "" });
     expect(readFileSync(join(led, "gamma", "home-away.jsonl"), "utf8")).toContain("main folder");
+    // the first doer the human asks for with it (doer-reconcile): its request names the lead's own host, and holds there too
+    writeFileSync(leadStateFile(led), JSON.stringify({ ...JSON.parse(readFileSync(leadStateFile(led), "utf8")), firstDoer: 1 }));
+    const status = async (key: string) => JSON.parse((await run("doer", "status", key, "--json")).out);
+    expect((await run("new", "gamma/pair", "Build a pair", "--host", "hostb", "--first-doer", "v1")).code).toBe(0);
+    const pair = loadState(bState).agents.find((a) => a.labels.mission === "pair");
+    expect(await status("gamma/pair")).toMatchObject({ state: "pending", leadId: pair?.id, serverId: "srv-b", workspaceId: pair?.workspaceId, doerId: null, stale: false });
+    expect((await run("doer", "start", "gamma/pair", "brief")).out).toContain("the first doer of gamma/pair is pending");
+    // no such host: surely no lead, so no request is left; a start that failed at B's daemon may have left one: it stays
+    expect((await run("new", "gamma/nohost", "Stay away", "--host", "unknown", "--first-doer", "v1")).code).not.toBe(0);
+    expect(await status("gamma/nohost")).toMatchObject({ state: "cancelled", leadId: null });
+    const down = loadState(bState); down.fail = { run: "provider not logged in" }; writeFileSync(bState, JSON.stringify(down));
+    expect((await run("new", "gamma/unsure", "Maybe", "--host", "hostb", "--first-doer", "v1")).code).not.toBe(0);
+    expect(await status("gamma/unsure")).toMatchObject({ state: "pending", leadId: null });
+    const up = loadState(bState); up.fail = {}; writeFileSync(bState, JSON.stringify(up));
+    expect(loadState(bState).agents.filter((a) => a.labels.role === "doer")).toEqual([]);
     expect((await run("new", "gamma/missing", "Stay away", "--host", "unknown")).code).not.toBe(0);
     expect((await run("new", "gamma/bad", "No host", "--host")).code).not.toBe(0);
     expect(loadState(homeState).calls.filter(c => c.op === "run")).toHaveLength(1);

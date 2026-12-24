@@ -93,6 +93,8 @@ export interface Host {
   /** Supplement the chosen daemon's report with fresh, login-matched token windows. */
   tokenRoom?(port: PaseoPort, rotation: Rotation, usage: PortUsage[] | null, now: number): Promise<PortUsage[] | null>;
   launchStore: LaunchStore;
+  /** which first doer requests the live controller of this machine starts (server/lead-state.ts); 0 or none: none */
+  controllerVersion?(): number | Promise<number>;
   /** the text of a file, or null when it cannot be read */
   read(path: string, strict?: boolean): string | null;
   /** the size of a file in bytes, or -1 when there is none */
@@ -323,6 +325,8 @@ export interface PaseoPort {
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   localAgent?(id: string): Promise<boolean>;
   host?(serverId: string): Promise<PaseoPort>;
+  /** the serverId of the daemon behind this port, as Paseo names it (null: it did not say) */
+  serverId?(): Promise<string | null>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
   workspacePort?(workspace: string): Promise<PaseoPort>;
   /** which daemon holds a workspace, as the controller's account checks name it: "home" (Mission's daemon), a host's

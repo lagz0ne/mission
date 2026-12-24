@@ -179,6 +179,7 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     // the turn's end; a host below 0.18.2 refuses it with no sender (the client says "Update the Paseo host..."): that error
     // goes on to the caller, never a fall back to the interrupt.
     send: (id, text, how) => as("Failed to send message", async () => (await c.sendAgentMessage(id, text, { sourceAgentId: how.from || undefined, activeTurnBehavior: how.interrupt ? "interrupt" : how.steer ? "steer" : "queue", ...(how.messageId ? { messageId: how.messageId } : {}) })) ?? {}),
+    serverId: async () => c.getLastServerInfoMessage?.()?.serverId ?? null,
     updateAgent: (id, change) => as("Failed to update agent", async () => { await c.updateAgent(id, change); }),
     setAgentMetadata: async (id, metadata) => { await c.setAgentMetadata(id, metadata); },
     archiveAgent: (id) => as("Failed to archive agent", async () => (await c.archiveAgent(id)).archivedAt),

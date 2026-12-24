@@ -6,6 +6,8 @@ export class BeforeCreate extends Error {}
 export interface LaunchStore {
   read(path: string): string | null;
   create(path: string, text: string): void;
+  /** the whole file at once: a reader, or a start after a crash, sees the old text or the new */
+  replace(path: string, text: string): void;
   remove(path: string): void;
 }
 

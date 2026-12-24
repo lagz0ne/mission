@@ -8,6 +8,7 @@ import { asked, managementRefusal, doerLine, PLACE_FLAGS, PLACE_USE, priorReason
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
 // src/mission/doer-cmds.ts.
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
+import { CAPABILITIES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-mode.ts";
 import { canon } from "./claims.ts";
 import { existsSync, readdirSync, realpathSync } from "node:fs";
@@ -16,11 +17,12 @@ import { type Ctx, type Mission, actor, die, lfile, reserved, scope, split } fro
 import { iso } from "./jq.ts";
 import { type Line, legs, lstate, mine as legHas, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
+import { doerReads, first } from "./first-doer.ts";
 import { gitOut, gitWorktrees, keyOf, lock, meta, short, ws } from "./lead-cmds.ts";
 import type { PaseoPort, PortAgent } from "./port.ts";
 import { gate, ownerOf, whoIs } from "./who.ts";
 
-export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
+export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | " + STATUS_USE + " | " + CAPABILITIES_USE;
 const FLAGS: Record<string, string[]> = { start: ["--model", "--effort", "--mode", ...PLACE_FLAGS, "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
 
 /** The words of a doer command: its sub command, the mission, its one text (the brief of start, the why of stop, the
@@ -113,6 +115,7 @@ const decided = (c: Ctx, m: Mission, text: string, slotReason = ""): void => app
 
 /** doer start|stop|set|answer <project>/<slug> ... */
 export async function cmdDoer(c: Ctx, a: string[]): Promise<void> {
+  if (await doerReads(c, a)) return;
   const { sub, key, text, more, f } = doerArgs(a), m = split(c, key), cap = c.cfg.doerModes ?? DOER_MODES;
   scope(c, m);
   gate(c, m, { cmd: "doer", state: sub });
@@ -136,6 +139,9 @@ export async function cmdDoer(c: Ctx, a: string[]): Promise<void> {
 async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, string>, why: string, firstMode: string): Promise<void> {
   const key = `${m.p}/${m.s}`;
   if (brief.trim() === "") die(`give the brief: mission doer start ${key} "<brief>"`);
+  // the first doer the human asked for with the mission is the controller's to start, never a second launcher's
+  const held = first(c, m).hold();
+  if (held !== "") die(held);
   // The plugin starts only at home. Match ctx.hostNote under the start lock,
   // including an explicit return home after an earlier remote placement.
   const lines = readLedger(lfile(c, m));

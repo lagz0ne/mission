@@ -9,7 +9,8 @@ import { asked, remoteSlots, managementRefusal, doerLine, PLACE_FLAGS, PLACE_USE
 // mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); one doer
 // only. The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
-import { doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-mode.ts";
+import { CAPABILITIES_USE, STATUS_USE } from "../../shared/first-doer.ts";
+import { DOER_MODES, doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
 import { canon } from "./claims.ts";
@@ -20,13 +21,12 @@ import { keyOf } from "./agents.ts";
 import { HOST_KEY, lock, meta, ON_HOST, worktreeGit, ws } from "./lead-cmds.ts";
 import { legOf, legs, lstate, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
+import { doerReads, first } from "./first-doer.ts";
 import { text } from "./text.ts";
 import type { Line, PaseoPort, PortAgent } from "./types.ts";
 import { gate, levelSays, ownerOf, whoIs } from "./who.ts";
 
-/** The doer cap when the config file names none (server/core/config.ts DOER_MODES). */
-const DOER_MODES: readonly string[] = ["auto", "acceptEdits", "auto-review"];
-export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
+export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | " + STATUS_USE + " | " + CAPABILITIES_USE;
 const FLAGS: Readonly<Record<string, readonly string[]>> = { start: ["--model", "--effort", "--mode", ...PLACE_FLAGS, "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
 interface DoerArgs { sub: string; key: string; text: string; more: string; f: Record<string, string> }
 type Ask = { id: string; provider?: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean };
@@ -279,13 +279,16 @@ export const farGone = operation({
  *  (the one hostStart tagged), labelled as a child of the far lead (the far shim's childOf), on the far lead's provider. */
 export const doerStart = operation({
   label: "doer.start",
-  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, liveDoers, startSays, ws, meta, decided, secondTree, pageText, readLedger, doerTrees, lfile, append, actor, lock, farGone, hostNote },
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, liveDoers, startSays, ws, meta, decided, secondTree, pageText, readLedger, doerTrees, lfile, append, actor, lock, farGone, hostNote, first },
   run: async (d, { input: { m, brief, f, why, firstMode, far, port }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; firstMode: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`, h = d.host.get(), day = (ms: number): string => d.text.iso(ms).slice(0, 10), now = clock.currentTimeMillis();
     if (brief.trim() === "") d.startSays.run({ input: { key, brief, live: [] } });
     // one start of a mission at a time (the lock of mission start): the doer count is read and the doer made under it
     const free = await d.lock.run({ input: m });
     try {
+    // the first doer the human asked for with the mission is the controller's to start, never a second launcher's
+    const held = d.first.run({ input: m }).hold();
+    if (held !== "") throw new Die(held);
     // The port was selected before this lock. Check its binding again after waiting
     // and just before dispatch, since retire can withdraw a token during daemon reads.
     // An authenticated remote caller supplies far directly, even though cmdDoer's fl is null.
@@ -499,8 +502,9 @@ export const doerAnswer = operation({
 /** doer start|stop|set|answer <project>/<slug> ... */
 export const cmdDoer = operation({
   label: "cmd.doer",
-  depends: { caller, cfg, host: host.required, paseo: paseo.required, doerArgs, split, scope, gate, levelSays, farGone, doerStart, doerStop, doerSet, doerAnswer },
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, doerReads, doerArgs, split, scope, gate, levelSays, farGone, doerStart, doerStop, doerSet, doerAnswer },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
+    if (await d.doerReads.run({ input: a })) return;
     const { sub, key, text: said, more, f } = d.doerArgs.run({ input: a }), m = d.split.run({ input: key }), cap = d.cfg.doerModes ?? DOER_MODES;
     d.scope.run({ input: m });
     d.gate.run({ input: { m, a: { cmd: "doer", state: sub } } });

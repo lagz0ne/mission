@@ -61,6 +61,18 @@ Start with one. Add a doer only for an independent ready leg, with the flag of t
 
 A sixth cannot write. Doers here and on other hosts count together. The first can still work from a legacy page. Each other one requires a reason on that line that no earlier one has. Each works on a separate branch. A stop frees its place without moving another doer, and prints the line for those left. The sibling trees use -d2 to -d5 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
 
+## First doer with a new mission (doer-reconcile, v1)
+
+Commands agreed with the app on the leg's notes (12-24 07:48 to 07:51) and in first-doer-contract. Without `--first-doer` nothing changes: the app server of release 7 starts the doer itself after `mission new`.
+
+- `mission new <key> "<goal>" --first-doer v1 [--doer-model <provider/model>] [--doer-effort <effort>] [--doer-mode <mode>]`, the human only. The request is on disk before the lead is dispatched, in `<ledgerDir>/<project>/.<slug>.first-doer` (`shared/first-doer.ts`), and changes only under the mission lock. Its one owner is the controller. While it is pending or blocked it takes the first doer's place: every `mission doer start` is refused, an extra one too.
+- `mission doer status <key> --json` reads that record. It never starts or sends a thing. `stale` is true for an open request while no live controller serves it. A record that does not read is an error, never `none`, and holds every start.
+- `mission doer capabilities --json` gives `{"commandVersion":1,"controllerVersion":0|1}`. The controller's number comes from its own live state file (`firstDoer` in `.lead-mcp.json`); a controller that is not running, or is from before this, reads 0.
+
+How the app detects v1: run `capabilities` for each new request and use `--first-doer v1` only when both numbers are 1. An unknown command, a failure or a 0 means the release 7 way for that new request. `mission new` refuses the flag by itself when the controller's number is not 1, before anything changes. After a `mission new --first-doer v1`, whatever its exit, never start or notify from the app: read `status`.
+
+A lead that surely did not start takes its request along (cancelled). A lost reply keeps it pending. The controller writes no `firstDoer` yet, so v1 is off until its launch side ships.
+
 ## Mission
 The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief.
 
