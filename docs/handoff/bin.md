@@ -21,7 +21,7 @@ No plugin. Written with Tinker, benched, with telemetry to the Victoria stack.
 - Telemetry: `src/telemetry/index.ts`, `cmds/spool.ts`. One spool line per command, a detached sender at most every
   30 s. Sinks in `~/.config/mission/config.json` ("telemetry": logs, metrics, traces URLs), never in the repo.
   `MISSION_TELEMETRY=off` turns it off for one call.
-- Build: `bun run build` compiles `cmds/mission.ts` to `dist/mission` (bytecode).
+- Build: `bun run build` compiles `cmds/mission.ts` to `dist/mission` (machine code, Bun's `--aot`; `--bytecode` is the way back).
 - Switch tool: `bun scripts/switch.ts to|back|which` (bash kept as `~/.local/bin/mission.bash`).
 
 ## Numbers (rough: a shared box; scripts/bench.ts --no-socket, median of 10 unless said)

@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "packageManager": "bun@1.5.0",
   "description": "Mission-based development for Paseo: one lead for each mission, a ledger, a road and a board.",
   "license": "MIT",
   "files": [
@@ -27,7 +28,7 @@
     "typecheck": "tsc --noEmit && tsc -p tla/app",
     "bench": "bun scripts/bench.ts",
     "smoke:ops": "bun scripts/ops-matrix.ts",
-    "build": "bun build --compile --bytecode --format esm --minify cmds/mission.ts --outfile dist/mission",
+    "build": "bun scripts/build.ts",
     "golden:record": "bun scripts/golden-record.ts",
     "golden:record-hooks": "bun scripts/golden-record-hooks.ts",
     "stamp": "bun scripts/stamp.ts",
@@ -37,8 +38,8 @@
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.22.3",
-    "@tinkered/cli": "0.48.0",
-    "@types/bun": "^1.2.0",
+    "@tinkered/cli": "0.54.2",
+    "@types/bun": "^1.5.0",
     "@types/node": "^24.0.0",
     "@types/react": "~19.2.0",
     "@types/react-test-renderer": "^19.3.1",
@@ -54,7 +55,7 @@
   "dependencies": {
     "@getpaseo/client": "0.22.3",
     "@getpaseo/protocol": "0.22.3",
-    "@tinkered/core": "0.48.0",
+    "@tinkered/core": "0.54.2",
     "mission-core": "0.0.0"
   },
   "bin": {
