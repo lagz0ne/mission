@@ -360,11 +360,20 @@ const click = async (one: HTMLElement | null | undefined) => {
   await act(async () => one.click());
 };
 
-// One click must start closing promptly. Base UI keeps the popup mounted through its exit transitions.
+// Base UI marks the popup closed before waiting for its exit animations to unmount it.
+const dialogGone = async () => {
+  await expect.poll(() => dialog()?.hasAttribute("data-closed") ?? true).toBe(true);
+  const popup = dialog();
+  if (popup) {
+    await new Promise(requestAnimationFrame);
+    await Promise.allSettled(popup.getAnimations().map((animation) => animation.finished));
+  }
+  await expect.poll(dialog).toBeNull();
+};
+
 const closeDialog = async () => {
   await click(button("Close"));
-  await expect.poll(() => dialog()?.hasAttribute("data-closed") ?? true).toBe(true);
-  await expect.poll(dialog, { timeout: 5000 }).toBeNull();
+  await dialogGone();
 };
 
 /** Fills the mission's form and sends it; its Doer off unless `doer` (a test of the doer's step turns it on). */
@@ -409,7 +418,7 @@ test("a mission made: the dialog shows each step, waits for its lead and the boa
   // its ledger is on the board: the dialog goes and the app is on the new mission's chat
   server.controller(missions).set(row("fresh"));
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/fresh");
-  await expect.poll(dialog).toBeNull();
+  await dialogGone();
 
   // again: a blank form, with Start and no word or step from the last one
   await open(element);
@@ -439,7 +448,7 @@ test("a typed slug and goal stay over a shut dialog; once the mission is made th
 
   // shut (as a daemon drop folds it): opened again, the text is there
   await act(async () => expect(await tab.run(setNewOpen, { input: false })).toBe(false));
-  await expect.poll(dialog).toBeNull();
+  await dialogGone();
   await open(element);
   await expect.poll(() => field("slug")?.value).toBe("kept");
   expect(field("goal")?.value).toBe("a kept goal");
@@ -451,7 +460,7 @@ test("a typed slug and goal stay over a shut dialog; once the mission is made th
   server.controller(missions).set(row("kept"));
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/kept");
   expect(tab.controller(newDraft).get()).toEqual({ from: "", slug: "", goal: null });
-  await expect.poll(dialog).toBeNull();
+  await dialogGone();
   await open(element);
   await expect.poll(() => field("slug")?.value).toBe("");
   expect(field("goal")?.value).toBe("");
@@ -501,7 +510,7 @@ test("a + on a project's head opens the dialog on that project; until done in a 
   // shut: the pick goes; opened again, the first project, until done, in a worktree
   await act(async () => expect(await tab.run(setNewOpen, { input: false })).toBe(false));
   expect(tab.controller(newFor).get()).toBe("");
-  await expect.poll(dialog).toBeNull();
+  await dialogGone();
   await open(element);
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
   expect(picked()).toEqual(["done", "worktree"]);
@@ -551,7 +560,7 @@ test("a board slow to show the mission: the dialog says so and opens it anyway; 
   await expect.poll(() => dialog()?.querySelector("[data-slow]")?.textContent).toContain("90 s");
   await click(button("Open anyway"));
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/slow");
-  await expect.poll(dialog).toBeNull();
+  await dialogGone();
 
   // let go: it opens blank, and the board that comes later moves nothing
   await open(element);
@@ -750,7 +759,7 @@ test("a create that throws once the mission is ready keeps what happened: opened
   expect(why()).toContain(
     "mission/late-throw is ready, but the app could not open it: the router fell",
   );
-  await expect.poll(dialog).toBeNull();
+  await dialogGone();
 
   // opened again: the steps and what happened stay, with Start back, until put away
   await open(element);
@@ -942,7 +951,7 @@ test("the Doer off: its fields hide, its words say off, and no doer starts; the 
   expect(doerAsked).toEqual([]);
   // the board has it: the create ends, so the tab closes with nothing waiting
   server.controller(missions).set(row("solo"));
-  await expect.poll(dialog).toBeNull();
+  await dialogGone();
 
   await act(async () => page.unmount());
   element.remove();
