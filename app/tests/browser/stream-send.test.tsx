@@ -33,7 +33,7 @@ function reply(count: number): Line {
 async function restoreOriginal(alert: HTMLElement | null, field: HTMLTextAreaElement) {
   if (!alert) throw new Error("The unconfirmed message has no alert");
   expect(alert.innerText).toContain("Could not confirm");
-  expect(alert.innerText).toContain("No reply");
+  expect(alert.querySelector<HTMLElement>("p")?.title).toContain("No reply");
   expect(alert.closest<HTMLElement>("[data-outgoing]")?.innerText).toContain(draft);
 
   const restore = alert.querySelector<HTMLButtonElement>("[data-edit]");

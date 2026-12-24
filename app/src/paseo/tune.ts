@@ -210,7 +210,7 @@ export const chatProfiles = operation({
   },
 });
 
-const selection = z.object({
+export const selection = z.object({
   provider: z.string(),
   model: z.optional(z.string()),
   thinking: z.optional(z.string()),

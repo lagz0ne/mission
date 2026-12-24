@@ -190,7 +190,10 @@ test("a rejected send keeps the original accessible beside newer input", async (
     await ui.type("second");
     ui.reply.reject(new Error("Unavailable"));
 
-    await expect.poll(() => ui.host.textContent).toContain("Unavailable");
+    // the raw reason is in the message's title; its words stay plain
+    await expect
+      .poll(() => ui.host.querySelector<HTMLElement>("[data-trouble] p")?.title)
+      .toContain("Unavailable");
     expect(ui.field().value).toBe("second");
     expect(ui.host.textContent).toContain("first");
     expect(ui.host.querySelector("[role=alert]")?.textContent).toContain("Could not confirm");
@@ -247,7 +250,10 @@ test("a failed send keeps its own images out of the next draft until explicitly 
     await ui.type("second");
     images.set({ a1: [...(images.get().a1 ?? []), second] });
     ui.reply.reject(new Error("Unavailable"));
-    await expect.poll(() => ui.host.textContent).toContain("Unavailable");
+    // the raw reason is in the message's title; its words stay plain
+    await expect
+      .poll(() => ui.host.querySelector<HTMLElement>("[data-trouble] p")?.title)
+      .toContain("Unavailable");
     if (import.meta.env.VITE_SHOT) {
       await page.viewport(390, 700);
       await page.screenshot({ path: "../../.shots/send-unconfirmed.png" });
@@ -322,7 +328,10 @@ test("a pending image read blocks both immediate send and editing an unconfirmed
     await act(async () => ui.send());
     await expect.poll(() => ui.calls).toEqual(["first"]);
     ui.reply.reject(new Error("Unavailable"));
-    await expect.poll(() => ui.host.textContent).toContain("Unavailable");
+    // the raw reason is in the message's title; its words stay plain
+    await expect
+      .poll(() => ui.host.querySelector<HTMLElement>("[data-trouble] p")?.title)
+      .toContain("Unavailable");
 
     const restore = () => ui.button("edit");
     await act(async () => {

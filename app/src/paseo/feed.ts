@@ -17,7 +17,7 @@ import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
 import { running, seed } from "./state";
 import { subagents, subagentViews, watchSubagents } from "./subagents";
-import { nextProfiles, pickWaits } from "./tune";
+import { nextProfiles, pickWaits, selection } from "./tune";
 
 // A chat's feed and its sending: they load with the chat screen, not at start.
 
@@ -1367,6 +1367,7 @@ const attachmentFields = {
   messageId: z.optional(humanMessageId),
   /** steer a running turn, as fixed at the message's first try (sending.ts); none: as turnOf says now */
   steer: z.optional(z.boolean()),
+  profile: z.optional(selection),
 };
 
 /** The composer already set its images aside. A direct send can still take the attached images, as before. */
@@ -1395,7 +1396,7 @@ const switchAndSend = operation({
   depends: { next: nextProfiles.controller, outgoing, call: agentCall },
   run: async ({ next, outgoing, call }, { input }) => {
     const { agent, text } = input;
-    const choice = next.get()[agent];
+    const choice = input.profile ?? next.get()[agent];
     if (!choice) return { kind: "failed", error: "Choose a profile again." } as const;
     const { images, accepted } = outgoing.take(agent, input.images);
 
@@ -1575,7 +1576,9 @@ export const delivered = operation({
       lost = !unsent;
       return { kind: "failed", error: failed.message } as const;
     });
-    if (unsent) return { kind: "failed", error: unsent, unsent: true } as const;
+    if (unsent) {
+      return { kind: "failed", error: unsent, unsent: true, plain: "No connection." } as const;
+    }
 
     // with its own id, any message but a queued one can be found in the chat; else a plain one in a chat followed now
     const id = input.messageId;
@@ -1724,9 +1727,12 @@ export const say = operation({
         : ({ kind: "failed", error: failed } as const);
     }
 
-    if (input.composer && Object.hasOwn(next.get(), input.agent)) {
-      return switchAndSend.run({ input });
-    }
+    // a profile picked for this message (sending.ts keeps it on the message), or one picked now for a message that has
+    // no id of the tab's
+    const switched = () =>
+      !!input.profile ||
+      (!!input.composer && !input.messageId && Object.hasOwn(next.get(), input.agent));
+    if (switched()) return switchAndSend.run({ input });
     return delivered.run({ input });
   },
 });

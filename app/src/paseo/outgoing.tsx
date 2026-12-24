@@ -189,7 +189,7 @@ function Trouble({ one }: { one: Outgoing }) {
       data-trouble={one.stand}
       className="ml-auto flex max-w-[85%] flex-col items-end gap-1 text-right text-xs"
     >
-      <p className="text-destructive">
+      <p className="text-destructive" title={one.reason || undefined}>
         {unsent
           ? "Not sent."
           : "Could not confirm it was sent. Look in the chat before you send it again."}
