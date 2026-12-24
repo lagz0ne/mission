@@ -11,7 +11,7 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import { useTransition, type ReactNode } from "react";
+import { useRef, useTransition, type ReactNode } from "react";
 
 import { board } from "@/board";
 import { groupsOf } from "@/board/order";
@@ -20,6 +20,9 @@ import { projectList } from "@/board/project-list";
 import { openAdd } from "./account-add";
 import { AddAccountDialog } from "./account-add-dialog";
 import type { Login, LoginsRead } from "./account-contract";
+import { MoveWorkDialog } from "./account-move-dialog";
+import { retireDraft } from "./account-retire";
+import { RetireDialog } from "./account-retire-dialog";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { MissionUses } from "./contract";
@@ -194,6 +197,30 @@ function Add() {
   );
 }
 
+/** The dialogs a row's menu opens; an account paused or removed there: the list is read again. */
+function RowDialogs() {
+  const router = useRouter();
+  const done = useData(
+    retireDraft,
+    (draft) => draft.changes.filter((one) => one.state === "done").length,
+  );
+  const seen = useRef(done);
+  return (
+    <>
+      <MoveWorkDialog />
+      <RetireDialog />
+      <span
+        hidden
+        ref={(box) => {
+          if (!box || seen.current === done) return;
+          seen.current = done;
+          if (done) void router.invalidate();
+        }}
+      />
+    </>
+  );
+}
+
 export function OneLive({ book }: { book: LoginsRead | undefined }) {
   const accounts = () => {
     if (!book) return <p>Loading accounts…</p>;
@@ -213,6 +240,7 @@ export function OneLive({ book }: { book: LoginsRead | undefined }) {
         <Add />
       </div>
       <AddAccountDialog />
+      <RowDialogs />
       {accounts()}
       <Projects failed={failed} logins={book?.kind === "read" ? book.logins : []} />
       <div className={group + " mt-5"}>

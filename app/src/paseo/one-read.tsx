@@ -1,10 +1,16 @@
+import { ContextMenu } from "@base-ui/react/context-menu";
+import { useNavigate } from "@tanstack/react-router";
 import { operation, type Operation, resource } from "@tinkered/core";
-import { useResource } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { useRef, type ReactNode } from "react";
 
 import type { Login, LoginRoom, LoginBook } from "./account-contract";
+import { loginBook } from "./account-logins";
+import { openMove } from "./account-move";
+import { openRetire } from "./account-retire";
 import { Row, RowEnd, RowText, type RowLink } from "./one-row";
 import { Service } from "./one-service";
+import { readProfiles } from "./profiles";
 
 export const vendors: Record<string, string> = { claude: "Claude", codex: "Codex" };
 
@@ -122,7 +128,108 @@ export function Reading({
   );
 }
 
-type Line = { key: string; link?: RowLink; content: ReactNode };
+/** menu: the name its options are shown under, when it has them */
+type Line = { key: string; link?: RowLink; menu?: string; content: ReactNode };
+
+const item =
+  "flex h-10 cursor-default items-center rounded-md px-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent";
+
+/**
+ * What an account row's menu does: open it, then what its page offers (offers), each with that page's dialog, which
+ * asks first. The dialogs know the accounts of the management book, so the row's login is found there, as its page
+ * finds it; until that read comes, only Open.
+ */
+function AccountActions({ row }: { row: string }) {
+  const { opened, offers } = useResource(accountRows);
+  const book = useData(loginBook);
+  const navigate = useNavigate();
+  const move = useRun(openMove);
+  const retire = useRun(openRetire);
+
+  const login = book.kind === "read" ? opened(book.logins, row) : undefined;
+  return (
+    <>
+      <ContextMenu.Item
+        className={item}
+        onClick={() => void navigate({ to: "/accounts/$login", params: { login: row } })}
+      >
+        Open
+      </ContextMenu.Item>
+      {login &&
+        offers(login).map(({ word, mode }) => (
+          <ContextMenu.Item
+            key={word}
+            className={item + (mode === "remove" ? " text-destructive" : "")}
+            onClick={() =>
+              mode
+                ? retire.run({ input: { key: login.key, mode } })
+                : move.run({ input: { key: login.key } })
+            }
+          >
+            {word}
+          </ContextMenu.Item>
+        ))}
+      {book.kind !== "read" && (
+        <p role="status" className="px-2.5 py-2 text-xs text-muted-foreground">
+          {book.kind === "failed" ? "Couldn’t read accounts." : "Loading…"}
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * An account row's options on a hold, a right click or Shift+F10 (the human, 12-24: "better to hold and also right
+ * click to show options"), as a project's name in the missions menu has them (chats/menu-groups.tsx).
+ */
+function AccountMenu({ row, name, children }: { row: string; name: string; children: ReactNode }) {
+  const profiles = useRun(readProfiles);
+  const box = useRef<HTMLDivElement>(null);
+  return (
+    <ContextMenu.Root
+      onOpenChange={(shown) => {
+        // the finger that held must not open the row as it lifts
+        box.current?.toggleAttribute("data-held", shown);
+        if (shown) profiles.run({ input: { automatic: true } });
+      }}
+    >
+      <ContextMenu.Trigger
+        render={<div ref={box} />}
+        className="data-popup-open:bg-muted/60 pointer-coarse:select-none"
+        onKeyDown={(event) => {
+          if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+          event.preventDefault();
+          const at = event.currentTarget.getBoundingClientRect();
+          event.currentTarget.dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              clientX: at.left + 16,
+              clientY: at.bottom,
+            }),
+          );
+        }}
+        onClickCapture={(event) => {
+          if (!event.currentTarget.hasAttribute("data-held")) return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+      >
+        {children}
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Positioner className="z-50 outline-none">
+          <ContextMenu.Popup
+            aria-label={name}
+            className="min-w-40 rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10 outline-none"
+          >
+            <AccountActions row={row} />
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  );
+}
 
 /** The room of a service icon in front of a row: its name lines up under the service's name. */
 const indent = <span aria-hidden="true" className="w-5 shrink-0" />;
@@ -177,6 +284,19 @@ export const accountRows = resource({
           Boolean(one.room.failed) ||
           one.places.some((place) => place.signedIn === false || place.check?.ok === false);
         return signedIn || reading || used || failed;
+      },
+      /** the login of the management book a list row opens */
+      opened: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
+      /** what its page and its row's menu offer besides: move work to it, pause it, remove it (not the harness's own) */
+      offers: (login: Login) => {
+        const move = login.status === "ready" || login.status === "low";
+        const on = login.places.some((one) => one.enabled);
+        const own = login.places.some((one) => one.provider === login.harness);
+        return [
+          ...(move ? [{ word: "Move work here" } as const] : []),
+          ...(on ? [{ word: "Pause", mode: "pause" } as const] : []),
+          ...(own ? [] : [{ word: "Remove", mode: "remove" } as const]),
+        ];
       },
       /** the essential accounts by service; Claude has a card also when only a kept reading is left of it */
       cards: (book: LoginBook) => {
@@ -254,6 +374,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
           return {
             key: one.key,
             link: { to: "/accounts/$login", params: { login: one.key } },
+            menu: shown,
             content: <Reading room={room} name={shown} />,
           };
         })
@@ -287,13 +408,24 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
                 <Service name={vendor} />
               </h2>
               <ul className="divide-y">
-                {accounts.map(({ key, link, content }) => (
-                  <li key={key}>
-                    <Row link={link} mark={indent}>
+                {accounts.map(({ key, link, menu, content }) => {
+                  const row = (
+                    <Row link={link} mark={indent} menu={Boolean(menu)}>
                       {content}
                     </Row>
-                  </li>
-                ))}
+                  );
+                  return (
+                    <li key={key}>
+                      {menu ? (
+                        <AccountMenu row={key} name={menu}>
+                          {row}
+                        </AccountMenu>
+                      ) : (
+                        row
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ))}

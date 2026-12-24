@@ -24,10 +24,13 @@ const tap =
 export function Row({
   link,
   mark,
+  menu = false,
   children,
 }: {
   link?: RowLink | undefined;
   mark?: ReactNode;
+  /** it has options on a hold, a right click and Shift+F10 (one-read.tsx) */
+  menu?: boolean;
   children: ReactNode;
 }) {
   const body = (
@@ -42,7 +45,14 @@ export function Row({
     </>
   );
   return link ? (
-    <Link {...link} preload={false} data-row className={tap}>
+    <Link
+      {...link}
+      preload={false}
+      draggable={!menu}
+      aria-keyshortcuts={menu ? "Shift+F10" : undefined}
+      data-row
+      className={tap}
+    >
       {body}
     </Link>
   ) : (

@@ -312,7 +312,8 @@ function WorkCard({ login, books, home }: { login: Login; books: Books; home: st
   const { leadsOf, chatOf } = useResource(accountPage);
   const move = useRun(openMove);
   const leads = leadsOf(books, login);
-  const movable = login.status === "ready" || login.status === "low";
+  const { offers } = useResource(accountRows);
+  const movable = offers(login).some((one) => !one.mode);
   if (!leads.length && !movable) return null;
 
   const many = login.places.length > 1;
@@ -393,22 +394,18 @@ function Defaults({ login, books }: { login: Login; books: Books }) {
 
 /** Pause while it is on, Remove unless it is the harness's own login. */
 function RetireCard({ login }: { login: Login }) {
-  const on = login.places.some((one) => one.enabled);
-  const own = login.places.some((one) => one.provider === login.harness);
-  if (!on && own) return null;
+  const rows = useResource(accountRows)
+    .offers(login)
+    .flatMap(({ word, mode }) => (mode ? [{ word, mode }] : []));
+  if (!rows.length) return null;
 
   return (
     <Card>
-      {on ? (
-        <RetireRow login={login} mode="pause">
-          Pause
+      {rows.map(({ word, mode }) => (
+        <RetireRow key={mode} login={login} mode={mode}>
+          <span className={mode === "remove" ? "text-destructive" : undefined}>{word}</span>
         </RetireRow>
-      ) : null}
-      {own ? null : (
-        <RetireRow login={login} mode="remove">
-          <span className="text-destructive">Remove</span>
-        </RetireRow>
-      )}
+      ))}
     </Card>
   );
 }
