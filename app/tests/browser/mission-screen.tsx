@@ -246,6 +246,8 @@ export async function openMission(
     answerRefuses?: string;
     /** The modes the leads' provider takes, as the daemon lists them (availableModes); none given: not said. */
     leadModes?: { id: string; label: string }[];
+    /** The provider the leads run on (a profile: "claude-work"); none given: the lead's own. */
+    leadProvider?: string;
     /** The doer commands (doer.run, a stub) end refused with these words, as the command line says them. */
     doerRefuses?: string;
     /** The permissions a far lead waits on, by slug, as its host's daemon lists them (none: it waits on none). */
@@ -318,7 +320,10 @@ export async function openMission(
     JSON.parse(
       JSON.stringify(
         Object.entries(leads).map(([slug, status]) => {
-          const one = lead(`lead-${slug}`, slug, status);
+          const made = lead(`lead-${slug}`, slug, status);
+          const one = given.leadProvider
+            ? { ...made, agent: { ...made.agent, provider: given.leadProvider } }
+            : made;
           // the modes its provider takes, when a test gives them
           return given.leadModes
             ? { ...one, agent: { ...one.agent, availableModes: given.leadModes } }

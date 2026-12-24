@@ -1,34 +1,61 @@
-import { Link } from "@tanstack/react-router";
+import { Await, Link, useRouter } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
-import { useData, useResource } from "@tinkered/react";
-import { ArrowLeft, CircleDot, Folder, Laptop, Wrench, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useData, useResource, useRun } from "@tinkered/react";
+import {
+  ArrowLeft,
+  CircleDot,
+  Folder,
+  Laptop,
+  Plus,
+  RotateCw,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
+import { useTransition, type ReactNode } from "react";
 
 import { board } from "@/board";
 import { groupsOf } from "@/board/order";
 import { projectList } from "@/board/project-list";
 
-import type { LoginsRead } from "./account-contract";
+import { openAdd } from "./account-add";
+import { AddAccountDialog } from "./account-add-dialog";
+import type { Login, LoginsRead } from "./account-contract";
 import { bridge } from "./bridge";
+import { agents } from "./chat";
 import type { MissionUses } from "./contract";
 import type { FarHost, FarLead } from "./far";
-import { hostRead } from "./lead-of";
-import { Reading, ReadAccounts, vendors } from "./one-read";
+import { hostRead, leadOf } from "./lead-of";
+import { accountRows, Reading, ReadAccounts, vendors } from "./one-read";
+import { Row, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
+import { readProfiles } from "./profiles";
 import { models } from "./tune";
 
-const row = "flex min-h-12 items-center gap-3 px-4 py-2.5 text-sm";
 const icon = "size-5 shrink-0 text-muted-foreground";
-const group = "divide-y overflow-hidden rounded-xl border bg-card";
-const title = "text-xl font-semibold tracking-tight";
+export const group = "divide-y overflow-hidden rounded-xl border bg-card";
+export const title = "text-xl font-semibold tracking-tight";
 const quiet = "text-xs text-muted-foreground";
 
-const link =
+export const link =
   "rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground";
 
-function Column({ children }: { children: ReactNode }) {
+/** Where the Accounts list was scrolled when it was left: Back, or the back arrow, finds it there again. */
+const listAt = { top: 0 };
+
+export function Column({ children, keep = false }: { children: ReactNode; keep?: boolean }) {
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+    <div
+      className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+      ref={(box) => {
+        if (!box || !keep) return;
+        box.scrollTop = listAt.top;
+        const save = () => {
+          listAt.top = box.scrollTop;
+        };
+        box.addEventListener("scroll", save, { passive: true });
+        return () => box.removeEventListener("scroll", save);
+      }}
+    >
       <div className="mx-auto w-full max-w-xl px-4 pt-3 pb-8 sm:px-6 sm:pt-6">{children}</div>
     </div>
   );
@@ -63,17 +90,21 @@ const lastHost = resource({
     },
 });
 
-function Projects({ failed }: { failed: readonly string[] }) {
+function Projects({ failed, logins }: { failed: readonly string[]; logins: readonly Login[] }) {
   const { all } = useData(groupsOf({}));
   const projects = useData(projectList);
   const lastPlace = useResource(lastHost);
 
+  const leads = useResource(leadOf);
+  const { serviceOf } = useResource(accountRows);
+  const here = useData(agents);
+  const reach = useData(bridge.live.reach);
   const rows = useData(board.live.missions.where({}));
   const hosts = useData(bridge.live.farReach);
-  const leads = useData(bridge.live.farLeads.where({}));
   const doers = useData(bridge.live.farDoers.where({}));
 
-  const roster = { hosts, far: [...leads, ...doers], failed };
+  const farLeads = useData(bridge.live.farLeads.where({}));
+  const roster = { hosts, far: [...farLeads, ...doers], failed };
   const ledger = new Map([...rows].map((one) => [one.project + "/" + one.slug, one.host]));
 
   const names = new Map(all.map((one) => [one.project, one.missions]));
@@ -88,19 +119,28 @@ function Projects({ failed }: { failed: readonly string[] }) {
             {project}
           </h3>
           {missions.map((slug) => {
-            const last = lastPlace(roster, project, slug, ledger.get(project + "/" + slug));
+            const host = ledger.get(project + "/" + slug);
+            const last = lastPlace(roster, project, slug, host);
+            // the service its lead uses, from the agents the tab holds; none known: no icon
+            const lead = leads.agentOf(
+              leads.of({ project, slug, agents: here, far: farLeads, reach, host, hosts }),
+            );
+            const vendor = lead ? serviceOf(lead.provider, logins) : "";
             return (
-              <Link
+              <Row
                 key={slug}
-                to="/accounts/$project/$slug"
-                preload={false}
-                params={{ project, slug }}
-                className={row + " hover:bg-muted/60"}
+                link={{ to: "/accounts/$project/$slug", params: { project, slug } }}
+                // its name under its project's name, as an account's is under its service's
+                mark={<span aria-hidden="true" className="w-5 shrink-0" />}
               >
-                <CircleDot className={icon} />
-                <span className="min-w-0 flex-1 wrap-anywhere">{slug}</span>
-                {last && <span className={quiet}>Last known</span>}
-              </Link>
+                <RowText name={slug} detail={last ? "Last known" : undefined} />
+                {vendor && (
+                  <span className="flex shrink-0 items-center" title={vendor}>
+                    <Vendor name={vendor} />
+                    <span className="sr-only">{vendor}</span>
+                  </span>
+                )}
+              </Row>
             );
           })}
         </section>
@@ -108,6 +148,49 @@ function Projects({ failed }: { failed: readonly string[] }) {
       {projects.state === "failed" && <p className={quiet}>Couldn’t read all projects.</p>}
       {!names.size && projects.state === "done" && <p>No projects.</p>}
     </>
+  );
+}
+
+// a title-line button: 44 px on a phone, 36 px on a desk; its margin keeps the line as high as the title
+const action =
+  "-my-2 inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 sm:-my-1 sm:size-auto sm:h-9 sm:px-2.5";
+
+/** Reads the accounts and the projects again: the page's own read, run once more. */
+function ReadAgain() {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  return (
+    <button
+      type="button"
+      className={action}
+      aria-label="Read again"
+      disabled={busy}
+      onClick={() => start(() => router.invalidate())}
+    >
+      <RotateCw aria-hidden="true" className={"size-5 sm:size-4 " + (busy ? "animate-spin" : "")} />
+      <span className="max-sm:sr-only">Read again</span>
+    </button>
+  );
+}
+
+/** Opens the add dialog of Manage accounts; it reads the sign-in places first, as that page does. */
+function Add() {
+  const open = useRun(openAdd);
+  const profiles = useRun(readProfiles);
+  return (
+    <button
+      type="button"
+      data-add-account
+      className={action}
+      aria-label="Add"
+      onClick={() => {
+        profiles.run({ input: { automatic: true } });
+        open.run({ input: { open: true } });
+      }}
+    >
+      <Plus aria-hidden="true" className="size-5 sm:size-4" />
+      <span className="max-sm:sr-only">Add</span>
+    </button>
   );
 }
 
@@ -123,18 +206,20 @@ export function OneLive({ book }: { book: LoginsRead | undefined }) {
       : [];
 
   return (
-    <Column>
-      <h1 className={title + " mb-4"}>Accounts</h1>
+    <Column keep>
+      <div className="mb-4 flex items-center gap-1">
+        <h1 className={title + " min-w-0 flex-1"}>Accounts</h1>
+        <ReadAgain />
+        <Add />
+      </div>
+      <AddAccountDialog />
       {accounts()}
-      <Projects failed={failed} />
-      <nav className="mt-4 flex flex-wrap justify-center gap-2" aria-label="Account settings">
-        <Link className={link} preload={false} to="/accounts/manage">
-          Manage accounts
-        </Link>
-        <Link className={link} preload={false} to="/harnesses">
-          Harnesses
-        </Link>
-      </nav>
+      <Projects failed={failed} logins={book?.kind === "read" ? book.logins : []} />
+      <div className={group + " mt-5"}>
+        <Row link={{ to: "/accounts/manage" }}>
+          <RowText name="More" />
+        </Row>
+      </div>
     </Column>
   );
 }
@@ -170,7 +255,8 @@ function Model({ id }: { id: string | null }) {
 }
 
 function Role({ agent, label, last }: { agent: Assignment; label: string; last: boolean }) {
-  const vendor = vendors[agent.service] ?? agent.service;
+  const { serviceOf } = useResource(accountRows);
+  const vendor = serviceOf(agent.service, []);
   const name = (
     <>
       <span className="block font-medium">
@@ -182,12 +268,11 @@ function Role({ agent, label, last }: { agent: Assignment; label: string; last: 
   );
   const room = agent.room;
   return (
-    <div className={row}>
-      <Vendor name={vendor} />
+    <Row mark={<Vendor name={vendor} />}>
       {last || !room ? (
         <>
-          <span className="min-w-0 flex-1 wrap-anywhere">{name}</span>
-          <span className={quiet}>{last ? "Last known" : "Not known"}</span>
+          <RowText name={name} />
+          <RowEnd className="text-xs">{last ? "Last known" : "Not known"}</RowEnd>
         </>
       ) : (
         <Reading
@@ -200,7 +285,7 @@ function Role({ agent, label, last }: { agent: Assignment; label: string; last: 
           }}
         />
       )}
-    </div>
+    </Row>
   );
 }
 
@@ -216,18 +301,41 @@ function Item({
   value?: string;
 }) {
   return (
-    <div className={row}>
-      <Mark className={icon} />
-      <span className="min-w-0 flex-1 wrap-anywhere">
-        {name}
-        {detail && <span className={"block " + quiet}>{detail}</span>}
-      </span>
-      {value && <span className={quiet}>{value}</span>}
-    </div>
+    <Row mark={<Mark className={icon} />}>
+      <RowText name={name} detail={detail} />
+      <RowEnd className="text-xs">{value}</RowEnd>
+    </Row>
   );
 }
 
+/** A mission's page: its title at once, where Accounts draws its own; its rows when the read of its uses comes. */
 export function OneMission({
+  project,
+  slug,
+  usage,
+}: {
+  project: string;
+  slug: string;
+  usage: Promise<MissionUses>;
+}) {
+  return (
+    <Column>
+      <div className="mb-4 flex items-center gap-2">
+        <Link to="/accounts" className={link} aria-label="Back to accounts">
+          <ArrowLeft className="size-5" />
+        </Link>
+        <h1 className={title + " min-w-0 wrap-anywhere"}>
+          {project} / {slug}
+        </h1>
+      </div>
+      <Await promise={usage} fallback={<p role="status">Loading mission…</p>}>
+        {(read) => <MissionRows project={project} slug={slug} usage={read} />}
+      </Await>
+    </Column>
+  );
+}
+
+function MissionRows({
   project,
   slug,
   usage,
@@ -287,15 +395,7 @@ export function OneMission({
   const tools = usage.tools.filter((one) => !one.account);
 
   return (
-    <Column>
-      <div className="mb-4 flex items-center gap-2">
-        <Link to="/accounts" className={link} aria-label="Back to accounts">
-          <ArrowLeft className="size-5" />
-        </Link>
-        <h1 className={title + " min-w-0 wrap-anywhere"}>
-          {project} / {slug}
-        </h1>
-      </div>
+    <>
       <div className={group}>
         {roles("lead", "Lead")}
         {roles("doer", "Doer")}
@@ -316,14 +416,10 @@ export function OneMission({
               ? "Cloudflare"
               : name;
           return (
-            <div key={name} className={row}>
-              <Vendor name={service} />
-              <span className="min-w-0 flex-1 wrap-anywhere">
-                {service}
-                <span className={"block " + quiet}>{account}</span>
-              </span>
-              <span className={quiet}>Required</span>
-            </div>
+            <Row key={name} mark={<Vendor name={service} />}>
+              <RowText name={service} detail={account} />
+              <RowEnd className="text-xs">Required</RowEnd>
+            </Row>
           );
         })}
         {tools.length > 0 && (
@@ -336,6 +432,6 @@ export function OneMission({
         )}
       </div>
       {usage.error && <p className={"mt-3 " + quiet}>{usage.error}</p>}
-    </Column>
+    </>
   );
 }

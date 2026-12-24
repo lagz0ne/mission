@@ -13,6 +13,15 @@ export const loginBook = data<LoginsRead | { kind: "loading" }>({
   initial: { kind: "loading" },
 });
 
+/**
+ * The overview's logins as Accounts' list last read them: the server sends fewer than the management book, under
+ * other keys (a home account as "<server>/<profile>"). An account page and More match the two by place.
+ */
+export const overviewBook = data<LoginsRead | { kind: "loading" }>({
+  label: "accounts.overview",
+  initial: { kind: "loading" },
+});
+
 /** What a login needs from the human, and on which of its servers: a new sign-in, a new token or key, or a probe. */
 export type LoginFix = {
   kind: "signin" | "token" | "probe";
@@ -111,13 +120,20 @@ const loginTurns = resource({
 export const readLogins = operation({
   label: "accounts.logins.read",
   input: z.object({ overview: z.optional(z.boolean()) }),
-  depends: { read: bridge.api["accounts.book"], keepLogins, turns: loginTurns },
-  run: async ({ read, keepLogins, turns }, { input }) => {
+  depends: {
+    read: bridge.api["accounts.book"],
+    keepLogins,
+    turns: loginTurns,
+    overview: overviewBook.controller,
+  },
+  run: async ({ read, keepLogins, turns, overview }, { input }) => {
     const mine = input.overview ? undefined : turns.next();
     const answer = await read
       .run({ input: input.overview ? {} : { management: true } })
       .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
     if (mine !== undefined && turns.newest(mine)) keepLogins.run({ input: answer });
+
+    if (input.overview) overview.set(answer);
     return answer;
   },
 });
