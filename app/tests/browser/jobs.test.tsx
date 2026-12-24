@@ -9,8 +9,9 @@ import { paseo } from "@/paseo";
 import type { Told } from "@/paseo/bridge.server";
 import type { Daemon } from "@/paseo/daemon";
 import { homes } from "@/paseo/homes";
+import { chatOnHost } from "@/paseo/hosts";
 import { jobs, loadJobs, reads as marks, stopJob } from "@/paseo/jobs";
-import { SubagentList } from "@/paseo/subagent-list";
+import { Working } from "@/paseo/working";
 
 import "@/style.css";
 
@@ -37,6 +38,7 @@ const item = (id: string, more: object = {}) => ({
 function daemon(items: object[], subagents: object[] = [], listed: object[] = [], far?: object) {
   const asked: string[] = [];
   const servers: (string | undefined)[] = [];
+  const stops: (string | undefined)[] = [];
   const watchers = new Set<(told: Told) => void>();
 
   const now: { down: boolean; held: Promise<void> | null } = { down: false, held: null };
@@ -87,6 +89,7 @@ function daemon(items: object[], subagents: object[] = [], listed: object[] = []
     },
     call: async (method, args, server) => {
       if (method === "listAgentBackgroundWork") servers.push(server);
+      if (method === "stopAgentBackgroundWork") stops.push(server);
       asked.push(`${method} ${JSON.stringify(args)}`);
       const answer = answers[method];
       if (!answer) throw new Error(`no ${method} here`);
@@ -101,7 +104,7 @@ function daemon(items: object[], subagents: object[] = [], listed: object[] = []
       return () => undefined;
     },
   });
-  return { link: fake.link, tell: fake.tell, asked, items, now, servers, watchers };
+  return { link: fake.link, tell: fake.tell, asked, items, now, servers, watchers, stops };
 }
 
 /** A daemon with no plugins. */
@@ -177,7 +180,7 @@ async function mount(
   await act(async () =>
     root.render(
       <ScopeProvider scope={live}>
-        <SubagentList agent="a1" />
+        <Working agent="a1" since={null} />
       </ScopeProvider>,
     ),
   );
@@ -719,3 +722,51 @@ for (const role of ["lead", "doer"]) {
     },
   );
 }
+
+test("a second host with the same agent id never gets the first host's job or Stop token", async () => {
+  const far = listedAs("running");
+  far.agent.labels = { project: "mission", mission: "other", role: "lead" };
+  const { fake, live, host, end } = await mount(
+    [item("private", { canStop: true, stopToken: "first-only" })],
+    [],
+    [],
+    false,
+    far,
+  );
+  try {
+    await expect.poll(() => rows(host)[0]?.textContent).toContain("Job private");
+    expect(fake.servers).toEqual(["srv-far"]);
+    fake.now.down = true;
+    await act(async () => {
+      live.run(chatOnHost, { input: { agent: "a1", server: "srv-other" } });
+    });
+
+    expect(live.controller(homes).get().a1).toBe("srv-other");
+    const leaked = rows(host).map((row) => row.dataset.job);
+    const result = await live.run(stopJob, { input: { agent: "a1", id: "private" } });
+
+    expect({ leaked, sentTo: fake.stops, result: result.kind }).toEqual({
+      leaked: [],
+      sentTo: [],
+      result: "unstoppable",
+    });
+    await expect.poll(() => fake.servers.at(-1)).toBe("srv-other");
+  } finally {
+    await end();
+  }
+});
+
+test("an idle remote chat with no cached work shows the stale notice when its host drops", async () => {
+  const far = listedAs("idle");
+  far.agent.labels = { project: "mission", mission: "other", role: "doer" };
+  const { fake, host, end } = await mount([], [], [], false, far);
+  try {
+    await expect.poll(() => fake.servers).toEqual(["srv-far"]);
+    fake.watchers.forEach((listener) => listener({ kind: "reach", reach: "out" }));
+    const notice = () => host.querySelector<HTMLElement>("[data-work-stale]");
+    await expect.poll(() => notice()?.textContent).toContain("Stale");
+    expect(notice()?.getBoundingClientRect().height).toBeGreaterThan(0);
+  } finally {
+    await end();
+  }
+});

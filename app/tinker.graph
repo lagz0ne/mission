@@ -419,6 +419,7 @@ paseo.chat.picks.settle exits{value} faults{} reads{} writes{paseo.chat.picks.up
 paseo.chat.planProfile exits{value} faults{} reads{paseo.chat.nextProfiles.get,paseo.chat.picker.get} writes{paseo.chat.nextProfiles.set,paseo.chat.picker.set} calls{} uses{} tree{?: if} own{2} depth{1} reach{0} weight{2}
 paseo.chat.profiles exits{failed,read} faults{} reads{} writes{} calls{paseo.chat.agentCall} uses{} tree{paseo.chat.agentCall if if .filter .map} own{2} depth{1} reach{2} weight{3}
 paseo.chat.readBase64 exits{value} faults{} reads{} writes{} calls{} uses{} tree{Promise(.addEventListener(?:) .addEventListener(??) .addEventListener)} own{3} depth{3} reach{0} weight{3}
+paseo.chat.routeChats exits{value} faults{} reads{paseo.chat.homes.get,paseo.subagents.where} writes{paseo.chat.homes.set} calls{paseo.subagents.drop} uses{} tree{for(if for(paseo.subagents.drop))} own{5} depth{3} reach{1} weight{11}
 paseo.chat.say exits{command,failed,sent} faults{} reads{paseo.agents.get,paseo.chat.nextProfiles.get,paseo.plugins.running.get} writes{} calls{paseo.chat.delivered,paseo.chat.parseSlash,paseo.chat.switchAndSend} uses{paseo.chat.pickWaits} tree{paseo.chat.parseSlash .flatMap(.flatMap(&& ?:)) .find && if(|| .then .then .then ?:) && if(paseo.chat.switchAndSend) paseo.chat.delivered} own{11} depth{3} reach{11} weight{49}
 paseo.chat.shrink exits{value} faults{} reads{} writes{} calls{paseo.chat.encodeFirst,paseo.chat.fitPicture} uses{} tree{&& ?:(.catch) if paseo.chat.fitPicture if ?: ??(paseo.chat.encodeFirst) catch} own{6} depth{3} reach{3} weight{26}
 paseo.chat.slashes.load exits{failed,kept,read} faults{} reads{paseo.chat.slashes.get,paseo.chat.unslashed.get} writes{paseo.chat.slashes.set,paseo.chat.unslashed.set} calls{paseo.chat.agentCall} uses{} tree{if paseo.chat.agentCall switch(case case(if))} own{4} depth{2} reach{2} weight{5}
@@ -449,7 +450,7 @@ paseo.files.read exits{value} faults{decode,encode,failed,invalid,link,missing,r
 paseo.host.rule exits{value} faults{} reads{} writes{} calls{paseo.host.target} uses{} tree{?:(paseo.host.target) || if || ?:} own{5} depth{2} reach{1} weight{8}
 paseo.host.target exits{socket,ssh,value} faults{} reads{} writes{} calls{} uses{} tree{catch} own{1} depth{1} reach{0} weight{1}
 paseo.hosts.add exits{added,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: if .filter} own{2} depth{1} reach{1} weight{2}
-paseo.hosts.chat exits{value} faults{} reads{paseo.chat.homes.get} writes{paseo.chat.homes.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+paseo.hosts.chat exits{value} faults{} reads{} writes{} calls{paseo.chat.routeChats} uses{} tree{paseo.chat.routeChats} own{0} depth{3} reach{2} weight{11}
 paseo.hosts.load exits{failed,listed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call .catch(if ?:) if} own{5} depth{2} reach{1} weight{5}
 paseo.hosts.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.views.get} writes{paseo.hosts.views.set} calls{paseo.bridge.api/host.read} uses{} tree{paseo.bridge.api/host.read if} own{1} depth{1} reach{1} weight{1}
 paseo.hosts.remove exits{failed,removed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if .filter} own{1} depth{1} reach{1} weight{1}
@@ -457,13 +458,13 @@ paseo.hosts.saw exits{agent,all,gone,out} faults{} reads{paseo.hosts.views.get} 
 paseo.hosts.turn exits{failed,turned} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.hosts.get} writes{paseo.hosts.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if .map(?:)} own{3} depth{2} reach{1} weight{3}
 paseo.import exits{failed,imported} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if} own{1} depth{1} reach{1} weight{1}
 paseo.import.find exits{failed,found} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.import.sessions.set} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call ?: ?: if .map(??(??)) ?? .map} own{3} depth{1} reach{1} weight{3}
-paseo.jobs.due exits{value} faults{} reads{paseo.agents.get,paseo.jobs.where} writes{} calls{} uses{paseo.jobs.reads,paseo.jobs.source} tree{?:(.find) if ||(??)} own{3} depth{2} reach{0} weight{3}
+paseo.jobs.due exits{value} faults{} reads{paseo.agents.get,paseo.jobs.where} writes{} calls{} uses{paseo.jobs.reads,paseo.jobs.source} tree{?:(.find) if ||(?? .some)} own{3} depth{2} reach{0} weight{3}
 paseo.jobs.list.read exits{failed,listed} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
-paseo.jobs.load exits{failed,read,stale} faults{} reads{} writes{paseo.jobs.stale.delete,paseo.jobs.stale.set} calls{paseo.chat.agentCall,paseo.jobs.list.read,paseo.jobs.put} uses{paseo.jobs.reads,paseo.jobs.source} tree{if paseo.chat.agentCall if ?:(paseo.jobs.list.read) fn(if || if(?:)) if paseo.jobs.put ?: ?:} own{14} depth{3} reach{5} weight{26}
+paseo.jobs.load exits{failed,read,stale} faults{} reads{} writes{paseo.jobs.stale.delete,paseo.jobs.stale.set} calls{paseo.chat.agentCall,paseo.jobs.list.read,paseo.jobs.put} uses{paseo.jobs.reads,paseo.jobs.source} tree{if paseo.chat.agentCall fn(||) if ?:(paseo.jobs.list.read) fn(if || if(?:)) if fn(?:) paseo.jobs.put ?:} own{16} depth{3} reach{5} weight{30}
 paseo.jobs.nap exits{value} faults{} reads{} writes{} calls{} uses{} tree{.catch(|| if)} own{3} depth{2} reach{0} weight{3}
 paseo.jobs.of exits{monitor,other,shell} faults{} reads{} writes{} calls{} uses{} tree{|| ?:} own{2} depth{1} reach{0} weight{2}
-paseo.jobs.put exits{value} faults{} reads{paseo.jobs.where} writes{paseo.jobs.delete,paseo.jobs.set} calls{paseo.jobs.of} uses{} tree{.map for(if) for(paseo.jobs.of)} own{4} depth{2} reach{1} weight{8}
-paseo.jobs.stop exits{failed,stopped,unstoppable} faults{} reads{paseo.jobs.of} writes{} calls{paseo.chat.agentCall,paseo.jobs.load} uses{} tree{|| if paseo.chat.agentCall if paseo.jobs.load} own{3} depth{3} reach{6} weight{29}
+paseo.jobs.put exits{value} faults{} reads{paseo.jobs.where} writes{paseo.jobs.delete,paseo.jobs.set} calls{paseo.jobs.of} uses{} tree{.map for(if) for(paseo.jobs.of ?:)} own{6} depth{2} reach{1} weight{10}
+paseo.jobs.stop exits{failed,stopped,unstoppable} faults{} reads{paseo.chat.homes.get,paseo.jobs.of} writes{} calls{paseo.chat.agentCall,paseo.jobs.load} uses{} tree{?: || if paseo.chat.agentCall if paseo.jobs.load} own{4} depth{3} reach{6} weight{34}
 paseo.leadOf.hostRead exits{value} faults{} reads{} writes{} calls{} uses{} tree{if if ??(?? .find)} own{2} depth{1} reach{0} weight{2}
 paseo.new.default exits{kept,none,set} faults{} reads{harness.rows.get,paseo.new.picked.get,paseo.new.providers.get} writes{paseo.new.picked.set} calls{} uses{} tree{if ?:(.filter .flatMap(.filter) .flatMap) ?? .find if} own{3} depth{3} reach{0} weight{3}
 paseo.new.defaults exits{failed,ready} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} tree{paseo.bridge.api/daemon.call if fn(.find(&&)) ?? fn(??(??)) ?:} own{3} depth{2} reach{1} weight{3}
@@ -554,7 +555,7 @@ paseo.subagents.idle exits{value} faults{} reads{paseo.subagents.views.of} write
 paseo.subagents.keep exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map .map(&& ?:)} own{3} depth{2} reach{0} weight{3}
 paseo.subagents.land exits{value} faults{} reads{paseo.subagents.views.of} writes{paseo.subagents.views.delete,paseo.subagents.views.set} calls{paseo.subagents.after,paseo.subagents.at} uses{} tree{paseo.subagents.at || if ?: && paseo.subagents.after if ?:} own{6} depth{3} reach{3} weight{17}
 paseo.subagents.lineOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? ??} own{0} depth{0} reach{0} weight{0}
-paseo.subagents.load exits{failed,read} faults{} reads{paseo.subagents.where} writes{paseo.subagents.set} calls{paseo.chat.agentCall,paseo.subagents.drop,paseo.subagents.entry} uses{} tree{paseo.chat.agentCall if if .map .filter(&&) for(paseo.subagents.drop) .filter for(paseo.subagents.entry)} own{5} depth{2} reach{4} weight{11}
+paseo.subagents.load exits{failed,read} faults{} reads{paseo.subagents.where} writes{paseo.subagents.set} calls{paseo.chat.agentCall,paseo.subagents.drop,paseo.subagents.entry} uses{} tree{paseo.chat.agentCall if if if .map .filter(&&) for(paseo.subagents.drop) .filter for(paseo.subagents.entry)} own{6} depth{2} reach{4} weight{12}
 paseo.subagents.newer exits{value} faults{} reads{} writes{} calls{} uses{} tree{&&} own{1} depth{0} reach{0} weight{1}
 paseo.subagents.on exits{value} faults{} reads{paseo.subagents.panel.get} writes{} calls{} uses{} tree{&&} own{1} depth{0} reach{0} weight{1}
 paseo.subagents.open exits{closed,failed,opened,shown} faults{} reads{} writes{paseo.subagents.views.set} calls{paseo.subagents.fill,paseo.subagents.reuse,paseo.subagents.show} uses{} tree{paseo.subagents.show paseo.subagents.reuse if paseo.subagents.fill switch(case case case)} own{2} depth{4} reach{15} weight{68}
@@ -1039,4 +1040,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3563}
-outside tests files{233} lines{53316}
+outside tests files{233} lines{53413}

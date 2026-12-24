@@ -401,7 +401,7 @@ function AskBar({
   }));
 
   return (
-    <div data-over-box className="min-w-0 shrink-0 not-has-[:is(button,a,[data-working])]:hidden">
+    <div data-over-box className="min-w-0 shrink-0 not-has-[:is(button,a,[data-working],[data-work-stale])]:hidden">
       <Working {...work}>
         {panels.length ? (
           <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1">
