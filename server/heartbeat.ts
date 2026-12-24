@@ -44,8 +44,8 @@ export interface KeepBeats {
   ports: KeepAccounts["ports"];
   /** each beat at a host that had a word: its accounts' probes, by the host's id */
   probes?: (host: string, list: Probe[]) => void;
-  /** more accounts to beat on a host, by its name, beside the rotation's (the Codex watch's: server/codex-watch.ts) */
-  also?: (host: string) => string[];
+  /** more accounts to beat, by the host's name, beside the rotation's (the Codex watch's "to"); none: only the rotation's */
+  also?: () => Record<string, string[]>;
   say?: (line: string) => void;
   now?: () => number;
   /** what this controller is, on the chats it keeps: another controller's chats on the same daemon are not touched */
@@ -131,7 +131,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
 
     const [usage, have, bases, chats] = await Promise.all([port.usage(), port.providers?.() ?? null, port.providerBases?.() ?? Promise.resolve<Record<string, string>>({}), port.agents("all")]);
     const w = probeWord(c);
-    const ids = [...new Set([...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? []), ...(o.also?.(name) ?? [])])]
+    const ids = [...new Set([...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? []), ...(o.also?.()[name] ?? [])])]
       .filter((id) => !usage.some((u) => u.id === id) && (!have || have.includes(id)));
     // reads that came after the beat's bound are old: a later beat may have acted on newer ones
     if (!live()) return;
@@ -157,7 +157,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
   const inFlight = new Set<string>();
   const beatOnce = async (): Promise<void> => {
     const c = read();
-    if (!c || (!c.rotation && !o.also)) return;
+    if (!c || (!c.rotation && Object.keys(o.also?.() ?? {}).length === 0)) return;
     const { ports, close } = await o.ports();
     try {
       // each host on its own, with a bound: a slow one does not hold the others' beats past the cache

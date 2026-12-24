@@ -481,6 +481,19 @@ test("an account that only answers its heartbeat takes one agent at a time", asy
   expect(t.moves()).toHaveLength(1);
 });
 
+test("a move that failed holds no place: the next agent takes it; one that still waits on the daemon keeps its place", async () => {
+  for (const waits of [false, true]) {
+    const t = twoAccounts([], { probes: [beat("claude", true)], config: CLAUDE_LEAD });
+    const tried: string[] = [];
+    t.h.port.switchProvider = async (id) => { tried.push(id); throw new Error("cut off"); };
+    t.h.port.queued = async () => waits;
+    await t.w.look();
+    await t.w.look();
+    expect(new Set(tried).size).toBe(waits ? 1 : 2);
+    expect(tried).toHaveLength(waits ? 1 : 2);
+  }
+});
+
 test("a running turn is not queued behind: its agent moves at the look after it ends, by that look's proofs", async () => {
   const usage = [used("claude-longterm", 0), used("claude", 50)];
   const t = twoAccounts(usage, { config: CLAUDE_LEAD });

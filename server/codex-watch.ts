@@ -181,7 +181,9 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
         const sent: PortAgent[] = [], ready: PortAgent[] = [], runs: PortAgent[] = [];
         for (const a of plan.targets) (await asked(a.id) ? sent : a.status === "running" || a.status === "initializing" ? runs : ready).push(a);
         ready.sort((a, b) => Number(b.labels.role === "lead") - Number(a.labels.role === "lead"));
-        const goes = live.run(p.assign, { input: { agents: [...sent, ...ready].map((a) => a.id), proofs } });
+        // a move that still waits on the daemon keeps its place; one that failed holds none from the others
+        const waits = await Promise.all(sent.map((a) => (port.queued ? within(port.queued(a.id), callMs, "the read of its queue").catch(() => false) : false)));
+        const goes = live.run(p.assign, { input: { agents: [...sent.filter((_, i) => waits[i]), ...ready].map((a) => a.id), proofs } });
         const moves = ready.flatMap((a) => (goes[a.id] ? [{ a, to: goes[a.id] ?? "" }] : [])), stays = ready.filter((a) => !goes[a.id]);
         const short = (l: PortAgent[]): string => l.map((a) => a.id.slice(0, 8)).join(" ");
         const was = !state.changed && name === "home" ? o.config.read() : "";

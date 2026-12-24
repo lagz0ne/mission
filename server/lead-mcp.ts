@@ -377,7 +377,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     renameSync(tmp, probeFile);
   };
   // the accounts the Codex watch may move work to: probed as the rotation's are, so no move is blind
-  const also = (host: string): string[] => { try { return loadConfig(process.env, configFile).codexWatch?.to[host] ?? []; } catch { return []; } };
+  const also = (): Record<string, string[]> => { try { return loadConfig(process.env, configFile).codexWatch?.to ?? {}; } catch { return {}; } };
   const accounts = keepAccounts({
     also,
     probeFile: roomFile(process.env),
