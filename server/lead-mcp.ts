@@ -328,7 +328,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
-  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, shownProbes, withBeats, withRead }, { keepFirstDoers }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts")]);
+  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig, watchedAccounts }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, shownProbes, withBeats, withRead }, { keepFirstDoers }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts")]);
   const ports = async () => {
     const d = await daemon();
     let listed = true;
@@ -378,7 +378,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     renameSync(tmp, probeFile);
   };
   // the accounts the Codex watch may move work to: probed as the rotation's are, so no move is blind
-  const also = (): Record<string, string[]> => { try { return loadConfig(process.env, configFile).codexWatch?.to ?? {}; } catch { return {}; } };
+  const also = (): Record<string, string[]> => { try { return watchedAccounts(loadConfig(process.env, configFile).codexWatch); } catch { return {}; } };
   // the rotation and the Codex watch move the same leads: one memory, so that a lead is switched once
   const memory = accountMemory();
   const accounts = keepAccounts({

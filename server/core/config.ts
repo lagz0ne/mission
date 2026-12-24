@@ -171,6 +171,10 @@ export function codexWatchOf(v: unknown): { codexWatch?: CodexWatchWord } {
   } };
 }
 
+/** The accounts the Codex watch may move work to, by the host's name: probed and beaten beside the rotation's. None in a
+ *  dry run: it changes nothing, and a heartbeat starts a chat. */
+export const watchedAccounts = (word: CodexWatchWord | undefined): Record<string, string[]> => (word && !word.dry ? word.to : {});
+
 /** "compact", as read: a window for each harness that is on, the labels left out, and whether every agent counts */
 export type CompactWord = { claude?: Window; codex?: Window; skipLabels: string[]; everyone?: boolean };
 /** the windows when the word does not say: Claude's 1-hour cache, Codex's about 30 minutes (box codex-idle-compact) */

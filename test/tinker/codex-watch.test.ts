@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { codexWatchOf } from "../../server/core/config.ts";
+import { codexWatchOf, watchedAccounts } from "../../server/core/config.ts";
 import { type AccountMemory, accountMemory } from "../../server/account-memory.ts";
 import { type CodexWatchPort, keepCodexWatch } from "../../server/codex-watch.ts";
 import { portOn } from "../../server/daemon-port.ts";
@@ -648,6 +648,12 @@ test("the config word: account, switchAt, model and to are needed; the rest has 
   expect(codexWatchOf({ ...WORD })).toEqual({ codexWatch: WORD });
   // a list of accounts to pick from; what is no name is left out, and an empty list is no host
   expect(codexWatchOf({ ...WORD, to: { home: ["a", 3, "", "b"], smith: [] } }).codexWatch?.to).toEqual({ home: ["a", "b"] });
+});
+
+test("the watch's accounts are probed and beaten beside the rotation's only when it can move work: not in a dry run", () => {
+  expect(watchedAccounts(codexWatchOf({ ...WORD, to: { home: "claude" } }).codexWatch)).toEqual({ home: ["claude"] });
+  expect(watchedAccounts(codexWatchOf({ ...WORD, dry: true }).codexWatch)).toEqual({});
+  expect(watchedAccounts(undefined)).toEqual({});
 });
 
 // the operations, each exit seen
