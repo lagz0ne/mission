@@ -211,7 +211,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         if (r.state === "blocked") return r.reason?.code === "late_doer" ? F.wait({ code: "released_unknown", message: "the doer that came late is gone again" }, iso()) : undefined;
         if (typeof at === "string") return unsure(at);
         // the human asked again and an old launch runs after all: its doer is the one, so none is sent beside it
-        if (!got.clear) return F.wait({ code: "launch_unknown", message: "a launch that was released still runs at its daemon: no other is sent beside it" }, iso());
+        if (!got.clear) return F.wait({ code: "launch_unknown", message: "a launch that was released may still run: no other is sent beside it" }, iso());
         const go = await plan(c, w, r, at).catch((e) => ({ wait: { code: "lead_unconfirmed", message: `the lead's daemon did not say what it can start: ${words(e)}` } }));
         if ("no" in go) { say(`${w.key} is blocked: ${go.no.message}`); return F.block(go.no, iso()); }
         if ("wait" in go) return F.wait(go.wait, iso());

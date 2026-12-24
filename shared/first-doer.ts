@@ -17,7 +17,7 @@ export const MOVES_USE = MOVES.map(moveUse).join(" | ");
 const FRESH_MS = 150_000;
 /** How long a lost launch stays the controller's alone before the human may release it. */
 const RELEASE_MS = 90_000;
-/** How long a doer that comes late is looked for after its launch was given up. */
+/** How long a doer that comes late is looked for after its launch was given up (its release, however old the launch was). */
 const LATE_MS = 24 * 3_600_000;
 
 const STATES = ["pending", "blocked", "confirmed", "cancelled"] as const;
@@ -25,8 +25,8 @@ type State = (typeof STATES)[number];
 /** One creation the controller sent, or was about to: what it chose is on disk before the call. id is also the key the
  *  daemon keeps the creation by. end: null while nobody can say what became of it; released: the
  *  human took the risk that it still comes; late: it came after its request was taken back, or beside the confirmed one; stopped: its
- *  doer was there and is gone. */
-export interface Attempt { id: string; agentId: string; at: string; requestId: string; serverId: string | null; workspaceId: string; end: null | "no_create" | "confirmed" | "released" | "late" | "stopped" }
+ *  doer was there and is gone. endAt: when it got that end (none in an older record). */
+export interface Attempt { id: string; agentId: string; at: string; requestId: string; serverId: string | null; workspaceId: string; end: null | "no_create" | "confirmed" | "released" | "late" | "stopped"; endAt?: string }
 const ENDS: readonly unknown[] = [null, "no_create", "confirmed", "released", "late", "stopped"];
 /** The controller's last look. ok: every daemon answered; clear: no doer of an attempt is listed, and none is being made, not
  *  of a released one either. */
@@ -100,7 +100,7 @@ const text = (x: unknown): x is string => typeof x === "string" && x !== "", orN
 const isAttempt = (a: unknown): boolean => {
   const x = a as Attempt | null;
   return x !== null && typeof x === "object" && text(x.id) && text(x.agentId) && Number.isFinite(Date.parse(x.at))
-    && text(x.requestId) && orNull(x.serverId) && text(x.workspaceId) && ENDS.includes(x.end);
+    && text(x.requestId) && orNull(x.serverId) && text(x.workspaceId) && ENDS.includes(x.end) && (x.endAt === undefined || Number.isFinite(Date.parse(x.endAt)));
 };
 const isLook = (x: Look | null | undefined): boolean => x == null || (typeof x === "object" && Number.isFinite(Date.parse(x.at)) && typeof x.ok === "boolean" && typeof x.clear === "boolean");
 function parse(raw: string, key: string): FirstDoer | null {
@@ -118,8 +118,8 @@ const isOpen = (r: FirstDoer | null): boolean => r?.state === "pending" || r?.st
 /** Launches nobody can speak for: while there is one, no other doer of the mission may start. */
 const lostOf = (r: FirstDoer | null): Attempt[] => r?.attempts.filter((a) => a.end === null) ?? [];
 const isUntold = (r: FirstDoer): boolean => r.state === "confirmed" && !r.notified;
-/** An attempt so old that a host nobody links any more need not be asked about it. */
-export const isPast = (a: Attempt, now: number): boolean => now - Date.parse(a.at) >= LATE_MS;
+/** A day since the attempt was given up or came late; since it was sent while it has no end. */
+export const isPast = (a: Attempt, now: number): boolean => now - Date.parse(a.endAt ?? a.at) >= LATE_MS;
 /** The controller has something to do or to watch here: in every state while a launch has no end, and for a day after one was
  *  given up or came late. */
 export const isDue = (r: FirstDoer | null, now: number): r is FirstDoer => r !== null
@@ -160,7 +160,7 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
   /** a new state or reason, with its time and its revision */
   const move = (r: FirstDoer, state: State, reason: Reason | null, now: string): void =>
     save({ ...r, state, reason, revision: r.revision + 1, since: state === r.state ? r.since : now });
-  const ended = (r: FirstDoer, end: Attempt["end"], which: (a: Attempt) => boolean): Attempt[] => r.attempts.map((a) => (which(a) ? { ...a, end } : a));
+  const ended = (r: FirstDoer, end: Attempt["end"], now: string, which: (a: Attempt) => boolean): Attempt[] => r.attempts.map((a) => (which(a) ? { ...a, end, endAt: now } : a));
   /** what the human may do now. A look that is old, or that did not reach every daemon, allows nothing. */
   const allowed = (r: FirstDoer, controller: number | undefined, now: number) => {
     const lost = lostOf(r), recent = Math.abs(now - Date.parse(r.seen?.at ?? r.since)) <= FRESH_MS;
@@ -214,18 +214,18 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
     /** what became of an attempt that is not the one waited for: its doer came after all, or surely none was made */
     settle(attempt: string, end: "late" | "no_create", reason: Reason | null, now: string): void {
       const r = read();
-      if (r !== null) move({ ...r, attempts: ended(r, end, (a) => a.id === attempt) }, r.state, reason, now);
+      if (r !== null) move({ ...r, attempts: ended(r, end, now, (a) => a.id === attempt) }, r.state, reason, now);
     },
     /** surely nothing was made (attempt: the one that proved it): it waits for the human */
     block(reason: Reason, now: string, attempt?: string): void {
       const r = read();
-      if (r?.state === "pending") move({ ...r, attempts: ended(r, "no_create", (a) => a.id === attempt) }, "blocked", reason, now);
+      if (r?.state === "pending") move({ ...r, attempts: ended(r, "no_create", now, (a) => a.id === attempt) }, "blocked", reason, now);
     },
     /** the doer of this attempt is there, in its place */
     confirm(attempt: string, now: string): void {
       const r = read();
       if (!open(r)) return;
-      const attempts = ended(r, "confirmed", (a) => a.id === attempt);
+      const attempts = ended(r, "confirmed", now, (a) => a.id === attempt);
       move({ ...r, attempts, doerId: attempts.find((a) => a.id === attempt)?.agentId ?? null }, "confirmed", null, now);
     },
     /** the lead has the notice */
@@ -244,7 +244,7 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
     stopped(ids: readonly string[], now: string, gone = false): void {
       const r = peek();
       if (r === null) return;
-      const attempts = ended(r, "stopped", (a) => ids.includes(a.agentId)), left = attempts.some((a) => a.end === null || a.end === "released");
+      const attempts = ended(r, "stopped", now, (a) => ids.includes(a.agentId)), left = attempts.some((a) => a.end === null || a.end === "released");
       const hit = r.attempts.some((a) => ids.includes(a.agentId));
       // the word of a late doer goes with the last one; while there may be another, the next look says so
       const reason = r.reason?.code === "late_doer" && !left && !attempts.some((a) => a.end === "late") ? null : r.reason;
@@ -254,7 +254,7 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
     /** the doer went before its lead had the notice (archived by hand): nobody is told of it */
     lost(now: string): void {
       const r = read();
-      if (r !== null && isUntold(r)) move({ ...r, attempts: ended(r, "stopped", (a) => a.agentId === r.doerId) }, "cancelled", { code: "doer_gone", message: "the doer was archived before its lead heard of it" }, now);
+      if (r !== null && isUntold(r)) move({ ...r, attempts: ended(r, "stopped", now, (a) => a.agentId === r.doerId) }, "cancelled", { code: "doer_gone", message: "the doer was archived before its lead heard of it" }, now);
     },
     /** a retire may have something to write here: it holds the mission lock then, and no launch and no look runs beside it */
     there: (): boolean => peek() !== null,
@@ -279,7 +279,7 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
         move(r, "cancelled", null, now);
       } else {
         if (!may.release && !(alone && may.old && !may.busy)) return no(lost.length === 0 ? "no launch of it is unknown" : !may.old ? `its launch is less than ${RELEASE_MS / 1000} s old` : may.busy ? "its launch may still be running" : "the controller has not looked at every daemon just now");
-        const attempts = ended(r, "released", (a) => a.end === null);
+        const attempts = ended(r, "released", now, (a) => a.end === null);
         // beside a confirmed doer, and in a request that is over, only the place comes free
         if (!isOpen(r)) move({ ...r, attempts }, r.state, r.state === "cancelled" ? null : r.reason, now);
         else move({ ...r, attempts }, "blocked", { code: "released_unknown", message: LATE_RISK }, now);

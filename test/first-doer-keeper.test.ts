@@ -591,6 +591,54 @@ test("a lost launch on a host that is linked no more may be released after a day
   expect(await w.can()).toEqual([false, false, true, false]);
 });
 
+test("the day of watching a released launch counts from its release: one released late is still reported", async () => {
+  const { w, late, b, code } = await twoLost();
+  w.creations[b.id] = { phase: "accepted", agentId: null, error: null, failedStage: null, outcomeUnknown: false };
+  w.now += 25 * 3_600_000;
+  await w.look();
+  expect((await w.move("release")).code).toBe(0);
+  expect(w.first().hold(1)).toBe("");
+  w.now += 23 * 3_600_000;
+  await w.look();
+  expect((await w.status()).stale).toBe(false);
+  await late[1]!();
+  await w.look();
+  expect([await code(), w.notes().length]).toEqual(["late_doer", 1]);
+  // its word is kept true for a day from there
+  w.now += 23 * 3_600_000;
+  await w.port("home").archiveAgent(b.agentId);
+  await w.look();
+  expect(await code()).toBe(null);
+  // a record from before the time was written still reads, and counts from its launch
+  const old = await twoLost(), r = old.w.record();
+  writeFileSync(old.w.file, JSON.stringify({ ...r, attempts: r.attempts.map(({ endAt: _, ...a }: any) => ({ ...a, end: a.end ?? "released" })) }));
+  expect(await old.w.status()).toMatchObject({ state: "confirmed", stale: false });
+  old.w.now += 25 * 3_600_000;
+  const opened = old.w.opened;
+  await old.w.look();
+  expect(old.w.opened).toBe(opened);
+});
+
+test("an open request whose released launch went to a host that is linked no more waits a day from the release; its doer is found when the host is back", async () => {
+  const { w, l } = await lostWorld("srv"), ports = w.ports, away = async () => { const x = await ports(); return { ...x, ports: x.ports.slice(0, 1) }; };
+  w.ports = away;
+  w.now += 25 * 3_600_000;
+  await w.look();
+  expect((await w.move("release")).code).toBe(0);
+  w.now += 23 * 3_600_000;
+  await w.look();
+  expect(await w.can()).toEqual([false, false, false, false]);
+  w.now += 3_600_000;
+  await w.look();
+  expect(await w.can()).toEqual([true, false, false, false]);
+  w.ports = ports;
+  await l.late();
+  await w.look();
+  await w.look();
+  expect(await w.status()).toMatchObject({ state: "confirmed", doerId: w.record().attempts[0].agentId, notified: true });
+  expect(l.sent).toBe(1);
+});
+
 test("a controller that is not known to be gone is not gone: a release does not pass a look of just now", async () => {
   const { w } = await lostWorld();
   w.now += 91_000;
