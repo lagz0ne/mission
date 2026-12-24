@@ -23,10 +23,10 @@ export const doerReads = operation({
   label: "doer.reads",
   depends: { host: host.required, split, scope, first },
   run: async (d, { input: a, clock }: Operation.Ctx<readonly string[]>): Promise<boolean> => {
-    const [sub, key = "", json] = a, h = d.host.get(), live = async (): Promise<number> => (await h.controllerVersion?.()) ?? 0;
+    const [sub, key = "", json] = a, h = d.host.get(), live = async (): Promise<number | undefined> => h.controllerVersion?.();
     if (sub === "capabilities") {
       if (a.length !== 2 || key !== "--json") throw new Die(`usage: ${CAPABILITIES_USE}`);
-      h.say(JSON.stringify({ commandVersion: COMMAND_VERSION, controllerVersion: await live() }));
+      h.say(JSON.stringify({ commandVersion: COMMAND_VERSION, controllerVersion: (await live()) ?? 0 }));
       return true;
     }
     if (sub !== "status") return false;

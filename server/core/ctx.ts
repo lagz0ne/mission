@@ -36,8 +36,9 @@ export interface Ctx {
   /** the id of the mission's lead when it runs on another host (its token is in the lead tokens file here), else null;
    *  unset: none */
   farLeadOf?(mission: string): string | null;
-  /** which first doer requests the live controller of this machine starts (server/lead-state.ts); 0 or none: none */
-  controllerVersion?(): number | Promise<number>;
+  /** which first doer requests the live controller of this machine starts (server/lead-state.ts); 0: surely none; undefined, or unset:
+   *  not known, so nothing that needs its absence goes */
+  controllerVersion?(): number | undefined | Promise<number | undefined>;
   /** TASK_ACTOR, or "" */
   taskActor: string;
   now(): number;

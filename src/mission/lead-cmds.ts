@@ -226,7 +226,7 @@ export const leadSession = operation({
 /** Starts a lead as the human and prints its id. */
 export const spawnLead = operation({
   label: "lead.spawn",
-  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount, turnLimits, heartbeatOuts },
+  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount, turnLimits, heartbeatOuts, first },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean; placed?: (at: Placed) => void }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     const w = await d.ws.run({ input: m });
@@ -265,7 +265,7 @@ export const spawnLead = operation({
     if (account.fallback) h.err(`mission: every account is out; the lead starts on the fallback ${account.provider}\n`);
     const mode = await startMode(T, w, account.provider, c.mode, account.fallback);
     const launch = homeLaunch(h.launchStore, c.ledgerDir, m);
-    if (!input.chat) labels.launch = launch.begin(w, gen);
+    if (!input.chat) { labels.launch = launch.begin(w, gen); d.first.run({ input: m }).launched(labels.launch); }
     try { id = await P.run({ workspace: w, provider: account.provider, mode, thinking: account.fallback ? undefined : m.s === "reporter" ? c.reporterThinking : c.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}) }); }
     catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -687,7 +687,7 @@ export const startFresh = operation({
  *  the one given (here: this machine again, and the note says so). */
 export const cmdStart = operation({
   label: "cmd.start",
-  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, startFresh },
+  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, startFresh, first },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const rest = a.slice(1), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
@@ -713,7 +713,7 @@ export const cmdStart = operation({
       if (given === "here") d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
       m = await d.worktree.run({ input: m });
       const { gen, prev } = await d.nextGen.run({ input: m });
-      await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }) } });
+      await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }), placed: (x) => d.first.run({ input: m }).placed(x) } });
       // home as the least loaded, once its lead is there: the note keeps the next start here too
       if (place.picked) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
       return 0;
@@ -1389,8 +1389,9 @@ export const cmdRetire = operation({
     d.gate.run({ input: { m, a: { cmd: "retire" } } });
     const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open(), leads = await d.leadsOf.run({ input: m }), ids = leads.map((l) => l.id);
     for (const l of leads) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
-    // a first doer that is still asked for ends with its lead: no launch of it runs beside this
-    const asked = d.first.run({ input: m }), mine = asked.active() ? await d.lock.run({ input: m }) : null;
+    // a first doer that is still asked for ends with its lead: no launch of it runs beside this, and its record is written
+    // only under the lock
+    const asked = d.first.run({ input: m }), mine = asked.there() ? await d.lock.run({ input: m }) : null;
     try {
     // Reconcile a late registration before archive makes it invisible.
     const launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m);
@@ -1445,7 +1446,7 @@ export const cmdRetire = operation({
       h.say(t.table(TABLES.ARCHIVE, { agentId: x.id, status: "archived", archivedAt: at }));
       went.push(x.id);
     }
-    asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
+    if (mine !== null) asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
     // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
     const termsEnded = await d.endOwned.run({ input: { P, owner: `${m.p}/${m.s}` } });
     // the ledger only after every lead is archived (the bash CLI wrote it first, so a failed archive left a mission the
@@ -1498,7 +1499,7 @@ export const cmdRetire = operation({
 /** adopt <project/slug>: this chat becomes the lead of the mission (the only way to take over by hand) */
 export const cmdAdopt = operation({
   label: "cmd.adopt",
-  depends: { caller, host: host.required, paseo: paseo.required, text, split, lock, taken, wsFind, meta, mtag, nextGen },
+  depends: { caller, host: host.required, paseo: paseo.required, text, split, lock, taken, wsFind, meta, mtag, nextGen, first },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
     const t = d.text, h = d.host.get();
     if (a[0] === undefined) throw new Die("give <project>/<slug>");
@@ -1519,6 +1520,8 @@ export const cmdAdopt = operation({
         } else h.say(`This chat shares its workspace with other chats. It stays the lead here; the next lead of ${m.p}/${m.s} gets its own workspace "${title}".`);
       } else if (mine !== w) h.say(`${m.p}/${m.s} has its workspace ${mine}; this chat sits in ${w} (Paseo cannot move a chat). The next lead goes to ${mine}.`);
       await d.mtag.run({ input: { m, id: me, gen, prev: "", w: mine || w } });
+      const at = P.workspacePort ? await P.workspacePort(w).catch(() => null) : P;
+      d.first.run({ input: m }).placed({ leadId: me, workspaceId: w, serverId: (await at?.serverId?.().catch(() => null)) ?? null });
       h.say(`${me.slice(0, 7)} is the lead of ${m.p}/${m.s} (gen ${gen}). Next: mission road ${m.p}/${m.s}`);
       return 0;
     } finally { await free(); }

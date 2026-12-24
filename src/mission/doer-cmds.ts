@@ -287,7 +287,7 @@ export const doerStart = operation({
     const free = await d.lock.run({ input: m });
     try {
     // the first doer the human asked for with the mission is the controller's to start, never a second launcher's
-    const held = d.first.run({ input: m }).hold((await h.controllerVersion?.()) ?? 0);
+    const held = d.first.run({ input: m }).hold(await h.controllerVersion?.());
     if (held !== "") throw new Die(held);
     // The port was selected before this lock. Check its binding again after waiting
     // and just before dispatch, since retire can withdraw a token during daemon reads.
@@ -513,7 +513,7 @@ export const firstMove = operation({
     d.gate.run({ input: { m, a: { cmd: "doer", state: x.move } } });
     const free = await d.lock.run({ input: m });
     try {
-      const F = d.first.run({ input: m }), controller = (await h.controllerVersion?.()) ?? 0, listed = (await (await d.paseo.get().open()).agents("all")).map((y) => y.id);
+      const F = d.first.run({ input: m }), controller = await h.controllerVersion?.(), listed = (await (await d.paseo.get().open()).agents("all")).map((y) => y.id);
       const no = F.act(x, controller, listed, new Date(now).toISOString());
       if (no !== "") throw new Die(no);
       d.decided.run({ input: { m, said: `first doer ${x.move}: request ${x.request}${x.move === "release" ? ", with the risk that its first launch still makes a doer" : ""}: by the human` } });

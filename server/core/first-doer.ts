@@ -8,7 +8,8 @@ import { launchStore } from "./launch-store.ts";
 
 /** The first doer's record of a mission; one that does not read stops the command. */
 export const first = (c: { cfg: Ctx["cfg"] }, m: { p: string; s: string }) => firstDoer(launchStore, c.cfg.ledgerDir, m, die);
-export const controllerOf = async (c: Ctx): Promise<number> => (await c.controllerVersion?.()) ?? 0;
+/** The version of the live controller; 0: surely none; undefined: this caller cannot tell. */
+export const controllerOf = async (c: Ctx): Promise<number | undefined> => c.controllerVersion?.();
 
 /** mission doer status <project>/<slug> --json, mission doer capabilities --json: one line of JSON. False: another
  *  doer command. */
@@ -16,7 +17,7 @@ export async function doerReads(c: Ctx, a: readonly string[]): Promise<boolean> 
   const [sub, key = "", json] = a;
   if (sub === "capabilities") {
     if (a.length !== 2 || key !== "--json") die(`usage: ${CAPABILITIES_USE}`);
-    c.w(JSON.stringify({ commandVersion: COMMAND_VERSION, controllerVersion: await controllerOf(c) }));
+    c.w(JSON.stringify({ commandVersion: COMMAND_VERSION, controllerVersion: (await controllerOf(c)) ?? 0 }));
     return true;
   }
   if (sub !== "status") return false;

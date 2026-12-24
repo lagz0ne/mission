@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 import { DOER_ROLE } from "../shared/doer-brief.ts";
 import { MAX_DOERS, remoteSlots } from "../shared/doer-slots.ts";
-import { type Attempt, type FirstDoer, firstBrief, firstDoer, firstNotice, isDue, madeNone, type Reason } from "../shared/first-doer.ts";
+import { type Attempt, type FirstDoer, firstBrief, firstDoer, firstNotice, isDue, isPast, madeNone, type Reason } from "../shared/first-doer.ts";
 import { BeforeCreate, homeLaunch, OldHost } from "../shared/home-launch.ts";
 import { doerMode } from "../shared/provider-mode.ts";
 import { type Config, DOER_MODES } from "./core/config.ts";
@@ -38,8 +38,9 @@ interface Net { open: { id: string; port: PaseoPort; serverId: string | null }[]
 /** The mission's one lead as its own daemon shows it now, and that daemon. */
 interface Place extends Net { lead: Seen; port: PaseoPort; serverId: string | null; far: boolean }
 /** What the attempts of a mission became. doer: the one doer that came, of this attempt; none: surely none was made;
- *  why: still unknown, or wrong (clear: nothing is being made, so the human may take the risk); null: nothing is open. */
-type Found = { doer: Seen; attempt: Attempt } | { none: string; attempt: Attempt } | { why: string; clear: boolean } | null;
+ *  why: still unknown, or wrong; "": nothing is open. clear: nothing is being made, so the human may take the risk. */
+type Found = { doer: Seen; attempt: Attempt; clear: boolean } | Made;
+type Made = { none: string; attempt: Attempt; clear: boolean } | { why: string; clear: boolean };
 interface Work { key: string; p: string; s: string }
 
 const tagOf = (a: PortAgent | undefined) => a?.metadata?.mission as Record<string, string> | undefined;
@@ -82,14 +83,16 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     let bound = 0;
     tokens.has((b) => { if (b.mission === w.key) bound++; return false; });
     if (bound > 1 || tokens.held((b) => b.mission === w.key).length > 0) return "the lead is moving to another host";
-    const leads = rows.filter((a) => a.labels.role === "lead" && a.labels.project === w.p && a.labels.mission === w.s), live = leads.filter((a) => a.status !== "closed");
-    // a lead at rest between turns may show as closed: then only the one this request knows counts
-    let lead = live.length === 1 ? live[0] : live.length === 0 ? leads.find((a) => a.id === r.leadId) : undefined;
-    if (!lead) return live.length > 1 ? `it has ${live.length} open leads` : "no daemon lists its lead";
-    if (rows.filter((a) => a.id === lead!.id).length !== 1) return "two daemons list its lead";
+    // The mission's own word says which agent it is, at rest or not: the token of a lead that is on a host, the lead its
+    // own command wrote here, else the label that lead was sent with. The labels of an agent alone say nothing.
+    const named = far ? far.agentId : r.leadId, leads = rows.filter((a) => a.labels.role === "lead" && a.labels.project === w.p && a.labels.mission === w.s
+      && (named !== null ? a.id === named : r.launch !== null && a.labels.launch === r.launch));
+    let lead = leads[0];
+    if (!lead) return "no daemon lists its lead";
+    if (leads.length !== 1 || rows.filter((a) => a.id === lead!.id).length !== 1) return "two agents are listed as its lead";
     if (far ? far.agentId !== lead.id || far.serverId !== lead.host : lead.host !== "home") return "its lead is not where the mission runs";
     const { port, serverId } = open.find((x) => x.id === lead!.host)!;
-    if (tagOf(lead) === undefined && !far && lead.labels.launch && lead.workspaceId) {
+    if (tagOf(lead) === undefined && !far && r.launch !== null && lead.labels.launch === r.launch && lead.workspaceId) {
       await port.setAgentMetadata(lead.id, { mission: { key: w.key, project: w.p, slug: w.s, gen: lead.labels.gen ?? "", prev: lead.labels.prev ?? "", workspace: lead.workspaceId } });
       rows = await readAll(open);
       lead = rows.find((a) => a.id === lead!.id && a.host === "home") ?? lead;
@@ -101,28 +104,36 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     return { lead, port, open, rows, far: !!far, serverId };
   }
 
-  /** What every attempt became, from the daemons themselves. at: the lead's place, or why it is not sure (then no doer is confirmed). */
+  /** What the daemons say of the creations nobody saw the doer of, the released ones too. */
+  async function made(net: Net, all: Attempt[]): Promise<Made> {
+    let clear = true, why = "", none: { none: string; attempt: Attempt } | null = null;
+    for (const x of all.filter((a) => a.end === null || a.end === "released")) {
+      const at = net.open.find((y) => y.serverId === x.serverId), said = await at?.port.creation?.(x.id).catch(() => undefined);
+      // the one nobody has given up counts first
+      if (madeNone(said, x)) { if (none === null || x.end === null) none = { none: said?.error ?? "the daemon made no agent", attempt: x }; continue; }
+      // null: that daemon knows of no such creation; failed or completed: it works on it no more. All else may still make one.
+      // Not for good: after a day neither a host that is linked no more nor a creation that never ends keeps a lost launch
+      // from the human's release. A launch that was released is asked about as long as its daemon says it runs.
+      const runs = !at || said === undefined || (said !== null && said.phase !== "failed" && said.phase !== "completed");
+      if (runs && !(isPast(x, now()) && (!at || x.end === null))) clear = false;
+      if (x.end === null) why = at ? "the launch was sent and its answer was lost. It is not sent again: the doer counts when its daemon lists it" : "the host its launch was sent to is not linked now";
+    }
+    return none ? { ...none, clear } : { why, clear };
+  }
+
+  /** What every attempt of an open request became, from the daemons themselves. at: the lead's place, or why it is not sure (then no doer is confirmed). */
   async function found(w: Work, r: FirstDoer, net: Net, at: Place | string): Promise<Found> {
     // (one of an earlier request that has its end is a doer like any other: plan counts it)
-    const there = r.attempts.filter((a) => a.end !== "stopped" && a.requestId === r.requestId && net.rows.some((x) => x.id === a.agentId)), lost = r.attempts.filter((a) => a.end === null);
+    const there = r.attempts.filter((a) => a.end !== "stopped" && a.requestId === r.requestId && net.rows.some((x) => x.id === a.agentId));
     const id7 = (a: Attempt): string => a.agentId.slice(0, 7), a = there[0];
     if (there.length > 1) return { clear: false, why: `two doers of this mission are there: ${there.map(id7).join(" and ")}. Neither is given work. Stop one: mission doer stop ${w.key} --id <id>` };
     if (a !== undefined) {
       const it = net.rows.filter((x) => x.id === a.agentId), one = it[0]!, tag = tagOf(one);
       if (typeof at !== "string" && it.length === 1 && one.host === at.lead.host && a.serverId === at.serverId && one.workspaceId === a.workspaceId && a.workspaceId === at.lead.workspaceId
-        && one.labels.role === "doer" && one.labels.project === w.p && one.labels.mission === w.s && tag?.key === w.key && tag.role === "doer" && tag.workspace === a.workspaceId) return { doer: one, attempt: a };
+        && one.labels.role === "doer" && one.labels.project === w.p && one.labels.mission === w.s && tag?.key === w.key && tag.role === "doer" && tag.workspace === a.workspaceId) return { doer: one, attempt: a, clear: false };
       return { clear: false, why: `agent ${id7(a)} is there, but not in the place of this mission's doer` };
     }
-    let clear = true;
-    for (const x of lost) {
-      const at0 = net.open.find((y) => y.serverId === x.serverId);
-      if (!at0) return { clear: false, why: "the host its launch was sent to is not linked now" };
-      const said = await at0.port.creation?.(x.id).catch(() => undefined);
-      if (madeNone(said, x)) return { none: said?.error ?? "the daemon made no agent", attempt: x };
-      // null: that daemon knows of no such creation; failed or completed: it works on it no more. All else may still make one.
-      if (said === undefined || (said !== null && said.phase !== "failed" && said.phase !== "completed")) clear = false;
-    }
-    return lost.length === 0 ? null : { clear, why: "the launch was sent and its answer was lost. It is not sent again: the doer counts when its daemon lists it" };
+    return made(net, r.attempts);
   }
 
   /** Why no doer can be started here now, or what to start. */
@@ -165,38 +176,42 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     const free = await tryFlock(`${c.ledgerDir}/${w.p}/.${w.s}.lock`, 0);
     if (free === "busy") return;
     try {
-      const F = record(c, w), r = F.read();
+      const F = record(c, w);
+      let r = F.read();
       if (!isDue(r, now())) return;
-      const open = r.state === "pending" || r.state === "blocked", lost = r.attempts.some((a) => a.end === null);
-      const unsure = (message: string): void => { if (r.state === "pending") F.wait({ code: lost ? "launch_unknown" : "lead_unconfirmed", message }, iso()); };
+      const open = r.state === "pending" || r.state === "blocked", lost = r.attempts.some((a) => a.end === null), requestId = r.requestId;
+      const unsure = (message: string): void => { if (F.read()?.state === "pending") F.wait({ code: lost ? "launch_unknown" : "lead_unconfirmed", message }, iso()); };
       const net = await netOf(listed, routes).catch((e) => words(e));
       if (typeof net === "string") { F.look({ at: iso(), ok: false, clear: false }); return unsure(net); }
-      const at = await placeOf(c, w, r, net).catch((e) => words(e));
-      if (open && typeof at !== "string") F.placed({ leadId: at.lead.id, serverId: at.serverId, workspaceId: at.lead.workspaceId! });
-      // a launch of a request that was taken back since: what became of it is only written down, so its place comes free
-      const past = (a: Attempt): boolean => r.state === "cancelled" || a.requestId !== r.requestId;
-      const came = r.attempts.find((a) => a.end === null && past(a) && net.rows.some((x) => x.id === a.agentId));
-      if (came) {
-        const id7 = came.agentId.slice(0, 7);
-        say(`${w.key}: a doer of a request that was taken back is there: ${id7}`);
-        F.look({ at: iso(), ok: true, clear: false });
-        return F.settle(came.id, "late", open ? r.reason : { code: "late_doer", message: `doer ${id7} came after this request was taken back. It has no work from Mission. Stop it: mission doer stop ${w.key} --id ${id7}` }, iso());
+      const at = await placeOf(c, w, r, net).catch((e) => words(e)), here = (a: Attempt): boolean => net.rows.some((x) => x.id === a.agentId), id7 = (a: Attempt): string => a.agentId.slice(0, 7);
+      if (typeof at !== "string") F.placed({ leadId: at.lead.id, serverId: at.serverId, workspaceId: at.lead.workspaceId! });
+      // a launch nobody waits for now: of a request that was taken back since, or beside the doer that was confirmed. What
+      // became of it is written down, so its place comes free
+      const past = (a: Attempt): boolean => !open || a.requestId !== requestId;
+      const came = r.attempts.filter((a) => (a.end === null || (a.end === "released" && !open)) && past(a) && here(a));
+      for (const a of came) { say(`${w.key}: a doer nobody waits for came late: ${id7(a)}`); F.settle(a.id, "late", r.reason, iso()); }
+      if (came.length > 0 && open) return F.look({ at: iso(), ok: true, clear: false });
+      r = F.read()!;
+      if (!open) {
+        const got = await made(net, r.attempts);
+        F.look({ at: iso(), ok: true, clear: got.clear });
+        if ("none" in got) return F.settle(got.attempt.id, "no_create", r.reason, iso());
+        // a launch that made its doer after all: said while it is there, and neither doer gets word from here
+        const late = r.attempts.filter((a) => a.end === "late" && here(a)).map(id7).join(", "), first = r.attempts.find((a) => a.agentId === r!.doerId && here(a));
+        F.wait(late !== "" ? { code: "late_doer", message: first ? `a lost launch made its doer after all: ${late}, beside ${id7(first)}. It has no work from Mission. Stop the one you do not want: mission doer stop ${w.key} --id <id>`
+          : `doer ${late} came after this request was over. It has no work from Mission. Stop it: mission doer stop ${w.key} --id <id>` } : r.reason?.code === "late_doer" ? null : r.reason, iso());
+        return late !== "" || r.state !== "confirmed" || r.notified || typeof at === "string" ? undefined : await tell(c, w, at);
       }
-      let got = r.state === "confirmed" ? null : await found(w, r, typeof at === "string" ? net : at, at);
-      F.look({ at: iso(), ok: true, clear: got === null || ("why" in got && got.clear) });
-      if (got !== null && "none" in got && past(got.attempt)) return F.settle(got.attempt.id, "no_create", r.reason, iso());
-      if (r.state === "cancelled") return;
-      if (r.state === "confirmed") {
-        // a released launch that made its doer after all: said, and neither doer gets word from here
-        const late = r.attempts.filter((a) => a.end === "released" && net.rows.some((x) => x.id === a.agentId)).map((a) => a.agentId.slice(0, 7));
-        if (late.length > 0 && r.reason?.code !== "late_doer") say(`${w.key} has a late doer ${late.join(", ")} beside ${r.doerId?.slice(0, 7)}`);
-        F.wait(late.length > 0 ? { code: "late_doer", message: `the released launch made its doer after all: ${late.join(", ")}, beside ${r.doerId?.slice(0, 7)}. It has no work from Mission. Stop the one you do not want: mission doer stop ${w.key} --id <id>` } : null, iso());
-        return late.length > 0 || r.notified || typeof at === "string" ? undefined : await tell(c, w, at);
-      }
+      let got = await found(w, r, typeof at === "string" ? net : at, at);
+      F.look({ at: iso(), ok: true, clear: got.clear });
+      if ("none" in got && (past(got.attempt) || got.attempt.end === "released"))
+        return F.settle(got.attempt.id, "no_create", r.state === "blocked" && !past(got.attempt) ? { code: "launch_refused", message: words(got.none) } : r.reason, iso());
       let chosen: { provider: string; thinking: string; mode: string } | undefined;
-      if (got === null) {
+      if ("why" in got && got.why === "") {
         if (r.state === "blocked") return r.reason?.code === "late_doer" ? F.wait({ code: "released_unknown", message: "the doer that came late is gone again" }, iso()) : undefined;
         if (typeof at === "string") return unsure(at);
+        // the human asked again and an old launch runs after all: its doer is the one, so none is sent beside it
+        if (!got.clear) return F.wait({ code: "launch_unknown", message: "a launch that was released still runs at its daemon: no other is sent beside it" }, iso());
         const go = await plan(c, w, r, at).catch((e) => ({ wait: { code: "lead_unconfirmed", message: `the lead's daemon did not say what it can start: ${words(e)}` } }));
         if ("no" in go) { say(`${w.key} is blocked: ${go.no.message}`); return F.block(go.no, iso()); }
         if ("wait" in go) return F.wait(go.wait, iso());
@@ -217,9 +232,9 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         } finally { clearTimeout(late); }
         at.rows = [...at.rows.filter((x) => x.host !== at.lead.host), ...(await at.port.agents("all")).map((x) => ({ ...x, host: at.lead.host }))];
         got = await found(w, F.read()!, at, at);
-        F.look({ at: iso(), ok: true, clear: got !== null && "why" in got && got.clear });
-        if (got === null) return;
+        F.look({ at: iso(), ok: true, clear: got.clear });
       }
+      if ("none" in got && got.attempt.end !== null) return F.settle(got.attempt.id, "no_create", r.reason, iso());
       if ("none" in got) { say(`${w.key} is blocked: ${got.none}`); return F.block({ code: "launch_refused", message: words(got.none) }, iso(), got.attempt.id); }
       if ("why" in got) return F.wait({ code: r.state === "blocked" ? "late_doer" : "launch_unknown", message: got.why }, iso());
       if (typeof at === "string") return;

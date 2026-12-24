@@ -20,7 +20,7 @@ describe("the bin gives the same output as the bash CLI", () => {
       c.steps.forEach((st, i) => {
         const g = gold.steps[i];
         const r = spawnSync(BIN, st.argv, { encoding: "utf8", cwd: ROOT, env: {
-          PATH: process.env.PATH ?? "", HOME: join(ROOT, "home"), MISSION_CONFIG: join(ROOT, "config.json"), MISSION_NOW: String(NOW / 1000),
+          PATH: process.env.PATH ?? "", HOME: join(ROOT, "home"), MISSION_CONFIG: join(ROOT, "config.json"), MISSION_NOW: String(NOW / 1000), MISSION_HUMAN: "1",
           ...(st.agent ? { PASEO_AGENT_ID: st.agent } : {}), ...(st.env ?? {}),
         } });
         settle();

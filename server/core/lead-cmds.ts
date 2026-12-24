@@ -113,7 +113,7 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
   let id = "";
   const mode = await startMode(P, w, c.cfg.lead, c.cfg.mode);
   const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
-  if (!chat) labels.launch = launch.begin(w, gen);
+  if (!chat) { labels.launch = launch.begin(w, gen); first(c, m).launched(labels.launch); }
   try { id = await P.run({ workspace: w, provider: c.cfg.lead, mode, thinking: m.s === "reporter" ? c.cfg.reporterThinking : c.cfg.thinking, title: title(m), labels, prompt }); }
   catch (err) {
     c.e(`Error: ${(err as Error).message}`);
@@ -272,7 +272,7 @@ export async function cmdStart(c: Ctx, a: string[]): Promise<number> {
     const P = await c.paseo();
     if (await taken(c, P, m)) return 1;
     m = await worktree(c, P, m);
-    await spawn(c, P, m, "1", "", takeover(c, m));
+    await spawn(c, P, m, "1", "", takeover(c, m), false, (x) => first(c, m).placed(x));
     return 0;
   } finally { await free(); }
 }
@@ -517,8 +517,9 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   gate(c, m, { cmd: "retire" });
   const now = iso(c.now()), P = await c.paseo(), leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
-  // a first doer that is still asked for ends with its lead: no launch of it runs beside this
-  const asked = first(c, m), mine = asked.active() ? await lock(c, m) : null;
+  // a first doer that is still asked for ends with its lead: no launch of it runs beside this, and its record is written
+  // only under the lock
+  const asked = first(c, m), mine = asked.there() ? await lock(c, m) : null;
   try {
   const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
   if (launch.pending()) {
@@ -555,7 +556,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
     c.w(table(ARCHIVE, { agentId: d.id, status: "archived", archivedAt: at }));
     went.push(d.id);
   }
-  asked.stopped(went, new Date(c.now()).toISOString(), true);
+  if (mine !== null) asked.stopped(went, new Date(c.now()).toISOString(), true);
   // a worktree goes with its workspace (Paseo removes the folder, uncommitted files too), so only when it holds
   // nothing that origin/main lacks (MT5); else it stays for a ship or the next lead
   const keep = m.wt ? unlanded(c, m.wt) : "", branch = m.wt ? (gitOut(m.wt, ["rev-parse", "--abbrev-ref", "HEAD"]) ?? "").trim() : "";
@@ -588,6 +589,8 @@ export async function cmdAdopt(c: Ctx, a: string[]): Promise<number> {
       } else c.w(`This chat shares its workspace with other chats. It stays the lead here; the next lead of ${m.p}/${m.s} gets its own workspace "${title(m)}".`);
     } else if (mine !== w) c.w(`${m.p}/${m.s} has its workspace ${mine}; this chat sits in ${w} (Paseo cannot move a chat). The next lead goes to ${mine}.`);
     await mtag(c, P, m, me, gen, "", mine || w);
+    const at = P.workspacePort ? await P.workspacePort(w).catch(() => null) : P;
+    first(c, m).placed({ leadId: me, workspaceId: w, serverId: (await at?.serverId?.().catch(() => null)) ?? null });
     c.w(`${short(me)} is the lead of ${m.p}/${m.s} (gen ${gen}). Next: mission road ${m.p}/${m.s}`);
     return 0;
   } finally { await free(); }

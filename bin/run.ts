@@ -24,12 +24,12 @@ export async function runCommand(argv: string[], env: Env, out: (text: string) =
     };
     let wrote = false;
     const o = (t: string): void => { wrote = true; out(t); }, e = (t: string): void => { wrote = true; err(t); };
-    // doctor --fix is the human's: only a real terminal, or MISSION_HUMAN=1 with no agent id, is the human (as cmds/mission.ts)
-    const fix = argv[0] === "doctor" && argv[1] === "--fix" ? { tty: process.stdin.isTTY === true || (env.MISSION_HUMAN === "1" && !env.PASEO_AGENT_ID) } : {};
+    // only a real terminal, or MISSION_HUMAN=1 with no agent id, is the human (as cmds/mission.ts)
+    const tty = process.stdin.isTTY === true || (env.MISSION_HUMAN === "1" && !env.PASEO_AGENT_ID);
     // a call of the stdio mission tools with no agent id gives keys, with no more rights (rename; as cmds/mission.ts).
     // The plugin does not know it, so such a call runs here.
     const keysOnly = env.MISSION_VIA === "mcp" && !env.PASEO_AGENT_ID;
-    const who = { agentId: env.PASEO_AGENT_ID ?? "", taskActor: env.TASK_ACTOR ?? "", ...fix, ...(keysOnly ? { keysOnly: true } : {}) };
+    const who = { agentId: env.PASEO_AGENT_ID ?? "", taskActor: env.TASK_ACTOR ?? "", ...(keysOnly ? { keysOnly: true } : {}) };
     if (!fixed && !keysOnly && readsOnly(argv) && fullPaths(cfg) && (await ask())?.sameCode) {
       try { return await plugin!.run({ argv, cfg, ...who }, o, e); }
       catch (x) {
@@ -45,15 +45,15 @@ export async function runCommand(argv: string[], env: Env, out: (text: string) =
     // them (server/tools.ts runTool; codex round 5). At a terminal, or MISSION_HUMAN=1 with no agent id: the human
     if (argv[0] === "send" || argv[0] === "inbox") {
       const [{ runOnApp }, dp, { runCheckProcess: check }] = await Promise.all([import("../server/send-app.ts"), import("../server/daemon-port.ts"), import("../server/core/check.ts")]);
-      const tty = process.stdin.isTTY === true || (env.MISSION_HUMAN === "1" && !env.PASEO_AGENT_ID);
       const r = await runOnApp(argv, { cfg, ...who, tty, check, ...(fixed ? { now: () => fixed } : {}),
         paseo: async () => { const p = await ask(); if (p) return p.port; const d = await dp.bothDaemons(cfg, cfg.otherHome ?? "", env); close = d.close; return d.port; },
         onOut: o, onErr: e }, { tool: false, ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}) });
       return r.code;
     }
-    const [{ runCli }, { runCheckProcess }, { farLeadIdOf }] = await Promise.all([import("../server/core/cli.ts"), import("../server/core/check.ts"), import("../server/lead-tokens.ts")]);
+    const [{ runCli }, { runCheckProcess }, { farLeadIdOf }, { controllerVersion }] = await Promise.all([import("../server/core/cli.ts"), import("../server/core/check.ts"), import("../server/lead-tokens.ts"), import("../server/lead-state.ts")]);
     const r = await runCli(argv, {
-      cfg, ...who, now: fixed ? () => fixed : undefined, check: runCheckProcess,
+      cfg, ...who, tty, now: fixed ? () => fixed : undefined, check: runCheckProcess,
+      controllerVersion: () => controllerVersion(cfg.ledgerDir),
       // a mission whose lead is on another host (its token here), as the plugin tells it: the doctor and mission doer read it
       farLeadOf: farLeadIdOf(cfg.ledgerDir),
       // only a command that needs Paseo pays for a connection; the running plugin, when there is one, has it already

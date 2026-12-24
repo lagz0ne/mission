@@ -33,7 +33,7 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
   for (const f of Object.values(files)) writeFileSync(f, JSON.stringify(empty));
   const seen = new Set<string>(), creations: Record<string, any> = {}, said: string[] = [];
   const w = {
-    dir, proj, ledgers, cfg, files, said, seen, creations, now: Date.parse("2026-12-24T09:00:00Z"), listed: true, down: "", opened: 0, version: 1,
+    dir, proj, ledgers, cfg, files, said, seen, creations, now: Date.parse("2026-12-24T09:00:00Z"), listed: true, down: "", opened: 0, version: 1 as number | undefined,
     providers: ["claude", "codex"], full: "", over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
     port: (at: Place): PaseoPort => ({
       ...fakePort(files[at], w.now), serverId: async () => (at === "home" ? "srv-home" : "srv"), providers: async () => w.providers, providerBases: async () => ({}),
@@ -192,9 +192,12 @@ test("what cannot start is blocked with its reason and no doer; it waits for the
     await w.look();
     const s = await w.status();
     expect({ state: s.state, code: s.reason?.code, doer: s.doerId, runs: w.runs().length, open: w.record().attempts.filter((a: any) => a.end === null).length }, code).toEqual({ state: "blocked", code, doer: null, runs: 0, open: 0 });
+    expect([s.canRetry, s.canCancel, s.canRelease], code).toEqual([true, true, false]);
     w.over.home = {};
     await w.look();
     expect([w.runs().length, w.notes().length, (await w.status()).revision], code).toEqual([0, 0, s.revision]);
+    // a click goes at once: what surely made nothing needs no other look
+    expect(await w.can(), code).toEqual([true, true, false, false]);
     expect((await w.cli(["doer", "start", KEY, "brief"])).stderr).toContain("the first doer of proj/one is blocked");
   }
 });
@@ -210,7 +213,7 @@ test("a failure the daemon does not call final, or after the agent was there, st
 
 test("no lead that is surely the mission's: nothing starts, and it goes on once there is one", async () => {
   const cases: [Place, (w: Awaited<ReturnType<typeof world>>) => () => void][] = [
-    ["home", (w) => { w.set("home", (s) => { s.agents.push({ ...s.agents[0]!, id: LEAD }); }); return () => w.set("home", (s) => { s.agents.pop(); }); }],
+    ["home", (w) => { w.set("home", (s) => { s.agents[0]!.archivedAt = "2026-12-24T09:00:00Z"; s.agents.push({ ...s.agents[0]!, id: LEAD, archivedAt: null }); }); return () => w.set("home", (s) => { s.agents.pop(); s.agents[0]!.archivedAt = null; }); }],
     ["home", (w) => { w.listed = false; return () => { w.listed = true; }; }],
     ["srv", (w) => { w.down = "no answer in 20 s"; return () => { w.down = ""; }; }],
     ["srv", (w) => { const t = tokenStore(leadTokensFile(w.ledgers)); t.hold(() => true); return () => { t.release(() => true); }; }],
@@ -384,6 +387,10 @@ test("no move goes on what is old, on a host that does not answer, or while the 
     else w.over.home = { creation: async () => { throw new Error("no answer"); } };
     await w.look();
     await refused(w, phase || "no word of the creation");
+    // not for good
+    w.now += 24 * 3_600_000;
+    await w.look();
+    expect((await w.status()).canRelease, phase).toBe(true);
   }
   // a doer the daemon lists stops a release, also when no look has seen it yet
   const { w, l } = await lostWorld();
@@ -432,6 +439,7 @@ test("a new request waits for the lost launch of the one before it, then counts 
   const iso = new Date(w.now).toISOString();
   w.first().stopped([], iso, true);
   w.first().ask("again", { model: null, effort: null, mode: null }, iso);
+  w.first().placed({ leadId: lead(w, "home").id, serverId: "srv-home", workspaceId: lead(w, "home").workspaceId! });
   await w.look();
   expect(await w.status()).toMatchObject({ state: "pending", reason: { code: "launch_unknown" } });
   await l.late();
@@ -439,6 +447,196 @@ test("a new request waits for the lost launch of the one before it, then counts 
   await w.look();
   expect(await w.status()).toMatchObject({ state: "blocked", reason: { code: "slot_full" }, doerId: null });
   expect([l.sent, w.notes().length]).toEqual([1, 0]);
+});
+
+/** Two launches whose answers were lost, the first released, then the first one's doer comes: it is the one doer, and the
+ *  second launch has no end yet. */
+async function twoLost(place: Place = "home") {
+  const w = await world(place), real = w.port(place).run, late: (() => Promise<unknown>)[] = [];
+  w.over[place] = { run: async (r) => { if (late.length < 2) { late.push(() => real(r)); throw new Error("the connection closed"); } return real(r); }, cancelAgent: async () => {} };
+  await w.look();
+  w.now += 91_000;
+  await w.look();
+  await w.move("release");
+  await w.move("retry");
+  await w.look();
+  await late[0]!();
+  await w.look();
+  await w.look();
+  const [a, b] = w.record().attempts;
+  expect([w.record().state, w.record().doerId, a.end, b.end, w.notes().length]).toEqual(["confirmed", a.agentId, "confirmed", null, 1]);
+  return { w, late, a, b, code: async () => (await w.status()).reason?.code ?? null };
+}
+for (const place of BOTH) {
+  test(`${place}: a lost launch beside a confirmed doer is still looked at: its doer is reported, a final no ends it, the human may release it`, async () => {
+    const came = await twoLost(place);
+    expect(came.w.first().hold(1)).toContain("may still make a doer");
+    await came.late[1]!();
+    await came.w.look();
+    await came.w.look();
+    expect(await came.w.status()).toMatchObject({ state: "confirmed", doerId: came.a.agentId, notified: true, reason: { code: "late_doer" } });
+    expect((await came.w.status()).reason.message).toContain(came.b.agentId.slice(0, 7));
+    expect([came.w.record().attempts[1].end, came.w.first().hold(1), came.w.notes().length]).toEqual(["late", "", 1]);
+    // the word goes with the doer it is about
+    await came.w.port(place).archiveAgent(came.b.agentId);
+    came.w.now += 60_000;
+    await came.w.look();
+    expect([await came.code(), (await came.w.status()).stale]).toEqual([null, false]);
+
+    const none = await twoLost(place);
+    none.w.creations[none.b.id] = { phase: "failed", failedStage: "agent", outcomeUnknown: false, agentId: none.b.agentId, error: "no such model" };
+    await none.w.look();
+    expect([none.w.record().state, none.w.record().attempts[1].end, none.w.first().hold(1), await none.code()]).toEqual(["confirmed", "no_create", "", null]);
+
+    const given = await twoLost(place), g = given.w;
+    expect((await g.move("release")).stderr).toContain("less than 90 s old");
+    g.now += 91_000;
+    await g.look();
+    expect(await g.can()).toEqual([false, false, true, false]);
+    expect((await g.move("release", { id: (await g.status()).leadId })).code).toBe(1);
+    expect(JSON.parse((await g.move("release")).stdout)).toMatchObject({ state: "confirmed", doerId: given.a.agentId, notified: true, canRelease: false });
+    expect([g.record().attempts[1].end, g.first().hold(1)]).toEqual(["released", ""]);
+    await given.late[1]!();
+    g.now += 60_000;
+    await g.look();
+    expect([await given.code(), g.notes().length]).toEqual(["late_doer", 1]);
+  });
+}
+
+test("a lost launch beside a confirmed doer holds nothing for good: after a rollback, and after a retire and a new mission", async () => {
+  const back = (await twoLost()).w;
+  back.now += 200_000;
+  back.version = 0;
+  expect((await back.move("release")).code).toBe(0);
+  expect(back.first().hold(0)).toBe("");
+  for (const plain of [true, false]) {
+    const { w, late, b } = await twoLost();
+    w.set("home", (s) => { for (const a of s.agents) a.status = "idle"; });
+    expect((await w.cli(["retire", KEY])).code).toBe(0);
+    expect((await w.cli(["new", KEY, "again", ...(plain ? [] : ["--first-doer", "v1"])])).code).toBe(0);
+    expect((await w.cli(["doer", "start", KEY, "brief"])).stderr).toContain("first doer of proj/one");
+    w.now += 91_000;
+    await w.look();
+    expect((await w.can())[2], String(plain)).toBe(true);
+    expect((await w.move("release")).code).toBe(0);
+    if (plain) expect((await w.cli(["doer", "start", KEY, "brief"])).code).toBe(0);
+    else expect(await w.status()).toMatchObject({ state: "blocked", canRetry: true });
+    // it comes after all: the human hears of it, whatever became of its request
+    w.set("home", (s) => { for (const x of s.workspaces) x.archivedAt = null; });
+    await late[1]!();
+    await w.look();
+    await w.look();
+    expect(w.agents("home").some((x) => x.id === b.agentId && x.archivedAt === null)).toBe(true);
+    if (plain) expect((await w.status()).reason.code).toBe("late_doer");
+  }
+});
+
+test("the word of a late doer goes when the human stops that doer, also after the notice", async () => {
+  const { w, l } = await lostWorld();
+  w.now += 91_000;
+  await w.look();
+  await w.move("release");
+  await w.move("retry");
+  await w.look();
+  await l.late();
+  await w.look();
+  expect(await w.status()).toMatchObject({ notified: true, reason: { code: "late_doer" } });
+  w.over.home = { cancelAgent: async () => {} };
+  expect((await w.cli(["doer", "stop", KEY, "--id", w.record().attempts[0].agentId])).code).toBe(0);
+  await w.look();
+  expect(await w.status()).toMatchObject({ state: "confirmed", reason: null, stale: false });
+});
+
+test("no retry while the daemon says a released creation still runs, and none is sent beside it; its final no ends it", async () => {
+  const { w, l } = await lostWorld(), a = w.record().attempts[0], said = (o: object) => { w.creations[a.id] = { agentId: a.agentId, error: null, failedStage: null, outcomeUnknown: false, ...o }; };
+  w.now += 91_000;
+  await w.look();
+  await w.move("release");
+  expect((await w.status()).canRetry).toBe(true);
+  said({ phase: "accepted" });
+  await w.look();
+  expect(await w.can()).toEqual([false, false, false, false]);
+  expect((await w.move("retry")).stderr).toContain("may still be running");
+  said({ phase: "failed", outcomeUnknown: true });
+  await w.look();
+  expect((await w.move("retry")).code).toBe(0);
+  // it began again between the click and the look
+  said({ phase: "accepted" });
+  await w.look();
+  expect([l.sent, (await w.status()).state, (await w.status()).reason?.code]).toEqual([1, "pending", "launch_unknown"]);
+  said({ phase: "failed", failedStage: "agent", error: "no such model" });
+  await w.look();
+  expect([l.sent, w.record().attempts[0].end]).toEqual([1, "no_create"]);
+  await w.look();
+  expect([l.sent, w.runs().length, (await w.status()).state]).toEqual([2, 1, "confirmed"]);
+  // before the human asks again, the daemon's final no opens the cancel too
+  const two = await lostWorld(), b = two.w.record().attempts[0];
+  two.w.now += 91_000;
+  await two.w.look();
+  await two.w.move("release");
+  expect(await two.w.can()).toEqual([true, false, false, false]);
+  two.w.creations[b.id] = { phase: "failed", failedStage: "agent", outcomeUnknown: false, agentId: b.agentId, error: "no such model" };
+  await two.w.look();
+  expect(await two.w.status()).toMatchObject({ state: "blocked", reason: { code: "launch_refused", message: "no such model" }, canRetry: true, canCancel: true });
+});
+
+test("a lost launch on a host that is linked no more may be released after a day", async () => {
+  const { w } = await lostWorld("srv"), ports = w.ports;
+  w.ports = async () => { const x = await ports(); return { ...x, ports: x.ports.slice(0, 1) }; };
+  w.now += 100_000;
+  await w.look();
+  expect(await w.can()).toEqual([false, false, false, false]);
+  w.now += 24 * 3_600_000;
+  await w.look();
+  expect(await w.can()).toEqual([false, false, true, false]);
+});
+
+test("a controller that is not known to be gone is not gone: a release does not pass a look of just now", async () => {
+  const { w } = await lostWorld();
+  w.now += 91_000;
+  w.creations[w.record().attempts[0].id] = { phase: "accepted", agentId: null, error: null, failedStage: null, outcomeUnknown: false };
+  await w.look();
+  for (const v of [undefined, 0]) {
+    w.version = v;
+    expect((await w.move("release")).stderr, String(v)).toContain("release of the first doer of proj/one is refused");
+    expect((await w.status()).stale).toBe(true);
+  }
+  // the look is old and no controller runs: a rollback
+  w.now += 151_000;
+  w.version = undefined;
+  expect((await w.move("release")).code).toBe(1);
+  expect((await w.cli(["doer", "start", KEY, "brief"])).stderr).not.toContain("no controller");
+  w.version = 0;
+  expect((await w.move("release")).code).toBe(0);
+});
+
+test("the lead is the agent the request knows, at rest too, and no other agent with a lead's labels gets the doer, the tag or the notice", async () => {
+  const w = await world(), boss = lead(w, "home"), odd = { ...boss, id: LEAD, metadata: {}, status: "running", labels: { ...boss.labels, launch: "33333333-3333-4333-8333-333333333333" } };
+  w.set("home", (s) => { s.agents[0]!.status = "closed"; s.agents.push(odd); });
+  await w.look();
+  await w.look();
+  expect(await w.status()).toMatchObject({ state: "confirmed", leadId: boss.id, notified: true });
+  expect(w.agents("home").find((a) => a.id === LEAD)!.metadata).toEqual({});
+  expect(w.notes().map((x) => x.to)).toEqual([boss.id]);
+  expect(w.runs()[0]!.birth.metadata.mission.by).toBe(boss.id);
+});
+
+test("a lead whose launch answer was lost is known by its launch label alone, also after another command saw it first", async () => {
+  const w = await world("home", { lead: false }), real = w.port("home").run;
+  w.over.home = { run: async (r) => { if (r.labels.role === "lead") { await real(r); throw new Error("the connection closed"); } return real(r); } };
+  expect((await w.cli(["new", KEY, "make it", "--first-doer", "v1"])).code).toBe(1);
+  // this one clears the launch's own file
+  expect((await w.cli(["new", KEY, "make it"])).code).toBe(1);
+  const boss = lead(w, "home"), odd = { ...boss, id: LEAD, metadata: {}, labels: { ...boss.labels, launch: "33333333-3333-4333-8333-333333333333" } };
+  // the lead is not listed yet, an agent that only says it is one is: it gets nothing
+  w.set("home", (s) => { s.agents = [odd]; });
+  await w.look();
+  expect([w.runs().length, w.agents("home")[0]!.metadata, (await w.status()).reason?.code]).toEqual([0, {}, "lead_unconfirmed"]);
+  w.set("home", (s) => { s.agents = [odd, { ...boss, metadata: {} }]; });
+  await w.look();
+  expect(await w.status()).toMatchObject({ state: "confirmed", leadId: boss.id, notified: true });
+  expect(w.agents("home").find((a) => a.id === boss.id)!.metadata.mission).toMatchObject({ key: KEY, slug: "one" });
+  expect(w.agents("home").find((a) => a.id === LEAD)!.metadata).toEqual({});
 });
 
 test("a look asks again at once after the human's retry, not at the end of its pause", async () => {

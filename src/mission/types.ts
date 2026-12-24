@@ -94,8 +94,9 @@ export interface Host {
   /** Supplement the chosen daemon's report with fresh, login-matched token windows. */
   tokenRoom?(port: PaseoPort, rotation: Rotation, usage: PortUsage[] | null, now: number): Promise<PortUsage[] | null>;
   launchStore: LaunchStore;
-  /** which first doer requests the live controller of this machine starts (server/lead-state.ts); 0 or none: none */
-  controllerVersion?(): number | Promise<number>;
+  /** which first doer requests the live controller of this machine starts (server/lead-state.ts); 0: surely none; undefined, or unset:
+   *  not known, so nothing that needs its absence goes */
+  controllerVersion?(): number | undefined | Promise<number | undefined>;
   /** the text of a file, or null when it cannot be read */
   read(path: string, strict?: boolean): string | null;
   /** the size of a file in bytes, or -1 when there is none */

@@ -8,10 +8,12 @@ import { join } from "node:path";
 import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 
+import { runCommand } from "../../bin/run.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { runCli } from "../../server/core/cli.ts";
 import { loadConfig } from "../../server/core/config.ts";
 import type { PaseoPort } from "../../server/core/port.ts";
+import { tryFlock } from "../../server/core/lock.ts";
 import { disk } from "../../server/disk.ts";
 import { controllerVersion } from "../../server/lead-state.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
@@ -34,7 +36,7 @@ function world(core: (typeof CORES)[number], over: Partial<PaseoPort> = {}) {
   writeFileSync(paseo, JSON.stringify(state));
   const cfg = loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
   const w = {
-    ledgers, file, paseoFile: paseo, over, version: 1, now: Date.parse("2026-12-24T09:00:00Z"),
+    ledgers, file, paseoFile: paseo, over, version: 1 as number | undefined, now: Date.parse("2026-12-24T09:00:00Z"),
     port: (): PaseoPort => ({ ...fakePort(paseo, w.now), serverId: async () => "srv-home", ...w.over }),
     paseo: () => loadState(paseo),
     runs: (role: string) => loadState(paseo).calls.filter((c) => c.op === "run" && c.labels.role === role),
@@ -284,6 +286,44 @@ for (const core of CORES) {
     expect((await fresh.run(moveOf("release", await fresh.status()))).err).toContain("less than 90 s old");
   });
 
+  test(`${core}: a controller nobody can tell of is not gone: the place stays held and no move goes on the disk alone`, async () => {
+    const w = await left({}), lost = await left({ attempts: [old()], reason: { code: "launch_unknown", message: "lost" } });
+    for (const x of [w, lost]) {
+      x.version = undefined;
+      expect(await x.status()).toMatchObject({ stale: true, canRetry: false, canCancel: false, canRelease: false });
+      expect((await x.run(["doer", "start", "proj/one", "brief"])).err).not.toContain("no controller");
+      for (const sub of ["cancel", "release"]) expect((await x.run(moveOf(sub, await x.status()))).code, sub).toBe(1);
+    }
+    expect((await w.run(["doer", "capabilities", "--json"])).out).toBe('{"commandVersion":1,"controllerVersion":0}\n');
+  });
+
+  test(`${core}: a new generation, by start or by adopt, is the lead the request waits for`, async () => {
+    for (const how of ["start", "adopt"]) {
+      const w = await left({}), was = w.record();
+      expect(was).toMatchObject({ launch: w.paseo().agents[0]!.labels.launch, leadId: w.paseo().agents[0]!.id });
+      writeFileSync(join(w.ledgers, "..", "proj", "docs", "handoff", "one.md"), "# one\nState: open\n");
+      await w.port().archiveAgent(was.leadId);
+      const s = w.paseo(), me = "44444444-4444-4444-8444-444444444444";
+      if (how === "adopt") { s.agents.push({ ...s.agents[0]!, id: me, labels: {}, metadata: {}, archivedAt: null }); writeFileSync(w.paseoFile, JSON.stringify(s)); }
+      expect(await w.run([how, "proj/one"], how === "adopt" ? { id: me } : {}), how).toMatchObject({ code: 0 });
+      const now = w.paseo().agents.find((a) => a.archivedAt === null)!;
+      expect(now.id).not.toBe(was.leadId);
+      expect(w.record(), how).toMatchObject({ state: "pending", requestId: was.requestId, leadId: now.id, workspaceId: now.workspaceId, ...(how === "start" ? { launch: now.labels.launch } : {}) });
+    }
+  });
+
+  test(`${core}: a retire writes the record of a first doer only under the mission lock, also when nothing of it is open`, async () => {
+    const w = await left({ state: "confirmed", doerId: LOST.agentId, notified: true, attempts: [{ ...old(), end: "confirmed" }] }), boss = w.paseo().agents[0]!, s = w.paseo(), held: unknown[] = [];
+    s.agents[0]!.status = "idle";
+    s.agents.push({ ...boss, id: LOST.agentId, status: "running", labels: { project: "proj", mission: "one", role: "doer" }, metadata: { mission: { key: "proj/one", project: "proj", slug: "one", role: "doer", by: boss.id } } });
+    writeFileSync(w.paseoFile, JSON.stringify(s));
+    const real = w.port().archiveAgent;
+    w.over = { archiveAgent: async (id) => { const free = await tryFlock(join(w.ledgers, "proj", ".one.lock"), 0); held.push(free === "busy"); if (free !== "busy") await free(); return real(id); } };
+    expect((await w.run(["retire", "proj/one"])).code).toBe(0);
+    expect(held).toEqual([true, true]);
+    expect(w.record()).toMatchObject({ state: "confirmed", attempts: [{ end: "stopped" }] });
+  });
+
   test(`${core}: a retire ends the request; a launch that is still unknown keeps its guard, and a doer that is there goes along`, async () => {
     const retired = async (change: Record<string, unknown>, doer = false) => {
       const w = await left(change), boss = w.paseo().agents[0]!;
@@ -310,6 +350,27 @@ for (const core of CORES) {
   });
 }
 
+test("the small command line knows the controller and the human as the big one does", async () => {
+  const dir = join(root, "bin"), ledgers = join(dir, "ledgers"), said = { out: "", err: "" }, tty = process.stdin.isTTY;
+  mkdirSync(join(ledgers, "proj"), { recursive: true });
+  mkdirSync(join(dir, "proj", "docs", "handoff"), { recursive: true });
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj: join(dir, "proj") }, ledgerDir: ledgers, paseoHome: join(dir, "ph"), socket: "off" }));
+  const run = async (argv: string[], env: Record<string, string> = {}): Promise<{ code: number; out: string; err: string }> => {
+    said.out = said.err = "";
+    const code = await runCommand(argv, { HOME: dir, MISSION_CONFIG: join(dir, "config.json"), MISSION_SOCKET: "off", ...env }, (x) => { said.out += x; }, (x) => { said.err += x; });
+    return { code, ...said };
+  };
+  try {
+    process.stdin.isTTY = false;
+    expect((await run(["doer", "capabilities", "--json"])).out).toBe('{"commandVersion":1,"controllerVersion":0}\n');
+    writeFileSync(join(ledgers, ".lead-mcp.json"), JSON.stringify({ pid: process.pid, port: 1, hosts: {}, firstDoer: 1 }));
+    expect((await run(["doer", "capabilities", "--json"])).out).toBe('{"commandVersion":1,"controllerVersion":1}\n');
+    const cancel = moveOf("cancel", { requestId: "x", revision: 1 });
+    expect(await run(cancel)).toEqual({ code: 1, out: "", err: "mission: only the human may cancel the first doer of proj/one. Ask the human.\n" });
+    expect((await run(cancel, { MISSION_HUMAN: "1", PASEO_AGENT_ID: "some-agent" })).code).toBe(1);
+  } finally { process.stdin.isTTY = tty; }
+});
+
 test("the controller's version is read from its own live state file only", () => {
   const dir = join(root, "state"), file = join(dir, ".lead-mcp.json");
   mkdirSync(dir, { recursive: true });
@@ -321,4 +382,7 @@ test("the controller's version is read from its own live state file only", () =>
   expect(controllerVersion(dir)).toBe(1);
   say({ firstDoer: 1, pid: 2 ** 22 + 1 });
   expect(controllerVersion(dir)).toBe(0);
+  // a file that does not read proves no absence
+  writeFileSync(file, '{"pid": ');
+  expect(controllerVersion(dir)).toBe(undefined);
 });

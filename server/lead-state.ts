@@ -41,5 +41,13 @@ export function readLeadState(ledgerDir: string): LeadState | null {
   return { pid, port, hosts: out, ...(firstDoer !== undefined ? { firstDoer } : {}), ...(linked ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges ? { bridges } : {}) };
 }
 
-/** Which first doer requests the live controller here starts (shared/first-doer.ts); 0: none, or no controller runs. */
-export const controllerVersion = (ledgerDir: string): number => readLeadState(ledgerDir)?.firstDoer ?? 0;
+/** Which first doer requests the live controller here starts (shared/first-doer.ts); 0: surely none, since no controller
+ *  runs or it is from before them; undefined: a state file is there that does not read, so nobody knows. */
+export function controllerVersion(ledgerDir: string): number | undefined {
+  const live = readLeadState(ledgerDir);
+  if (live !== null) return live.firstDoer ?? 0;
+  try {
+    const x: unknown = JSON.parse(readFileSync(leadStateFile(ledgerDir), "utf8"));
+    return x !== null && typeof x === "object" && "pid" in x && typeof x.pid === "number" ? 0 : undefined;
+  } catch (e) { return e instanceof Error && "code" in e && e.code === "ENOENT" ? 0 : undefined; }
+}
