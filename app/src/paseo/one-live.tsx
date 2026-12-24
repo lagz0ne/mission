@@ -1,4 +1,4 @@
-import { Await, Link, useRouter, useRouterState } from "@tanstack/react-router";
+import { Await, Link, useRouter } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import {
@@ -11,7 +11,7 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useTransition, type ReactNode } from "react";
 
 import { board } from "@/board";
 import { groupsOf } from "@/board/order";
@@ -152,14 +152,14 @@ const action =
 /** Reads the accounts and the projects again: the page's own read, run once more. */
 function ReadAgain() {
   const router = useRouter();
-  const busy = useRouterState({ select: (state) => state.isLoading });
+  const [busy, start] = useTransition();
   return (
     <button
       type="button"
       className={action}
       aria-label="Read again"
       disabled={busy}
-      onClick={() => void router.invalidate()}
+      onClick={() => start(() => router.invalidate())}
     >
       <RotateCw aria-hidden="true" className={"size-5 sm:size-4 " + (busy ? "animate-spin" : "")} />
       <span className="max-sm:sr-only">Read again</span>

@@ -7,6 +7,10 @@ import { HarnessesSection } from "./harnesses";
 import { OneAccount } from "./one-account";
 import { OneMore } from "./one-more";
 
+// Accounts and a mission in it load with the same file as one account and More: one chunk, not a few shared ones,
+// so the start code's list of chunks to load stays short.
+export { OneLive, OneMission } from "./one-live";
+
 // Accounts and Harnesses, each a place of its own with a menu and a detail, as Chats (the human, 12-22: "reuse
 // missions' design pattern of master/detail to all"). They were the two tabs of Engines.
 

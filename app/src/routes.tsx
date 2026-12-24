@@ -18,18 +18,12 @@ import { Frame } from "@/shell/frame";
 import { onePlace } from "@/shell/one-place";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
-const Overview = lazyRouteComponent(() => import("@/paseo/one-live"), "OneLive");
-const Assignments = lazyRouteComponent(() => import("@/paseo/one-live"), "OneMission");
-
-const AccountsScreen = lazyRouteComponent(
-  () => import("@/paseo/profiles-screen"),
-  "AccountsScreen",
-);
-
-const HarnessesScreen = lazyRouteComponent(
-  () => import("@/paseo/profiles-screen"),
-  "HarnessesScreen",
-);
+// Accounts, a mission in it, one account, More and Harnesses: one file, loaded from one place.
+const accountsFile = () => import("@/paseo/profiles-screen");
+const Overview = lazyRouteComponent(accountsFile, "OneLive");
+const Assignments = lazyRouteComponent(accountsFile, "OneMission");
+const AccountsScreen = lazyRouteComponent(accountsFile, "AccountsScreen");
+const HarnessesScreen = lazyRouteComponent(accountsFile, "HarnessesScreen");
 
 const SettingsScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.SettingsScreen })),
