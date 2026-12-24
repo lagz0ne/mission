@@ -1,3 +1,4 @@
+import { answerErrors, heading, questionNumber, type Question } from "../../shared/questions.ts";
 // news and card: what the reporter of a project reads. The tool sums up the ledgers, so the reporter's context
 // holds only decisions.
 import { type Operation, operation } from "@tinkered/core";
@@ -72,8 +73,8 @@ export const after = operation({
 export const cardLint = operation({
   label: "card.lint",
   depends: { host: host.required, text, range, hits, after },
-  run: (d, { input }: { input: { f: string; cid: string } }): { ok: boolean; lines: string[] } => {
-    const t = d.text, h = d.host.get(), { f, cid } = input;
+  run: (d, { input }: { input: { f: string; cid: string; question: Question } }): { ok: boolean; lines: string[] } => {
+    const t = d.text, h = d.host.get(), { f, cid, question } = input;
     if (!h.exists(f) || h.isDir(f)) throw new Die(`no card file: ${f}. Make it with --new`);
     const body = (h.read(f) ?? "").replace(/\n+$/, ""), L = body.split("\n"), e: string[] = [];
     const open = L.findIndex((l) => /<[^<>]{2,}>/u.test(l));
@@ -109,7 +110,7 @@ export const cardLint = operation({
     if (!L.some((l) => /^\*\*Lead's pick:\*\* (A|B|C|none)(?![\p{L}\p{N}_])/u.test(l))) e.push("Lead's pick starts with A, B, C or none");
     if (!L.some((l) => /^\*\*Reporter's view:\*\* (A|B|C|no view), confidence (low|medium|high) - [\s\S]/.test(l))) e.push("Reporter's view: \"<A, B or no view>, confidence <low, medium or high> - <reason>\"");
     if (d.after.run({ input: { L, label: "**Against this view:**" } }).split(/\s+/).filter(Boolean).length < 5) e.push("Against this view is too short (5 words or more)");
-    if (!L.some((l) => l.includes("**Answer with:**") && l.includes(`${cid} A`))) e.push(`Answer with must show: ${cid} A`);
+    e.push(...answerErrors(L, cid, question));
     if (L.filter((l) => l !== "").length > 45) e.push("the card has more than 45 lines");
     if (e.length > 0) return { ok: false, lines: [`card not ok: ${f}`, ...e.map((m) => `  - ${m}`)] };
     return { ok: true, lines: [`card ok: ${f}`] };
@@ -174,20 +175,23 @@ export const cmdCard = operation({
     if (s === "reporter") throw new Die(`give the mission of the question, such as ${p}/model-a`);
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)) throw new Die(`bad leg or stream name: ${id}`);
     const cdir = `${d.cfg.ledgerDir}/_reporter/${p}/decisions`, cf = `${cdir}/${s}.${id}.md`;
-    if (mode === "--lint") { const r = d.cardLint.run({ input: { f: cf, cid: `${s}.${id}` } }); for (const l of r.lines) h.say(l); return r.ok ? 0 : 1; }
+    const file = d.lfile.run({ input: m }), A = d.readLedger.run({ input: file });
+    const question = { key: p + "/" + s + "." + id, q: questionNumber(A, id) };
+    if (mode === "--lint") { const r = d.cardLint.run({ input: { f: cf, cid: `${s}.${id}`, question } }); for (const l of r.lines) h.say(l); return r.ok ? 0 : 1; }
     if (mode === "--new") {
       if (h.exists(cf)) throw new Die(`the card is there: ${cf}. Update it, then: mission card ${p}/${s} ${id} --lint`);
       d.scope.run({ input: { p, s: "reporter" } });
       h.mkdir(cdir);
-      h.write(cf, d.cardFrame.run({ input: { p, s, id, dir: m.dir, hd: m.hd } }) + "\n");
+      h.write(cf, d.cardFrame.run({ input: { p, s, id, q: question.q, dir: m.dir, hd: m.hd } }) + "\n");
       h.say(`card frame: ${cf}`); h.say(`Fill each <...>. Then: mission card ${p}/${s} ${id} --lint`);
       return 0;
     }
     if (mode !== "") throw new Die("use: mission card <project>/<mission> <leg> [--new|--lint]");
     h.say(`card ${p}/${s} ${id} · ledger facts · ${t.mdhm(clock.currentTimeMillis())} UTC`);
-    if (!d.hasData.run({ input: d.lfile.run({ input: m }) })) h.say(`no ledger for ${p}/${s}`);
+    if (question.q) h.say(heading(question));
+    if (!d.hasData.run({ input: file })) h.say(`no ledger for ${p}/${s}`);
     else {
-      const A = d.readLedger.run({ input: d.lfile.run({ input: m }) }), L = d.legs.run({ input: A });
+      const L = d.legs.run({ input: A });
       const SL = t.unique(A.filter((l) => l.kind === "open" && (l.leg || "") === id).map((l) => l.stream).filter((x): x is string => typeof x === "string"));
       const M = A.filter((l) => !NOT_STREAM.includes(t.S(l.kind))).filter((l) => {
         const x = l.stream ? t.S(l.stream) : "";

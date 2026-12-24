@@ -9,23 +9,24 @@ import { runCli } from "../server/core/cli.ts";
 import { cardFrame } from "../server/core/texts.ts";
 import { fakePort } from "./fake-paseo.ts";
 import { runApp } from "./tinker/run-app.ts";
-import { buildWorld, NOW, settle, STATE, worldConfig } from "./world.ts";
+import { buildWorld, NOW, ROOT, settle, STATE, worldConfig } from "./world.ts";
 
 const K = "gamma/solo";
-const WAITS = "  mission leg " + K + " <leg> next \"<what>\" --waits <ask leg>\nIf now prints an unanswered question, repeat it in full.\n";
-const RECALL = "In the report give the task, finding and reason to decide in two or three sentences.\nShow one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n";
+const WAITS = "  mission leg " + K + " <leg> next \"<what>\" --waits <ask leg>\nIf now prints a question, recheck the ask before raising it.\n";
+const RECALL = "Show one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n";
 
 describe("recall: a question to the human can be read cold", () => {
-  test("the lead rules carry the recall line right after the --waits and repeat lines, in the binary and in the plugin core", async () => {
+  test("the lead rules carry the recall line right after the --waits and recheck lines, in the binary and in the plugin core", async () => {
     buildWorld();
     const r = await runApp({ argv: ["rules", K] }, NOW); settle();
     expect(r.stdout).toContain(WAITS + RECALL);
     const c = await runCli(["rules", K], { cfg: worldConfig(), now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) });
     expect(c.stdout).toContain(WAITS + RECALL);
   });
-  test("the card frame has Context and See right under Decision", () => {
-    const f = cardFrame({ p: "gamma", s: "solo", id: "data" } as Parameters<typeof cardFrame>[0]);
-    expect(f).toMatch(/\*\*Decision:\*\* [^\n]*\n\*\*Context:\*\* <2-3 short sentences[^\n]*\n\*\*See:\*\* <where to look, not the thing itself[^\n]*; or: none>\n\*\*Why now:\*\*/);
+  test("a draft has context and evidence before the decision without inventing a Q number", () => {
+    const f = cardFrame({ p: "gamma", s: "solo", id: "data", dir: ROOT, hd: ROOT });
+    expect(f).toStartWith("### Draft · gamma/solo.data\n");
+    expect(f).toMatch(/\*\*Context:\*\* <2-3 short sentences[^\n]*\n\*\*See:\*\* <one source[^\n]*\n\*\*Decision:\*\*/);
   });
   test("mission card shows the notes on the ask leg, where the reporter finds Context and See; the plugin core says the same", async () => {
     buildWorld();
@@ -40,6 +41,6 @@ describe("recall: a question to the human can be read cold", () => {
   test("the reporter rules say where Context and See come from", async () => {
     buildWorld();
     const r = await runApp({ argv: ["rules", "gamma/reporter"] }, NOW); settle();
-    expect(r.stdout).toContain("Put the card in the report as it is in the file.\n     Context and See come from the lead's question and the notes on its leg");
+    expect(r.stdout).toContain("Use the lead's question and leg notes for Context and See.");
   });
 });

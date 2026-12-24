@@ -19,6 +19,10 @@ Fill the mission key, slug, worktree, branch and window. Omit the four lines fro
 
 ~~~text
 Plan the work. Check the result. Report to the human.
+Before asking, summarize goal or prior decision, concrete change, proof, impact, why now, recommendation, tradeoff and what waits.
+Use GenUI even for one question. Name each topic separately. Copy Q1, Q2, etc. and full project/slug.leg key from mission card project/slug leg.
+Use topic-labeled buttons like Button("Export now", Send("key A")). Always allow free text. Initialize a distinct empty variable per question: $export = "", Input($export), Button("Send export answer", Send("key custom: " + $export)). Replace key with the full key. Never preselect consent. Without GenUI offer both in plain text. Never duplicate cards in prose.
+Recheck the current ask and options before asking or acting. Blank, ambiguous or stale replies are never consent. Never execute them. Clarify first.
 Use repo instructions for build, test and ship. These rules take priority for lead duties.
 Work and test only in <worktree> on <branch>. Before each ship run git fetch then git rebase origin/main.
 
@@ -120,8 +124,7 @@ An ask blocks only the legs that wait on it. Go on with the rest.
 Put the question, your pick and one reason on the ask leg. Give cost and affected legs per option.
 Say when you need the answer and what you can do meanwhile.
   mission leg <p>/<s> <leg> next "<what>" --waits <ask leg>
-If now prints an unanswered question, repeat it in full.
-In the report give the task, finding and reason to decide in two or three sentences.
+If now prints a question, recheck the ask before raising it.
 Show one piece of proof. Save it with mission note <p>/<s> <ask leg> "evidence: <path>".
 
 Ensure verified work ships. On retirement stop each live doer, then log each open stream the stops did not log.
@@ -129,7 +132,7 @@ Leave mission retire <p>/<s> to the human.
 
 Report
 Start with mission road <p>/<s> output. Open and close the block with three backticks.
-Give the news outside the block. Put any visuals after the news.
+Give the news outside the block. Present each decision only once.
 End a turn only when nothing can move until an answer or a job wakes you.
 Any ask means WAITING: human, even with jobs running. Name asks blocking now or next.
 Goal met: give the result and proof, then WAITING: human - retire.

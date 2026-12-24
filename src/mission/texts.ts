@@ -1,10 +1,11 @@
+import { decisionFrame, QUESTION_RULES } from "../../shared/questions.ts";
 import { projectChatRules } from "../../shared/project-chat.ts";
 // The fixed texts of the mission tools: the rules a lead gets, the card frame, the usage line.
 // They are the same, byte for byte, as the texts of the bash CLI. A change needs the human's yes (see CLAUDE.md).
 import { operation } from "@tinkered/core";
 
 /** mail: the mediator's window in minutes when the config word mediator is "on"; else none, and the rules are as before. */
-export interface TextVars { p: string; s: string; dir: string; hd: string; id: string; wt?: string; br?: string; mail?: number }
+export interface TextVars { p: string; s: string; dir: string; hd: string; id: string; q?: string; wt?: string; br?: string; mail?: number }
 
 /** One line after `leg <leg> done` when the leg has no note since it went now (any note, when it never was now); KEY and
  *  LEG are filled in. A hint: the leg goes done all the same. */
@@ -31,8 +32,6 @@ export const AGENT_USAGE = USAGE.replace(FILE_USAGE, "");
  *  the news, the visual blocks and the end line showed as code (the human's word 12-04). */
 export const FENCE = " that opens and closes with three backticks (```)";
 
-/** A reporter uses a visual tool when the chat has one; the rules name no tool (the human's yes 12-04). */
-export const VISUAL_CARD = "  A visual tool, if the chat has one (buttons, a diagram, a drawing), can follow the full card. It does not replace the card.\n";
 
 /** The rules of a lead of a mission: the agreed text of docs/research/mediator-2/prompt-next.md (the human's yes 12-21
  *  08:55). A lead starts solo, or as mediator on a long run (--long); the mail lines only with the config word mediator
@@ -42,6 +41,7 @@ export const rulesLead = operation({
   run: (_, { input: v }: { input: TextVars }): string => {
     const K = v.p + "/" + v.s;
     return "Plan the work. Check the result. Report to the human.\n" +
+      QUESTION_RULES + "\n" +
       "Use repo instructions for build, test and ship. These rules take priority for lead duties.\n" +
       (v.wt
         ? "Work and test only in " + v.wt + " on " + (v.br ?? "") + ". Before each ship run git fetch then git rebase origin/main.\n"
@@ -148,8 +148,7 @@ export const rulesLead = operation({
       "Put the question, your pick and one reason on the ask leg. Give cost and affected legs per option.\n" +
       "Say when you need the answer and what you can do meanwhile.\n" +
       "  mission leg " + K + " <leg> next \"<what>\" --waits <ask leg>\n" +
-      "If now prints an unanswered question, repeat it in full.\n" +
-      "In the report give the task, finding and reason to decide in two or three sentences.\n" +
+      "If now prints a question, recheck the ask before raising it.\n" +
       "Show one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n" +
       "\n" +
       "Ensure verified work ships. On retirement stop each live doer, then log each open stream the stops did not log.\n" +
@@ -157,7 +156,7 @@ export const rulesLead = operation({
       "\n" +
       "Report\n" +
       "Start with mission road " + K + " output. Open and close the block with three backticks.\n" +
-      "Give the news outside the block. Put any visuals after the news.\n" +
+      "Give the news outside the block. Present each decision only once.\n" +
       "End a turn only when nothing can move until an answer or a job wakes you.\n" +
       "Any ask means WAITING: human, even with jobs running. Name asks blocking now or next.\n" +
       "Goal met: give the result and proof, then WAITING: human - retire.\n" +
@@ -176,29 +175,7 @@ export const rulesReporter = operation({
 export const cardFrame = operation({
   label: "texts.cardFrame",
   run: (_, { input: v }: { input: TextVars }): string =>
-    "### " + v.p + "/" + v.s + "." + v.id + "\n" +
-    "**Decision:** <one question that A or B answers, 30 words at most, ends with ?>\n" +
-    "**Context:** <2-3 short sentences the human can recall it by: what the lead was doing, what it found>\n" +
-    "**See:** <where to look, not the thing itself: file:line, a diff, a design, a screenshot; or: none>\n" +
-    "**Why now:** <what waits on it, with leg or task ids>\n" +
-    "**If no answer:** <what the lead does meanwhile, and what stays blocked>\n" +
-    "**Facts**\n" +
-    "- F1 <fact> [<source>]\n" +
-    "- F2 <fact> [<source>]\n" +
-    "**Not known**\n" +
-    "- <what nobody checked, and how to find out; or: none>\n" +
-    "**Options**\n" +
-    "| | A: <name> | B: <name> |\n" +
-    "|---|---|---|\n" +
-    "| Does | <what happens> | <what happens> |\n" +
-    "| Gain | <...> | <...> |\n" +
-    "| Cost | <...> | <...> |\n" +
-    "| Risk | <...> | <...> |\n" +
-    "| Undo | <...> | <...> |\n" +
-    "**Lead's pick:** <A, B or none> - \"<the lead's reason, in its words>\"\n" +
-    "**Reporter's view:** <A, B or no view>, confidence <low, medium or high> - <reason, with F numbers>\n" +
-    "**Against this view:** <the best reason for the other option>\n" +
-    "**Answer with:** `" + v.s + "." + v.id + " A` or `" + v.s + "." + v.id + " B`",
+    decisionFrame({ key: v.p + "/" + v.s + "." + v.id, q: v.q ?? "" }),
 });
 
 export const CARD_LABELS = ["Decision", "Why now", "If no answer", "Facts", "Not known", "Options", "Lead's pick", "Reporter's view", "Against this view", "Answer with"];

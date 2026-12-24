@@ -2,7 +2,8 @@ import { table, SEND } from "../server/core/table.ts";
 import { projectChatPrompt, projectChatRules, REPORTER_README } from "../shared/project-chat.ts";
 // The changes of output the human said yes to (docs/handoff/road-loop.md, "Decisions"), applied to what the bash CLI
 // printed when its golden files were recorded. The golden files stay as bash wrote them.
-import { DONE_HINT, AGENT_USAGE, FENCE, VISUAL_CARD } from "../src/mission/texts.ts";
+import { decisionFrame } from "../shared/questions.ts";
+import { DONE_HINT, AGENT_USAGE, FENCE } from "../src/mission/texts.ts";
 import { rulesLead } from "../server/core/texts.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -40,7 +41,7 @@ const hinted = (s: string, argv: readonly string[]): string => {
 /** The rules name no visual tool (the human's yes 12-04): a reporter's card line about a ui block becomes one about a
  *  visual tool. The plugin core (server/core) keeps its reporter rules. */
 const BASH_CARD = "  A ui block with answer buttons can follow the full card. It does not replace the card.\n";
-export const visual = (s: string): string => s.split(BASH_CARD).join(VISUAL_CARD);
+export const visual = (s: string): string => s.replaceAll(BASH_CARD, "");
 
 /** The board of a reporter goes in a three-backtick fence (the human's word 12-04). */
 const fenced = (s: string): string => s
@@ -157,7 +158,21 @@ export const mediated = (s: string): string => chatDelta(s)
   })
   .split(OLD_LONG).join("Long run. Start as mediator. Repeat until stopped.\n")
   .replace(OLD_FIRST, (_, slug: string) => `Write the mission page at the top of docs/handoff/${slug}.md. Use docs/handoff/README.md for the rest.\nGet the human's yes before anyone builds.\n`);
-export const questioned = (s: string, argv: readonly string[] = []): string => paired(mediated(recalled(sixed(roled(s)))), argv);
+// First asks in the recorded worlds, including questions closed before the recorded command.
+const numbers: Record<string, number> = {
+  "alpha/levuh-r.z5": 1, "alpha/levuh-r.z9": 2, "alpha/temuro-gozako.lodu": 6, "alpha/temuro-gozako.civow-ratotes": 7,
+  "alpha/voca-buhep.ask-f712": 3, "alpha/voca-buhep.dafoc-kasaci": 4, "alpha/voca-buhep.poterow-jag": 5, "beta/juted.f9": 3,
+  "gamma/fresh.c": 1,
+};
+export const questioned = (s: string, argv: readonly string[] = []): string => {
+  const frame = /^### (\S+)\n\*\*Decision:\*\* <one question/.exec(s);
+  if (frame?.[1]) return decisionFrame({ key: frame[1], q: "" }) + "\n";
+  const facts = s.replace("2:**Decision:** <one question that A or B answers, 30 words ", "2:**Context:** <2-3 short sentences on the goal or previous ").replace(/^card (\S+) (\S+) · ledger facts · .* UTC\n/, (line, mission, leg) => {
+    const key = mission + "." + leg;
+    return numbers[key] ? line + "Q" + numbers[key] + " · " + key + "\n" : line;
+  });
+  return paired(mediated(recalled(sixed(roled(facts)))), argv);
+};
 /** "board of a day" step 4: the human writes the line the untagged lead l2 wrote for the bash CLI (roles-build.2: a lead
  *  that mission start did not tag reads only; test/paseo-cases.ts). */
 const roled = (s: string): string => s.replace('{"t":"2026-12-01T04:04:00Z","by":"paseo-5555555","stream":"ask-', '{"t":"2026-12-01T04:04:00Z","by":"human","stream":"ask-')
