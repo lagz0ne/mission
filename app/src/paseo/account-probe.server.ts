@@ -478,12 +478,14 @@ export const probesDue = operation({
  */
 export const probeRound = operation({
   label: "paseo.accounts.probe.round",
-  depends: { probesDue, probeExecute, probeReady },
-  run: async ({ probesDue, probeExecute, probeReady }, { clock }) => {
+  depends: { probesDue, probeExecute, probeReady, probesRead, probesFile },
+  run: async ({ probesDue, probeExecute, probeReady, probesRead, probesFile }, { clock }) => {
     const said: { server: string; provider: string; answer: ProbeAnswer }[] = [];
     for (const { server, provider, key, token } of await probesDue.run()) {
-      // A manual request can finish while a previous login in this round is still waiting.
-      if (!probeReady.run({ input: { key, now: clock.currentTimeMillis() } })) continue;
+      // Another server may have probed this login while this round waited on an earlier one.
+      const saved = await probesRead.run({ input: probesFile.run() });
+      const one = saved.find((probe) => probe.key === key);
+      if (!probeReady.run({ input: { key, one, now: clock.currentTimeMillis() } })) continue;
       const answer = await probeExecute.run({ input: { key, token, scheduled: true } });
       said.push({ server, provider, answer });
     }

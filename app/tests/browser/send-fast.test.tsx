@@ -11,9 +11,11 @@ import { bridge } from "@/paseo/bridge";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import { deliver } from "@/paseo/feed";
+import { homes } from "@/paseo/homes";
 import { outbox } from "@/paseo/outbox";
+import { editBack, sendAgain, takeBack } from "@/paseo/sending";
 import { running } from "@/paseo/state";
-import { nextProfiles, planProfile } from "@/paseo/tune";
+import { nextProfiles, pick, planProfile } from "@/paseo/tune";
 import { leaving } from "@/shell/stale";
 import { sendsHeld } from "@/shell/update";
 
@@ -89,6 +91,8 @@ async function open(
     unsentFirst?: boolean;
     offlineRetry?: boolean;
     promote?: (args: readonly unknown[], server?: string) => Promise<unknown>;
+    model?: Promise<void>;
+    routes?: string[];
   } = {},
 ) {
   const listeners = new Set<(message: TimelineMessage) => void>();
@@ -101,6 +105,15 @@ async function open(
     new Promise<void>((done, fail) => {
       held.push({ text, id, answer: (failed) => (failed ? fail(failed) : done()) });
     });
+  const holdMessage = (args: readonly unknown[], via?: string) => {
+    o.routes?.push(via ?? "home");
+    const options = args[2];
+    const id =
+      options && typeof options === "object" && "messageId" in options
+        ? options.messageId
+        : undefined;
+    return hold(String(args[1]), typeof id === "string" ? id : undefined);
+  };
   const fake = fakeLink([entry(o.status ?? "idle")], false, {
     // a read of the whole chat brings the lines put in `extra` (a reconnect, a reload of the feed)
     timeline: async () =>
@@ -118,23 +131,16 @@ async function open(
       return () => void listeners.delete(listener);
     },
     send: async (_agent: string, text: string, _server?: string, id?: string) => hold(text, id),
-    call: async (method, args, server) => {
-      if (method === "promoteAgentQueueItem") return o.promote?.(args, server);
+    call: async (method, args, via) => {
+      if (method === "promoteAgentQueueItem") return o.promote?.(args, via);
+      if (method === "setAgentModel") return o.model;
+      if (method === "sendAgentMessage") return holdMessage(args, via);
+
       const act = new Map([
         ["cancelAgent", () => "stop"],
         ["switchAgentProvider", () => "switch " + Reflect.get(Object(args[1]), "text")],
       ]).get(method);
       if (act) actions.push(act());
-      if (method === "sendAgentMessage") {
-        const options: unknown = args[2];
-        const read = () =>
-          options && typeof options === "object" && "messageId" in options
-            ? options.messageId
-            : undefined;
-        const id = read();
-        return hold(String(args[1]), typeof id === "string" ? id : undefined);
-      }
-
       if (method === "listProviderSubagents") return { subagents: [] };
       return [];
     },
@@ -308,6 +314,27 @@ test("the message stands in the chat at once; its line takes its place, one copy
     expect(
       ui.said("Look at the send path and tell me where the time goes, then make it faster"),
     ).toHaveLength(1);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("stale retry, edit and remove actions leave an in-flight send alone", async () => {
+  const ui = await open();
+  try {
+    await ui.send("already going");
+    await expect.poll(() => ui.held.length).toBe(1);
+    const id = ui.held[0]?.id;
+    if (!id) throw new Error("missing message id");
+
+    const input = { agent: "a1", id };
+    expect(await ui.live.run(sendAgain, { input })).toEqual({ kind: "gone" });
+    expect(ui.live.run(editBack, { input })).toEqual({ kind: "kept" });
+    expect(ui.live.run(takeBack, { input })).toEqual({ kind: "kept" });
+
+    expect(ui.field.value).toBe("");
+    expect(ui.held).toHaveLength(1);
+    expect(ui.must("already going").querySelector("[data-sending]")).not.toBeNull();
   } finally {
     await ui.close();
   }
@@ -530,14 +557,12 @@ test("a profile picked after the second Send belongs to the third message", asyn
     await expect.poll(() => ui.held.length).toBe(1);
     await ui.send("second");
     ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "other" } } });
-
     await ui.send("third");
 
     await ui.answer(0);
     await expect.poll(() => ui.held.length).toBe(2);
     expect(ui.held.map((one) => one.text)).toEqual(["first", "second"]);
     await ui.answer(1);
-
     await expect.poll(() => ui.actions).toEqual(["switch third"]);
   } finally {
     await ui.close();
@@ -552,7 +577,6 @@ test("Edit gives a message's profile back to the box; Remove drops it", async ()
     await expect.poll(() => ui.row("first")?.querySelector("[data-trouble=unsent]")).not.toBeNull();
     ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "kept" } } });
     await ui.send("second");
-
     ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "dropped" } } });
     await ui.send("third");
     expect(pick()).toBeUndefined();
@@ -805,6 +829,91 @@ test("a matching line wins when the daemon later reports a failure", async () =>
     await expect.poll(() => ui.host.querySelector("[data-sending]")).toBeNull();
     expect(ui.host.querySelector("[data-trouble]")).toBeNull();
     expect(ui.said("line first")).toHaveLength(1);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("a message stays put if its route changes during a model pick", async () => {
+  const gate = Promise.withResolvers<void>();
+  const routes: string[] = [];
+  const ui = await open({ model: gate.promise, routes });
+  try {
+    ui.live.controller(homes).set({ a1: "srv-first" });
+    const picked = ui.live.run(pick, {
+      input: { agent: "a1", provider: "claude", sets: [{ control: "model", value: "m1" }] },
+    });
+    await ui.send("private");
+    await expect.poll(() => ui.live.controller(outbox).get()[0]?.stand).toBe("sending");
+    ui.live.controller(homes).set({ a1: "srv-other" });
+    gate.resolve();
+    await picked;
+
+    const trouble = () => ui.row("private")?.querySelector("[data-trouble=unsent]");
+    await expect.poll(() => trouble()?.textContent).toContain("Its server is not the one");
+    expect(routes).toEqual([]);
+    expect(ui.held).toHaveLength(0);
+
+    // A retry keeps the original destination. Edit and a fresh Send choose the current chat.
+    await act(async () => trouble()?.querySelector<HTMLButtonElement>("[data-again]")?.click());
+    await expect.poll(() => trouble()?.textContent).toContain("Its server is not the one");
+    expect(routes).toEqual([]);
+    expect(ui.held).toHaveLength(0);
+
+    await act(async () => trouble()?.querySelector<HTMLButtonElement>("[data-edit]")?.click());
+    await expect.poll(() => ui.host.querySelector("textarea")?.value).toBe("private");
+    await act(async () => ui.host.querySelector<HTMLButtonElement>('[aria-label="Send"]')?.click());
+    await expect.poll(() => routes).toEqual(["srv-other"]);
+    expect(ui.held.map((one) => one.text)).toEqual(["private"]);
+  } finally {
+    gate.resolve();
+    await ui.close();
+  }
+});
+
+test.each(["Send twice", "Enter then Send", "Queue twice", "Enter then Queue"])(
+  "%s in one tick uses the draft only once",
+  async (gesture) => {
+    await browser.viewport(390, 844);
+    const ui = await open({ status: "running" });
+    try {
+      const selector = gesture.includes("Queue") ? '[name="queue"]' : '[aria-label="Send"]';
+      const button = ui.host.querySelector<HTMLButtonElement>(selector);
+      if (!button) throw new Error("missing submit button");
+      await act(async () => {
+        ui.field.value = "once";
+        ui.field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+
+      if (gesture.startsWith("Enter")) {
+        ui.field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      } else {
+        button.click();
+      }
+      button.click();
+
+      await expect.poll(() => ui.held.length).toBe(1);
+      const sent = ui.live.controller(outbox).get();
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.queue).toBe(gesture === "Queue twice");
+      expect(ui.field.value).toBe("");
+      await ui.answer(0);
+      await expect.poll(() => ui.host.querySelector("[data-sending]")).toBeNull();
+      expect(ui.held).toHaveLength(1);
+      expect(ui.actions).toEqual([]);
+    } finally {
+      await ui.close();
+    }
+  },
+);
+
+test("a refused whitespace-only submission leaves the box untouched", async () => {
+  const ui = await open();
+  try {
+    await ui.send("   ");
+    expect(ui.field.value).toBe("   ");
+    expect(ui.live.controller(outbox).get()).toHaveLength(0);
+    expect(ui.held).toHaveLength(0);
   } finally {
     await ui.close();
   }
