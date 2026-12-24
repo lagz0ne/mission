@@ -44,6 +44,13 @@ CLI output changed by the live-7b ask-shell-legs commit (the lead 12-22 16:5x: a
 The human, 13:04: no hand-offs or shared files inside a mission; the lead does mostly read-only, small recoverable work;
 the doer makes the mission meet its goal (builds, commits, ships). Text: docs/research/mediator-2/doer-rules.md.
 
+## Doer recovery
+
+The account keeper resumes a doer at most once in ten minutes, as it does a lead (`TOLD_MS`, `server/rotation.ts`). The time is in the doer's receipt beside its ledger, so a controller restart keeps it. A move to another account does not wait. Known limits, neither reachable on Paseo 0.22.4:
+
+- A doer record with no `lastUserMessageAt` is known by its error text alone, so a later stop with the same text is not resumed (`server/doer-heal.ts`).
+- A daemon clock more than an hour behind can end the search for a resume's message too early; the doer then stays held, and nothing is sent twice (`server/daemon-port.ts`).
+
 ## Five doers (12-24, the human)
 
 The human, 12-24 08:45: "let's raise the limit to 5 doers max", "for all". This replaces the limit of three of 12-23 (ask-mediator-plan). The limit is `MAX_DOERS` and the places are `ORDINALS` in `shared/doer-slots.ts`; the flags, tool fields, page labels, both cores, remote grants and doer recovery read them there.
