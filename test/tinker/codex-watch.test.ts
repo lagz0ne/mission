@@ -43,7 +43,7 @@ function daemon(name: string, providers = ["claude", "claude-longterm"]) {
   const moves: { id: string; to: { provider: string; model: string | null; mode: string | null; thinking: string | null }; text: string }[] = [];
   const agents: PortAgent[] = [
     ...["idle", "closed", "paused", "error"].map((s) => agent(name + "-lead-" + s, { provider: "codex-mission/gpt-6.3-astra", labels: { role: "lead" }, mode: "auto-review", status: s === "paused" ? "idle" : s })),
-    agent(name + "-worker", { status: "error", lastError: "You've hit your usage limit" }),
+    agent(name + "-worker", { status: "error", lastError: "You've hit your usage limit", updatedAt: at(-60_000) }),
     agent(name + "-chat"),
     agent(name + "-claude", { provider: "claude/claude-opus-5-5", labels: { role: "lead" } }),
   ];
@@ -183,7 +183,7 @@ test("a new Codex lead or stopped agent later in the same week moves too", async
   const t = watch();
   t.box.pct = 97;
   await t.w.look();
-  t.hosts[1]?.agents.push(agent("smith-late", { status: "error", lastError: "usage limit reached" }));
+  t.hosts[1]?.agents.push(agent("smith-late", { status: "error", lastError: "usage limit reached", updatedAt: at(0) }));
   t.box.pct = 20;
   await t.w.look();
   expect(t.moves().map((m) => m.id)).toContain("smith-late");
@@ -612,6 +612,22 @@ test("the watch remembers a limit it saw itself, also of an account the rotation
   expect(t.moves().map((m) => m.to.provider)).toEqual(["claude"]);
 });
 
+test("a heartbeat chat, and an agent a limit stopped long ago, are left on Codex; one stopped within a day moves", async () => {
+  const stopped = (id: string, o: Partial<PortAgent>) => agent(id, { status: "error", lastError: LIMIT_TEXT, ...o });
+  const t = twoAccounts([used("claude", 5)], { config: CLAUDE_LEAD });
+  t.h.agents.splice(0, t.h.agents.length,
+    stopped("beat-stopped", { labels: { role: "heartbeat" }, updatedAt: at(-60_000) }),
+    agent("beat-runs", { labels: { role: "heartbeat" }, status: "running" }),
+    stopped("old", { updatedAt: at(-DAY - 60_000) }),
+    stopped("no-date", {}),
+    stopped("late", { updatedAt: at(-DAY + 3_600_000) }));
+  // the heartbeat asked by an older version: not asked again either
+  t.box.state = { reset: at(DAY), changed: true, pending: { "beat-stopped": NOW - DAY } };
+  await t.w.look();
+  expect(t.moves().map((m) => m.id)).toEqual(["late"]);
+  expect(t.box.said.filter((l) => /beat|old|no-date/.test(l))).toEqual([]);
+});
+
 test("a dry run names each move, who waits for its turn, and who stays", async () => {
   const t = twoAccounts([used("claude", 78)], { word: { dry: true } });
   t.h.agents.push(agent("runs-now", { status: "running" }));
@@ -637,7 +653,7 @@ test("the config word: account, switchAt, model and to are needed; the rest has 
 // the operations, each exit seen
 const week = operation({ label: "test.codex.week", depends: { codexWeek }, run: ({ codexWeek }, { input }: { input: { reports: UsageReport[]; now: number; word: CodexWatchWord } }) => codexWeek.run({ input }) });
 const step = operation({ label: "test.codex.step", depends: { codexWeekStep }, run: ({ codexWeekStep }, { input }: { input: { previous: WatchState | null; resetsAt: string; usedPct: number; switchAt: number } }) => codexWeekStep.run({ input }) });
-const plan = operation({ label: "test.codex.plan", depends: { codexSwitches }, run: ({ codexSwitches }, { input }: { input: { agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; to: string[]; from: string[] } }) => codexSwitches.run({ input }) });
+const plan = operation({ label: "test.codex.plan", depends: { codexSwitches }, run: ({ codexSwitches }, { input }: { input: { agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; to: string[]; from: string[]; now: number } }) => codexSwitches.run({ input }) });
 const after = operation({ label: "test.codex.config", depends: { codexConfigAfter }, run: ({ codexConfigAfter }, { input }: { input: { text: string; word: CodexWatchWord; bases: Record<string, string> } }) => codexConfigAfter.run({ input }) });
 const prove = operation({ label: "test.codex.prove", depends: { proveTargets }, run: ({ proveTargets }, { input }: { input: { rooms: AccountRoom[]; beats: Probe[]; busy: Record<string, number>; switchAt: number; now: number } }) => proveTargets.run({ input }) });
 const assign = operation({ label: "test.codex.assign", depends: { assignTargets }, run: ({ assignTargets }, { input }: { input: { agents: string[]; proofs: Proof[] } }) => assignTargets.run({ input }) });
@@ -673,7 +689,7 @@ test("the moves: Codex by the word's list or a base chain; leads in any state bu
     const agents = [agent("lead", { labels: { role: "lead" } }), agent("starting", { status: "initializing" }), agent("idle"), agent("held", { provider: "work/gpt" }),
       agent("doer", { status: "running", labels: { role: "doer" } }), agent("relabeled", { status: "running", metadata: { mission: { role: "doer" } } }),
       agent("chain", { provider: "deep/gpt", status: "running" }), agent("done", { provider: "claude-longterm/claude-opus-5-5" }), agent("claude", { provider: "claude", status: "running" })];
-    const r = live.run(p.plan, { input: { agents, bases: { deep: "codex" }, pending: { held: 1, done: 2 }, to: ["claude-longterm"], from: ["codex", "work"] } });
+    const r = live.run(p.plan, { input: { agents, bases: { deep: "codex" }, pending: { held: 1, done: 2 }, to: ["claude-longterm"], from: ["codex", "work"], now: NOW } });
     expect(r.targets.map((a) => a.id)).toEqual(["lead", "starting", "held", "chain"]);
     expect(r.confirmed).toEqual(["done"]);
   });

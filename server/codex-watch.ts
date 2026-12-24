@@ -17,7 +17,7 @@ import { withTokenRoom } from "./token-room.ts";
 
 type WeekIn = { reports: UsageReport[]; now: number; word: CodexWatchWord };
 type StepIn = { previous: WatchState | null; resetsAt: string; usedPct: number; switchAt: number };
-type SwitchIn = { agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; to: string[]; from: string[] };
+type SwitchIn = { agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; to: string[]; from: string[]; now: number };
 type RoomsIn = { usage: PortUsage[] | null; now: number; limits: Limit[]; ids: string[]; switchAt: number };
 type ProveIn = { rooms: AccountRoom[]; beats: Probe[]; busy: Record<string, number>; switchAt: number; now: number };
 type ConfigIn = { text: string; word: CodexWatchWord; bases: Record<string, string> };
@@ -173,7 +173,7 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
         const [on, agents, bases] = await within(Promise.all([port.providers ? port.providers() : Promise.resolve<string[]>([]), port.agents("all"), port.providerBases ? port.providerBases() : Promise.resolve({})]), callMs, "the read of its agents and accounts");
         const ids = list.filter((id) => on.includes(id));
         if (ids.length === 0) throw new Error(`its account ${list.join(", ")} is off or missing`);
-        const plan = live.run(p.switches, { input: { agents, bases, pending: state.pending, to: list, from: word.from } });
+        const plan = live.run(p.switches, { input: { agents, bases, pending: state.pending, to: list, from: word.from, now: now() } });
         const proofs = await proofsOf(live, p, key, port, ids, agents, word.switchAt);
         tell(`codex watch${dry}: ${name}: probe: ${proofs.map((x) => `${x.id} ${x.state === "room" || x.state === "works" ? "" : x.state + ", "}${x.why}`).join("; ")}`);
         // asked already: not again until RETRY_MS has passed, the agent is still on Codex, and nothing waits in its queue

@@ -104,18 +104,23 @@ export const isCodex = operation({
     input.from.includes(input.provider.split("/")[0] ?? "") || d.compactFamily.run({ input: { provider: input.provider, bases: input.bases } }) === "codex",
 });
 
+/** An agent a usage limit stopped longer ago than this is old work: nobody waits for it, and a move would start it. */
+export const STOPPED_MS = 86_400_000;
+
 /** The agents of one daemon to move: on Codex, not closed (its mission ended or is parked, a pending one too), and a
- *  lead, running or starting, stopped on a usage limit, or pending (asked before). confirmed: the pending ones now on
+ *  lead, running or starting, stopped on a usage limit within STOPPED_MS, or pending (asked before). A heartbeat chat
+ *  (server/heartbeat.ts) stays: it is there to test its own account. confirmed: the pending ones now on
  *  one of the new accounts. */
 export const codexSwitches = operation({
   label: "codex-watch.switches",
   depends: { isCodex },
-  run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; to: string[]; from: string[] }>):
+  run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; to: string[]; from: string[]; now: number }>):
     { targets: PortAgent[]; confirmed: string[] } => {
     const codex = (a: PortAgent): boolean => a.provider !== undefined && d.isCodex.run({ input: { provider: a.provider, bases: input.bases, from: input.from } });
     // The rotation keeper alone checks doer assignments, host grants and permission caps.
-    const targets = input.agents.filter((a) => a.labels.role !== "doer" && !bornDoer(a.metadata?.mission)
-      && codex(a) && a.status !== "closed" && (a.labels.role === "lead" || a.status === "running" || a.status === "initializing" || LIMIT.test(a.lastError ?? "") || a.id in input.pending));
+    const stopped = (a: PortAgent): boolean => LIMIT.test(a.lastError ?? "") && input.now - Date.parse(a.updatedAt ?? "") < STOPPED_MS;
+    const targets = input.agents.filter((a) => a.labels.role !== "doer" && a.labels.role !== "heartbeat" && !bornDoer(a.metadata?.mission)
+      && codex(a) && a.status !== "closed" && (a.labels.role === "lead" || a.status === "running" || a.status === "initializing" || stopped(a) || a.id in input.pending));
     const confirmed = input.agents.filter((a) => a.id in input.pending && input.to.includes((a.provider ?? "").split("/")[0] ?? "")).map((a) => a.id);
     return { targets, confirmed };
   },
