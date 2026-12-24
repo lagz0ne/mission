@@ -14,6 +14,7 @@ import {
   targetsOf,
 } from "./account-book.server";
 import type { AccountAdd, AccountAdded, AccountAddedOn } from "./account-contract";
+import { forgetLogin } from "./account-probes.server";
 import { liveAgents, type Provider, type Settings } from "./accounts.server";
 import { link } from "./bridge.server";
 import { configTurn } from "./config-turn.server";
@@ -1034,6 +1035,7 @@ export const tokenReplace = operation({
     replaceWhy,
     profileToken,
     unguarded,
+    forgetLogin,
   },
   run: async (
     {
@@ -1046,6 +1048,7 @@ export const tokenReplace = operation({
       replaceWhy,
       profileToken,
       unguarded,
+      forgetLogin,
     },
     { input },
   ): Promise<ProfileTokenSaved> => {
@@ -1071,7 +1074,13 @@ export const tokenReplace = operation({
       if (guard.kind === "refused" || guard.kind === "elsewhere") {
         return replaceWhy.run({ input: guard });
       }
-      return profileToken.run({ input });
+
+      const saved = await profileToken.run({ input });
+      // the token before it is replaced on the human's word: its login did not go missing
+      if (saved.kind === "saved") {
+        await forgetLogin.run({ input: { server: here.id, provider: input.id } });
+      }
+      return saved;
     });
   },
 });

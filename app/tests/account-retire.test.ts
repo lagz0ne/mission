@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 
 import { exits } from "@tinkered/cli/test";
@@ -129,7 +136,7 @@ async function fixture() {
   writeFileSync(config, JSON.stringify({ profilesHome: "~/profiles" }));
   const env = daemonEnv({ HOME: home, MISSION_CONFIG: config });
   const retire = (ask: RetireAsk) => scope.run(accountRetire, { input: ask, tags: [env] });
-  return { scope, env, providers, agents, state, folder, retire };
+  return { scope, home, env, providers, agents, state, folder, retire };
 }
 
 test("an account with work left on it does not change; with none, it pauses on this server, read back", async () => {
@@ -236,14 +243,33 @@ test("a profile Paseo does not list but its config still has is not called remov
   await scope.close();
 });
 
-test("a linked server: its profile is removed there, token and all", async () => {
-  const { scope, providers, retire } = await fixture();
+test("a linked server: its profile is removed there, token and all; its login does not show as one that went", async () => {
+  const { scope, home, providers, retire } = await fixture();
+  const data = `${home}/.local/share/mission`;
+  mkdirSync(data, { recursive: true });
+  const at = "2026-12-24T12:00:00.000Z";
+  const probe = { at, windows: [], failed: null };
+  const mine = { key: "tok:0123456789ab", on: { server: "lab", provider: "max", name: "Max" } };
+  const other = { key: "tok:ba9876543210", on: { server: "home", provider: "max", name: "Max" } };
+  writeFileSync(
+    `${data}/account-probes.json`,
+    JSON.stringify({
+      probes: [
+        { ...mine, ...probe },
+        { ...other, ...probe },
+      ],
+    }),
+  );
 
   expect(await retire({ server: "lab", id: "max", mode: "remove", wipe: false })).toEqual({
     kind: "done",
     said: "Removed from this server.",
   });
   expect(providers.lab).toEqual({});
+  expect(JSON.parse(readFileSync(`${data}/account-probes.json`, "utf8")).probes).toEqual([
+    { ...mine, ...probe, removed: true },
+    { ...other, ...probe },
+  ]);
   await scope.close();
 });
 

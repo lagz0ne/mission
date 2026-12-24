@@ -2,7 +2,7 @@ import { Outlet, type AnyRoute } from "@tanstack/react-router";
 import { expect, test } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 
-import { openAccounts, sizes, type Accounts } from "./accounts-place";
+import { fakeBook, openAccounts, sizes, type Accounts } from "./accounts-place";
 
 import "@/style.css";
 
@@ -121,6 +121,72 @@ test.skipIf(!import.meta.env.VITE_SHOT)("pictures of the list, one account and M
         await page.viewport(width, height);
         await one.atList();
         await shoot(one, theme + "-" + width);
+      }
+    }
+  } finally {
+    await one.close();
+  }
+});
+
+/** the fake book with three token logins that went from the servers' answers, and one whose server the probes missed */
+function bookWithKept() {
+  const book = fakeBook();
+  const room = {
+    left: 62,
+    resetsAt: "",
+    source: "probe" as const,
+    at: new Date(Date.now() - 180 * 60_000).toISOString(),
+  };
+  const kept = [
+    {
+      key: "tok:0123456789ab",
+      name: "Night",
+      room: { ...room, missed: { kind: "silent" as const, servers: "Harbor" } },
+    },
+    {
+      key: "tok:ba9876543210",
+      name: "Claude (ba98…)",
+      room: { ...room, left: 4, missed: { kind: "nowhere" as const } },
+    },
+    {
+      key: "tok:222222222222",
+      name: "Refused",
+      room: { ...room, failed: { why: "request failed: status 403", at: room.at } },
+    },
+  ];
+  const [ann, ...rest] = book.logins;
+  if (!ann) throw new Error("missing fixture");
+
+  const missed = { kind: "silent" as const, servers: "Loft" };
+  return { ...book, kept, logins: [{ ...ann, room: { ...ann.room, missed } }, ...rest] };
+}
+
+test("a login with no new number keeps its last one with its age and says why, at 390 and 1400", async () => {
+  const one = await openAccounts({ book: bookWithKept() });
+
+  try {
+    for (const [width, height] of sizes) {
+      await page.viewport(width, height);
+      await one.atList();
+      expect(one.element.scrollWidth).toBeLessThanOrEqual(width);
+      for (const name of ["Night", "Claude (ba98…)", "12% left"]) {
+        const { height: tall } = one.rowOf(name).getBoundingClientRect();
+        expect(tall).toBeGreaterThanOrEqual(56);
+        expect(tall).toBeLessThan(64);
+      }
+
+      const said = (name: string) => one.rowOf(name).textContent;
+      expect(said("Night")).toBe("Night3 h ago · Harbor did not answer62% left");
+      expect(said("Claude (ba98…)")).toBe("Claude (ba98…)3 h ago · Token on no machine4% left");
+      // a refused login keeps the words it has
+      expect(said("Refused")).toBe("Refused3 h ago62% leftSign in again");
+      expect(said("12% left")).toBe("ann@example.com8 min ago · Loft did not answer12% left");
+
+      // the one still on a server opens its page; the others have none, so they are no target
+      expect(one.rowOf("12% left").tagName).toBe("A");
+      expect(one.rowOf("Night").tagName).toBe("DIV");
+      if (import.meta.env.VITE_SHOT) {
+        await page.screenshot({ path: `../../.shots/accounts-kept-${width}.png` });
       }
     }
   } finally {

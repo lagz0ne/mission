@@ -21,7 +21,7 @@ import {
   probesLive,
   probeSchedule,
 } from "@/paseo/account-probe.server";
-import { type Probe, probeKeep, probeNext } from "@/paseo/account-probes.server";
+import { forgetLogin, type Probe, probeKeep, probeNext } from "@/paseo/account-probes.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
 
 import { fakeLink } from "./browser/paseo-side";
@@ -106,10 +106,8 @@ async function side() {
     method === "getDaemonConfig" && slow.has(server)
       ? new Promise((done) => hung.add(() => done(null)))
       : null;
-  const directory = {
-    self: { serverId: "home", label: "Home" },
-    hosts: [{ serverId: "srv_a", label: "Box A", status: "online", enabled: true }],
-  };
+  const box = { serverId: "srv_a", label: "Box A", status: "online", enabled: true };
+  const directory = { self: { serverId: "home", label: "Home" }, hosts: [box] };
   // the answers that come before the server's own: the host list, and a config that does not read
   const before = (method: string, server: string) => {
     if (method === "listHosts") return directory;
@@ -193,6 +191,8 @@ async function side() {
     calls,
     slow,
     garbled,
+    /** the host, as this daemon lists it */
+    box,
     file: `${state}/account-probes.json`,
     probe: (server: string, provider: string) =>
       scope.run(accountProbe, { input: { server, provider } }),
@@ -446,6 +446,138 @@ test.each([
     });
   } finally {
     await scope.close();
+    await made.close();
+  }
+});
+
+/** A token login's key, as the book and the files name it. */
+const keyOf = (token: string) => `tok:${hex(token)}`;
+
+/** The two windows of the probes in these tests, at 30 % and 10 %. */
+const last = {
+  left: 70,
+  resetsAt: new Date(resetsIn(3) * 1000).toISOString(),
+  source: "probe",
+  at: "2026-12-21T12:00:00.000Z",
+};
+
+test("a server that does not answer: its login keeps its last number and time, and names the server", async () => {
+  const made = await side();
+  try {
+    made.replies["tok-test-h"] = { status: 200, headers: unified(0.3, 0.1) };
+    expect((await made.probe("srv_a", "tokH")).kind).toBe("probed");
+    expect((await made.book()).kept).toBeUndefined();
+
+    const up = made.servers.srv_a;
+    if (!up) throw new Error("missing fixture");
+    made.servers.srv_a = "throw";
+    made.clock.advance(40 * 60_000);
+    const silent = { kind: "silent", servers: "Box A" };
+    const kept = [{ key: keyOf("tok-test-h"), name: "tokH", room: { ...last, missed: silent } }];
+    let book = await made.book();
+    expect(book.kept).toEqual(kept);
+    // it is no login of the list: no move, pause or remove can take it
+    expect(book.logins.some((one) => one.key === keyOf("tok-test-h"))).toBe(false);
+
+    // the same when the link says the host is offline, so nothing asks it
+    made.box.status = "offline";
+    expect((await made.book()).kept).toEqual(kept);
+
+    // it answers again: a login of the list, with no reason
+    made.box.status = "online";
+    made.servers.srv_a = up;
+    book = await made.book();
+    expect(book.kept).toBeUndefined();
+    expect(book.logins.find((one) => one.key === keyOf("tok-test-h"))?.room).toEqual(last);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a token on no machine now: its login keeps its last number and says so, for a week", async () => {
+  const made = await side();
+  try {
+    made.replies["tok-test-b"] = { status: 200, headers: unified(0.3, 0.1) };
+    expect((await made.probe("home", "tokB")).kind).toBe("probed");
+    await made.book();
+
+    // another token took its place in the config
+    const home = made.servers.home;
+    if (!home || home === "throw") throw new Error("missing fixture");
+    home.providers.tokB = { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-new" } };
+    made.clock.advance(40 * 60_000);
+    const key = keyOf("tok-test-b");
+    const kept = [{ key, name: "tokB", room: { ...last, missed: { kind: "nowhere" } } }];
+    const book = await made.book();
+    expect(book.kept).toEqual(kept);
+    expect(JSON.stringify(book) + readFileSync(made.file, "utf8")).not.toContain("tok-test-");
+
+    // a probe from before this release did not keep where: the short hash names it
+    const { probes } = JSON.parse(readFileSync(made.file, "utf8"));
+    writeFileSync(
+      made.file,
+      JSON.stringify({ probes: probes.map((one: Probe) => ({ ...one, on: undefined })) }),
+    );
+    expect((await made.book()).kept?.[0]?.name).toBe(`Claude (${key.slice(4, 8)}…)`);
+
+    // a server that did not answer may hold it: Mission does not say that no machine has it
+    made.box.status = "offline";
+    expect((await made.book()).kept?.[0]?.room.missed).toEqual({
+      kind: "silent",
+      servers: "Box A",
+    });
+    made.box.status = "online";
+
+    // its longest window is over: the number says nothing more
+    made.clock.advance(7 * 24 * 3600_000);
+    expect((await made.book()).kept).toBeUndefined();
+  } finally {
+    await made.close();
+  }
+});
+
+test("a refused login keeps its words when its token goes; one Mission took off does not come back", async () => {
+  const made = await side();
+  try {
+    await made.probe("home", "tokB");
+    await made.probe("home", "tokC");
+    made.replies["tok-test-b"] = { status: 403, headers: {} };
+    await made.probe("home", "tokB");
+    await made.book();
+
+    const home = made.servers.home;
+    if (!home || home === "throw") throw new Error("missing fixture");
+    delete home.providers.tokB;
+    delete home.providers.tokC;
+    home.entries = home.entries.filter((one) => one !== "tokB" && one !== "tokC");
+    await made.scope.run(forgetLogin, { input: { server: "home", provider: "tokC" } });
+
+    const { kept } = await made.book();
+    expect(kept?.map((one) => one.name)).toEqual(["tokB"]);
+    expect(kept?.[0]?.room).toMatchObject({ failed: { why: "request failed: status 403" } });
+    expect(kept?.[0]?.room.missed).toBeUndefined();
+  } finally {
+    await made.close();
+  }
+});
+
+test("a server the schedule could not read: its login says so until a pass reads it", async () => {
+  const made = await side();
+  try {
+    made.replies["tok-test-h"] = { status: 200, headers: unified(0.3, 0.1) };
+    await made.probe("srv_a", "tokH");
+    const room = async () =>
+      (await made.book()).logins.find((one) => one.key === keyOf("tok-test-h"))?.room;
+
+    made.clock.advance(PROBE_EVERY);
+    made.garbled.add("srv_a");
+    await made.scope.run(probeRound, {});
+    made.garbled.clear();
+    expect(await room()).toEqual({ ...last, missed: { kind: "silent", servers: "Box A" } });
+
+    await made.scope.run(probeRound, {});
+    expect((await room())?.missed).toBeUndefined();
+  } finally {
     await made.close();
   }
 });

@@ -223,7 +223,15 @@ export type LoginRoom = {
   at: string;
   /** a token login whose last probe failed: why (a status code, never the token), and when; the room is the last good one */
   failed?: { why: string; at: string };
+  /** a token login with no new number, though no probe was refused: why; the room is the last good one */
+  missed?: RoomMissed;
 };
+
+/** Why a token login has no new number: its servers (their names) did not answer, or no machine holds its token now. */
+export type RoomMissed = { kind: "silent"; servers: string } | { kind: "nowhere" };
+
+/** A token login no server shows now, with its last number. No login of the list: nothing can move or remove it. */
+export type KeptLogin = { key: string; name: string; room: LoginRoom };
 
 /** One token login to probe now: the server it is on and its profile there. */
 export const probeAsk = z.object({ server: z.string().check(z.minLength(1)), provider: id });
@@ -274,6 +282,8 @@ export type Login = {
 export type LoginBook = {
   kind: "read";
   logins: Login[];
+  /** The token logins that went from every server's answer, each with why; left out when there is none. */
+  kept?: KeptLogin[];
   /** Local gh login names only, on the read-only page. */
   github?: string[];
   servers: { server: string; name: string; note: string }[];

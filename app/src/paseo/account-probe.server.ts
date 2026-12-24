@@ -7,6 +7,7 @@ import {
   probeKeep,
   probeRoom,
   probesFile,
+  probesMissed,
   probesRead,
   type Probe,
   type ProbeWindow,
@@ -170,6 +171,7 @@ const configSaid = z.object({
         z.string(),
         z.object({
           extends: z.optional(z.string()),
+          label: z.optional(z.string()),
           enabled: z.optional(z.boolean()),
           env: z.optional(z.record(z.string(), z.string())),
         }),
@@ -286,7 +288,8 @@ export const tokenIn = operation({
     const secret = secretOf.run({ input: { ...kept, ...env } });
     if (secret.kind === "token") {
       const key = printOf.run({ input: { prefix: "tok", secret: secret.secret } });
-      return { kind: "token", token: secret.secret, key } as const;
+      const name = set.label?.trim() || input.provider;
+      return { kind: "token", token: secret.secret, key, name } as const;
     }
 
     const why = tokenWhy.run({ input: { home, base, env, secret: secret.kind } });
@@ -334,7 +337,7 @@ export const probeExecute = operation({
       input: read,
       clock,
     }: {
-      input: { key: string; token: string; scheduled?: boolean };
+      input: { key: string; token: string; scheduled?: boolean; on?: Probe["on"] };
       clock: { currentTimeMillis: () => number };
     },
   ): Promise<ProbeAnswer> => {
@@ -349,7 +352,7 @@ export const probeExecute = operation({
     const probe = async (): Promise<ProbeAnswer> => {
       const path = probesFile.run();
       const error = await probeKeep.run({
-        input: { path, key: read.key, at, outcome: { kind: "pending" } },
+        input: { path, key: read.key, at, outcome: { kind: "pending", on: read.on } },
       });
       if (read.scheduled && (!path || error)) {
         return { kind: "refused", why: "Could not save the scheduled attempt" };
@@ -387,7 +390,8 @@ export const probeOne = operation({
     const read = await probeToken.run({ input });
     if (read.kind === "refused") return { kind: "refused", why: read.why };
 
-    return probeExecute.run({ input: { key: read.key, token: read.token } });
+    const on = { ...input, name: read.name };
+    return probeExecute.run({ input: { key: read.key, token: read.token, on } });
   },
 });
 
@@ -425,16 +429,25 @@ const probeReady = operation({
 /** Each enabled token login listed by Accounts, once across all online servers. */
 export const probesDue = operation({
   label: "paseo.accounts.probe.due",
-  depends: { link, targetsOf, configWithin, tokenIn, probesFile, probesRead, probeReady },
+  depends: {
+    link,
+    targetsOf,
+    configWithin,
+    tokenIn,
+    probesFile,
+    probesRead,
+    probeReady,
+    probesMissed,
+  },
   run: async (
-    { link, targetsOf, configWithin, tokenIn, probesFile, probesRead, probeReady },
+    { link, targetsOf, configWithin, tokenIn, probesFile, probesRead, probeReady, probesMissed },
     { clock }: { clock: { currentTimeMillis: () => number } },
   ) => {
     const servers = targetsOf.run({ input: await link.call("listHosts", []).catch(() => null) });
     const probes = await probesRead.run({ input: probesFile.run() });
     const now = clock.currentTimeMillis();
 
-    // each server's daemon config once in this pass; one that fails or is slow is left out of it
+    // each server's daemon config once in this pass; one that fails or is slow is left out of it, and Accounts says so
     const snapshots = await Promise.all(
       servers
         .filter((one) => one.id !== "")
@@ -443,6 +456,11 @@ export const probesDue = operation({
           providers: await configWithin.run({ input: { server: one.server, listed: true } }),
         })),
     );
+    for (const { id, providers } of snapshots) {
+      if (providers === null) probesMissed.set(id, now);
+      else probesMissed.delete(id);
+    }
+
     const places = snapshots.flatMap(({ server, id, providers }) =>
       providers === null
         ? []
@@ -467,7 +485,9 @@ export const probesDue = operation({
       keys.add(token.key);
       const one = probes.find((probe) => probe.key === token.key);
       const due = probeReady.run({ input: { key: token.key, one, now } });
-      return due ? [{ server, provider, key: token.key, token: token.token }] : [];
+      const { name } = token;
+
+      return due ? [{ server, provider, key: token.key, token: token.token, name }] : [];
     });
   },
 });
@@ -481,12 +501,14 @@ export const probeRound = operation({
   depends: { probesDue, probeExecute, probeReady, probesRead, probesFile },
   run: async ({ probesDue, probeExecute, probeReady, probesRead, probesFile }, { clock }) => {
     const said: { server: string; provider: string; answer: ProbeAnswer }[] = [];
-    for (const { server, provider, key, token } of await probesDue.run()) {
+    for (const { server, provider, key, token, name } of await probesDue.run()) {
       // Another server may have probed this login while this round waited on an earlier one.
       const saved = await probesRead.run({ input: probesFile.run() });
       const one = saved.find((probe) => probe.key === key);
       if (!probeReady.run({ input: { key, one, now: clock.currentTimeMillis() } })) continue;
-      const answer = await probeExecute.run({ input: { key, token, scheduled: true } });
+
+      const on = { server, provider, name };
+      const answer = await probeExecute.run({ input: { key, token, scheduled: true, on } });
       said.push({ server, provider, answer });
     }
     return said;

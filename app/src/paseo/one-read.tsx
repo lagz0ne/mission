@@ -29,7 +29,7 @@ export function Reading({
   /** the machine, before the age, when two rows have one name */
   where?: string;
 }) {
-  const { left, at, resetsAt, failed } = room;
+  const { left, at, resetsAt, failed, missed } = room;
   const read = Date.parse(at);
   const timestamp = useRef<HTMLSpanElement>(null);
   const issue = () => {
@@ -39,6 +39,12 @@ export function Reading({
       : "Try again later";
   };
   const problem = issue();
+  // why there is no new number, after the last one's age
+  const reason = () => {
+    if (!missed) return "";
+    return missed.kind === "silent" ? missed.servers + " did not answer" : "Token on no machine";
+  };
+  const why = reason();
   const color = () =>
     left === 0 ? "text-signal-text" : left !== null && left < 25 ? "text-working" : "";
 
@@ -80,9 +86,10 @@ export function Reading({
               const now = Date.now();
               const minutes = Math.floor((now - read) / 60_000);
 
-              node.textContent = [where, back(now) || age(now)].filter(Boolean).join(" · ");
+              const when = why ? age(now) : back(now) || age(now);
+              node.textContent = [where, when, why].filter(Boolean).join(" · ");
               number.textContent = minutes < 0 ? "Not known" : Math.round(left) + "% left";
-              const old = Boolean(failed) || minutes >= 60 || Date.parse(resetsAt) <= now;
+              const old = Boolean(failed ?? missed) || minutes >= 60 || Date.parse(resetsAt) <= now;
 
               // the number and its bar fade together; a "Sign in again" under them stays bright
               number.classList.toggle("opacity-60", old);
@@ -171,6 +178,12 @@ export const accountRows = resource({
           one.places.some((place) => place.signedIn === false || place.check?.ok === false);
         return signedIn || reading || used || failed;
       },
+      /** the essential accounts by service; Claude has a card also when only a kept reading is left of it */
+      cards: (book: LoginBook) => {
+        const cards = Map.groupBy(book.logins.filter(rows.essential), (one) => one.harness);
+        if (book.kept?.length && !cards.has("claude")) cards.set("claude", []);
+        return cards;
+      },
       nameOf: (one: Login, vendor: string) => {
         const own =
           one.places.find((place) => place.signInLabel)?.signInLabel ||
@@ -211,9 +224,13 @@ export const accountRows = resource({
 });
 
 export function ReadAccounts({ book }: { book: LoginBook }) {
-  const { essential, nameOf } = useResource(accountRows);
-  const rows = Map.groupBy(book.logins.filter(essential), (one) => one.harness);
-  const services = [...rows].map(([harness, logins]) => {
+  const { cards, nameOf } = useResource(accountRows);
+  // a token login that went from every server's answer stays in Claude's card: it has no page, so it is no target
+  const kept = (book.kept ?? []).map((one): Line => ({
+    key: one.key,
+    content: <Reading room={one.room} name={one.name} />,
+  }));
+  const services = [...cards(book)].map(([harness, logins]) => {
     const vendor = vendors[harness] ?? harness;
     const named = logins
       .sort((a, b) => (b.room.left ?? -1) - (a.room.left ?? -1))
@@ -222,23 +239,25 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
     const seen = new Map<string, number>();
     return {
       vendor,
-      accounts: named.map(({ one, name }): Line => {
-        const count = (seen.get(name) ?? 0) + 1;
-        seen.set(name, count);
-        const shown = count > 1 ? name + " (" + count + ")" : name;
+      accounts: named
+        .map(({ one, name }): Line => {
+          const count = (seen.get(name) ?? 0) + 1;
+          seen.set(name, count);
+          const shown = count > 1 ? name + " (" + count + ")" : name;
 
-        // a sign-in that Paseo says expired or was refused asks for a new sign-in, as a failed reading does
-        const refused = !one.room.failed && one.places.some((place) => place.signedIn === false);
-        const room = refused
-          ? { ...one.room, failed: { why: "expired", at: one.room.at } }
-          : one.room;
-        // the whole row opens the account; one that asks for a sign-in opens it with its sign-in shown
-        return {
-          key: one.key,
-          link: { to: "/accounts/$login", params: { login: one.key } },
-          content: <Reading room={room} name={shown} />,
-        };
-      }),
+          // a sign-in that Paseo says expired or was refused asks for a new sign-in, as a failed reading does
+          const refused = !one.room.failed && one.places.some((place) => place.signedIn === false);
+          const room = refused
+            ? { ...one.room, failed: { why: "expired", at: one.room.at } }
+            : one.room;
+          // the whole row opens the account; one that asks for a sign-in opens it with its sign-in shown
+          return {
+            key: one.key,
+            link: { to: "/accounts/$login", params: { login: one.key } },
+            content: <Reading room={room} name={shown} />,
+          };
+        })
+        .concat(harness === "claude" ? kept : []),
     };
   });
   if (book.github?.length) {

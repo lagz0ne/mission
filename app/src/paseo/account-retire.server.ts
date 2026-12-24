@@ -2,6 +2,7 @@ import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { AccountEntry } from "./account-contract";
+import { forgetLogin } from "./account-probes.server";
 import type { AccountRetired, RetireAsk } from "./account-retire-contract";
 import { accountInventory, busy, type Lead, type Settings } from "./accounts.server";
 import { link } from "./bridge.server";
@@ -140,11 +141,14 @@ export const foldersOf = operation({
   },
 });
 
-/** The change written, then read back: what the read says decides, also when Paseo's answer did not come. */
+/**
+ * The change written, then read back: what the read says decides, also when Paseo's answer did not come. A login the
+ * human removed does not show in Accounts as one that went missing.
+ */
 export const retireWrite = operation({
   label: "accounts.retire.write",
-  depends: { link, retireKept },
-  run: async ({ link, retireKept }, { input }: { input: { ask: RetireAsk } }) => {
+  depends: { link, retireKept, forgetLogin },
+  run: async ({ link, retireKept, forgetLogin }, { input }: { input: { ask: RetireAsk } }) => {
     const { server, id, mode } = input.ask;
     const patch =
       mode === "remove" ? { removeProviders: [id] } : { providers: { [id]: { enabled: false } } };
@@ -154,6 +158,9 @@ export const retireWrite = operation({
     );
 
     const kept = await retireKept.run({ input });
+    if (mode === "remove" && kept === "yes") {
+      await forgetLogin.run({ input: { server, provider: id } });
+    }
     return { kept, error };
   },
 });

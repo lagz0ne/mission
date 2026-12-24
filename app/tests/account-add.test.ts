@@ -921,6 +921,29 @@ test("Replace token: a token that runs on another server, or on another profile 
   }
 });
 
+test("Replace token: the login of the token before does not show as one that went", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  const work = made.folder("claude-work");
+  mkdirSync(work, { recursive: true });
+  made.providers.home = {
+    "claude-work": { extends: "claude", env: { CLAUDE_CONFIG_DIR: work } },
+  };
+  const data = `${made.home}/.local/share/mission`;
+  mkdirSync(data, { recursive: true });
+  const at = "2026-12-24T12:00:00.000Z";
+  const on = { server: "home", provider: "claude-work", name: "work" };
+  const probe = { key: "tok:0123456789ab", at, windows: [], on, failed: null };
+  writeFileSync(`${data}/account-probes.json`, JSON.stringify({ probes: [probe] }));
+
+  const env = daemonEnv({ HOME: made.home, MISSION_CONFIG: `${made.home}/config.json` });
+  const input = { id: "claude-work", token: TOKEN };
+  expect(await made.scope.run(tokenReplace, { input, tags: [env] })).toEqual({ kind: "saved" });
+  expect(JSON.parse(readFileSync(`${data}/account-probes.json`, "utf8")).probes).toEqual([
+    { ...probe, removed: true },
+  ]);
+  await made.scope.close();
+});
+
 test("two adds of one name at once on a linked server make two profiles", async () => {
   const made = await servers({ home: {}, lab: {} });
   const add = (secret: string) =>

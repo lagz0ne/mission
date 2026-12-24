@@ -8,13 +8,21 @@ import { configOf } from "@/board/page.server";
 
 import type {
   AccountEntry,
+  KeptLogin,
   Login,
   LoginPlace,
   LoginBook,
   LoginRoom,
   LoginStatus,
+  RoomMissed,
 } from "./account-contract";
-import { probeRoom, probesFile, probesRead } from "./account-probes.server";
+import {
+  type Probe,
+  probeRoom,
+  probesFile,
+  probesMissed,
+  probesRead,
+} from "./account-probes.server";
 import { accountInventory, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
 import { type AccountCheck, paseoApi } from "./contract";
@@ -895,6 +903,128 @@ export const seenWrite = operation({
   },
 });
 
+/** How long a login that went keeps its last number: its longest window, 7 days, is over then. */
+const KEPT_MS = 7 * 24 * 60 * 60_000;
+
+/** A refused sign-in, as a probe says it: it keeps its own words. */
+const refusedProbe = /^request failed: status (401|403)$/;
+
+/** The servers of one read: each one's name by its id, the ones that answered, and the linked ones that did not. */
+export const serversOf = operation({
+  label: "paseo.accounts.book.servers",
+  run: (
+    _,
+    {
+      input: { read, directory },
+    }: {
+      input: {
+        read: readonly { server: string; name: string; note: string }[];
+        directory: z.infer<typeof directorySaid> | undefined;
+      };
+    },
+  ) => {
+    const hosts = (directory?.hosts ?? []).flatMap(({ serverId, label, enabled }) =>
+      serverId === null ? [] : [{ server: serverId, name: label || serverId, enabled }],
+    );
+    const names = new Map([...hosts, ...read].map((one) => [one.server, one.name]));
+
+    const answered = new Set(read.filter((one) => one.note === "").map((one) => one.server));
+    const asked = [...read, ...hosts.filter((one) => one.enabled)].map((one) => one.server);
+    const silent = new Set(asked.filter((one) => !answered.has(one)));
+    return { names, answered, silent };
+  },
+});
+
+type Servers = ReturnType<typeof serversOf.run>;
+
+/**
+ * Why no server shows a token now. The servers that had it last and did not answer; else any server that did not
+ * answer (the token may be there: Mission does not say it is nowhere); else it is on no machine.
+ */
+export const missedWhy = operation({
+  label: "paseo.accounts.book.missed",
+  run: (
+    _,
+    { input: { had, servers } }: { input: { had: readonly string[]; servers: Servers } },
+  ): RoomMissed => {
+    const { names, answered, silent } = servers;
+    const known = [...new Set(had)].filter((one) => names.has(one) && !answered.has(one));
+    const out = known.length ? known : [...silent];
+    return out.length
+      ? { kind: "silent", servers: out.map((one) => names.get(one) ?? one).join(", ") }
+      : { kind: "nowhere" };
+  },
+});
+
+/** A token login by the name of the profile it was on: "Claude on <server>" for Claude's own; none known: its hash. */
+export const keptName = operation({
+  label: "paseo.accounts.book.kept.name",
+  run: (
+    _,
+    {
+      input: { key, on, names },
+    }: { input: { key: string; on: Partial<NonNullable<Probe["on"]>>; names: Servers["names"] } },
+  ) => {
+    const name = on.name ?? on.provider;
+    if (!name) return `Claude (${key.slice(4, 8)}…)`;
+    if (name.toLowerCase() !== "claude") return name;
+    return "Claude on " + (names.get(on.server ?? "") ?? on.server);
+  },
+});
+
+/** The token logins with a number that no server shows now: each with its last number, its time, and why. */
+export const keptLogins = operation({
+  label: "paseo.accounts.book.gone",
+  depends: { probeRoom, missedWhy, keptName },
+  run: (
+    { probeRoom, missedWhy, keptName },
+    {
+      input: { probes, shown, seen, servers, now },
+    }: {
+      input: {
+        probes: readonly Probe[];
+        /** the keys of the logins the servers show now */
+        shown: ReadonlySet<string>;
+        seen: readonly Seen[];
+        servers: Servers;
+        now: number;
+      };
+    },
+  ): KeptLogin[] =>
+    probes
+      .filter((one) => !one.removed && !shown.has(one.key) && now - Date.parse(one.at) < KEPT_MS)
+      .map((probe) => {
+        const { key } = probe;
+        const places = seen.filter((one) => one.key === key);
+        const on = probe.on ?? places[0] ?? {};
+        const had = [...(probe.on ? [probe.on] : []), ...places].map((one) => one.server);
+
+        const room = probeRoom.run({ input: { probe, now, measured: true } });
+        const refused = refusedProbe.test(room.failed?.why ?? "");
+        const missed = refused ? {} : { missed: missedWhy.run({ input: { had, servers } }) };
+        const name = keptName.run({ input: { key, on, names: servers.names } });
+        return { key, name, room: { ...room, ...missed } };
+      }),
+});
+
+/** Token logins the servers show, though the last pass of the probes could not read any of their servers: it says so. */
+const withMissed = operation({
+  label: "paseo.accounts.book.unread",
+  depends: { probesMissed },
+  run: ({ probesMissed }, { input: logins }: { input: Login[] }): Login[] =>
+    logins.map((login) => {
+      const { room, places } = login;
+      if (room.source !== "probe" || room.failed) return login;
+
+      const on = places.filter((one) => one.enabled);
+      const missed = (one: LoginPlace) => (probesMissed.get(one.server) ?? 0) > Date.parse(room.at);
+      if (!on.length || !on.every(missed)) return login;
+
+      const servers = [...new Set(on.map((one) => one.serverName))].join(", ");
+      return { ...login, room: { ...room, missed: { kind: "silent", servers } } };
+    }),
+});
+
 /**
  * Accounts as logins: this daemon's profiles and each online linked host's, one row for each login with its servers.
  * A server that fails or does not answer in time shows none, and says why; the others still show. A profile with no
@@ -915,6 +1045,9 @@ export const accountScan = operation({
     probesFile,
     probesRead,
     probeRoom,
+    serversOf,
+    keptLogins,
+    withMissed,
     accountChecks,
     withChecks,
     githubLogins,
@@ -933,6 +1066,9 @@ export const accountScan = operation({
       probesFile,
       probesRead,
       probeRoom,
+      serversOf,
+      keptLogins,
+      withMissed,
       accountChecks,
       withChecks,
       githubLogins,
@@ -982,7 +1118,21 @@ export const accountScan = operation({
     });
     const home = targets.find((one) => one.server === undefined)?.id ?? "";
     const checks = await accountChecks.run().catch(() => ({}));
-    const logins = withChecks.run({ input: { logins: merged, home, checks } });
+    const logins = withMissed.run({
+      input: withChecks.run({ input: { logins: merged, home, checks } }),
+    });
+
+    // the token logins with a number that went from every answer: with why, apart from the logins one can act on
+    const linked = directorySaid.safeParse(directory).data;
+    const kept = keptLogins.run({
+      input: {
+        probes: probed,
+        shown: new Set(placed.map((one) => one.key)),
+        seen: before,
+        servers: serversOf.run({ input: { read, directory: linked } }),
+        now: at,
+      },
+    });
     const book: LoginBook = {
       kind: "read",
       logins: measured
@@ -995,11 +1145,12 @@ export const accountScan = operation({
               ),
           )
         : logins,
+      ...(kept.length ? { kept } : {}),
       ...(measured ? { github: await githubLogins.run() } : {}),
       servers: read.map((one) => ({ server: one.server, name: one.name, note: one.note })),
       note,
     };
-    return { book, placed, directory: directorySaid.safeParse(directory).data };
+    return { book, placed, directory: linked };
   },
 });
 

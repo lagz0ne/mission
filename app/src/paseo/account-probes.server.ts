@@ -24,10 +24,21 @@ const probeKept = z.object({
   at: z.string(),
   windows: z.array(windowKept),
   pendingAt: z.optional(z.string()),
+  /** where its last probe read the token: the server's id, the profile's id there and its name */
+  on: z.optional(z.object({ server: z.string(), provider: z.string(), name: z.string() })),
+  /** Mission took it off its server on the human's word: it is not missing */
+  removed: z.optional(z.boolean()),
   failed: z.nullable(z.object({ why: z.string(), at: z.string() })),
 });
 
 export type Probe = z.infer<typeof probeKept>;
+
+/** What becomes of a login: a probe sent (and where its token is), read or failed; or Mission took it off its server. */
+export type ProbeOutcome =
+  | { kind: "read"; windows: ProbeWindow[] }
+  | { kind: "failed"; why: string }
+  | { kind: "pending"; on?: Probe["on"] }
+  | { kind: "removed" };
 
 const probesFileSaid = z.object({ probes: z.array(probeKept) });
 
@@ -96,11 +107,20 @@ export const probeLate = operation({
   },
 });
 
+/** A login as a probe of it goes out: when, and where its token is; on a server again, it is not removed. */
+const probeSent = operation({
+  label: "paseo.accounts.probes.sent",
+  run: (_, { input }: { input: { was: Probe; at: string; on: Probe["on"] } }): Probe => {
+    const { removed: _removed, ...was } = input.was;
+    return { ...was, pendingAt: input.at, on: input.on ?? was.on };
+  },
+});
+
 export const probeNext = operation({
   label: "paseo.accounts.probes.next",
-  depends: { probeLate },
+  depends: { probeLate, probeSent },
   run: (
-    { probeLate },
+    { probeLate, probeSent },
     {
       input,
     }: {
@@ -108,20 +128,22 @@ export const probeNext = operation({
         before: Probe[];
         key: string;
         at: string;
-        outcome:
-          | { kind: "read"; windows: ProbeWindow[] }
-          | { kind: "failed"; why: string }
-          | { kind: "pending" };
+        outcome: ProbeOutcome;
       };
     },
   ): Probe[] => {
     const { before, key, at, outcome } = input;
+    if (outcome.kind === "removed") {
+      return before.map((one) => (one.key === key ? { ...one, removed: true } : one));
+    }
+
     const was = before.find((one) => one.key === key) ?? { key, at: "", windows: [], failed: null };
     if (probeLate.run({ input: { was, at, good: outcome.kind === "read" } })) return before;
 
     // Record dispatch separately so it cannot refresh or invalidate the last good windows.
     if (outcome.kind === "pending") {
-      return [...before.filter((one) => one.key !== key), { ...was, pendingAt: at }];
+      const sent = probeSent.run({ input: { was, at, on: outcome.on } });
+      return [...before.filter((one) => one.key !== key), sent];
     }
 
     // a good read clears only a failure older than itself
@@ -131,8 +153,15 @@ export const probeNext = operation({
         ? { key, at, windows: outcome.windows, failed: newerFailure() }
         : { key, at: was.at, windows: was.windows, failed: { why: outcome.why, at } };
     if (was.pendingAt && was.pendingAt > at) next.pendingAt = was.pendingAt;
+    next.on = was.on;
     return [...before.filter((one) => one.key !== key), next];
   },
+});
+
+/** The servers the last pass of the schedule could not read, each with when: their logins got no new number. */
+export const probesMissed = resource({
+  label: "paseo.accounts.probes.missed",
+  factory: () => new Map<string, number>(),
 });
 
 /** One file write at a time in this server, so two probes never lose each other. */
@@ -168,10 +197,7 @@ export const probeKeep = operation({
         path: string;
         key: string;
         at: string;
-        outcome:
-          | { kind: "read"; windows: ProbeWindow[] }
-          | { kind: "failed"; why: string }
-          | { kind: "pending" };
+        outcome: ProbeOutcome;
       };
       random: { uuid: () => string };
     },
@@ -203,6 +229,26 @@ export const probeKeep = operation({
         (failed: unknown) =>
           `Could not keep the probe: ${failed instanceof Error ? failed.message : String(failed)}`,
       );
+  },
+});
+
+/**
+ * Mission took a profile's token off its server, or put another in its place, on the human's word: the login its last
+ * probe found there did not go missing. A probe of it on another server undoes this.
+ */
+export const forgetLogin = operation({
+  label: "paseo.accounts.probes.forget",
+  depends: { probesFile, probesRead, probeKeep },
+  run: async (
+    { probesFile, probesRead, probeKeep },
+    { input: { server, provider } }: { input: { server: string; provider: string } },
+  ) => {
+    const path = probesFile.run();
+    const probes = await probesRead.run({ input: path });
+    for (const { key, at, on } of probes) {
+      if (on?.server !== server || on.provider !== provider) continue;
+      await probeKeep.run({ input: { path, key, at, outcome: { kind: "removed" } } });
+    }
   },
 });
 
