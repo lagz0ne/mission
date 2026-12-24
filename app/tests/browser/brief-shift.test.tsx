@@ -175,9 +175,7 @@ test.each([
       router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug } }),
     );
     await frames();
-    expect(sections().slice(0, 2)).toEqual(
-      ["Facts", "Road"],
-    );
+    expect(sections().slice(0, 2)).toEqual(["Facts", "Road"]);
 
     // another screen (the brief gone), then this brief again: drawn at once, the workspaces still held
     await act(async () => router.navigate({ to: "/" }));
@@ -187,9 +185,7 @@ test.each([
       router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug } }),
     );
     await frames();
-    expect(sections().slice(0, 2)).toEqual(
-      ["Facts", "Road"],
-    );
+    expect(sections().slice(0, 2)).toEqual(["Facts", "Road"]);
   },
 );
 

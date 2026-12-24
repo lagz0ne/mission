@@ -179,7 +179,9 @@ test("scrolled up, the middle line and the line under it drawn taller at once mo
   // only some of the held lines drawn at last: the line over them kept its height
   const line = middleLine(scroller);
   const lower = line?.nextElementSibling;
-  if (!(line instanceof HTMLElement) || !(lower instanceof HTMLElement)) throw new Error("no lines in the middle");
+  if (!(line instanceof HTMLElement) || !(lower instanceof HTMLElement)) {
+    throw new Error("no lines in the middle");
+  }
   const under = lower.nextElementSibling;
   if (!under) throw new Error("no line under them");
   const before = under.getBoundingClientRect().top;
