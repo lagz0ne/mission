@@ -250,6 +250,8 @@ export const loginsNow: {
   book: LoginBook;
   /** the book a management read gets (accounts.book with management: true), when it differs: the real server's does */
   managed?: LoginBook;
+  /** the list's read (the overview, not management) fails, as a server out of reach does */
+  overviewFails?: boolean;
   /** each read asked of the test server */
   reads: number;
   /** a read waits on this before it answers, with the book as it was when asked */
@@ -267,6 +269,7 @@ const loginsSaid = operation({
     loginsNow.reads++;
     const book = (input.management && loginsNow.managed) || loginsNow.book;
     await loginsNow.wait();
+    if (!input.management && loginsNow.overviewFails) throw Error("out of reach");
     return book;
   },
 });

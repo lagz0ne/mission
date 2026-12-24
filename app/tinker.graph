@@ -94,6 +94,7 @@ accounts.move.set exits{busy,set} faults{} reads{accounts.move.draft.get} writes
 accounts.move.switch exits{value} faults{} reads{} writes{} calls{accounts.move.verify} uses{paseo.server.link} needs{await,given} tables{} tree{.then .catch if if accounts.move.verify ?:} own{3} depth{3} reach{2} weight{20}
 accounts.move.tick exits{ticked} faults{} reads{accounts.move.draft.get} writes{accounts.move.draft.set} calls{} uses{} needs{} tables{} tree{fn(?:(?:)) ?? .map .filter} own{5} depth{3} reach{0} weight{5}
 accounts.move.verify exits{value} faults{} reads{} writes{} calls{accounts.agents} uses{} needs{await,clock,given} tables{} tree{for(accounts.agents .some(&&) if)} own{4} depth{3} reach{1} weight{17}
+accounts.one.opens exits{apikey,subscription,token,value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{??(.find .find(.some))} own{0} depth{2} reach{0} weight{0}
 accounts.pair exits{value} faults{} reads{} writes{} calls{accounts.begin,accounts.verify} uses{accounts.sessions} needs{await,given} tables{} tree{if(accounts.begin) || if if if accounts.verify catch} own{6} depth{3} reach{5} weight{46}
 accounts.pick exits{detail,list} faults{} reads{} writes{accounts.open.set} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 accounts.place.menu exits{closed,open} faults{} reads{} writes{accounts.place.open.set} calls{} uses{} needs{} tables{} tree{?: ?:} own{2} depth{1} reach{0} weight{2}
@@ -1143,4 +1144,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{248} lines{58955}
+outside tests files{248} lines{59031}

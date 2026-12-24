@@ -185,6 +185,88 @@ test("a server row says Signed out and why a check failed", async () => {
   }
 });
 
+/** More by its own link: it draws, and reads the overview once, not on each draw */
+test("More opened by its link draws, with 3 reads at most", async () => {
+  const { loginsNow } = await import("./paseo-side");
+  loginsNow.reads = 0;
+  const one = await openAccounts({
+    book: overview(),
+    managed: management(),
+    from: "/accounts/manage",
+  });
+
+  try {
+    await expect.poll(() => one.main().textContent).toContain("Other accounts");
+    await new Promise((done) => setTimeout(done, 500));
+    expect(one.main().querySelector("h1")?.textContent).toBe("More");
+    expect(loginsNow.reads).toBeLessThanOrEqual(3);
+  } finally {
+    await one.close();
+  }
+});
+
+test("one list row that holds two logins of one e-mail: the one it does not open is in More", async () => {
+  const two = overview();
+  const row = two.logins[0]!;
+  two.logins = [{ ...row, places: [...row.places, place("home", "claude-2", { chats: 1 })] }];
+  const managed = management();
+  managed.logins = [
+    managed.logins[0]!,
+    login("sub:0b9a3c1d2e4f", "Second", [place("home", "claude-2", { signedIn: true })]),
+  ];
+  const one = await openAccounts({ book: two, managed });
+
+  try {
+    await one.atList();
+    await one.router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => one.main().textContent).toContain("Other accounts");
+    expect(one.rows().filter((each) => each.textContent?.includes("Second"))).toHaveLength(1);
+    expect(one.main().textContent).not.toMatch(/Claude(?! on)/);
+  } finally {
+    await one.close();
+  }
+});
+
+test("the list's read failed: More lists every account", async () => {
+  const { loginsNow } = await import("./paseo-side");
+  loginsNow.overviewFails = true;
+  const one = await openAccounts({
+    book: overview(),
+    managed: management(),
+    from: "/accounts/manage",
+  });
+
+  try {
+    await expect.poll(() => one.main().textContent).toContain("Other accounts");
+    const text = one.main().textContent ?? "";
+    for (const name of ["Claude on A", "Work"]) expect(text).toContain(name);
+    const home = one.rows().filter((row) => /Claude(?! on A)/.test(row.textContent ?? ""));
+    expect(home).toHaveLength(1);
+  } finally {
+    await one.close();
+  }
+});
+
+for (const [from, shows] of [
+  ["/accounts/claude-work", "Move work here"],
+  ["/accounts/mission/Orders", "Bun"],
+] as const) {
+  test("a reload of " + from + " draws it, with 3 reads at most", async () => {
+    const { loginsNow } = await import("./paseo-side");
+    loginsNow.reads = 0;
+    const one = await openAccounts({ from });
+
+    try {
+      await expect.poll(() => one.main().textContent).toContain(shows);
+      await new Promise((done) => setTimeout(done, 500));
+      expect(one.at()).toBe(from);
+      expect(loginsNow.reads).toBeLessThanOrEqual(3);
+    } finally {
+      await one.close();
+    }
+  });
+}
+
 /** the Accounts list's route, to hold its read */
 function listRoute(root: AnyRoute) {
   const all = (route: AnyRoute): AnyRoute[] => [

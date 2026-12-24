@@ -1,4 +1,4 @@
-import { resource } from "@tinkered/core";
+import { operation, type Operation, resource } from "@tinkered/core";
 import { useResource } from "@tinkered/react";
 import { useRef, type ReactNode } from "react";
 
@@ -106,13 +106,25 @@ type Line = { key: string; link?: RowLink; content: ReactNode };
 const indent = <span aria-hidden="true" className="w-5 shrink-0" />;
 
 /**
+ * Which login of the management book a list row opens: the one of its key, else the one with a place the overview
+ * keyed "<server>/<profile>". One rule for one account's page and for More.
+ */
+export const rowOpens = operation({
+  label: "accounts.one.opens",
+  run: (_, { input: { logins, key } }: Operation.Ctx<{ logins: readonly Login[]; key: string }>) =>
+    logins.find((one) => one.key === key) ??
+    logins.find((one) => one.places.some((place) => place.server + "/" + place.provider === key)),
+});
+
+/**
  * Only the essentials (the human, 12-24: "clean clutter ... keep only essentials"): an account shows when it has a
  * sign-in, a reading or work that uses it (a lead, a doer, a Project chat), or when it failed to sign in. The others
  * stay under Manage accounts. Each is named by its own label, else its service and machine: "Claude on Loft".
  */
 export const accountRows = resource({
   label: "accounts.one.rows",
-  factory: () => {
+  depends: { opens: rowOpens },
+  factory: ({ opens }) => {
     const rows = {
       essential: (one: Login) => {
         const signedIn = one.places.some((place) => place.signInLabel || place.signedIn === true);
@@ -131,18 +143,16 @@ export const accountRows = resource({
         return own || vendor + " on " + machines.join(", ");
       },
       /**
-       * Each login of the management book with no row in the list (the overview's essential ones), matched by place
-       * (server and profile): each account shows in exactly one of the two, the list or More.
+       * Each login of the management book no list row opens (the overview's essential rows): each account shows in
+       * exactly one of the two, the list or More, though one row can hold two logins of one e-mail.
        */
       others: (managed: readonly Login[], overview: readonly Login[]) => {
-        const listed = new Set(
+        const opened = new Set(
           overview
             .filter(rows.essential)
-            .flatMap((one) => one.places.map((place) => place.server + "/" + place.provider)),
+            .map((row) => opens.run({ input: { logins: managed, key: row.key } })),
         );
-        return managed.filter(
-          (one) => !one.places.some((place) => listed.has(place.server + "/" + place.provider)),
-        );
+        return managed.filter((one) => !opened.has(one));
       },
     };
     return rows;

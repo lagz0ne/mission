@@ -52,14 +52,17 @@ function Others({ logins }: { logins: readonly Login[] }) {
   const overview = useData(overviewBook);
   const read = useRun(readLogins);
 
-  const listed = overview.kind === "read" ? overview.logins : null;
+  const listed =
+    overview.kind === "read" ? overview.logins : overview.kind === "failed" ? [] : null;
   const rest = listed ? others(logins, listed) : [];
 
   return (
     <div
       className="contents"
       ref={(box) => {
-        if (box && overview.kind === "loading") read.run({ input: { overview: true } });
+        if (!box || overview.kind !== "loading" || !read.isIdle) return;
+
+        read.run({ input: { overview: true } });
       }}
     >
       {rest.length ? (

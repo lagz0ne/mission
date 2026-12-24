@@ -188,6 +188,7 @@ export async function openAccounts(
 
       probeNow.answer = before;
       delete loginsNow.managed;
+      delete loginsNow.overviewFails;
       delete document.documentElement.dataset.onePlace;
       document.documentElement.classList.remove("dark");
     },

@@ -15,7 +15,7 @@ import { RetireDialog } from "./account-retire-dialog";
 import { PlaceSheet, RollingSheet, UseFor } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
 import { Column, group, link, title } from "./one-live";
-import { Reading, vendors } from "./one-read";
+import { Reading, rowOpens, vendors } from "./one-read";
 import { Row, RowButton, RowEnd, RowOpen, RowText, type RowLink } from "./one-row";
 import { Vendor } from "./one-service";
 import { profileList } from "./profiles";
@@ -81,12 +81,11 @@ const mark = <span aria-hidden="true" className="w-5 shrink-0" />;
  */
 const accountPage = resource({
   label: "accounts.one.page",
-  factory: () => ({
+  depends: { opens: rowOpens },
+  factory: ({ opens }) => ({
     keyOf: (place: LoginPlace) => place.server + "/" + place.provider,
-    /** the login a row opened: by its key, else by a place the overview keyed "<server>/<profile>" */
-    find: (logins: readonly Login[], key: string) =>
-      logins.find((one) => one.key === key) ??
-      logins.find((one) => one.places.some((place) => place.server + "/" + place.provider === key)),
+    /** the login a row opened, by the rule More uses too */
+    find: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
     /**
      * A sign-in that failed (Paseo says it expired or was refused, or a usage read was refused), here or in the list's
      * row that holds one of its places: the list says "Sign in again" from that row.
