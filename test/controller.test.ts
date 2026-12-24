@@ -101,6 +101,7 @@ describe("controller", () => {
   });
 
   test("the environment: no line ends, no lead marks", () => {
+    expect(controllerEnv({ APP_STATE_DIR: "/app", APP_SECRET: "fake" })).toEqual({ APP_STATE_DIR: "/app" });
     expect(controllerEnv({ PATH: "/bin", XDG_DATA_HOME: "/d", MISSION_SHIP: "1", MISSION_X: "a\nb", PASEO_AGENT_ID: "x" })).toEqual({ PATH: "/bin", XDG_DATA_HOME: "/d" });
     expect(systemdArgs("u", ["/m"], {}, 7, 9)).toContain("--unit=u-controller-7-9");
   });

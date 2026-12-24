@@ -142,6 +142,7 @@ if (bad === "" && process.argv[2] === "daemon") {
     home: daemonHome,
     server: daemonServer,
     node: daemonNode,
+    dropEnv: raw.daemonDropEnv,
     // never Paseo's own default home, nor the home folder; any other home needs the mark mission daemon writes
     notOurs: [join(home, ".paseo"), liveHome, home],
     // the live daemon whose config start carries over: the paseoHome word, not PASEO_HOME (in a lead on Mission's

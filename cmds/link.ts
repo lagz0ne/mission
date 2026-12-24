@@ -54,6 +54,8 @@ export const paseoLink = resource({
           typeTerminal: p.typeTerminal,
           // accounts (mission/account-auto-rotation): a read the link does not keep, and a move that changes no read it keeps
           usage: p.usage,
+          providers: p.providers?.bind(p),
+          rotationProfiles: p.rotationProfiles?.bind(p),
           agentProviderBases: p.agentProviderBases,
           providerBases: p.providerBases,
           workspacePort: p.workspacePort,

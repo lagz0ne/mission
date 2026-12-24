@@ -503,3 +503,52 @@ test("the seam carries from the paseoHome word, not from PASEO_HOME", () => {
   expect(r.status).toBe(1);
   expect(r.stderr).toBe(`mission daemon: cannot carry ${join(d, "word", "config.json")}: not valid JSON\n`);
 });
+
+test("daemonDropEnv defaults to keeping every login on daemon start", async () => {
+  const env = { PATH: "/bin", CLAUDE_CODE_OAUTH_TOKEN: "one", ANTHROPIC_API_KEY: "two", ANTHROPIC_AUTH_TOKEN: "three" };
+  const f = fake({ ok: true, spawned: true, pid: 5, listen: "/s" });
+  expect(await daemonCmd(["start"], world(), { ...env }, io().io, f.run)).toBe(0);
+  expect(f.calls.length).toBeGreaterThan(1);
+  for (const call of f.calls) expect(call.env).toEqual(env);
+});
+
+test("daemonDropEnv removes only named shell logins on every start and leaves configured profiles alone", async () => {
+  const w = world(), from = join(w.server, "from");
+  mkdirSync(from);
+  const providers = { alternate: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "profile" } } };
+  writeFileSync(join(from, "config.json"), JSON.stringify({ agents: { providers } }));
+  for (const shell of ["one", "two", undefined]) {
+    const f = fake({ ok: true, spawned: true, pid: 5, listen: "/s" }), { o, io: i } = io();
+    const env = { PATH: "/bin", CLAUDE_CODE_OAUTH_TOKEN: shell, ANTHROPIC_API_KEY: "kept" };
+    const where = { ...w, unit: "mission-daemon", from, dropEnv: ["CLAUDE_CODE_OAUTH_TOKEN"] };
+    expect(await daemonCmd(["start"], where, env, i, f.run)).toBe(0);
+    expect(f.calls.length).toBeGreaterThan(1);
+    for (const call of f.calls) expect(call.env).toEqual({ PATH: "/bin", ANTHROPIC_API_KEY: "kept" });
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe(shell);
+    expect(o.err).toBe("");
+    expect(JSON.parse(readFileSync(join(w.home, "config.json"), "utf8")).agents.providers).toEqual(providers);
+  }
+});
+
+test("bad daemonDropEnv refuses before spawning and does not echo values", async () => {
+  for (const dropEnv of [null, "secret", ["CLAUDE_CODE_OAUTH_TOKN"], ["CLAUDE_CODE_OAUTH_TOKEN=secret"], [42], ["PATH"]]) {
+    const w = world(), f = fake({}), { o, io: i } = io();
+    const where = { ...w, dropEnv };
+    expect(await daemonCmd(["start"], where, { CLAUDE_CODE_OAUTH_TOKEN: "secret" }, i, f.run)).toBe(1);
+    expect(o.err).toContain("daemonDropEnv");
+    expect(o.err).not.toContain("secret");
+    expect(f.calls).toEqual([]);
+    expect(existsSync(w.home)).toBe(false);
+  }
+});
+
+test("the CLI reads daemonDropEnv from the selected config before starting anything", () => {
+  const w = world(), file = join(w.server, "config.json");
+  writeFileSync(file, JSON.stringify({ daemonDropEnv: ["bad=secret"], projects: {}, daemonServer: w.server }));
+  const r = spawnSync(process.execPath, [join(import.meta.dir, "..", "cmds", "mission.ts"), "daemon", "start"], {
+    encoding: "utf8", env: { HOME: w.home, MISSION_CONFIG: file, PATH: process.env.PATH ?? "", MISSION_DAEMON_NODE: "/no-such-node" },
+  });
+  expect(r.status).toBe(1);
+  expect(r.stderr).toContain("daemonDropEnv");
+  expect(r.stderr).not.toContain("secret");
+});
