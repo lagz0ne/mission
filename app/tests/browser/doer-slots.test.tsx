@@ -1,5 +1,7 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
-import { page as browser, userEvent } from "vite-plus/test/browser";
+import { cdp, page as browser, userEvent } from "vite-plus/test/browser";
+// the Playwright provider's types: they give cdp()'s session its send()
+import type {} from "vite-plus/test/browser-playwright";
 
 import { click, leg, memoryStore, mission, openMission } from "./mission-screen";
 
@@ -161,4 +163,77 @@ test("a card stays on its id as slots move, then closes on removal", async () =>
   await expect.poll(() => chat(element)).toBe(tools.id);
   await click(element.querySelector('[data-doer-main] [data-work-row="lead"]'));
   await expect.poll(() => chat(element)).toBeUndefined();
+});
+
+/** A slot's digits as drawn (a Range's rect of its text) against its square: the gaps on each side, its size. */
+const fit = (box: HTMLElement) => {
+  const range = document.createRange();
+  range.selectNodeContents(box);
+  const text = range.getBoundingClientRect();
+  const square = box.getBoundingClientRect();
+  return {
+    slot: box.textContent,
+    height: square.height,
+    width: square.width,
+    top: text.top - square.top,
+    bottom: square.bottom - text.bottom,
+    left: text.left - square.left,
+    right: square.right - text.right,
+  };
+};
+
+// the live app (the human, 12-24): the slot's digit sat on its square's lower border, cut by it. It is centred at 1x,
+// 2x and 3x, light and dark, for one digit and two; the card keeps its height
+test("a slot's digits sit in the middle of its square, one or two, at 1x, 2x and 3x, light and dark", async () => {
+  await browser.viewport(1440, 900);
+  const many = Array.from({ length: 10 }, (_, at) => ({
+    slug,
+    id: `d${at}`,
+    status: "idle",
+    created: `2026-12-23T1${at}:00:00Z`,
+  }));
+  const { element, close } = await openMission("/m/mission/tool-max", {
+    missions: [mission(slug, [leg("gym", "now")])],
+    leads: { [slug]: "idle" },
+    assigned: many,
+    store: memoryStore(),
+    fill: true,
+  });
+  onTestFinished(close);
+  await expect
+    .poll(() => element.querySelectorAll("[data-doer-slot]").length, { timeout: 10_000 })
+    .toBe(10);
+  const metrics = { width: 1440, height: 900, mobile: false };
+  onTestFinished(async () => {
+    document.documentElement.classList.remove("dark");
+    await cdp().send("Emulation.setDeviceMetricsOverride", { ...metrics, deviceScaleFactor: 1 });
+  });
+
+  for (const scale of [1, 2, 3]) {
+    await cdp().send("Emulation.setDeviceMetricsOverride", {
+      ...metrics,
+      deviceScaleFactor: scale,
+    });
+
+    for (const dark of [false, true]) {
+      document.documentElement.classList.toggle("dark", dark);
+
+      const all = [...element.querySelectorAll<HTMLElement>("[data-doer-slot]")].map(fit);
+      expect(all.map((one) => one.slot)).toContain("10");
+      for (const one of all) {
+        // in its square, and in its middle (half a pixel at most off)
+        expect(
+          Math.min(one.top, one.bottom, one.left, one.right),
+          JSON.stringify(one),
+        ).toBeGreaterThanOrEqual(0);
+        expect(Math.abs(one.top - one.bottom), JSON.stringify(one)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(one.left - one.right), JSON.stringify(one)).toBeLessThanOrEqual(0.5);
+        expect(one.height).toBe(10);
+      }
+      // one digit: a square; the card keeps its height
+      expect(all.find((one) => one.slot === "1")?.width).toBe(10);
+      const card = element.querySelector<HTMLElement>("[data-work-row=doer]");
+      expect(card?.getBoundingClientRect().height).toBe(28);
+    }
+  }
 });

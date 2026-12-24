@@ -1010,7 +1010,7 @@ function DoerRow({
             data-doer-slot={slot}
             className={cn(
               numberBox,
-              "absolute -right-0.5 -bottom-0.5 z-10 size-2.5 bg-card text-[8px] text-muted-foreground",
+              "absolute -right-0.5 -bottom-0.5 z-10 h-2.5 min-w-2.5 bg-card px-[1.5px] text-[8px]/none text-muted-foreground",
             )}
           >
             {slot}
