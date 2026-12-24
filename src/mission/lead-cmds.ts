@@ -448,6 +448,8 @@ ${rules.run({ input: m })}`;
   },
 });
 
+type HostLaunch = { m: Mission; name: string; fresh?: { goal: string; long: boolean; main: boolean } };
+
 /** start on another host (docs/research/hosts.md): the worktree of the project's clone there, made by that host's
  *  daemon through the host link, and the lead there with the mission tools over HTTP through the tunnel (its token in
  *  its session, never printed). A start that fails after the token is minted takes it back, and the lead too when the
@@ -455,7 +457,7 @@ ${rules.run({ input: m })}`;
 export const hostStart = operation({
   label: "lead.hostStart",
   depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, pickAccount, turnLimits, heartbeatOuts },
-  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; name: string; fresh?: { goal: string; long: boolean; main: boolean }; moved?: { from: string; branch: string; sha: string } }>): Promise<number> => {
+  run: async (d, { input, clock }: Operation.Ctx<HostLaunch & { attempt?: () => void; moved?: { from: string; branch: string; sha: string } }>): Promise<number> => {
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`;
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
     if (!await d.canHost.run({ input: name })) throw new Die(`a lead on another host needs a harness that takes a system prompt and an HTTP MCP server (${TAKES_SYSTEM.join(", ")}); the config's lead is ${c.lead}`);
@@ -472,7 +474,7 @@ export const hostStart = operation({
     let plan: HostLeadPlan;
     try { plan = await h.hostLead({ mission: key, project: m.p, host: name, taken: d.agentIndex.run().filter((x) => !x.bad && x.id7 !== "").map((x) => x.id7) }); }
     catch (err) { throw new Die(err instanceof Error ? err.message : String(err)); }
-    let made = "";
+    let made = "", workspace = "";
     const P = await d.paseo.get().open().catch(async (err: unknown) => { await plan.revoke(); throw err; });
     try {
       const branch = `m-${m.s}`;
@@ -566,14 +568,16 @@ export const hostStart = operation({
           fallback = account.fallback === true;
         }
       }
-      made = plan.agentId;
+      const mode = await startMode(T ?? P, w, provider, c.mode, fallback);
       let id = "";
-      // a fallback may be a harness that takes no system prompt: its first prompt carries the rules too
-      try { id = await P.run({ workspace: w, provider, mode: await startMode(T ?? P, w, provider, c.mode, fallback), thinking: fallback ? undefined : c.thinking, title: `m: ${key}`, labels, prompt: fallback ? catchUp + prompt : first, session }); }
+      workspace = w;
+      made = plan.agentId;
+      input.attempt?.();
+      try { id = await P.run({ workspace: w, provider, mode, thinking: fallback ? undefined : c.thinking, title: `m: ${key}`, labels, prompt: fallback ? catchUp + prompt : first, session }); }
       catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for ${key} on host ${name}`); }
       if (id !== plan.agentId) {
         // its token names the id Mission chose: a lead with another id could not use it
-        made = id;
+        if (validId(id)) made = id;
         throw new Die(`the daemon of host ${name} gave the lead id ${id}, not ${plan.agentId}: its token would not fit`);
       }
       await d.mtag.run({ input: { m, id, gen, prev, w } });
@@ -582,13 +586,58 @@ export const hostStart = operation({
       h.say(id);
       return 0;
     } catch (err) {
-      await plan.revoke();
-      // a lead the daemon there made (or may have made, when the run's answer was lost) goes too, as it has no tools
-      if (made !== "") {
-        const gone = await P.archiveAgent(made).then(() => true, () => false);
-        h.err(gone ? `mission: the lead ${made.slice(0, 7)} on host ${name} is archived, as the start did not finish\n` : `mission: the start did not finish; if host ${name} made the lead ${made.slice(0, 7)}, archive it there (its token is taken back)\n`);
+      if (!made) { await plan.revoke(); throw err; }
+      // A lost reply leaves no agent-to-host mapping in the merged port. Never let
+      // its default route archive an agent on the home daemon instead.
+      let target: PaseoPort | undefined;
+      try { target = P.host ? await P.host(plan.serverId) : P; } catch { /* keep the remote reservation */ }
+      if (made !== plan.agentId) {
+        // Do not archive an unrelated ID from a malformed reply.
+        const returned = made;
+        made = plan.agentId;
+        try {
+          const rows = await target?.agents("all");
+          if (rows?.some(a => a.id === returned && a.workspaceId === workspace && a.labels?.role === "lead" &&
+              a.labels.project === m.p && a.labels.mission === m.s)) made = returned;
+        } catch { /* only the requested ID is safe to archive */ }
       }
+      const issues: string[] = [];
+      // Preserve a retry guard before revoking the token. Migration has its own
+      // parked source and rollback protocol. New and start both use placedLaunch.
+      let parked = false;
+      if (input.attempt && h.park) {
+        try { h.park(key, { agentId: made, serverId: plan.serverId, name }); parked = true; }
+        catch {
+          issues.push("could not record the uncertain lead");
+          // A held token is disabled and blocks another start even if parking failed.
+          try { h.holdLeads?.(key); } catch { issues.push("could not hold the token"); }
+        }
+      }
+      try { await plan.revoke(); } catch { issues.push("could not revoke the token"); }
+      let gone = false;
+      try { if (target) gone = !!(await target.archiveAgent(made)); } catch { /* still uncertain */ }
+      if (gone && parked) {
+        try { h.unpark?.(made); } catch { issues.push("could not clear the parked lead"); }
+      }
+      if (!gone) issues.push("could not confirm archive");
+      h.err(`mission: the start of ${key} on host ${name} did not finish. Lead ${made.slice(0, 7)}: ${issues.length ? issues.join(", ") + ". Check that host before retrying" : "archived"}.\n`);
       throw err;
+    }
+  },
+});
+
+/** Only an automatic pick can fall back, and only before dispatch. Cleanup can throw
+ *  a different error, so neither the exception type nor the returned ID is the boundary. */
+export const placedLaunch = operation({
+  label: "lead.placedLaunch",
+  depends: { hostStart },
+  run: async (d, { input: { picked, ...launch } }: Operation.Ctx<HostLaunch & { picked: boolean }>): Promise<number | null> => {
+    let attempted = false;
+    try {
+      return await d.hostStart.run({ input: { ...launch, attempt: () => { attempted = true; } } });
+    } catch (err) {
+      if (!picked || attempted) throw err;
+      return null;
     }
   },
 });
@@ -620,7 +669,7 @@ export const startFresh = operation({
  *  the one given (here: this machine again, and the note says so). */
 export const cmdStart = operation({
   label: "cmd.start",
-  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, hostStart, lfile, append, actor, placeHost, startFresh },
+  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, startFresh },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const rest = a.slice(1), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
@@ -635,8 +684,7 @@ export const cmdStart = operation({
     if (free0) {
       try {
         if (await d.taken.run({ input: { m, me: "" } })) return 1;
-        // a host the pick chose that fails to start the lead (down since its load was read): the lead starts here
-        const far = await d.hostStart.run({ input: { m, name: onHost } }).catch((err: unknown) => { if (!place.picked) throw err; return null; });
+        const far = await d.placedLaunch.run({ input: { m, name: onHost, picked: place.picked } });
         if (far !== null) return far;
       } finally { await free0(); }
     }
@@ -1077,7 +1125,7 @@ const LONG_WORDS = "Long run. Start as mediator. Repeat until stopped.\n";
  *  before new-new (new-new). */
 export const cmdNew = operation({
   label: "cmd.new",
-  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, hostStart, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, startFresh },
+  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, placedLaunch, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, startFresh },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const args = a.slice(1), idx = args.indexOf("--host");
@@ -1098,8 +1146,7 @@ export const cmdNew = operation({
       if (place?.picked && place.name !== "") target = place.name;
       if (target !== "here") {
         const useMain = main || (d.cfg.mainOnly ?? []).includes(m.p);
-        // a host the pick chose that fails to start the lead (down since its load was read): the lead starts here
-        const far = await d.hostStart.run({ input: { m, name: target, fresh: { goal: rest[0], long, main: useMain } } }).catch((err: unknown) => { if (!place?.picked) throw err; return null; });
+        const far = await d.placedLaunch.run({ input: { m, name: target, fresh: { goal: rest[0], long, main: useMain }, picked: !!place?.picked } });
         if (far !== null) return far;
         target = "here";
       }
