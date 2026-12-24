@@ -66,6 +66,7 @@ export const permissionWaits = resource({
     const waiting = new Set<string>();
     // A linked daemon can also be listed locally. Prefer the local copy, as doerOf does.
     const far = [...leads.get(), ...doers.get()]
+      .filter((one) => !one.stale)
       .map((one) => one.agent)
       .filter((agent) => agent.asks?.length && !agents.some((here) => here.id === agent.id));
 

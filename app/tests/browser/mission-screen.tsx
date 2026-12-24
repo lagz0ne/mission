@@ -588,6 +588,9 @@ export async function openMission(
       fake.tell({ kind: "all", entries: [...listed(given.leads ?? {}), ...assigned(rows)] }),
     /** The daemon lists these leads now, in place of the ones before (a lead gone, or a new one). */
     leadsNow: (leads: Record<string, string>) => fake.tell({ kind: "all", entries: listed(leads) }),
+    farOut: () => farTell.listener?.({ kind: "reach", reach: "out" }),
+    farAssignedNow: (rows: Assigned[]) =>
+      farTell.listener?.({ kind: "all", entries: JSON.parse(JSON.stringify(assigned(rows))) }),
     /** The linked host lists these leads now (by slug: status; ids far-<slug>), in place of the ones before. */
     farNow: (leads: Record<string, string>) =>
       farTell.listener?.({

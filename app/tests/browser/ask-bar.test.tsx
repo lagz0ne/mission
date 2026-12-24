@@ -376,3 +376,43 @@ test("permission waits colour the mission and count it once, including an older 
     await close();
   }
 });
+
+test("a linked permission clears on answer and a disconnected host cannot keep the menu red", async () => {
+  const doer = {
+    slug: "remote",
+    id: "far-doer",
+    status: "running",
+    created: "2026-12-10T00:00:00Z",
+    waits: true,
+  };
+  const { element, tab, farAssignedNow, farOut, close } = await openMission("/m/mission/home", {
+    missions: [mission("home", [leg("work", "now")]), mission("remote", [])],
+    leads: { home: "idle" },
+    farAssigned: [doer],
+  });
+
+  const red = () =>
+    element.querySelector("[data-lead-of=remote]")?.classList.contains("text-signal-text");
+  const count = () => element.querySelector("[data-group-of=mission] [data-group-asks]")?.textContent;
+  const fold = (folded: boolean) =>
+    tab.run(foldGroup, { input: { project: "mission", folded, projects: ["mission"] } });
+
+  try {
+    await expect.poll(red).toBe(true);
+    farAssignedNow([{ ...doer, waits: false }]);
+    await expect.poll(red).toBe(false);
+
+    farAssignedNow([doer]);
+    await expect.poll(red).toBe(true);
+    fold(true);
+    await expect.poll(count).toBe("1");
+
+    farOut();
+    await expect.poll(count).toBeUndefined();
+    fold(false);
+    await expect.poll(red).toBe(false);
+  } finally {
+    fold(false);
+    await close();
+  }
+});
