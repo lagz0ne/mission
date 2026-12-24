@@ -23,7 +23,7 @@ describe("the rules of a mission name one doer", () => {
     await live.ready;
     try { return await live.run(appRulesLead, { input: v }); } finally { await live.close(); }
   };
-  test("both cores say role: doer, the same text; no worker, no claim or hand-off per leg", async () => {
+  test("path decision B and role: doer in both cores, the same text; no worker, no claim or hand-off per leg", async () => {
     const v = { p: "gamma", s: "busy", dir: "/p/gamma", hd: "/p/gamma", id: "", wt: "/w/busy", br: "m-busy" };
     for (const mail of [undefined, 15]) {
       const core = rulesLead({ ...v, mail }), app = await appRules({ ...v, mail });
@@ -50,7 +50,7 @@ describe("the rules of a mission name one doer", () => {
       expect(core).toContain("\nRun it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n");
       expect(core).toContain("\n  start: the mission and the brief; for another independent ready leg, give second or third with its reason. Then subscribe to it with Paseo's subscribe_agent.\n");
       expect(core).toContain("\n  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With multiple doers, give id.\n");
-      expect(core).toContain("\nDecide tool prompts in Claude auto or explicit auto-review after checking the full action against the brief. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases.\n");
+      expect(core).toContain("\nIn Claude auto or explicit auto-review, check each tool request against the brief and give a reason to allow or deny it. This includes paths outside the worktree, unresolved paths, symlinks and remote paths Mission cannot verify. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases.\n");
       expect(core).toContain("\nA step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n");
       expect(core).toContain("next independent assigned leg");
       expect(core).not.toContain("notifyOnFinish");

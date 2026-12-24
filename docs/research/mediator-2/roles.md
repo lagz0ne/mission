@@ -20,7 +20,7 @@ The owner of a leg is the writer of its winning now line. No assign step.
 
 Grants = the mode cap in the config file + part 5 of the doer brief (what needs the human's yes).
 Example cap: doerModes: ["auto", "acceptEdits"]. A mode above the cap is an ask leg.
-Decide tool prompts in Claude auto or explicit auto-review after checking the full action against the brief. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases. Part 5 of the brief continues to reserve actions for the human.
+In Claude auto or explicit auto-review, check each tool request against the brief and give a reason to allow or deny it. This includes paths outside the worktree, unresolved paths, symlinks and remote paths Mission cannot verify. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases. Part 5 of the brief continues to reserve actions for the human.
 The lead cannot widen the grants by changing the doer's mode.
 
 ## How mission knows who calls

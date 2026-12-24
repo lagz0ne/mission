@@ -2,9 +2,11 @@
 
 Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
 Mode: mediator (2026-12-21).
-### Resume on 2026-12-23
+### Resume on 2026-12-24
 
-The live command and controller use `4d54bddb`. Keep `live-9` blocked on `hold-doer-auto`. On main, `d818bbaa` narrows `c273251e` so Codex Default Permissions and ambiguous `auto` profiles keep ordinary safeguards. Resolve `ask-doer-paths` and verify the resulting file policy before requesting release approval. The socket protocol changed from 5 to 6. Check the pinned app clients and controller together during staging and rollback.
+The human chose B on `ask-doer-paths` at 00:02 UTC on 2026-12-24. For Claude auto and explicit auto-review, leads decide each tool prompt against the brief, including outside, unresolved, symlink and unverifiable remote paths. Give a reason to allow or deny. Keep `d818bbaa` safeguards for Codex Default Permissions and ambiguous auto profiles. Native permissions, plans, questions, mode changes and irreversible actions keep their existing rules.
+
+The live command and controller remain on `4d54bddb`. The lead owns `live-9`. Wait for independent review of `hold-doer-auto` and release approval before installation. The socket protocol changed from 5 to 6. Check the pinned app clients and controller together during staging and rollback.
 
 Accepted on main, pending installation. `4650903c` removes file tracking from agent instructions and tool lists while preserving human CLI commands and historical ledgers. `14bbad82` names the original handoff file for all three doer slots after a rename.
 
