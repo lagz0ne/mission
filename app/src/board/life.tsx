@@ -34,7 +34,7 @@ import { enginesDefaults, readEngines } from "@/paseo/engines";
 import { stop } from "@/paseo/feed";
 import { loadHosts } from "@/paseo/hosts";
 import { leadOf, type LeadAt } from "@/paseo/lead-of";
-import { leastBusy, ServerField } from "@/paseo/server-field";
+import { ServerField } from "@/paseo/server-field";
 
 import {
   adminFailed,
@@ -61,6 +61,7 @@ import {
   keepNewDraft,
   newDraft,
   checkLead,
+  leastBusy,
   newHost,
   newMission,
   resumeDoer,
@@ -1027,6 +1028,8 @@ const choices = [
 /** One choice of a new mission: its options, side by side. */
 function Choice({ name, label, options }: (typeof choices)[number]) {
   const automatic = useData(newHost, (host) => host === leastBusy);
+  const saved = useData(making, (now) => now?.automatic);
+  const second = name === "where" ? saved?.main : saved?.long;
   return (
     <fieldset className="group/choice flex flex-col gap-1.5 text-sm">
       <legend className="mb-1">{label}</legend>
@@ -1040,7 +1043,7 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
               type="radio"
               name={name}
               value={value}
-              defaultChecked={at === 0}
+              defaultChecked={at === (second ? 1 : 0)}
               className="sr-only"
             />
             {words}
@@ -1296,6 +1299,7 @@ export function NewMission() {
   const open = useData(newOpen);
   const set = useRun(setNewOpen);
   const pickHost = useRun(pickNewHost);
+  const selected = useData(newHost);
   // the slug typed before the dialog folded or shut (newDraft)
   const draftFrom = useData(newFrom);
   const typedSlug = useData(newDraft, (now) => (now.from === draftFrom ? now.slug : ""));
@@ -1307,7 +1311,9 @@ export function NewMission() {
   const pick = useData(making, (now) =>
     now?.step === "new" && !now.failed ? undefined : now?.pick,
   );
-  const uncertain = useData(making, (now) => Boolean(now?.pick && now.step === "new" && now.failed));
+  const uncertain = useData(making, (now) =>
+    Boolean(now?.deliveryFailed || (now?.pick && now.step === "new" && now.failed)),
+  );
   const retry = useRun(resumeDoer);
   const pending = useData(making, (now) => now?.finish);
   const action = useData(making, (now) => {
@@ -1439,7 +1445,11 @@ export function NewMission() {
             >
               <div className="grid gap-4 sm:grid-cols-2">
                 <ProjectField />
-                <ServerField automatic onPick={(server) => pickHost.run({ input: server })} />
+                <ServerField
+                  automatic={leastBusy}
+                  initial={selected}
+                  onPick={(server) => pickHost.run({ input: server })}
+                />
               </div>
               <label className="flex flex-col gap-1.5 text-sm">
                 Slug

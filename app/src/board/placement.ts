@@ -70,6 +70,18 @@ export const placement = resource({
       return { lead: id, server, ready: Boolean(ready) };
     };
     return {
+      first: ({ project, slug }: Pick<Request, "project" | "slug">, signal: AbortSignal) => {
+        const found = Promise.withResolvers<{ host?: string } | undefined>();
+        const look = () => {
+          const row = rows.get().find((one) => one.project === project && one.slug === slug);
+          if (row && !row.retired) found.resolve(row);
+        };
+
+        const stop = rows.watch(look);
+        signal.addEventListener("abort", () => found.resolve(undefined), { once: true });
+        look();
+        return found.promise.finally(stop);
+      },
       watch: (look: () => void) => {
         const stops = [agents, far, hosts, reach, routes, rows].map((source) => source.watch(look));
         return () => stops.forEach((stop) => stop());
