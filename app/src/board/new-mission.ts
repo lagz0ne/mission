@@ -46,7 +46,7 @@ export const newMs = (runCapSeconds + 30) * 1000;
  */
 export type Making = {
   finish?: Finish;
-  automatic?: { long?: boolean; main?: boolean; from?: string; doer: boolean };
+  submitted?: { host: string; long?: boolean; main?: boolean; from?: string; doer: boolean };
   deliveryFailed?: boolean;
   pick?: {
     project: string;
@@ -138,10 +138,10 @@ export const setNewOpen = operation({
     open.set(input);
     const now = making.get();
     const restore = () => {
-      if (!input || now?.step !== "new" || !now.automatic) return "";
+      if (!input || !now?.submitted || now.step === "ready") return "";
       if (!newFor.get()) newFor.set(now.project);
-      if (now.automatic.from) newFrom.set(now.automatic.from);
-      return leastBusy;
+      if (now.submitted.from) newFrom.set(now.submitted.from);
+      return now.submitted.host;
     };
 
     host.set(restore());
@@ -1113,10 +1113,11 @@ export const newMission = operation({
     const known = [...roster.known(), ...[...far.get()].map((one) => one.agent.id)];
     const checking = () => asking.least || (asking.host && doer);
     const pending = { project, slug, known, from, goal: asking.goal, doer, server: asking.host };
+    const host = asking.least ? leastBusy : asking.host;
     const setup = () => ({
       doer: doer !== undefined,
-      automatic: asking.least
-        ? { long: asking.long, main: asking.main, from, doer: doer !== undefined }
+      submitted: host
+        ? { host, long: asking.long, main: asking.main, from, doer: doer !== undefined }
         : undefined,
       pick: checking() ? pending : undefined,
     });

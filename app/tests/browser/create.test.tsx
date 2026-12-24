@@ -1879,3 +1879,44 @@ test("a named server going offline before Start never turns the request into Hom
     await server.close();
   }
 });
+
+test("a named Start reopened before refusal keeps its server and Doer off on correction", async () => {
+  await browser.viewport(390, 844);
+  const { server, tab, element, page } = await mount();
+  const slug = "held-named";
+  const count = asked.length;
+  const field = (name: string) => form()?.querySelector<HTMLInputElement>(`[name="${name}"]`);
+  try {
+    await open(element);
+    await expect.poll(() => form()?.querySelector("option[value=far-id]")).not.toBeNull();
+    await userEvent.selectOptions(field("host") ?? document.body, "far-id");
+    await expect.poll(() => field("doer")?.checked).toBe(true);
+    await click(field("doer"));
+    await userEvent.fill(field("slug") ?? document.body, slug);
+    await userEvent.fill(field("goal") ?? document.body, "Build on the Mac");
+    await click(button("Start"));
+    await expect.poll(() => held.has(slug)).toBe(true);
+    expect(lastTarget).toBe("far-id");
+
+    await closeDialog();
+    await open(element);
+    await expect.poll(() => button("Start")?.disabled).toBe(true);
+    held.get(slug)?.({
+      kind: "ran",
+      code: 1,
+      err: "",
+      out: `mission/${slug} has a lead: abc1234 (idle) in workspace "Roadmap".\nTalk to it: mission send mission/${slug} "...". Do not start a second lead.\n`,
+    });
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+    await userEvent.fill(field("slug") ?? document.body, "auto-taken");
+    await click(button("Start"));
+    await expect.poll(() => asked.length).toBe(count + 2);
+    expect([lastTarget, tab.controller(making).get()?.doer]).toEqual(["far-id", false]);
+  } finally {
+    held.delete(slug);
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});

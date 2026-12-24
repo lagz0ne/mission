@@ -1083,7 +1083,7 @@ const choices = [
 /** One choice of a new mission: its options, side by side. */
 function Choice({ name, label, options }: (typeof choices)[number]) {
   const automatic = useData(newHost, (host) => host === leastBusy);
-  const saved = useData(making, (now) => now?.automatic);
+  const saved = useData(making, (now) => now?.submitted);
   const second = name === "where" ? saved?.main : saved?.long;
   return (
     <fieldset className="group/choice flex flex-col gap-1.5 text-sm">
@@ -1120,7 +1120,7 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
  */
 function DoerPart() {
   const enabled = useData(projectList, (list) => list.farDoer);
-  const on = useData(making, (now) => now?.automatic?.doer ?? true);
+  const on = useData(making, (now) => now?.submitted?.doer ?? true);
 
   const engines = useData(enginesDefaults);
   const host = useData(newHost);
