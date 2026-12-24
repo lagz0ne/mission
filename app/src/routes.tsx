@@ -292,7 +292,7 @@ const spaceFile = createRoute({
 });
 
 /** The pending title matches the destination, including the phone layout. */
-function LoadingPlace({ name }: { name: "Terminals" | "Accounts" | "Harnesses" }) {
+function LoadingPlace({ name }: { name: "Terminals" | "Accounts" | "Harnesses" | "Chats" }) {
   return (
     <>
       <h1 className="border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only">{name}</h1>
@@ -369,7 +369,19 @@ const chat = createRoute({
 });
 
 // The chats on no mission: their menu by project; with an agent, its chat beside it.
+// Both loaders wait for the same lazy screen. Let the frame mount during that wait, with no minimum delay.
+function LoadingChats() {
+  return <LoadingPlace name="Chats" />;
+}
+
+const loadingChats = {
+  pendingMs: 0,
+  pendingMinMs: 0,
+  pendingComponent: LoadingChats,
+};
+
 const chats = createRoute({
+  ...loadingChats,
   getParentRoute: () => root,
   path: "/chats",
   loader: () => ChatsScreen.preload?.(),
@@ -377,6 +389,7 @@ const chats = createRoute({
 });
 
 const chatsChat = createRoute({
+  ...loadingChats,
   getParentRoute: () => root,
   path: "/chats/$agent",
   loader: ({ context, params }) => {

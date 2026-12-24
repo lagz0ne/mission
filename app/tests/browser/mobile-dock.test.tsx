@@ -12,12 +12,13 @@ import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
+import { routeTree } from "@/routes";
 import { shell } from "@/shell";
 import { builds } from "@/shell/build";
 import { connection } from "@/shell/connection";
@@ -25,7 +26,7 @@ import { Frame } from "@/shell/frame";
 
 import "@/style.css";
 import { leg, mission, openMission } from "./mission-screen";
-import { fakeLink, joined } from "./paseo-side";
+import { fakeLink, joining } from "./paseo-side";
 
 const probes = capsule({
   label: "test.dock",
@@ -53,10 +54,9 @@ const paths = [
   "/settings",
 ] as const;
 
-async function open() {
-  await page.viewport(320, 680);
+async function frameScope() {
   const backend = paseo({ store: localStorage, go: () => undefined });
-  const live = await joined(fakeLink([], false).link, {
+  return joining(fakeLink([], false).link, {
     first: () => exits({ store: localStorage }),
     capsules: [
       board.live({ serve: true }),
@@ -69,7 +69,11 @@ async function open() {
     ],
     presets: [preset(backend.daemon, async () => daemon)],
   });
+}
 
+async function open() {
+  await page.viewport(320, 680);
+  const { live } = await frameScope();
   const root = createRootRoute({
     component: () => (
       <Frame>
@@ -257,5 +261,68 @@ test("the desktop rail and the phone dock draw the same icon for each place", as
     expect(labels.map((label) => drawn(rail, label))).toEqual(phone);
   } finally {
     await close();
+  }
+});
+
+// Both cold routes share one lazy module. Keep it in flight while two fresh routers mount the real frame.
+const screen = vi.hoisted(() => ({
+  requested: Promise.withResolvers<void>(),
+  release: Promise.withResolvers<void>(),
+}));
+
+vi.mock("@/chats/chats-screen", async () => {
+  screen.requested.resolve();
+  await screen.release.promise;
+  return { ChatsScreen: ({ agent }: { agent?: string }) => <div data-loaded={agent ?? "list"} /> };
+});
+
+test("cold chat links show navigation before the chat module arrives", async () => {
+  const { live, starting } = await frameScope();
+  const routers = ["/chats", "/chats/agent-one"].map((path) =>
+    createRouter({
+      routeTree,
+      context: { scope: starting },
+      history: createMemoryHistory({ initialEntries: [path] }),
+    }),
+  );
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const view = createRoot(host);
+
+  try {
+    await act(async () =>
+      view.render(
+        <ScopeProvider scope={live}>
+          {routers.map((router, i) => (
+            <RouterProvider key={i} router={router} />
+          ))}
+        </ScopeProvider>,
+      ),
+    );
+
+    await screen.requested.promise;
+    await expect.poll(() => host.querySelectorAll("[data-frame]").length).toBe(2);
+
+    for (const width of [390, 1400]) {
+      await page.viewport(width, 820);
+      const nav = width === 390 ? "[data-phone-dock]" : "nav[aria-label=Places]";
+      const links = host.querySelectorAll<HTMLElement>(nav + ' a[href="/chats"]');
+      expect(links).toHaveLength(2);
+      for (const link of links) expect(link.getBoundingClientRect().width).toBeGreaterThan(0);
+    }
+
+    expect(host.querySelector("[data-loaded]")).toBeNull();
+
+    screen.release.resolve();
+    await expect.poll(() => host.querySelectorAll("[data-loaded]").length).toBe(2);
+    expect(host.querySelector("[data-loaded=agent-one]")).toBeTruthy();
+    expect(host.querySelector("[data-loaded=list]")).toBeTruthy();
+  } finally {
+    screen.release.resolve();
+    await act(async () => view.unmount());
+    host.remove();
+    await live.close();
+    await page.viewport(1024, 768);
   }
 });
