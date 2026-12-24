@@ -411,6 +411,7 @@ paseo.server.follow value writes{}
 paseo.server.host.read failed writes{}
 paseo.server.host.read read writes{}
 paseo.server.observe value writes{}
+paseo.server.observe.via value writes{}
 paseo.server.permit failed writes{}
 paseo.server.permit sent writes{}
 paseo.server.reporter value writes{}
