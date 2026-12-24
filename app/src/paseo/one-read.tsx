@@ -108,7 +108,7 @@ const indent = <span aria-hidden="true" className="w-5 shrink-0" />;
  * sign-in, a reading or work that uses it (a lead, a doer, a Project chat), or when it failed to sign in. The others
  * stay under Manage accounts. Each is named by its own label, else its service and machine: "Claude on Loft".
  */
-const accountRows = resource({
+export const accountRows = resource({
   label: "accounts.one.rows",
   factory: () => ({
     essential: (one: Login) => {

@@ -1,4 +1,4 @@
-import { Link, useRouter, useRouterState } from "@tanstack/react-router";
+import { Await, Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import {
@@ -11,7 +11,7 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import { Suspense, use, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { board } from "@/board";
 import { groupsOf } from "@/board/order";
@@ -209,14 +209,11 @@ export function OneLive({ book }: { book: LoginsRead | undefined }) {
       <AddAccountDialog />
       {accounts()}
       <Projects failed={failed} />
-      <nav className="mt-4 flex flex-wrap justify-center gap-2" aria-label="Account settings">
-        <Link className={link} preload={false} to="/accounts/manage">
-          Manage accounts
-        </Link>
-        <Link className={link} preload={false} to="/harnesses">
-          Harnesses
-        </Link>
-      </nav>
+      <div className={group + " mt-5"}>
+        <Row link={{ to: "/accounts/manage" }}>
+          <RowText name="More" />
+        </Row>
+      </div>
     </Column>
   );
 }
@@ -324,9 +321,9 @@ export function OneMission({
           {project} / {slug}
         </h1>
       </div>
-      <Suspense fallback={<p role="status">Loading mission…</p>}>
-        <MissionRows project={project} slug={slug} read={usage} />
-      </Suspense>
+      <Await promise={usage} fallback={<p role="status">Loading mission…</p>}>
+        {(read) => <MissionRows project={project} slug={slug} usage={read} />}
+      </Await>
     </Column>
   );
 }
@@ -334,13 +331,12 @@ export function OneMission({
 function MissionRows({
   project,
   slug,
-  read,
+  usage,
 }: {
   project: string;
   slug: string;
-  read: Promise<MissionUses>;
+  usage: MissionUses;
 }) {
-  const usage = use(read);
   const lastPlace = useResource(lastHost);
   const mission = useData(board.live.missions.of({ project, slug }));
   const hosts = useData(bridge.live.farReach);

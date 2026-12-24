@@ -2,10 +2,12 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 
-/** Where a row goes: an account's page, or a mission's. */
+/** Where a row goes: an account's page, a mission's, a harness's, or More. */
 export type RowLink =
   | { to: "/accounts/$login"; params: { login: string } }
-  | { to: "/accounts/$project/$slug"; params: { project: string; slug: string } };
+  | { to: "/accounts/$project/$slug"; params: { project: string; slug: string } }
+  | { to: "/harnesses/$id"; params: { id: string } }
+  | { to: "/accounts/manage" };
 
 const box = "flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left text-sm";
 const tap =

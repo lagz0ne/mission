@@ -930,6 +930,7 @@ view src/paseo/one-live.tsx#Add reads{} runs{accounts.add.open,paseo.profiles.lo
 view src/paseo/one-live.tsx#MissionRows reads{board.missions.of,paseo.live.farDoers.where,paseo.live.farLeads.where,paseo.live.farReach.get} runs{}
 view src/paseo/one-live.tsx#Model reads{paseo.chat.models.get} runs{}
 view src/paseo/one-live.tsx#Projects reads{?,board.missions.where,board.projects.get,paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{}
+view src/paseo/one-more.tsx#OneMore reads{accounts.logins.get,harness.rows.get} runs{}
 view src/paseo/one-move.tsx#Move reads{} runs{accounts.preview.selection}
 view src/paseo/one-place.tsx#OnePlace reads{} runs{accounts.preview.missions,accounts.preview.strategy}
 view src/paseo/outgoing.tsx#Mend reads{paseo.chat.drafts.get,paseo.chat.pictures.get} runs{paseo.chat.editBack,paseo.chat.sendAgain,paseo.chat.takeBack}
@@ -1132,4 +1133,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{246} lines{58578}
+outside tests files{246} lines{58581}
