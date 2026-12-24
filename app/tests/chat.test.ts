@@ -705,6 +705,7 @@ test("a chat let go is forgotten after its gc time: lines, feed, find, commands 
 test("a walk through 10 chats leaves no member once the gc time passes", async () => {
   const fake = fakeDaemon();
   const clock = makeTestClock({ now: 0 });
+  const sleeps = vi.spyOn(clock, "sleep");
   const { live, tab } = await start(fake, fakeScreen(), undefined, undefined, clock);
   const count = () =>
     [...live.controller(lines).get()].length + [...live.controller(feeds).get()].length;
@@ -725,6 +726,11 @@ test("a walk through 10 chats leaves no member once the gc time passes", async (
 
   clock.advance(5 * 60_000);
   await expect.poll(count).toBe(0);
+  // Successful expiry must also detach the old-browser abort listener from the tab.
+  const waits = sleeps.mock.calls.filter(([ms]) => ms === 5 * 60_000);
+  expect(waits).toHaveLength(10);
+  expect(waits.every(([, signal]) => signal?.aborted)).toBe(true);
+
   // the draft stays; the empty list goes
   expect(live.controller(pictures).get()).toEqual({ a3: [draft] });
 

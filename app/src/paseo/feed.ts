@@ -151,7 +151,7 @@ export const forget = resource({
       },
 
       drop: (agent: string) => {
-        waits.delete(agent);
+        self.cancel(agent);
         batch(() => {
           self.keyed(agent);
           self.records(agent);
