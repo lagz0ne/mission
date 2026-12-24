@@ -1,4 +1,5 @@
 import {
+  type AnyRoute,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -52,9 +53,12 @@ const open = async (path: "/terminals" | "/accounts") => {
   });
 
   const root = createRootRoute();
-  const screen = routeTree.children?.find(
-    (one) => "path" in one.options && one.options.path === path,
-  );
+  // /accounts sits under a pathless route that holds the Accounts and Harnesses setup reads
+  const all = (route: AnyRoute): AnyRoute[] => [
+    route,
+    ...((route.children as AnyRoute[] | undefined) ?? []).flatMap(all),
+  ];
+  const screen = all(routeTree).find((one) => "path" in one.options && one.options.path === path);
   const place = createRoute({
     getParentRoute: () => root,
     path,
@@ -124,10 +128,7 @@ for (const path of ["/terminals", "/accounts"] as const) {
         }
 
         read.resolve();
-        const empty =
-          path === "/accounts"
-            ? "No account here."
-            : "No terminals.";
+        const empty = path === "/accounts" ? "No account here." : "No terminals.";
         // the read draws the whole screen; a busy box needs more than 1 s
         await expect.poll(() => host.innerText, { timeout: 5_000 }).toContain(empty);
         expect(host.innerText).not.toContain("Loading");
