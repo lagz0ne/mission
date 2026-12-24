@@ -240,6 +240,31 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
           router.history.back();
           await atList();
         }
+        // a right click on an account row shows its options, and does not open the row
+        await page.elementLocator(rowOf("12% left")).click({ button: "right" });
+        const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
+        await expect.poll(menu).not.toBeNull();
+        const words = [...menu()!.querySelectorAll('[role="menuitem"]')].map(
+          (one) => one.textContent,
+        );
+        expect(words).toEqual(["Open", "Pause"]);
+        expect(at()).toBe("/accounts");
+        await page
+          .elementLocator(menu()!.querySelector<HTMLElement>('[role="menuitem"]:last-child')!)
+          .click();
+        await expect.poll(() => document.querySelector('[role="dialog"]')).not.toBeNull();
+        expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Pause");
+        await userEvent.keyboard("{Escape}");
+        await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
+        // Shift+F10 on a row shows them too; Open opens the row
+        rowOf("12% left").focus();
+        await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+        await expect.poll(menu).not.toBeNull();
+        await page.elementLocator(menu()!.querySelector<HTMLElement>('[role="menuitem"]')!).click();
+        await expect.poll(at).toBe("/accounts/claude-ann");
+        router.history.back();
+        await atList();
+
         // a tap on GitHub goes nowhere
         await tap(rowOf("@orchard"), "left");
         expect(at()).toBe("/accounts");

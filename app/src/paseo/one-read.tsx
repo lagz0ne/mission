@@ -1,10 +1,15 @@
+import { ContextMenu } from "@base-ui/react/context-menu";
+import { useNavigate } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
-import { useResource } from "@tinkered/react";
+import { useResource, useRun } from "@tinkered/react";
 import { useRef, type ReactNode } from "react";
 
 import type { Login, LoginRoom, LoginBook } from "./account-contract";
+import { openMove } from "./account-move";
+import { openRetire } from "./account-retire";
 import { Row, RowEnd, RowText, type RowLink } from "./one-row";
 import { Service } from "./one-service";
+import { readProfiles } from "./profiles";
 
 export const vendors: Record<string, string> = { claude: "Claude", codex: "Codex" };
 
@@ -98,7 +103,98 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
   );
 }
 
-type Line = { key: string; link?: RowLink; content: ReactNode };
+type Line = { key: string; link?: RowLink; login?: Login; content: ReactNode };
+
+const item =
+  "flex h-10 cursor-default items-center rounded-md px-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent";
+
+/**
+ * An account row's options on a hold or a right click (the human, 12-24 07:00), with the project row's menu
+ * (menu-groups.tsx): open it, move work to it, pause it, remove it. Each opens what Manage accounts opens.
+ */
+function AccountMenu({ login, children }: { login: Login; children: ReactNode }) {
+  const navigate = useNavigate();
+  const profiles = useRun(readProfiles);
+  const move = useRun(openMove);
+  const retire = useRun(openRetire);
+  const box = useRef<HTMLDivElement>(null);
+  const on = login.places.some((one) => one.enabled);
+  const own = login.places.some((one) => one.provider === login.harness);
+  const open = () => void navigate({ to: "/accounts/$login", params: { login: login.key } });
+  return (
+    <ContextMenu.Root
+      onOpenChange={(shown) => {
+        if (!shown) return;
+        // the dialogs read the accounts as Manage accounts does; a hold must not open the row as well
+        box.current?.setAttribute("data-held", "");
+        profiles.run({ input: { automatic: true } });
+      }}
+    >
+      <ContextMenu.Trigger
+        render={<div ref={box} />}
+        className="[-webkit-touch-callout:none]"
+        onPointerDown={() => box.current?.removeAttribute("data-held")}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") box.current?.removeAttribute("data-held");
+          if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+          event.preventDefault();
+          const at = event.currentTarget.getBoundingClientRect();
+          event.currentTarget.dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              clientX: at.left,
+              clientY: at.bottom,
+            }),
+          );
+        }}
+        onClickCapture={(event) => {
+          if (!box.current?.hasAttribute("data-held")) return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+      >
+        {children}
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Positioner className="z-50 outline-none">
+          <ContextMenu.Popup
+            aria-label={login.name}
+            className="min-w-40 rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10 outline-none"
+          >
+            <ContextMenu.Item className={item} onClick={open}>
+              Open
+            </ContextMenu.Item>
+            {(login.status === "ready" || login.status === "low") && (
+              <ContextMenu.Item
+                className={item}
+                onClick={() => move.run({ input: { key: login.key } })}
+              >
+                Move work here
+              </ContextMenu.Item>
+            )}
+            {on && (
+              <ContextMenu.Item
+                className={item}
+                onClick={() => retire.run({ input: { key: login.key, mode: "pause" } })}
+              >
+                Pause
+              </ContextMenu.Item>
+            )}
+            {!own && (
+              <ContextMenu.Item
+                className={item}
+                onClick={() => retire.run({ input: { key: login.key, mode: "remove" } })}
+              >
+                Remove
+              </ContextMenu.Item>
+            )}
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  );
+}
 
 /** The room of a service icon in front of a row: its name lines up under the service's name. */
 const indent = <span aria-hidden="true" className="w-5 shrink-0" />;
@@ -156,6 +252,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
         return {
           key: one.key,
           link: { to: "/accounts/$login", params: { login: one.key } },
+          login: one,
           content: <Reading room={room} name={shown} />,
         };
       }),
@@ -188,13 +285,18 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
                 <Service name={vendor} />
               </h2>
               <ul className="divide-y">
-                {accounts.map(({ key, link, content }) => (
-                  <li key={key}>
+                {accounts.map(({ key, link, login, content }) => {
+                  const row = (
                     <Row link={link} mark={indent}>
                       {content}
                     </Row>
-                  </li>
-                ))}
+                  );
+                  return (
+                    <li key={key}>
+                      {login ? <AccountMenu login={login}>{row}</AccountMenu> : row}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ))}
