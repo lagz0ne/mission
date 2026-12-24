@@ -16,7 +16,7 @@ import { cdp, page as browser, userEvent } from "vite-plus/test/browser/context"
 import { board } from "@/board";
 import { missions, type Mission } from "@/board/contract";
 import { MissionRow } from "@/board/mission-row";
-import { newFor } from "@/board/new-for";
+import { newDraft } from "@/board/new-draft";
 import { groupsOf, menuOrder, menus, order } from "@/board/order";
 import { MenuGroups } from "@/chats/menu-groups";
 import { paseo } from "@/paseo";
@@ -59,7 +59,7 @@ const real = (project: string, slug: string) => (
 
 function Shown({ row }: { row: (project: string, slug: string) => ReactNode }) {
   const groups = useData(groupsOf({}));
-  const picked = useData(newFor);
+  const picked = useData(newDraft, (d) => d.project);
   return (
     <>
       <button

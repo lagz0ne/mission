@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { handOver } from "@/board/hand-over";
-import { newFrom } from "@/board/new-for";
+import { newDraft } from "@/board/new-draft";
 import { newOpen } from "@/board/new-mission";
 import { paseo } from "@/paseo";
 import { AgentMenu } from "@/paseo/agent-menu";
@@ -41,7 +41,12 @@ const row = (id: string, title: string, cwd: string, labels: Record<string, stri
 
 const scratch = row("s1", "Try a regex", "/scratch/s1", { purpose: "scratch" });
 const plain = row("a1", "Fix the docs", "/repo", {});
-const lead = row("l9", "m: mission/m9", "/repo", { role: "lead", project: "mission", mission: "m9" });
+
+const lead = row("l9", "m: mission/m9", "/repo", {
+  role: "lead",
+  project: "mission",
+  mission: "m9",
+});
 
 const attachment = { type: "text", mimeType: "text/plain", text: "the chat so far" };
 
@@ -119,7 +124,9 @@ test("a scratch chat moves to a project's folder from its menu: the whole chat g
   const scratchMenu = await menu(live, "s1");
 
   // only a scratch chat has the moves
-  await expect.poll(() => scratchMenu.host.querySelector("input[name='folder']") !== null).toBe(true);
+  await expect
+    .poll(() => scratchMenu.host.querySelector("input[name='folder']") !== null)
+    .toBe(true);
   expect(plainMenu.host.querySelector("input[name='folder']")).toBeNull();
   expect(plainMenu.host.textContent).not.toContain("Move to a mission");
 
@@ -137,7 +144,9 @@ test("a scratch chat moves to a project's folder from its menu: the whole chat g
 
   down = true;
   scratchMenu.button("Move").click();
-  await expect.poll(() => scratchMenu.host.querySelector('[role="alert"]')?.textContent ?? "").toContain("Paseo is down");
+  await expect
+    .poll(() => scratchMenu.host.querySelector('[role="alert"]')?.textContent ?? "")
+    .toContain("Paseo is down");
 
   await plainMenu.close();
   await scratchMenu.close();
@@ -151,10 +160,12 @@ test("Move to a mission opens New mission for the scratch chat; once the lead is
   await expect.poll(() => scratchMenu.host.textContent ?? "").toContain("Move to a mission");
   scratchMenu.button("Move to a mission").click();
   await expect.poll(() => live.controller(newOpen).get()).toBe(true);
-  expect(live.controller(newFrom).get()).toBe("s1");
+  expect(live.controller(newDraft).get().from).toBe("s1");
 
   // the mission is made and its lead is up: the hand-over
-  expect(await live.run(handOver, { input: { project: "mission", slug: "m9", from: "s1" } })).toEqual({
+  expect(
+    await live.run(handOver, { input: { project: "mission", slug: "m9", from: "s1" } }),
+  ).toEqual({
     kind: "handed",
     lead: "l9",
   });
@@ -165,7 +176,9 @@ test("Move to a mission opens New mission for the scratch chat; once the lead is
   ]);
 
   // no such lead: it says so, and nothing is sent
-  expect(await live.run(handOver, { input: { project: "mission", slug: "m8", from: "s1" } })).toEqual({
+  expect(
+    await live.run(handOver, { input: { project: "mission", slug: "m8", from: "s1" } }),
+  ).toEqual({
     kind: "failed",
     error: "The scratch chat or the new lead is not listed",
   });

@@ -2,7 +2,8 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { freshNew, setNewOpen } from "@/board/new-mission";
+import { freshNew } from "@/board/new-draft";
+import { setNewOpen } from "@/board/new-mission";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { go } from "@/paseo/state";
@@ -69,9 +70,10 @@ export const moveToProject = operation({
 export const moveToMission = operation({
   label: "chats.scratch.moveToMission",
   input: z.object({ agent: z.string() }),
-  depends: { freshNew, open: setNewOpen },
-  run: ({ freshNew, open }, { input: { agent } }) => {
-    freshNew.run({ input: { from: agent } });
+  depends: { freshNew, open: setNewOpen, agents: agents.controller },
+  run: ({ freshNew, open, agents }, { input: { agent } }) => {
+    const goal = agents.get().find((one) => one.id === agent)?.title ?? "";
+    freshNew.run({ input: { from: agent, goal } });
     open.run({ input: true });
     return { kind: "opened", agent } as const;
   },

@@ -12,13 +12,13 @@ import { ScopeProvider } from "@tinkered/react";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser/context";
+import { page as browser, userEvent } from "vite-plus/test/browser/context";
 import { z } from "zod/mini";
 
 import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
 import { NewMission } from "@/board/life";
-import { newFor, pickNewFor } from "@/board/new-for";
+import { newDraft, freshNew } from "@/board/new-draft";
 import { readProjects } from "@/board/project-list";
 import { Admin } from "@/chats/admin";
 import { BriefMore } from "@/chats/brief-more";
@@ -432,11 +432,11 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
     const slugBox = box.querySelector<HTMLInputElement>('[name="slug"]');
     const goalBox = box.querySelector<HTMLTextAreaElement>('[name="goal"]');
     if (!slugBox || !goalBox) throw new Error("no fields");
-    slugBox.value = slug;
+    await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
     // no doer with it (doer-controls D: create.test.tsx tests the Doer)
     const doerBox = box.querySelector<HTMLInputElement>('[name="doer"]');
-    if (doerBox) doerBox.checked = false;
-    goalBox.value = "  a goal  ";
+    if (doerBox?.checked) await click(doerBox);
+    await userEvent.fill(goalBox, "  a goal  ");
 
     await act(async () => box.requestSubmit());
   };
@@ -526,7 +526,7 @@ test("New project in the New mission dialog: Paseo makes or finds its folder, th
     .poll(() => [...(select()?.options ?? [])].map((one) => one.value))
     .toEqual(["mission", "tools"]);
   // a + on a project's head picked tools: the dialog is on it; a project made here wins over it (new-new)
-  await act(async () => expect(tab.run(pickNewFor, { input: "tools" })).toBe("tools"));
+  await act(async () => expect(tab.run(freshNew, { input: { project: "tools" } })).toBe(true));
   await expect.poll(() => select()?.value).toBe("tools");
 
   const form = () => document.querySelector<HTMLFormElement>('form[aria-label="New project"]');
@@ -561,7 +561,7 @@ test("New project in the New mission dialog: Paseo makes or finds its folder, th
   await make({ name: "fresh-app" });
   await expect.poll(said).toBe("fresh-app is a project, in /dev/fresh-app.");
   await expect.poll(() => select()?.value).toBe("fresh-app");
-  expect(tab.controller(newFor).get()).toBe("");
+  expect(tab.controller(newDraft).get().project).toBe("fresh-app");
   expect(added).toEqual(["fresh-app /dev/fresh-app"]);
   expect(placedAsks.at(-1)).toBe('createProjectDirectory {"parentPath":"/dev","name":"fresh-app"}');
 

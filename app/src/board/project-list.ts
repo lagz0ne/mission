@@ -13,14 +13,12 @@ export type Projects = {
   farDoer?: boolean;
   names: readonly string[];
   parent: string;
-  /** a project made in this dialog: the mission's project picks it */
-  made: string;
   error: string;
 };
 
 export const projectList = data<Projects>({
   label: "board.projects",
-  initial: { state: "idle", names: [], parent: "", made: "", error: "" },
+  initial: { state: "idle", names: [], parent: "", error: "" },
 });
 
 /** Reads the config file's projects into `projectList`. */

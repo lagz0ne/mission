@@ -13,7 +13,8 @@ import type { z } from "zod/mini";
 import { board } from "@/board";
 import { boardApi, doerRun } from "@/board/contract";
 import { type Cli, missionLife } from "@/board/lifecycle.server";
-import { awaitingDoer, doerCommand, making, newMission } from "@/board/new-mission";
+import { making } from "@/board/new-draft";
+import { awaitingDoer, doerCommand, newMission } from "@/board/new-mission";
 import { bridge } from "@/paseo/bridge";
 
 type DoerInput = z.infer<typeof doerRun>;

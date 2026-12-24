@@ -20,16 +20,12 @@ import "@/style.css";
 import { board } from "@/board";
 import { boardApi, missions, type Mission, type Ran } from "@/board/contract";
 import { NewMission } from "@/board/life";
-import { newFor, newFrom, pickNewFor } from "@/board/new-for";
+import { making, blankDraft, newDraft, editDraft, freshNew } from "@/board/new-draft";
 import {
   awaitingDoer,
   failWords,
-  keepNewDraft,
-  making,
-  newDraft,
   newMission,
   newRefused,
-  pickNewHost,
   openAnyway,
   setNewOpen,
   waitStep,
@@ -406,14 +402,13 @@ const closeDialog = async () => {
 
 /** Fills the mission's form and sends it; its Doer off unless `doer` (a test of the doer's step turns it on). */
 async function fill(box: HTMLFormElement | null, slug: string, goal: string, doer = false) {
-  const slugBox = box?.querySelector<HTMLInputElement>('[name="slug"]');
   const goalBox = box?.querySelector<HTMLTextAreaElement>('[name="goal"]');
-  if (!box || !slugBox || !goalBox) throw new Error("no fields");
+  if (!box || !goalBox) throw new Error("no fields");
 
-  slugBox.value = slug;
-  goalBox.value = goal;
+  await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
+  await userEvent.fill(goalBox, goal);
   const doerBox = box.querySelector<HTMLInputElement>('[name="doer"]');
-  if (doerBox) doerBox.checked = doer;
+  if (doerBox && doerBox.checked !== doer) await click(doerBox);
 
   await act(async () => box.requestSubmit());
 }
@@ -487,16 +482,21 @@ test("a typed slug and goal stay over a shut dialog; once the mission is made th
   fake.tell({ kind: "upsert", entry: lead("kept") });
   server.controller(missions).set(row("kept"));
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/kept");
-  expect(tab.controller(newDraft).get()).toEqual({ from: "", slug: "", goal: null });
+  expect(tab.controller(newDraft).get()).toEqual(blankDraft);
   await dialogGone();
   await open(element);
   await expect.poll(() => field("slug")?.value).toBe("");
   expect(field("goal")?.value).toBe("");
 
   // a draft is for one scratch chat: typed for another, the old one goes
-  await tab.run(keepNewDraft, { input: { from: "scratch-a", field: "goal", text: "for a" } });
-  await tab.run(keepNewDraft, { input: { from: "scratch-b", field: "slug", text: "b-slug" } });
-  expect(tab.controller(newDraft).get()).toEqual({ from: "scratch-b", slug: "b-slug", goal: null });
+  tab.run(freshNew, { input: { from: "scratch-a", goal: "for a" } });
+  tab.run(freshNew, { input: { from: "scratch-b" } });
+  tab.run(editDraft, { input: { slug: "b-slug" } });
+  expect(tab.controller(newDraft).get()).toMatchObject({
+    from: "scratch-b",
+    slug: "b-slug",
+    goal: "",
+  });
 
   await act(async () => page.unmount());
   element.remove();
@@ -519,7 +519,7 @@ test("a + on a project's head opens the dialog on that project; until done in a 
   await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
 
   // what the + does: it picks its project, then opens the dialog
-  await act(async () => expect(await tab.run(pickNewFor, { input: "zeta" })).toBe("zeta"));
+  await act(async () => expect(tab.run(freshNew, { input: { project: "zeta" } })).toBe(true));
   await open(element);
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("zeta");
   expect(picked()).toEqual(["done", "worktree"]);
@@ -529,15 +529,15 @@ test("a + on a project's head opens the dialog on that project; until done in a 
   for (const value of ["long", "main"]) {
     const one = form()?.querySelector<HTMLInputElement>(`input[value="${value}"]`);
     if (!one) throw new Error(`no ${value} option`);
-    one.checked = true;
+    await click(one);
   }
   expect(picked()).toEqual(["long", "main"]);
   await fill(form(), "held-long", "a goal");
   await expect.poll(() => asked.at(-1)).toBe('new zeta/held-long "a goal" --long --main');
 
-  // Closing clears the menu pick. Reopening restores the pending submission.
+  // Closing keeps the pending draft, including its project.
   await act(async () => expect(await tab.run(setNewOpen, { input: false })).toBe(false));
-  expect(tab.controller(newFor).get()).toBe("");
+  expect(tab.controller(newDraft).get().project).toBe("zeta");
   await dialogGone();
   await open(element);
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("zeta");
@@ -547,18 +547,18 @@ test("a + on a project's head opens the dialog on that project; until done in a 
   await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
 
   // the dialog shuts by itself once the mission is ready: the pick goes too
-  await act(async () => expect(await tab.run(pickNewFor, { input: "mission" })).toBe("mission"));
+  await act(async () => expect(tab.run(freshNew, { input: { project: "mission" } })).toBe(true));
   await fill(form(), "fresh-p", "a goal");
   fake.tell({ kind: "upsert", entry: lead("fresh-p") });
   server.controller(missions).set(row("fresh-p"));
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/fresh-p");
-  expect(tab.controller(newFor).get()).toBe("");
+  expect(tab.controller(newDraft).get().project).toBe("");
 
   // and on Open anyway
-  await act(async () => expect(await tab.run(pickNewFor, { input: "zeta" })).toBe("zeta"));
+  await act(async () => expect(tab.run(freshNew, { input: { project: "zeta" } })).toBe(true));
   const anyway = await tab.run(openAnyway, { input: { project: "zeta", slug: "other" } });
   expect(anyway).toEqual({ project: "zeta", slug: "other" });
-  expect(tab.controller(newFor).get()).toBe("");
+  expect(tab.controller(newDraft).get().project).toBe("");
 
   await act(async () => page.unmount());
   element.remove();
@@ -995,9 +995,9 @@ test("a far server picked: the Doer stays available there and at home", async ()
     .poll(() => doerPart()?.querySelector('[name="doer"]'), { timeout: 10_000 })
     .not.toBeNull();
   // as the server field says its pick
-  await act(async () => void tab.run(pickNewHost, { input: "srv-far" }));
+  await act(async () => void tab.run(editDraft, { input: { host: "srv-far" } }));
   expect(doerPart()?.querySelector<HTMLInputElement>('[name="doer"]')?.checked).toBe(true);
-  await act(async () => void tab.run(pickNewHost, { input: "" }));
+  await act(async () => void tab.run(editDraft, { input: { host: "" } }));
   await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).not.toBeNull();
 
   await act(async () => page.unmount());
@@ -1975,8 +1975,7 @@ test("every submitted field survives reopening before a refusal and a second Sta
 
     try {
       await open(element);
-      tab.controller(newFrom).set("scratch-a");
-      tab.run(pickNewFor, { input: "zeta" });
+      tab.run(freshNew, { input: { from: "scratch-a", project: "zeta" } });
       if (host) await choose("host", host);
 
       await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
@@ -2044,8 +2043,7 @@ for (const path of ["another project", "Put it away"]) {
       fake.tell({ kind: "upsert", entry: source });
 
       await open(element);
-      tab.controller(newFrom).set("lead-source");
-      tab.run(pickNewFor, { input: "zeta" });
+      tab.run(freshNew, { input: { from: "lead-source", project: "zeta" } });
       await expect.poll(() => form()?.querySelector("select")?.value).toBe("zeta");
 
       await click(form()?.querySelector('input[value="main"]'));
@@ -2059,7 +2057,7 @@ for (const path of ["another project", "Put it away"]) {
 
       if (path === "another project") {
         await closeDialog();
-        tab.run(pickNewFor, { input: "mission" });
+        tab.run(freshNew, { input: { project: "mission" } });
         await open(element);
       } else {
         await click(button("Put it away"));
@@ -2128,7 +2126,7 @@ test("only the same dialog restores a submission, every fresh entry isolates all
   };
 
   const plus = async (project: string) => {
-    tab.run(pickNewFor, { input: project });
+    tab.run(freshNew, { input: { project } });
     await open(element);
   };
   const paths = [
@@ -2165,8 +2163,20 @@ test("only the same dialog restores a submission, every fresh entry isolates all
     await closeDialog();
 
     for (const [name, enter, expected] of paths) {
-      const { project, slug, from, goal, host, provider, model, effort, mode } = saved;
-      tab.controller(newDraft).set({ from, slug, goal });
+      const { project, slug, from, goal, host, model, effort, mode } = saved;
+      tab.controller(newDraft).set({
+        ...blankDraft,
+        from,
+        slug,
+        goal,
+        project,
+        host,
+        model,
+        effort,
+        mode,
+        main: true,
+        long: true,
+      });
       tab.controller(making).set({
         project,
         slug,
@@ -2177,16 +2187,10 @@ test("only the same dialog restores a submission, every fresh entry isolates all
         said: null,
         slow: false,
         doer: true,
-        submitted: {
-          goal,
-          from,
-          host,
-          main: true,
-          long: true,
-          doer: { provider, model, effort, mode },
-        },
+        revision: 0,
       });
 
+      if (name === "success") tab.run(openAnyway, { input: { project, slug } });
       await enter();
       await expect.poll(() => fields().from, { message: name }).toBe(expected.from);
       expect(fields().where, name).toBe(expected.where);
@@ -2205,9 +2209,12 @@ test("only the same dialog restores a submission, every fresh entry isolates all
       said: null,
       slow: false,
       doer: false,
-      submitted: { goal, host, from, main: true },
+
       pick: { project, slug, goal, from, known: [], server: host },
     };
+    tab
+      .controller(newDraft)
+      .set({ ...blankDraft, project, from, slug, goal, host, main: true, doer: false });
     tab.controller(making).set(locked);
 
     for (const [name, enter] of paths) {
@@ -2216,11 +2223,173 @@ test("only the same dialog restores a submission, every fresh entry isolates all
       await expect.poll(() => button("Check lead")?.disabled).toBe(true);
 
       expect(button("Start")).toBeUndefined();
-      expect(tab.controller(newFrom).get()).toBe(from);
+      expect(tab.controller(newDraft).get().from).toBe(from);
       expect(tab.controller(making).get()).toEqual(locked);
       await closeDialog();
     }
   } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("a corrected goal survives closing the refused dialog before the next Start", async () => {
+  const { server, tab, element, page } = await mount();
+  const slug = "held-correct";
+  const field = () => form()?.querySelector<HTMLTextAreaElement>('[name="goal"]');
+  const refuse = () =>
+    held.get(slug)?.({ kind: "ran", code: 1, out: "", err: "mission: unknown project: mission" });
+  try {
+    await automatic(element);
+    await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
+    await userEvent.fill(field() ?? document.body, "Old goal");
+
+    await click(button("Start"));
+    await expect.poll(() => held.has(slug)).toBe(true);
+
+    refuse();
+    held.delete(slug);
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+
+    await userEvent.fill(field() ?? document.body, "Corrected goal");
+    expect(tab.controller(newDraft).get().goal).toBe("Corrected goal");
+    await closeDialog();
+    await open(element);
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+
+    await click(button("Start"));
+    await expect.poll(() => held.has(slug)).toBe(true);
+    expect(asked.at(-1)).toBe('new mission/held-correct "Corrected goal" automatic');
+  } finally {
+    refuse();
+    held.delete(slug);
+
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("each correction survives a refusal and a reopen and reaches the next Start alone", async () => {
+  const { tab, server, page, element } = await mount();
+  const expected = {
+    ...blankDraft,
+    project: "zeta",
+    from: "scratch-a",
+    slug: "held-original",
+    goal: "First goal",
+    host: "far-id",
+  };
+  const field = (name: string) =>
+    form()?.querySelector<HTMLElement>(`[name="${name}"]`) ?? document.body;
+  const choose = async (name: string, value: string) => {
+    await expect.poll(() => field(name).querySelector(`option[value="${value}"]`)).toBeTruthy();
+    await userEvent.selectOptions(field(name), value);
+  };
+
+  const corrections = [
+    [{ main: true }, () => click(form()?.querySelector('input[value="main"]'))],
+    [{ long: true }, () => click(form()?.querySelector('input[value="long"]'))],
+    [{ project: "mission" }, () => choose("project", "mission")],
+    [
+      { slug: "held-changed" },
+      () => browser.getByRole("textbox", { name: "Slug", exact: true }).fill("held-changed"),
+    ],
+    [{ goal: "Second goal" }, () => userEvent.fill(field("goal"), "Second goal")],
+    [{ mode: "acceptEdits" }, () => choose("mode", "acceptEdits")],
+    [{ model: "m1" }, () => choose("model", "m1")],
+    [{ effort: "high" }, () => choose("effort", "high")],
+    [{ doer: false }, () => click(field("doer"))],
+    [{ host: "" }, () => userEvent.selectOptions(field("host"), "")],
+  ] as const;
+
+  const submit = async () => {
+    const { slug, goal, from, project, host, main, long, doer, mode, model, effort } = expected;
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+    await click(button("Start"));
+    await expect.poll(() => held.has(slug)).toBe(true);
+
+    const state = tab.controller(making).get();
+    expect(asked.at(-1)).toBe(
+      `new ${project}/${slug} "${goal}"${long ? " --long" : ""}${main ? " --main" : ""}`,
+    );
+    expect(lastTarget).toBe(host || undefined);
+    expect(state?.doer).toBe(doer);
+    if (doer) {
+      expect(state?.pick).toMatchObject({
+        project,
+        slug,
+        from,
+        goal,
+        server: host,
+        doer: { provider: "claude", model, effort, mode },
+      });
+    }
+
+    held.get(slug)?.({
+      kind: "ran",
+      code: 1,
+      out: "",
+      err: "mission: unknown project: " + project,
+    });
+    held.delete(slug);
+    await expect.poll(() => tab.controller(making).get()?.failed).toBe(true);
+  };
+
+  try {
+    tab.controller(newDraft).set({ ...expected });
+    await open(element);
+    await expect.poll(() => field("mode").querySelector("option[value=acceptEdits]")).toBeTruthy();
+    await submit();
+
+    for (const [patch, change] of corrections) {
+      await change();
+      Object.assign(expected, patch);
+      await closeDialog();
+      await open(element);
+
+      await expect
+        .poll(() => tab.controller(newDraft).get())
+        .toMatchObject({ ...expected, revision: expect.any(Number) });
+      await expect.poll(() => form()?.querySelector("input[name=doer]")).toBeTruthy();
+      await submit();
+    }
+  } finally {
+    held.get(expected.slug)?.({ kind: "ran", code: 1, out: "", err: "refused" });
+    held.delete(expected.slug);
+
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("a successful request leaves the next edit in the draft", async () => {
+  const { server, tab, page, element, fake } = await mount();
+  const slug = "held-edit";
+  try {
+    await open(element);
+    await fill(form(), slug, "First");
+    await expect.poll(() => held.has(slug)).toBe(true);
+
+    await userEvent.fill(form()?.querySelector("textarea") ?? document.body, "Next goal");
+    await click(form()?.querySelector('input[value="main"]'));
+    held.get(slug)?.({ kind: "ran", code: 0, out: "lead", err: "" });
+
+    fake.tell({ kind: "upsert", entry: lead(slug) });
+    server.controller(missions).set(row(slug));
+    await dialogGone();
+    await open(element);
+
+    expect(tab.controller(newDraft).get()).toMatchObject({ goal: "Next goal", main: true });
+    expect(form()?.querySelector("textarea")?.value).toBe("Next goal");
+    expect(picked()).toEqual(["done", "main"]);
+  } finally {
+    held.delete(slug);
     await act(async () => page.unmount());
     element.remove();
     await tab.close();

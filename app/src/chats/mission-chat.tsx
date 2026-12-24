@@ -22,7 +22,7 @@ import { Answer, AnsweredMark, AskLeg, type AskOf } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
 import { AdminFailed, NewMission } from "@/board/life";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
-import { making } from "@/board/new-mission";
+import { making } from "@/board/new-draft";
 import { groupsOf } from "@/board/order";
 import { LegIcon } from "@/board/road";
 import { chatChip } from "@/components/chat-chip";

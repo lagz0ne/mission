@@ -10,7 +10,7 @@ import { go } from "@/paseo/state";
 import { doerRun, ran, runCapSeconds, type Ran } from "./contract";
 import { handOver } from "./hand-over";
 import { board } from "./index";
-import { newFor, newFrom } from "./new-for";
+import { making, newDraft, blankDraft } from "./new-draft";
 import { placement } from "./placement";
 
 // A new mission from the app: `mission new <project>/<slug> "<goal>" [--long] [--main]` on the server. Made, its dialog shuts and the
@@ -46,14 +46,8 @@ export const newMs = (runCapSeconds + 30) * 1000;
  */
 export type Making = {
   finish?: Finish;
-  submitted?: {
-    goal: string;
-    host: string;
-    long?: boolean;
-    main?: boolean;
-    from?: string;
-    doer?: Record<string, string>;
-  };
+  /** Clear only the draft that Start sent. Later edits belong to the next Start. */
+  revision?: number;
   deliveryFailed?: boolean;
   pick?: {
     project: string;
@@ -79,143 +73,19 @@ export type Making = {
   doer: boolean;
 };
 
-/** The new mission being made, or the last one; null for none. */
-export const making = data<Making | null>({ label: "board.making", initial: null });
-
-/** The New mission dialog: open or shut. */
-export const newOpen = data({ label: "board.newOpen", initial: false });
-
-/**
- * The slug and goal typed in the New mission dialog: kept while it folds or is shut, so a person's typed text does not
- * go away; they go once mission new made the mission.
- */
-export const newDraft = data<{ from: string; slug: string; goal: string | null }>({
-  label: "board.newDraft",
-  // goal null: not typed (a scratch chat's name shows); "" is a goal put away
-  initial: { from: "", slug: "", goal: null },
-});
-
-/** Keeps a field typed in the New mission dialog. */
-export const keepNewDraft = operation({
-  label: "board.keepNewDraft",
-  input: z.object({ from: z.string(), field: z.enum(["slug", "goal"]), text: z.string() }),
-  depends: { draft: newDraft.controller },
-  run: ({ draft }, { input }) => {
-    // a draft is for one scratch chat ("" none): typed for another, the old one goes
-    const { from, field, text } = input;
-    draft.update((now) =>
-      now.from === from ? { ...now, [field]: text } : { from, slug: "", goal: null, [field]: text },
-    );
-    return input.text;
-  },
-});
-
 export const leastBusy = ":least";
-
-/** The Paseo server the New mission dialog picked ("": Home, ":least": automatic placement). */
-export const newHost = data({ label: "board.newHost", initial: "" });
-
-/** Notes the server the New mission dialog picked. */
-export const pickNewHost = operation({
-  label: "board.pickNewHost",
-  input: z.string(),
-  depends: { host: newHost.controller },
-  run: ({ host }, { input }) => {
-    host.set(input);
-    return input;
-  },
-});
-
+export const newOpen = data({ label: "board.newOpen", initial: false });
 const mission = z.object({ project: z.string(), slug: z.string() });
-
-/** Remount the uncontrolled form when the human discards a submission. */
-export const newForm = data({ label: "board.newForm", initial: 0 });
-
-// Only reopening the same submitted project/slug restores its choices. Fresh entries discard
-// the whole form, including scratch ownership, unless an unresolved Start still owns the dialog.
-export const freshNew = operation({
-  label: "board.freshNew",
-  input: z.object({
-    project: z.optional(z.string()),
-    from: z.optional(z.string()),
-    discard: z.optional(mission),
-  }),
-  depends: {
-    making: making.controller,
-    draft: newDraft.controller,
-    from: newFrom.controller,
-    host: newHost.controller,
-    form: newForm.controller,
-    project: newFor.controller,
-  },
-  run: ({ making, draft, from, host, form, project }, { input }) => {
-    const now = making.get();
-    const refused = () => now?.failed && !now.pick && !now.finish;
-    const canLeave = () => {
-      if (input.discard) {
-        return (
-          now?.failed && now.project === input.discard.project && now.slug === input.discard.slug
-        );
-      }
-      return !now || now.step === "ready" || refused();
-    };
-    if (!canLeave()) return false;
-
-    making.set(null);
-    draft.set({ from: "", slug: "", goal: null });
-    project.set(input.project ?? "");
-
-    from.set(input.from ?? "");
-    host.set("");
-    form.update((key) => key + 1);
-    return true;
-  },
-});
-
-export const letGo = operation({
-  label: "board.letGo",
-  input: mission,
-  depends: { freshNew },
-  run: ({ freshNew }, { input }) => {
-    freshNew.run({ input: { discard: input } });
-    return input;
-  },
-});
 
 export const setNewOpen = operation({
   label: "board.setNewOpen",
   input: z.boolean(),
-  depends: {
-    freshNew,
-    draft: newDraft.controller,
-    open: newOpen.controller,
-    making: making.controller,
-    newFor: newFor.controller,
-    newFrom: newFrom.controller,
-    host: newHost.controller,
-  },
-  run: ({ open, making, newFor, newFrom, host, freshNew, draft }, { input }) => {
-    open.set(input);
-    if (!input) {
-      newFor.set("");
-      newFrom.set("");
-      host.set("");
-      return false;
-    }
-
+  depends: { open: newOpen.controller, making: making.controller },
+  run: ({ open, making }, { input }) => {
     const now = making.get();
-    const project = newFor.get();
-    const fresh = () => project !== "" || (now?.step === "ready" && !now.failed);
-    if (fresh() && freshNew.run({ input: { project: project ?? "" } })) return true;
-
-    if (now?.submitted) {
-      const from = now.submitted.from ?? "";
-      draft.set({ from, slug: now.slug, goal: now.submitted.goal });
-      newFor.set(now.project);
-      newFrom.set(from);
-      host.set(now.submitted.host);
-    }
-    return true;
+    if (input && now?.step === "ready" && !now.failed) making.set(null);
+    open.set(input);
+    return input;
   },
 });
 
@@ -261,13 +131,17 @@ const stepTo = operation({
     failed: z.boolean(),
     said: z.optional(ran),
   }),
-  depends: { making: making.controller },
-  run: ({ making }, { input, clock }) => {
+  depends: { making: making.controller, draft: newDraft.controller },
+  run: ({ making, draft }, { input, clock }) => {
     const now = making.get();
     if (!now || now.project !== input.project || now.slug !== input.slug) return now;
 
     const at = clock.currentTimeMillis();
     const moved = now.step !== input.step;
+    const completed = () =>
+      input.step === "ready" && !input.failed && draft.get().revision === now.revision;
+    if (completed()) draft.set(blankDraft);
+
     making.set({
       ...now,
       step: input.step,
@@ -824,18 +698,16 @@ const waitReady = operation({
   }),
   depends: {
     open: newOpen.controller,
-    newFor: newFor.controller,
     stepTo,
     waitStep,
     startDoer,
     go,
     handOver,
-    newFrom: newFrom.controller,
     making: making.controller,
     roster,
   },
   run: async (
-    { open, newFor, stepTo, waitStep, startDoer, go, handOver, newFrom, making, roster },
+    { open, stepTo, waitStep, startDoer, go, handOver, making, roster },
     { input, random },
   ) => {
     const { project, slug, known, doer } = input;
@@ -843,7 +715,6 @@ const waitReady = operation({
     const complete = async () => {
       if (!input.from) return;
       await handOver.run({ input: { project, slug, from: input.from, host: input.host } });
-      if (newFrom.get() === input.from) newFrom.set("");
     };
     const wait = (step: "lead" | "board") => {
       stepTo.run({ input: { project, slug, step, failed: false } });
@@ -885,7 +756,6 @@ const waitReady = operation({
     stepTo.run({ input: { project, slug, step: "ready", failed: false } });
     if (open.get()) {
       open.set(false);
-      newFor.set("");
       go(`/m/${project}/${slug}`);
     }
     return complete();
@@ -928,13 +798,10 @@ export const checkLead = operation({
     startDoer,
     roster,
     open: newOpen.controller,
-    newFor: newFor.controller,
-    newFrom: newFrom.controller,
     go,
     handOver,
     stepTo,
     making: making.controller,
-    draft: newDraft.controller,
   },
   run: async (d, { input, clock, random }) => {
     const now = d.making.get();
@@ -990,10 +857,7 @@ export const checkLead = operation({
       const sent = await d.handOver
         .run({ input: { ...input, from, host, expected } })
         .catch(() => undefined);
-      if (sent?.kind !== "handed") return false;
-
-      if (d.newFrom.get() === from) d.newFrom.set("");
-      return true;
+      return sent?.kind === "handed";
     };
     const assign = async (lead: Agent, server?: string) => {
       if (!pick.doer) return true;
@@ -1032,11 +896,9 @@ export const checkLead = operation({
         placed: { lead: lead.id, name: current.pick.name ?? "Home" },
       });
       d.stepTo.run({ input: { ...input, step: "ready", failed: false } });
-      d.draft.set({ from: "", slug: "", goal: null });
 
       if (d.open.get()) {
         d.open.set(false);
-        d.newFor.set("");
         d.go(`/m/${project}/${slug}`);
       }
     };
@@ -1172,19 +1034,6 @@ export const newMission = operation({
     const known = [...roster.known(), ...[...far.get()].map((one) => one.agent.id)];
     const checking = () => asking.least || (asking.host && doer);
     const pending = { project, slug, known, from, goal: asking.goal, doer, server: asking.host };
-    const host = asking.least ? leastBusy : asking.host;
-    const setup = () => ({
-      doer: doer !== undefined,
-      submitted: {
-        goal: asking.goal,
-        host: host ?? "",
-        long: asking.long,
-        main: asking.main,
-        from,
-        doer,
-      },
-      pick: checking() ? pending : undefined,
-    });
     making.set({
       project,
       slug,
@@ -1194,7 +1043,9 @@ export const newMission = operation({
       failed: false,
       said: null,
       slow: false,
-      ...setup(),
+      doer: doer !== undefined,
+      revision: draft.get().revision,
+      pick: checking() ? pending : undefined,
     });
 
     const refused = (result: Ran) => {
@@ -1219,7 +1070,6 @@ export const newMission = operation({
     };
 
     try {
-      const sent = draft.get();
       const told = await runNew.run({ input: asking });
       if (told.kind !== "ran" || told.code !== 0) {
         refused(told);
@@ -1233,9 +1083,6 @@ export const newMission = operation({
         return { ...told, project, slug };
       }
 
-      // made: what was typed for it goes, so the next New mission is blank
-      // only the draft it was made of: one edited while mission new ran is kept (each edit is a new draft)
-      draft.update((now) => (now === sent ? { from: "", slug: "", goal: null } : now));
       await waitReady.run({
         input: { project, slug, known, host: asking.host, goal: asking.goal, doer, from },
       });
@@ -1268,11 +1115,11 @@ export const resumeDoer = operation({
 export const openAnyway = operation({
   label: "board.openAnyway",
   input: mission,
-  depends: { making: making.controller, open: newOpen.controller, freshNew, go },
-  run: ({ making, open, freshNew, go }, { input }) => {
+  depends: { making: making.controller, open: newOpen.controller, draft: newDraft.controller, go },
+  run: ({ making, open, draft, go }, { input }) => {
+    if (!making.get() || draft.get().revision === making.get()?.revision) draft.set(blankDraft);
     making.set(null);
     open.set(false);
-    freshNew.run({ input: {} });
     go(`/m/${input.project}/${input.slug}`);
     return input;
   },

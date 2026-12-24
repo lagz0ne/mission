@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import { bridge } from "@/paseo/bridge";
 
 import { board } from "./index";
-import { newFor } from "./new-for";
+import { editDraft } from "./new-draft";
 import { projectList } from "./project-list";
 
 // A new project from Mission (the human, 12-13: "We'll need to be able to create new project ... Make use of what's
@@ -42,7 +42,10 @@ export const placeProject = operation({
     const parent = where.trim();
     const asks = {
       folder: { method: "createProjectDirectory", args: [{ parentPath: parent, name }] },
-      clone: { method: "cloneGithubProject", args: [{ repo: repo.trim(), targetDirectory: parent }] },
+      clone: {
+        method: "cloneGithubProject",
+        args: [{ repo: repo.trim(), targetDirectory: parent }],
+      },
       existing: { method: "addProject", args: [parent] },
     };
     const answer = await call.run({ input: asks[how] });
@@ -51,7 +54,9 @@ export const placeProject = operation({
     const said = placed.parse(answer.value);
     if (said.error) return { kind: "failed", error: said.error } as const;
 
-    const dir = [said.project?.projectRootPath, said.directoryPath, said.checkoutPath].find(Boolean);
+    const dir = [said.project?.projectRootPath, said.directoryPath, said.checkoutPath].find(
+      Boolean,
+    );
     if (!dir) return { kind: "failed", error: "Paseo gave no folder" } as const;
     return { kind: "placed", dir } as const;
   },
@@ -65,18 +70,23 @@ export const makeProject = operation({
     place: placeProject,
     add: board.api["project.add"],
     list: projectList.controller,
-    newFor: newFor.controller,
+    editDraft,
   },
-  run: async ({ place, add, list, newFor }, { input }) => {
+  run: async ({ place, add, list, editDraft }, { input }) => {
     const placedAt = await place.run({ input });
     if (placedAt.kind === "failed") return placedAt;
 
     const added = await add.run({ input: { name: input.name, dir: placedAt.dir } });
-    if (added.kind === "failed") return { kind: "refused", dir: placedAt.dir, why: added.why } as const;
+    if (added.kind === "failed") {
+      return { kind: "refused", dir: placedAt.dir, why: added.why } as const;
+    }
 
     const now = list.get();
-    list.set({ ...now, names: [...now.names.filter((one) => one !== added.name), added.name].sort(), made: added.name });
-    newFor.set("");
+    list.set({
+      ...now,
+      names: [...now.names.filter((one) => one !== added.name), added.name].sort(),
+    });
+    editDraft.run({ input: { project: added.name } });
     return { kind: "made", name: added.name, dir: added.dir } as const;
   },
 });

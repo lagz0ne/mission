@@ -45,6 +45,7 @@ import { setBrief, setChat } from "@/shell/state";
 
 import { askFoot, footAsked } from "./admin";
 import { briefMax, type DoerCommand, type Ran } from "./contract";
+import { editDraft, type Draft } from "./new-draft";
 import { awaitingDoer, clearDoerWait } from "./new-mission";
 
 // doer-controls (the human, 12-22 15:20: "Options for doer are not on the new dialog"): a mission's doer from its
@@ -573,7 +574,7 @@ function EndQuestion({ mission, onYes }: { mission: string; onYes: () => void })
  * models of its provider, the efforts of the model picked, the modes of the doer cap. Its provider goes with the form.
  */
 export function DoerFields(props: {
-  initial?: Record<string, string>;
+  draft?: Draft;
   server?: string;
   /** whose picks: a mission's start form, or "new" for the New mission dialog */
   mission: string;
@@ -583,7 +584,8 @@ export function DoerFields(props: {
   lead?: Agent;
 }) {
   const { provider, cwd } = props;
-  const initial: Record<string, string> = props.initial ?? {};
+  const { draft } = props;
+  const { model, effort, mode } = draft ?? {};
   const linked = useData(homes, (all) => props.lead && all[props.lead.id]);
   const server = props.server || linked;
   const catalog = server ? JSON.stringify([server, provider]) : provider;
@@ -591,17 +593,16 @@ export function DoerFields(props: {
   const load = useRun(loadModels);
   const read = useRun(readEngines);
   // the efforts of the model picked (none picked: the default model's, so only the default effort)
-  const picked = useData(startModel, (all) => all[props.mission] ?? "");
+  const picked = useData(startModel, (all) => model ?? all[props.mission] ?? "");
   const pick = useRun(pickStartModel);
   const efforts = rows.find((one) => one.id === picked)?.thinkingOptions ?? noRows;
-  const effort = () => (picked === initial.model ? initial.effort : undefined);
 
   // as it shows, and again for a new provider: the cap and the provider's models (asked again, as a picker opened by
   // hand: a read that failed once is not kept failed); a reopened submission starts with its previous model
   const seen = useCallback(
     (node: HTMLElement | null) => {
       if (!node) return;
-      pick.run({ input: { mission: props.mission, model: initial.model ?? "" } });
+      if (!draft) pick.run({ input: { mission: props.mission, model: "" } });
       read.run({ input: { automatic: true } });
       if (provider) load.run({ input: { provider, cwd, server, again: true } });
     },
@@ -614,7 +615,7 @@ export function DoerFields(props: {
         <p className="text-xs text-muted-foreground sm:col-span-2">
           The doer starts beside the lead with the server’s defaults.
         </p>
-        <ModePick initial={initial.mode} picked="" lead={undefined} />
+        <ModePick value={mode} picked="" lead={undefined} />
       </>
     );
   }
@@ -624,7 +625,7 @@ export function DoerFields(props: {
       className="contents"
       onChange={(event) => {
         const field = event.target;
-        if (field instanceof HTMLSelectElement && field.name === "model") {
+        if (!draft && field instanceof HTMLSelectElement && field.name === "model") {
           pick.run({ input: { mission: props.mission, model: field.value } });
         }
       }}
@@ -632,7 +633,7 @@ export function DoerFields(props: {
       <input type="hidden" name="provider" value={provider} />
       <Pick
         name="model"
-        initial={initial.model}
+        value={model}
         label="Model"
         options={rows.map((one) => ({ id: one.id, label: one.label }))}
         first="The default"
@@ -640,7 +641,7 @@ export function DoerFields(props: {
       {/* keyed by the model: a new model starts on the default effort, so no effort of another model is sent */}
       <Pick
         key={picked}
-        initial={effort()}
+        value={effort}
         name="effort"
         label="Effort"
         options={efforts}
@@ -648,7 +649,7 @@ export function DoerFields(props: {
       />
       {/* the modes are the provider's, not the model's: a choice stays over a change of model, and resets only as one is first picked */}
       <ModePick
-        initial={initial.mode}
+        value={mode}
         key={picked ? "picked" : "default"}
         picked={picked}
         lead={props.lead}
@@ -767,9 +768,9 @@ function StartForm(props: {
 function ModePick({
   picked,
   lead,
-  initial,
+  value,
 }: {
-  initial?: string;
+  value?: string;
   picked: string;
   lead: Agent | undefined;
 }) {
@@ -779,7 +780,7 @@ function ModePick({
   return (
     <Pick
       name="mode"
-      initial={initial}
+      value={value}
       label="Mode"
       options={modes.map((id) => ({ id, label: id }))}
       // the provider says its modes: the first it takes is picked, never the command line's cap[0] it may not take;
@@ -794,7 +795,7 @@ function ModePick({
 
 /** One pick of the start form: a native select, its first option the default when there is one. */
 function Pick(props: {
-  initial?: string;
+  value?: string;
   name: string;
   label: string;
   options: readonly { id: string; label: string }[];
@@ -802,12 +803,20 @@ function Pick(props: {
   /** a choice is needed: the first, with no value, does not go */
   required?: boolean;
 }) {
+  const edit = useRun(editDraft);
+  const change = (event: React.ChangeEvent<HTMLSelectElement>) => {
+    const value = event.currentTarget.value;
+    edit.run({
+      input: props.name === "model" ? { model: value, effort: "" } : { [props.name]: value },
+    });
+  };
   return (
     <label className="flex flex-col gap-1 text-sm">
       {props.label}
       <select
         name={props.name}
-        defaultValue={props.initial}
+        value={props.value}
+        onChange={props.value === undefined ? undefined : change}
         required={props.required}
         className="h-9 rounded-md border bg-background px-2"
       >

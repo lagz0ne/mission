@@ -6,7 +6,7 @@ import { useData, useResource, useRun } from "@tinkered/react";
 import { Plus } from "lucide-react";
 import { Fragment, useId, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 
-import { pickNewFor } from "@/board/new-for";
+import { freshNew } from "@/board/new-draft";
 import { type Group, moveMission, moveProject, permissionWaits } from "@/board/order";
 import { Tip } from "@/components/tip";
 import { menuRowTall } from "@/shell/menu-row";
@@ -166,7 +166,7 @@ function ProjectLines({
  * Quiet, as the count was: primary at 60%, full on hover. Neither a drag nor a key on it moves the project.
  */
 function NewIn({ project }: { project: string }) {
-  const pick = useRun(pickNewFor);
+  const pick = useRun(freshNew);
   const label = `New mission in ${project}`;
   return (
     <Tip label={label}>
@@ -183,7 +183,7 @@ function NewIn({ project }: { project: string }) {
         onKeyDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
-          pick.run({ input: project });
+          pick.run({ input: { project } });
           document.querySelector<HTMLElement>("button[aria-label='New mission']")?.click();
         }}
       >

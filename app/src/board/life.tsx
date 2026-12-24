@@ -54,22 +54,15 @@ import { goalMax, type Page, type Ran } from "./contract";
 import { DoerAsks, DoerFields, DoerItems, type DoerAsk } from "./doer-admin";
 import { board } from "./index";
 import { order } from "./list";
-import { newFor, newFrom } from "./new-for";
+import { making, editDraft, newDraft, freshNew } from "./new-draft";
 import {
-  making,
   makeSteps,
-  keepNewDraft,
-  newDraft,
-  newForm,
   checkLead,
   doerCommand,
   leastBusy,
-  newHost,
   newMission,
   resumeDoer,
   newOpen,
-  pickNewHost,
-  letGo,
   openAnyway,
   setNewOpen,
   slowMs,
@@ -993,12 +986,14 @@ const NewProject = lazy(() => import("./new-project").then((m) => ({ default: m.
 
 /**
  * The project of a new mission: each one of the mission config file and each one with missions; one just made in
- * the dialog is picked; a + on a project's head picks its own (newFor), and a project made after it wins again.
+ * the dialog is picked. The draft keeps a selection even before the board lists it.
  */
 function ProjectField() {
   const lines = useData(order({ project: "all" }));
   const list = useData(projectList);
-  const picked = useData(newFor, (project) => project ?? "");
+  const picked = useData(newDraft, (d) => d.project);
+  const open = useData(newOpen);
+  const edit = useRun(editDraft);
   const withMissions = (lines.split("\n")[1] ?? "").split(" ");
   // the + of a project picks one the menu lists: it is there before the board reaches this tab
   const projects = [...new Set([...withMissions, ...list.names, picked])]
@@ -1009,13 +1004,18 @@ function ProjectField() {
     <label className="flex flex-col gap-1.5 text-sm">
       Project
       <select
-        key={`${list.made}:${picked}`}
         name="project"
         required
-        defaultValue={picked || list.made || undefined}
+        value={picked}
+        ref={(node) => {
+          if (node && open && !picked && projects[0]) edit.run({ input: { project: projects[0] } });
+        }}
+        onChange={(event) => edit.run({ input: { project: event.currentTarget.value } })}
       >
         {projects.map((one) => (
-          <option key={one}>{one}</option>
+          <option key={one} value={one}>
+            {one}
+          </option>
         ))}
       </select>
     </label>
@@ -1027,11 +1027,9 @@ function ProjectField() {
  * and the chat's id with the form (hand-over.ts).
  */
 function GoalField() {
-  const from = useData(newFrom);
+  const { from, goal } = useData(newDraft);
   const title = useData(agents, (list) => list.find((one) => one.id === from)?.title ?? "");
-  // the goal typed before the dialog folded or shut (newDraft), else the scratch chat's name
-  const typed = useData(newDraft, (now) => (now.from === from ? now.goal : null));
-  const keep = useRun(keepNewDraft);
+  const edit = useRun(editDraft);
 
   return (
     <>
@@ -1050,10 +1048,8 @@ function GoalField() {
           required
           rows={3}
           maxLength={goalMax}
-          defaultValue={typed ?? title}
-          onInput={(event) =>
-            keep.run({ input: { from, field: "goal", text: event.currentTarget.value } })
-          }
+          value={goal}
+          onChange={(event) => edit.run({ input: { goal: event.currentTarget.value } })}
           placeholder="What it is for, in a line"
         />
       </label>
@@ -1083,9 +1079,10 @@ const choices = [
 
 /** One choice of a new mission: its options, side by side. */
 function Choice({ name, label, options }: (typeof choices)[number]) {
-  const automatic = useData(newHost, (host) => host === leastBusy);
-  const saved = useData(making, (now) => now?.submitted);
-  const second = name === "where" ? saved?.main : saved?.long;
+  const automatic = useData(newDraft, (d) => d.host === leastBusy);
+  const field = name === "where" ? "main" : "long";
+  const second = useData(newDraft, (d) => d[field]);
+  const edit = useRun(editDraft);
   return (
     <fieldset className="group/choice flex flex-col gap-1.5 text-sm">
       <legend className="mb-1">{label}</legend>
@@ -1099,7 +1096,8 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
               type="radio"
               name={name}
               value={value}
-              defaultChecked={at === (second ? 1 : 0)}
+              checked={at === (second ? 1 : 0)}
+              onChange={() => edit.run({ input: { [field]: at === 1 } })}
               className="sr-only"
             />
             {words}
@@ -1121,15 +1119,11 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
  */
 function DoerPart() {
   const enabled = useData(projectList, (list) => list.farDoer);
-  const on = useData(making, (now) => !now?.submitted || !!now.submitted.doer);
+  const draft = useData(newDraft);
+  const { host } = draft;
 
+  const edit = useRun(editDraft);
   const engines = useData(enginesDefaults);
-  const host = useData(newHost);
-  const initial = useData(making, (now) => {
-    const saved = now?.submitted;
-    const provider = host === leastBusy || engines.kind !== "read" ? "" : engines.lead.provider;
-    return saved?.host === host && saved.doer?.provider === provider ? saved.doer : undefined;
-  });
   const read = useRun(readEngines);
   // once as it shows: a ref made each render would read again at each one, and each read renders it again
   const seen = useCallback(
@@ -1160,7 +1154,14 @@ function DoerPart() {
       ) : (
         <div className="clear-left flex flex-wrap items-center gap-x-2 gap-y-3">
           {/* the box right beside its words, which say on or off; off (not checked), the fields hide */}
-          <input id="new-doer" type="checkbox" name="doer" defaultChecked={on} className="peer" />
+          <input
+            id="new-doer"
+            type="checkbox"
+            name="doer"
+            checked={draft.doer}
+            onChange={(event) => edit.run({ input: { doer: event.currentTarget.checked } })}
+            className="peer"
+          />
           <label data-doer-on htmlFor="new-doer" className="peer-not-checked:hidden">
             On: a doer starts once its lead is there
           </label>
@@ -1171,7 +1172,7 @@ function DoerPart() {
             <DoerFields
               key={host}
               mission="new"
-              initial={initial}
+              draft={draft}
               provider={host === leastBusy ? "" : engines.lead.provider}
               server={host && host !== leastBusy ? host : undefined}
               cwd=""
@@ -1289,7 +1290,7 @@ function StepList({ now }: { now: Making }) {
 
 /** A failed step: what the command said, kept until the next Start or it is put away. */
 function MakingFailed({ now }: { now: Making }) {
-  const away = useRun(letGo);
+  const away = useRun(freshNew);
   const anyway = useRun(openAnyway);
   return (
     <>
@@ -1310,7 +1311,7 @@ function MakingFailed({ now }: { now: Making }) {
         type="button"
         variant="plain"
         className="self-start"
-        onClick={() => away.run({ input: { project: now.project, slug: now.slug } })}
+        onClick={() => away.run({ input: { discard: { project: now.project, slug: now.slug } } })}
       >
         Put it away
       </Button>
@@ -1359,9 +1360,7 @@ function MakingSteps() {
 
 /**
  * A new mission: its project (or a new one: New project), a short slug and its goal. A lead starts on it; the dialog
- * shows each step (MakingSteps), and when the board has it, shuts and opens its chat (newMission). It opens again
- * blank, unless a new mission is still on its way, or failed: then it shows the failed step and what was said, until
- * the next Start or Put it away.
+ * shows each step (MakingSteps) and opens its chat when ready. Closing the dialog leaves the draft intact.
  */
 export function NewMission() {
   const life = useRun(newMission);
@@ -1369,10 +1368,12 @@ export function NewMission() {
   const read = useRun(readProjects);
   const open = useData(newOpen);
   const set = useRun(setNewOpen);
-  const pickHost = useRun(pickNewHost);
-  const formKey = useData(newForm);
-  const selected = useData(newHost);
+  const draft = useData(newDraft);
+  const edit = useRun(editDraft);
+  const selected = draft.host;
   const automatic = useData(projectList, (list) => (list.least ? leastBusy : undefined));
+  const farDoer = useData(projectList, (list) => list.farDoer);
+  const engines = useData(enginesDefaults);
   const unavailable = useData(
     hostList,
     ({ hosts }) =>
@@ -1382,14 +1383,9 @@ export function NewMission() {
         (one) => one.serverId === selected && one.status === "online" && one.enabled !== false,
       ),
   );
-  // the slug typed before the dialog folded or shut (newDraft)
-  const draftFrom = useData(newFrom);
-  const typedSlug = useData(newDraft, (now) => (now.from === draftFrom ? now.slug : ""));
-  const keepDraft = useRun(keepNewDraft);
   // a create on its way: no second Start, and no reset when the dialog opens again
   const going = useData(making, (now) => now !== null && now.step !== "ready" && !now.failed);
   const check = useRun(checkLead);
-  // Keep the uncontrolled fields mounted until creation is confirmed or uncertain.
   const pick = useData(making, (now) =>
     now?.finish || (now?.step === "new" && !now.failed) ? undefined : now?.pick,
   );
@@ -1486,48 +1482,27 @@ export function NewMission() {
               <NewProject />
             </Suspense>
             <form
-              key={formKey}
               id="new-mission"
               className="flex flex-col gap-4"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (busy) return;
-                const form = new FormData(event.currentTarget);
-                // A disabled option disappears from FormData. Only an explicit Home can send an empty host.
-                if (form.get("host") !== selected) return;
-                const [project = "", slug = "", goal = ""] = ["project", "slug", "goal"].map(
-                  (name) => {
-                    const field = form.get(name);
-                    return typeof field === "string" ? field.trim() : "";
-                  },
-                );
-
-                const long = form.get("runs") === "long";
-                const main = form.get("where") === "main";
-                const [from, host] = ["from", "host"].map((name) => {
-                  const field = form.get(name);
-                  return typeof field === "string" && field ? field : undefined;
-                });
-                // the Doer, on: its picks as they are ("": the default)
-                const doer =
-                  form.get("doer") === "on"
-                    ? Object.fromEntries(
-                        ["provider", "model", "effort", "mode"].map((name) => {
-                          const field = form.get(name);
-                          return [name, typeof field === "string" ? field : ""];
-                        }),
-                      )
-                    : undefined;
+                if (busy || unavailable || uncertain || !draft.project) return;
+                const { project, slug, goal, long, main, host, from, model, effort, mode } = draft;
+                const picks = () => {
+                  if (!draft.doer || engines.kind !== "read" || (host && !farDoer)) return;
+                  if (host === leastBusy) return { provider: "", model: "", effort: "", mode };
+                  return { provider: engines.lead.provider, model, effort, mode };
+                };
                 life.run({
                   input: {
                     project,
-                    slug,
-                    goal,
+                    slug: slug.trim(),
+                    goal: goal.trim(),
                     long,
                     main,
-                    ...(host === leastBusy ? { least: true } : { host }),
-                    from,
-                    doer,
+                    ...(host === leastBusy ? { least: true } : { host: host || undefined }),
+                    from: from || undefined,
+                    doer: picks(),
                   },
                 });
               }}
@@ -1537,7 +1512,7 @@ export function NewMission() {
                 <ServerField
                   automatic={automatic}
                   initial={selected}
-                  onPick={(server) => pickHost.run({ input: server })}
+                  onPick={(host) => edit.run({ input: { host } })}
                 />
               </div>
               <label className="flex flex-col gap-1.5 text-sm">
@@ -1545,12 +1520,8 @@ export function NewMission() {
                 <Input
                   name="slug"
                   required
-                  defaultValue={typedSlug}
-                  onInput={(event) =>
-                    keepDraft.run({
-                      input: { from: draftFrom, field: "slug", text: event.currentTarget.value },
-                    })
-                  }
+                  value={draft.slug}
+                  onChange={(event) => edit.run({ input: { slug: event.currentTarget.value } })}
                   pattern="[a-z0-9][a-z0-9._\-]{0,63}"
                   placeholder="short-name"
                   autoComplete="off"
