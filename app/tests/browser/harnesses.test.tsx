@@ -50,9 +50,11 @@ async function mount({
   login = { said: '{"loggedIn":true}' },
   profile = true,
   at = "/harnesses/claude",
+  pins = ["opus"],
+  saved = () => Promise.resolve(),
 } = {}) {
   const providers: Record<string, Provider> = {
-    claude: { env: { OTHER: "x" }, shownModels: ["opus"] },
+    claude: { env: { OTHER: "x" }, shownModels: pins },
     ...(profile ? { work: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/c" } } } : {}),
     codex: { enabled: false },
   };
@@ -93,7 +95,10 @@ async function mount({
     },
   };
   const fake = fakeLink([], false, {
-    call: async (method, args) => (reads[method] ?? (() => null))(args),
+    call: async (method, args) => {
+      if (method === "patchDaemonConfig") await saved();
+      return (reads[method] ?? (() => null))(args);
+    },
   });
   const run = async () => ({ code: 0, out: login.said });
   const live = await joined(fake.link, {
@@ -466,6 +471,38 @@ test("a server kept from an earlier read shows once, waiting offline: never set 
     );
     expect(box).toHaveLength(2);
   } finally {
+    await close();
+  }
+});
+
+test("a pin dragged while the last order is still being saved does not undo that order", async () => {
+  await page.viewport(1440, 900);
+  const slow = Promise.withResolvers<void>();
+  const { host, providers, close } = await mount({
+    pins: ["opus", "sonnet", "haiku"],
+    saved: () => slow.promise,
+  });
+  const pin = (id: string) => host.querySelector(`[data-pin=${id}]`);
+  const drag = async (id: string, onto: string) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData("text/plain", id);
+    await act(async () =>
+      pin(onto)?.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer })),
+    );
+  };
+
+  try {
+    await expect.poll(() => pin("haiku")).not.toBeNull();
+    await drag("haiku", "opus");
+    await expect.poll(() => pin("sonnet")?.getAttribute("draggable")).toBe("false");
+    await drag("sonnet", "opus");
+    slow.resolve();
+
+    await expect.poll(() => providers.claude?.shownModels).toEqual(["haiku", "opus", "sonnet"]);
+    await expect.poll(() => pin("sonnet")?.getAttribute("draggable")).toBe("true");
+    expect(providers.claude?.shownModels).toEqual(["haiku", "opus", "sonnet"]);
+  } finally {
+    slow.resolve();
     await close();
   }
 });

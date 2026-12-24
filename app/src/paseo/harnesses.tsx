@@ -399,12 +399,13 @@ function MyModels({
           <div
             key={id}
             data-pin={id}
-            draggable
+            // the next order starts from the pins as saved: no drag while a save runs, as the buttons
+            draggable={!busy}
             onDragStart={(event) => event.dataTransfer.setData("text/plain", id)}
             onDrop={(event) => {
               event.preventDefault();
               const from = event.dataTransfer.getData("text/plain");
-              if (pins.includes(from) && from !== id) write(moved(from, index));
+              if (!busy && pins.includes(from) && from !== id) write(moved(from, index));
             }}
             className="flex min-h-11 items-center gap-2 px-5 max-sm:px-3"
           >
