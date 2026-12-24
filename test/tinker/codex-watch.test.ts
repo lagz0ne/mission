@@ -7,10 +7,13 @@ import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, operation } from "@tinkered/core";
 
 import { codexWatchOf } from "../../server/core/config.ts";
+import { type AccountMemory, accountMemory } from "../../server/account-memory.ts";
 import { type CodexWatchPort, keepCodexWatch } from "../../server/codex-watch.ts";
+import { portOn } from "../../server/daemon-port.ts";
+import { keepAccounts } from "../../server/rotation.ts";
 import type { AccountRoom } from "../../src/mission/accounts.ts";
 import { assignTargets, type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type Proof, proveTargets, type UsageReport, type WatchState } from "../../src/mission/codex-watch.ts";
-import type { PortAgent, PortUsage } from "../../src/mission/types.ts";
+import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/types.ts";
 import type { Probe } from "../../server/probe.ts";
 
 const NOW = Date.parse("2026-12-22T09:00:00Z");
@@ -62,7 +65,7 @@ type Host = ReturnType<typeof daemon>;
 const CONFIG = JSON.stringify({ lead: "codex/gpt-6.3-astra", mode: "auto-review", hosts: { smith: {} } });
 
 /** the watch over home, smith and vibea, its config file and state in memory */
-function watch(o: { word?: CodexWatchWord | undefined; hosts?: Host[]; config?: string; reports?: () => Promise<UsageReport[]>; callMs?: number; probes?: (host: string) => Probe[] } = {}) {
+function watch(o: { word?: CodexWatchWord | undefined; hosts?: Host[]; config?: string; reports?: () => Promise<UsageReport[]>; callMs?: number; probes?: (host: string) => Probe[]; memory?: AccountMemory } = {}) {
   const hosts = o.hosts ?? [daemon("home"), daemon("smith"), daemon("vibea", ["claude"])];
   const box = { pct: 50 as number | null, reports: null as UsageReport[] | null, now: NOW, config: o.config ?? CONFIG, writes: 0, kept: [] as string[], state: null as WatchState | null, said: [] as string[], offline: [] as string[], race: "", reads: 0 };
   const w = keepCodexWatch({
@@ -80,6 +83,7 @@ function watch(o: { word?: CodexWatchWord | undefined; hosts?: Host[]; config?: 
     everyMs: 0,
     ...(o.callMs ? { callMs: o.callMs } : {}),
     ...(o.probes ? { probes: o.probes } : {}),
+    ...(o.memory ? { memory: o.memory } : {}),
   });
   const moves = () => hosts.flatMap((h) => h.moves);
   return { w, box, hosts, moves };
@@ -389,10 +393,10 @@ test("the config: a lead not on Codex is left; one with a rotation already is re
 // probe first, then plan (the human, 12-24): the box timer had sent eight agents to an account with no tokens
 const beat = (id: string, ok: boolean | null, ago = 60_000, why = ""): Probe => ({ id, host: "home", by: "heartbeat", ok, why, at: NOW - ago });
 /** one daemon whose accounts' usage is as given (null: the read fails), its word naming both accounts */
-function twoAccounts(usage: PortUsage[] | null, o: { probes?: Probe[]; config?: string; word?: Partial<CodexWatchWord> } = {}) {
+function twoAccounts(usage: PortUsage[] | null, o: { probes?: Probe[]; config?: string; word?: Partial<CodexWatchWord>; memory?: AccountMemory } = {}) {
   const h = daemon("home");
   h.port.usage = async () => { if (!usage) throw new Error("usage down"); return usage; };
-  const t = watch({ hosts: [h], config: o.config, probes: () => o.probes ?? [], word: { ...WORD, to: { home: ["claude-longterm", "claude"] }, ...o.word } });
+  const t = watch({ hosts: [h], config: o.config, probes: () => o.probes ?? [], ...(o.memory ? { memory: o.memory } : {}), word: { ...WORD, to: { home: ["claude-longterm", "claude"] }, ...o.word } });
   t.box.pct = 99;
   return { ...t, h };
 }
@@ -507,6 +511,78 @@ test("a running turn is not queued behind: its agent moves at the look after it 
   if (busy) busy.status = "idle";
   await t.w.look();
   expect(t.moves().map((m) => [m.id, m.to.provider])).toEqual([["busy", "claude"]]);
+});
+
+// two keepers look at the same leads each minute (server/rotation.ts, server/codex-watch.ts): one switch, one handoff
+const BASE: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
+  checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {} };
+/** the rotation keeper beside the watch, on the watch's daemon and memory: Codex and one Claude account */
+function beside(h: Host, memory: AccountMemory, now: () => number) {
+  return keepAccounts({ cfg: { ...BASE, rotation: { accounts: ["codex-mission", "claude"], switchAt: 95 } }, ports: async () => ({ ports: [{ name: "home", id: "home", port: h.port as unknown as PaseoPort }], close: async () => {} }), now, everyMs: 0, memory });
+}
+const CODEX_LEAD = { provider: "codex-mission", model: "gpt-6.3-astra", labels: { role: "lead", project: "p", mission: "m" } };
+const LIMIT_TEXT = "You've hit your usage limit";
+
+test("the rotation and the watch both want to move one Codex lead: one switch is sent, whoever looks first, also at the same moment", async () => {
+  for (const order of ["rotation first", "watch first", "together"]) {
+    let clock = NOW;
+    const memory = accountMemory(() => clock);
+    const t = twoAccounts([used("codex-mission", 100), used("claude", 5)], { config: CLAUDE_LEAD, memory, word: { to: { home: ["claude"] } } });
+    t.h.agents.splice(0, t.h.agents.length, agent("lead", { ...CODEX_LEAD, status: "error", lastError: LIMIT_TEXT, updatedAt: at(-60_000) }));
+    t.h.port.providers = async () => ["codex-mission", "claude"];
+    // the daemon takes the switch and does it later: the agent is on Codex still when the other keeper looks
+    const sent: string[] = [];
+    t.h.port.switchProvider = async (_id, _to, text) => { await Bun.sleep(1); sent.push(text); };
+    const k = beside(t.h, memory, () => clock);
+    if (order === "rotation first") { await k.look(); await t.w.look(); }
+    if (order === "watch first") { await t.w.look(); await k.look(); }
+    if (order === "together") await Promise.all([k.look(), t.w.look()]);
+    expect([order, sent.length]).toEqual([order, 1]);
+    clock += 60_000; t.box.now = clock;
+    await k.look(); await t.w.look();
+    expect([order, sent.length]).toEqual([order, 1]);
+  }
+});
+
+test("the agent is read again right before its switch: one that changed account, went, runs again, or has a switch queued is left", async () => {
+  const cases: [why: RegExp, (h: Host) => void][] = [
+    [/is on claude\/x now/, (h) => { h.agents[0] = agent("lead", { ...CODEX_LEAD, provider: "claude/x" }); }],
+    [/is gone/, (h) => { h.agents.length = 0; }],
+    [/a turn runs again/, (h) => { h.agents[0] = agent("lead", { ...CODEX_LEAD, status: "running" }); }],
+    [/a switch waits in its queue/, (h) => { h.port.switching = async () => true; }],
+  ];
+  for (const [why, change] of cases) {
+    const t = twoAccounts([used("claude", 5)], { config: CLAUDE_LEAD });
+    t.h.agents.splice(0, t.h.agents.length, agent("lead", CODEX_LEAD));
+    // the change comes while the watch proves its accounts, after its first read of the agents
+    t.h.port.usage = async () => { change(t.h); return [used("claude", 5)]; };
+    const read = t.h.port.agents;
+    t.h.port.agents = async (v) => structuredClone(await read(v));
+    await t.w.look();
+    expect(t.moves()).toEqual([]);
+    expect(t.box.state?.pending).toEqual({});
+    expect(t.box.said.some((l) => /agent lead is left: /.test(l) && why.test(l))).toBe(true);
+  }
+});
+
+test("a queue that does not read: nothing is sent, and the next look tries again", async () => {
+  const t = twoAccounts([used("claude", 5)], { config: CLAUDE_LEAD });
+  t.h.agents.splice(0, t.h.agents.length, agent("lead", CODEX_LEAD));
+  let down = true;
+  t.h.port.switching = async () => { if (down) throw new Error("queue down"); return false; };
+  await t.w.look();
+  expect(t.moves()).toEqual([]);
+  expect(t.box.state?.pending).toEqual({});
+  expect(t.box.said.some((l) => /not moved: queue down/.test(l))).toBe(true);
+  down = false;
+  await t.w.look();
+  expect(t.moves()).toHaveLength(1);
+});
+
+test("the daemon's queue: an item with a provider switch is a switch, a message or a held queue is not", async () => {
+  const on = (q: unknown) => portOn({ listAgentQueue: async () => q } as never).switching?.("a");
+  expect(await on({ held: true, items: [{ id: "1", text: "hello" }] })).toBe(false);
+  expect(await on({ held: false, items: [{ id: "1" }, { id: "2", providerSwitch: { provider: "claude" } }] })).toBe(true);
 });
 
 test("a dry run names each move, who waits for its turn, and who stays", async () => {

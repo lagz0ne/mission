@@ -11,6 +11,7 @@ import { type AccountRoom, type Limit, PROBE_OUT_MS, roomsAt, turnLimits } from 
 import { assignTargets, type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type Proof, proveTargets, type UsageReport, type WatchState } from "mission-core/codex-watch.ts";
 import type { PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
+import { type AccountMemory, accountMemory } from "./account-memory.ts";
 import type { Probe } from "./probe.ts";
 import { withTokenRoom } from "./token-room.ts";
 
@@ -49,7 +50,7 @@ export const CLOSE_MS = 10_000;
 export const HANDOFF = "Weekly Codex limit handoff. Retain the same role and mission. Continue only work left unfinished by the preceding turn, respecting all approval and pause requirements. If idle or finished, reply READY only and wait.";
 
 /** What the watch needs of a daemon: its agents, its accounts on, its providers' bases and usage, its queues, and a move. */
-export type CodexWatchPort = Pick<PaseoPort, "agents" | "providers" | "providerBases" | "queued" | "switchProvider" | "usage" | "rotationProfiles">;
+export type CodexWatchPort = Pick<PaseoPort, "agents" | "providers" | "providerBases" | "queued" | "switching" | "switchProvider" | "usage" | "rotationProfiles">;
 
 export interface KeepCodexWatch {
   /** the word, read at each look ("codexWatch" in the config); none: the watch does nothing */
@@ -62,6 +63,8 @@ export interface KeepCodexWatch {
   probes?: (host: string) => Probe[];
   /** the app's readings of the token accounts (server/token-room.ts) */
   probeFile?: string;
+  /** what the watch and the rotation know together (server/account-memory.ts); none: the watch's own */
+  memory?: AccountMemory;
   /** the config file: read, write (whole), and keep a copy of it under a name before the write */
   config: { read: () => string; write: (text: string) => void; keep: (name: string, text: string) => void };
   /** what lasts across looks and restarts */
@@ -102,6 +105,7 @@ const openWatch = (p: ReturnType<typeof watcher>) => createScope({ capsules: [p]
 export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; close: (waitMs?: number) => Promise<void> } {
   const now = o.now ?? Date.now;
   const callMs = o.callMs ?? CALL_MS;
+  const memory = o.memory ?? accountMemory(now);
   const err = (e: unknown): string => (e instanceof Error ? e.message : String(e));
   // the lines said at the last look, and when: one said again is not said (a host that stays off, a dry run, a stale
   // report) until SAY_AGAIN_MS has passed, so a state that blocks the watch (a refused config) is said each hour
@@ -216,17 +220,23 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
           tell(`codex watch: ${name}: agent ${id.slice(0, 8)} is on its new account now (confirmed)`);
         }
         if (stays.length) tell(`codex watch: ${name}: no account is proved to have a free place; on Codex still: ${short(stays)}`);
-        if (!port.switchProvider) throw new Error("this daemon cannot move an agent");
+        const swap = port.switchProvider;
+        if (!swap) throw new Error("this daemon cannot move an agent");
         for (const { a, to: provider } of moves) {
-          // pending before the call: a move that fails or is cut off may still be queued on the daemon (the link gives
-          // no clear refusal), so it is asked again only after RETRY_MS, never at the next look
-          state.pending = { ...state.pending, [a.id]: now() };
-          save();
+          let asks = false;
           const mode = word.modes[a.mode ?? ""] ?? word.modes["*"] ?? null;
           try {
-            await within(port.switchProvider(a.id, { provider, model: word.model, mode, thinking: word.thinking }, HANDOFF), callMs, "the move");
-            tell(`codex watch: ${name}: agent ${a.id.slice(0, 8)} (${a.labels.role === "lead" ? "lead" : a.status}) moves to ${provider}/${word.model}`);
-          } catch (e) { tell(`codex watch: ${name}: agent ${a.id.slice(0, 8)} not moved (asked again in ${RETRY_MS / 3_600_000} h): ${err(e)}`); }
+            const left = await within(memory.move(key, port, a, () => {
+              // pending before the call: a move that fails or is cut off may still be queued on the daemon (the link gives
+              // no clear refusal), so it is asked again only after RETRY_MS, never at the next look
+              asks = true;
+              state.pending = { ...state.pending, [a.id]: now() };
+              save();
+              return swap(a.id, { provider, model: word.model, mode, thinking: word.thinking }, HANDOFF);
+            }, true), callMs, "the move");
+            if (left) tell(`codex watch: ${name}: agent ${a.id.slice(0, 8)} is left: ${left}`);
+            else tell(`codex watch: ${name}: agent ${a.id.slice(0, 8)} (${a.labels.role === "lead" ? "lead" : a.status}) moves to ${provider}/${word.model}`);
+          } catch (e) { tell(`codex watch: ${name}: agent ${a.id.slice(0, 8)} not moved${asks ? ` (asked again in ${RETRY_MS / 3_600_000} h)` : ""}: ${err(e)}`); }
         }
       };
       // the routes have 10 s to connect and 20 s for each host (server/lead-mcp.ts); routes that open too late are closed

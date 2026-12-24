@@ -317,6 +317,8 @@ export interface PaseoPort {
   rotationProfiles?(ids: string[]): Promise<{ bases: Record<string, string>; keys: Map<string, string> }>;
   /** whether messages wait in an agent's queue, or its queue is held (Paseo's listAgentQueue) */
   queued?(agentId: string): Promise<boolean>;
+  /** whether a move to another provider waits in an agent's queue (an item of listAgentQueue with a providerSwitch) */
+  switching?(agentId: string): Promise<boolean>;
   /** whether a message with this id is in the agent's queue or the tail of its timeline (a resume's evidence) */
   messageSeen?(agentId: string, messageId: string, since?: string): Promise<boolean>;
   /** what the daemon says of the agent creation with this key; null: it knows none (yet) */

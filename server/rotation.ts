@@ -6,7 +6,8 @@ import { PROFILES_MS, within, withTokenRoom } from "./token-room.ts";
 // (src/mission/accounts.ts planMoves). A move waits for the lead's running turn (Paseo's switchAgentProvider, queued): a
 // lead is never moved inside a turn. A move asked for is not asked again while the lead is still on the account it was
 // asked to leave (the switch waits for the turn's end; a second ask would send its prompt twice), for 6 h at most: a
-// switch that Paseo dropped is asked again then. A turn that stopped on Claude's usage limit puts its account out until
+// switch that Paseo dropped is asked again then. The lead is read again right before its move, and what was asked is
+// shared with the Codex watch (server/account-memory.ts): two keepers never move one lead twice. A turn that stopped on Claude's usage limit puts its account out until
 // the reset its text says (kept here: the lead moves away and its error goes); when that reset passes, a lead that still
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most.
 import { providerFamily } from "../shared/provider-mode.ts";
@@ -16,6 +17,7 @@ import { accountRooms, LIMIT, type Limit, type Move, planMoves, planResumes, PRO
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
+import { type AccountMemory, accountMemory } from "./account-memory.ts";
 import { type Probe, probesOf } from "./probe.ts";
 
 const moves = operation({
@@ -41,7 +43,6 @@ const roomList = operation({
 const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves, resumes, limits, roomList } });
 
 export const ROTATION_MS = 60_000;
-const ASKED_MS = 6 * 3600_000;
 /** how long a failed heartbeat keeps its account out (src/mission/accounts.ts) */
 export { PROBE_OUT_MS };
 const TOLD_MS = 10 * 60_000;
@@ -64,6 +65,8 @@ export interface KeepAccounts {
   probes?: (host: string, list: Probe[]) => void;
   /** more accounts to probe, by the host's name (the Codex watch's); the rotation itself never uses them */
   also?: () => Record<string, string[]>;
+  /** what the rotation and the Codex watch know together (server/account-memory.ts); none: the rotation's own */
+  memory?: AccountMemory;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -87,7 +90,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     : { ...c, rotation: { ...c.rotation, accounts: c.rotation.accounts.filter((a) => have.includes(a)), fallback: c.rotation.fallback?.filter((a) => have.includes(a)) } });
   // the accounts a lead can be on: the rotation's and its fallback's
   const every = (c: Config): string[] => [...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])];
-  const asked = new Map<string, { from: string; at: number }>();
+  const memory = o.memory ?? accountMemory(now);
+  // when a lead was last asked to move (it is not told to go on just after)
+  const asked = new Map<string, number>();
   // per host: the accounts a turn found out, until their reset (ms); told: when a lead was last told to go on
   const outs = new Map<string, Map<string, number>>();
   const told = new Map<string, number>();
@@ -104,7 +109,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   };
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
   const lookAt = async (routes: Awaited<ReturnType<KeepAccounts["ports"]>>["ports"], now0: Config, name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
-    if (!port.switchProvider) { o.say?.(`accounts: ${name} gives no switch: no rotation there`); return []; }
+    const swap = port.switchProvider;
+    if (!swap) { o.say?.(`accounts: ${name} gives no switch: no rotation there`); return []; }
     const policy = (c: Config) => JSON.stringify([c.ledgerDir, c.projects, c.rotation, c.doerModes]);
     const approved = policy(now0);
     const [reported, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
@@ -158,20 +164,19 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const done: Move[] = [];
     for (const m of planned) {
       if (partial && !usage?.some(u => u.id === m.to && u.status === "available" && u.windows.some(w => w.usedPct !== null))) continue;
-      const was = asked.get(m.id);
-      if (was && was.from === m.from && now() - was.at < ASKED_MS) continue;
       const who = leads.find((l) => l.id === m.id);
-      const key = who ? `${who.labels.project ?? "?"}/${who.labels.mission ?? "?"}` : "?";
+      const mission = who ? `${who.labels.project ?? "?"}/${who.labels.mission ?? "?"}` : "?";
       try {
-        await port.switchProvider(m.id, { provider: m.to, model: m.model, mode: m.mode, thinking: m.thinking }, m.text);
-        asked.set(m.id, { from: m.from, at: now() });
+        // left: it changed account since the plan, or a move of it waits already
+        if (await memory.move(key, port, who ?? { id: m.id, provider: m.from }, () => swap(m.id, { provider: m.to, model: m.model, mode: m.mode, thinking: m.thinking }, m.text))) continue;
+        asked.set(m.id, now());
         done.push(m);
-        o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${key}) on ${name} moves from ${m.from} to ${m.to}`);
-      } catch (e) { o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${key}) on ${name} did not move to ${m.to}: ${e instanceof Error ? e.message : String(e)}`); }
+        o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} moves from ${m.from} to ${m.to}`);
+      } catch (e) { o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} did not move to ${m.to}: ${e instanceof Error ? e.message : String(e)}`); }
     }
     for (const r of goOn) {
       const was = asked.get(r.id);
-      if ((was && now() - was.at < TOLD_MS) || now() - (told.get(r.id) ?? 0) < TOLD_MS) continue;
+      if ((was !== undefined && now() - was < TOLD_MS) || now() - (told.get(r.id) ?? 0) < TOLD_MS) continue;
       told.set(r.id, now());
       try {
         await port.send(r.id, r.text, { steer: false, from: "" });
