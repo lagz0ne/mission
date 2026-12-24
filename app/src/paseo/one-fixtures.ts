@@ -31,16 +31,16 @@ const others: Account[] = [
     vendor: "Codex",
     left: 47,
     age: 2 * 1440,
-    missions: 1,
+    missions: 2,
   },
-  { key: "git", name: "@ann", vendor: "GitHub", service: "Works", age: 25, missions: 1 },
+  { key: "git", name: "@ann", vendor: "GitHub", service: "Works", age: 25, missions: 3 },
   {
     key: "cloud",
     name: "work@example.com",
     vendor: "Cloudflare",
     age: 19,
     service: "Expires in 9 days",
-    missions: 1,
+    missions: 3,
   },
 ];
 
@@ -79,3 +79,33 @@ export const additions: Record<string, Account> = {
 };
 
 export const sampleCode = "ABCD-EFGH";
+
+// Phase 5. The sample describes the dependencies of each mission. No host, tool or login is contacted.
+export const project = "Market";
+
+export const defaults = {
+  lead: "personal",
+  doer: "personal",
+  machine: "Loft",
+  git: "git",
+  cloud: "cloud",
+};
+
+export const work = [
+  { name: "Orders", ...defaults, doer: "codex", data: true, running: true },
+  { name: "Receipts", ...defaults, data: false, running: false },
+  { name: "Stock", ...defaults, lead: "codex", doer: "codex", data: false, running: false },
+];
+
+export const machines = ["Loft", "Studio", "Cabin"];
+
+export const serviceChoices: Account[] = [
+  { key: "github-team", vendor: "GitHub", name: "@market-team", service: "Works", missions: 0 },
+  {
+    key: "cloud-team",
+    vendor: "Cloudflare",
+    name: "team@example.com",
+    service: "Works",
+    missions: 0,
+  },
+];

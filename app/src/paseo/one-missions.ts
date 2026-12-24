@@ -1,6 +1,6 @@
 import { operation } from "@tinkered/core";
 
-import { additions, type Account } from "./one-fixtures";
+import { additions, serviceChoices, type Account } from "./one-fixtures";
 
 type Intent =
   | "Check"
@@ -12,6 +12,7 @@ type Intent =
   | "Expired"
   | "Finish"
   | "Close"
+  | "Inspect"
   | "Move"
   | "Remove"
   | "Confirm"
@@ -44,6 +45,7 @@ export type Panel = {
     | "waiting"
     | "token"
     | "done"
+    | "inspect"
     | "choose"
     | "confirm"
     | "blocked"
@@ -51,6 +53,7 @@ export type Panel = {
     | "add"
     | "closed";
   pending: Map<string, Change>;
+  subject?: string;
   choices?: Account[];
   title?: string;
   removing?: boolean;
@@ -66,6 +69,7 @@ export const plan = operation({
     const base = { key, pending, added };
 
     const close = (): Panel | undefined => {
+      if (action === "Inspect") return { ...base, step: "inspect", subject: target };
       if (action === "Close" || action === "Cancel") return { ...base, step: "closed" };
       if (action === "Undo") {
         pending.delete(key);
@@ -151,7 +155,8 @@ export const plan = operation({
     };
 
     const destination = (intent: "Move" | "Remove"): Panel => {
-      const choices = accounts.filter((a) => {
+      const candidates = source.service ? [...accounts, ...serviceChoices] : accounts;
+      const choices = candidates.filter((a) => {
         if (a.key === key || a.issue || pending.has(a.key)) return false;
         return source.service ? a.vendor === source.vendor : !a.service && (a.left ?? 0) > 0;
       });

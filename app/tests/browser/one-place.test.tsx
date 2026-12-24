@@ -77,55 +77,89 @@ test("the default rail keeps both destinations, the sample is a single list", as
   }
 });
 
-test("one question at a time, with named buttons, cancel and undo", async () => {
-  const { host, close } = await open("low");
-  try {
-    const row = host.querySelector<HTMLButtonElement>(
-      'button[aria-label="Claude, ann@example.com, 12% left"]',
+function actions(host: HTMLElement) {
+  const button = (label: string) => {
+    const one = Array.from(host.querySelectorAll("button")).find(
+      (node) =>
+        node.getAttribute("aria-label") === label ||
+        node.textContent === label ||
+        node.textContent?.startsWith(label),
     );
-    if (!row) throw Error("missing account");
-    await act(async () => row.click());
-    expect(row.getAttribute("aria-expanded")).toBe("true");
-
-    const panel = document.getElementById(row.getAttribute("aria-controls") ?? "");
-    if (!panel) throw Error("missing controls");
-    const tap = async (label: string) => {
-      const button = panel.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]');
-      if (!button) throw Error("missing " + label);
-      await act(async () => button.click());
-    };
-    expect(panel.querySelectorAll("button")).toHaveLength(3);
-    expect(panel.querySelector("h3")?.textContent).toContain("Move 2 missions to");
-    expect(panel.textContent).not.toContain("Remove");
-
-    await tap("Cancel for Claude, ann@example.com");
-
+    if (!one) throw Error("missing " + label);
+    return one;
+  };
+  const tap = async (label: string) => act(async () => button(label).click());
+  const menu = async (label: string, item: string) => {
+    const row = button(label);
     await act(async () => {
       row.dispatchEvent(
         new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }),
       );
     });
-
-    const menu = document.querySelector('[role="menu"]');
-    expect(menu?.textContent).toContain("Check now");
     await act(async () => row.click());
-    expect(row.getAttribute("aria-expanded")).toBe("false");
+    expect(host.querySelector("h1")?.textContent).toBe("Accounts");
 
-    const remove = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
-      (node) => node.textContent === "Remove",
+    const choice = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+      (node) => node.textContent === item,
     );
-    if (!remove) throw Error("missing Remove");
-    await act(async () => remove.click());
-    expect(panel.querySelector("h3")?.textContent).toContain("Move 2 missions and remove");
+    if (!choice) throw Error("missing " + item);
+    await act(async () => choice.click());
+  };
+  return { button, tap, menu };
+}
 
-    await tap(
-      "Move 2 missions from Claude, ann@example.com to Claude, work@example.com, 81% left, then remove the source account",
-    );
-    expect(panel.textContent).toContain("Moving 2 missions");
+test("the low account moves two named missions through review, removal is explicit and undoable", async () => {
+  const { host, close } = await open("low");
+  const { tap, menu } = actions(host);
+  const low = "Claude, ann@example.com, 12% left";
+  try {
+    await tap(low);
+    expect(host.querySelector("h1")?.textContent).toBe("Move");
+    expect(host.textContent).toContain("Market / Orders");
+    expect(host.textContent).toContain("Market / Receipts");
+    expect(host.textContent).not.toContain("Stock");
 
+    await tap("Cancel");
+    await menu(low, "Remove");
+    await tap("Claudework@example.com");
+    expect(host.querySelector("h1")?.textContent).toBe("Review");
+    expect(host.textContent).toContain("After this turn");
+
+    await tap("Move and remove");
+    expect(host.textContent).toContain("Moving 2 missions");
     await tap("Undo removal of Claude, ann@example.com");
-    expect(panel.querySelectorAll("button")).toHaveLength(0);
-    expect(row.getAttribute("aria-expanded")).toBe("false");
+    expect(host.textContent).not.toContain("Moving");
+  } finally {
+    await close();
+  }
+});
+
+test("the same screen lists project and mission dependencies and blocks a missing tool", async () => {
+  const { host, close } = await open("good");
+  const { button, tap, menu } = actions(host);
+  try {
+    await menu("Actions for Market", "Move");
+    expect(host.textContent).toContain("3 missions");
+    expect(host.textContent).toContain("Market / Stock");
+    await tap("Cancel");
+
+    await menu("Actions for Orders", "Move");
+    expect(host.textContent).toContain("Doer · Codex");
+    expect(host.textContent).toContain("only here");
+    expect(host.textContent).toContain("Holds data");
+    await tap("Machine");
+
+    await tap("Cabin");
+    expect(host.textContent).toContain("Bun missing");
+    expect(button("Move").disabled).toBe(true);
+    await tap("Back");
+
+    await tap("Studio");
+    expect(host.textContent).toContain("You move it");
+    expect(button("Move").disabled).toBe(false);
+    await tap("Move");
+    await tap("Undo");
+    expect(host.querySelector("h1")?.textContent).toBe("Review");
   } finally {
     await close();
   }

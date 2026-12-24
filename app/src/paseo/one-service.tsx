@@ -1,7 +1,7 @@
 import { KeyRound } from "lucide-react";
 import type { ReactNode } from "react";
 
-function Vendor({ name }: { name: string }) {
+export function Vendor({ name }: { name: string }) {
   const marks: Record<string, ReactNode> = {
     Claude: (
       <path

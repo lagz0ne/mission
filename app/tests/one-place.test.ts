@@ -48,7 +48,7 @@ test("one destination for two missions, cancellation before and undo after the t
     expect(undo.step).toBe("closed");
     expect(undo.pending.size).toBe(0);
     expect(source.missions).toBe(2);
-    expect(other.missions).toBe(1);
+    expect(other.missions).toBe(2);
   } finally {
     await scope.close();
   }
@@ -75,7 +75,9 @@ test("removal needs a destination with work, explicit confirmation without, and 
     });
     expect(receiving.step).toBe("blocked");
 
-    const noSpare = scope.run(plan, { input: { ...input, source: service } });
+    const noSpare = scope.run(plan, {
+      input: { ...input, source: { ...service, vendor: "Only" } },
+    });
     expect(noSpare.step).toBe("blocked");
     const blocked = scope.run(plan, {
       input: { ...input, source: { ...spare, otherWork: true }, target: "" },
