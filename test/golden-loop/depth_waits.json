@@ -147,7 +147,7 @@
     "docs",
     "now"
    ],
-   "stdout": "road gamma/depth-waits: docs now\ndocs waits on look (ask): ask the human again now, in full. The question:\n  which look? pick: rails\ndocs waits on ui (now): not done yet. Start it only if that is right; else: mission leg gamma/depth-waits docs next\n",
+   "stdout": "road gamma/depth-waits: docs now\ndocs waits on look (ask): recheck the current ask with mission card. Doers route blockers through the lead. The question:\n  which look? pick: rails\ndocs waits on ui (now): not done yet. Start it only if that is right; else: mission leg gamma/depth-waits docs next\n",
    "stderr": "",
    "code": 0
   },

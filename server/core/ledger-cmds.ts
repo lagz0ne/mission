@@ -188,7 +188,7 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
     const me = legs([...readLedger(f)]).find((l) => l.leg === id), ak = me?.waits ? all.find((l) => l.leg === me.waits) : undefined;
     if (ak?.state === "ask") {
       const ago = askedAgo(ak.since, c.now()), q = Array.from(txt(ak.text).replace(/\s*\n\s*/g, " / "));
-      c.w(`${id} waits on ${ak.leg} (ask${ago === "" ? "" : `, asked ${ago} ago`}): ask the human again now, in full. The question:\n  ${q.length > 400 ? q.slice(0, 399).join("") + "…" : q.join("")}`);
+      c.w(`${id} waits on ${ak.leg} (ask${ago === "" ? "" : `, asked ${ago} ago`}): recheck the current ask with mission card. Doers route blockers through the lead. The question:\n  ${q.length > 400 ? q.slice(0, 399).join("") + "…" : q.join("")}`);
     }
   }
 }

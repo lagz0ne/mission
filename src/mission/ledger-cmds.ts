@@ -350,7 +350,7 @@ export const cmdLeg = operation({
       const me = d.legs.run({ input: [...lines, line] }).find((l) => l.leg === id), ws = all.filter((l) => me?.waits.includes(l.leg));
       for (const ak of ws.filter((l) => l.state === "ask")) {
         const a = t.askedAgo(ak.since, clock.currentTimeMillis());
-        d.host.get().out(`${id} waits on ${ak.leg} (ask${a === "" ? "" : `, asked ${a} ago`}): ask the human again now, in full. The question:\n  ${t.oneLine(t.txt(ak.text), 400)}\n`);
+        d.host.get().out(`${id} waits on ${ak.leg} (ask${a === "" ? "" : `, asked ${a} ago`}): recheck the current ask with mission card. Doers route blockers through the lead. The question:\n  ${t.oneLine(t.txt(ak.text), 400)}\n`);
       }
       // a leg that starts while a leg it waits on is not done (depth, 12-14): say so, once
       const open = ws.filter((l) => l.state === "now" || l.state === "next");

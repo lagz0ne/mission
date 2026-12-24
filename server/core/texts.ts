@@ -1,8 +1,9 @@
+import { decisionFrame, QUESTION_RULES } from "../../shared/questions.ts";
 import { projectChatRules } from "../../shared/project-chat.ts";
 // The fixed texts of the mission tools: the rules a lead gets, the card frame, the usage line.
 // They are the same, byte for byte, as the texts of the bash CLI. A change needs the human's yes (see CLAUDE.md).
 /** mail: the mediator's window in minutes when the config word mediator is "on"; else none, and the rules are as before. */
-export interface TextVars { p: string; s: string; dir: string; hd: string; id: string; wt?: string; br?: string; mail?: number }
+export interface TextVars { p: string; s: string; dir: string; hd: string; id: string; q?: string; wt?: string; br?: string; mail?: number }
 
 const FILE_USAGE = " | mission claim|free <project>/<slug> <file or folder>... | mission who [<file or folder>... | @paseo-<id>]";
 export const USAGE = "usage: mission start|new|send|status|list|retire|ledger <project>/<slug> | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug>" + FILE_USAGE;
@@ -13,6 +14,7 @@ export const AGENT_USAGE = USAGE.replace(FILE_USAGE, "");
 export function rulesLead(v: TextVars): string {
   const K = v.p + "/" + v.s;
   return "Plan the work. Check the result. Report to the human.\n" +
+    QUESTION_RULES + "\n" +
     "Use repo instructions for build, test and ship. These rules take priority for lead duties.\n" +
     (v.wt
       ? "Work and test only in " + v.wt + " on " + (v.br ?? "") + ". Before each ship run git fetch then git rebase origin/main.\n"
@@ -119,8 +121,7 @@ export function rulesLead(v: TextVars): string {
     "Put the question, your pick and one reason on the ask leg. Give cost and affected legs per option.\n" +
     "Say when you need the answer and what you can do meanwhile.\n" +
     "  mission leg " + K + " <leg> next \"<what>\" --waits <ask leg>\n" +
-    "If now prints an unanswered question, repeat it in full.\n" +
-    "In the report give the task, finding and reason to decide in two or three sentences.\n" +
+    "If now prints a question, recheck the ask before raising it.\n" +
     "Show one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n" +
     "\n" +
     "Ensure verified work ships. On retirement stop each live doer, then log each open stream the stops did not log.\n" +
@@ -128,7 +129,7 @@ export function rulesLead(v: TextVars): string {
     "\n" +
     "Report\n" +
     "Start with mission road " + K + " output. Open and close the block with three backticks.\n" +
-    "Give the news outside the block. Put any visuals after the news.\n" +
+    "Give the news outside the block. Present each decision only once.\n" +
     "End a turn only when nothing can move until an answer or a job wakes you.\n" +
     "Any ask means WAITING: human, even with jobs running. Name asks blocking now or next.\n" +
     "Goal met: give the result and proof, then WAITING: human - retire.\n" +
@@ -140,29 +141,7 @@ export function rulesReporter(v: TextVars): string {
 }
 
 export function cardFrame(v: TextVars): string {
-  return "### " + v.p + "/" + v.s + "." + v.id + "\n" +
-    "**Decision:** <one question that A or B answers, 30 words at most, ends with ?>\n" +
-    "**Context:** <2-3 short sentences the human can recall it by: what the lead was doing, what it found>\n" +
-    "**See:** <where to look, not the thing itself: file:line, a diff, a design, a screenshot; or: none>\n" +
-    "**Why now:** <what waits on it, with leg or task ids>\n" +
-    "**If no answer:** <what the lead does meanwhile, and what stays blocked>\n" +
-    "**Facts**\n" +
-    "- F1 <fact> [<source>]\n" +
-    "- F2 <fact> [<source>]\n" +
-    "**Not known**\n" +
-    "- <what nobody checked, and how to find out; or: none>\n" +
-    "**Options**\n" +
-    "| | A: <name> | B: <name> |\n" +
-    "|---|---|---|\n" +
-    "| Does | <what happens> | <what happens> |\n" +
-    "| Gain | <...> | <...> |\n" +
-    "| Cost | <...> | <...> |\n" +
-    "| Risk | <...> | <...> |\n" +
-    "| Undo | <...> | <...> |\n" +
-    "**Lead's pick:** <A, B or none> - \"<the lead's reason, in its words>\"\n" +
-    "**Reporter's view:** <A, B or no view>, confidence <low, medium or high> - <reason, with F numbers>\n" +
-    "**Against this view:** <the best reason for the other option>\n" +
-    "**Answer with:** `" + v.s + "." + v.id + " A` or `" + v.s + "." + v.id + " B`";
+  return decisionFrame({ key: v.p + "/" + v.s + "." + v.id, q: v.q ?? "" });
 }
 
 export const CARD_LABELS = ["Decision", "Why now", "If no answer", "Facts", "Not known", "Options", "Lead's pick", "Reporter's view", "Against this view", "Answer with"];
