@@ -1,4 +1,4 @@
-import { accountMemory } from "./account-memory.ts";
+import { accountMemory, memoryFile } from "./account-memory.ts";
 import { roomFile } from "./token-room.ts";
 import { doerAccess } from "./remote-doer.ts";
 // The mission tools over HTTP for leads on other machines (docs/research/hosts.md, Ledger and Trust): MCP's Streamable
@@ -380,7 +380,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // the accounts the Codex watch may move work to: probed as the rotation's are, so no move is blind
   const also = (): Record<string, string[]> => { try { return watchedAccounts(loadConfig(process.env, configFile).codexWatch); } catch { return {}; } };
   // the rotation and the Codex watch move the same leads: one memory, so that a lead is switched once
-  const memory = accountMemory();
+  // kept in a file, so that a restart of the controller neither moves a lead again nor forgets an account that is out
+  const memory = accountMemory(Date.now, memoryFile(resolve(ledgerDir, ".account-memory.json")), (l) => say("lead-mcp: " + l + "\n"));
   const accounts = keepAccounts({
     also,
     memory,

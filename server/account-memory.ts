@@ -1,6 +1,8 @@
 // What the keepers of the lead MCP know together of a daemon's accounts and agents: the rotation (server/rotation.ts) and
 // the Codex watch (server/codex-watch.ts) look at the same agents each minute, each on its own. One memory for both, so
 // that neither moves an agent the other just moved, and neither sends one to an account the other saw run out.
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+
 import { LIMIT, type Limit } from "mission-core/accounts.ts";
 import type { PaseoPort, PortAgent } from "mission-core/types.ts";
 
@@ -38,14 +40,42 @@ export interface AccountMemory {
   tell(by: Keeper, host: string, id: string, send: () => Promise<unknown>): Promise<boolean>;
 }
 
-/** One move a keeper asked for. failed: its call failed, but the daemon may have it all the same. */
-interface Ask { by: Keeper; from: string; to: string; at: number; failed: boolean }
+/** One move a keeper asked for. failed: its call failed, or never ended (the controller stopped in it), but the daemon may
+ *  have it all the same. seen: the agent's own last change then, by its host's clock. */
+interface Ask { by: Keeper; from: string; to: string; at: number; failed: boolean; seen: string }
+
+/** What the memory keeps over a restart of the controller: no text of an agent, no secret. */
+interface Kept { version: 1; outs: [string, [string, number][]][]; known: string[]; asks: [string, Ask[]][]; told: [string, { by: Keeper; at: number }][] }
+export interface MemoryStore { read(): unknown; write(kept: Kept): void }
+
+/** The memory's file, written whole each time. One that is not there or does not read is an empty memory. */
+export function memoryFile(file: string): MemoryStore {
+  return {
+    read: () => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } },
+    write: (kept) => {
+      const tmp = file + "." + process.pid;
+      writeFileSync(tmp, JSON.stringify(kept), { mode: 0o600 });
+      renameSync(tmp, file);
+    },
+  };
+}
+
+const get = (o: unknown, k: string): unknown => (o !== null && typeof o === "object" ? Reflect.get(o, k) : undefined);
+const pairs = (v: unknown): [string, unknown][] => (Array.isArray(v) ? v.flatMap((p): [string, unknown][] => (Array.isArray(p) && typeof p[0] === "string" ? [[p[0], p[1]]] : [])) : []);
+const keeperOf = (v: unknown): Keeper | null => (v === "rotation" || v === "Codex watch" ? v : null);
+const askOf = (v: unknown): Ask[] => {
+  const by = keeperOf(get(v, "by")), from = get(v, "from"), to = get(v, "to"), at = get(v, "at"), seen = get(v, "seen");
+  return by && typeof from === "string" && typeof to === "string" && typeof at === "number"
+    ? [{ by, from, to, at, failed: get(v, "failed") !== false, seen: typeof seen === "string" ? seen : "" }] : [];
+};
 
 const account = (provider: string | undefined): string => (provider ?? "").split("/")[0] ?? "";
 const running = (a: Pick<PortAgent, "status">): boolean => a.status === "running" || a.status === "initializing";
 const minute = (at: number): string => new Date(at).toISOString().slice(0, 16) + "Z";
 
-export function accountMemory(now: () => number = Date.now): AccountMemory {
+/** store: where it is kept over a restart; none: only in this process. say: hears a store that does not write (the
+ *  memory in this process goes on). */
+export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void): AccountMemory {
   const outs = new Map<string, Map<string, number>>();
   // the outs a fresh was told
   const known = new Set<string>();
@@ -54,6 +84,33 @@ export function accountMemory(now: () => number = Date.now): AccountMemory {
   const told = new Map<string, { by: Keeper; at: number }>();
   const moving = new Set<string>();
   const keyOf = (host: string, id: string): string => host + "\n" + id;
+  const kept = store?.read();
+  if (get(kept, "version") === 1) {
+    // a time ahead of now was written before the clock was set back: it would hold for longer than it says
+    const past = (at: unknown): at is number => typeof at === "number" && at <= now() + START_MS;
+    for (const [host, list] of pairs(get(kept, "outs"))) outs.set(host, new Map(pairs(list).flatMap(([id, until]) => (typeof until === "number" ? [[id, until] as const] : []))));
+    const names = get(kept, "known");
+    for (const k of Array.isArray(names) ? names : []) if (typeof k === "string") known.add(k);
+    for (const [key, list] of pairs(get(kept, "asks"))) asks.set(key, (Array.isArray(list) ? list : []).flatMap(askOf).filter((x) => past(x.at)));
+    for (const [key, word] of pairs(get(kept, "told"))) {
+      const by = keeperOf(get(word, "by")), at = get(word, "at");
+      if (by && past(at)) told.set(key, { by, at });
+    }
+  }
+  let wrote = JSON.stringify(kept ?? null), unsaid = true;
+  const keep = (): void => {
+    if (!store) return;
+    for (const key of [...asks.keys()]) asked(key);
+    for (const [key, word] of told) if (now() - word.at >= TOLD_MS) told.delete(key);
+    const all: Kept = { version: 1, outs: [...outs].filter(([, m]) => m.size > 0).map(([h, m]) => [h, [...m]]), known: [...known], asks: [...asks], told: [...told] };
+    const text = JSON.stringify(all);
+    if (text === wrote) return;
+    try { store.write(all); wrote = text; unsaid = true; }
+    catch (e) {
+      if (unsaid) say?.(`accounts: the memory of moves and limits was not kept, a restart forgets it: ${e instanceof Error ? e.message : String(e)}`);
+      unsaid = false;
+    }
+  };
   const asked = (key: string): Ask[] => {
     const live = (asks.get(key) ?? []).filter((x) => now() - x.at < ASKED_MS);
     if (live.length > 0) asks.set(key, live); else asks.delete(key);
@@ -66,8 +123,10 @@ export function accountMemory(now: () => number = Date.now): AccountMemory {
     if (word && word.by !== by && now() - word.at < TOLD_MS) return { why: `the ${word.by} told it to go on at ${minute(word.at)}`, not };
     const put = all.findLast((x) => x.to === here);
     if (!put || put.by === by) return { why: "", not };
-    // a turn that failed there since says the account does not carry it: it may go on to another
-    const failed = (a.status === "error" || LIMIT.test(a.lastError ?? "")) && Date.parse(a.updatedAt ?? "") > put.at;
+    // a turn that failed there since says the account does not carry it: it may go on to another. Both times are the
+    // agent's own, by its host's clock: this controller's may be ahead of it or behind
+    const at = Date.parse(a.updatedAt ?? "");
+    const failed = (a.status === "error" || LIMIT.test(a.lastError ?? "")) && Number.isFinite(at) && !(at <= Date.parse(put.seen));
     return { why: failed ? "" : `the ${put.by} moved it to ${here} at ${minute(put.at)}: it stays there for ${ASKED_MS / 3_600_000} h`, not };
   };
   return {
@@ -81,6 +140,7 @@ export function accountMemory(now: () => number = Date.now): AccountMemory {
       for (const [id, until] of have) if (until <= now()) { have.delete(id); known.delete(keyOf(host, id)); }
       const live = [...have].filter(([id]) => ids.includes(id)).map(([id, until]) => ({ id, until }));
       if (fresh) for (const l of live) if (!known.has(keyOf(host, l.id))) { known.add(keyOf(host, l.id)); fresh(l); }
+      keep();
       return live;
     },
     held,
@@ -88,9 +148,11 @@ export function accountMemory(now: () => number = Date.now): AccountMemory {
       const key = keyOf(host, planned.id), from = account(planned.provider), goal = account(to);
       const last = asked(key).findLast((x) => !x.failed);
       if (last?.from === from) {
-        // asked, with no turn it could wait for, and in the queue still: it did not start
-        const stuck = !running(planned) && now() - last.at > START_MS && await port.switching?.(planned.id).catch(() => false);
-        return stuck ? "a switch waits in its queue and no turn runs" : "its move is asked already";
+        if (running(planned) || now() - last.at <= START_MS) return "its move is asked already";
+        // asked, with no turn it could wait for. In the queue still: it did not start. Not there: Paseo dropped it, or
+        // the agent moved and somebody moved it back since
+        return await port.switching?.(planned.id).catch(() => false) ? "a switch waits in its queue and no turn runs"
+          : `the ${last.by} asked its move to ${last.to} at ${minute(last.at)} and it is on ${from}: no second move before ${minute(last.at + ASKED_MS)}`;
       }
       // held until the call itself ends, also when the caller stopped waiting for it
       if (moving.has(key)) return "its move is under way";
@@ -105,9 +167,13 @@ export function accountMemory(now: () => number = Date.now): AccountMemory {
         const { why, not } = held(by, host, a);
         if (why !== "") return why;
         if (not.includes(goal)) return `the other keeper took it off ${goal} less than ${ASKED_MS / 3_600_000} h ago`;
-        const ask: Ask = { by, from, to: goal, at: now(), failed: false };
+        const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: a.updatedAt ?? "" };
         asks.set(key, [...asked(key), ask]);
-        try { await send(); } catch (e) { ask.failed = true; throw e; }
+        // kept before the call: a controller that stops in it knows the move as one that may have come
+        keep();
+        await send();
+        ask.failed = false;
+        keep();
         return "";
       } finally { moving.delete(key); }
     },
@@ -116,6 +182,7 @@ export function accountMemory(now: () => number = Date.now): AccountMemory {
       if (moving.has(key) || now() - at < TOLD_MS) return false;
       // before the call: one that fails may have come all the same
       told.set(key, { by, at: now() });
+      keep();
       await send();
       return true;
     },

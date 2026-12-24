@@ -2,12 +2,15 @@
 // It reads the weekly use of one Codex account, and at switchAt it rewrites a Codex config lead to Claude once, and moves
 // the Codex leads and running Codex agents of Mission's daemon and each linked host to Claude, as the box timer did.
 import { expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, operation } from "@tinkered/core";
 
 import { codexWatchOf, watchedAccounts } from "../../server/core/config.ts";
-import { type AccountMemory, accountMemory } from "../../server/account-memory.ts";
+import { type AccountMemory, accountMemory, memoryFile } from "../../server/account-memory.ts";
 import { type CodexWatchPort, keepCodexWatch } from "../../server/codex-watch.ts";
 import { portOn } from "../../server/daemon-port.ts";
 import { keepAccounts } from "../../server/rotation.ts";
@@ -633,6 +636,100 @@ test("a lead that one keeper moved and whose turn then failed there may be moved
   u.clock.now += 120_000;
   await u.rotation("error");
   expect(u.been).toEqual(["codex-b", "claude", "claude-3"]);
+});
+
+/** A memory kept in a file, as the controller's is. restart: a new controller that has only the file. */
+function keptMemory(now: () => number) {
+  const file = join(mkdtempSync(join(tmpdir(), "account-memory-")), "memory.json"), open = () => accountMemory(now, memoryFile(file));
+  const box = { m: open() };
+  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a) };
+  return { file, memory, restart: () => { box.m = open(); } };
+}
+
+test("a restart of the controller at every look moves a lead no more often than one that runs on", async () => {
+  for (const provider of ["claude", "codex-b"]) for (const looks of [["rotation", "watch"], ["watch", "rotation"], ["rotation", "watch", "watch"]] as const) {
+    const clock = { now: NOW }, kept = keptMemory(() => clock.now), t = keepers({ lead: { provider }, memory: kept.memory });
+    for (let i = 0; i < 8; i++) {
+      for (const one of looks) { await t[one](); kept.restart(); }
+      t.clock.now += 60_000; clock.now = t.clock.now;
+    }
+    expect([provider, looks, t.been.length]).toEqual([provider, looks, 2]);
+  }
+});
+
+test("a limit known only from a turn's error, and who told or moved an agent, outlive a restart; a file that does not read is an empty memory", async () => {
+  const clock = { now: NOW }, kept = keptMemory(() => clock.now), told: string[] = [];
+  const a = agent("lead", { provider: "claude", status: "error", lastError: LIMIT_TEXT, updatedAt: at(-1000) });
+  const port = { agents: async () => [structuredClone(a)] };
+  kept.memory.limits("home", [{ id: "claude", until: NOW + 5 * 3_600_000 }], ["claude"], (l) => told.push(l.id));
+  expect(await kept.memory.move("rotation", "home", port, a, "codex-b", async () => { a.provider = "codex-b"; })).toBe("");
+  expect(await kept.memory.tell("rotation", "home", "other", async () => {})).toBe(true);
+  kept.restart();
+  clock.now += 60_000;
+  expect(kept.memory.limits("home", [], ["claude"], (l) => told.push(l.id))).toEqual([{ id: "claude", until: NOW + 5 * 3_600_000 }]);
+  expect(told).toEqual(["claude"]);
+  expect(kept.memory.held("Codex watch", "home", a)).toEqual({ why: expect.stringContaining("the rotation moved it to codex-b"), not: ["claude"] });
+  expect(await kept.memory.tell("Codex watch", "home", "other", async () => {})).toBe(false);
+  expect(statSync(kept.file).mode & 0o777).toBe(0o600);
+  expect(readFileSync(kept.file, "utf8")).not.toContain("usage limit");
+  // the times still end
+  clock.now += 6 * 3_600_000;
+  kept.restart();
+  expect(kept.memory.held("Codex watch", "home", a)).toEqual({ why: "", not: [] });
+  expect(kept.memory.limits("home", [], ["claude"])).toEqual([]);
+  for (const broken of ["{", "[]", "null", '{"version":1,"asks":[["home\\nlead",[{"by":"nobody"}]],3],"outs":7,"told":[["x",null]]}', '{"version":2}']) {
+    writeFileSync(kept.file, broken);
+    kept.restart();
+    expect(kept.memory.held("Codex watch", "home", a)).toEqual({ why: "", not: [] });
+  }
+});
+
+test("a controller that stops inside a move's call may ask it again; the daemon's queue and provider decide", async () => {
+  const clock = { now: NOW }, kept = keptMemory(() => clock.now), a = agent("lead", { provider: "claude", status: "error", updatedAt: at(-1000) });
+  let queued = false, sent = 0;
+  const port = { agents: async () => [structuredClone(a)], switching: async () => queued };
+  void kept.memory.move("rotation", "home", port, a, "codex-b", () => new Promise(() => { sent++; }));
+  await Bun.sleep(5);
+  kept.restart();
+  // the daemon has it: not again
+  queued = true;
+  expect(await kept.memory.move("rotation", "home", port, a, "codex-b", async () => { sent++; })).toBe("a switch waits in its queue and no turn runs");
+  // it never came: asked once more
+  queued = false;
+  expect(await kept.memory.move("rotation", "home", port, a, "codex-b", async () => { sent++; })).toBe("");
+  expect(sent).toBe(2);
+});
+
+test("a memory that cannot be written is said once, and the moves go on", async () => {
+  const said: string[] = [], a = agent("lead", { provider: "claude", status: "error" });
+  const m = accountMemory(() => NOW, { read: () => null, write: () => { throw new Error("disk full"); } }, (l) => said.push(l));
+  expect(await m.move("rotation", "home", { agents: async () => [a] }, a, "codex-b", async () => {})).toBe("");
+  expect(said).toEqual([expect.stringContaining("disk full")]);
+});
+
+test("a turn that failed right after the move is seen, however the host's clock stands to the controller's", async () => {
+  for (const off of [-3 * 3_600_000, 0, 3 * 3_600_000]) {
+    const m = accountMemory(() => NOW), a = agent("lead", { provider: "claude", status: "error", lastError: LIMIT_TEXT, updatedAt: at(off - 5000) });
+    await m.move("rotation", "home", { agents: async () => [structuredClone(a)] }, a, "codex-b", async () => { a.provider = "codex-b"; });
+    // the old error, no change since: no word on the new account
+    expect([off, m.held("Codex watch", "home", a).why]).toEqual([off, expect.stringContaining("stays there")]);
+    a.updatedAt = at(off + 1000);
+    expect([off, m.held("Codex watch", "home", a).why]).toEqual([off, ""]);
+  }
+});
+
+test("a lead that somebody moved back to the account it was taken off, and that stops there, is said once and moves after the guard time", async () => {
+  const t = keepers({ lead: { provider: "claude" }, rotationAt: 80 });
+  t.h.port.switching = async () => false;
+  await t.rotation();
+  expect(t.been).toEqual(["claude", "codex-b"]);
+  Object.assign(t.lead, { provider: "claude", lastError: LIMIT_TEXT, updatedAt: at(60_000) });
+  for (let i = 0; i < 5; i++) { t.clock.now += 60_000; await t.rotation("error"); }
+  expect(t.been).toHaveLength(2);
+  expect(t.said.filter((l) => /lead lead \(p\/m\) on home stays on claude: the rotation asked its move to codex-b at 2026-12-22T09:00Z and it is on claude: no second move before 2026-12-22T15:00Z/.test(l))).toHaveLength(1);
+  t.clock.now = NOW + 6 * 3_600_000;
+  await t.rotation("error");
+  expect(t.been).toHaveLength(3);
 });
 
 test("a lead the watch must leave holds no place from the next agent", async () => {
