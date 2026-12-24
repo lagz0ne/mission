@@ -156,12 +156,17 @@ export const tokenPlaces = operation({
 export const claudeTokenOff = operation({
   label: "accounts.add.token.off",
   depends: { fs: fsModule, textOf, jsonOf },
-  run: async ({ fs, textOf, jsonOf }, { input: folder }: { input: string }) => {
+  run: async (
+    { fs, textOf, jsonOf },
+    { input: { folder, secret } }: { input: { folder: string; secret: string } },
+  ) => {
     const file = `${folder}/settings.json`;
     const read = z
       .looseObject({ env: z.optional(z.record(z.string(), z.string())) })
       .safeParse(jsonOf.run({ input: await textOf.run({ input: file }) }));
     if (!read.success || read.data.env?.CLAUDE_CODE_OAUTH_TOKEN === undefined) return "kept";
+    // a newer token was saved here since the guard read it: that one stays
+    if (read.data.env.CLAUDE_CODE_OAUTH_TOKEN !== secret) return "newer";
 
     const env = Object.fromEntries(
       Object.entries(read.data.env).filter(([key]) => key !== "CLAUDE_CODE_OAUTH_TOKEN"),
@@ -218,25 +223,49 @@ export const scrubbed = operation({
 });
 
 /**
+ * The token out of the folder of a profile on this server. True when a newer token was saved there since the guard read
+ * it: the profile then has a login, and stays on.
+ */
+export const folderOff = operation({
+  label: "accounts.add.folder.off",
+  depends: { claudeTokenOff },
+  run: async (
+    { claudeTokenOff },
+    { input: { place, secret } }: { input: { place: TokenPlace; secret: string } },
+  ) => {
+    const env = place.at === undefined ? place.set.env : undefined;
+    if (!env?.CLAUDE_CONFIG_DIR) return false;
+
+    const said = await claudeTokenOff.run({ input: { folder: env.CLAUDE_CONFIG_DIR, secret } });
+    return said === "newer" && !env.CLAUDE_CODE_OAUTH_TOKEN;
+  },
+});
+
+/**
  * Takes a token off one place: out of the profile's folder (this server) and its env, the profile off when it has no
  * other login. Written only when the server's route answers as that server.
  */
 export const tokenOff = operation({
   label: "accounts.add.move",
-  depends: { link, routeOk, offPatch, claudeTokenOff },
+  depends: { link, routeOk, offPatch, folderOff },
   run: async (
-    { link, routeOk, offPatch, claudeTokenOff },
-    { input: place }: { input: TokenPlace },
+    { link, routeOk, offPatch, folderOff },
+    { input: { place, secret } }: { input: { place: TokenPlace; secret: string } },
   ): Promise<{ kind: "off" } | { kind: "failed"; error: string }> => {
     try {
       if (!(await routeOk.run({ input: place.at }))) {
         return { kind: "failed", error: "another server answered on its route" };
       }
 
-      const folder = place.at === undefined ? place.set.env?.CLAUDE_CONFIG_DIR : undefined;
-      if (folder) await claudeTokenOff.run({ input: folder });
+      if (await folderOff.run({ input: { place, secret } })) return { kind: "off" };
 
-      const patch = offPatch.run({ input: place });
+      const said = settingsSaid.parse(await link.call("getDaemonConfig", [], place.at));
+      const set = said.config.providers?.[place.id];
+      // the profile left, or got a newer token since the guard read it: nothing of the old one to take off
+      const old = place.set.env?.CLAUDE_CODE_OAUTH_TOKEN;
+      if (!set || set.env?.CLAUDE_CODE_OAUTH_TOKEN !== old) return { kind: "off" };
+
+      const patch = offPatch.run({ input: { ...place, set } });
       if (patch) {
         await link.call("patchDaemonConfig", [{ providers: { [place.id]: patch } }], place.at);
       }
@@ -627,7 +656,7 @@ export const takeOff = operation({
     { input }: { input: { places: readonly TokenPlace[]; secret: string } },
   ) => {
     for (const place of input.places) {
-      const off = await tokenOff.run({ input: place });
+      const off = await tokenOff.run({ input: { place, secret: input.secret } });
       switch (off.kind) {
         case "off":
           break;

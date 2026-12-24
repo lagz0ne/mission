@@ -764,7 +764,7 @@ test("Move it here from this server: the token leaves the profile's folder (the 
     expect(made.providers.home?.["claude-here"]?.enabled).toBe(false);
 
     // a folder with no token in it: nothing to take off, the file stays as it is
-    expect(await made.scope.run(claudeTokenOff, { input: folder })).toBe("kept");
+    expect(await made.scope.run(claudeTokenOff, { input: { folder, secret: TOKEN } })).toBe("kept");
   } finally {
     await made.scope.close();
   }
@@ -937,6 +937,42 @@ test("two adds of one name at once on a linked server make two profiles", async 
     expect(made.providers.lab?.["claude-console-2"]?.env).toEqual({
       ANTHROPIC_API_KEY: "key-two-abcdefgh",
     });
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("a token moves off a profile while a newer token is saved on it: the newer one stays, and the profile stays on", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  const work = made.folder("claude-work");
+  const file = `${work}/settings.json`;
+  mkdirSync(work, { recursive: true });
+  writeFileSync(file, JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } }));
+  made.providers.home = { "claude-work": { extends: "claude", env: { CLAUDE_CONFIG_DIR: work } } };
+  const newer = "tok-test-2-abcdefgh";
+
+  // the replace comes while the move asks this server for its leads
+  const agents = made.answers.fetchAgents;
+  let replaced: Promise<unknown> | undefined;
+  made.answers.fetchAgents = async (at, args) => {
+    replaced ??= made.scope.run(tokenReplace, { input: { id: "claude-work", token: newer } });
+    await replaced;
+    return agents?.(at, args);
+  };
+  try {
+    const moved = await made.add({
+      harness: "claude",
+      kind: "token",
+      servers: ["lab"],
+      name: "there",
+      secret: TOKEN,
+      move: true,
+    });
+
+    expect(moved.kind).toBe("added");
+    expect(await replaced).toEqual({ kind: "saved" });
+    expect(JSON.parse(readFileSync(file, "utf8")).env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: newer });
+    expect(made.providers.home["claude-work"]?.enabled).toBeUndefined();
   } finally {
     await made.scope.close();
   }
