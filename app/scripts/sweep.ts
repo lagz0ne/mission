@@ -294,6 +294,23 @@ const heldWidget = (one: { t?: string }) => {
   return read !== "";
 };
 
+// A view on terminal.follow claims the PTY size before replay. Forward only the fields of a passive probe.
+const termProbe = z.object({ terminal: z.string(), server: z.optional(z.string()) });
+
+const passive = (one: z.infer<typeof Message>) => {
+  if (one.a !== "terminal.follow") return true;
+  const body = parsed(one.t ?? "null");
+  const read = termProbe.safeParse(body);
+  if (!read.success) {
+    dropped.push("invalid terminal.follow");
+    return false;
+  }
+
+  if (typeof body === "object" && body && "view" in body) count("held: a terminal's initial size");
+  one.t = JSON.stringify(read.data);
+  return true;
+};
+
 /** A frame from the page, as it may go on: its messages that read only, or null for none. */
 const allowed = (frame: string) => {
   const calls = z.array(Message).safeParse(parsed(frame));
@@ -304,6 +321,7 @@ const allowed = (frame: string) => {
 
   // each kept message is made again from its known fields only: nothing else rides along to the server
   const kept = calls.data
+    .filter(passive)
     .filter((one) => {
       if (held(one)) return false;
 
@@ -1049,13 +1067,13 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
     const menu = page.locator("nav[aria-label='Missions menu']");
     if (await menu.isVisible()) return "already shown";
 
-    const button = await shown(
-      page,
+    const button = page.locator(
       view === "phone"
         ? "[data-phone-dock] [aria-label='Missions']"
         : "nav[aria-label='Places'] [aria-label='Missions']",
     );
-    if (!button) throw new Error("no button opens the missions menu");
+    await menu.or(button).filter({ visible: true }).first().waitFor({ timeout: 10000 });
+    if (await menu.isVisible()) return "already shown";
     await button.click();
     await menu.waitFor({ state: "visible", timeout: 5000 });
     await page.waitForTimeout(400);
@@ -1405,6 +1423,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
   await step("brief", async () => {
     const button = await shown(page, "[aria-label='The brief'], [aria-label='Open the brief']");
     const brief = page.locator("[data-brief]").first();
+    const label = await button?.getAttribute("aria-label");
     if (button) await button.click();
 
     await brief.waitFor({ state: "visible", timeout: 5000 });
@@ -1418,9 +1437,7 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
       const box = await edge.boundingBox();
       if (box) await page.mouse.click(box.x + box.width - 24, box.y + box.height / 2);
     }
-    return button
-      ? "opened with " + (await button.getAttribute("aria-label").catch(() => "?"))
-      : "already beside the chat";
+    return button ? "opened with " + label : "already beside the chat";
   });
 
   await step("new-mission-dialog", async () => {
@@ -2638,6 +2655,18 @@ const sweep = async (context: BrowserContext, view: "phone" | "desktop") => {
 
     try {
       const tab = await fresh.newPage();
+      // Challenge the first paint with a slow link. Release data once the rail draws, or after
+      // five seconds so a page waiting on the link still fails the original ordering check.
+      await tab.routeWebSocket("**", (socket) => {
+        const upstream = socket.connectToServer();
+        const rail = tab
+          .locator("[aria-label='Places']")
+          .filter({ visible: true })
+          .first()
+          .waitFor({ timeout: 5000 })
+          .catch(() => undefined);
+        upstream.onMessage((frame) => void rail.then(() => socket.send(frame)));
+      });
       await tab.addInitScript({ content: coldProbe(content, empty) });
       const went = await tab
         .goto(app + path, { waitUntil: "load", timeout: 30000 })
