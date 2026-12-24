@@ -27,9 +27,23 @@ const quiet = "text-xs text-muted-foreground";
 const link =
   "rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground";
 
-function Column({ children }: { children: ReactNode }) {
+/** Where the Accounts list was scrolled when it was left: Back, or the back arrow, finds it there again. */
+const listAt = { top: 0 };
+
+function Column({ children, keep = false }: { children: ReactNode; keep?: boolean }) {
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+    <div
+      className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+      ref={(box) => {
+        if (!box || !keep) return;
+        box.scrollTop = listAt.top;
+        const save = () => {
+          listAt.top = box.scrollTop;
+        };
+        box.addEventListener("scroll", save, { passive: true });
+        return () => box.removeEventListener("scroll", save);
+      }}
+    >
       <div className="mx-auto w-full max-w-xl px-4 pt-3 pb-8 sm:px-6 sm:pt-6">{children}</div>
     </div>
   );
@@ -131,7 +145,7 @@ export function OneLive({ book }: { book: LoginsRead | undefined }) {
       : [];
 
   return (
-    <Column>
+    <Column keep>
       <h1 className={title + " mb-4"}>Accounts</h1>
       {accounts()}
       <Projects failed={failed} />

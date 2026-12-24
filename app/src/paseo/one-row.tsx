@@ -72,7 +72,10 @@ export function RowText({
 /** A row's end: one column, right aligned, the same width in every row. */
 export function RowEnd({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <span className={"w-24 shrink-0 text-right text-muted-foreground tabular-nums " + className}>
+    <span
+      data-end
+      className={"w-24 shrink-0 text-right text-muted-foreground tabular-nums " + className}
+    >
       {children}
     </span>
   );
