@@ -534,6 +534,58 @@ test("an answer to a leg that a doer holds sends it back to that doer, as `missi
   }
 });
 
+test("an answer on a retired mission is a note only: it stays retired, and its ask stays, answered", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
+  mkdirSync(`${dir}/p`);
+  const doer = { worker: "b-1", owner: "paseo-b", task: "Make the menu" };
+  const leg = { kind: "leg", leg: "a", by: "paseo-b", ...doer };
+  const file = `${dir}/p/one.jsonl`;
+  const before = [
+    { t: "2026-12-24T10:01:00Z", ...leg, state: "now", text: "building", review: "building" },
+    {
+      t: "2026-12-24T10:02:00Z",
+      ...leg,
+      by: "paseo-a",
+      state: "ask",
+      text: "Left?",
+      review: "ask",
+    },
+    {
+      t: "2026-12-24T11:00:00Z",
+      by: "human",
+      stream: "-",
+      kind: "step",
+      text: "retired: 0 open streams parked",
+    },
+  ];
+  writeFileSync(file, before.map((line) => `${JSON.stringify(line)}\n`).join(""));
+  const { server, tab } = await joined(dir);
+  const row = async () => {
+    const { projects } = await tab.run(board.api["board.read"], { input: {} });
+    return projects.flatMap((one) => one.missions)[0];
+  };
+
+  try {
+    const retired = (await row())?.retired;
+    expect(retired).toBeTruthy();
+
+    const ask = { project: "p", slug: "one", leg: "a", text: "left" };
+    expect(await tab.run(board.api["ask.answer"], { input: ask })).toEqual({ kind: "noted" });
+
+    const written = readFileSync(file, "utf8").trim().split("\n").slice(3);
+    expect(written.map((line) => JSON.parse(line))).toMatchObject([
+      { kind: "note", by: "human", leg: "a", text: "human: left" },
+    ]);
+    const after = await row();
+    expect(after).toMatchObject({ retired, state: "ask", legs: [{ leg: "a", state: "ask" }] });
+    expect(after?.legs[0]?.answered).toBeTruthy();
+  } finally {
+    await tab.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a ledger with a line cut in the middle keeps its mission and every other one on the board", async () => {
   const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
   cpSync(fixtures, dir, { recursive: true });

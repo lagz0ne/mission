@@ -433,7 +433,7 @@ export const detailOf = operation({
 export const answerOf = operation({
   label: "ledgers.answer",
   input: boardApi["ask.answer"].input,
-  depends: { dir: ledgerDir, host: host.required, readLedger, legs, append, text },
+  depends: { dir: ledgerDir, host: host.required, readLedger, legs, retiredOf, append, text },
   run: async (d, { input, clock }) => {
     const file = `${d.dir}/${input.project}/${input.slug}.jsonl`;
     const missing = {
@@ -460,18 +460,22 @@ export const answerOf = operation({
         leg: input.leg,
         text: `human: ${input.text}`,
       };
-      // an answer sends the leg back to its doer, and what rests on it back to its lead, as the command does
-      const changes = transition(
-        lines,
-        road,
-        line,
-        "human",
-        "",
-        () => false,
-        (why) => {
-          throw new Error(why);
-        },
-      );
+      // an answer sends the leg back to its doer, and what rests on it back to its lead, as the command does. A
+      // retired mission has no doer to go on, and a line in a doer's name would end the retire (retiredOf): the note
+      // alone waits there for its next lead.
+      const changes = d.retiredOf.run({ input: lines })
+        ? [line]
+        : transition(
+            lines,
+            road,
+            line,
+            "human",
+            "",
+            () => false,
+            (why) => {
+              throw new Error(why);
+            },
+          );
       d.append.run({ input: { file, line, changes } });
       return { kind: "noted" } as const;
     } finally {

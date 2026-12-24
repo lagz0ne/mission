@@ -313,7 +313,7 @@ inspect.target exits{value} faults{} reads{} writes{} calls{} uses{} needs{page}
 inspect.type exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.target} uses{} needs{await,page} tables{} tree{inspect.target if || if else else inspect.describe} own{5} depth{1} reach{4} weight{12}
 inspect.where exits{value} faults{} reads{} writes{} calls{} uses{} needs{Date.now,bun,page} tables{} tree{.map .filter} own{0} depth{1} reach{0} weight{0}
 inspect.worker exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,page,state} tables{} tree{?: ?: ?: ?: .map(?: ?? ??) .map} own{6} depth{2} reach{0} weight{6}
-ledgers.answer exits{noted,refused} faults{} reads{?} writes{} calls{ledger.append,ledger.legs,ledger.read} uses{?,mission.text} needs{await,clock,given} tables{} tree{|| if if ledger.read ledger.legs .some(&&) if transition transition ledger.append} own{5} depth{1} reach{3} weight{5}
+ledgers.answer exits{noted,refused} faults{} reads{?} writes{} calls{ledger.append,ledger.legs,ledger.read,ledgers.retired} uses{?,mission.text} needs{await,clock,given} tables{} tree{|| if if ledger.read ledger.legs .some(&&) if ledgers.retired ?:(transition transition) ledger.append} own{6} depth{2} reach{4} weight{10}
 ledgers.answered exits{value} faults{} reads{} writes{} calls{} uses{mission.text} needs{} tables{} tree{.findLast(&&) ?:} own{2} depth{1} reach{0} weight{2}
 ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledgers.host,ledgers.lines,ledgers.stateOf} uses{?,mission.text} needs{given} tables{} tree{?? || if ledgers.lines ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? ?: ?: .map .filter(ledger.legOf) .map) ledgers.host ?:} own{7} depth{2} reach{7} weight{19}
 ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter .find .findLast if if(||) ?? ??} own{3} depth{1} reach{0} weight{3}
@@ -1146,4 +1146,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{251} lines{59849}
+outside tests files{251} lines{59897}
