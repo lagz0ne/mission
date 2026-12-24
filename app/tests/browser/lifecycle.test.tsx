@@ -653,7 +653,7 @@ for (const [path, expected] of [
       await userEvent.fill(field("goal") ?? document.body, "For tools only");
       gate.resolve();
       await expect
-        .poll(() => field("project")?.querySelector("option[value=earlier]"))
+        .poll(() => [...(field("project")?.options ?? [])].some((one) => one.value === "earlier"))
         .toBeTruthy();
       expect(field("project")?.value).toBe(expected);
       expect(tab.controller(newDraft).get()).toMatchObject({
