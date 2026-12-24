@@ -2626,9 +2626,7 @@ for (const change of [true, false]) {
       const select = (name: string) =>
         form()?.querySelector<HTMLSelectElement>(`select[name="${name}"]`);
       const choose = async (name: string, value: string) => {
-        await expect
-          .poll(() => optionOf(select(name), value))
-          .toBeTruthy();
+        await expect.poll(() => optionOf(select(name), value)).toBeTruthy();
         await userEvent.selectOptions(select(name) ?? document.body, value);
       };
       try {
@@ -2642,9 +2640,7 @@ for (const change of [true, false]) {
           await choose("host", "far-id");
         }
 
-        await expect
-          .poll(() => optionOf(select("model"), "remote-only"))
-          .toBeTruthy();
+        await expect.poll(() => optionOf(select("model"), "remote-only")).toBeTruthy();
         expect(select("model")?.value).toBe(expected.model);
         expect(select("effort")?.value).toBe(expected.effort);
 
