@@ -203,6 +203,7 @@ export const carry = operation({
           text,
           images: [...images],
           composer: true,
+          expectedServer: me.server ?? "",
           messageId: me.id,
           profile: me.profile,
           steer,

@@ -773,6 +773,11 @@ test("a restart after dispatch keeps the scheduled wait even if the answer was l
       const round = await restarted.run(probeRound, {});
       expect(round.some((one) => one.provider === "tokA")).toBe(false);
       expect(made.sent.filter((one) => one.token === "tok-test-a").length).toBe(1);
+
+      // The original round drains after the replacement has probed the rest.
+      release();
+      await first;
+      expect(made.sent).toHaveLength(5);
       made.clock.advance(PROBE_EVERY - 5 * 60_000);
       expect((await restarted.run(probesDue, {})).map((one) => one.provider)).toEqual(["tokA"]);
     } finally {
