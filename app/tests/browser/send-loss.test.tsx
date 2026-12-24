@@ -10,6 +10,7 @@ import { paseo } from "@/paseo";
 import { Composer } from "@/paseo/composer";
 import type { Daemon } from "@/paseo/daemon";
 import { pictures, say } from "@/paseo/feed";
+import { OutgoingRows } from "@/paseo/outgoing";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -74,7 +75,14 @@ async function open(lost = false) {
   const show = (agent?: string) =>
     act(async () => {
       root.render(
-        <ScopeProvider scope={live}>{agent ? <Composer agent={agent} /> : null}</ScopeProvider>,
+        <ScopeProvider scope={live}>
+          {agent ? (
+            <>
+              <OutgoingRows agent={agent} />
+              <Composer agent={agent} />
+            </>
+          ) : null}
+        </ScopeProvider>,
       );
     });
   await show("a1");
@@ -92,31 +100,48 @@ async function open(lost = false) {
       box.dispatchEvent(new Event("input", { bubbles: true }));
     });
   const send = () => field().form?.requestSubmit();
-  const pending = () => host.querySelector<HTMLButtonElement>('[aria-label="Send"]')?.disabled;
+  // the message is on its way: its quiet mark in the chat (outgoing.tsx)
+  const pending = () => !!host.querySelector("[data-sending]");
+  const locked = () => host.querySelector<HTMLButtonElement>('[aria-label="Send"]')?.disabled;
+  const button = (name: string) => host.querySelector<HTMLButtonElement>(`[data-${name}]`);
   const close = async () => {
     reply.resolve();
     await act(async () => root.unmount());
     host.remove();
     await live.close();
   };
-  return { live, host, field, type, show, send, pending, calls, options, reply, close };
+  return {
+    live,
+    host,
+    field,
+    type,
+    show,
+    send,
+    pending,
+    locked,
+    button,
+    calls,
+    options,
+    reply,
+    close,
+  };
 }
 
-test("send keeps the text until acknowledgement and guards Enter and queue on remount", async () => {
+test("a sent message stands in the chat until acknowledged, through a remount; an empty Enter or queue sends nothing", async () => {
   const ui = await open();
   try {
     await ui.type("  pending  ");
     await act(async () => ui.send());
     await expect.poll(() => ui.calls).toEqual(["pending"]);
-    expect(ui.host.querySelector("[data-pending-message]")?.textContent).toContain("  pending  ");
+    expect(ui.host.querySelector("[data-outgoing] [data-said]")?.textContent).toBe("pending");
     expect(ui.field().value).toBe("");
     expect(ui.pending()).toBe(true);
+    expect(ui.locked()).toBe(false);
     expect(ui.host.querySelector('[aria-label="Stop"]')).toBeNull();
-    expect(ui.host.querySelector<HTMLButtonElement>('[name="queue"]')?.disabled).toBe(true);
 
     await ui.show();
     await ui.show("a1");
-    expect(ui.host.querySelector("[data-pending-message]")?.textContent).toContain("  pending  ");
+    expect(ui.host.querySelector("[data-outgoing] [data-said]")?.textContent).toBe("pending");
     expect(ui.field().value).toBe("");
     await act(async () => {
       ui.send();
@@ -128,6 +153,7 @@ test("send keeps the text until acknowledgement and guards Enter and queue on re
     await expect.poll(() => ui.pending()).toBe(false);
     expect(ui.field().value).toBe("");
     expect(ui.calls).toEqual(["pending"]);
+    expect(ui.host.querySelectorAll("[data-outgoing]")).toHaveLength(1);
   } finally {
     await ui.close();
   }
@@ -167,7 +193,10 @@ test("a rejected send keeps the original accessible beside newer input", async (
     await expect.poll(() => ui.host.textContent).toContain("Unavailable");
     expect(ui.field().value).toBe("second");
     expect(ui.host.textContent).toContain("first");
-    expect(ui.host.querySelector("[role=alert]")?.textContent).toContain("Delivery unconfirmed");
+    expect(ui.host.querySelector("[role=alert]")?.textContent).toContain("Could not confirm");
+    expect(
+      ui.host.querySelector("[data-trouble]")?.closest("[data-outgoing]")?.textContent,
+    ).toContain("first");
     expect(ui.calls).toEqual(["first"]);
   } finally {
     await ui.close();
@@ -188,15 +217,16 @@ test("a lost send reply leaves delivery unconfirmed only in the original chat", 
       await new Promise((done) => setTimeout(done, 0));
     });
     expect(ui.field().value).toBe("another agent");
-    expect(ui.host.textContent).not.toContain("Delivery unconfirmed");
+    expect(ui.host.textContent).not.toContain("Could not confirm");
 
     await ui.show("a1");
-    await expect.poll(() => ui.host.textContent).toContain("Delivery unconfirmed");
-    expect(ui.host.querySelector("[role=alert]")?.textContent).toContain("first");
-    expect(ui.pending()).toBe(true);
-    await act(async () => ui.host.querySelector<HTMLButtonElement>("[data-restore]")?.click());
+    await expect.poll(() => ui.host.textContent).toContain("Could not confirm");
+    expect(
+      ui.host.querySelector("[data-trouble]")?.closest("[data-outgoing]")?.textContent,
+    ).toContain("first");
+    await act(async () => ui.button("edit")?.click());
     expect(ui.field().value).toBe("first");
-    expect(ui.pending()).toBe(false);
+    expect(ui.host.querySelector("[data-outgoing]")).toBeNull();
     expect(ui.calls).toEqual(["first"]);
   } finally {
     await ui.close();
@@ -223,12 +253,13 @@ test("a failed send keeps its own images out of the next draft until explicitly 
       await page.screenshot({ path: "../../.shots/send-unconfirmed.png" });
     }
 
-    await act(async () => ui.send());
-    expect(ui.calls).toEqual(["first"]);
-    expect(ui.host.querySelector("[role=alert]")?.textContent).toContain("first");
-    expect(ui.host.querySelector<HTMLButtonElement>("[data-restore]")?.disabled).toBe(true);
+    expect(
+      ui.host.querySelector("[data-trouble]")?.closest("[data-outgoing]")?.textContent,
+    ).toContain("first");
+    expect(ui.button("edit")?.disabled).toBe(true);
 
-    await act(async () => ui.host.querySelector<HTMLButtonElement>("[data-discard]")?.click());
+    await act(async () => ui.button("remove")?.click());
+    expect(ui.calls).toEqual(["first"]);
     expect(ui.field().value).toBe("second");
     expect(images.get().a1).toEqual([second]);
     await act(async () => ui.send());
@@ -260,7 +291,7 @@ test("retyping the same words while sending leaves the new draft alone", async (
   }
 });
 
-test("a pending image read blocks both immediate send and restoring an unconfirmed message", async () => {
+test("a pending image read blocks both immediate send and editing an unconfirmed message", async () => {
   const ui = await open();
   const held: FileReader[] = [];
   const reader = vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (
@@ -280,18 +311,20 @@ test("a pending image read blocks both immediate send and restoring an unconfirm
       ui.send();
     });
     expect(ui.calls).toEqual([]);
-    expect(ui.pending()).toBe(true);
+    expect(ui.field().value).toBe("first");
+    expect(ui.host.querySelector("[data-outgoing]")).toBeNull();
+    expect(ui.locked()).toBe(true);
 
     // the picture is read after the browser tries to draw it smaller
     await expect.poll(() => held.length).toBe(1);
     held[0]?.dispatchEvent(new Event("error"));
-    await expect.poll(() => ui.pending()).toBe(false);
+    await expect.poll(() => ui.locked()).toBe(false);
     await act(async () => ui.send());
     await expect.poll(() => ui.calls).toEqual(["first"]);
     ui.reply.reject(new Error("Unavailable"));
     await expect.poll(() => ui.host.textContent).toContain("Unavailable");
 
-    const restore = () => ui.host.querySelector<HTMLButtonElement>("[data-restore]");
+    const restore = () => ui.button("edit");
     await act(async () => {
       paste();
       restore()?.click();

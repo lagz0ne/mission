@@ -111,34 +111,34 @@ test("to a running agent a message steers, Ctrl+Enter queues, on a phone Enter i
     text.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey, bubbles: true }));
   const locked = () => the(host, '[aria-label="Send"]', HTMLButtonElement).disabled;
 
-  // The first send stays in flight while a second message is typed. Ctrl+Enter cannot queue it yet.
+  // The first send stays in flight while a second message is written and queued with Ctrl+Enter: the box takes it at
+  // once, and it goes only after the first, in the order sent.
   try {
     edit("Look at the tests too");
     enter(false);
-    await expect.poll(locked).toBe(true);
     await expect.poll(() => calls.length).toBe(1);
+    expect(text.value).toBe("");
+    expect(locked()).toBe(false);
 
     await act(async () => {
       edit("Then ship it");
       enter(true);
     });
+    expect(text.value).toBe("");
+    await new Promise((done) => setTimeout(done, 50));
     expect(calls).toHaveLength(1);
-    expect(text.value).toBe("Then ship it");
   } finally {
     first.resolve();
   }
 
-  // Only an explicit Ctrl+Enter after acknowledgement sends the preserved draft.
-  await expect.poll(locked).toBe(false);
-  expect(text.value).toBe("Then ship it");
-  expect(calls).toHaveLength(1);
-  enter(true);
   await expect
-    .poll(() => calls)
+    .poll(() => calls.map((one) => one.replace(/,"messageId":"mission-human-[0-9a-f-]{36}"/, "")))
     .toEqual([
       'sendAgentMessage ["a1","Look at the tests too",{"images":[],"activeTurnBehavior":"steer"}]',
       'sendAgentMessage ["a1","Then ship it",{"images":[],"activeTurnBehavior":"queue"}]',
     ]);
+  // each with its own id
+  expect(new Set(calls.map((one) => /mission-human-[0-9a-f-]{36}/.exec(one)?.[0])).size).toBe(2);
 
   await expect.poll(locked).toBe(false);
 

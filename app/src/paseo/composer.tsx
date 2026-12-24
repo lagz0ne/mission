@@ -1,5 +1,4 @@
-import { data } from "@tinkered/core";
-import { useController, useData, useResource, useRun } from "@tinkered/react";
+import { useController, useData, useResource, useRun, useScope } from "@tinkered/react";
 import {
   ArrowUp,
   Asterisk,
@@ -8,7 +7,6 @@ import {
   Check,
   ChevronRight,
   ListEnd,
-  LoaderCircle,
   Plus,
   Shield,
   ShieldEllipsis,
@@ -29,10 +27,12 @@ import { Tip } from "@/components/tip";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { Agent, Feature } from "./contract";
-import { attach, pictures, say, stop, unattach, type Picture } from "./feed";
+import { attach, pictures, stop, unattach, type Picture } from "./feed";
 import { homes } from "./homes";
 import { hostViews } from "./hosts";
 import { ModelPicker } from "./model-picker";
+import { drafts, outbox, type Draft } from "./outbox";
+import { post } from "./sending";
 import { running } from "./state";
 import { offer, offerCommands, offerFiles, stepOffer, unoffer } from "./suggest";
 import {
@@ -83,105 +83,6 @@ const signs: Readonly<Record<string, LucideIcon>> = { fast: Zap, ultracode: Work
 /** The round buttons at the box's right. */
 const round =
   "grid size-8 shrink-0 place-items-center rounded-full transition-[color,background-color,scale] duration-150 ease-out";
-
-type Submitted = { text: string; images: readonly Picture[]; error?: string };
-type Draft = { text: string; submitted?: Submitted; reading?: number };
-
-// Keep drafts in the tab's scope across remounts. A reader keeps unsent text out of serialized cell inspections.
-const drafts = data<ReadonlyMap<string, () => Draft>>({
-  label: "paseo.chat.drafts",
-  initial: new Map(),
-});
-
-function SubmittedMessage({
-  agent,
-  draft,
-  resolve,
-}: {
-  agent: string;
-  draft?: Draft;
-  resolve: (restore: boolean) => void;
-}) {
-  if (!draft?.submitted) return null;
-
-  const { text, images, error } = draft.submitted;
-  const pending = error === undefined;
-  return (
-    <div
-      role={pending ? "status" : "alert"}
-      className="flex flex-col gap-1.5 rounded-lg bg-muted px-2.5 py-2 text-xs"
-    >
-      {pending ? (
-        <p>Sending…</p>
-      ) : (
-        <p className="text-destructive">
-          Delivery unconfirmed. Check the chat before sending again. {error}
-        </p>
-      )}
-      <pre
-        data-pending-message={pending || undefined}
-        className="max-h-24 overflow-auto rounded-md bg-background/60 px-2 py-1 whitespace-pre-wrap break-words select-text"
-      >
-        {text}
-      </pre>
-      {images.length ? (
-        <div className="flex flex-wrap gap-1">
-          {images.map((one, at) => (
-            <img
-              key={at}
-              data-picture
-              className="size-8 rounded object-cover"
-              src={`data:${one.mimeType};base64,${one.data}`}
-              alt=""
-            />
-          ))}
-        </div>
-      ) : null}
-      {!pending ? <ResolveMessage agent={agent} draft={draft} resolve={resolve} /> : null}
-    </div>
-  );
-}
-
-function ResolveMessage({
-  agent,
-  draft,
-  resolve,
-}: {
-  agent: string;
-  draft: Draft;
-  resolve: (restore: boolean) => void;
-}) {
-  const attached = useData(pictures, (all) => !!all[agent]?.length);
-  const occupied = !!draft.text || !!draft.reading || attached;
-  return (
-    <>
-      {occupied ? (
-        <p className="text-muted-foreground">
-          Clear the draft to restore. Select the text to copy it.
-        </p>
-      ) : null}
-      <div className="flex gap-4">
-        <button
-          type="button"
-          data-restore
-          disabled={occupied}
-          className="py-0.5 font-medium disabled:opacity-50"
-          onClick={() => resolve(true)}
-        >
-          Restore original
-        </button>
-        <button
-          type="button"
-          data-discard
-          className="py-0.5 text-destructive"
-          onClick={() => resolve(false)}
-        >
-          Discard original
-        </button>
-      </div>
-    </>
-  );
-}
 
 /** Resolve the agent once for the turn, its controls and its context. A stale host keeps its last usage only. */
 export function Composer({
@@ -250,78 +151,33 @@ type Box = {
  * goes on the message. A message that starts with a plugin's slash command goes to that plugin, as in Paseo.
  */
 function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) {
-  const send = useRun(say);
-  // a chat put in the main place: its box takes the keys once it shows (it can mount hidden while the chat loads)
-  const takeKeys = useCallback(
-    (node: HTMLTextAreaElement | null) => {
-      if (!node || !focus) return;
-      const shows = new IntersectionObserver((seen) => {
-        if (!seen.some((one) => one.isIntersecting)) return;
-        node.focus();
-        shows.disconnect();
-      });
-      shows.observe(node);
-      return () => shows.disconnect();
-    },
-    [focus],
-  );
+  // the scope, not useRun: a run's state would draw the whole box again on each send
+  const scope = useScope();
   const store = useController(drafts);
   const photos = useController(pictures);
-  const draft = useData(drafts, (all) => all.get(agent)?.());
   const read = () => store.get().get(agent)?.();
   const save = (one: Draft) => {
     const all = new Map(store.get());
-    if (one.text || one.submitted || one.reading) all.set(agent, () => one);
+    if (one.text || one.reading) all.set(agent, () => one);
     else all.delete(agent);
     store.set(all);
   };
 
   const edit = (text: string) => save({ ...read(), text });
-  const addBack = (images: readonly Picture[]) => {
-    if (!images.length) return;
-    photos.update((all) => ({ ...all, [agent]: [...images, ...(all[agent] ?? [])] }));
-  };
+  // The box is empty and free at once: the message stands in the chat (outgoing.tsx) and goes in its turn
+  // (sending.ts), the next one can be written now. A picture still being read holds the send, so the two stay one.
   const submit = (original: string, queue: boolean) => {
     const text = original.trim();
     const now = read();
-    if (!text || now?.submitted || now?.reading) return false;
+    if (!text || now?.reading) return false;
 
-    // Lock synchronously. The sent text and pictures stay visible apart from the next draft until acknowledged.
     const images = [...(photos.get()[agent] ?? [])];
-    const submitted = { text: original, images };
-    save({ text: "", submitted });
+    save({ ...now, text: "" });
     if (images.length) photos.update((all) => ({ ...all, [agent]: [] }));
-
-    const finish = (error?: string) => {
-      const now = read();
-      if (now?.submitted !== submitted) return;
-      save({
-        ...now,
-        submitted: error === undefined ? undefined : { ...submitted, error },
-      });
-    };
-    void send.runAsync({ input: { agent, text, images, composer: true, queue } }).then(
-      (answer) => {
-        if (answer.kind === "failed") return finish(answer.error);
-        // Plugin commands do not consume images.
-        if (answer.kind === "command") addBack(images);
-        finish();
-      },
-      // the link's own words (a socket that closed), so the card says why
-      (failed: unknown) => finish(failed instanceof Error ? failed.message : ""),
+    void Promise.resolve(scope.run(post, { input: { agent, text, images, queue } })).catch(
+      () => undefined,
     );
     return true;
-  };
-
-  const occupied = (one: Draft) => one.text || one.reading || photos.get()[agent]?.length;
-  const resolve = (restore: boolean) => {
-    const now = read();
-    if (now?.submitted?.error === undefined) return;
-    if (!restore) return save({ ...now, submitted: undefined });
-    if (occupied(now)) return;
-
-    addBack(now.submitted.images);
-    save({ text: now.submitted.text });
   };
 
   const add = useRun(attach);
@@ -338,12 +194,17 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
       .finally(() => reading(-1));
   };
 
-  const commands = useRun(offerCommands);
-  const files = useRun(offerFiles);
   const hide = useRun(unoffer);
+  // what was sent shows: the hints close, the chat goes down to the newest (the human, 12-13: "on enter, reveal the
+  // latest"), at once, not in a long smooth run up a long chat; the box keeps the keys, so a phone's keyboard stays up
+  const shown = (form: HTMLFormElement) => {
+    hide.run();
+    const scroller = form.parentElement?.querySelector("[data-scroller]");
+    if (scroller && scroller.scrollTop < -1) scroller.scrollTop = 0;
+    const field = form.elements.namedItem("text");
+    if (field instanceof HTMLTextAreaElement && document.activeElement !== field) field.focus();
+  };
   const move = useRun(stepOffer);
-  const cwd = useData(agents, (list) => list.find((one) => one.id === agent)?.cwd ?? "");
-  const listed = useData(offer, (one) => one?.agent === agent);
   const pills = useData(running, (all) =>
     Object.values(all).some((one) =>
       one.items.some((item) => item.slot === "pill" && item.agentId === agent),
@@ -363,18 +224,13 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
         const queue = submitter?.getAttribute("name") === "queue";
         if (typeof value !== "string" || !submit(value, queue)) return;
 
-        hide.run();
-        // what was sent shows: the chat goes down to the newest (the human, 12-13: "on enter, reveal the latest")
-        form.parentElement
-          ?.querySelector("[data-scroller]")
-          ?.scrollTo({ top: 0, behavior: "smooth" });
+        shown(form);
       }}
     >
       <div
         data-composer-column
         className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl"
       >
-        <SubmittedMessage agent={agent} draft={draft} resolve={resolve} />
         <Pictures agent={agent} />
         <div
           className="group/box relative rounded-3xl border bg-card px-4 pt-3 pb-1.5 focus-within:border-ring/50 max-sm:px-3 max-sm:pt-2.5"
@@ -398,53 +254,7 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
           }}
         >
           <Offered agent={agent} edit={edit} />
-          <textarea
-            key={agent}
-            ref={takeKeys}
-            value={draft?.text ?? ""}
-            name="text"
-            rows={1}
-            aria-label="Message"
-            placeholder={to ? `Message ${to}, @files, /commands` : "Message, @files, /commands"}
-            className="field-sizing-content block max-h-48 min-h-6 w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground max-sm:text-base"
-            onInput={(event) => {
-              const field = event.currentTarget;
-              edit(field.value);
-
-              const before = field.value.slice(0, field.selectionStart);
-              const slash = /^\/(\S*)$/.exec(before);
-              const file = /(?:^|\s)@(\S*)$/.exec(before);
-              if (slash) {
-                commands.run({ input: { agent, query: slash[1] ?? "", to: before.length } });
-              } else if (file) {
-                files.run({ input: { agent, cwd, query: file[1] ?? "", to: before.length } });
-              } else if (listed) {
-                hide.run();
-              }
-            }}
-            onKeyDown={(event) => {
-              const form = event.currentTarget.form;
-              // on a phone, Enter is a new line and the send button sends (as Slack's, WhatsApp's), the human 12-13
-              const plain = [
-                event.shiftKey,
-                event.nativeEvent.isComposing,
-                matchMedia("(pointer: coarse)").matches,
-              ].includes(true);
-              if (event.key !== "Enter" || plain || !form) return;
-              event.preventDefault();
-
-              if (event.repeat) return;
-              // Ctrl+Enter (⌘+Enter): after the running turn, as in Paseo
-              const later = form.elements.namedItem(event.ctrlKey || event.metaKey ? "queue" : "");
-              form.requestSubmit(later instanceof HTMLButtonElement ? later : null);
-            }}
-            onPaste={(event) => {
-              const pasted = [...event.clipboardData.files];
-              if (!pasted.some((one) => one.type.startsWith("image/"))) return;
-              event.preventDefault();
-              prepare(pasted);
-            }}
-          />
+          <Field agent={agent} to={to} focus={focus} edit={edit} prepare={prepare} />
           <div className="flex items-center gap-1 pt-1">
             <AddPicture prepare={prepare} />
             {row ? <ChatSettings key={agent} current={row} server={server} /> : null}
@@ -456,11 +266,101 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
             <span className="flex-1" />
             {phoneAction}
             {row ? <ContextRing row={row} server={server} /> : null}
-            <Act agent={agent} busy={since !== null} submitted={draft?.submitted} />
+            <Act agent={agent} busy={since !== null} />
           </div>
         </div>
       </div>
     </form>
+  );
+}
+
+/**
+ * The words of the message: the one part that draws again as a key is typed. Enter sends, Shift+Enter breaks the line,
+ * Ctrl+Enter sends after the running turn; on a phone Enter breaks the line and the send button sends. / at the start
+ * and @ in a word list commands and files over the box. A pasted image goes on the message.
+ */
+function Field({
+  agent,
+  to,
+  focus,
+  edit,
+  prepare,
+}: {
+  agent: string;
+  to?: string;
+  focus?: boolean;
+  edit: (text: string) => void;
+  prepare: (files: File[]) => void;
+}) {
+  const text = useData(drafts, (all) => all.get(agent)?.().text ?? "");
+  const commands = useRun(offerCommands);
+  const files = useRun(offerFiles);
+  const hide = useRun(unoffer);
+  const cwd = useData(agents, (list) => list.find((one) => one.id === agent)?.cwd ?? "");
+  const listed = useData(offer, (one) => one?.agent === agent);
+  // a chat put in the main place: its box takes the keys once it shows (it can mount hidden while the chat loads)
+  const takeKeys = useCallback(
+    (node: HTMLTextAreaElement | null) => {
+      if (!node || !focus) return;
+      const shows = new IntersectionObserver((seen) => {
+        if (!seen.some((one) => one.isIntersecting)) return;
+        node.focus();
+        shows.disconnect();
+      });
+      shows.observe(node);
+      return () => shows.disconnect();
+    },
+    [focus],
+  );
+
+  return (
+    <textarea
+      key={agent}
+      ref={takeKeys}
+      value={text}
+      name="text"
+      rows={1}
+      aria-label="Message"
+      placeholder={to ? `Message ${to}, @files, /commands` : "Message, @files, /commands"}
+      className="field-sizing-content block max-h-48 min-h-6 w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground max-sm:text-base"
+      onInput={(event) => {
+        const field = event.currentTarget;
+        edit(field.value);
+
+        const before = field.value.slice(0, field.selectionStart);
+        const slash = /^\/(\S*)$/.exec(before);
+        const file = /(?:^|\s)@(\S*)$/.exec(before);
+        if (slash) {
+          commands.run({ input: { agent, query: slash[1] ?? "", to: before.length } });
+        } else if (file) {
+          files.run({ input: { agent, cwd, query: file[1] ?? "", to: before.length } });
+        } else if (listed) {
+          hide.run();
+        }
+      }}
+      onKeyDown={(event) => {
+        const form = event.currentTarget.form;
+        // on a phone, Enter is a new line and the send button sends (as Slack's, WhatsApp's), the human 12-13
+        const plain = [
+          event.shiftKey,
+          event.nativeEvent.isComposing,
+          matchMedia("(pointer: coarse)").matches,
+        ].includes(true);
+        if (event.key !== "Enter" || plain || !form) return;
+        event.preventDefault();
+
+        if (event.repeat) return;
+        // Ctrl+Enter (⌘+Enter): after the running turn, as in Paseo
+        const later = form.elements.namedItem(event.ctrlKey || event.metaKey ? "queue" : "");
+        form.requestSubmit(later instanceof HTMLButtonElement ? later : null);
+      }}
+      onPaste={(event) => {
+        const pasted = [...event.clipboardData.files];
+        if (!pasted.some((one) => one.type.startsWith("image/"))) return;
+        event.preventDefault();
+        prepare(pasted);
+      }}
+    />
   );
 }
 
@@ -508,9 +408,14 @@ function Offered({ agent, edit }: { agent: string; edit: (text: string) => void 
 }
 
 /** While the agent works: a spinner, then stop while the box is empty, send (and send after the turn) once it is not. */
-function Act({ agent, busy, submitted }: { agent: string; busy: boolean; submitted?: Submitted }) {
-  const reading = useData(drafts, (all) => !!all.get(agent)?.().reading);
-  const locked = !!submitted || reading;
+function Act({ agent, busy }: { agent: string; busy: boolean }) {
+  // a picture still being read holds the send: the message and its pictures go as one
+  const locked = useData(drafts, (all) => !!all.get(agent)?.().reading);
+  // no stop under the finger while a message is on its way: a second tap on send must not stop the turn
+  const going = useData(outbox.where({ agent })).some(
+    (one) => one.stand === "waiting" || one.stand === "sending",
+  );
+  const held = locked || going;
   const halt = useRun(stop);
   return (
     <>
@@ -525,12 +430,14 @@ function Act({ agent, busy, submitted }: { agent: string; busy: boolean; submitt
               name="queue"
               disabled={locked}
               aria-label="Send after this turn"
+              // the box keeps the focus, so a phone's keyboard stays up
+              onMouseDown={(event) => event.preventDefault()}
               className={`${round} text-muted-foreground hover:bg-muted hover:text-foreground group-has-[textarea:placeholder-shown]/box:hidden`}
             >
               <ListEnd className="size-4" />
             </button>
           </Tip>
-          {!locked ? (
+          {!held ? (
             <Tip label="Stop" side="top">
               <button
                 type="button"
@@ -549,20 +456,14 @@ function Act({ agent, busy, submitted }: { agent: string; busy: boolean; submitt
           type="submit"
           aria-label="Send"
           disabled={locked}
-          className={`${round} bg-primary text-primary-foreground disabled:opacity-50 ${busy && !locked ? "group-has-[textarea:placeholder-shown]/box:hidden" : ""}`}
+          // the box keeps the focus, so a phone's keyboard stays up for the next message
+          onMouseDown={(event) => event.preventDefault()}
+          className={`${round} bg-primary text-primary-foreground disabled:opacity-50 ${busy && !held ? "group-has-[textarea:placeholder-shown]/box:hidden" : ""}`}
         >
-          <SendIcon submitted={submitted} />
+          <ArrowUp className="size-4" />
         </button>
       </Tip>
     </>
-  );
-}
-
-function SendIcon({ submitted }: { submitted?: Submitted }) {
-  return submitted && submitted.error === undefined ? (
-    <LoaderCircle aria-label="Sending" className="size-4 animate-spin" />
-  ) : (
-    <ArrowUp className="size-4" />
   );
 }
 
