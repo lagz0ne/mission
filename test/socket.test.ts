@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
+import { homeLaunch, RELEASE_MS } from "../shared/home-launch.ts";
 import { MAX_RUNS, readsOnly, serveSocket, socketPort, VERSION } from "../server/socket.ts";
 import { STAMP } from "../server/stamp.ts";
 import { allCases } from "./all-cases.ts";
@@ -216,6 +217,27 @@ describe("the socket", () => {
       expect(await client.port.localAgent?.("duplicate")).toBe(false);
       expect(await client.port.agentProviderBases?.("worker")).toEqual({ review: "codex" });
     } finally { await client.close(); stop(); }
+  });
+  test("a plugin from before the creation read: the client leaves it, so the bin asks the daemon itself", async () => {
+    // it says 6, takes each call it knows, and answers any other with no such call
+    const path = join(dir, "six.sock"), old = createServer((sock) => { sock.on("data", (d) => sock.write(JSON.stringify(String(d).includes("hello") ? { hello: 6 } : { id: 1, e: "no such call: creation" }) + "\n")); });
+    await new Promise<void>((ok) => old.listen(path, ok));
+    await expect(socketPort(path)).rejects.toThrow("another version");
+    old.close();
+  });
+  test("a plugin with no creation read keeps no record: a lost lead launch is released after 90 s; one whose read failed is not", async () => {
+    for (const fails of [false, true]) {
+      const { creation: _none, ...bare } = fakePort(STATE, NOW);
+      const path = join(dir, "bare" + String(fails) + ".sock"), stop = await serveSocket(path, async () => (fails ? { ...bare, creation: async () => { throw new Error("the line is down"); } } : bare));
+      const s = await socketPort(path), files = new Map<string, string>();
+      const launch = homeLaunch({ read: (p) => files.get(p) ?? null, create: (p, t) => { files.set(p, t); }, replace: (p, t) => { files.set(p, t); }, remove: (p) => { files.delete(p); }, time: () => NOW }, "/l", { p: "p", s: "m" });
+      try {
+        launch.begin("ws", "1");
+        expect((await launch.release(s.port, NOW + RELEASE_MS - 1)).no).toContain(fails ? "could not be asked what became of it (the line is down)" : "it is less than 90 s old");
+        const r = await launch.release(s.port, NOW + RELEASE_MS);
+        expect({ fails, freed: files.size === 0, note: /^decided: lead launch release: /.test(r.note) }).toEqual({ fails, freed: !fails, note: !fails });
+      } finally { await s.close(); stop(); }
+    }
   });
   test("after the socket is gone, each request fails at once", async () => {
     const path = join(dir, "j.sock"), stop = await serveSocket(path, port, () => {}, async () => 0);

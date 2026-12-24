@@ -15,8 +15,9 @@ import type { Config } from "./core/config.ts";
 import type { PaseoPort } from "./core/port.ts";
 import { STAMP } from "./stamp.ts";
 
-/** Both ends say this first. Ends that differ do not talk: the bin then works alone. */
-export const VERSION = 6;
+/** Both ends say this first. Ends that differ do not talk: the bin then works alone. A new method is a new version: a
+ *  plugin from before it answers "no such call". 7: creation. */
+export const VERSION = 7;
 /** So many whole commands run in the plugin at one time. One more is refused, and the bin runs it itself. */
 export const MAX_RUNS = 4;
 const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "localAgent", "agentProviderBases", "providerBases", "run", "creation", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
@@ -135,8 +136,10 @@ export function socketPort(path: string, waits: Waits | number = {}, stamp = STA
         clearTimeout(timer);
         if (typeof r !== "object" || r === null || r.hello !== VERSION) { sock.destroy(); fail(new Error("the socket speaks another version")); return; }
         greeted = true;
+        // a plugin whose port has no such read keeps no record of a creation, as a port with none; a read that failed throws
+        const creation = (...a: unknown[]): Promise<any> => call("creation")(...a).catch((e: unknown) => { if (words(e) === "no such call: creation") return undefined; throw e; });
         done({
-          port: Object.fromEntries(METHODS.map((m) => [m, call(m)])) as unknown as PaseoPort,
+          port: { ...Object.fromEntries(METHODS.map((m) => [m, call(m)])), creation } as unknown as PaseoPort,
           sameCode: r.core === stamp,
           run: (req, out, err) => new Promise((ok, no) => ask({ ok, no, out, err }, runMs, (id) => ({ id, run: req }))),
           close: async () => { sock.destroy(); },
