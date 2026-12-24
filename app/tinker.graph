@@ -366,7 +366,7 @@ paseo.accounts.probe.one exits{probed,refused} faults{} reads{} writes{} calls{p
 paseo.accounts.probe.ready exits{value} faults{} reads{} writes{} calls{} uses{paseo.accounts.probe.live} tree{&& if fn(??(??)) || && ?: fn(?:)} own{7} depth{2} reach{0} weight{7}
 paseo.accounts.probe.request exits{failed,read} faults{} reads{} writes{} calls{paseo.accounts.probe.headers} uses{paseo.accounts.probe.fetch} tree{.catch if || if paseo.accounts.probe.headers .some(||) if} own{5} depth{2} reach{5} weight{25}
 paseo.accounts.probe.reset exits{value} faults{} reads{} writes{} calls{paseo.accounts.probe.number} uses{} tree{paseo.accounts.probe.number ?: ?:} own{2} depth{1} reach{1} weight{5}
-paseo.accounts.probe.round exits{value} faults{} reads{} writes{} calls{paseo.accounts.probe.due,paseo.accounts.probe.execute,paseo.accounts.probe.ready} uses{} tree{paseo.accounts.probe.due for(paseo.accounts.probe.ready if paseo.accounts.probe.execute)} own{3} depth{6} reach{27} weight{265}
+paseo.accounts.probe.round exits{value} faults{} reads{} writes{} calls{paseo.accounts.probe.due,paseo.accounts.probe.execute,paseo.accounts.probe.ready,paseo.accounts.probes.file,paseo.accounts.probes.read} uses{} tree{paseo.accounts.probe.due for(paseo.accounts.probes.read paseo.accounts.probes.file .find paseo.accounts.probe.ready if paseo.accounts.probe.execute)} own{3} depth{6} reach{27} weight{265}
 paseo.accounts.probe.token exits{refused,token} faults{} reads{} writes{} calls{paseo.accounts.probe.config,paseo.accounts.probe.tokenIn} uses{} tree{paseo.accounts.probe.config if paseo.accounts.probe.tokenIn} own{1} depth{3} reach{11} weight{35}
 paseo.accounts.probe.tokenIn exits{refused,token} faults{} reads{} writes{} calls{paseo.accounts.book.kept,paseo.accounts.book.print,paseo.accounts.book.secret,paseo.accounts.probe.why} uses{} tree{?? ?? ?? paseo.accounts.book.kept paseo.accounts.book.secret if(paseo.accounts.book.print) paseo.accounts.probe.why} own{1} depth{2} reach{8} weight{22}
 paseo.accounts.probe.used exits{value} faults{} reads{} writes{} calls{paseo.accounts.probe.number} uses{} tree{paseo.accounts.probe.number paseo.accounts.probe.number ??(?:) ?:} own{2} depth{1} reach{1} weight{5}
@@ -1057,4 +1057,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{18} lines{3603}
-outside tests files{238} lines{56108}
+outside tests files{238} lines{56111}
