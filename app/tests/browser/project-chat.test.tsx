@@ -393,6 +393,7 @@ for (const width of [320, 1400]) {
       project,
       state: "ask" as const,
     }));
+
     const screen = await openMission("/m/mission/app#missions", {
       ...base,
       store: memoryStore(),
@@ -400,18 +401,23 @@ for (const width of [320, 1400]) {
       reporters: [reporter(project, "full-id", { status: "running" })],
     });
     onTestFinished(screen.close);
+
     screen.tab.run(setMenu, { input: "open" });
     if (width === 1400) screen.tab.run(setPane, { input: { pane: "menu", width: 256 } });
+
     const link = () => row(screen.element, project);
     await expect
       .poll(() => link()?.closest("nav")?.getBoundingClientRect().width)
       .toBe(width === 320 ? 264 : 256);
+
     const anchor = link();
     const counts = anchor?.querySelector("[data-project-counts]");
     const mark = anchor?.querySelector("[data-chat-dot]");
     if (!anchor || !counts || !mark) throw new Error("missing project row");
+
     await expect.poll(() => counts.textContent).toBe("12missions0running12waiting");
     expect(counts.scrollWidth).toBeLessThanOrEqual(counts.clientWidth);
+
     await expect.poll(() => anchor.getBoundingClientRect().height).toBe(65);
     expect(mark.getBoundingClientRect().width).toBe(20);
     expect(screen.asked).toEqual([]);
