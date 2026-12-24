@@ -862,6 +862,48 @@ test("a chat whose newest page has none of the agent's words reads back until it
   await live.close();
 });
 
+test("a page asked for before the chat opened again is dropped: Show older, and the page of a find's match", async () => {
+  const said = (seq: number): [number, object] => [
+    seq,
+    { type: "assistant_message", text: `${seq}` },
+  ];
+  const fake = fakeDaemon();
+  fake.head.page = pageOf([said(20), said(21)], true);
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+  await expect.poll(() => chat.order()).toBe("20 21");
+  const feed = await live.resolve(follow({ agent: "a1" })).get();
+  const timeline = fake.link.timeline.bind(fake.link);
+
+  /** Holds the page that `ask` reads, opens the chat again on a newer page, then lets it go. */
+  const late = async (ask: () => Promise<boolean>, newest: [number, object][]) => {
+    const held = Promise.withResolvers<Awaited<ReturnType<typeof timeline>>>();
+    fake.link.timeline = () => held.promise;
+    const asked = ask();
+    await tab.draw();
+
+    fake.link.timeline = timeline;
+    fake.lost.reset = true;
+    fake.head.page = pageOf(newest, true);
+    tab.hide();
+    await expect.poll(() => fake.listeners.size).toBe(0);
+    tab.show();
+    await tab.draw();
+    await expect.poll(() => chat.order()).toBe(newest.map(([seq]) => seq).join(" "));
+
+    held.resolve(pageOf([said(5), said(6)], true));
+    expect(await asked).toBe(false);
+    await tab.draw();
+    return chat.order();
+  };
+
+  expect(await late(() => feed.back(), [said(40), said(41)])).toBe("40 41");
+  expect(await late(() => feed.jump(5), [said(60), said(61)])).toBe("60 61");
+  chat.release();
+  await live.close();
+});
+
 test("a page of older items writes in one go: the outline builds once, a run already shown builds not at all", async () => {
   const fake = fakeDaemon();
   fake.head.page = pageOf(
