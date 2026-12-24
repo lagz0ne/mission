@@ -269,7 +269,15 @@ html:has([data-panes], [data-chat-scroll]),
  * its outer box. An invalid field stays red. The settings select has no border: it gets a 1 px line inside its box.
  */
 :where(
-  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  input:not(
+    [type="checkbox"],
+    [type="radio"],
+    [type="range"],
+    [type="file"],
+    [type="submit"],
+    [type="button"],
+    [type="reset"]
+  ),
   textarea,
   select,
   [data-field]
