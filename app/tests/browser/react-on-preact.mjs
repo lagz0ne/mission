@@ -45,11 +45,17 @@ export function act(callback) {
     due.push(once);
     (before ?? afterFrame)(once);
   };
-  const end = () => {
+  // As React's act: let what the callback started settle (its promises, the renders and effects they bring), a task
+  // at a time, until a task brings no more effects.
+  const end = async () => {
+    for (let round = 0; round < 20; round++) {
+      await new Promise((done) => setTimeout(done, 0));
+      if (!due.length) break;
+      await preactAct(() => {
+        while (due.length) due.shift()();
+      });
+    }
     options.requestAnimationFrame = before;
-    return preactAct(() => {
-      while (due.length) due.shift()();
-    });
   };
   return result.then(
     () => end(),
