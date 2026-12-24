@@ -28,9 +28,18 @@ export const device = resource({
   label: "push.device",
   factory: (): Device => ({
     manager: async () => {
-      if (!("PushManager" in window) || !("Notification" in window)) return null;
+      if (!["PushManager", "Notification"].every((name) => name in window)) return null;
 
-      const registration = await navigator.serviceWorker?.getRegistration();
+      const workers = navigator.serviceWorker;
+      const there = await workers?.getRegistration();
+      // None yet: the page registers it after its load (cmds/browser.tsx), and a first open at Settings, or one after
+      // its Update button, reads before that. A second register of the same worker gives the same one.
+      const registration =
+        there ??
+        (import.meta.env.PROD
+          ? await workers?.register("/sw.js").catch(() => undefined)
+          : undefined);
+
       return registration?.pushManager ?? null;
     },
     permission: () => Notification.permission,

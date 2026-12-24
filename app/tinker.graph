@@ -1147,5 +1147,5 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
-outside scripts files{18} lines{3617}
-outside tests files{251} lines{59432}
+outside scripts files{18} lines{3629}
+outside tests files{251} lines{59428}
