@@ -355,7 +355,7 @@ function LabelMenu({ space }: { space: Workspace }) {
             aria-label="New label"
             placeholder="New label"
             autoComplete="off"
-            className="h-8 rounded-md border bg-transparent px-2 text-sm outline-none focus:border-ring sm:text-xs"
+            className="h-8 rounded-md border bg-transparent px-2 text-sm sm:text-xs"
           />
           <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-1.5 px-0.5">
             {hues.map((hue, at) => (

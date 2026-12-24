@@ -204,7 +204,7 @@ function AnswerBox(props: {
         placeholder={props.placeholder}
         value={props.draft}
         onChange={(event) => props.onType(event.currentTarget.value)}
-        className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none rounded-md border bg-transparent px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none rounded-md border bg-transparent px-3 py-2 text-sm"
         onKeyDown={(event) => {
           // on a phone, Enter is a new line; the send button sends
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
