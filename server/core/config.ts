@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { CodexWatchWord } from "mission-core/codex-watch.ts";
-import { DOER_MODES } from "../../shared/provider-mode.ts";
+import { DOER_MODES, startAccounts } from "../../shared/provider-mode.ts";
 
 /** The doer cap when the config file names none: claude's auto and codex's auto-review are one level (the lead, 12-22 09:0x). */
 export { DOER_MODES };
@@ -171,9 +171,10 @@ export function codexWatchOf(v: unknown): { codexWatch?: CodexWatchWord } {
   } };
 }
 
-/** The accounts the Codex watch may move work to, by the host's name: probed and beaten beside the rotation's. None in a
- *  dry run: it changes nothing, and a heartbeat starts a chat. */
-export const watchedAccounts = (word: CodexWatchWord | undefined): Record<string, string[]> => (word && !word.dry ? word.to : {});
+/** The accounts the Codex watch may move work to, by the host's name, and at home those its "config" keys start new leads
+ *  on: probed and beaten beside the rotation's. None in a dry run: it changes nothing, and a heartbeat starts a chat. */
+export const watchedAccounts = (word: CodexWatchWord | undefined): Record<string, string[]> =>
+  (word && !word.dry ? { ...word.to, home: [...new Set([...(word.to.home ?? []), ...startAccounts(word.config)])] } : {});
 
 /** "compact", as read: a window for each harness that is on, the labels left out, and whether every agent counts */
 export type CompactWord = { claude?: Window; codex?: Window; skipLabels: string[]; everyone?: boolean };

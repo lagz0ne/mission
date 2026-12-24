@@ -1,4 +1,5 @@
 import { bornDoer } from "../../shared/doer-slots.ts";
+import { startAccounts } from "../../shared/provider-mode.ts";
 // The Codex usage watch (slice 2 of the box jobs, the human 12-21): it replaces the box timer that read one Codex
 // account's weekly use each minute and, at the switch point, moved the work to Claude. It reads only what the daemon gives
 // (Paseo's usage reports and agents), so it works the same for the agents of a linked host. The keeper is
@@ -176,13 +177,13 @@ export const assignTargets = operation({
 });
 
 /** The config file after the switch: its lead on Codex takes the word's keys ("write", the new text); a lead on another
- *  harness, or no keys in the word, is left ("same"); a config with a rotation already, or one that does not read, is
+ *  harness, or no keys in the word, is left ("same"); accounts: those new leads start on by the new text; a config with a rotation already, or one that does not read, is
  *  refused (a person reviews it first, as the box timer asked). */
 export const codexConfigAfter = operation({
   label: "codex-watch.config",
   depends: { isCodex },
   run: (d, { input }: Operation.Ctx<{ text: string; word: CodexWatchWord; bases: Record<string, string> }>):
-    { kind: "same" } | { kind: "write"; text: string } | { kind: "refuse"; why: string } => {
+    { kind: "same" } | { kind: "write"; text: string; accounts: string[] } | { kind: "refuse"; why: string } => {
     let raw: unknown;
     try { raw = JSON.parse(input.text); } catch { return { kind: "refuse", why: "the config file is not JSON" }; }
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { kind: "refuse", why: "the config file is not an object" };
@@ -190,6 +191,7 @@ export const codexConfigAfter = operation({
     const keys = input.word.config;
     if (typeof lead !== "string" || !keys || !d.isCodex.run({ input: { provider: lead, bases: input.bases, from: input.word.from } })) return { kind: "same" };
     if ("rotation" in keys && "rotation" in raw) return { kind: "refuse", why: "the config has a rotation already: review it before the watch writes its own" };
-    return { kind: "write", text: JSON.stringify({ ...Object.fromEntries(Object.entries(raw)), ...keys }, null, 2) + "\n" };
+    const next = { ...Object.fromEntries(Object.entries(raw)), ...keys };
+    return { kind: "write", text: JSON.stringify(next, null, 2) + "\n", accounts: startAccounts(next) };
   },
 });

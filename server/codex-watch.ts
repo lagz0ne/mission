@@ -166,6 +166,8 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
       // a dry run says each look whether it would watch or switch, as the box timer printed it
       const verdict = word.dry ? (s.triggered ? "switch" : "watch") : "the Codex work moves to Claude";
       if (word.dry || !state.changed) tell(`codex watch${dry}: Codex weekly ${w.usedPct}% of ${word.switchAt}% (resets ${w.resetsAt}): ${verdict}`);
+      // the config waits for its account at this look; the agents do not
+      let held = false;
       // one daemon: its Claude account on, then (home, once a week) the config, then its agents
       const host = async (name: string, key: string, port: CodexWatchPort, list: string[]): Promise<void> => {
         // a failed read of the bases fails the look: read as none, a Codex profile lead would look like Claude, and the
@@ -173,9 +175,14 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
         const [on, agents, bases] = await within(Promise.all([port.providers ? port.providers() : Promise.resolve<string[]>([]), port.agents("all"), port.providerBases ? port.providerBases() : Promise.resolve({})]), callMs, "the read of its agents and accounts");
         const ids = list.filter((id) => on.includes(id));
         if (ids.length === 0) throw new Error(`its account ${list.join(", ")} is off or missing`);
+        const was = !state.changed && name === "home" ? o.config.read() : "";
+        const first = was ? live.run(p.after, { input: { text: was, word, bases } }) : null;
+        // the accounts the config will name are proved too: no agent moves there by that
+        const names = first?.kind === "write" ? first.accounts : [];
         const plan = live.run(p.switches, { input: { agents, bases, pending: state.pending, to: list, from: word.from, now: now() } });
-        const proofs = await proofsOf(live, p, key, port, ids, agents, word.switchAt);
-        tell(`codex watch${dry}: ${name}: probe: ${proofs.map((x) => `${x.id} ${x.state === "room" || x.state === "works" ? "" : x.state + ", "}${x.why}`).join("; ")}`);
+        const proved = await proofsOf(live, p, key, port, [...new Set([...ids, ...names.filter((id) => on.includes(id))])], agents, word.switchAt);
+        const proofs = proved.filter((x) => ids.includes(x.id));
+        tell(`codex watch${dry}: ${name}: probe: ${proved.map((x) => `${x.id} ${x.state === "room" || x.state === "works" ? "" : x.state + ", "}${x.why}`).join("; ")}`);
         // asked already: not again until RETRY_MS has passed, the agent is still on Codex, and nothing waits in its queue
         const waiting = async (id: string): Promise<boolean> => {
           const ask = port.switching ?? port.queued;
@@ -203,20 +210,21 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
         const goes = live.run(p.assign, { input: { agents: [...sent.filter((_, i) => waits[i]), ...ready].map((a) => a.id), proofs, not } });
         const moves = ready.flatMap((a) => (goes[a.id] ? [{ a, to: goes[a.id] ?? "" }] : [])), stays = ready.filter((a) => !goes[a.id]);
         const short = (l: PortAgent[]): string => l.map((a) => a.id.slice(0, 8)).join(" ");
-        const was = !state.changed && name === "home" ? o.config.read() : "";
-        const first = was ? live.run(p.after, { input: { text: was, word, bases } }) : null;
+        const starts = proved.some((x) => names.includes(x.id) && x.places > 0);
         if (word.dry) {
           tell(`codex watch (dry run): ${name}: ${s.triggered ? "would move" : "at the switch point would move"} ${moves.length} Codex agents${moves.length ? ": " + moves.map((m) => `${m.a.id.slice(0, 8)} to ${m.to}`).join(", ") : ""}`
             + `${runs.length ? `; planned when the turn ends: ${short(runs)}` : ""}${stays.length ? `; stays, no account is proved: ${short(stays)}` : ""}`);
-          if (first) tell(`codex watch (dry run): the config: ${first.kind === "write" ? "its Codex lead would take the word's config keys" : first.kind === "refuse" ? "refused: " + first.why : "left (its lead is not on Codex)"}`);
+          if (first) tell(`codex watch (dry run): the config: ${first.kind === "write" ? (starts ? "its Codex lead would take the word's config keys" : `its Codex lead would stay: no account is proved to have room for new leads (${names.join(", ")})`) : first.kind === "refuse" ? "refused: " + first.why : "left (its lead is not on Codex)"}`);
           return;
         }
-        if (!state.changed) {
+        if (first?.kind === "write" && !starts) {
+          // new leads start on the accounts the config names: not when each is empty, or nothing proves it. A later look writes it
+          held = true;
+          tell(`codex watch: ${name}: the config's Codex lead stays: no account is proved to have room for new leads (${names.join(", ")})`);
+        } else if (!state.changed && !held) {
           if (!first) throw new Error("waits for home to move first");
           if (first.kind === "refuse") throw new Error(first.why);
           if (first.kind === "write") {
-            // new leads start on the config's account: not one that is empty, or that nothing proves
-            if (!proofs.some((x) => x.places > 0)) throw new Error("the config's Codex lead stays: no account is proved to have room");
             const text = o.config.read();
             // a person or a tool wrote it meanwhile: not over their change (the next look reads it again)
             if (text !== was) throw new Error("the config file changed during the look");

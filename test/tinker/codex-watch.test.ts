@@ -709,6 +709,36 @@ test("a watch move asked long ago whose queue does not read holds that agent onl
   expect(t.box.said.some((l) => /agent lead waits: queue down/.test(l))).toBe(true);
 });
 
+test("the config changes only when the account it will name is proved; the agents do not wait for it", async () => {
+  const usage = [used("claude-longterm", 100), used("claude", 5)];
+  const t = twoAccounts(usage), smith = daemon("smith");
+  t.hosts.push(smith);
+  await t.w.look();
+  expect(t.box.config).toBe(CONFIG);
+  expect(t.box.said.some((l) => /the config's Codex lead stays: no account is proved to have room for new leads \(claude-longterm\)/.test(l))).toBe(true);
+  expect(t.h.moves.map((m) => m.to.provider)).toEqual(["claude", "claude", "claude", "claude"]);
+  usage[0] = used("claude-longterm", 5);
+  await t.w.look();
+  expect(JSON.parse(t.box.config)).toMatchObject({ lead: "claude/claude-opus-5-5", rotation: { accounts: ["claude-longterm"] } });
+  expect(t.box.writes).toBe(1);
+  // the account the config names is not one the agents may move to: proved all the same, and no agent goes there
+  const other = twoAccounts([used("claude-longterm", 5), used("claude", 50)], { word: { to: { home: ["claude"] } } });
+  await other.w.look();
+  expect(other.box.writes).toBe(1);
+  expect(other.moves().every((m) => m.to.provider === "claude")).toBe(true);
+  // a dry run says the same, and changes nothing
+  const dry = twoAccounts([used("claude-longterm", 100), used("claude", 5)], { word: { dry: true } });
+  await dry.w.look();
+  expect(dry.box.said.some((l) => /\(dry run\): the config: its Codex lead would stay: no account is proved .*\(claude-longterm\)/.test(l))).toBe(true);
+  expect([dry.box.config, dry.moves().length]).toEqual([CONFIG, 0]);
+  // no rotation in the word's keys: the account of its lead
+  for (const [pct, writes] of [[100, 0], [5, 1]] as const) {
+    const lead = twoAccounts([used("claude-longterm", 5), used("claude", pct)], { word: { config: { lead: "claude/claude-opus-5-5" } } });
+    await lead.w.look();
+    expect([pct, lead.box.writes]).toEqual([pct, writes]);
+  }
+});
+
 test("a queue that does not read: nothing is sent, and the next look tries again", async () => {
   const t = twoAccounts([used("claude", 5)], { config: CLAUDE_LEAD });
   t.h.agents.splice(0, t.h.agents.length, agent("lead", CODEX_LEAD));
@@ -795,7 +825,10 @@ test("the config word: account, switchAt, model and to are needed; the rest has 
 });
 
 test("the watch's accounts are probed and beaten beside the rotation's only when it can move work: not in a dry run", () => {
-  expect(watchedAccounts(codexWatchOf({ ...WORD, to: { home: "claude" } }).codexWatch)).toEqual({ home: ["claude"] });
+  expect(watchedAccounts(codexWatchOf({ ...WORD, to: { home: "claude", smith: "claude" }, config: undefined }).codexWatch)).toEqual({ home: ["claude"], smith: ["claude"] });
+  // and the account the config will name at home: new leads start there
+  expect(watchedAccounts(codexWatchOf({ ...WORD, to: { home: "claude", smith: "claude" } }).codexWatch)).toEqual({ home: ["claude", "claude-longterm"], smith: ["claude"] });
+  expect(watchedAccounts(codexWatchOf({ ...WORD, to: { home: "claude" }, config: { lead: "claude-b/x" } }).codexWatch)).toEqual({ home: ["claude", "claude-b"] });
   expect(watchedAccounts(codexWatchOf({ ...WORD, dry: true }).codexWatch)).toEqual({});
   expect(watchedAccounts(undefined)).toEqual({});
 });

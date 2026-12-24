@@ -6,6 +6,15 @@ export function providerFamily(provider: string, bases: Record<string, string> =
   return id === "claude" || id === "codex" ? id : null;
 }
 
+/** The accounts new leads start on by a config (its JSON): the rotation's and its fallback's, else its lead's own. */
+export function startAccounts(config: unknown): string[] {
+  const at = (o: unknown, k: string): unknown => (o && typeof o === "object" ? Reflect.get(o, k) : undefined);
+  const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && s !== "") : []);
+  const rotation = at(config, "rotation"), rolling = names(at(rotation, "accounts")), lead = at(config, "lead");
+  if (rolling.length > 0) return [...new Set([...rolling, ...names(at(rotation, "fallback"))])];
+  return typeof lead === "string" && lead !== "" ? [lead.split("/")[0] ?? ""] : [];
+}
+
 interface ProviderPort {
   providerBases?(workspace?: string): Promise<Record<string, string>>;
   workspacePort?(workspace: string): Promise<ProviderPort>;
