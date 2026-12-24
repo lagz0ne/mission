@@ -391,26 +391,52 @@ const roster = resource({
   },
 });
 
+// startRefusal (shared/doer-slots.ts) without a place flag. The app may run an older command, which says "at most 3",
+// or a newer one, which says "at most 5" and names the next place up to the fifth: both are matched whole.
+
+/** A start beside two, three or four doers: whether it names the right next place; undefined for another line. */
+const nextPlace = operation({
+  label: "board.doerNextPlace",
+  input: z.string(),
+  run: (_, { input: reason }) => {
+    const next = /^(two|three|four) doers: start a (third|fourth|fifth) with --(\w+) "<why>"$/.exec(
+      reason,
+    );
+    if (!next) return undefined;
+    const place = ["third", "fourth", "fifth"][["two", "three", "four"].indexOf(next[1] ?? "")];
+    return next[2] === place && next[3] === place;
+  },
+});
+
+/** The refusal at the limit, 3 or 5: both occurrences of the mission key, and a count that is the ids listed. */
+const atMost = operation({
+  label: "board.doerAtMost",
+  input: z.object({ reason: z.string(), key: z.string() }),
+  run: (_, { input: { reason, key } }) => {
+    const full =
+      /^(\d+) doers \(([\w-]{1,7}(?:, [\w-]{1,7})*)\): at most (3|5)\. Stop one first: mission doer stop (\S+) --id <id>$/.exec(
+        reason,
+      );
+    const [, count = "", ids = "", most = "", of = ""] = full ?? [];
+    return of === key && count === String(ids.split(", ").length) && Number(count) >= Number(most);
+  },
+});
+
 const doerRefused = operation({
   label: "board.doerRefused",
   input: z.object({ key: z.string(), result: ran }),
-  run: (_, { input: { key, result } }) => {
+  depends: { nextPlace, atMost },
+  run: ({ nextPlace, atMost }, { input: { key, result } }) => {
     // A nonzero exit can follow creation. Only explicit preflight refusals allow another attempt.
-    // startRefusal (shared/doer-slots.ts) without --second or --third. Match the entire
-    // diagnostic, including both occurrences of the mission key and the reported count.
     const slotRefusal = (reason: string) => {
-      if (reason === 'two doers: start a third with --third "<why>"') return true;
-
       const one =
         /^a doer \([\w-]{1,7}\): stop it first: mission doer stop (\S+), or start a second with --second "<why>"$/.exec(
           reason,
         );
-      if (one) return one[1] === key;
-      const full =
-        /^(\d+) doers \(([\w-]{1,7}(?:, [\w-]{1,7}){2,})\): at most 3\. Stop one first: mission doer stop (\S+) --id <id>$/.exec(
-          reason,
-        );
-      return full?.[3] === key && full[1] === String(full[2]?.split(", ").length);
+      return (
+        nextPlace.run({ input: reason }) ??
+        (one ? one[1] === key : atMost.run({ input: { reason, key } }))
+      );
     };
     const preflight = (err: string) => {
       const line = err.trim();

@@ -111,13 +111,29 @@ const row = (slug: string): Mission => ({
 
 // Generate real first-doer refusals from the CLI. Extra text is not a confirmed preflight failure.
 function refusal(slug: string) {
-  const count = slug === "retry-start" ? 1 : slug === "retry-start-two" ? 2 : 3;
-  const live = ["ab01234", "cd56789", "ef01234"]
-    .slice(0, count)
+  // the older command the app may be pinned to: three doers at most, in its own words
+  if (slug === "auto-far-cap") {
+    return `mission: mission/${slug} has 3 doers (ab01234, cd56789, ef01234): at most 3. Stop one first: mission doer stop mission/${slug} --id <id>\n`;
+  }
+  const counts: Record<string, number> = {
+    "retry-start": 1,
+    "retry-start-two": 2,
+    "auto-far-cap-four": 4,
+    "auto-far-cap-five": 5,
+  };
+  const live = ["ab01234", "cd56789", "ef01234", "gh56789", "ij01234"]
+    .slice(0, counts[slug] ?? 3)
     .map((id) => ({ id, createdAt: "" }));
   const extra = slug === "nodoer-unknown" ? " (outcome unknown)" : "";
   return `mission: ${startRefusal("mission/" + slug, live)}${extra}\n`;
 }
+
+/** Each command's own words at the doer limit, shown plainly: the older "at most 3", the newer next place or "at most 5". */
+const capSaid: Record<string, string> = {
+  "auto-far-cap": "has 3 doers (ab01234, cd56789, ef01234): at most 3.",
+  "auto-far-cap-four": 'has four doers: start a fifth with --fifth "<why>"',
+  "auto-far-cap-five": "has 5 doers (ab01234, cd56789, ef01234, gh56789, ij01234): at most 5.",
+};
 
 let enableLeast = true;
 let enableFarDoer = true;
@@ -1917,6 +1933,8 @@ for (const [slug, width] of [
   ["auto-far-named", 390],
   ["auto-far-lost", 1400],
   ["auto-far-cap", 390],
+  ["auto-far-cap-four", 1400],
+  ["auto-far-cap-five", 1400],
 ] as const) {
   test("new mission remote doer " + slug, async () => {
     await browser.viewport(width, width === 390 ? 844 : 900);
@@ -1953,8 +1971,8 @@ for (const [slug, width] of [
       server.controller(farLeads).set(far);
       server.controller(missions).set({ ...row(slug), host: "Build Mac" });
       await expect.poll(() => doerAsked.length).toBe(1);
-      if (slug === "auto-far-cap") {
-        await expect.poll(() => dialog()?.textContent).toContain("at most 3");
+      if (slug.startsWith("auto-far-cap")) {
+        await expect.poll(() => dialog()?.textContent).toContain(capSaid[slug]);
         expect(button("Retry doer")).toBeDefined();
         expect(routes).toEqual([]);
         return;
