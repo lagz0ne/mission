@@ -224,6 +224,19 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
 
           await tap(rowOf("12% left"), where);
           await expect.poll(at).toBe("/accounts/claude-ann");
+          if (where === "left") {
+            // one account is a page of Accounts: its room as the list says it, where it is signed in, its actions
+            await expect
+              .poll(() => main().querySelector("h1")?.textContent)
+              .toBe("ann@example.com");
+            expect(main().textContent).toContain("12% left");
+            expect(main().querySelector("[data-servers]")).not.toBeNull();
+            expect(main().querySelector("[data-retire-section]")).not.toBeNull();
+            expect(main().querySelector("[data-accounts-tab]")).toBeNull();
+            if (import.meta.env.VITE_SHOT) {
+              await page.screenshot({ path: "../../.shots/accounts-one-" + width + ".png" });
+            }
+          }
           router.history.back();
           await atList();
         }

@@ -32,17 +32,17 @@ import { readProfiles } from "./profiles";
 import { models } from "./tune";
 
 const icon = "size-5 shrink-0 text-muted-foreground";
-const group = "divide-y overflow-hidden rounded-xl border bg-card";
-const title = "text-xl font-semibold tracking-tight";
+export const group = "divide-y overflow-hidden rounded-xl border bg-card";
+export const title = "text-xl font-semibold tracking-tight";
 const quiet = "text-xs text-muted-foreground";
 
-const link =
+export const link =
   "rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground";
 
 /** Where the Accounts list was scrolled when it was left: Back, or the back arrow, finds it there again. */
 const listAt = { top: 0 };
 
-function Column({ children, keep = false }: { children: ReactNode; keep?: boolean }) {
+export function Column({ children, keep = false }: { children: ReactNode; keep?: boolean }) {
   return (
     <div
       className="min-h-0 min-w-0 flex-1 overflow-y-auto"
