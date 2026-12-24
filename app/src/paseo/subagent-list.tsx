@@ -17,8 +17,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
+import { bridge } from "./bridge";
 import { Elapsed } from "./elapsed";
-import { jobList, stopJob, type Job } from "./jobs";
+import { homes } from "./homes";
+import { hostViews } from "./hosts";
+import { jobList, staleJobs, stopJob, type Job } from "./jobs";
 import { openSubagent, subagentHistory, subagentList, type Subagent } from "./subagents";
 
 const dots: Record<Subagent["status"], string> = {
@@ -44,12 +47,45 @@ const words: Record<Subagent["status"], string> = {
 
 /** Each running helper opens its card or side panel directly. Only opening history builds old rows. */
 export function SubagentList({ agent }: { agent: string }) {
+  const server = useData(homes, (routes) =>
+    Object.hasOwn(routes, agent) ? routes[agent] : undefined,
+  );
+  return server ? (
+    <FarWork agent={agent} server={server} />
+  ) : (
+    <WorkRows agent={agent} stale={false} />
+  );
+}
+
+function FarWork({ agent, server }: { agent: string; server: string }) {
+  const lead = useData(bridge.live.farLeads.of({ id: agent }));
+  const doer = useData(bridge.live.farDoers.of({ id: agent }));
+  const row = [lead, doer].find((one) => one?.server === server);
+
+  const failedRead = useData(staleJobs.of({ agent }));
+  const down = useData(bridge.live.reach) === "out";
+  const away = useData(bridge.live.farReach, (hosts) =>
+    Object.values(hosts).some((one) => one.server === server && one.reach === "out"),
+  );
+
+  const lost = useData(hostViews, (views) => views[server]?.out);
+  const stale = down || away || (row?.stale ?? lost) || failedRead;
+  return <WorkRows agent={agent} stale={Boolean(stale)} />;
+}
+
+function WorkRows({ agent, stale }: { agent: string; stale: boolean }) {
   const { shown, done, failed } = useData(subagentList({ agent }));
   const work = useData(jobList({ agent }));
-  if (!shown.length && !done && !work.length) return null;
+
+  if (!shown.length && !done && !work.length && !stale) return null;
 
   return (
     <div data-subagents key={agent} className="flex shrink-0 items-center gap-1">
+      {stale ? (
+        <span data-work-stale role="status" className="text-xs text-muted-foreground">
+          Stale · last known work
+        </span>
+      ) : null}
       {shown.length ? <Rows agent={agent} shown={shown} /> : null}
       {work.map((job, index) => (
         <JobChip key={job.id} job={job} number={work.length > 1 ? index + 1 : undefined} />
