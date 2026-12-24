@@ -71,7 +71,7 @@ export const loginTerminal = resource({
         );
         const result = terminal.parse(made);
         if (!result.terminal?.id) throw new Error(result.error || "Paseo made no terminal.");
-        return result.terminal.id;
+        return { id: result.terminal.id, dir };
       } catch (error) {
         if (spaces.get(server) === pending) spaces.delete(server);
         throw error;

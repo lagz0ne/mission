@@ -21,10 +21,11 @@ import { firstData, screenPaths, screens } from "@/first.server";
 import { gate, gateRoutes, guard } from "@/gate.server";
 import { inspect } from "@/inspect";
 import { inspectServer } from "@/inspect/inspect.server";
-import { accountAdd, tokenReplace } from "@/paseo/account-add.server";
+import { accountAdd, tokenSave } from "@/paseo/account-add.server";
 import { accountBook } from "@/paseo/account-book.server";
 import { accountMove, accountWork } from "@/paseo/account-move.server";
 import { accountProbe, accountProbes } from "@/paseo/account-probe.server";
+import { oldChats, reloadChats } from "@/paseo/account-reload.server";
 import { accountRetire } from "@/paseo/account-retire.server";
 import { accountChange } from "@/paseo/accounts.server";
 import { attachment } from "@/paseo/attachment.server";
@@ -258,10 +259,12 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "accounts.move": accountMove,
           "missions.uses": missionUses,
           "accounts.retire": accountRetire,
+          "accounts.old": oldChats,
+          "accounts.reload": reloadChats,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.signin": profileSignIn,
-          "profiles.token": tokenReplace,
+          "profiles.token": tokenSave,
           "scratch.make": scratchMake,
         },
         onStart,

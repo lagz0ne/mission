@@ -13,6 +13,7 @@ import type {
   ProbeAnswer,
 } from "@/paseo/account-contract";
 import { accountMove, accountWork } from "@/paseo/account-move.server";
+import type { OldRead, Reloaded, ReloadAsk } from "@/paseo/account-reload-contract";
 import { accountRetire } from "@/paseo/account-retire.server";
 import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
@@ -309,6 +310,35 @@ const addSaid = operation({
   },
 });
 
+/**
+ * The chats on an account's old login, as a test server answers them: none, unless a test sets its own
+ * (account-reload.server.ts keeps them on the server's disk). Each reload asked is kept.
+ */
+export const oldNow: {
+  read: OldRead;
+  reload: (ask: ReloadAsk) => Reloaded | Promise<Reloaded>;
+  asked: ReloadAsk[];
+} = {
+  read: { kind: "read", places: [], signing: false, silent: [] },
+  reload: () => ({ kind: "done", failed: [] }),
+  asked: [],
+};
+
+const oldSaid = operation({
+  label: "test.side.old",
+  input: paseoApi["accounts.old"].input,
+  run: (): OldRead => structuredClone(oldNow.read),
+});
+
+const reloadSaid = operation({
+  label: "test.side.reload",
+  input: paseoApi["accounts.reload"].input,
+  run: (_, { input }) => {
+    oldNow.asked.push(input);
+    return oldNow.reload(input);
+  },
+});
+
 export const assignmentsNow: {
   answer: (input: { project: string; mission?: string }) => import("@/paseo/contract").MissionUses;
 } = {
@@ -354,6 +384,8 @@ export function serverSide(fake: Link) {
           "accounts.move": accountMove,
           "missions.uses": noAssignments,
           "accounts.retire": accountRetire,
+          "accounts.old": oldSaid,
+          "accounts.reload": reloadSaid,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.signin": profileSignIn,

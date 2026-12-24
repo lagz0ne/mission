@@ -1,6 +1,7 @@
 import { operation, resource } from "@tinkered/core";
 
 import type { Pairing } from "./account-contract";
+import { noteChange } from "./account-reload.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { daemonEnv } from "./own.server";
@@ -190,9 +191,9 @@ const verifyLogin = operation({
 export const pairAccount = operation({
   label: "accounts.pair",
   input: paseoApi["profiles.pair"].input,
-  depends: { sessions, beginLogin, verifyLogin },
+  depends: { sessions, beginLogin, verifyLogin, noteChange },
   run: async (
-    { sessions, beginLogin, verifyLogin },
+    { sessions, beginLogin, verifyLogin, noteChange },
     { input: { id, attempt, action } },
   ): Promise<Pairing> => {
     try {
@@ -206,7 +207,11 @@ export const pairAccount = operation({
 
       if (job.exit === undefined) return job.result;
       sessions.remove(attempt);
-      return await verifyLogin.run({ input: { id, job } });
+      const said = await verifyLogin.run({ input: { id, job } });
+      if (said.phase === "finished") {
+        await noteChange.run({ input: { server: undefined, provider: id } });
+      }
+      return said;
     } catch {
       return failed;
     }

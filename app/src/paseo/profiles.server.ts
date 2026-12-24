@@ -1,6 +1,7 @@
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { noteChange } from "./account-reload.server";
 import { accountInventory } from "./accounts.server";
 import { link } from "./bridge.server";
 import {
@@ -411,8 +412,11 @@ export const signInLine = operation({
 export const profileSignIn = operation({
   label: "paseo.profiles.signin",
   input: paseoApi["profiles.signin"].input,
-  depends: { link, signInLine, loginTerminal },
-  run: async ({ link, signInLine, loginTerminal }, { input }): Promise<ProfileSigning> => {
+  depends: { link, signInLine, loginTerminal, noteChange },
+  run: async (
+    { link, signInLine, loginTerminal, noteChange },
+    { input, random },
+  ): Promise<ProfileSigning> => {
     try {
       const server = input.server;
       if (server !== undefined) {
@@ -432,14 +436,20 @@ export const profileSignIn = operation({
       });
       if (line.kind === "refused") return line;
 
-      // A login must never pick up an API key or profile home from the daemon's shell.
+      // A login must never pick up an API key or profile home from the daemon's shell. It leaves a file with this
+      // name in the sign-in folder when it worked: the chats loaded before that then show as on the old login.
+      const mark = `signed-in-${random.uuid()}`;
       const args = [
         "-c",
-        'exec env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 "$@"',
-        "login",
+        'env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 "$@" && : > "$0"',
+        mark,
         ...line.args,
       ];
-      const terminal = await loginTerminal(server, `Sign in: ${input.id}`, args);
+      const { id: terminal, dir } = await loginTerminal(server, `Sign in: ${input.id}`, args);
+      // setup-token only prints a token: the login changes when that one is saved
+      if (input.how !== "token") {
+        await noteChange.run({ input: { server, provider: input.id, sign: { dir, mark } } });
+      }
       return { kind: "opened", terminal };
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };

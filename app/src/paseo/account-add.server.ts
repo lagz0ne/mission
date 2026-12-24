@@ -15,6 +15,7 @@ import {
 } from "./account-book.server";
 import type { AccountAdd, AccountAdded, AccountAddedOn } from "./account-contract";
 import { forgetLogin } from "./account-probes.server";
+import { noteChange } from "./account-reload.server";
 import { liveAgents, type Provider, type Settings } from "./accounts.server";
 import { link } from "./bridge.server";
 import { configTurn } from "./config-turn.server";
@@ -1082,5 +1083,19 @@ export const tokenReplace = operation({
       }
       return saved;
     });
+  },
+});
+
+/** Replace token as a tab asks it: once saved, the chats loaded now are kept as on the old login. */
+export const tokenSave = operation({
+  label: "accounts.add.replace.save",
+  input: paseoApi["profiles.token"].input,
+  depends: { tokenReplace, noteChange },
+  run: async ({ tokenReplace, noteChange }, { input }): Promise<ProfileTokenSaved> => {
+    const saved = await tokenReplace.run({ input });
+    if (saved.kind === "saved") {
+      await noteChange.run({ input: { server: undefined, provider: input.id } });
+    }
+    return saved;
   },
 });

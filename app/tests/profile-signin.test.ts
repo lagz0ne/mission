@@ -37,6 +37,7 @@ async function server(made: () => unknown, workspace = loginWorkspace) {
 
   const run = async () => ({ code: 0, out: "" });
   const scope = await createScope({
+    tags: [daemonEnv({ HOME: "/h" })],
     capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
     presets: [
       preset(link, async () => fake.link),
@@ -50,7 +51,7 @@ async function server(made: () => unknown, workspace = loginWorkspace) {
   }).ready;
 
   const signIn = (id: string, how: "login" | "token" = "login", server?: string) =>
-    scope.run(profileSignIn, { input: { id, how, server }, tags: [daemonEnv({ HOME: "/h" })] });
+    scope.run(profileSignIn, { input: { id, how, server } });
   return { asked, signIn, scope };
 }
 
@@ -63,26 +64,28 @@ test("a profile signs in in a terminal: its CLI's login, with its own folder and
       "[]",
   )[0]?.source.path;
   expect(folder).toMatch(/^\/scratch\/\.mission-login-[a-f0-9-]+$/);
-  expect(asked.at(-1)).toBe(
+  // the terminal leaves this file when the login worked (account-reload.server.ts)
+  const line = () => asked.findLast((call) => call.startsWith("createTerminal "));
+  expect(line()?.replace(/signed-in-[a-f0-9-]+/, "signed-in")).toBe(
     'createTerminal ["' +
       folder +
-      '","Sign in: claude-work",null,{"workspaceId":"login-home","command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","/bin/claude","auth","login"]}]',
+      '","Sign in: claude-work",null,{"workspaceId":"login-home","command":"/bin/sh","args":["-c","env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\" && : > \\"$0\\"","signed-in","CLAUDE_CONFIG_DIR=/p/w","/bin/claude","auth","login"]}]',
   );
 
   // Codex by a device code; Paseo's own Claude in its usual home, its token never on the line
   expect(await signIn("codex-gpt")).toEqual({ kind: "opened", terminal: "t7" });
-  expect(asked.at(-1)).toContain('"CODEX_HOME=/p/g","/bin/codex","login","--device-auth"]');
+  expect(line()).toContain('"CODEX_HOME=/p/g","/bin/codex","login","--device-auth"]');
 
   expect(await signIn("claude")).toEqual({ kind: "opened", terminal: "t7" });
-  expect(asked.at(-1)).toContain('"/bin/claude","auth","login"]');
+  expect(line()).toContain('"/bin/claude","auth","login"]');
 
   // a long-term token for Claude: its setup-token, with the profile's own folder
   expect(await signIn("claude-work", "token")).toEqual({ kind: "opened", terminal: "t7" });
-  expect(asked.at(-1)).toContain('"CLAUDE_CONFIG_DIR=/p/w","/bin/claude","setup-token"]');
+  expect(line()).toContain('"CLAUDE_CONFIG_DIR=/p/w","/bin/claude","setup-token"]');
 
   expect(asked.filter((call) => call.startsWith("createWorkspace "))).toHaveLength(1);
   expect(await signIn("claude-work", "login", "box")).toEqual({ kind: "opened", terminal: "t7" });
-  expect(asked.at(-1)).toContain('"workspaceId":"login-box"');
+  expect(line()).toContain('"workspaceId":"login-box"');
   await scope.close();
 });
 

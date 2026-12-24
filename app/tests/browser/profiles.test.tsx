@@ -92,6 +92,13 @@ function required(host: HTMLElement, selector: string) {
   return element;
 }
 
+/** The last terminal opened for a sign-in, without its folder's and its mark's random names. */
+const signLine = (asked: readonly string[]) =>
+  asked
+    .findLast((call) => call.startsWith("createTerminal "))
+    ?.replace(/\/scratch\/\.mission-login-[a-f0-9-]+/, "/scratch")
+    .replace(/signed-in-[a-f0-9-]+/, "signed-in");
+
 test("a profiles read from a daemon that does not answer fails and says why", async () => {
   const fake = fakeLink([], false, {
     call: async () => {
@@ -210,8 +217,8 @@ test("a signed-out Claude or Codex profile signs in from its account: the termin
   made.now = { terminal: { id: "t7" }, error: null };
   await tap();
   await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t7");
-  expect(asked.at(-1)?.replace(/\/scratch\/\.mission-login-[a-f0-9-]+/, "/scratch")).toBe(
-    'createTerminal ["/scratch","Sign in: claude-work",null,{"workspaceId":"login-home","command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","claude","auth","login"]}]',
+  expect(signLine(asked)).toBe(
+    'createTerminal ["/scratch","Sign in: claude-work",null,{"workspaceId":"login-home","command":"/bin/sh","args":["-c","env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\" && : > \\"$0\\"","signed-in","CLAUDE_CONFIG_DIR=/p/w","claude","auth","login"]}]',
   );
 
   await act(async () => root.unmount());
@@ -361,8 +368,8 @@ test("a signed-out token or key is pasted from its account: Claude's in its fold
   if (!(make instanceof HTMLButtonElement)) throw new Error("no make");
   await act(async () => make.click());
   await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t9");
-  expect(asked.at(-1)?.replace(/\/scratch\/\.mission-login-[a-f0-9-]+/, "/scratch")).toBe(
-    'createTerminal ["/scratch","Sign in: claude-work",null,{"workspaceId":"login-home","command":"/bin/sh","args":["-c","exec env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\"","login","CLAUDE_CONFIG_DIR=/p/w","claude","setup-token"]}]',
+  expect(signLine(asked)).toBe(
+    'createTerminal ["/scratch","Sign in: claude-work",null,{"workspaceId":"login-home","command":"/bin/sh","args":["-c","env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\" && : > \\"$0\\"","signed-in","CLAUDE_CONFIG_DIR=/p/w","claude","setup-token"]}]',
   );
 
   await act(async () => root.unmount());

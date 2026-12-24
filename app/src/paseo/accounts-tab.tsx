@@ -37,6 +37,7 @@ import { enginesDefaults, readEngines } from "./engines";
 import { DefaultsSection } from "./engines-defaults";
 import { harnessRows, readHarnesses } from "./harness";
 import { natures } from "./harnesses";
+import { OldLogin } from "./old-login";
 import { GuidedLogin } from "./pairing";
 import { profileList, readProfiles } from "./profiles";
 import { SignIn, TokenFields } from "./sign-in";
@@ -943,6 +944,7 @@ function PlaceActions({
       />
       <TakeOffButton login={login} place={place} />
       <PlaceForm {...target} profile={profile} base={base} book={book} entry={entry} />
+      <OldLogin places={[place]} />
     </div>
   );
 }

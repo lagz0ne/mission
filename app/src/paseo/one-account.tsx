@@ -14,6 +14,7 @@ import { openRetire } from "./account-retire";
 import { RetireDialog } from "./account-retire-dialog";
 import { PlaceSheet, RollingSheet, UseFor } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
+import { OldLogin } from "./old-login";
 import { Column, group, link, title } from "./one-live";
 import { accountRows, Reading, refusedOf, rowOpens, vendors } from "./one-read";
 import { Row, RowButton, RowEnd, RowOpen, RowText, type RowLink } from "./one-row";
@@ -239,6 +240,7 @@ function RoomCard({ login, row }: { login: Login; row: Login | undefined }) {
       </Row>
       {failed && out ? <SignInRow place={out} /> : null}
       {login.kind === "token" && out ? <CheckRow login={login} place={out} /> : null}
+      <OldLogin places={login.places} className="px-4" />
     </div>
   );
 }

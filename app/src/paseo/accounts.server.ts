@@ -27,6 +27,12 @@ const agent = z.object({
   thinkingOptionId: z.nullish(z.string()),
   title: z.nullish(z.string()),
   status: z.optional(z.string()),
+  /** "<session>:<model>" while it is loaded; a reload gives a new session */
+  usageScopeKey: z.nullish(z.string()),
+  pendingPermissions: z.nullish(z.array(z.unknown())),
+  backgroundWork: z.nullish(
+    z.object({ count: z.optional(z.number()), runningCount: z.optional(z.number()) }),
+  ),
 });
 
 export type Lead = z.infer<typeof agent>;
@@ -190,7 +196,7 @@ const remoteStatus = operation({
       (folder ? own + '="$1" ' : "") +
       '/bin/sh -c "$2"';
 
-    const id = await loginTerminal(server, "Check profile login", [
+    const { id } = await loginTerminal(server, "Check profile login", [
       "-c",
       command,
       "check",

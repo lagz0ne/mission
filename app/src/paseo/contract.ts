@@ -21,6 +21,7 @@ import {
   type HarnessSaved,
 } from "./account-contract";
 import { moveAsk, workAsk, type AccountMoved, type WorkRead } from "./account-move-contract";
+import { reloadAsk, type OldRead, type Reloaded } from "./account-reload-contract";
 import { retireAsk, type AccountRetired } from "./account-retire-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farDoers, farLeads, farReach } from "./far";
@@ -439,6 +440,8 @@ export const paseoApi = rpc({
   },
   "accounts.move": { input: moveAsk, output: z.custom<AccountMoved>() },
   "accounts.retire": { input: retireAsk, output: z.custom<AccountRetired>() },
+  "accounts.old": { input: z.object({}), output: z.custom<OldRead>() },
+  "accounts.reload": { input: reloadAsk, output: z.custom<Reloaded>() },
   "harness.read": { input: z.object({}), output: z.custom<HarnessRead>() },
   "harness.set": { input: harnessChange, output: z.custom<HarnessSaved>() },
   "profiles.signin": {
