@@ -159,7 +159,7 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
         if (!w) throw new Error(`Workspace not found: ${r.workspace}`);
         // The id, the key and the tag must go with the create itself. The client drops or refuses them for a host without
         // these features only after this call has begun, when nothing says whether it was sent.
-        const can = r.birth ? c.getLastServerInfoMessage?.()?.features : undefined;
+        const can = r.birth || r.once ? c.getLastServerInfoMessage?.()?.features : undefined;
         if (r.birth && (can?.creationLifecycle !== true || can?.entityMetadata !== true)) throw new OldHost("the Paseo of this host cannot promise to start a doer only once: update it");
         // no callerAgentId: the lead starts as the human, with no parent
         // Read Mission's named defaults on the daemon actually starting this lead, after rotation.
@@ -170,12 +170,14 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
           labels: Object.keys(r.labels).length > 0 ? r.labels : undefined,
           // the session of a lead on Mission's daemon (src/mission/lead-cmds.ts leadSession); the core's RunRequest has none
           ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}),
+          // a lead's launch by its key, so that what became of it can be read; an older daemon starts it with none
+          ...(r.once && can?.creationLifecycle === true ? { idempotencyKey: r.once } : {}),
           ...(r.birth ? { agentId: r.birth.agentId, idempotencyKey: r.birth.key, metadata: r.birth.metadata } : {}) };
         dispatched = true;
         // this client does not reconnect, and a create it sent before its connection went never settles: say so at once,
         // or the caller holds the mission until its own time limit
         let off: (() => void) | undefined;
-        const gone = new Promise<never>((_, fail) => { if (r.birth) off = c.subscribeConnectionStatus?.((s: { status: string }) => { if (s.status === "disconnected" || s.status === "disposed") fail(new Error("the connection to the daemon went away before its answer")); }); });
+        const gone = new Promise<never>((_, fail) => { if (r.birth || r.once) off = c.subscribeConnectionStatus?.((s: { status: string }) => { if (s.status === "disconnected" || s.status === "disposed") fail(new Error("the connection to the daemon went away before its answer")); }); });
         try { return (await Promise.race([c.createAgent(request), gone]) as { id: string }).id; }
         finally { off?.(); }
       } catch (err) {

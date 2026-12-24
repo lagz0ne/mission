@@ -40,7 +40,7 @@ const run = (workspace: string): RunRequest => ({ workspace, provider: "claude/x
 
 describe("a command that makes or ends a lead, with the other daemon running but not in (Fable 12-15)", () => {
   test("start, new, adopt and retire wait; reads go on; with both in, or no other, all go", () => {
-    expect(LEAD_WORDS).toEqual(["start", "new", "adopt", "retire", "reporter", "doer", "migrate"]);
+    expect(LEAD_WORDS).toEqual(["start", "new", "adopt", "retire", "reporter", "doer", "migrate", "lead"]);
     for (const w of LEAD_WORDS) {
       expect(halfWrite(w, "/h/.paseo", false)).toBe(`the Paseo daemon in /h/.paseo runs but does not answer, so its leads are not seen: mission ${w} waits until it answers (else a second lead, or a retire that misses one). Try again; paseo daemon status --home /h/.paseo says how it is`);
       expect(halfWrite(w, "/h/.paseo", true)).toBe("");

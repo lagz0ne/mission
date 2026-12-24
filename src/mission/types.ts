@@ -1,5 +1,5 @@
-import type { Birth, Creation } from "../../shared/first-doer.ts";
-import type { LaunchStore } from "../../shared/home-launch.ts";
+import type { Birth } from "../../shared/first-doer.ts";
+import type { Creation, LaunchStore } from "../../shared/home-launch.ts";
 // The shapes the mission tools pass around: the config, the host (disk, processes, terminal), the port to Paseo.
 // Types only: the cmd gives the values.
 
@@ -235,7 +235,7 @@ export interface PortPlan {
 export type LeadMcp = { type: "stdio"; command: string; args: string[]; env: Record<string, string> } | { type: "http"; url: string; headers: Record<string, string> };
 export interface LeadSession { agentId: string; systemPrompt: string; mcpServers: Record<string, LeadMcp>; dropped?: boolean }
 /** mode, thinking: none on a fallback account, which starts on its own defaults (another harness may have other words) */
-export interface RunRequest { workspace: string; provider: string; mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession; birth?: Birth }
+export interface RunRequest { workspace: string; provider: string; mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession; birth?: Birth; /** the key the daemon keeps this creation by, when it can (a lead at home: its launch label), for PaseoPort creation */ once?: string }
 export type View = "ls" | "all";
 /** host: the serverId of the host it is made on (a many port routes it; server/many-port.ts); none: here */
 export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean; host?: string }
@@ -319,8 +319,9 @@ export interface PaseoPort {
   queued?(agentId: string): Promise<boolean>;
   /** whether a message with this id is in the agent's queue or the tail of its timeline (a resume's evidence) */
   messageSeen?(agentId: string, messageId: string, since?: string): Promise<boolean>;
-  /** what the daemon says of the agent creation with this key; null: it knows none (yet) */
-  creation?(key: string): Promise<Creation | null>;
+  /** what the daemon says of the agent creation with this key; null: it knows none (yet). workspace: where it was sent: a
+   *  port of several daemons asks the one that holds it */
+  creation?(key: string, workspace?: string): Promise<Creation | null>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */

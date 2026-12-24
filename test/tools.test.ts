@@ -56,7 +56,8 @@ test("a field with a wrong name is an error, and so is a text that is a flag", (
 test("there is a tool for each command, and no other", () => {
   // claim, free and who came to the bash CLI after the plugin was done (2026-12-01); mission bin leaves the plugin as it is.
   // worktree (create's spec T1502, MT7, 2026-12-11) likewise: the human or the lead runs it once, at the move
-  const NO_TOOL = ["claim", "free", "who", "worktree"];
+  // lead (lead release) is the human's alone, at a terminal (launch-guards, 12-24)
+  const NO_TOOL = ["claim", "free", "who", "worktree", "lead"];
   // inbox is the app's alone (src/mission/inbox.ts), with its tool so a lead reads it without its shell (roles-build.3)
   const APP_ONLY = ["inbox", "note"];
   expect(TOOLS.map((t) => t.command).sort()).toEqual([...Object.keys(COMMANDS).filter((k) => !NO_TOOL.includes(k)), ...APP_ONLY].sort());

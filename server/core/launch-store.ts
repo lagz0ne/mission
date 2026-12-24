@@ -1,4 +1,4 @@
-import { closeSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { LaunchStore } from "../../shared/home-launch.ts";
 
@@ -32,4 +32,11 @@ export const launchStore: LaunchStore = {
     flushDir(path);
   },
   remove: unlinkSync,
+  time(path) {
+    try { return statSync(path).mtimeMs; }
+    catch (e) {
+      if (e instanceof Error && "code" in e && e.code === "ENOENT") return null;
+      throw e;
+    }
+  },
 };

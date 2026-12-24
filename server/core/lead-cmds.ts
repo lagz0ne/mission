@@ -1,6 +1,6 @@
 import { cameHome, farLines, HERE, notedHost } from "../../shared/far-lead.ts";
+import { homeLaunch, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { farLeads } from "../lead-tokens.ts";
-import { homeLaunch } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { launchStore } from "./launch-store.ts";
 import { controllerOf, first } from "./first-doer.ts";
@@ -110,9 +110,10 @@ async function taken(c: Ctx, P: PaseoPort, m: Mission, me = ""): Promise<boolean
   const far = farSaid(c, m, me);
   for (const line of far) c.w(line);
   if (far.length > 0) return true;
-  const leads = await leadsOf(P, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
-  if (!launch.confirm(leads)) die(launch.message);
-  const j = leads.filter((a) => a.status !== "closed" && a.id !== me);
+  // before the leads are read: a launch that is known now may have its lead in that list
+  const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
+  if ((await launch.settle(P)) !== "free") die(launch.message);
+  const j = (await leadsOf(P, m)).filter((a) => a.status !== "closed" && a.id !== me);
   if (j.length === 0) return false;
   const names = new Map((await P.workspaces("ls")).map((w) => [w.id, w.name]));
   for (const a of j) {
@@ -138,10 +139,10 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
   const mode = await startMode(P, w, c.cfg.lead, c.cfg.mode);
   const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
   if (!chat) { labels.launch = launch.begin(w, gen); first(c, m).launched(labels.launch); }
-  try { id = await P.run({ workspace: w, provider: c.cfg.lead, mode, thinking: m.s === "reporter" ? c.cfg.reporterThinking : c.cfg.thinking, title: title(m), labels, prompt }); }
+  try { id = await P.run({ workspace: w, provider: c.cfg.lead, mode, thinking: m.s === "reporter" ? c.cfg.reporterThinking : c.cfg.thinking, title: title(m), labels, prompt, ...(labels.launch ? { once: labels.launch } : {}) }); }
   catch (err) {
     c.e(`Error: ${(err as Error).message}`);
-    const uncertain = labels.launch && !launch.refused(err, labels.launch, w, gen);
+    const uncertain = labels.launch && !(await launch.refused(err, labels.launch, P));
     die(`paseo run failed for ${m.p}/${m.s}${uncertain ? ". " + launch.message : ""}`);
   }
   if (m.s === "reporter" && !validId(id)) die(`paseo run failed for ${m.p}/reporter`);
@@ -532,7 +533,24 @@ function dirtyOf(c: Ctx, m: Mission, ids: string[]): string[] {
   return g.stdout.split("\n").filter((l) => l !== "").map((l) => l.slice(3).replace(/.* -> /, "")).filter((x) => want.has(x));
 }
 
-/** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
+/** Frees a lead launch that nobody can speak for, on the human's word (shared/home-launch.ts release). Under the lock. */
+async function release(c: Ctx, P: PaseoPort, m: Mission): Promise<void> {
+  const r = await homeLaunch(launchStore, c.cfg.ledgerDir, m).release(P, c.now());
+  if (r.no !== "") die(r.no);
+  if (r.note !== "") append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: r.note });
+  c.w(r.said);
+}
+/** lead release <project/slug> --accept-late-risk: the human gives up a lead launch at home that stays unknown. */
+export async function cmdLead(c: Ctx, a: string[]): Promise<void> {
+  const { key, no } = releaseArgs(a);
+  if (no !== "") die(no);
+  const m = split(c, key);
+  gate(c, m, { cmd: "lead", state: "release" });
+  const free = await lock(c, m);
+  try { await release(c, await c.paseo(), m); } finally { await free(); }
+}
+
+/** retire <project/slug> [--accept-late-risk]: the mission is done or parked. The flag gives up a lead launch that stays unknown. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   const k = a[0] ?? "", p0 = k.split("/")[0];
   // a ledger with no checkout (all/reporter)
@@ -543,18 +561,15 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   // its lead on another host is not in this core's lists: a retire here would leave it live, with its claims free
   const far = farSaid(c, m);
   if (far.length > 0) die(`${far[0]} This command does not reach that host: run mission retire ${m.p}/${m.s} with the installed mission command`);
-  const now = iso(c.now()), P = await c.paseo(), leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
-  for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
+  const now = iso(c.now()), P = await c.paseo();
   // a first doer that is still asked for ends with its lead: no launch of it runs beside this, and its record is written
-  // only under the lock
-  const asked = first(c, m), mine = asked.there() ? await lock(c, m) : null;
+  // only under the lock; a lead launch that nobody can speak for is settled there too
+  const asked = first(c, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m), mine = asked.there() || launch.pending() ? await lock(c, m) : null;
   try {
-  const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
-  if (launch.pending()) {
-    const free = mine === null ? await lock(c, m) : null;
-    try { if (!launch.confirm(leads)) die(launch.message); }
-    finally { await free?.(); }
-  }
+  // before the leads are read: a launch that is known now may have its lead in that list
+  if ((await launch.settle(P)) !== "free") { if (a.includes(RISK)) await release(c, P, m); else die(`${launch.message}. Or retire it with that risk: mission retire ${m.p}/${m.s} ${RISK}`); }
+  const leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
+  for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
   const dirty = dirtyOf(c, m, ids), f = lfile(c, m);
   const held = hasData(f) ? [...(activeClaims(readLedger(f)) ?? new Map()).keys()].join(" ") : "";
   if (held !== "") append(f, { t: now, by: actor(c), kind: "free", files: held.split(/[ \t\n]+/).filter((x) => x !== "") });
@@ -633,9 +648,9 @@ export async function cmdReporter(c: Ctx, a: string[]): Promise<void> {
   mkdirSync(dir, { recursive: true });
   const free = await flock(join(dir, ".reporter.lock"), 30, () => die(`${m.p}/reporter is busy. Try again in a minute.`));
   try {
-    const P = await c.paseo(), agents = await P.agents("all"), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
-    if (!launch.confirm(agents)) die(launch.message);
-    const reuse = existingReporter(agents, m.p, die);
+    const P = await c.paseo(), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
+    if ((await launch.settle(P)) !== "free") die(launch.message);
+    const reuse = existingReporter(await P.agents("all"), m.p, die);
     mkdirSync(hand, { recursive: true });
     if (!existsSync(`${hand}/README.md`)) writeFileSync(`${hand}/README.md`, REPORTER_README + "\n");
     if (reuse) { c.w(reuse); return; }

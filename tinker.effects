@@ -41,6 +41,7 @@ cmd.doctor value writes{}
 cmd.doer value writes{}
 cmd.free value writes{}
 cmd.inbox value writes{}
+cmd.lead value writes{}
 cmd.ledger value writes{}
 cmd.leg value writes{}
 cmd.legShow value writes{}
@@ -151,6 +152,7 @@ lead.noteHome value writes{}
 lead.one value writes{}
 lead.placeHost value writes{}
 lead.placedLaunch value writes{}
+lead.releaseLaunch value writes{}
 lead.session value writes{}
 lead.spawn value writes{mission.caller,mission.names}
 lead.spawn value writes{}

@@ -57,11 +57,11 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
   expect(loadState(STATE).calls as unknown).toEqual(withLaunchLabels(deep(o.fix ? gold.paseo : managerSends(gold.paseo))));
 }
 
-// Home lead creation adds one per-attempt correlation label to the legacy request.
+// Home lead creation adds one per-attempt correlation label to the legacy request, and the same as the creation's key.
 export function withLaunchLabels(calls: unknown): unknown {
   if (!Array.isArray(calls)) throw Error("expected a list of Paseo calls");
   return calls.map(call => {
     if (call.op !== "run" || call.labels?.role !== "lead" || call.labels.mission === "reporter") return call;
-    return { ...call, labels: { ...call.labels, launch: expect.stringMatching(/^[0-9a-f-]{36}$/) } };
+    return { ...call, labels: { ...call.labels, launch: expect.stringMatching(/^[0-9a-f-]{36}$/) }, once: expect.stringMatching(/^[0-9a-f-]{36}$/) };
   });
 }

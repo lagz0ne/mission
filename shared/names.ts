@@ -16,12 +16,12 @@ const KEY = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
 export const FOLLOW: readonly string[] = ["send", "note", "inbox"];
 /** the commands that read a merged name's own old ledger, when it has one */
 export const OLD: readonly string[] = ["road", "ledger"];
-/** where a command has its mission: argv[1] for most, after the action for leg show and doer; who, term, terms, board,
+/** where a command has its mission: argv[1] for most, after the action for leg show, doer and lead; who, term, terms, board,
  *  list, doctor and reporter have none here (who takes a path, term a command line) */
 const AT1 = ["open", "log", "close", "ledger", "leg", "note", "road", "rules", "news", "card", "status", "start", "migrate", "new", "send", "inbox", "retire", "adopt", "worktree", "claim", "free"];
 export function missionAt(argv: readonly string[]): number {
   const cmd = argv[0] ?? "";
-  if (cmd === "doer") return 2;
+  if (cmd === "doer" || cmd === "lead") return 2;
   // leg show takes --all anywhere (src/mission/ledger-cmds.ts cmdLegShow)
   if (cmd === "leg" && argv[1] === "show") return argv.findIndex((x, k) => k > 1 && x !== "--all");
   return AT1.includes(cmd) ? 1 : -1;

@@ -3,7 +3,7 @@
 // The request is one file beside the ledger, .<slug>.first-doer, changed only under the mission lock and never half
 // written. While it is pending or blocked it holds the first doer's place: no other start goes. A record that does not
 // read holds it too, since nothing then says that no doer was dispatched.
-import type { LaunchStore } from "./home-launch.ts";
+import { type Creation, type LaunchStore, noneMade, RELEASE_MS, RISK } from "./home-launch.ts";
 
 /** What this command speaks (mission doer capabilities); 0 is for one that lacks it. */
 export const COMMAND_VERSION = 1;
@@ -11,12 +11,10 @@ export const STATUS_USE = "mission doer status <project>/<slug> --json", CAPABIL
 /** What the human may do with a request that does not go on by itself. */
 export const MOVES = ["retry", "cancel", "release"] as const;
 export type Move = (typeof MOVES)[number];
-const RISK = "--accept-late-risk", moveUse = (m: Move): string => `mission doer ${m} <project>/<slug> --request <requestId> --revision <revision>${m === "release" ? ` ${RISK}` : ""} --json`;
+const moveUse = (m: Move): string => `mission doer ${m} <project>/<slug> --request <requestId> --revision <revision>${m === "release" ? ` ${RISK}` : ""} --json`;
 export const MOVES_USE = MOVES.map(moveUse).join(" | ");
 /** How long the controller's last look counts: it looks at an open request at least once a minute. */
 const FRESH_MS = 150_000;
-/** How long a lost launch stays the controller's alone before the human may release it. */
-const RELEASE_MS = 90_000;
 /** How long a doer that comes late is looked for after its launch was given up (its release, however old the launch was). */
 const LATE_MS = 24 * 3_600_000;
 
@@ -34,12 +32,8 @@ export interface Look { at: string; ok: boolean; clear: boolean }
 /** What an agent is made with when its creation must happen at most once: the id it will have, the daemon's key for this one
  *  creation, and its tag from birth. */
 export interface Birth { agentId: string; key: string; metadata: Record<string, unknown> }
-/** What a daemon says of a creation by its key. */
-export interface Creation { phase: string; agentId: string | null; error: string | null; failedStage: string | null; outcomeUnknown: boolean }
-/** The daemon's final word that no agent was made. A failure after the agent was there, or with its outcome unknown, is
- *  not one, and neither is an empty answer: the request may still come. */
-export const madeNone = (c: Creation | null | undefined, a: Attempt): boolean =>
-  c?.phase === "failed" && !c.outcomeUnknown && c.failedStage === "agent" && (c.agentId === null || c.agentId === a.agentId);
+/** The daemon's final word that no agent of this attempt was made. */
+export const madeNone = (c: Creation | null | undefined, a: Attempt): boolean => noneMade(c) && (c?.agentId == null || c.agentId === a.agentId);
 export interface Reason { code: string; message: string }
 export interface FirstDoer {
   version: 1; mission: string; requestId: string;

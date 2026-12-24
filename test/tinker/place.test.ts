@@ -4,7 +4,7 @@
 // config's "place": "home" turns it off. The pick is noted, so the next start stays.
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,6 +26,7 @@ import { mission } from "../../src/mission/index.ts";
 import { placeHost } from "../../src/mission/place.ts";
 import type { Host, HostLoad } from "../../src/mission/types.ts";
 import { leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
+import type { Creation } from "../../shared/home-launch.ts";
 import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-22T10:00:00Z");
@@ -33,6 +34,7 @@ const NOW = Date.parse("2026-12-22T10:00:00Z");
 const home = (load: number, down = false): HostLoad => ({ name: "home", home: true, down, cpus: 8, load, agents: 0 });
 const hostb = (load: number, down = false): HostLoad => ({ name: "hostb", home: false, down, cpus: 8, load, agents: 0 });
 
+const madeNone: Creation = { phase: "failed", agentId: null, error: "Lead profile disabled", failedStage: "agent", outcomeUnknown: false };
 /** home and host B as remote-start.test.ts has them, with the loads a test sets, and the config's place. */
 type Fault = "lost" | "empty" | "bogus" | "wrong" | "revoke" | "park" | "archived" | "before";
 async function world(place?: "home", lead?: string, fault?: Fault) {
@@ -92,17 +94,22 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
   } });
   const remote = fakePort(bState, NOW), local = fakePort(homeState, NOW);
   let delay: "lost" | "reply" | undefined;
-  type Refusal = "missing" | "config" | "disabled" | "dispatched" | "enabled";
+  type Refusal = "missing" | "config" | "disabled" | "dispatched" | "final" | "enabled";
   let refusal: Refusal | undefined, caller = "";
-  const homePort = { ...local, run: async (req: Parameters<typeof local.run>[0]) => {
+  // what the home daemon says of each creation, by its key
+  const creations: Record<string, Creation> = {};
+  let onAsk = (): void => {};
+  const homePort = { ...local, creation: async (key: string) => { onAsk(); return creations[key] ?? null; }, run: async (req: Parameters<typeof local.run>[0]) => {
     if (refusal) return portOn({
       fetchWorkspaces: async () => ({ entries: refusal === "missing" ? [] : [{ id: req.workspace, workspaceDirectory: proj }] }),
       getDaemonConfig: async () => {
         if (refusal === "config") throw Error("config offline");
         return { config: { providers: { claude: { enabled: refusal !== "disabled" } } } };
       },
-      createAgent: async () => {
-        if (refusal === "dispatched") throw Error("Lead profile disabled. Choose an enabled account.");
+      getLastServerInfoMessage: () => ({ features: { creationLifecycle: true } }),
+      createAgent: async (request: { idempotencyKey?: string }) => {
+        if (refusal === "final") creations[request.idempotencyKey ?? ""] = madeNone;
+        if (refusal === "dispatched" || refusal === "final") throw Error("Lead profile disabled. Choose an enabled account.");
         return { id: await local.run(req) };
       },
     }).run(req);
@@ -151,7 +158,9 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
   // the leads at home end their turn, so a retire may go on
   const idle = (): void => { const s = loadState(homeState); for (const a of s.agents) a.status = "idle"; writeFileSync(homeState, JSON.stringify(s)); };
   const plugin = async (...argv: string[]) => runCli(argv, { cfg, cwd: dir, agentId: caller, check: runCheckProcess, paseo: async () => homePort });
-  return { as: (id: string) => { caller = id; }, run, plugin, refuse: (reason: Refusal) => { refusal = reason; }, ledger, runs, led, dir, cfgFile, delay: (x?: "lost" | "reply") => { delay = x; }, archives, revoked: () => revoked, homeState, bState, git, proj, idle, setLoads: (x: HostLoad[]) => { loads = x; }, reads: () => reads, end: () => rmSync(dir, { recursive: true, force: true }) };
+  /** the launch that waits, as its file says */
+  const launch = (slug = "pin"): string => JSON.parse(readFileSync(join(led, "gamma", `.${slug}.home-launch`), "utf8")).launch;
+  return { launch, as: (id: string) => { caller = id; }, creations, onAsk: (f: () => void) => { onAsk = f; }, run, plugin, refuse: (reason: Refusal) => { refusal = reason; }, ledger, runs, led, dir, cfgFile, delay: (x?: "lost" | "reply") => { delay = x; }, archives, revoked: () => revoked, homeState, bState, git, proj, idle, setLoads: (x: HostLoad[]) => { loads = x; }, reads: () => reads, end: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 for (const cmd of ["new", "start"]) {
@@ -507,6 +516,7 @@ const chatHere = (w: World): string => {
   writeFileSync(w.homeState, JSON.stringify(st));
   return id;
 };
+const waits = (w: World, slug = "pin"): string => join(w.led, "gamma", `.${slug}.home-launch`);
 
 for (const core of ["run", "plugin"] as const) {
   for (const at of ["token", "held", "parked"] as const) test(`launch guard: ${core} starts, makes and adopts no lead here while one is on another host (${at})`, async () => {
@@ -579,4 +589,137 @@ for (const core of ["run", "plugin"] as const) {
       expect(doer.code, doer.out).toBe(0);
     } finally { w.end(); }
   }, 30000);
+
+  test(`home launch: ${core} frees a launch the daemon says made no agent, at once`, async () => {
+    const w = await world("home", "claude");
+    try {
+      for (const argv of [launchArgs("new"), ["start", "gamma/pin"]]) {
+        w.refuse("final");
+        const no = await on(w, core, ...argv);
+        expect(no.code).toBe(1);
+        expect(no.out).toContain("Lead profile disabled");
+        expect(no.out).not.toContain("unconfirmed");
+        expect(existsSync(waits(w))).toBe(false);
+      }
+      w.refuse("enabled");
+      const r = await on(w, core, "start", "gamma/pin");
+      expect(r.code, r.out).toBe(0);
+      expect(w.runs(w.homeState)).toBe(1);
+    } finally { w.end(); }
+  }, 30000);
+
+  const done: Record<string, Creation> = { "made none": madeNone, "its lead was archived": { ...madeNone, phase: "completed", failedStage: null, error: null, agentId: "dead" }, "its lead failed at its prompt and is gone": { ...madeNone, failedStage: "prompt", agentId: "dead" } };
+  for (const [what, said] of Object.entries(done)) for (const cmd of ["start", "new", "retire"]) test(`home launch: ${core} ${cmd} goes on once the daemon knows: ${what}`, async () => {
+    const w = await world("home", "claude");
+    try {
+      w.refuse("dispatched");
+      const lost = await on(w, core, "start", "gamma/pin");
+      expect(lost.out).toContain("unconfirmed");
+      w.refuse("enabled");
+      const argv = cmd === "retire" ? ["retire", "gamma/pin"] : launchArgs(cmd);
+      // not known, still running, or its outcome not known: refused as before
+      for (const x of [undefined, { ...said, phase: "running" }, { ...said, phase: "failed", outcomeUnknown: true }]) {
+        if (x) w.creations[w.launch()] = x;
+        const no = await on(w, core, ...argv);
+        expect(no.code, no.out).toBe(1);
+        expect(no.out).toContain("mission lead release gamma/pin --accept-late-risk");
+      }
+      expect(w.runs(w.homeState)).toBe(0);
+      w.creations[w.launch()] = said;
+      const r = await on(w, core, ...argv);
+      expect(r.code, r.out).toBe(0);
+      expect(existsSync(waits(w))).toBe(false);
+      expect(w.runs(w.homeState)).toBe(cmd === "retire" ? 0 : 1);
+    } finally { w.end(); }
+  }, 30000);
+
+  test(`home launch: ${core} sees the lead that came while the daemon was asked, and starts no second`, async () => {
+    const w = await world("home", "claude");
+    try {
+      w.delay("lost");
+      expect((await on(w, core, "start", "gamma/pin")).code).toBe(1);
+      w.delay();
+      w.creations[w.launch()] = { ...madeNone, phase: "completed", failedStage: null, error: null };
+      w.onAsk(() => writeFileSync(w.homeState, readFileSync(w.homeState + ".delayed", "utf8")));
+      const r = await on(w, core, "start", "gamma/pin");
+      expect(r.code).toBe(1);
+      expect(r.out).toContain("gamma/pin has a lead");
+      expect(w.runs(w.homeState)).toBe(1);
+      expect(existsSync(waits(w))).toBe(false);
+    } finally { w.end(); }
+  }, 30000);
+
+  test(`lead release: ${core} gives up a launch that stays unknown on the human's word alone, with the risk named`, async () => {
+    const w = await world("home", "claude");
+    try {
+      const release = ["lead", "release", "gamma/pin"], risk = "--accept-late-risk";
+      const none = await on(w, core, ...release, risk);
+      expect(none.code).toBe(1);
+      expect(none.out).toContain("no launch of it is unknown");
+      w.refuse("dispatched");
+      expect((await on(w, core, "start", "gamma/pin")).code).toBe(1);
+      w.refuse("enabled");
+      const id = w.launch(), refused = async (why: string, ...argv: string[]): Promise<void> => {
+        const r = await on(w, core, ...argv);
+        expect(r.code, r.out).toBe(1);
+        expect(r.out).toContain(why);
+        expect(w.launch()).toBe(id);
+      };
+      await refused("The original lead could still appear", ...release);
+      await refused("usage: mission lead release", ...release, "--force");
+      await refused("less than 90 s old", ...release, risk);
+      await refused("less than 90 s old", "retire", "gamma/pin", risk);
+      utimesSync(waits(w), 1, 1);
+      w.as(chatHere(w));
+      await refused("only the human may release the lead launch of gamma/pin", ...release, risk);
+      w.as("");
+      w.creations[id] = { ...madeNone, phase: "running" };
+      await refused("still making the lead", ...release, risk);
+      delete w.creations[id];
+      // age alone never lets a retry through
+      await refused("unconfirmed", "start", "gamma/pin");
+      const r = await on(w, core, ...release, risk);
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain("The original lead could still appear");
+      expect(w.ledger("pin")).toContain(`decided: lead launch release: launch ${id}, with the risk that its lead still appears: by the human`);
+      expect(w.runs(w.homeState)).toBe(0);
+      const again = await on(w, core, "start", "gamma/pin");
+      expect(again.code, again.out).toBe(0);
+      expect(w.runs(w.homeState)).toBe(1);
+    } finally { w.end(); }
+  }, 30000);
+
+  test(`lead release: ${core} retire gives up an unknown launch with the same word, and a torn record too`, async () => {
+    const w = await world("home", "claude");
+    try {
+      w.refuse("dispatched");
+      expect((await on(w, core, "start", "gamma/pin")).code).toBe(1);
+      const no = await on(w, core, "retire", "gamma/pin");
+      expect(no.code).toBe(1);
+      expect(no.out).toContain("mission retire gamma/pin --accept-late-risk");
+      utimesSync(waits(w), 1, 1);
+      const r = await on(w, core, "retire", "gamma/pin", "--accept-late-risk");
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain("retired gamma/pin");
+      expect(w.ledger("pin")).toContain("decided: lead launch release");
+      expect(existsSync(waits(w))).toBe(false);
+      writeFileSync(waits(w), '{"key":"gam');
+      expect((await on(w, core, "start", "gamma/pin")).code).toBe(1);
+      utimesSync(waits(w), 1, 1);
+      expect((await on(w, core, "lead", "release", "gamma/pin", "--accept-late-risk")).code).toBe(0);
+      expect(existsSync(waits(w))).toBe(false);
+    } finally { w.end(); }
+  }, 30000);
 }
+
+test("a lead's launch goes with its key only to a daemon that keeps it, and an older one still starts the lead", async () => {
+  for (const creationLifecycle of [true, false]) {
+    let sent: { idempotencyKey?: string } = {};
+    const p = portOn({
+      fetchWorkspaces: async () => ({ entries: [{ id: "w1", workspaceDirectory: "/x" }] }), getDaemonConfig: async () => ({ config: {} }),
+      getLastServerInfoMessage: () => ({ features: { creationLifecycle } }), createAgent: async (r: { idempotencyKey?: string }) => { sent = r; return { id: "a1" }; },
+    });
+    expect(await p.run({ workspace: "w1", provider: "claude", title: "t", labels: { role: "lead" }, prompt: "p", once: "key-1" })).toBe("a1");
+    expect(sent.idempotencyKey).toBe(creationLifecycle ? "key-1" : undefined);
+  }
+});

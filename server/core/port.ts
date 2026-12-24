@@ -1,6 +1,7 @@
 // The port to Paseo: the few things the mission tools ask of it. The plugin gives it its own Paseo API;
 // the bin gives it the running plugin (a local socket) or a daemon connection. It gives data; the core makes the text.
-import type { Birth, Creation } from "../../shared/first-doer.ts";
+import type { Birth } from "../../shared/first-doer.ts";
+import type { Creation } from "../../shared/home-launch.ts";
 
 export interface PortAgent {
   id: string;
@@ -64,6 +65,8 @@ export interface RunRequest {
   mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string;
   /** a creation that must happen at most once (the first doer): a host that cannot promise it refuses before the call */
   birth?: Birth;
+  /** the key the daemon keeps this creation by, when it can (a lead at home: its launch label), for creation below */
+  once?: string;
 }
 /** "ls": what "paseo ls -g" and "paseo workspace ls" show: not archived, not in the background; agents the newest first.
  *  "all": the same with the background ones, in the order of the daemon (the doctor reads this). */
@@ -138,8 +141,9 @@ export interface PaseoPort {
   queued?(agentId: string): Promise<boolean>;
   /** whether a message with this id is in the agent's queue or the tail of its timeline (a resume's evidence) */
   messageSeen?(agentId: string, messageId: string, since?: string): Promise<boolean>;
-  /** what the daemon says of the agent creation with this key; null: it knows none (yet) */
-  creation?(key: string): Promise<Creation | null>;
+  /** what the daemon says of the agent creation with this key; null: it knows none (yet). workspace: where it was sent: a
+   *  port of several daemons asks the one that holds it */
+  creation?(key: string, workspace?: string): Promise<Creation | null>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */
@@ -186,6 +190,8 @@ export function remember(p: PaseoPort): PaseoPort {
     ...(p.localAgent ? { localAgent: p.localAgent.bind(p) } : {}),
     ...(p.workspacePort ? { workspacePort: p.workspacePort.bind(p) } : {}),
     ...(p.serverId ? { serverId: p.serverId.bind(p) } : {}),
+    // no change, but the lists are read again after it: what it says may be newer than they are
+    ...(p.creation ? { creation: change(p.creation.bind(p)) } : {}),
     ...(p.agentProviderBases ? { agentProviderBases: p.agentProviderBases.bind(p) } : {}),
     ...(p.providerBases ? { providerBases: p.providerBases.bind(p) } : {}),
     agents: (v) => read("a:" + v, () => p.agents(v)), workspaces: (v) => read("w:" + v, () => p.workspaces(v)), schedules: () => read("s", () => p.schedules()),

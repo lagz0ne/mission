@@ -6,12 +6,31 @@ export class BeforeCreate extends Error {}
  *  from a second doer. Nothing was sent. */
 export class OldHost extends BeforeCreate {}
 
+/** What a daemon says of a creation by its key. */
+export interface Creation { phase: string; agentId: string | null; error: string | null; failedStage: string | null; outcomeUnknown: boolean }
+/** The daemon's final word that no agent was made. A failure after the agent was there, or with its outcome unknown, is
+ *  not one, and neither is an empty answer: the request may still come. */
+export const noneMade = (c: Creation | null | undefined): boolean => c?.phase === "failed" && !c.outcomeUnknown && c.failedStage === "agent";
+
+/** What a human gives to free a launch that nobody can speak for, and how old it must be. */
+export const RISK = "--accept-late-risk", RELEASE_MS = 90_000;
+export const LEAD_RISK = "The original lead could still appear. Releasing may make a second lead if you start again.";
+const RELEASE_USE = `usage: mission lead release <project>/<slug> ${RISK}`;
+/** The words of mission lead release: its mission. no: the line that refuses them. */
+export function releaseArgs(a: readonly string[]): { key: string; no: string } {
+  const [sub, key = "", flag] = a, no = (line: string) => ({ key, no: line });
+  if (sub !== "release" || key === "" || key.startsWith("-") || a.length > 3 || (flag !== undefined && flag !== RISK)) return no(RELEASE_USE);
+  return no(flag === undefined ? `${LEAD_RISK} To go on, add ${RISK}` : "");
+}
+
 export interface LaunchStore {
   read(path: string): string | null;
   create(path: string, text: string): void;
   /** the whole file at once: a reader, or a start after a crash, sees the old text or the new */
   replace(path: string, text: string): void;
   remove(path: string): void;
+  /** when the file was written, in ms; null: no file */
+  time(path: string): number | null;
 }
 
 interface Registration {
@@ -20,36 +39,84 @@ interface Registration {
   labels: Record<string, string>;
 }
 
+/** What settling a launch asks of Paseo. creation: what the daemon that holds the workspace says of a creation by its key. */
+interface Daemon {
+  agents(view: "ls"): Promise<Registration[]>;
+  creation?(key: string, workspace?: string): Promise<Creation | null>;
+}
+interface Sent { launch: string; workspace: string; gen: string }
+
 export function homeLaunch(store: LaunchStore, dir: string, m: { p: string; s: string }) {
   const key = `${m.p}/${m.s}`, file = `${dir}/${m.p}/.${m.s}.home-launch`;
   const record = (launch: string, workspace: string, gen: string) => JSON.stringify({ key, launch, workspace, gen }) + "\n";
+  const pending = (): boolean => store.read(file) !== null;
+  /** what was sent; null: nothing, or a record that does not read (cut off by a crash before its dispatch) */
+  const sent = (): Sent | null => {
+    try {
+      const r: (Sent & { key: string }) | null = JSON.parse(store.read(file) ?? "null");
+      return r?.key === key && typeof r.launch === "string" && typeof r.workspace === "string" && typeof r.gen === "string" ? r : null;
+    } catch { return null; }
+  };
+  // A matching generation alone could be an older closed lead. The random
+  // launch label survives a lost reply, including on daemons choosing the id.
+  const confirm = (agents: Registration[], id?: string): boolean => {
+    const text = store.read(file);
+    if (text === null) return id === undefined;
+    const matches = agents.filter(a => {
+      const l = a.labels;
+      return a.id && l.project === m.p && l.mission === m.s && l.role === "lead" &&
+        l.launch && l.gen && a.workspaceId && record(l.launch, a.workspaceId, l.gen) === text;
+    });
+    if (matches.length !== 1 || (id !== undefined && matches[0]?.id !== id)) return false;
+    store.remove(file);
+    return true;
+  };
+  /** The daemon's own record of the creation (its key is the launch label). none: surely no agent was made; over: it is
+   *  done, so an agent of it is listed, or archived; runs: it still works on it; unknown: it has no such record, or none
+   *  could be read. */
+  const asked = async (P: Daemon): Promise<"none" | "over" | "runs" | "unknown"> => {
+    const x = sent(), said = x === null ? null : await P.creation?.(x.launch, x.workspace).catch(() => null);
+    if (!said) return "unknown";
+    if (noneMade(said)) return "none";
+    if (said.phase !== "completed" && said.phase !== "failed") return "runs";
+    return said.outcomeUnknown ? "unknown" : "over";
+  };
+  /** Finds out what became of a launch, under the mission lock. free: nothing of it is unknown now. Read the leads after it. */
+  const settle = async (P: Daemon): Promise<"free" | "runs" | "unknown"> => {
+    if (!pending() || confirm(await P.agents("ls"))) return "free";
+    const said = await asked(P);
+    if (said === "runs" || said === "unknown") return said;
+    // listed after the daemon's word: an agent it made is in this list, or it is archived
+    if (!confirm(await P.agents("ls"))) store.remove(file);
+    return "free";
+  };
   return {
-    pending: () => store.read(file) !== null,
-    message: `Home launch of ${key} is unconfirmed. Check mission status ${key} and the home daemon's creation records against ${file}. Do not start another lead. If registration appears, retry to reconcile. Only after proving no launch is possible, have an operator move the file aside under the mission lock.`,
+    pending, confirm, settle,
+    message: `Home launch of ${key} is unconfirmed: its lead may still appear. Check mission status ${key}. Do not start another lead. If registration appears, retry to reconcile. If it stays so, the human frees it: mission lead release ${key} ${RISK} (${LEAD_RISK})`,
+    /** The launch about to be sent, on disk before the call: its label, and the key the daemon keeps the creation by. */
     begin(workspace: string, gen: string): string {
       const launch = crypto.randomUUID();
       store.create(file, record(launch, workspace, gen));
       return launch;
     },
-    refused(error: unknown, launch: string, workspace: string, gen: string): boolean {
-      if (!(error instanceof BeforeCreate || (error instanceof Error && error.cause instanceof BeforeCreate))) return false;
-      if (store.read(file) !== record(launch, workspace, gen)) return false;
+    /** the run failed: did it surely make no agent? Then a new start may go. */
+    async refused(error: unknown, launch: string, P: Daemon): Promise<boolean> {
+      const before = error instanceof BeforeCreate || (error instanceof Error && error.cause instanceof BeforeCreate);
+      if (sent()?.launch !== launch || !(before || (await asked(P)) === "none")) return false;
       store.remove(file);
       return true;
     },
-    // A matching generation alone could be an older closed lead. The random
-    // launch label survives a lost reply, including on daemons choosing the id.
-    confirm(agents: Registration[], id?: string): boolean {
-      const text = store.read(file);
-      if (text === null) return id === undefined;
-      const matches = agents.filter(a => {
-        const l = a.labels;
-        return a.id && l.project === m.p && l.mission === m.s && l.role === "lead" &&
-          l.launch && l.gen && a.workspaceId && record(l.launch, a.workspaceId, l.gen) === text;
-      });
-      if (matches.length !== 1 || (id !== undefined && matches[0]?.id !== id)) return false;
+    /** The human's release, under the mission lock. no: the line that refuses it; said: what it did; note: its ledger
+     *  line, when nobody could say what became of the launch, so that its lead may still come. */
+    async release(P: Daemon, now: number): Promise<{ no: string; note: string; said: string }> {
+      const label = sent()?.launch ?? "with no label", no = (why: string) => ({ no: `release of the lead launch of ${key} is refused: ${why}`, note: "", said: "" });
+      if (!pending()) return no("no launch of it is unknown");
+      const at = await settle(P);
+      if (at === "free") return { no: "", note: "", said: `the lead launch of ${key} is not unknown any more: nothing was risked. See: mission status ${key}` };
+      if (at === "runs") return no("its daemon is still making the lead");
+      if (!(now - (store.time(file) ?? now) >= RELEASE_MS)) return no(`it is less than ${RELEASE_MS / 1000} s old`);
       store.remove(file);
-      return true;
+      return { no: "", note: `decided: lead launch release: launch ${label}, with the risk that its lead still appears: by the human`, said: `released the lead launch of ${key}. ${LEAD_RISK}` };
     },
   };
 }
