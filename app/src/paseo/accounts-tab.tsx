@@ -309,7 +309,7 @@ function FixButton({ login, kind, label }: { login: Login; kind: string; label: 
 }
 
 /** Where new leads go, in one line; it opens the rolling and the new-lead defaults. */
-function RollingLine({ logins }: { logins: readonly Login[] }) {
+export function RollingLine({ logins }: { logins: readonly Login[] }) {
   const got = useData(enginesDefaults);
   const sheet = useRun(openRolling);
   const home = useData(profileList, (list) => list.book?.server ?? "");
@@ -352,7 +352,7 @@ function RollingLine({ logins }: { logins: readonly Login[] }) {
 }
 
 /** The rolling and what a new lead runs on: a side sheet on a desktop, the whole screen on a phone. */
-function RollingSheet() {
+export function RollingSheet() {
   const open = useData(rollingOpen);
   const sheet = useRun(openRolling);
   return (
@@ -751,7 +751,7 @@ function RoomRead({ login }: { login: Login }) {
 }
 
 /** Each server the login is on: signed in or not, its work, its actions; one that needs it offers its sign-in. */
-function Servers({ login }: { login: Login }) {
+export function Servers({ login }: { login: Login }) {
   const fix = useData(loginFixes, (all) => all.find((one) => one.key === login.key)?.fix);
   const home = useData(profileList, (list) => list.book);
   const hosts = useData(profileList, (list) => list.hosts);
@@ -866,7 +866,7 @@ function PlaceRow({
 }
 
 /** On a phone, the actions of the server row that is open, in a sheet from the bottom. */
-function PlaceSheet({ login, names }: { login: Login; names: Record<string, string> }) {
+export function PlaceSheet({ login, names }: { login: Login; names: Record<string, string> }) {
   const open = useData(placeOpen);
   const menu = useRun(openPlace);
   const place = open?.sheet
@@ -1080,7 +1080,7 @@ function HomeSignIn({ login, place }: { login: Login; place: LoginPlace }) {
 }
 
 /** The leads on it on all its servers: the first 3, then the rest in a fold. */
-function Work({ login }: { login: Login }) {
+export function Work({ login }: { login: Login }) {
   const list = useData(profileList);
   const books = [list.book, ...list.hosts.map((host) => host.book)];
   const leads = login.places.flatMap((place) =>
@@ -1134,7 +1134,7 @@ function Work({ login }: { login: Login }) {
 }
 
 /** Use for (the rolling), Defaults (model and thinking) and How it works (read only). */
-function Settings({ login }: { login: Login }) {
+export function Settings({ login }: { login: Login }) {
   const list = useData(profileList);
   const books = [list.book, ...list.hosts.map((host) => host.book)];
   const many = login.places.length > 1;
@@ -1189,7 +1189,7 @@ function Settings({ login }: { login: Login }) {
 }
 
 /** In the rolling or not, by its profiles on this server (more than one: each is named). */
-function UseFor({ login }: { login: Login }) {
+export function UseFor({ login }: { login: Login }) {
   const home = useData(profileList, (list) => list.book?.server ?? "");
   const got = useData(enginesDefaults);
   const local = login.places.filter((one) => one.server === home).map((one) => one.provider);
@@ -1262,7 +1262,7 @@ function RollingSwitch({
 }
 
 /** On a phone, the fix as one full-width button at the bottom: a probe runs; a sign-in or a token scrolls to its form. */
-function MainAction({ login, fix }: { login: Login; fix: LoginFix }) {
+export function MainAction({ login, fix }: { login: Login; fix: LoginFix }) {
   return (
     <div data-main-action className="sticky bottom-0 z-10 bg-background px-4 py-3 lg:hidden">
       {fix.kind === "probe" ? (

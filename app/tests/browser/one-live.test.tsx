@@ -148,7 +148,6 @@ test("the live account page reads the ledger and assignments, with no actions or
       const stock = page.getByRole("link", { name: /Stock/ });
       expect(stock.element().textContent).toContain("Last known");
       expect(main.querySelector('a[href="/accounts/manage"]')).not.toBeNull();
-      expect(main.querySelector('a[href="/harnesses"]')).not.toBeNull();
       await shot("accounts", width);
 
       await page.getByRole("link", { name: /Orders/ }).click();
@@ -174,11 +173,18 @@ test("the live account page reads the ledger and assignments, with no actions or
     }
 
     expect(probes).toBe(0);
-    await page.getByRole("link", { name: "Manage accounts" }).click();
-    await expect.poll(() => element.querySelector("[data-accounts-tab]")).not.toBeNull();
-    await router.navigate({ to: "/accounts" });
+    // the last row, More: what only Manage accounts and Harnesses had
+    await page.getByRole("link", { name: "More" }).click();
+    await expect.poll(() => element.querySelector("[data-more]")).not.toBeNull();
+    const more = element.querySelector("main")?.textContent ?? "";
+    expect(more).toContain("New leads go to");
+    expect(more).not.toContain("None.");
+    // this fixture has no harness read: More says so, and draws no empty section
+    expect(more).toContain("Couldn’t read harnesses.");
+    await shot("more", 1280);
 
-    await page.getByRole("link", { name: "Harnesses" }).click();
+    // the old link still opens Harnesses
+    await router.navigate({ to: "/harnesses" });
     await expect.poll(() => element.querySelector("main")?.textContent).toContain("Harnesses");
 
     expect(probes).toBe(0);

@@ -31,8 +31,9 @@ function useHeld<T>(now: T): NonNullable<T> {
 }
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
-const Overview = lazyRouteComponent(() => import("@/paseo/one-live"), "OneLive");
-const Assignments = lazyRouteComponent(() => import("@/paseo/one-live"), "OneMission");
+// Accounts, a mission in it, one account, More and Harnesses: one file.
+const Overview = lazyRouteComponent(() => import("@/paseo/profiles-screen"), "OneLive");
+const Assignments = lazyRouteComponent(() => import("@/paseo/profiles-screen"), "OneMission");
 
 const AccountsScreen = lazyRouteComponent(
   () => import("@/paseo/profiles-screen"),
@@ -330,19 +331,27 @@ const spaceFile = createRoute({
   },
 });
 
-/** The pending title matches the destination, including the phone layout. */
-function LoadingPlace({
-  name,
-}: {
-  name: "Terminals" | "Accounts" | "Harnesses" | "Chats" | "Mission";
-}) {
+/**
+ * The pending title matches the destination, including the phone layout. Accounts draws its big title where its page
+ * draws it (one-live.tsx Column): no jump.
+ */
+function LoadingPlace({ name }: { name: "Terminals" | "Accounts" | "Harnesses" | "Chats" }) {
+  const big = name === "Accounts";
   return (
-    <>
-      <h1 className="border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only">{name}</h1>
-      <p role="status" className="px-4 py-5 text-sm text-muted-foreground sm:px-6">
+    <div className={big ? "mx-auto w-full max-w-xl px-4 pt-3 sm:px-6 sm:pt-6" : "contents"}>
+      <h1
+        className={
+          big
+            ? "mb-4 text-xl font-semibold tracking-tight"
+            : "border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only"
+        }
+      >
+        {name}
+      </h1>
+      <p role="status" className={big ? "" : "px-4 py-5 text-sm text-muted-foreground sm:px-6"}>
         Loading {name.toLowerCase()}…
       </p>
-    </>
+    </div>
   );
 }
 
@@ -574,21 +583,18 @@ const accountMission = createRoute({
   beforeLoad: () => {
     if (!onePlace) throw redirect({ to: "/accounts", replace: true });
   },
-  loader: async ({ context, params }) => {
-    const { readUses } = await import("@/paseo/mission-uses");
-    return context.scope.run(readUses, {
-      input: { project: params.project, mission: params.slug },
-    });
-  },
+  // not awaited: the page draws its title at once and its rows when the read comes (one-live.tsx OneMission)
+  loader: ({ context, params }) => ({
+    usage: import("@/paseo/mission-uses").then(({ readUses }) =>
+      context.scope.run(readUses, { input: { project: params.project, mission: params.slug } }),
+    ),
+  }),
   component: () => (
     <Assignments
       {...useHeld(accountMission.useParams({ shouldThrow: false }))}
-      usage={useHeld(accountMission.useMatch({ shouldThrow: false })?.loaderData)}
+      {...useHeld(accountMission.useMatch({ shouldThrow: false })?.loaderData)}
     />
   ),
-  pendingMs: 0,
-  pendingMinMs: 0,
-  pendingComponent: () => <LoadingPlace name="Mission" />,
 });
 
 // the one in the address: HarnessesScreen reads $id and draws it beside the menu
