@@ -308,8 +308,8 @@ export async function cmdWorktree(c: Ctx, a: string[]): Promise<number> {
     return 0;
   } finally { await free(); }
 }
-/** What a long run's lead reads first, before the page: it starts as mediator (mediator-2, the human's yes 12-21). */
-const LONG_WORDS = "Long run. Start as mediator. Repeat until stopped.\n";
+/** What a long run's lead reads first, before the page. */
+const LONG_WORDS = "Long run. Repeat until stopped.\n";
 /** new <project/slug> "<goal>" [--main] [--long]: a mission with no handoff file yet. It works in a worktree of its own in any
  *  git project with origin/main (the setup from the config, or none), unless --main or the config sets the project to
  *  false: then in the project folder, and the ledger says so, so a later start keeps it there. --long: a long run, it goes

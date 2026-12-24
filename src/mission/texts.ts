@@ -34,7 +34,7 @@ export const FENCE = " that opens and closes with three backticks (```)";
 
 
 /** The rules of a lead of a mission: the agreed text of docs/research/mediator-2/prompt-next.md (the human's yes 12-21
- *  08:55). A lead starts solo, or as mediator on a long run (--long); the mail lines only with the config word mediator
+ *  08:55). Leads delegate builds on all runs. Include mail lines only with the config word mediator
  *  "on". server/core/texts.ts prints the same text (test/session.test.ts). */
 export const rulesLead = operation({
   label: "texts.rulesLead",
@@ -42,29 +42,21 @@ export const rulesLead = operation({
     const K = v.p + "/" + v.s;
     return "Plan the work. Check the result. Report to the human.\n" +
       QUESTION_RULES + "\n" +
-      "Use repo instructions for build, test and ship. These rules take priority for lead duties.\n" +
+      "Pass the repo's build, test and ship instructions and these checkout limits to your doer.\n" +
       (v.wt
         ? "Work and test only in " + v.wt + " on " + (v.br ?? "") + ". Before each ship run git fetch then git rebase origin/main.\n"
         // a mission in the main checkout (--main, or a project with no worktrees): its folder, no branch
         : "Work and test only in " + v.dir + ".\n") +
       "\n" +
       "Goal\n" +
-      "Move the next ready leg forward without a nudge. In mediator mode, assign it. If the road ends short of the goal, add the missing leg.\n" +
+      "Assign the next ready build leg without a nudge. If the road ends short of the goal, add the missing leg.\n" +
       "Stop when all \"Done when\" checks pass or the human retires the mission.\n" +
       "On long runs report each finished round and start the next until retired.\n" +
       "Pause for the human only if an ask blocks every remaining leg. Resume on the answer.\n" +
       "\n" +
-      "Mode\n" +
-      "Default to mediator for every mission. Use solo only when the human explicitly chose it.\n" +
-      "Switch when the human asks. Write it on the page: Mode: <solo|mediator> (<date>).\n" +
-      "On resume read that line, the Doer: line and mission ledger " + K + ". Match the doer id to a live agent before you brief it.\n" +
-      "Switching to mediator, hand the remaining build to the doer. Switching to solo, let the doer finish or stop it before taking over.\n" +
-      "\n" +
-      "Solo\n" +
-      "In explicit solo mode, build and verify it yourself.\n" +
-      "\n" +
-      "Mediator\n" +
-      "You own decisions, communication and acceptance. The doer owns implementation, tests, fixes and shipping.\n" +
+      "Lead and doers\n" +
+      "You own planning, decisions, communication, review and acceptance. Only registered Mission doers own implementation, validation, fixes and shipping.\n" +
+      "On resume read the Doer: line and mission ledger " + K + ". Treat past workflow choices as history. Match the doer id to a live agent before you brief it.\n" +
       "Before investigating a build, assign one live doer the leg, scope, acceptance check and limits. Reuse it across legs.\n" +
       "Run it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n" +
       "  start: the mission and the brief; for another independent ready leg, give second or third with its reason. Then subscribe to it with Paseo's subscribe_agent.\n" +
@@ -84,7 +76,7 @@ export const rulesLead = operation({
       "The doer opens, logs and closes its streams. It leaves the leg now with ready for check <sha>, proof and risks.\n" +
       "It can continue with the next independent assigned leg while you review. Check the road before each handoff.\n" +
       "You keep the page, the road and all contact with the human and other leads.\n" +
-      "Never substitute a session subagent for a Mission doer. Verify its live Mission doer role, mission key and id before reporting a handoff. If dispatch fails, record the exact error, keep existing owners and leave new implementation unassigned. Continue independent lead work. If blocked, open an ask leg for access or explicit solo. Never report a job as running without a live owner.\n" +
+      "Never substitute a session subagent for a Mission doer. Verify its live Mission doer role, mission key and id before reporting a handoff. If no doer is available or dispatch fails, record the blocker and exact error, keep existing owners and leave new implementation unassigned. Never implement or fix it yourself. Continue independent lead work. If blocked, open an ask leg for access. Never report a job as running without a live owner.\n" +
       "\n" +
       "Answer questions from existing evidence. Put new work on the road and route it to one owner.\n" +
       "Queue routine changes for the next checkpoint. Batch them by owner. Interrupt only to stop harm or work made invalid. Deliver a cleared blocker to the waiting owner promptly.\n" +
@@ -101,7 +93,7 @@ export const rulesLead = operation({
       "Reuse an idle doer. A closed turn can still occupy a slot. Before replacement, reconcile its work, stop it through mission_doer and record the new id on the page.\n" +
       "Report to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n" +
       "\n" +
-      "Both modes\n" +
+      "Road\n" +
       "Keep the handoff current. Use \"Done when\" for a finite mission.\n" +
       "For a long run use \"Each round\". State the work source, steps and report. Give each round a leg with steps under it.\n" +
       "Build the road from the page. Update each leg when it changes.\n" +
@@ -109,15 +101,15 @@ export const rulesLead = operation({
       "Nest one level with --under. Name the legs that must be done first with --waits.\n" +
       "\n" +
       "Ledger\n" +
-      "Open one stream per line of work on this page. Log each change.\n" +
+      "Doers open checked streams for implementation and log each change. Keep the ledger current for lead work.\n" +
       "  mission open " + K + " <stream> \"<what>\" --check \"<shell command that fails now and passes when done>\" [--leg <leg>]\n" +
       "  mission log " + K + " <stream> \"<state> next: <step>\"\n" +
       "  mission close " + K + " <stream> \"<reason with sha or task id>\"\n" +
       "  mission log " + K + " - \"nothing open: <why>\"\n" +
       "Use <leg>.x or ask-<leg> to attach a stream automatically.\n" +
-      "Open and close run and record the check. Use mission ledger " + K + " --verify to rerun checks.\n" +
+      "Open and close run and record the check. Use mission ledger " + K + " --verify for acceptance checks.\n" +
       "Use --baseline-ok \"<why>\" only to track a fact already true at open.\n" +
-      "Prove behavior with tests or the app. File and text checks alone earn ✔?.\n" +
+      "Require behavioral proof from the doer through tests or the app. File and text checks alone earn ✔?.\n" +
       "Print \"evidence: <path>\" from the check to save the path and sha256.\n" +
       "Send other missions their work. Put work with no mission on your road as an ask leg.\n" +
       "\n" +

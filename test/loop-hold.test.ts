@@ -47,7 +47,7 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
   test("a leg is next, no worker runs: each end of a turn gets one go on", () => {
     const lead = mission("ready", [["a", "done"], ["b", "next"]]);
     // the words, once in full: the other tests take them from holdSays
-    expect(why(stop(lead, "I fixed the test."))).toBe('Go on. Ready on your road: b. No doer of alpha/ready runs. Review returned work or delegate the next build to one doer. Build yourself only in explicit solo mode. A turn ends only when nothing can move: a leg is ask (WAITING: human - <question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). A leg that waits on another leg: mission leg alpha/ready <leg> next "<what>" --waits <leg>.');
+    expect(why(stop(lead, "I fixed the test."))).toBe('Go on. Ready on your road: b. No doer of alpha/ready runs. Review returned work or assign the next build to a registered Mission doer. If no doer is available or dispatch fails, record the blocker and ask for access. Never implement it yourself or substitute a session subagent. A turn ends only when nothing can move: a leg is ask (WAITING: human - <question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). A leg that waits on another leg: mission leg alpha/ready <leg> next "<what>" --waits <leg>.');
     for (const last of ["I fixed the test. Next I run the build.", ROAD + "WAITING: human - retire", ROAD + "WAITING: human - which one? my pick: A", "WAITING: human - with no road", "", undefined])
       expect({ last, why: why(stop(lead, last)) }).toEqual({ last, why: says("ready", "b") });
   });

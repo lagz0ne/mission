@@ -1,5 +1,7 @@
 # What a mission lead gets today (2026-12-21)
 
+Historical draft only. For current lead duties use [the agreed prompt](prompt-next.md).
+
 Sent by `mission new|start` (src/mission/lead-cmds.ts:427 newPrompt, server/core/lead-cmds.ts:322).
 Rules text: src/mission/texts.ts (rulesLead) and server/core/texts.ts (the two must match).
 Size: rules 49 lines, 7853 chars. The skill: 2580 chars.

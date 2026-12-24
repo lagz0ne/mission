@@ -114,7 +114,7 @@ function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: 
     mkdirSync(dir, { recursive: true });
     appendFileSync(join(dir, "loop-hold.log"), `${new Date(now()).toISOString()} ${String(agentId).slice(0, 7)} ${ps} ${kind} ready:${ready.join(",")}\n`);
   } catch { /* the log is not worth a failure */ }
-  return `Go on. Ready on your road: ${ready.length > 4 ? `${ready.slice(0, 4).join(", ")} and ${ready.length - 4} more` : ready.join(", ")}. No doer of ${ps} runs. Review returned work or delegate the next build to one doer. Build yourself only in explicit solo mode. `
+  return `Go on. Ready on your road: ${ready.length > 4 ? `${ready.slice(0, 4).join(", ")} and ${ready.length - 4} more` : ready.join(", ")}. No doer of ${ps} runs. Review returned work or assign the next build to a registered Mission doer. If no doer is available or dispatch fails, record the blocker and ask for access. Never implement it yourself or substitute a session subagent. `
     + "A turn ends only when nothing can move: a leg is ask (WAITING: human - <question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). "
     + `A leg that waits on another leg: mission leg ${ps} <leg> next "<what>" --waits <leg>.`;
 }
@@ -240,7 +240,7 @@ function compactKit() {
       const board = await run(["board", p]);
       text += `\nThe board of ${p} now:\n${board.code === 0 ? cut(board.stdout) : ""}\nNext: mission news ${p} --mark. Your next report starts with: mission board ${p}\n`;
       text += `\nYour rules (the summary can drop them):\n${cut((await run(["rules", `${p}/reporter`])).stdout)}\n`;
-    } else text += `\nYour mission rules (the summary can drop them):\n${cut((await run(["rules", `${p}/${s}`])).stdout)}\n`;
+    } else text += `\nOnly a registered Mission doer builds, validates and fixes. If dispatch fails, record the blocker and ask for access. Never take over or use session subagents.\n\nYour mission rules (the summary can drop them):\n${cut((await run(["rules", `${p}/${s}`])).stdout)}\n`;
     return text;
   }
   return { compactText, memoryOf };

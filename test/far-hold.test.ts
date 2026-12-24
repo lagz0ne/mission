@@ -208,6 +208,7 @@ describe("mission-hook session-start on the far host", () => {
       const cfg = loadConfig({ HOME: root, MISSION_CONFIG: join(root, "config.json") });
       const want = await sessionStartHook(cfg, ID, async (argv) => { const r = await run(argv); return { code: r.code ?? 1, stdout: r.out }; });
       expect(want).toContain("ran road proj/remote");
+      expect(want).toContain("Only a registered Mission doer builds, validates and fixes.");
       const r = await hook("session-start", "");
       expect(r).toMatchObject({ code: 0, out: want, err: "" });
       ledgerFails = true;

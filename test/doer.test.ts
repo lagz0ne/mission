@@ -1,5 +1,4 @@
-// The doer (mission/mediator-2, the human 12-21 13:01 and 13:04): in mediator mode one doer reaches the goal for the
-// whole mission, and the lead talks and watches. The rules of both cores say so; the hold lets a turn end while it runs.
+// Registered Mission doers build on all missions. The hold lets a lead turn end while a doer runs.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,8 +28,8 @@ describe("the rules of a mission name one doer", () => {
       const core = rulesLead({ ...v, mail }), app = await appRules({ ...v, mail });
       expect(app).toBe(core);
       expect(core).toContain("\nYour lead on another host: mission_doer starts your doer on this host, as at home. One doer: no second one here yet.\nWrite its id on the page: Doer: <id> (<date>).\n");
-      expect(core).toContain("Default to mediator for every mission.");
-      expect(core).toContain("Use solo only when the human explicitly chose it.");
+      expect(core).toContain("Only registered Mission doers own implementation, validation, fixes and shipping.");
+      expect(core).not.toMatch(/solo|switch when|both modes/i);
       expect(core).not.toContain("Do a change yourself");
       expect(core).toContain("Delegate even small fixes");
       expect(core).toContain("Queue routine changes for the next checkpoint");
@@ -44,7 +43,7 @@ describe("the rules of a mission name one doer", () => {
       expect(core).toContain("\nWrite each correction from the human on the page too, so a later doer starts with it.\n");
       expect(core).toContain("\nReport to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n");
       expect(core).not.toContain("Batch routine news into one report per turn.");
-      expect(core).toContain("\nOn resume read that line, the Doer: line and mission ledger gamma/busy. Match the doer id to a live agent before you brief it.\n");
+      expect(core).toContain("\nOn resume read the Doer: line and mission ledger gamma/busy. Treat past workflow choices as history. Match the doer id to a live agent before you brief it.\n");
       expect(core).toContain("\nEnsure verified work ships. On retirement stop each live doer, then log each open stream the stops did not log.\n");
       // slice 5 (roles-build): the doer's controls and grants, started by mission doer, on to the next ready leg in the same turn
       expect(core).toContain("\nRun it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n");

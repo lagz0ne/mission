@@ -9,6 +9,7 @@ import { StringDecoder } from "node:string_decoder";
 
 import { capsule, type Operation, operation, resource } from "@tinkered/core";
 
+import { leadDuties } from "../shared/mission-skill.ts";
 import pkg from "../package.json" with { type: "json" };
 
 /** The versions of the protocol this server speaks, the newest first; a client that asks another gets the newest. */
@@ -19,6 +20,7 @@ export const CALL_MS = 600_000;
 
 /** What the server says it is for; a client may put it in the agent's prompt. */
 export const INSTRUCTIONS = "The mission tools: the road and ledger of a mission (<project>/<slug>). Start with road. "
+  + leadDuties + " "
   + "Use git rebase to surface conflicts before shipping from a worktree. Keep the ledger current: open a stream with a check, log its state, close it with the sha. "
   + "A fact you learn goes on its leg with note. Coordinate through the project manager with send. The lead rules of a mission: rules.";
 
