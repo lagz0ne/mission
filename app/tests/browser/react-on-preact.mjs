@@ -1,13 +1,37 @@
 import { options } from "preact";
 import * as compat from "preact/compat";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { act as preactAct } from "preact/test-utils";
 
 /**
  * What the browser tests import as `react` when the page runs on Preact (vite.config.ts `onPreact`): the page's own
- * preact/compat, plus an `act`. Preact has no `Profiler`. Plain JS: preact/compat's types use `export =`, which a TS
+ * preact/compat, plus an `act`. Preact has no `Profiler`: a rough one is below. Plain JS: preact/compat's types use `export =`, which a TS
  * re-export cannot pass on.
  */
 export * from "preact/compat";
+
+// Preact's commit hook (options._commit, "__c" in its build): one call a commit, on the whole page.
+const watchers = new Set();
+const commitBefore = options.__c;
+options.__c = (root, queue) => {
+  if (commitBefore) commitBefore(root, queue);
+  for (const watch of watchers) watch();
+};
+
+/**
+ * React's Profiler, roughly: onRender once for each commit while it is mounted, any commit on the page, with no
+ * duration (0 ms). Only stream-shift's logged numbers read it.
+ */
+export function Profiler({ id, onRender, children }) {
+  const told = useRef(onRender);
+  told.current = onRender;
+  useLayoutEffect(() => {
+    const watch = () => told.current(id, "update", 0);
+    watchers.add(watch);
+    return () => watchers.delete(watch);
+  }, [id]);
+  return children;
+}
 
 const isThenable = (value) => value != null && typeof value.then === "function";
 
