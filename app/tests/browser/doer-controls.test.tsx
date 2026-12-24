@@ -557,8 +557,9 @@ for (const width of [390, 1400]) {
     expect(startShown()?.textContent).toContain("mission/pair on far");
     await expect.poll(() => routed).toContain("listProviderModels srv-far");
 
-    if (import.meta.env.VITE_SHOT)
+    if (import.meta.env.VITE_SHOT) {
       await browser.screenshot({ path: `../../.shots/far-actions-${width}.png` });
+    }
     await startGo();
     await expect
       .poll(() => doerRan)

@@ -112,6 +112,8 @@ function refusal(slug: string) {
   return `mission: ${startRefusal("mission/" + slug, live)}${extra}\n`;
 }
 
+let enableLeast = true;
+
 const api = board.api({
   implement: {
     "board.read": operation({
@@ -125,7 +127,9 @@ const api = board.api({
       run: (_, { input }) =>
         input.slug.startsWith("auto-far")
           ? ({ kind: "found", ...input, legs: [], host: "Build Mac" } as const)
-          : ({ kind: "missing" } as const),
+          : ["auto-locked", "auto-corrected"].includes(input.slug)
+            ? ({ kind: "found", ...input, legs: [] } as const)
+            : ({ kind: "missing" } as const),
     }),
     "ask.answer": operation({
       label: "test.create.answer",
@@ -140,7 +144,11 @@ const api = board.api({
     "projects.read": operation({
       label: "test.create.projects",
       input: boardApi["projects.read"].input,
-      run: () => ({ projects: [{ name: "mission", dir: "/dev/mission" }], parent: "/dev" }),
+      run: () => ({
+        projects: [{ name: "mission", dir: "/dev/mission" }],
+        parent: "/dev",
+        least: enableLeast,
+      }),
     }),
     "project.add": operation({
       label: "test.create.addProject",
@@ -187,6 +195,9 @@ const api = board.api({
           `${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}${flags}${input.least ? " automatic" : ""}`,
         );
 
+        if (input.slug.startsWith("held-")) {
+          return new Promise<Ran>((done) => held.set(input.slug, done));
+        }
         if (input.slug === "auto-taken") {
           return {
             kind: "ran",
@@ -205,8 +216,7 @@ const api = board.api({
           } as const;
         }
         const answer: Ran = { kind: "ran", code: 0, out: "lead-9\n", err: "Using workspace w1\n" };
-        if (!input.slug.startsWith("held-")) return answer;
-        return new Promise<Ran>((done) => held.set(input.slug, done));
+        return answer;
       },
     }),
   },
@@ -220,7 +230,7 @@ async function mount(
 ) {
   // the daemon's calls: a message to an agent is kept (sendAgentMessage); any other call is refused, as before
   const fake = fakeLink([], false, {
-    call: async (method, args, server) => {
+    call: async (method, args, via) => {
       if (method === "listHosts") {
         return {
           self: { label: "home" },
@@ -239,15 +249,16 @@ async function mount(
       }
 
       if (method !== "sendAgentMessage") throw new Error("no calls in this test");
-      daemonCalls.push(`${method} ${JSON.stringify(args)}`);
-      routes.push(server);
+      const target = () => (via ? via + " " + String(args[0]) : JSON.stringify(args));
+      daemonCalls.push(`${method} ${target()}`);
+      routes.push(via);
       // a lead of a slug that starts "untold-" does not take the message, as one Paseo cannot reach
       const drops = (id: unknown) =>
         typeof id === "string" && ["lead-retry-tell", "lead-scratch", "lead-closed"].includes(id);
       if (drops(args[0]) && daemonCalls.length === 1) {
         throw new Error("connection lost");
       }
-      if (String(args[0]).startsWith("lead-untold-")) throw new Error("Paseo is down");
+      if (/^lead-(untold-|auto-far-drop$)/.test(String(args[0]))) throw new Error("Paseo is down");
       return undefined;
     },
   });
@@ -1377,9 +1388,11 @@ test("least busy server can fall back to Home despite remote progress", async ()
   try {
     await automatic(element);
     await fill(form(), "auto-home", "Stay here");
-    await expect.poll(() => dialog()?.textContent).toContain("Lead on Home");
+    await expect.poll(steps).toContain("lead waiting");
+    expect(dialog()?.textContent).not.toContain("Lead on Home");
 
     server.controller(missions).set(row("auto-home"));
+    await expect.poll(() => dialog()?.textContent).toContain("Lead on Home");
     fake.tell({ kind: "upsert", entry: lead("auto-home") });
     await expect.poll(() => router.state.location.pathname).toBe("/m/mission/auto-home");
     expect(tab.controller(making).get()?.placed?.name).toBe("Home");
@@ -1571,6 +1584,148 @@ test("only complete mission new preflight refusals for this request allow anothe
   }
 });
 
+test("least busy waits for a missing ledger and follows its late host without a second Start", async () => {
+  const { server, tab, router, element, page, clock } = await mount();
+  const slug = "auto-late";
+  const count = asked.length;
+  try {
+    server.controller(farReach).set({
+      "Build Mac": { server: "far-id", listed: true, reach: "on" },
+    });
+    await automatic(element);
+    await fill(form(), slug, "Wait for the ledger");
+    await expect.poll(steps).toContain("lead waiting");
+    const before = dialog()?.textContent;
+
+    server.controller(missions).set({ ...row(slug), host: "Build Mac" });
+    server.controller(farLeads).set({
+      agent: lead(slug).agent,
+      server: "far-id",
+      host: "Build Mac",
+      stale: false,
+    });
+    expect(before).not.toContain("Lead on Home");
+    await expect.poll(() => router.state.location.pathname).toBe("/m/mission/" + slug);
+    expect(tab.controller(making).get()?.placed?.name).toBe("Build Mac");
+    expect(asked.length).toBe(count + 1);
+  } finally {
+    await act(async () => clock.advance(90_000));
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("a least busy refusal while closed keeps the placement and choices on the corrected Start", async () => {
+  const { server, tab, element, page } = await mount();
+  const count = asked.length;
+  const slug = "held-least";
+  const goal = "Preserve placement";
+  try {
+    await automatic(element);
+    await click(form()?.querySelector<HTMLInputElement>('[name="where"][value="main"]'));
+    await click(form()?.querySelector<HTMLInputElement>('[name="runs"][value="long"]'));
+    await fill(form(), slug, goal);
+    await expect.poll(() => held.has(slug)).toBe(true);
+
+    await closeDialog();
+    held.get(slug)?.({ kind: "ran", code: 1, err: "mission: unknown project: mission", out: "" });
+    await expect.poll(() => tab.controller(making).get()?.failed).toBe(true);
+    await open(element);
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+
+    expect(form()?.querySelector<HTMLSelectElement>('[name="host"]')?.value).toBe(":least");
+    expect(form()?.querySelector<HTMLInputElement>('[name="doer"]')?.checked).toBe(false);
+    await fill(form(), "auto-taken", goal);
+    await expect
+      .poll(() => asked.slice(count))
+      .toEqual([
+        'new mission/held-least "Preserve placement" --long --main automatic',
+        'new mission/auto-taken "Preserve placement" --long --main automatic',
+      ]);
+  } finally {
+    held.delete(slug);
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+for (const slug of ["auto-far-drop", "auto-far-sent"]) {
+  test("least busy hands a scratch chat to its ledger lead once for " + slug, async () => {
+    const { server, tab, element, page, fake } = await mount();
+    const count = asked.length;
+    daemonCalls.length = 0;
+    try {
+      server.controller(farReach).set({
+        "Build Mac": { server: "far-id", listed: true, reach: "on" },
+      });
+      await automatic(element);
+      const source = lead("source");
+      source.agent.labels = { purpose: "scratch" };
+      fake.tell({ kind: "upsert", entry: source });
+
+      const result = tab.run(newMission, {
+        input: { project: "mission", slug, least: true, from: "lead-source", goal: "Move this" },
+      });
+      await expect.poll(() => dialog()?.textContent).toContain("Lead on Build Mac");
+      server.controller(missions).set({ ...row(slug), host: "Build Mac" });
+      server.controller(farLeads).set({
+        agent: lead(slug).agent,
+        server: "far-id",
+        host: "Build Mac",
+        stale: false,
+      });
+      await result;
+
+      if (slug === "auto-far-drop") {
+        await expect.poll(() => dialog()?.textContent).toContain("Could not confirm delivery");
+        await closeDialog();
+        await open(element);
+
+        expect(button("Start")).toBeUndefined();
+        expect(button("Check lead")?.disabled).toBe(true);
+        await click(button("Put it away"));
+      }
+
+      expect(asked.length).toBe(count + 1);
+      expect(daemonCalls).toEqual([
+        "buildAgentForkContext",
+        "sendAgentMessage far-id lead-" + slug,
+        ...(slug === "auto-far-sent" ? ['archiveAgent ["lead-source"]'] : []),
+      ]);
+    } finally {
+      await act(async () => page.unmount());
+      element.remove();
+      await tab.close();
+      await server.close();
+    }
+  });
+}
+
+test("Least busy off keeps the Home default and the named servers", async () => {
+  const { element, page, server, tab } = await mount();
+  enableLeast = false;
+  try {
+    await open(element);
+    await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+    const host = () => form()?.querySelector<HTMLSelectElement>('[name="host"]');
+    await expect
+      .poll(() => [...(host()?.options ?? [])].map((one) => one.text))
+      .toEqual(["Home", "Build Mac"]);
+    expect(host()?.value).toBe("");
+  } finally {
+    enableLeast = true;
+    await act(async () => page.unmount());
+    element.remove();
+
+    await tab.close();
+    await server.close();
+  }
+});
+
 for (const [slug, width] of [
   ["auto-far-named", 390],
   ["auto-far-lost", 1400],
@@ -1588,12 +1743,18 @@ for (const [slug, width] of [
         .set({ "Build Mac": { server: "far-id", listed: true, reach: state } });
     try {
       reach("on");
-      await automatic(element);
       if (named) {
+        enableLeast = false;
+        await open(element);
+        await expect
+          .poll(() => form()?.querySelector("select[name=host] option[value=far-id]"))
+          .not.toBeNull();
         await userEvent.selectOptions(
           form()?.querySelector("select[name=host]") ?? document.body,
           "far-id",
         );
+      } else {
+        await automatic(element);
       }
       await expect
         .poll(() => doerPart()?.querySelector<HTMLInputElement>("[name=doer]")?.checked)
@@ -1638,8 +1799,9 @@ for (const [slug, width] of [
       await expect.poll(() => router.state.location.pathname).toBe("/m/mission/" + slug);
       expect(doerAsked).toHaveLength(1);
       expect(routes).toEqual(["far-id"]);
-      expect(daemonCalls[0]).toContain('sendAgentMessage ["lead-' + slug + '"');
+      expect(daemonCalls[0]).toBe("sendAgentMessage far-id lead-" + slug);
     } finally {
+      enableLeast = true;
       await act(async () => page.unmount());
       element.remove();
       await tab.close();

@@ -21,6 +21,7 @@ export const handOver = operation({
     slug: z.string(),
     from: z.string(),
     host: z.optional(z.string()),
+    expected: z.optional(z.string()),
   }),
   depends: {
     call: bridge.api["daemon.call"],
@@ -28,19 +29,25 @@ export const handOver = operation({
     far: bridge.live.farLeads.where({}),
     pick: leadOf,
   },
-  run: async ({ call, agents, far, pick }, { input: { project, slug, from, host } }) => {
+  run: async ({ call, agents, far, pick }, { input: { project, slug, from, host, expected } }) => {
     const list = agents.get();
     const source = list.find((one) => one.id === from);
     // the new lead, on its host: its one open lead (lead-of.ts), so an old closed one never gets the chat
-    const lead = pick.agentOf(
-      pick.of({
-        project,
-        slug,
-        agents: host ? [] : list,
-        far: [...far.get()].filter((one) => host && one.server === host && !one.stale),
-        reach: "on",
-      }),
-    );
+    const current = () => {
+      const lead = pick.agentOf(
+        pick.of({
+          project,
+          slug,
+          agents: host ? [] : agents.get(),
+          far: [...far.get()].filter((one) => host && one.server === host && !one.stale),
+          reach: "on",
+        }),
+      );
+      if (expected && (lead?.id !== expected || lead.status === "closed")) return;
+      return lead;
+    };
+
+    const lead = current();
     if (!source || !lead) {
       return { kind: "failed", error: "The scratch chat or the new lead is not listed" } as const;
     }
@@ -51,6 +58,10 @@ export const handOver = operation({
     const attachment = context.parse(read.value).attachment;
     if (!attachment) return { kind: "failed", error: "Paseo gave no chat to hand over" } as const;
 
+    const unchanged = () => !expected || current();
+    if (!unchanged()) {
+      return { kind: "failed", error: "The original lead is no longer available" } as const;
+    }
     const text = `This mission started from a scratch chat, "${source.title}". Its conversation is attached; what it wrote is in ${source.cwd}.`;
     const sent = await call.run({
       input: {

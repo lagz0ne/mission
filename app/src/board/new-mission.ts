@@ -46,6 +46,8 @@ export const newMs = (runCapSeconds + 30) * 1000;
  */
 export type Making = {
   finish?: Finish;
+  automatic?: { long?: boolean; main?: boolean; from?: string; doer: boolean };
+  deliveryFailed?: boolean;
   pick?: {
     project: string;
     slug: string;
@@ -101,7 +103,9 @@ export const keepNewDraft = operation({
   },
 });
 
-/** The Paseo server the New mission dialog picked ("": home): a doer starts at home only (its Doer is off there). */
+export const leastBusy = ":least";
+
+/** The Paseo server the New mission dialog picked ("": Home, ":least": automatic placement). */
 export const newHost = data({ label: "board.newHost", initial: "" });
 
 /** Notes the server the New mission dialog picked. */
@@ -132,12 +136,20 @@ export const setNewOpen = operation({
   },
   run: ({ open, making, newFor, newFrom, host }, { input }) => {
     open.set(input);
-    // each opening's form starts on home, as its server field does
-    host.set("");
-    if (!input) newFor.set("");
-    if (!input) newFrom.set("");
-
     const now = making.get();
+    const restore = () => {
+      if (!input || now?.step !== "new" || !now.automatic) return "";
+      if (!newFor.get()) newFor.set(now.project);
+      if (now.automatic.from) newFrom.set(now.automatic.from);
+      return leastBusy;
+    };
+
+    host.set(restore());
+    if (!input) {
+      newFor.set("");
+      newFrom.set("");
+    }
+
     if (input && now?.step === "ready" && !now.failed) making.set(null);
     return input;
   },
@@ -364,12 +376,10 @@ const roster = resource({
       ...agents.get().map((one) => one.id),
       ...[...doers.get()].map((one) => one.agent.id),
     ];
-    const parentMatches = (agent: Agent, task: Finish) =>
-      !task.server || agent.labels["paseo.parent-agent-id"] === task.lead;
     const matches = (task: Finish) =>
       new Set(
         assigned(task.server)
-          .filter((one) => parentMatches(one, task))
+          .filter((one) => !task.server || one.labels["paseo.parent-agent-id"] === task.lead)
           .filter(
             (one) =>
               one.labels.role === "doer" &&
@@ -671,9 +681,6 @@ const waitReady = operation({
     slug: z.string(),
     known: z.array(z.string()),
     host: z.optional(z.string()),
-    confirmed: z.optional(
-      z.object({ id: z.string(), workspaceId: z.string(), createdAt: z.string() }),
-    ),
     goal: z.string(),
     doer: z.optional(doerAsk),
     from: z.optional(z.string()),
@@ -724,11 +731,9 @@ const waitReady = operation({
       };
     };
 
-    const first = () =>
-      input.confirmed ? { kind: "seen" as const, lead: input.confirmed } : wait("lead");
     let finish = making.get()?.finish;
     if (!finish) {
-      const out = await first();
+      const out = await wait("lead");
       if (out.kind === "let go") return complete();
       finish = prepare(out.lead);
     }
@@ -776,24 +781,31 @@ export const failWords = operation({
 });
 
 /** Check the completed create against the ledger and the same live routes the chat uses.
- * A retry here can only read. It cannot submit mission new again. */
+ * Recheck placement before resuming a pending doer. Never repeat mission new. */
 export const checkLead = operation({
   label: "board.checkLead",
   input: mission,
   depends: {
     read: board.api["mission.read"],
     placement,
-    waitReady,
+    startDoer,
+    roster,
+    open: newOpen.controller,
+    newFor: newFor.controller,
+    newFrom: newFrom.controller,
+    go,
+    handOver,
     stepTo,
     making: making.controller,
     draft: newDraft.controller,
   },
-  run: async (d, { input, clock }) => {
+  run: async (d, { input, clock, random }) => {
     const now = d.making.get();
     const { project, slug } = input;
     const pick = now && now.pick;
-    if (!pick || now.step === "new") return;
-    const matches = () => pick.project === project && pick.slug === slug;
+    if (!pick) return;
+    const matches = () =>
+      now.step !== "new" && !now.deliveryFailed && pick.project === project && pick.slug === slug;
     if (!matches()) return;
     const late = new AbortController();
     const failed = (why: string) =>
@@ -808,7 +820,11 @@ export const checkLead = operation({
     const wait = async () => {
       const detail = await d.read.run({ input });
       if (late.signal.aborted) return;
-      const host = detail.kind === "found" ? detail.host : undefined;
+      // No file yet is distinct from a ledger with no linked host. The live board
+      // publishes its first ledger row even when no second command is run.
+      const record = detail.kind === "found" ? detail : await d.placement.first(input, late.signal);
+      if (!record || late.signal.aborted) return;
+      const host = record.host;
       const name = host ?? "Home";
       if (pick.name && pick.name !== name) {
         throw new Error("The recorded server changed. Check the mission in the menu.");
@@ -833,28 +849,59 @@ export const checkLead = operation({
       look();
       return result.promise;
     };
+    const deliver = async (from: string, expected: string, host?: string) => {
+      const sent = await d.handOver
+        .run({ input: { ...input, from, host, expected } })
+        .catch(() => undefined);
+      if (sent?.kind !== "handed") return false;
+
+      if (d.newFrom.get() === from) d.newFrom.set("");
+      return true;
+    };
+    const assign = async (lead: Agent, server?: string) => {
+      if (!pick.doer) return true;
+      const finish = now.finish ?? {
+        project,
+        slug,
+        goal: pick.goal,
+        doer: pick.doer,
+        from: pick.from,
+        lead: lead.id,
+        server,
+        workspace: lead.workspaceId,
+        created: lead.createdAt,
+        known: [...new Set([...pick.known, ...d.roster.known()])],
+        messageId: random.uuid(),
+      };
+      d.stepTo.run({ input: { ...input, step: "doer", failed: false } });
+      return d.startDoer.run({ input: finish });
+    };
     const complete = async (lead: Agent, server?: string) => {
+      if (!(await assign(lead, server))) return;
       const current = d.making.get();
       if (!current?.pick) return;
+      if (pick.from && !(await deliver(pick.from, lead.id, server))) {
+        d.making.set({ ...current, finish: undefined, deliveryFailed: true });
+        failed(
+          "Could not confirm delivery of the scratch chat. The mission exists. Check its chat before sending anything again.",
+        );
+        return;
+      }
+
       d.making.set({
         ...current,
         pick: undefined,
+        finish: undefined,
         placed: { lead: lead.id, name: current.pick.name ?? "Home" },
       });
+      d.stepTo.run({ input: { ...input, step: "ready", failed: false } });
       d.draft.set({ from: "", slug: "", goal: null });
 
-      const { id, workspaceId, createdAt } = lead;
-      await d.waitReady.run({
-        input: {
-          ...input,
-          host: server || undefined,
-          confirmed: { id, workspaceId, createdAt },
-          doer: pick.doer,
-          goal: pick.goal,
-          known: pick.known,
-          from: pick.from,
-        },
-      });
+      if (d.open.get()) {
+        d.open.set(false);
+        d.newFor.set("");
+        d.go(`/m/${project}/${slug}`);
+      }
     };
 
     d.making.set({ ...now, failed: false, said: null });
@@ -870,7 +917,7 @@ export const checkLead = operation({
         );
         return;
       }
-      await complete(result.lead, result.server);
+      await complete(result.lead, result.server || undefined);
     } catch (error) {
       failed(error instanceof Error ? error.message : String(error));
     } finally {
@@ -938,6 +985,7 @@ export const newRefused = operation({
     };
 
     if (result.kind === "failed") {
+      if (result.why === "Least busy server is off. Choose Home or a named server.") return true;
       return (
         slug === "reporter" && result.why === "The reporter name is reserved for Project chat."
       );
@@ -988,6 +1036,9 @@ export const newMission = operation({
     const checking = () => asking.least || (asking.host && doer);
     const setup = () => ({
       doer: doer !== undefined,
+      automatic: asking.least
+        ? { long: asking.long, main: asking.main, from, doer: doer !== undefined }
+        : undefined,
       pick: checking()
         ? { project, slug, known, from, goal: asking.goal, doer, server: asking.host }
         : undefined,
@@ -1055,8 +1106,8 @@ export const newMission = operation({
 export const resumeDoer = operation({
   label: "board.resumeDoer",
   input: mission,
-  depends: { making: making.controller, waitReady },
-  run: async ({ making, waitReady }, { input }) => {
+  depends: { making: making.controller, waitReady, checkLead },
+  run: async ({ making, waitReady, checkLead }, { input }) => {
     const now = making.get();
     if (!now?.failed || !now.finish || now.project !== input.project || now.slug !== input.slug) {
       return;
@@ -1064,6 +1115,7 @@ export const resumeDoer = operation({
 
     const { goal, doer, from, known, server } = now.finish;
     making.set({ ...now, failed: false, said: null });
+    if (now.pick) return checkLead.run({ input });
     await waitReady.run({ input: { ...input, known, goal, doer, from, host: server } });
   },
 });

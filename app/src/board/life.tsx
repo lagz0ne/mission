@@ -34,7 +34,7 @@ import { enginesDefaults, readEngines } from "@/paseo/engines";
 import { stop } from "@/paseo/feed";
 import { loadHosts } from "@/paseo/hosts";
 import { leadOf, type LeadAt } from "@/paseo/lead-of";
-import { leastBusy, ServerField } from "@/paseo/server-field";
+import { ServerField } from "@/paseo/server-field";
 
 import {
   adminFailed,
@@ -62,6 +62,7 @@ import {
   newDraft,
   checkLead,
   doerCommand,
+  leastBusy,
   newHost,
   newMission,
   resumeDoer,
@@ -1049,6 +1050,8 @@ const choices = [
 /** One choice of a new mission: its options, side by side. */
 function Choice({ name, label, options }: (typeof choices)[number]) {
   const automatic = useData(newHost, (host) => host === leastBusy);
+  const saved = useData(making, (now) => now?.automatic);
+  const second = name === "where" ? saved?.main : saved?.long;
   return (
     <fieldset className="group/choice flex flex-col gap-1.5 text-sm">
       <legend className="mb-1">{label}</legend>
@@ -1062,7 +1065,7 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
               type="radio"
               name={name}
               value={value}
-              defaultChecked={at === 0}
+              defaultChecked={at === (second ? 1 : 0)}
               className="sr-only"
             />
             {words}
@@ -1083,6 +1086,8 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
  * off, the fields hide. Named servers use their own catalog. Automatic placement uses the chosen server’s defaults.
  */
 function DoerPart() {
+  const on = useData(making, (now) => now?.automatic?.doer ?? true);
+
   const engines = useData(enginesDefaults);
   const host = useData(newHost);
   const read = useRun(readEngines);
@@ -1108,7 +1113,7 @@ function DoerPart() {
       ) : (
         <div className="clear-left flex flex-wrap items-center gap-x-2 gap-y-3">
           {/* the box right beside its words, which say on or off; off (not checked), the fields hide */}
-          <input id="new-doer" type="checkbox" name="doer" defaultChecked className="peer" />
+          <input id="new-doer" type="checkbox" name="doer" defaultChecked={on} className="peer" />
           <label data-doer-on htmlFor="new-doer" className="peer-not-checked:hidden">
             On: a doer starts once its lead is there
           </label>
@@ -1314,6 +1319,8 @@ export function NewMission() {
   const open = useData(newOpen);
   const set = useRun(setNewOpen);
   const pickHost = useRun(pickNewHost);
+  const selected = useData(newHost);
+  const automatic = useData(projectList, (list) => list.least ? leastBusy : undefined);
   // the slug typed before the dialog folded or shut (newDraft)
   const draftFrom = useData(newFrom);
   const typedSlug = useData(newDraft, (now) => (now.from === draftFrom ? now.slug : ""));
@@ -1323,13 +1330,17 @@ export function NewMission() {
   const check = useRun(checkLead);
   // Keep the uncontrolled fields mounted until creation is confirmed or uncertain.
   const pick = useData(making, (now) =>
-    now?.step === "new" && !now.failed ? undefined : now?.pick,
+    now?.finish || (now?.step === "new" && !now.failed) ? undefined : now?.pick,
   );
-  const uncertain = useData(making, (now) => Boolean(now?.pick && now.step === "new" && now.failed));
+  const destination = () =>
+    pick?.name ? "Lead on " + pick.name : pick?.server ?? "Least busy server";
+  const uncertain = useData(making, (now) =>
+    Boolean(now?.deliveryFailed || (now?.pick && now.step === "new" && now.failed)),
+  );
   const retry = useRun(resumeDoer);
   const pending = useData(making, (now) => now?.finish);
   const action = useData(making, (now) => {
-    if (now?.pick) return "Check lead";
+    if (now?.pick && !now.finish) return "Check lead";
     if (!now?.finish) return "Start";
     if (now.finish.id) return "Retry notification";
     return now.finish.check ? "Check doer" : "Retry doer";
@@ -1385,7 +1396,7 @@ export function NewMission() {
               {pick.project}/{pick.slug}
             </p>
             <p className="max-h-24 overflow-auto whitespace-pre-wrap">{pick.goal}</p>
-            <p role="status">{pick.name ? "Lead on " + pick.name : "Least busy server"}</p>
+            <p role="status">{destination()}</p>
             {uncertain ? (
               <p>
                 Close and check the menu before trying again. Choose “Put it away” to start a new mission.
@@ -1457,7 +1468,11 @@ export function NewMission() {
             >
               <div className="grid gap-4 sm:grid-cols-2">
                 <ProjectField />
-                <ServerField automatic onPick={(server) => pickHost.run({ input: server })} />
+                <ServerField
+                  automatic={automatic}
+                  initial={selected}
+                  onPick={(server) => pickHost.run({ input: server })}
+                />
               </div>
               <label className="flex flex-col gap-1.5 text-sm">
                 Slug
