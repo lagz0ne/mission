@@ -28,7 +28,7 @@ const after = operation({ label: "codex-watch.keeper.config", depends: { codexCo
 const limits = operation({ label: "codex-watch.keeper.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input }) });
 const rooms = operation({ label: "codex-watch.keeper.rooms", depends: { roomsAt }, run: ({ roomsAt }, { input }: { input: RoomsIn }) => roomsAt.run({ input }) });
 const prove = operation({ label: "codex-watch.keeper.prove", depends: { proveTargets }, run: ({ proveTargets }, { input }: { input: ProveIn }) => proveTargets.run({ input }) });
-const assign = operation({ label: "codex-watch.keeper.assign", depends: { assignTargets }, run: ({ assignTargets }, { input }: { input: { agents: string[]; proofs: Proof[] } }) => assignTargets.run({ input }) });
+const assign = operation({ label: "codex-watch.keeper.assign", depends: { assignTargets }, run: ({ assignTargets }, { input }: { input: { agents: string[]; proofs: Proof[]; not?: Record<string, string[]> } }) => assignTargets.run({ input }) });
 const watcher = capsule({ label: "codex-watch", exports: { week, step, switches, after, limits, rooms, prove, assign } });
 
 export const WATCH_MS = 60_000;
@@ -183,12 +183,19 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
           return port.queued ? within(port.queued(id), callMs, "the read of its queue") : false;
         };
         // a running turn goes on; its agent is planned when it ends. The leads first; what was asked keeps its place
-        const sent: PortAgent[] = [], ready: PortAgent[] = [], runs: PortAgent[] = [];
-        for (const a of plan.targets) (await asked(a.id) ? sent : a.status === "running" || a.status === "initializing" ? runs : ready).push(a);
+        const sent: PortAgent[] = [], ready: PortAgent[] = [], runs: PortAgent[] = [], not: Record<string, string[]> = {};
+        for (const a of plan.targets) {
+          if (await asked(a.id)) { sent.push(a); continue; }
+          if (a.status === "running" || a.status === "initializing") { runs.push(a); continue; }
+          // one the rotation moved, or told to go on, stays: it takes no place from the others
+          const h = memory.held("Codex watch", key, a);
+          if (h.why) tell(`codex watch${dry}: ${name}: agent ${a.id.slice(0, 8)} is left: ${h.why}`);
+          else { ready.push(a); not[a.id] = h.not; }
+        }
         ready.sort((a, b) => Number(b.labels.role === "lead") - Number(a.labels.role === "lead"));
         // a move that still waits on the daemon keeps its place; one that failed holds none from the others
         const waits = await Promise.all(sent.map((a) => (port.queued ? within(port.queued(a.id), callMs, "the read of its queue").catch(() => false) : false)));
-        const goes = live.run(p.assign, { input: { agents: [...sent.filter((_, i) => waits[i]), ...ready].map((a) => a.id), proofs } });
+        const goes = live.run(p.assign, { input: { agents: [...sent.filter((_, i) => waits[i]), ...ready].map((a) => a.id), proofs, not } });
         const moves = ready.flatMap((a) => (goes[a.id] ? [{ a, to: goes[a.id] ?? "" }] : [])), stays = ready.filter((a) => !goes[a.id]);
         const short = (l: PortAgent[]): string => l.map((a) => a.id.slice(0, 8)).join(" ");
         const was = !state.changed && name === "home" ? o.config.read() : "";
@@ -227,7 +234,7 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
           let asks = false;
           const mode = word.modes[a.mode ?? ""] ?? word.modes["*"] ?? null;
           try {
-            const left = await within(memory.move(key, port, a, () => {
+            const left = await within(memory.move("Codex watch", key, port, a, provider, () => {
               // pending before the call: a move that fails or is cut off may still be queued on the daemon (the link gives
               // no clear refusal), so it is asked again only after RETRY_MS, never at the next look
               asks = true;

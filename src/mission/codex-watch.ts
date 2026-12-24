@@ -160,14 +160,15 @@ export const proveTargets = operation({
 });
 
 /** Which account each agent goes to (null: none has a free place, it stays): the account with the most free places
- *  first, one whose use is read before one that only answers. Each agent takes a place, so they spread out. */
+ *  first, one whose use is read before one that only answers. Each agent takes a place, so they spread out. not: the
+ *  accounts an agent does not go to now. */
 export const assignTargets = operation({
   label: "codex-watch.assign",
   depends: {},
-  run: (_d, { input }: Operation.Ctx<{ agents: string[]; proofs: Proof[] }>): Record<string, string | null> => {
+  run: (_d, { input }: Operation.Ctx<{ agents: string[]; proofs: Proof[]; not?: Record<string, string[]> }>): Record<string, string | null> => {
     const free = input.proofs.map((p, i) => ({ id: p.id, i, places: p.places, known: p.state === "room" ? 0 : 1 }));
     return Object.fromEntries(input.agents.map((agent) => {
-      const best = free.filter((p) => p.places > 0).sort((a, b) => a.known - b.known || b.places - a.places || a.i - b.i)[0];
+      const best = free.filter((p) => p.places > 0 && !input.not?.[agent]?.includes(p.id)).sort((a, b) => a.known - b.known || b.places - a.places || a.i - b.i)[0];
       if (best) best.places--;
       return [agent, best?.id ?? null];
     }));

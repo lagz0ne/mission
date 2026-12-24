@@ -227,12 +227,12 @@ export interface Move { id: string; from: string; to: string; model: string | nu
  * failed or stopped on the usage limit (it moves now, and the move's prompt starts it again). An idle lead stays: its next turn fails if the account
  * is still out, and the next look moves it then. Every account out: no move, the lead waits. A lead is never moved back
  * when its first account resets: each move costs a cold cache. A lead on a fallback that is out moves too: back to a
- * rolling account with room, or to another fallback.
+ * rolling account with room, or to another fallback. not: accounts a lead (by its id) does not go to now.
  */
 export const planMoves = operation({
   label: "account.moves",
   depends: { accountRooms, pickAccount, cfg },
-  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null }>): Move[] => {
+  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]> }>): Move[] => {
     const fallback = d.cfg.rotation?.fallback ?? [];
     // every account a lead can be on: the rotation's, then the fallback's
     const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
@@ -244,7 +244,8 @@ export const planMoves = operation({
       const from = out.get(lead.provider ?? "");
       if (!from || (lead.status !== "running" && lead.status !== "error" && !LIMIT.test(lead.lastError ?? ""))) return [];
 
-      const picked = d.pickAccount.run({ input: { lead: lead.provider ?? "", usage: input.usage, now: input.now, limits: input.limits } });
+      const not = input.not?.[lead.id] ?? [];
+      const picked = d.pickAccount.run({ input: { lead: lead.provider ?? "", usage: input.usage, now: input.now, limits: input.limits, ...(not.length > 0 ? { have: ids.filter((id) => !not.includes(id)) } : {}) } });
       if (picked.why !== "" || picked.provider === from.id) return [];
 
       const until = from.back ? ` until ${from.back}` : "";

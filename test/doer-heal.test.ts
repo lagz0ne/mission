@@ -3,6 +3,8 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { type AccountMemory, accountMemory } from "../server/account-memory.ts";
+import { type CodexWatchPort, keepCodexWatch } from "../server/codex-watch.ts";
 import { keepAccounts } from "../server/rotation.ts";
 import { doerCredentials } from "../server/remote-doer.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
@@ -45,7 +47,7 @@ function world(host = "home") {
     send: async (to: string, text: string, opts: object) => { if (f.fail) throw new RecoveryRefused("offline before dispatch"); events.push({ name, to, opts, text }); },
   }) as unknown as PaseoPort;
   const local = port("home", home), linked = port("srv", far);
-  const keeper = () => keepAccounts({ cfg, say: line => logs.push(line), now: () => clock.now, everyMs: 0, ports: async () => ({
+  const keeper = (memory?: AccountMemory) => keepAccounts({ cfg, ...(memory ? { memory } : {}), say: line => logs.push(line), now: () => clock.now, everyMs: 0, ports: async () => ({
     listed: f.listed, ports: [{ id: "home", name: "home", port: local }, { id: "srv", name: "remote", port: linked }], close: async () => {},
   }) });
   return { a, lead, cfg, f, dir, home, far, local, linked, creds, row, page, ledger, keeper, events, logs, clock };
@@ -464,4 +466,33 @@ test("a resume soon after a switch waits as well, and a switch soon after a resu
   w.a.lastUserMessageAt = new Date(w.clock.now).toISOString();
   await w.keeper().look();
   expect(w.events).toHaveLength(2);
+});
+
+test("a stopped Codex doer is moved once, by its recovery: the Codex watch leaves it, whoever looks first", async () => {
+  for (const order of ["recovery first", "watch first", "together"]) {
+    const w = world(), memory = accountMemory(() => w.clock.now), watched: string[] = [];
+    // the doer stands on a Codex account that ran out; claude has room
+    Object.assign(w.a, { provider: "other", mode: "auto-review", status: "error", busy: false, lastError: "usage limit reached|" + (now / 1000 + 3600) });
+    w.f.full = false; w.f.target = 100;
+    const helper = { ...structuredClone(w.a), id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", labels: {}, metadata: {} };
+    w.home.push(helper);
+    let state: any = { reset: new Date(now + 86_400_000).toISOString(), changed: true, pending: { [id]: now - 86_400_000 } };
+    const swap = w.local.switchProvider!;
+    const watch = keepCodexWatch({
+      word: () => ({ account: "a", plan: "", switchAt: 95, model: "opus", thinking: null, modes: {}, to: { home: ["claude"] }, from: ["codex"], dry: false }),
+      reports: async () => [{ source: "codex", account: "a", plan: "", status: "available", fetchedAt: new Date(w.clock.now).toISOString(), windows: [{ id: "weekly", usedPct: 99, resetsAt: state.reset }] }],
+      ports: async () => ({ ports: [{ name: "home", id: "home", port: { ...w.local, switchProvider: async (...x: Parameters<typeof swap>) => { watched.push(x[0]); return swap(...x); } } as CodexWatchPort }], close: async () => {} }),
+      config: { read: () => "{}", write: () => {}, keep: () => {} }, state: { read: () => state, write: s => { state = s; } }, now: () => w.clock.now, everyMs: 0, memory,
+    });
+    const keeper = w.keeper(memory);
+    for (let i = 0; i < 3; i++) {
+      if (order === "together") await Promise.all([keeper.look(), watch.look()]);
+      else for (const one of order === "watch first" ? [watch, keeper] : [keeper, watch]) await one.look();
+      w.clock.now += 60_000;
+    }
+    // the watch works (it takes the stopped helper), and the doer has one switch: its recovery's
+    expect([order, watched]).toEqual([order, [helper.id]]);
+    expect([order, w.events.filter(e => e.to === id).map(e => e.opts.provider)]).toEqual([order, ["claude"]]);
+    expect(w.events.find(e => e.to === id)!.text).toContain("Mission doer");
+  }
 });

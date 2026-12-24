@@ -565,6 +565,123 @@ test("the agent is read again right before its switch: one that changed account,
   }
 });
 
+// the bounce the review of 12-24 reproduced: each keeper judges the other's account by its own limit, so a lead went to and
+// fro each minute, with a handoff prompt each time
+/** the rotation and the watch on one daemon and one memory: the rotation has claude and codex-b, the watch claude and
+ *  claude-2. A switch lands at once. Each look finds the lead as its keeper wants it: in a turn for the rotation, at rest
+ *  for the watch */
+function keepers(o: { lead: Partial<PortAgent>; usage?: PortUsage[]; rotationAt?: number; watchAt?: number; accounts?: string[]; to?: string[]; memory?: AccountMemory; word?: Partial<CodexWatchWord> }) {
+  const clock = { now: NOW }, memory = o.memory ?? accountMemory(() => clock.now), said: string[] = [], sent: string[] = [];
+  const t = twoAccounts(o.usage ?? [used("claude", 82), used("codex-b", 10), used("claude-2", 82)], { config: CLAUDE_LEAD, memory, word: { switchAt: o.watchAt ?? 95, to: { home: o.to ?? ["claude", "claude-2"] }, ...o.word } });
+  const lead = agent("lead", { labels: { role: "lead", project: "p", mission: "m" }, ...o.lead }), port = t.h.port as unknown as PaseoPort;
+  t.h.agents.splice(0, t.h.agents.length, lead);
+  // a copy at each read, as a daemon gives
+  t.h.port.agents = async () => structuredClone(t.h.agents);
+  t.h.port.providers = async () => ["claude", "claude-2", "codex-b"];
+  t.h.port.providerBases = async () => ({ "codex-b": "codex", "claude-2": "claude" });
+  const been = [lead.provider ?? ""];
+  t.h.port.switchProvider = async (_id, to) => { been.push(to.provider); lead.provider = to.provider; };
+  port.send = async (id, text) => { sent.push(id + " " + text); return {} as never; };
+  const k = keepAccounts({ cfg: { ...BASE, rotation: { accounts: o.accounts ?? ["claude", "codex-b"], switchAt: o.rotationAt ?? 80 } }, ports: async () => ({ ports: [{ name: "home", id: "home", port }], close: async () => {} }), now: () => clock.now, everyMs: 0, memory, say: (l) => { said.push(l); } });
+  const rotation = async (status = "running") => { lead.status = status; await k.look(); };
+  const watch1 = async (status = "idle") => { lead.status = status; t.box.now = clock.now; await t.w.look(); };
+  return { ...t, clock, lead, port, been, said, sent, rotation, watch: watch1, memory };
+}
+
+test("the rotation and the watch never send one lead to and fro, however their two limits are set and whoever looks first", async () => {
+  let most = 0;
+  for (const provider of ["claude", "codex-b"]) for (const rotationAt of [60, 80, 95]) for (const watchAt of [70, 85, 95, 100]) for (const looks of [["rotation", "watch"], ["watch", "rotation"], ["rotation", "watch", "watch"]] as const) {
+    // the third order: the watch sees its own move done before the rotation looks again
+    const t = keepers({ lead: { provider }, rotationAt, watchAt });
+    for (let i = 0; i < 12; i++) {
+      for (const one of looks) await t[one]();
+      t.clock.now += 60_000;
+    }
+    expect([provider, rotationAt, watchAt, looks, t.been.length <= 2]).toEqual([provider, rotationAt, watchAt, looks, true]);
+    most = Math.max(most, t.been.length);
+  }
+  expect(most).toBe(2);
+});
+
+test("after the guard time the other keeper may move the lead again: once in 6 h at most", async () => {
+  const t = keepers({ lead: { provider: "claude" } });
+  for (let i = 0; i < 13 * 6; i++) { await t.rotation(); await t.watch(); await t.watch(); t.clock.now += 600_000; }
+  expect(t.been.length - 1).toBeGreaterThan(1);
+  expect(t.been.length - 1).toBeLessThanOrEqual(3);
+});
+
+test("a lead that one keeper moved and whose turn then failed there may be moved by the other, but not back to where it was", async () => {
+  // the rotation moved it to codex-b; its limit stops it there: the watch takes claude-2, though claude has more room
+  const t = keepers({ lead: { provider: "claude" }, usage: [used("claude", 82), used("codex-b", 10), used("claude-2", 84)] });
+  await t.rotation();
+  expect(t.been).toEqual(["claude", "codex-b"]);
+  t.clock.now += 60_000;
+  await t.watch();
+  expect(t.been).toHaveLength(2);
+  expect(t.box.said.some((l) => /agent lead is left: the rotation moved it to codex-b at 2026-12-22T09:00Z/.test(l))).toBe(true);
+  Object.assign(t.lead, { lastError: LIMIT_TEXT, updatedAt: at(90_000) });
+  t.clock.now += 60_000;
+  await t.watch("error");
+  expect(t.been).toEqual(["claude", "codex-b", "claude-2"]);
+
+  // the other way: the watch moved it to claude, which runs out: the rotation takes claude-3, not codex-b again
+  const u = keepers({ lead: { provider: "codex-b" }, to: ["claude"], accounts: ["codex-b", "claude", "claude-3"], rotationAt: 95, usage: [used("claude", 50), used("codex-b", 0), used("claude-3", 60)] });
+  u.h.port.providers = async () => ["claude", "claude-3", "codex-b"];
+  await u.watch();
+  expect(u.been).toEqual(["codex-b", "claude"]);
+  Object.assign(u.lead, { lastError: "You've hit your session limit · resets 1pm (UTC)", updatedAt: at(60_000) });
+  u.clock.now += 120_000;
+  await u.rotation("error");
+  expect(u.been).toEqual(["codex-b", "claude", "claude-3"]);
+});
+
+test("a lead the watch must leave holds no place from the next agent", async () => {
+  const t = keepers({ lead: { provider: "claude" }, to: ["claude-2"], usage: [used("claude", 82), used("codex-b", 10), used("claude-2", 84)] });
+  await t.rotation();
+  t.h.agents.push(agent("next", { provider: "codex-b", labels: { role: "lead" } }));
+  t.h.port.switchProvider = async (id, to) => { t.been.push(id + " " + to.provider); };
+  await t.watch();
+  expect(t.been.at(-1)).toBe("next claude-2");
+});
+
+test("a lead whose limit has reset gets a go-on or a handoff, not both within ten minutes", async () => {
+  const back = { provider: "codex-b", lastError: "usage limit reached|" + String(NOW / 1000 - 5), updatedAt: at(-600_000) };
+  for (const first of ["rotation", "watch"] as const) {
+    const t = keepers({ lead: back, usage: [used("claude", 5), used("codex-b", 10)], to: ["claude"], rotationAt: 95 });
+    // the daemon does the switch later: the lead is on Codex still when the other keeper looks
+    t.h.port.switchProvider = async (_id, to) => { t.been.push(to.provider); };
+    for (let i = 0; i < 2; i++) { await t[first]("error"); await t[first === "watch" ? "rotation" : "watch"]("error"); t.clock.now += 60_000; }
+    expect([first, t.sent.length, t.been.length - 1]).toEqual(first === "rotation" ? [first, 1, 0] : [first, 0, 1]);
+    if (first === "watch") continue;
+    expect(t.box.said.some((l) => /agent lead is left: the rotation told it to go on at /.test(l))).toBe(true);
+    // it went on and stands on Codex again: the watch moves it then
+    delete t.lead.lastError;
+    t.clock.now += 600_000;
+    await t.watch();
+    expect(t.been.at(-1)).toBe("claude");
+  }
+});
+
+test("a switch that did not start and waits in the queue is said by the rotation, once", async () => {
+  const stuck = { provider: "claude", lastError: "You've hit your session limit · resets 1pm (UTC)", updatedAt: at(-60_000) };
+  // the daemon takes the switch, or fails the call and keeps the item: the lead stays, with no turn
+  for (const fails of [false, true]) {
+    const t = keepers({ lead: stuck, rotationAt: 95 });
+    let queued = false, asks = 0;
+    t.h.port.switchProvider = async () => { asks++; queued = true; if (fails) throw new Error("no session"); };
+    t.h.port.switching = async () => queued;
+    for (let i = 0; i < 6; i++) { await t.rotation("error"); t.clock.now += 60_000; }
+    expect(asks).toBe(1);
+    expect(t.said.filter((l) => /lead lead \(p\/m\) on home stays on claude: a switch waits in its queue and no turn runs/.test(l))).toHaveLength(1);
+  }
+  // one that waits for the running turn's end is as it should be
+  const t = keepers({ lead: stuck, rotationAt: 95 });
+  t.h.port.switchProvider = async () => {};
+  t.h.port.switching = async () => true;
+  for (let i = 0; i < 6; i++) { await t.rotation("running"); t.clock.now += 60_000; }
+  expect(t.said.filter((l) => /stays on/.test(l))).toEqual([]);
+});
+
 test("a queue that does not read: nothing is sent, and the next look tries again", async () => {
   const t = twoAccounts([used("claude", 5)], { config: CLAUDE_LEAD });
   t.h.agents.splice(0, t.h.agents.length, agent("lead", CODEX_LEAD));

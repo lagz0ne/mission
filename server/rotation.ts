@@ -7,7 +7,7 @@ import { PROFILES_MS, within, withTokenRoom } from "./token-room.ts";
 // lead is never moved inside a turn. A move asked for is not asked again while the lead is still on the account it was
 // asked to leave (the switch waits for the turn's end; a second ask would send its prompt twice), for 6 h at most: a
 // switch that Paseo dropped is asked again then. The lead is read again right before its move, and what was asked is
-// shared with the Codex watch (server/account-memory.ts): two keepers never move one lead twice. A turn that stopped on Claude's usage limit puts its account out until
+// shared with the Codex watch (server/account-memory.ts): two keepers never move one lead twice, nor to and fro. A turn that stopped on Claude's usage limit puts its account out until
 // the reset its text says (kept in the memory: the lead moves away and its error goes); when that reset passes, a lead that still
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most.
 import { providerFamily } from "../shared/provider-mode.ts";
@@ -17,13 +17,13 @@ import { accountRooms, LIMIT, type Limit, type Move, planMoves, planResumes, PRO
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
-import { type AccountMemory, accountMemory } from "./account-memory.ts";
+import { type AccountMemory, accountMemory, ON_ITS_WAY, TOLD_MS } from "./account-memory.ts";
 import { type Probe, probesOf } from "./probe.ts";
 
 const moves = operation({
   label: "rotation.moves",
   depends: { planMoves },
-  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null } }) => planMoves.run({ input }),
+  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]> } }) => planMoves.run({ input }),
 });
 const resumes = operation({
   label: "rotation.resumes",
@@ -45,7 +45,6 @@ const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves,
 export const ROTATION_MS = 60_000;
 /** how long a failed heartbeat keeps its account out (src/mission/accounts.ts) */
 export { PROBE_OUT_MS };
-const TOLD_MS = 10 * 60_000;
 
 export interface KeepAccounts {
   probeFile?: string;
@@ -91,10 +90,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // the accounts a lead can be on: the rotation's and its fallback's
   const every = (c: Config): string[] => [...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])];
   const memory = o.memory ?? accountMemory(now);
-  // when a lead was last asked to move (it is not told to go on just after)
-  const asked = new Map<string, number>();
-  // told: when a lead was last told to go on
-  const told = new Map<string, number>();
+  // why a planned move was not sent, as last said: said once, until it changes or the lead has no move planned
+  const left = new Map<string, string>();
   // the accounts a turn found out, until their reset, as the memory keeps them
   const outOn = (name: string, key: string, found: Limit[], accounts: string[]): Limit[] =>
     memory.limits(key, found, accounts, (l) => o.say?.(`accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`));
@@ -149,28 +146,33 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
           }
         }
       }
-      planned = await live.run(p.moves, { input: { leads, usage, now: now(), limits: out, bases, modes } });
+      const not = Object.fromEntries(leads.map((a) => [a.id, memory.held("rotation", key, a).not]));
+      planned = await live.run(p.moves, { input: { leads, usage, now: now(), limits: out, bases, modes, not } });
       goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out } });
     } finally { await live.close(); }
     const done: Move[] = [];
+    for (const a of leads) if (!planned.some((m) => m.id === a.id)) left.delete(key + "\n" + a.id);
     for (const m of planned) {
       if (partial && !usage?.some(u => u.id === m.to && u.status === "available" && u.windows.some(w => w.usedPct !== null))) continue;
       const who = leads.find((l) => l.id === m.id);
       const mission = who ? `${who.labels.project ?? "?"}/${who.labels.mission ?? "?"}` : "?";
       try {
-        // left: it changed account since the plan, or a move of it waits already
-        if (await memory.move(key, port, who ?? { id: m.id, provider: m.from }, () => swap(m.id, { provider: m.to, model: m.model, mode: m.mode, thinking: m.thinking }, m.text))) continue;
-        asked.set(m.id, now());
+        const why = await memory.move("rotation", key, port, who ?? { id: m.id, provider: m.from, status: "" }, m.to, () => swap(m.id, { provider: m.to, model: m.model, mode: m.mode, thinking: m.thinking }, m.text));
+        if (why) {
+          if (!ON_ITS_WAY.includes(why) && left.get(key + "\n" + m.id) !== why) {
+            left.set(key + "\n" + m.id, why);
+            o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} stays on ${m.from}: ${why}`);
+          }
+          continue;
+        }
+        left.delete(key + "\n" + m.id);
         done.push(m);
         o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} moves from ${m.from} to ${m.to}`);
       } catch (e) { o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} did not move to ${m.to}: ${e instanceof Error ? e.message : String(e)}`); }
     }
     for (const r of goOn) {
-      const was = asked.get(r.id);
-      if ((was !== undefined && now() - was < TOLD_MS) || now() - (told.get(r.id) ?? 0) < TOLD_MS) continue;
-      told.set(r.id, now());
       try {
-        await port.send(r.id, r.text, { steer: false, from: "" });
+        if (!await memory.tell("rotation", key, r.id, () => port.send(r.id, r.text, { steer: false, from: "" }))) continue;
         o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} goes on: ${r.account} is back`);
       } catch (e) { o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} was not told to go on: ${e instanceof Error ? e.message : String(e)}`); }
     }
