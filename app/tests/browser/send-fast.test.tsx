@@ -83,7 +83,14 @@ type Held = { text: string; id?: string; answer: (failed?: Error) => void };
  * The chat of agent a1 (`status`) on a fake daemon that holds each send until the test answers it; `line` streams the
  * message's line, with the id it was sent with. `unsentFirst`: the first send fails in the tab, sent nothing.
  */
-async function open(o: { status?: string; unsentFirst?: boolean; offlineRetry?: boolean } = {}) {
+async function open(
+  o: {
+    status?: string;
+    unsentFirst?: boolean;
+    offlineRetry?: boolean;
+    promote?: (args: readonly unknown[], server?: string) => Promise<unknown>;
+  } = {},
+) {
   const listeners = new Set<(message: TimelineMessage) => void>();
   const held: Held[] = [];
   const actions: string[] = [];
@@ -111,7 +118,8 @@ async function open(o: { status?: string; unsentFirst?: boolean; offlineRetry?: 
       return () => void listeners.delete(listener);
     },
     send: async (_agent: string, text: string, _server?: string, id?: string) => hold(text, id),
-    call: async (method, args) => {
+    call: async (method, args, server) => {
+      if (method === "promoteAgentQueueItem") return o.promote?.(args, server);
       const act = new Map([
         ["cancelAgent", () => "stop"],
         ["switchAgentProvider", () => "switch " + Reflect.get(Object(args[1]), "text")],
@@ -792,6 +800,72 @@ test("a matching line wins when the daemon later reports a failure", async () =>
     await expect.poll(() => ui.host.querySelector("[data-sending]")).toBeNull();
     expect(ui.host.querySelector("[data-trouble]")).toBeNull();
     expect(ui.said("line first")).toHaveLength(1);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("Send now promotes the queued row once and a late answer never brings it back", async () => {
+  const response = Promise.withResolvers<unknown>();
+  const promote = vi.fn(() => response.promise);
+  const ui = await open({ status: "running", promote });
+  try {
+    await ui.send("Bring the review forward", true);
+    await expect.poll(() => ui.held.length).toBe(1);
+    const button = () =>
+      Array.from(ui.must("Bring the review forward").querySelectorAll("button")).find(
+        (b) => b.textContent === "Send now",
+      );
+    expect(button()).toBeUndefined();
+    await ui.answer(0);
+    await expect.poll(() => button()).toBeDefined();
+    const tap = button();
+    await act(async () => {
+      tap?.click();
+      tap?.click();
+    });
+    expect(promote).toHaveBeenCalledExactlyOnceWith(["a1", ui.held[0]?.id, "steer"], undefined);
+    expect(ui.said("Bring the review forward")).toHaveLength(1);
+    await ui.line(0);
+    await act(async () => response.resolve({ promoted: true }));
+    expect(ui.held).toHaveLength(1);
+    expect(ui.said("Bring the review forward")).toHaveLength(1);
+    expect(button()).toBeUndefined();
+  } finally {
+    response.resolve({ promoted: true });
+    await ui.close();
+  }
+});
+
+test.each([
+  ["refused", { promoted: false, reason: "not_found" }, "This message is no longer in the queue."],
+  ["dispatching", { promoted: false, reason: "already_dispatching" }, "Already sending."],
+  ["lost", null, "The server didn’t confirm Send now. Check the chat."],
+  ["accepted", { promoted: true }, ""],
+] as const)("Send now: %s keeps one message until its line arrives", async (_, answer, words) => {
+  const ui = await open({
+    status: "running",
+    promote: async () => {
+      if (!answer) throw Error("lost");
+      return answer;
+    },
+  });
+  try {
+    await ui.send("After this turn", true);
+    await expect.poll(() => ui.held.length).toBe(1);
+    await ui.answer(0);
+    const row = () => ui.must("After this turn");
+    const action = () =>
+      Array.from(row().querySelectorAll("button")).find((b) => b.textContent === "Send now");
+    await expect.poll(() => action()).toBeDefined();
+    await act(async () => action()?.click());
+    if (words) await expect.poll(() => row().textContent).toContain(words);
+    else await expect.poll(() => row().querySelector("[data-waits]")).toBeNull();
+    expect(ui.said("After this turn")).toHaveLength(1);
+    await ui.line(0);
+    expect(ui.said("After this turn")).toHaveLength(1);
+    expect(ui.held).toHaveLength(1);
+    await expect.poll(() => row().querySelector("[data-waits]")).toBeNull();
   } finally {
     await ui.close();
   }

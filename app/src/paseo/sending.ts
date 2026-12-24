@@ -355,3 +355,51 @@ export const editBack = operation({
     return { kind: "edited" } as const;
   },
 });
+
+const promotion = z.object({
+  promoted: z.boolean(),
+  reason: z.optional(z.string()),
+});
+
+/** Steer with the existing queue ID. A line arriving before the answer already retired this row. */
+export const sendNow = operation({
+  label: "paseo.chat.sendNow",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: { outbox: outbox.controller, call: bridge.api["daemon.call"], turnOf },
+  run: async ({ outbox, call, turnOf }, { input }) => {
+    const row = outbox.of(input);
+    const one = row.get();
+    if (one?.stand !== "queued" || one.promotion || one.landed) return;
+    if (turnOf.run({ input: { agent: one.agent } }).server !== one.server) {
+      outbox.set({ ...one, promotion: "moved" });
+      return;
+    }
+
+    outbox.set({ ...one, promotion: "sending" });
+    const reply = await call
+      .run({
+        input: {
+          method: "promoteAgentQueueItem",
+          args: [one.agent, one.id, "steer"],
+          server: one.server,
+        },
+      })
+      .catch(() => undefined);
+    const now = row.get();
+    if (now?.promotion !== "sending") return;
+
+    const result = promotion.safeParse(reply?.kind === "done" ? reply.value : null).data;
+    if (result?.promoted) {
+      outbox.set({ ...now, stand: "sent", promotion: undefined, took: Date.now() });
+      return;
+    }
+    const reason = result?.reason;
+    const state =
+      reason === "not_found"
+        ? "missing"
+        : reason === "already_dispatching"
+          ? "dispatching"
+          : "unknown";
+    outbox.set({ ...now, promotion: state });
+  },
+});

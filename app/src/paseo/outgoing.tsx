@@ -9,7 +9,7 @@ import { humanMessagePrefix } from "./contract";
 import { pictures } from "./feed";
 import { LinkedText } from "./links";
 import { drafts, outbox, type Outgoing } from "./outbox";
-import { editBack, sendAgain, takeBack } from "./sending";
+import { editBack, sendAgain, sendNow, takeBack } from "./sending";
 
 // The human's own messages in the chat: a line of the timeline (chat-screen.tsx, You), and one still on its way
 // (outbox.ts), in the same look and place, so its line takes that place with nothing moving. A quiet mark says it is on
@@ -163,7 +163,39 @@ function Where({ one, blocked }: { one: Outgoing; blocked: boolean }) {
   }
 
   const queued = one.queue && !one.landed && one.stand !== "sent";
-  return queued ? <Waits kind="queued" said="Sends after this turn" /> : null;
+  return queued ? <Queued one={one} /> : null;
+}
+
+const queueWords = {
+  sending: "Sending now…",
+  missing: "This message is no longer in the queue.",
+  dispatching: "Already sending.",
+  unknown: "The server didn’t confirm Send now. Check the chat.",
+  moved: "The chat changed servers. Check the original queue.",
+};
+
+function Queued({ one }: { one: Outgoing }) {
+  const promote = useRun(sendNow);
+  const said = one.promotion ? queueWords[one.promotion] : "Sends after this turn";
+  return (
+    <div
+      className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-2 text-right"
+      role="status"
+    >
+      <Waits kind="queued" said={said} />
+      {one.stand === "queued" && !one.promotion ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="plain"
+          className="max-sm:h-11 pointer-coarse:h-11"
+          onClick={() => promote.run({ input: { agent: one.agent, id: one.id } })}
+        >
+          Send now
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 /** Why a message waits, in small words under it. */

@@ -1065,7 +1065,11 @@ export const stepsOf = resource({
     const end = Math.max(...mine.map((mark) => mark.at));
     const ended = last.get() > end;
 
-    const names = [...new Set(calls.map((call) => call.name))];
+    const names = [
+      ...new Set(
+        calls.map((call) => (call.name === "task_notification" ? "a job finished" : call.name)),
+      ),
+    ];
     const more = names.length > 3 ? ` +${names.length - 3}` : "";
     const busy = !ended && calls.some((call) => call.status === "running") ? "running" : "";
     const tools = names.length ? names.slice(0, 3).join(", ") + more : "Thinking";

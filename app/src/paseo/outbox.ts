@@ -28,6 +28,8 @@ export type Outgoing = {
   stand: Stand;
   /** sent after the running turn (Ctrl+Enter), as Paseo queues it */
   queue: boolean;
+  /** Send now acts on this queue entry, never a second send. */
+  promotion?: "sending" | "missing" | "dispatching" | "unknown" | "moved";
   /** a plugin's slash command: no line comes, so it shows only if it fails */
   command: boolean;
   /** why it failed, in plain words for the human (may be empty) */

@@ -66,6 +66,8 @@ test("steps in a row fold into one line; one step alone is a run of one", async 
     "3 steps · Read, Bash",
   );
   expect(scope.resolve(stepsOf({ agent: "a1", ids: "17" })).get()).toBe("1 step · Thinking");
+  write.set(call(18, "task_notification"));
+  expect(scope.resolve(stepsOf({ agent: "a1", ids: "18" })).get()).toBe("1 step · a job finished");
   await scope.close();
 });
 
