@@ -309,12 +309,11 @@ const remoteDoerOff = operation({
 
     if (farLeadIdOf(dir)(key)) return true;
     const dirs = new Set([dir, cli.env.APP_LEDGER_DIR]);
-    for (const folder of dirs) {
-      if (!folder) continue;
+    return [...dirs].some((folder) => {
+      if (!folder) return false;
       const lines = readLedger.run({ input: folder + "/" + key + ".jsonl" });
-      if (hostOf.run({ input: lines }) !== "here") return true;
-    }
-    return false;
+      return hostOf.run({ input: lines }) !== "here";
+    });
   },
 });
 

@@ -315,10 +315,10 @@ ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses
 ledgers.retired exits{value} faults{} reads{?} writes{} calls{} uses{mission.text} tree{.findLast(&&) if .some(&&) ?:} own{4} depth{1} reach{0} weight{4}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
 lifecycle.argv exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.watch} uses{} tree{?: .map(?: for(||) catch) lifecycle.watch .catch .map if catch(.forEach if .forEach .map ?:)} own{14} depth{3} reach{2} weight{34}
-lifecycle.doer exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.argv,lifecycle.program,lifecycle.remoteDoerOff} uses{} tree{lifecycle.remoteDoerOff if .flatMap(?:) ?? lifecycle.program lifecycle.argv} own{3} depth{3} reach{8} weight{57}
+lifecycle.doer exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.argv,lifecycle.program,lifecycle.remoteDoerOff} uses{} tree{lifecycle.remoteDoerOff if .flatMap(?:) ?? lifecycle.program lifecycle.argv} own{3} depth{3} reach{8} weight{54}
 lifecycle.goesOn exits{stop,wait} faults{} reads{} writes{} calls{} uses{} tree{if(?:) if(?:)} own{6} depth{2} reach{0} weight{6}
 lifecycle.program exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?? ||} own{2} depth{1} reach{0} weight{2}
-lifecycle.remoteDoerOff exits{value} faults{} reads{} writes{} calls{ledger.read,ledgers.host,page.config} uses{} tree{if page.config ?: || if for(if ledger.read ledgers.host if)} own{9} depth{2} reach{3} weight{18}
+lifecycle.remoteDoerOff exits{value} faults{} reads{} writes{} calls{ledger.read,ledgers.host,page.config} uses{} tree{if page.config ?: || if .some(if ledger.read ledgers.host)} own{6} depth{2} reach{3} weight{15}
 lifecycle.run exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.argv,lifecycle.program} uses{lifecycle.reporters} tree{&& if && if || if .filter .map fn(?:(||)) ?: lifecycle.program lifecycle.argv} own{10} depth{3} reach{4} weight{46}
 lifecycle.watch exits{value} faults{} reads{} writes{} calls{lifecycle.goesOn} uses{} tree{while(lifecycle.goesOn && if ?:) catch(if)} own{9} depth{3} reach{1} weight{20}
 page.addProject exits{added,failed} faults{} reads{?} writes{} calls{page.config,page.where} uses{?} tree{page.where if || if page.config if ?:} own{5} depth{3} reach{2} weight{14}
@@ -1036,4 +1036,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3563}
-outside tests files{230} lines{52166}
+outside tests files{230} lines{52172}

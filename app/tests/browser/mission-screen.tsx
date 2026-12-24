@@ -456,8 +456,9 @@ export async function openMission(
         run: (_, { input }) => {
           doerRan.push(input);
           const refused = given.doerRefuses;
-          if (refused)
+          if (refused) {
             return { kind: "ran", code: 1, out: "", err: `mission: ${refused}\n` } as const;
+          }
           return { kind: "ran", code: 0, out: `doer ${input.command} done\n`, err: "" } as const;
         },
       }),

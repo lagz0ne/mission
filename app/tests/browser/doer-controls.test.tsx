@@ -1,4 +1,5 @@
 import { makeTestClock } from "@tinkered/core/testing";
+import { act } from "react";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
@@ -647,9 +648,9 @@ test("a lost start can be cleared after two minutes without sending another star
 
   await click(actions(element));
   await expect.poll(() => menu().textContent).toContain("Waiting for confirmation");
-  await clock.advance(119_999);
+  await act(async () => clock.advance(119_999));
   expect(items()).not.toContain("Clear wait");
-  await clock.advance(1);
+  await act(async () => clock.advance(1));
   await expect.poll(items).toContain("No doer seen. Check the server, then try again");
 
   expect(items()).not.toContain("Start a doer");

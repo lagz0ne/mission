@@ -827,11 +827,16 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
     );
   };
   const enabled = useData(projectList, (list) => list.farDoer);
-  const remote = host || far?.host;
+  const disabledHost = () => {
+    const remote = host || far?.host;
+    return remote && !enabled ? remote : undefined;
+  };
   const doerHost = () => {
     if (host === null) return "The mission is not read yet.";
-    if (remote && !enabled)
-      return "The lead runs on " + remote + ": mission doer runs a doer at home only for now.";
+    const disabled = disabledHost();
+    if (disabled) {
+      return "The lead runs on " + disabled + ": mission doer runs a doer at home only for now.";
+    }
     if (pick.kind === "many") return "More than one lead is listed.";
     if (!host) return far ? "The lead runs on another server. Waiting for its ledger." : "";
 

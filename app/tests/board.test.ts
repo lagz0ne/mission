@@ -687,9 +687,11 @@ test("the host a mission's lead runs on, as its ledger's last host step names it
   });
   writeFileSync(
     `${dir}/p/mac.jsonl`,
-    [step("host: Build Mac (main folder /w x there; gen 3)", "2026-12-15T05:00:00Z"), leg, other].join(
-      "\n",
-    ) + "\n",
+    [
+      step("host: Build Mac (main folder /w x there; gen 3)", "2026-12-15T05:00:00Z"),
+      leg,
+      other,
+    ].join("\n") + "\n",
   );
   const { server, tab } = await joined(dir);
   const got = await tab.run(board.api["board.read"], { input: {} });
@@ -699,7 +701,8 @@ test("the host a mission's lead runs on, as its ledger's last host step names it
   expect(by).toEqual({ far: "far", back: undefined, old: undefined, mac: "Build Mac" });
 
   // A fresh read after creation sees only the last host step on stream "-", even before board refresh.
-  const detail = (slug: string) => tab.run(board.api["mission.read"], { input: { project: "p", slug } });
+  const detail = (slug: string) =>
+    tab.run(board.api["mission.read"], { input: { project: "p", slug } });
   expect(await detail("mac")).toMatchObject({ kind: "found", host: "Build Mac" });
   expect(await detail("back")).not.toHaveProperty("host");
   expect(await detail("old")).not.toHaveProperty("host");

@@ -112,30 +112,27 @@ export function DoerItems(props: {
   onHalt: (agent: string) => void;
 }) {
   const waiting = useData(awaitingDoer, (all) => all[props.project + "/" + props.slug]);
-  const hold = () =>
-    waiting?.expired
+  const hold = () => {
+    if (!waiting) return "";
+    return waiting.expired
       ? "No doer seen. Check the server, then try again"
       : "Waiting for confirmation from the doer’s server. No second start will be sent.";
+  };
+  const release = waiting?.expired ? waiting.since : undefined;
+
   return (
     <DoerOf project={props.project} slug={props.slug}>
       {(doer, server, known) => {
         const mismatch = doer && server !== props.server;
         const off =
-          (!doer && waiting && hold()) ||
+          (!doer && hold()) ||
           props.off ||
           (!known
             ? "The doers are not read yet."
             : mismatch
               ? "The doer and lead are on different servers."
               : "");
-        return (
-          <DoerMenu
-            {...props}
-            doer={doer}
-            off={off}
-            release={!doer && waiting?.expired ? waiting.since : undefined}
-          />
-        );
+        return <DoerMenu {...props} doer={doer} off={off} release={doer ? undefined : release} />;
       }}
     </DoerOf>
   );

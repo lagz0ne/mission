@@ -468,11 +468,12 @@ test("the server refuses remote doer commands by default, even before the host s
           };
           const result = await tab.run(board.api["doer.run"], { input });
           if (flag === "1") expect(result).toMatchObject({ kind: "ran", code: 0 });
-          else
+          else {
             expect(result).toMatchObject({
               kind: "failed",
               why: expect.stringContaining("home only"),
             });
+          }
         }
       }
     } finally {

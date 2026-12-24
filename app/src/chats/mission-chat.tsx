@@ -466,7 +466,9 @@ function AdminSpot({ project, slug }: Key) {
         const strip = node?.parentElement;
         if (!node || !strip) return;
 
-        const watch = new ResizeObserver(() => strip.style.setProperty("--admin-w", `${node.offsetWidth}px`));
+        const watch = new ResizeObserver(() =>
+          strip.style.setProperty("--admin-w", `${node.offsetWidth}px`),
+        );
         watch.observe(node);
         return () => watch.disconnect();
       }}
@@ -476,7 +478,6 @@ function AdminSpot({ project, slug }: Key) {
     </div>
   );
 }
-
 
 /** Keep selection by agent, independent of the ordering and of the administration picker. */
 function ChatDoers({
@@ -717,7 +718,14 @@ function DoerOver({
 function BackToLead({ project, slug }: Key) {
   const show = useRun(showDoer);
 
-  return <span hidden ref={(node) => (node ? show.run({ input: { key: `${project}/${slug}`, how: "" } }) : undefined)} />;
+  return (
+    <span
+      hidden
+      ref={(node) =>
+        node ? show.run({ input: { key: `${project}/${slug}`, how: "" } }) : undefined
+      }
+    />
+  );
 }
 
 /** The doer's chat over the lead's (DoerOver); main: in the main place, wide. */
@@ -759,7 +767,9 @@ function DoerScreen({
           // the keys go on in the doer: off the row that opened it, now covered (in the main place, its box)
           autoFocus={!main}
           onClick={(event) => {
-            const covered = event.currentTarget.closest("[data-chat-pane]")?.querySelector("[data-lead-chat]");
+            const covered = event.currentTarget
+              .closest("[data-chat-pane]")
+              ?.querySelector("[data-lead-chat]");
             // from the main place the keys go back to the lead's box, once it is no longer covered (inert)
             if (main && covered instanceof HTMLElement) {
               const uncovered = new MutationObserver(() => {
@@ -841,7 +851,11 @@ function StateDot({ status }: { status: string }) {
       aria-hidden
       className={cn(
         "size-2 shrink-0 rounded-full",
-        status === "running" ? "bg-leg-done" : status === "error" ? "bg-signal" : "bg-muted-foreground/40",
+        status === "running"
+          ? "bg-leg-done"
+          : status === "error"
+            ? "bg-signal"
+            : "bg-muted-foreground/40",
       )}
     />
   );
@@ -918,10 +932,7 @@ function TermWait({
   const gone = useData(terminalList, (list) => list.heard[key] === "gone");
 
   return (
-    <span
-      ref={kit.list(term.workspace, dir, term.id, server)}
-      className="contents"
-    >
+    <span ref={kit.list(term.workspace, dir, term.id, server)} className="contents">
       {gone ? <UserRound aria-hidden className="size-3.5 shrink-0" /> : <DoerWait />}
     </span>
   );
@@ -938,7 +949,9 @@ function DoerWords({
   // how its daemon is reached: a line read while it was out is read again as it comes back
   const far = useData(bridge.live.farReach);
   const here = useData(bridge.live.reach);
-  const up = server ? JSON.stringify(Object.values(far).find((one) => one.server === server)?.reach) : here;
+  const up = server
+    ? JSON.stringify(Object.values(far).find((one) => one.server === server)?.reach)
+    : here;
 
   return (
     <>
@@ -973,7 +986,9 @@ function DoerLeg({
 }: Key & { doer: Agent; className?: string; first?: boolean }) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const by = `paseo-${doer.id.slice(0, 7)}`;
-  const now = new Set((mission?.legs ?? []).filter((one) => one.state === "now").map((one) => one.leg));
+  const now = new Set(
+    (mission?.legs ?? []).filter((one) => one.state === "now").map((one) => one.leg),
+  );
   const held = (mission?.open ?? [])
     // a doer on a linked host signs as `paseo-<7>@<host>` (src/mission/ctx.ts, actor)
     .filter((one) => one.by.split("@")[0] === by && now.has(one.leg))
@@ -1007,7 +1022,11 @@ const doerLines = data<Readonly<Record<string, { read: string; ticket: number; l
 const readDoerLine = operation({
   label: "chats.doerLine.read",
   input: z.object({ agent: z.string(), server: z.optional(z.string()), at: z.string() }),
-  depends: { timeline: bridge.api["agent.timeline"], lines: doerLines.controller, plain: plainLine },
+  depends: {
+    timeline: bridge.api["agent.timeline"],
+    lines: doerLines.controller,
+    plain: plainLine,
+  },
   run: async ({ timeline, lines, plain }, { input: { agent, server, at } }) => {
     const of = `${server ?? ""} ${agent}`;
     const was = lines.get()[of] ?? { read: "", ticket: 0 };
@@ -1023,7 +1042,9 @@ const readDoerLine = operation({
     if (lines.get()[of]?.ticket !== ticket) return;
 
     // a read that failed keeps no mark: the next place that shows the line reads again
-    const { read, entries } = page ? { read: at, entries: page.entries } : { read: "", entries: [] };
+    const { read, entries } = page
+      ? { read: at, entries: page.entries }
+      : { read: "", entries: [] };
     // the newest item a person reads: the doer's own words, an error's message, a tool as the chat draws it, a
     // finished job; an item with no words (or a message to the doer) is skipped, and the line before it stays
     const line = entries
@@ -1033,7 +1054,8 @@ const readDoerLine = operation({
           const value: unknown = Reflect.get(item, wordField[item.type] ?? "");
           // its first line as plain words: a reply's markdown marks (stars, backticks) do not show in a one-line row; an
           // error is plain text already, as the chat draws it (chat-screen.tsx, Failure)
-          const words = typeof value === "string" ? plain(value, item.type === "assistant_message") : "";
+          const words =
+            typeof value === "string" ? plain(value, item.type === "assistant_message") : "";
           return words ? { words } : undefined;
         }
         // a peer's words (a message to the doer, an agent that finished): Paseo's calls the chat draws as lines, no tool
@@ -1048,7 +1070,10 @@ const readDoerLine = operation({
           (one) => typeof Reflect.get(detail, one) === "string",
         );
 
-        return { tool: String(item.name), detail: field ? { [field]: Reflect.get(detail, field) } : {} };
+        return {
+          tool: String(item.name),
+          detail: field ? { [field]: Reflect.get(detail, field) } : {},
+        };
       })
       .findLast((one) => one !== undefined);
     lines.set({ ...lines.get(), [of]: { read, ticket, line } });
@@ -1064,7 +1089,9 @@ function DoerLine({ doer, server, up }: { doer: Agent; server?: string; up?: str
   const line = useData(doerLines, (all) => all[`${server ?? ""} ${doer.id}`]?.line);
   const shown = useCallback(
     (node: HTMLElement | null) => {
-      if (node) read.run({ input: { agent: doer.id, server, at: `${doer.updatedAt} ${up ?? ""}` } });
+      if (node) {
+        read.run({ input: { agent: doer.id, server, at: `${doer.updatedAt} ${up ?? ""}` } });
+      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once a move: the agent, its host, its time
     [doer.id, server, doer.updatedAt, up],
@@ -1126,7 +1153,8 @@ function DoerSwitch({
   const key = `${project}/${slug}`;
   const onDoer = useData(doerShown, (all) => all[key]?.how === "main");
   const show = useRun(showDoer);
-  const side = "rounded-[5px] px-2 py-0.5 aria-pressed:bg-muted aria-pressed:text-foreground hover:text-foreground";
+  const side =
+    "rounded-[5px] px-2 py-0.5 aria-pressed:bg-muted aria-pressed:text-foreground hover:text-foreground";
 
   return (
     <section aria-label="Doer" data-doer-block className="pt-5">
@@ -1138,29 +1166,29 @@ function DoerSwitch({
         <Age at={doer.updatedAt} />
         {/* wide only: on a phone the doer's row opens it full screen, with ‹ Lead; no lead's chat drawn: no main place */}
         {lead ? (
-        <div
-          role="group"
-          aria-label="The main chat"
-          data-doer-switch
-          className="ml-auto flex shrink-0 rounded-md border p-0.5 @max-[58rem]/mission:hidden"
-        >
-          <button
-            type="button"
-            aria-pressed={!onDoer}
-            className={side}
-            onClick={() => (onDoer ? show.run({ input: { key, how: "" } }) : undefined)}
+          <div
+            role="group"
+            aria-label="The main chat"
+            data-doer-switch
+            className="ml-auto flex shrink-0 rounded-md border p-0.5 @max-[58rem]/mission:hidden"
           >
-            Lead
-          </button>
-          <button
-            type="button"
-            aria-pressed={onDoer}
-            className={side}
-            onClick={() => show.run({ input: { key, id: doer.id, how: "main" } })}
-          >
-            Doer
-          </button>
-        </div>
+            <button
+              type="button"
+              aria-pressed={!onDoer}
+              className={side}
+              onClick={() => (onDoer ? show.run({ input: { key, how: "" } }) : undefined)}
+            >
+              Lead
+            </button>
+            <button
+              type="button"
+              aria-pressed={onDoer}
+              className={side}
+              onClick={() => show.run({ input: { key, id: doer.id, how: "main" } })}
+            >
+              Doer
+            </button>
+          </div>
         ) : null}
       </div>
     </section>
