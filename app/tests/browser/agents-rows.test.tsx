@@ -369,7 +369,7 @@ test("the doer's line is words a person reads: a finished job, a tool as the cha
     .toMatch(/^Doer 1 · build · at work · a job finished · \d+[smhd]/);
   await ended.close();
 
-  // a tool last (not a command): its name and its subject, as the chat's step line draws it
+  // a file step last: what it does and the file's name only (the human, 12-24: quiet, "reading parity.ts")
   const read = {
     type: "tool_call",
     callId: "call-1",
@@ -382,8 +382,50 @@ test("the doer's line is words a person reads: a finished job, a tool as the cha
   onTestFinished(tool.close);
   await expect
     .poll(() => row(tool.element, "doer")?.textContent, { timeout: 10_000 })
-    .toMatch(/^Doer 1 · build · at work · Read src\/text\.ts · /);
+    .toMatch(/^Doer 1 · build · at work · reading text\.ts · /);
 });
+
+// the human (12-24): the card shows "Edit /home/.../parity.ts" for a file step; it wants it quiet: "editing parity.ts",
+// the file's name only, cut with an ellipsis when it does not fit
+for (const width of [390, 1400]) {
+  test(
+    width + ": a file step says what it does and the file's name only, at work and at rest",
+    async () => {
+      await browser.viewport(width, width === 390 ? 844 : 900);
+      const edit = {
+        type: "tool_call",
+        callId: "edit-1",
+        name: "Edit",
+        status: "completed",
+        error: null,
+        detail: {
+          type: "edit",
+          filePath: "/home/someone/secret-repo/tla/a-rather-long-name-for-parity.ts",
+        },
+      };
+      const working = await withDoerChat([edit]);
+      onTestFinished(working.close);
+      await expect
+        .poll(() => row(working.element, "doer")?.textContent, { timeout: 10_000 })
+        .toMatch(/^Doer 1 · build · at work · editing a-rather-long-name-for-parity\.ts · /);
+      expect(cardWords(working.element)).not.toMatch(/secret-repo|\/home|Edit /);
+      // cut with an ellipsis, never wider than its card
+      const line = row(working.element, "doer")?.querySelector<HTMLElement>("[data-doer-line]");
+      expect(line && getComputedStyle(line).textOverflow).toBe("ellipsis");
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+      await working.close();
+
+      const resting = await withDoerChat(
+        [{ ...edit, name: "Write", detail: { type: "write", filePath: "C:\\repo\\notes.md" } }],
+        "idle",
+      );
+      onTestFinished(resting.close);
+      await expect
+        .poll(() => row(resting.element, "doer")?.textContent, { timeout: 10_000 })
+        .toMatch(/^Doer 1 · build · at rest · wrote notes\.md · /);
+    },
+  );
+}
 
 // the human (12-24): "Thẻ doer: ẩn lệnh, chỉ ghi là đang chạy lệnh" (the doer's card hides the command and says only
 // that it runs one). A shell command, by its detail and whatever the tool's name: no command, no tool name

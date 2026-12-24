@@ -404,7 +404,10 @@ function AskBar({
   }));
 
   return (
-    <div data-over-box className="min-w-0 shrink-0 not-has-[:is(button,a,[data-working],[data-work-stale])]:hidden">
+    <div
+      data-over-box
+      className="min-w-0 shrink-0 not-has-[:is(button,a,[data-working],[data-work-stale])]:hidden"
+    >
       <Working {...work} start={start}>
         {panels.length ? (
           <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1">
@@ -1149,6 +1152,37 @@ const doerLines = data<Readonly<Record<string, { read: string; ticket: number; l
  * Reads a doer's newest line, once a move (`at`: its change time and its daemon's reach): a second place that shows the
  * same move reads nothing more. A read on its way keeps the last line; one that ended says what it found, also nothing.
  */
+/** A tool call as the card says it: a shell command (that one ran), a file step (the file's name), or another tool. */
+const toolLine = operation({
+  label: "chats.doerLine.tool",
+  run: (_, { input: { name, detail } }: { input: { name: string; detail: object } }): Said => {
+    // a shell command, by its detail whatever the tool's name (Bash, Codex's shell): only that one ran, never its
+    // text nor the tool's name (the human, 12-24: "Thẻ doer: ẩn lệnh, chỉ ghi là đang chạy lệnh")
+    const shell = [Reflect.get(detail, "type") === "shell", Reflect.has(detail, "command")];
+    if (shell.includes(true)) return { command: true };
+
+    // a file step: what it does and the file's name only, never its path (the human, 12-24: quiet, "editing
+    // parity.ts"); by its detail, else the tool's name
+    const path: unknown = Reflect.get(detail, "filePath");
+    const kind = String(Reflect.get(detail, "type") ?? "");
+    const step = fileSteps.get(kind) ?? fileSteps.get(name.toLowerCase());
+    if (step && typeof path === "string" && path) {
+      return { step, file: path.split(/[\\/]/).filter(Boolean).at(-1) ?? path };
+    }
+
+    // only the field the line draws (Subject's: permits.tsx), not a tool's whole output: the line stays small while
+    // the tab keeps it
+    const field = ["filePath", "url", "query", "pattern"]
+      .filter((one) => typeof Reflect.get(detail, one) === "string")
+      .slice(0, 1);
+
+    return {
+      tool: name,
+      detail: Object.fromEntries(field.map((one) => [one, Reflect.get(detail, one)])),
+    };
+  },
+});
+
 const readDoerLine = operation({
   label: "chats.doerLine.read",
   input: z.object({ agent: z.string(), server: z.optional(z.string()), at: z.string() }),
@@ -1156,8 +1190,9 @@ const readDoerLine = operation({
     timeline: bridge.api["agent.timeline"],
     lines: doerLines.controller,
     plain: plainLine,
+    toolLine,
   },
-  run: async ({ timeline, lines, plain }, { input: { agent, server, at } }) => {
+  run: async ({ timeline, lines, plain, toolLine }, { input: { agent, server, at } }) => {
     const of = `${server ?? ""} ${agent}`;
     const was = lines.get()[of] ?? { read: "", ticket: 0 };
     if (was.read === at) return;
@@ -1193,22 +1228,7 @@ const readDoerLine = operation({
         // Paseo's own call for a background job's end (its provider's task notification): no tool the doer ran
         if (item.name === "task_notification") return { words: "a job finished" };
 
-        const detail: object = Object(item.detail);
-        // a shell command, by its detail whatever the tool's name (Bash, Codex's shell): only that one ran, never its
-        // text nor the tool's name (the human, 12-24: "Thẻ doer: ẩn lệnh, chỉ ghi là đang chạy lệnh")
-        const shell = [Reflect.get(detail, "type") === "shell", Reflect.has(detail, "command")];
-        if (shell.includes(true)) return { command: true };
-
-        // only the field the line draws (Subject's: permits.tsx), not a tool's whole output: the line stays small while
-        // the tab keeps it
-        const field = ["filePath", "url", "query", "pattern"]
-          .filter((one) => typeof Reflect.get(detail, one) === "string")
-          .slice(0, 1);
-
-        return {
-          tool: String(item.name),
-          detail: Object.fromEntries(field.map((one) => [one, Reflect.get(detail, one)])),
-        };
+        return toolLine.run({ input: { name: String(item.name), detail: Object(item.detail) } });
       })
       .findLast((one) => one !== undefined);
     lines.set({ ...lines.get(), [of]: { read, ticket, line } });
@@ -1243,6 +1263,8 @@ function DoerLine({ doer, server, up }: { doer: Agent; server?: string; up?: str
         ) : (
           " · ran a command"
         )
+      ) : "step" in line ? (
+        ` · ${stepWords[line.step][doer.status === "running" ? 0 : 1]} ${line.file}`
       ) : (
         <>
           {` · ${line.tool} `}
@@ -1257,7 +1279,28 @@ function DoerLine({ doer, server, up }: { doer: Agent; server?: string; up?: str
  * A doer's line: words a person reads, a shell command (that one ran: no text kept), or another tool call to draw as
  * the chat's step line draws it (its name, Subject).
  */
-type Said = { words: string } | { command: true } | { tool: string; detail: object };
+type Said =
+  | { words: string }
+  | { command: true }
+  | { step: FileStep; file: string }
+  | { tool: string; detail: object };
+
+type FileStep = "edit" | "read" | "write";
+
+/** A file step by its detail's type or its tool's name (Claude's, Codex's), and how the card says it at work and at rest. */
+const fileSteps = new Map<string, FileStep>([
+  ["edit", "edit"],
+  ["multiedit", "edit"],
+  ["apply_patch", "edit"],
+  ["read", "read"],
+  ["write", "write"],
+]);
+
+const stepWords: Record<FileStep, [string, string]> = {
+  edit: ["editing", "edited"],
+  read: ["reading", "read"],
+  write: ["writing", "wrote"],
+};
 
 /** Where an item keeps the doer's words: its reply's text, an error's message; other items have none to show. */
 const wordField: Record<string, string> = { assistant_message: "text", error: "message" };
