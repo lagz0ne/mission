@@ -149,7 +149,9 @@ your edits to it stay; when that file goes, the next start puts Mission's own ba
 only, and `mission lead-mcp` refuses there. Start copies nothing from a Paseo beside it: a config that is there stays as
 it is (relay, plugins, the accounts set from home), and a new one is Mission's own with the relay on, so the machine can
 be paired. The shell's `CLAUDE_CODE_OAUTH_TOKEN` never reaches the daemon; other logins do unless `daemonDropEnv` names
-them. `scripts/linked-host.sh` installs, updates, checks and takes back such a daemon.
+them. `scripts/linked-host.sh` installs, updates, checks and takes back such a daemon. Where the daemon runs in a
+container whose start script watches it, `WORKER=` in the script's settings names that start script: the change is then
+made at the container's next start.
 
 On Mission's daemon a lead started by `mission start` or `new` gets its rules as its system prompt, and the
 `mission mcp` server in its session (tools road, leg, open, log, close, note, rules, send, doer, term, terms). A
