@@ -1,4 +1,4 @@
-import { createElement, options } from "preact";
+import { createElement, options, type VNode } from "preact";
 import { Suspense } from "preact/compat";
 import { createRoot as preactRoot, hydrateRoot as preactHydrate } from "preact/compat/client";
 
@@ -25,6 +25,27 @@ const soon = (run: () => void) => {
 };
 
 options.requestAnimationFrame = soon;
+
+/**
+ * An element with `autoFocus` takes the focus each time one mounts, as on React. Preact only sets the attribute, and
+ * the browser follows that once a page: Find opened a second time did not get the keys.
+ */
+const seen = new WeakSet<Element>();
+const diffedBefore = options.diffed;
+
+const focusNew = (vnode: VNode) => {
+  diffedBefore?.(vnode);
+  if (typeof vnode.type !== "string" || !Reflect.get(vnode.props, "autoFocus")) return;
+
+  // the node's element (`_dom`, "__e" in Preact's build); it is in the page once this render is done
+  const element: unknown = Reflect.get(vnode, "__e");
+  if (!(element instanceof HTMLElement) || seen.has(element)) return;
+
+  seen.add(element);
+  queueMicrotask(() => element.focus());
+};
+
+options.diffed = focusNew;
 
 /**
  * Preact's root, with two things React's does.

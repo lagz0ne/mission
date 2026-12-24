@@ -132,6 +132,8 @@ test("find goes to the newest match, then older ones; an old one reads its items
   expect(await live.run(step, { input: { agent: "a1", by: 1 } })).toEqual({ kind: "none" });
 
   await act(async () => button(host, "Find in chat").click());
+  // the keys go to the bar at once
+  await expect.poll(() => document.activeElement === query()).toBe(true);
   await userEvent.fill(query(), "find me");
   await userEvent.keyboard("{Enter}");
   await expect.poll(count).toBe("2/2");
@@ -165,6 +167,10 @@ test("find goes to the newest match, then older ones; an old one reads its items
   await userEvent.click(button(host, "Close find"));
   await expect.poll(() => host.querySelector("[data-find]")).toBeNull();
   expect(live.resolve(finds.of({ agent: "a1" })).get()).toBeUndefined();
+
+  // opened again, it takes the keys again
+  await act(async () => button(host, "Find in chat").click());
+  await expect.poll(() => document.activeElement === query()).toBe(true);
   await act(async () => root.unmount());
   host.remove();
   await live.close();

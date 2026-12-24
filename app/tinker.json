@@ -49,6 +49,7 @@
       "src/shell/preact-root.ts": {
         "flush": "Preact's stand-in for react-dom/client, the renderer itself: it runs before any scope and under every component. Runs the effects that are due.",
         "soon": "Preact's stand-in for react-dom/client, the renderer itself: it runs before any scope and under every component. Takes Preact's effects before the paint.",
+        "focusNew": "Preact's stand-in for react-dom/client, the renderer itself: it runs before any scope and under every component. Focuses a new element that asks for it.",
         "createRoot": "Preact's stand-in for react-dom/client, the renderer itself: it runs before any scope and under every component. Its unmount runs the cleanups before it returns.",
         "render": "A step of createRoot.",
         "unmount": "A step of createRoot."

@@ -402,6 +402,10 @@ test("a phone: the doer full screen says who gets the words, ‹ Lead goes back,
     "Message the doer, @files, /commands",
   );
   expect(full()?.hasAttribute("data-doer-main")).toBe(false);
+  // the keys left the covered row for ‹ Lead, not for the box: no keyboard pops up
+  await expect
+    .poll(() => document.activeElement === full()?.querySelector("[data-back-lead]"))
+    .toBe(true);
   expect(element.querySelector('[data-work-row="lead"]')).toBeNull();
   await click(full()?.querySelector<HTMLElement>("[data-back-lead]"));
   await expect.poll(full).toBeNull();
