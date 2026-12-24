@@ -4,7 +4,7 @@ import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { cli } from "@/paseo/profile-cli.server";
-import { loadModels } from "@/paseo/tune";
+import { loadModels, models } from "@/paseo/tune";
 import { routeTree } from "@/routes";
 
 import { fakeLink, joining, loginsNow } from "./paseo-side";
@@ -13,12 +13,14 @@ import { fakeLink, joining, loginsNow } from "./paseo-side";
 // login to the next stays on the place, so it reads nothing again; a provider whose models do not read is not asked
 // again by every chat that warms, only when its picker opens.
 
+const offered = [{ provider: "claude", id: "m1", label: "Model One" }];
+
 const answers = new Map<string, unknown>([
   ["getLastServerInfoMessage", { serverId: "home" }],
   ["listHosts", { hosts: [] }],
   ["getProvidersSnapshot", { entries: [] }],
   ["getDaemonConfig", { config: { providers: {} } }],
-  ["listProviderModels", { models: [], error: null, fetchedAt: "" }],
+  ["listProviderModels", { provider: "claude", models: offered, error: null, fetchedAt: "t1" }],
 ]);
 
 /** A server whose daemon counts each call by its method; listProviderModels fails when told. */
@@ -63,6 +65,21 @@ test("Accounts, then three logins and back: the logins and the harnesses are rea
       book: 1,
       config: 2,
     });
+  } finally {
+    await live.close();
+  }
+});
+
+test("the first model read fills the picker and the next uses the same list without another call", async () => {
+  const { live, calls } = await counted();
+  try {
+    const input = { provider: "claude", cwd: "/w" };
+    expect(await live.run(loadModels, { input })).toEqual({ kind: "read" });
+    expect(live.controller(models).get().claude).toEqual(offered);
+
+    expect(await live.run(loadModels, { input })).toEqual({ kind: "kept" });
+    expect(calls.listProviderModels).toBe(1);
+    expect(calls.getDaemonConfig).toBe(1);
   } finally {
     await live.close();
   }
