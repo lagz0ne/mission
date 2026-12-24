@@ -28,8 +28,9 @@ export const MARK = ".mission-daemon";
 
 /** home: the daemon's PASEO_HOME; server: the folder @getpaseo/server is installed in; node: the Node to run it with;
  *  notOurs: homes that are another daemon's (the live one), which this never touches; from: the live daemon's home,
- *  whose config start carries over (only read). */
-export interface DaemonWhere { home: string; server: string; node: string; notOurs: string[]; from?: string; unit?: string; dropEnv?: unknown }
+ *  whose config start carries over (only read); linked: this machine is a linked host (the config word linkedHost): start
+ *  carries nothing, and a config that is there stays as it is. */
+export interface DaemonWhere { home: string; server: string; node: string; notOurs: string[]; from?: string; unit?: string; dropEnv?: unknown; linked?: boolean }
 
 export const USAGE_DAEMON = "usage: mission daemon start | stop [--force] | status";
 
@@ -185,13 +186,14 @@ const files = resource({
 });
 
 /** The config of a new home: the socket, and nothing that reaches out or writes outside the home: no relay, no web
- *  UI, no voice, no dictation, and Paseo's skill sync off (the mission skill comes per session; docs/research/embed.md). */
+ *  UI, no voice, no dictation, and Paseo's skill sync off (the mission skill comes per session; docs/research/embed.md).
+ *  relay: on in the home of a linked host, which its home machine reaches through it. */
 const homeConfig = operation({
   label: "daemon.homeConfig",
   depends: { words },
-  run: (d, { input: home }: Operation.Ctx<string>): object => ({
+  run: (d, { input: { home, relay = false } }: Operation.Ctx<{ home: string; relay?: boolean }>): object => ({
     version: 1,
-    daemon: { listen: d.words.listen(home), relay: { enabled: false } },
+    daemon: { listen: d.words.listen(home), relay: { enabled: relay } },
     features: { webUi: { enabled: false }, voiceMode: { enabled: false }, dictation: { enabled: false } },
     agents: { skills: { selection: { mode: "custom", skills: [] } } },
   }),
@@ -254,13 +256,13 @@ const nodeOk = operation({
 const prepare = operation({
   label: "daemon.prepare",
   depends: { words, files, runner, homeConfig, carriedConfig },
-  run: async (d, { input }: Operation.Ctx<{ home: string; server: string; node: string; from: string; have: string; env: Record<string, string> }>): Promise<void> => {
+  run: async (d, { input }: Operation.Ctx<{ home: string; server: string; node: string; from: string; have: string; env: Record<string, string>; linked: boolean }>): Promise<void> => {
     const { home, server, node, have, env } = input, { isObj, code, msg } = d.words, run = d.runner;
     if (have !== PIN) throw new Refused(`the Paseo server in ${server} is ${have || "of no version"}, the command line wants ${PIN}: ${d.words.hint(server)}`);
     // the live config, read before anything is written: one that is there but cannot be read stops the start. Its
     // text is never printed: it holds logins.
     let live: Obj | null = null;
-    const from = input.from ? resolve(input.from) : "";
+    const from = input.from && !input.linked ? resolve(input.from) : "";
     if (from !== "" && from !== home) {
       const f = join(from, "config.json");
       let text: string | null = null;
@@ -294,7 +296,19 @@ const prepare = operation({
     const cf = join(home, "config.json"), settings = join(home, "plugin-settings");
     let before: string | null = null;
     try { before = readFileSync(cf, "utf8"); } catch { /* none yet */ }
-    if (live !== null) {
+    // a config that is there is the user's: keep it, but only with the socket of this home (else TCP)
+    const ownSocket = (): void => {
+      let listen: unknown;
+      try { listen = JSON.parse(readFileSync(cf, "utf8"))?.daemon?.listen; } catch { /* read as no listen */ }
+      if (listen !== d.words.listen(home)) throw new Refused(`${cf} must have daemon.listen "${d.words.listen(home)}"`);
+    };
+    if (input.linked) {
+      // a linked host: its home machine writes this config through the link (accounts, plugins), so what is there stays,
+      // also in a home whose config was carried before. A new one has the relay on: the link needs it
+      d.files.put(home, "config.json", `${JSON.stringify(d.homeConfig.run({ input: { home, relay: true } }), null, 2)}\n`);
+      ownSocket();
+      rmSync(join(home, CARRIED), { force: true });
+    } else if (live !== null) {
       let mine: Obj = {};
       try { const v: unknown = before === null ? {} : JSON.parse(before); if (isObj(v)) mine = v; } catch { /* the home's own parts read as none */ }
       const text = `${JSON.stringify(d.carriedConfig.run({ input: { home, live, mine } }), null, 2)}\n`;
@@ -334,16 +348,13 @@ const prepare = operation({
         rmSync(next, { recursive: true, force: true }); throw new Refused(`cannot copy the plugins' settings from ${ps}: ${code(e) ?? msg(e)}`); }
     } else if (existsSync(join(home, CARRIED))) {
       // the live config is gone: the home's own config again, with no login or setting of the live one in it
-      const no = d.files.replace(home, `${JSON.stringify(d.homeConfig.run({ input: home }), null, 2)}\n`);
+      const no = d.files.replace(home, `${JSON.stringify(d.homeConfig.run({ input: { home } }), null, 2)}\n`);
       if (no !== "") throw new Refused(no);
       rmSync(settings, { recursive: true, force: true });
       rmSync(join(home, CARRIED), { force: true });
     } else {
-      d.files.put(home, "config.json", `${JSON.stringify(d.homeConfig.run({ input: home }), null, 2)}\n`);
-      // no live daemon: a config that is there is the user's: keep it, but only with the socket of this home (else TCP)
-      let listen: unknown;
-      try { listen = JSON.parse(readFileSync(cf, "utf8"))?.daemon?.listen; } catch { /* read as no listen */ }
-      if (listen !== d.words.listen(home)) throw new Refused(`${cf} must have daemon.listen "${d.words.listen(home)}"`);
+      d.files.put(home, "config.json", `${JSON.stringify(d.homeConfig.run({ input: { home } }), null, 2)}\n`);
+      ownSocket();
     }
   },
 });
@@ -384,7 +395,7 @@ const cmd = operation({
       const v = await run(where.node, ["--version"], server, env);
       if (v.code !== 0) throw new Refused(`no Node at "${where.node}" (Paseo needs Node >= ${NODE_MIN.join(".")}; set daemonNode in the config)`);
       if (!d.nodeOk.run({ input: v.stdout })) throw new Refused(`Node ${v.stdout.trim()} is too old: Paseo needs >= ${NODE_MIN.join(".")}`);
-      if (op === "start") await d.prepare.run({ input: { home, server, node: where.node, from: where.from ?? "", have, env } });
+      if (op === "start") await d.prepare.run({ input: { home, server, node: where.node, from: where.from ?? "", have, env, linked: where.linked === true } });
       const entry = join(root, "dist", "scripts", "supervisor-entrypoint.js");
       const argsOf = (o: string) => ["--input-type=module", "-e", RUNNER, o, home, entry, String(o === "stop" ? STOP_MS : READY_MS), force ? "force" : ""];
       const answer = (r: Ran): Record<string, unknown> => { try { const v: unknown = JSON.parse(r.stdout.trim().split("\n").pop() ?? ""); return d.words.isObj(v) ? v : {}; } catch { return {}; } };
@@ -425,7 +436,8 @@ const cmd = operation({
         else {
           let then = "";
           try { then = readFileSync(join(home, STARTED), "utf8").trim(); } catch { /* started before this was kept */ }
-          if (then !== "" && then !== now) io.out("daemon: its config changed since it started: mission daemon stop, then start, to use it\n");
+          // on a linked host the running daemon writes it itself, for its home machine, and uses it at once
+          if (then !== "" && then !== now && !where.linked) io.out("daemon: its config changed since it started: mission daemon stop, then start, to use it\n");
         }
       }
       else if (op === "stop") io.out(a.action === "stopped" ? `daemon: stopped · pid ${a.pid}${a.forced ? " (killed)" : ""}\n` : "daemon: not running\n");

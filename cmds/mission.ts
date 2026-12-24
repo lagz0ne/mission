@@ -139,12 +139,19 @@ const tele: TeleConfig | null = env.MISSION_TELEMETRY === "off" || !(tr.logs || 
   service: typeof tr.service === "string" && /^[\w.-]+$/.test(tr.service) ? tr.service : "mission", keepDays: typeof tr.keepDays === "number" ? tr.keepDays : 7,
   projects: Object.keys(projects),
 };
+// "linkedHost": true: this machine is a host that a home machine links to. Its daemon runs with no controller (the one on
+// the home machine serves it), start copies no Paseo config (the home machine sets this daemon's accounts through the
+// link), and the shell's Claude login does not reach the daemon
+if (bad === "" && raw.linkedHost !== undefined && typeof raw.linkedHost !== "boolean") bad = `config file ${file}: "linkedHost" is true, false or left out, not ${JSON.stringify(raw.linkedHost)}`;
+const linkedHost = raw.linkedHost === true;
 if (bad === "" && process.argv[2] === "daemon") {
   const w = {
     home: daemonHome,
     server: daemonServer,
     node: daemonNode,
-    dropEnv: raw.daemonDropEnv,
+    linked: linkedHost,
+    // a list that is not one is refused as before
+    dropEnv: !linkedHost ? raw.daemonDropEnv : raw.daemonDropEnv === undefined ? ["CLAUDE_CODE_OAUTH_TOKEN"] : Array.isArray(raw.daemonDropEnv) ? ["CLAUDE_CODE_OAUTH_TOKEN", ...raw.daemonDropEnv] : raw.daemonDropEnv,
     // never Paseo's own default home, nor the home folder; any other home needs the mark mission daemon writes
     notOurs: [join(home, ".paseo"), liveHome, home],
     // the live daemon whose config start carries over: the paseoHome word, not PASEO_HOME (in a lead on Mission's
@@ -159,8 +166,8 @@ if (bad === "" && process.argv[2] === "daemon") {
   // after it, shown with it
   const dargv = process.argv.slice(3), op = dargv[0];
   const ok = op === "start" || op === "status" ? dargv.length === 1 : op === "stop" && (dargv.length === 1 || (dargv.length === 2 && dargv[1] === "--force"));
-  // none when PASEO_HOST names another daemon (this program names no self then)
-  const controller = ok && cfg.selfWhy !== "remote" ? (await import("../server/controller.ts")).controller : null;
+  // none when PASEO_HOST names another daemon (this program names no self then), and none on a linked host
+  const controller = ok && !linkedHost && cfg.selfWhy !== "remote" ? (await import("../server/controller.ts")).controller : null;
   const at = { ledgerDir: cfg.ledgerDir, self: cfg.self ?? [], unit: w.unit, env }, force = dargv[1] === "--force";
   const before = controller && op === "stop" ? await controller("stop", at, process.stdout.write.bind(process.stdout), process.stderr.write.bind(process.stderr), undefined, force) : 0;
   const live = await createScope({ capsules: [daemonTool] }).ready;
@@ -168,6 +175,12 @@ if (bad === "" && process.argv[2] === "daemon") {
   await live.close();
   // status keeps the daemon's code (an init script's); a start whose daemon failed starts no controller
   const after = controller && (op === "status" || (op === "start" && code === 0)) ? await controller(op, at, process.stdout.write.bind(process.stdout), process.stderr.write.bind(process.stderr), undefined, force) : 0;
+  if (ok && linkedHost) {
+    if (op === "status") process.stdout.write("controller: on the home machine (this machine is a linked host)\n");
+    // one from before the word: two controllers would both act on this host
+    const stray = (await import("../server/lead-state.ts")).readLeadState(cfg.ledgerDir);
+    if (stray) process.stderr.write(`mission daemon: a controller still runs here (pid ${stray.pid}), and this machine is a linked host: end that process\n`);
+  }
   await quit(op === "status" ? code : code || before || after);
 }
 
@@ -182,6 +195,8 @@ if (bad === "" && process.argv[2] === "mcp" && process.argv.length === 3) {
 // mission lead-mcp: the mission tools over HTTP for leads on other hosts (server/lead-mcp.ts), on this machine's loopback,
 // until a signal; port: a fixed one, else any free one (the line it prints names it)
 if (bad === "" && process.argv[2] === "lead-mcp" && process.argv.length <= 4) {
+  // 3, as when another one runs: systemd does not start it again
+  if (linkedHost) { process.stderr.write(`mission lead-mcp: not started: ${file} says "linkedHost": true, so the controller is on the home machine\n`); process.exit(3); }
   const { runLeadMcp } = await import("../server/lead-mcp.ts");
   // the mediator finds a lead as mission send does (server/mission-port.ts): this config, and the daemon beside the home
   process.exit(await runLeadMcp(cfg.ledgerDir, cfg.configFile ?? "", Number(process.argv[3] ?? 0) || 0, process.stdout.write.bind(process.stdout), cfg.paseoHome, { cfg, besideHome, env }));

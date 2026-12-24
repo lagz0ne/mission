@@ -19,7 +19,7 @@ const through = async <T, I>(op: Operation.Handle<T, I>, input: I, io?: Io, run?
   try { return await s.run(op, { input }); } finally { await s.close(); }
 };
 const daemonCmd = (argv: string[], where: DaemonWhere, env: Record<string, string | undefined>, io: Io, run: Runner) => through(daemonTool.cmd, { argv, where, env }, io, run);
-const homeConfig = (home: string) => through(daemonTool.homeConfig, home);
+const homeConfig = (home: string) => through(daemonTool.homeConfig, { home });
 const carriedConfig = (home: string, live: Record<string, unknown>, mine: Record<string, unknown> = {}) => through(daemonTool.carriedConfig, { home, live, mine });
 const childEnv = (env: Record<string, string | undefined>) => through(daemonTool.childEnv, env);
 const nodeOk = (version: string) => through(daemonTool.nodeOk, version);
