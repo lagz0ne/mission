@@ -6,6 +6,8 @@ import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import type { Bundle, Host } from "@/paseo/host";
 import { approvalsKey } from "@/paseo/plugins";
+import { linkRounds } from "@/shell/connection";
+import { pongRounds } from "@/shell/wake";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
@@ -213,4 +215,56 @@ test("a plugin that fails to start is named with its error, and cleared when it 
   expect(live.resolve(backend.failures).get()).toEqual({});
 
   await live.close();
+});
+
+test("a failed plugin read retries on return, only for existing approvals, and stops after success", async () => {
+  const fake = fakeHost();
+  const daemon = fakeDaemon();
+  let calls = 0;
+
+  daemon.catalog = async () => {
+    if (++calls === 1) throw new Error("offline");
+    return [genui, { ...genui, id: "other" }];
+  };
+
+  const { backend, live, store } = await start(
+    daemon,
+    fake.host,
+    memoryStore({ [approvalsKey]: '["other"]' }),
+  );
+  try {
+    await expect.poll(() => live.resolve(backend.reach).get()).toBe("out");
+    live.controller(linkRounds).set(1);
+    await expect.poll(() => fake.started).toEqual(["other"]);
+
+    live.controller(pongRounds).set(1);
+    live.controller(linkRounds).set(2);
+    await new Promise((done) => setTimeout(done, 0));
+    expect(calls).toBe(2);
+    expect(store.getItem(approvalsKey)).toBe('["other"]');
+  } finally {
+    await live.close();
+  }
+});
+
+test("a return while the first plugin read is pending is remembered if it fails", async () => {
+  const fake = fakeHost();
+  const daemon = fakeDaemon();
+  const first = Promise.withResolvers<Bundle[]>();
+  let calls = 0;
+
+  daemon.catalog = async () => (++calls === 1 ? first.promise : [genui]);
+  const { live } = await start(daemon, fake.host);
+  try {
+    await expect.poll(() => calls).toBe(1);
+    live.controller(pongRounds).set(1);
+    live.controller(linkRounds).set(1);
+    expect(calls).toBe(1);
+
+    first.reject(new Error("lost link"));
+    await expect.poll(() => fake.started).toEqual(["genui"]);
+    expect(calls).toBe(2);
+  } finally {
+    await live.close();
+  }
 });

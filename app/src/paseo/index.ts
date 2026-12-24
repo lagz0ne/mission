@@ -1,5 +1,8 @@
 import { capsule } from "@tinkered/core";
 
+import { linkRounds } from "@/shell/connection";
+import { pongRounds } from "@/shell/wake";
+
 import { agents, copyAgents } from "./chat";
 import { daemon } from "./daemon";
 import { farHomes } from "./far-homes";
@@ -50,12 +53,30 @@ export const paseo = capsule({
       if (config.store.getItem(approvalsKey) === "[]") return;
       const why = { role: "worker", explain: "Start the approved plugins" } as const;
       const starting = load(startingPlugins, why);
-      starting.set(true);
-      void run(sync, {}, why)
-        .finally(() => {
-          if (!closing.aborted) starting.set(false);
-        })
-        .catch(() => undefined);
+      const status = load(reach, why);
+      // The link can return before the old catalog request fails. Remember that return once,
+      // and let a successful sync (including one from Settings) cancel the retry.
+      let returned = false;
+      const start = () => {
+        returned = false;
+        starting.set(true);
+        void run(sync, {}, why)
+          .finally(() => {
+            if (closing.aborted) return;
+            starting.set(false);
+            if (returned) retry();
+          })
+          .catch(() => undefined);
+      };
+      const retry = () => {
+        if (starting.get()) returned = true;
+        else if (status.get() === "out" && config.store.getItem(approvalsKey) !== "[]") start();
+      };
+      for (const round of [linkRounds, pongRounds]) {
+        const stop = load(round, why).watch(retry);
+        closing.addEventListener("abort", stop, { once: true });
+      }
+      start();
     },
   },
 });
