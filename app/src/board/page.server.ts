@@ -208,8 +208,9 @@ export const addProjectOf = operation({
     }
 
     const { file, raw } = configOf.run();
-    if (!raw)
+    if (!raw) {
       return { kind: "failed", why: `${file} is no JSON object; it is left as it is` } as const;
+    }
 
     const had = object.safeParse(raw.projects);
     const projects = { ...(had.success ? had.data : {}), [name]: dir };
