@@ -96,6 +96,7 @@ accounts.pick exits{detail,list} faults{} reads{} writes{accounts.open.set} call
 accounts.place.menu exits{closed,open} faults{} reads{} writes{accounts.place.open.set} calls{} uses{} tree{?: ?:} own{2} depth{1} reach{0} weight{2}
 accounts.probe.tab exits{probed,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.logins.get} writes{} calls{accounts.logins.keep,accounts.logins.read,paseo.bridge.api/accounts.probe} uses{} tree{paseo.bridge.api/accounts.probe .catch && if(.map(?:) accounts.logins.keep) accounts.logins.read} own{5} depth{3} reach{6} weight{39}
 accounts.prompt exits{value} faults{} reads{} writes{} calls{} uses{} tree{if(fn && if) if fn(&&) if .some if} own{8} depth{2} reach{0} weight{8}
+accounts.rehearse exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map(?:(?:(?:(?:)))) ||(.some(||)) || ?:(?:) .map(?:)} own{22} depth{5} reach{0} weight{22}
 accounts.remote.status exits{value} faults{} reads{} writes{} calls{} uses{paseo.login.terminal,paseo.server.link} tree{?: ?: ?: for(.map .find if(?:(?:))) .catch} own{13} depth{4} reach{0} weight{13}
 accounts.retire exits{done,failed,refused,unknown} faults{} reads{} writes{} calls{accounts.inventory,accounts.retire.folders,accounts.retire.gone,accounts.retire.said,accounts.retire.why,accounts.retire.write} uses{accounts.busy} tree{if accounts.inventory if .find if(accounts.retire.gone) accounts.retire.why if accounts.retire.folders accounts.retire.write accounts.retire.said catch} own{5} depth{4} reach{16} weight{103}
 accounts.retire.ask exits{value} faults{} reads{} writes{} calls{} uses{} tree{?: fn(.find(&&)) .filter(&&) &&} own{4} depth{2} reach{0} weight{4}
@@ -218,7 +219,7 @@ engines.offered.level exits{value} faults{} reads{} writes{} calls{} uses{} tree
 engines.offered.roll exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? if .find(.some) if .find(&&(.some)) ?:(??)} own{4} depth{2} reach{0} weight{4}
 engines.offered.rollLevel exits{value} faults{} reads{} writes{} calls{engines.offered.level} uses{} tree{?? .filter .map(engines.offered.level) .find ?:(??)} own{1} depth{2} reach{1} weight{8}
 engines.raw exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? catch} own{2} depth{1} reach{0} weight{2}
-engines.read exits{failed,read} faults{} reads{} writes{} calls{engines.agents,engines.usage,page.config} uses{} tree{page.config catch(?:) ?: ?: .filter if engines.usage engines.agents .catch ?? ?:} own{7} depth{2} reach{3} weight{22}
+engines.read exits{failed,read} faults{} reads{} writes{} calls{engines.agents,engines.usage,page.config} uses{} tree{page.config catch(?:) fn(fn(?? ?? ?? catch) ?:(??)) ?: ?: .filter if engines.usage engines.agents .catch ?? ?:} own{12} depth{3} reach{3} weight{27}
 engines.set exits{refused,saved} faults{} reads{?} writes{} calls{engines.next,engines.offered,engines.raw,page.config} uses{?} tree{engines.offered if page.config ?: engines.raw if engines.next if} own{4} depth{2} reach{7} weight{27}
 engines.usage exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.catch if .map} own{1} depth{1} reach{0} weight{1}
 first.page exits{value} faults{} reads{board.missions.where,board.order.get,paseo.live.agents.where,paseo.live.farDoers.where,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get,paseo.live.workspaces.where} writes{} calls{gate.signedIn,paseo.server.timeline} uses{} tree{gate.signedIn ?? if ?:(paseo.server.timeline) ?: fn(?:) fn(?:) && ?: .replace} own{9} depth{2} reach{2} weight{12}
@@ -328,7 +329,7 @@ page.step exits{value} faults{} reads{} writes{} calls{page.stepText} uses{} tre
 page.stepText exits{value} faults{} reads{} writes{} calls{} uses{} tree{if catch ?:} own{3} depth{1} reach{0} weight{3}
 page.where exits{value} faults{} reads{} writes{} calls{page.config} uses{} tree{page.config ?? ?: .map ?:(.filter .flatMap(?:))} own{5} depth{3} reach{1} weight{9}
 page.worktree exits{value} faults{} reads{?} writes{} calls{page.step} uses{?} tree{if for(page.step if(|| ?:))} own{8} depth{3} reach{2} weight{22}
-paseo.accounts.book exits{read} faults{} reads{} writes{} calls{paseo.accounts.book.checks,paseo.accounts.book.merge,paseo.accounts.book.seenFile,paseo.accounts.book.seenRead,paseo.accounts.book.seenWrite,paseo.accounts.book.switchAt,paseo.accounts.book.targets,paseo.accounts.book.timed,paseo.accounts.probes.file,paseo.accounts.probes.read,paseo.accounts.probes.room,paseo.profiles.checks} uses{paseo.server.link} tree{paseo.accounts.book.seenFile paseo.accounts.book.seenRead .flatMap(?:) paseo.accounts.book.targets .catch .map(paseo.accounts.book.timed) .flatMap .flatMap(|| ?:) paseo.accounts.book.seenWrite paseo.accounts.probes.read paseo.accounts.probes.file .map(paseo.accounts.probes.room) paseo.accounts.book.merge paseo.accounts.book.switchAt ??(.find) paseo.profiles.checks .catch paseo.accounts.book.checks .map} own{5} depth{5} reach{36} weight{324}
+paseo.accounts.book exits{read} faults{} reads{} writes{} calls{paseo.accounts.book.checks,paseo.accounts.book.merge,paseo.accounts.book.seenFile,paseo.accounts.book.seenRead,paseo.accounts.book.seenWrite,paseo.accounts.book.switchAt,paseo.accounts.book.targets,paseo.accounts.book.timed,paseo.accounts.probes.file,paseo.accounts.probes.read,paseo.accounts.probes.room,paseo.profiles.checks} uses{paseo.server.link} tree{paseo.accounts.book.seenFile paseo.accounts.book.seenRead .flatMap(?:) paseo.accounts.book.targets .catch .map(paseo.accounts.book.timed) .flatMap .flatMap(|| ?:) ?:(paseo.accounts.book.seenWrite) paseo.accounts.probes.read paseo.accounts.probes.file .map(paseo.accounts.probes.room) paseo.accounts.book.merge paseo.accounts.book.switchAt ??(.find) paseo.profiles.checks .catch paseo.accounts.book.checks .map} own{6} depth{5} reach{36} weight{350}
 paseo.accounts.book.checks exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map(.map(?: ?:))} own{6} depth{3} reach{0} weight{6}
 paseo.accounts.book.kept exits{value} faults{} reads{} writes{} calls{paseo.accounts.book.kept.claude,paseo.accounts.book.kept.codex} uses{} tree{if && if(paseo.accounts.book.kept.claude) && if(paseo.accounts.book.kept.codex)} own{5} depth{2} reach{4} weight{15}
 paseo.accounts.book.kept.claude exits{value} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{} tree{paseo.own.text ??(paseo.own.json)} own{0} depth{1} reach{2} weight{2}
@@ -344,13 +345,13 @@ paseo.accounts.book.seenLoad exits{failed,read} faults{} reads{} writes{} calls{
 paseo.accounts.book.seenNext exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map for(|| && if) .map ||(.some) ?:} own{7} depth{2} reach{0} weight{7}
 paseo.accounts.book.seenRead exits{value} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{} tree{if paseo.own.json paseo.own.text ?:} own{2} depth{1} reach{2} weight{4}
 paseo.accounts.book.seenWrite exits{value} faults{} reads{} writes{} calls{paseo.accounts.book.seenLoad,paseo.accounts.book.seenNext} uses{module:node:fs/promises,paseo.accounts.book.seenQueue} tree{if fn(paseo.accounts.book.seenLoad if paseo.accounts.book.seenNext if catch(.catch)) .catch(?:)} own{9} depth{4} reach{3} weight{36}
-paseo.accounts.book.server exits{value} faults{} reads{} writes{} calls{accounts.inventory,paseo.accounts.book.room,paseo.accounts.book.who,paseo.accounts.book.whole} uses{paseo.accounts.book.seenTick} tree{accounts.inventory ?: if fn(paseo.accounts.book.whole) .map(.filter .filter ??(.find) paseo.accounts.book.who ?? .filter ?: paseo.accounts.book.room)} own{4} depth{4} reach{18} weight{144}
+paseo.accounts.book.server exits{value} faults{} reads{} writes{} calls{accounts.inventory,paseo.accounts.book.room,paseo.accounts.book.who,paseo.accounts.book.whole} uses{paseo.accounts.book.seenTick} tree{accounts.inventory ?: if fn(paseo.accounts.book.whole) .map(.filter .filter ??(.find) paseo.accounts.book.who ?? ?:(.map(?? fn(?? ?? ?? ??) && ?:(||))) .filter ?: paseo.accounts.book.room)} own{12} depth{4} reach{18} weight{152}
 paseo.accounts.book.signed exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?? ?:} own{2} depth{1} reach{0} weight{2}
 paseo.accounts.book.status exits{value} faults{} reads{} writes{} calls{paseo.accounts.book.roomWord} uses{} tree{.every if .every if paseo.accounts.book.roomWord} own{2} depth{2} reach{1} weight{8}
 paseo.accounts.book.subscription exits{subscription} faults{} reads{} writes{} calls{paseo.accounts.book.print,paseo.accounts.book.report,paseo.accounts.book.signed} uses{} tree{paseo.accounts.book.report if(.find(&&(paseo.accounts.book.print)) || .some ?:) ?:(paseo.accounts.book.print) paseo.accounts.book.signed} own{6} depth{2} reach{3} weight{11}
 paseo.accounts.book.switchAt exits{value} faults{} reads{} writes{} calls{page.config} uses{} tree{page.config ?? catch} own{1} depth{1} reach{1} weight{5}
 paseo.accounts.book.targets exits{value} faults{} reads{} writes{} calls{} uses{} tree{??(?:) ?: || .flatMap(&& ?:(||))} own{7} depth{2} reach{0} weight{7}
-paseo.accounts.book.timed exits{value} faults{} reads{} writes{} calls{paseo.accounts.book.server} uses{} tree{.then .then paseo.accounts.book.server ?: .catch(?:) if ??} own{4} depth{4} reach{19} weight{148}
+paseo.accounts.book.timed exits{value} faults{} reads{} writes{} calls{paseo.accounts.book.server} uses{} tree{.then .then paseo.accounts.book.server ?: .catch(?:) if ??} own{4} depth{4} reach{19} weight{156}
 paseo.accounts.book.used exits{value} faults{} reads{} writes{} calls{} uses{} tree{if ?:} own{2} depth{1} reach{0} weight{2}
 paseo.accounts.book.who exits{apikey,subscription,token} faults{} reads{} writes{} calls{paseo.accounts.book.kept,paseo.accounts.book.print,paseo.accounts.book.secret,paseo.accounts.book.subscription} uses{} tree{?? paseo.accounts.book.kept paseo.accounts.book.secret if(paseo.accounts.book.subscription) ?: paseo.accounts.book.print} own{2} depth{3} reach{10} weight{40}
 paseo.accounts.book.whole exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} tree{.then .then .catch ?:} own{1} depth{1} reach{0} weight{1}
@@ -891,6 +892,9 @@ view src/paseo/new-agent.tsx#ModelField reads{paseo.new.models.get} runs{paseo.c
 view src/paseo/new-agent.tsx#NewAgent reads{paseo.new.models.get,paseo.new.providers.get,paseo.new.unprovided.get} runs{harness.rows.read,paseo.new.default,paseo.new.model.clear,paseo.new.pick,paseo.new.providers.load,paseo.new.start}
 view src/paseo/new-agent.tsx#Picked reads{paseo.chat.models.get,paseo.new.models.get} runs{}
 view src/paseo/new-agent.tsx#ProviderField reads{harness.rows.get,paseo.new.models.get,paseo.new.picked.get,paseo.new.providers.get} runs{paseo.new.model.clear,paseo.new.pick}
+view src/paseo/one-live.tsx#OneLive reads{accounts.logins.get,engines.defaults.get,harness.error.get,harness.rows.get,paseo.profiles.get} runs{}
+view src/paseo/one-sheets.tsx#MoveForm reads{} runs{accounts.rehearse}
+view src/paseo/one-sheets.tsx#RoleForm reads{} runs{accounts.rehearse}
 view src/paseo/pairing.tsx#GuidedLogin reads{} runs{paseo.bridge.api/profiles.pair,paseo.profiles.load}
 view src/paseo/panels.tsx#ChatPanels reads{paseo.plugins.running.get} runs{}
 view src/paseo/panels.tsx#Panel reads{paseo.panel.tabs.of} runs{paseo.panel.tab}
@@ -1037,6 +1041,7 @@ hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
 copy .map(?:(accounts.move.follow.one ??)) accounts.move.follow accounts.retire.follow
 copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.keep paseo.profiles.token
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
-outside . files{1} lines{182}
+outside . files{1} lines{190}
+outside preview files{2} lines{78}
 outside scripts files{17} lines{3563}
-outside tests files{233} lines{53316}
+outside tests files{235} lines{53493}
