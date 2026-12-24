@@ -22,7 +22,7 @@ import { AgentName } from "@/components/agent-name";
 import { CopyButton } from "@/components/copy";
 import { Markdown } from "@/components/markdown";
 import { Tip } from "@/components/tip";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
@@ -36,6 +36,8 @@ import { Composer } from "./composer";
 import { feeds, follow, keyedRuns, shown, stepsOf, type Block, type Feed, type Line } from "./feed";
 import { filePanel, fileHold } from "./files";
 import { find, finds, marks, step, toggleFind } from "./find";
+import { homes } from "./homes";
+import { hostViews } from "./hosts";
 import { FilePanelHere, LinkedText, LinkFrom } from "./links";
 import { NewAgent } from "./new-agent";
 import { peerCalls, peerOf } from "./peer";
@@ -417,10 +419,16 @@ const reading = resource({
   },
 });
 
-/** A chat without rows is only known to be empty after a successful read. */
-function ChatStart({ feed }: { feed: Feed | undefined }) {
-  if (!feed) return <Spinner className="mx-auto" />;
-  if (feed.state === "out") {
+/** A failed timeline can also be a server error while the connection is healthy. */
+function ChatFailure({ feed }: { feed: Feed }) {
+  const here = useData(bridge.live.reach);
+  const server = useData(homes, (routes) => routes[feed.agent]);
+  const far = useData(bridge.live.farReach, (hosts) =>
+    Object.values(hosts).find((one) => one.server === server)?.reach,
+  );
+  const lost = useData(hostViews, (hosts) => server && hosts[server]?.out);
+
+  if (here === "out" || far === "out" || (far !== "on" && lost)) {
     return (
       <Alert>
         <AlertDescription>
@@ -429,6 +437,19 @@ function ChatStart({ feed }: { feed: Feed | undefined }) {
       </Alert>
     );
   }
+
+  return (
+    <Alert>
+      <AlertTitle>This chat can't load.</AlertTitle>
+      <AlertDescription>{feed.error}</AlertDescription>
+    </Alert>
+  );
+}
+
+/** A chat without rows is only known to be empty after a successful read. */
+function ChatStart({ feed }: { feed: Feed | undefined }) {
+  if (!feed) return <Spinner className="mx-auto" />;
+  if (feed.state === "out") return <ChatFailure feed={feed} />;
 
   return (
     <>
