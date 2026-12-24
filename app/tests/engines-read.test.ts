@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { disk } from "@repo/server/disk.ts";
@@ -100,7 +100,7 @@ const oddDisk = resource({
 });
 
 /** A server on a config file of the test's own: the scope, the file, and a way to end it. */
-async function server(config: string | null) {
+async function server(config: string | null, preview = false) {
   const root = mkdtempSync(`${tmpdir()}/engines-`);
   if (config !== null) writeFileSync(`${root}/config.json`, config);
 
@@ -108,7 +108,7 @@ async function server(config: string | null) {
   const scope = await createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
-      paseoServer({ url: "ws://test/ws" }),
+      paseoServer({ url: "ws://test/ws", env: preview ? { APP_ONE_PLACE: "1" } : {} }),
       missionPage({
         env: { HOME: root, MISSION_CONFIG: `${root}/config.json` },
         ledgers: `${root}/ledgers`,
@@ -345,5 +345,42 @@ test("a rolling account without the lead's thinking level is refused: a lead kee
     });
   } finally {
     await close();
+  }
+});
+
+test("one place keeps app launches separate from controller rolling", async () => {
+  const app = JSON.stringify({ lead: "alpha/app", thinking: "high", doer: "beta/worker" });
+  const made = await server(app, true);
+  try {
+    const dir = made.file.slice(0, -"config.json".length) + ".config/mission";
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      dir + "/config.json",
+      JSON.stringify({
+        lead: "alpha/cli",
+        thinking: "medium",
+        rotation: { accounts: ["one", "two"], fallback: ["beta"] },
+      }),
+    );
+
+    const read = await made.scope.run(enginesRead, { input: {} });
+    expect(read).toMatchObject({
+      lead: { model: "app" },
+      rotation: null,
+      sources: {
+        appOverride: true,
+        doer: "beta/worker",
+        controller: {
+          lead: "alpha/cli",
+          thinking: "medium",
+          accounts: ["one", "two"],
+          fallback: ["beta"],
+          switchAt: 95,
+        },
+      },
+    });
+    expect(readFileSync(made.file, "utf8")).toBe(app);
+  } finally {
+    await made.close();
   }
 });

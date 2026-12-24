@@ -78,7 +78,11 @@ type Server = {
 const hex = (secret: string) => createHash("sha256").update(secret).digest("hex").slice(0, 12);
 
 /** A daemon with linked hosts: `world` has each server by id; this daemon is "home". */
-async function side(build: (root: string) => Record<string, Server>, hosts: unknown[]) {
+async function side(
+  build: (root: string) => Record<string, Server>,
+  hosts: unknown[],
+  preview = false,
+) {
   const root = mkdtempSync(`${tmpdir()}/book-`);
   const world = build(root);
   // a server that hangs answers when the test ends, so the scope can close
@@ -136,7 +140,10 @@ async function side(build: (root: string) => Record<string, Server>, hosts: unkn
     clock,
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
-      paseoServer({ url: "ws://test/ws" }),
+      paseoServer({
+        url: "ws://test/ws",
+        env: preview ? { APP_ONE_PLACE: "1", APP_STATE_DIR: root } : {},
+      }),
       missionPage({
         env: { HOME: root, MISSION_CONFIG: `${root}/config.json` },
         ledgers: `${root}/ledgers`,
@@ -962,5 +969,23 @@ test("one refresh reads the logins once: a profile read reads them, a fresh one 
   } finally {
     loginsNow.reads = 0;
     await live.close();
+  }
+});
+
+test("one place reads assigned work without writing the identity cache", async () => {
+  const made = await side(world, [], true);
+  try {
+    const read = await made.scope.run(accountBook, { input: {} });
+    expect(read.logins[0]?.places[0]?.work?.map((job) => job.name)).toEqual(["demo/fix", "c0"]);
+    expect(readdirSync(made.root)).not.toContain("account-logins.json");
+    expect(
+      made.calls.every((call) =>
+        / (listHosts|getLastServerInfoMessage|getProvidersSnapshot|getDaemonConfig|fetchAgents|listUsageReports)$/.test(
+          call,
+        ),
+      ),
+    ).toBe(true);
+  } finally {
+    await made.close();
   }
 });

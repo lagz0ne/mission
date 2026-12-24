@@ -464,9 +464,9 @@ export const seenTick = resource({
 /** Each profile of one server (this daemon's when no server is given), as a place of the login it signs in as. */
 export const serverLogins = operation({
   label: "paseo.accounts.book.server",
-  depends: { accountInventory, loginOf, roomOf, seenTick, wholeReports },
+  depends: { accountInventory, loginOf, roomOf, seenTick, wholeReports, env: daemonEnv },
   run: async (
-    { accountInventory, loginOf, roomOf, seenTick, wholeReports },
+    { accountInventory, loginOf, roomOf, seenTick, wholeReports, env },
     {
       input,
       clock,
@@ -515,6 +515,31 @@ export const serverLogins = operation({
           enabled: entry.enabled,
           signedIn: who.signedIn,
           leads: entry.leads.length,
+          ...(env.APP_ONE_PLACE === "1"
+            ? {
+                work: on.map((agent) => {
+                  const { project = "", mission = "", role = "" } = agent.labels ?? {};
+                  const details = () => ({
+                    running: ["running", "starting"].includes(agent.status ?? ""),
+                    model: agent.model ?? "",
+                    effort: agent.thinkingOptionId ?? "",
+                    permission: agent.currentModeId ?? "",
+                  });
+
+                  return {
+                    id: agent.id,
+                    project,
+                    mission,
+                    role,
+                    name:
+                      role === "lead" && mission
+                        ? [project, mission].filter(Boolean).join("/")
+                        : agent.title || agent.id,
+                    ...details(),
+                  };
+                }),
+              }
+            : {}),
           chats: on.filter((one) => one.labels?.role !== "lead").length,
           ...(who.usage === "none" ? { usage: "none" as const } : {}),
         };
@@ -812,6 +837,7 @@ export const accountBook = operation({
     probeRoom,
     accountChecks,
     withChecks,
+    env: daemonEnv,
   },
   run: async (
     {
@@ -828,6 +854,7 @@ export const accountBook = operation({
       probeRoom,
       accountChecks,
       withChecks,
+      env,
     },
     { clock },
   ): Promise<LoginBook> => {
@@ -855,7 +882,7 @@ export const accountBook = operation({
         ? [{ server, provider, key: one.key, ...when }]
         : [];
     });
-    const note = await seenWrite.run({ input: { path, now } });
+    const note = env.APP_ONE_PLACE === "1" ? "" : await seenWrite.run({ input: { path, now } });
 
     // each token login's last probe (account-probe.server.ts), as its room
     const probed = await probesRead.run({ input: probesFile.run() });
