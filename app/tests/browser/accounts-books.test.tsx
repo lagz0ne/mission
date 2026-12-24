@@ -115,7 +115,7 @@ test("each login of the management book has exactly one row, in the list or in M
     const more = accountLinks(one);
 
     const names = await namesOf(one, [...listed, ...more]);
-    expect(names.toSorted()).toEqual(["Claude", "Claude on A", "Work"]);
+    expect(names.toSorted()).toEqual(["Claude on A", "Work", "ann@example.com"]);
   } finally {
     await one.close();
   }
@@ -145,7 +145,7 @@ test("the list's row of a home account opens its page, though the two books key 
     await one.atList();
     await one.tap(one.rowOf("ann@example.com"), "left");
     await expect.poll(one.at).toBe("/accounts/home%2Fclaude");
-    await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe("Claude");
+    await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe("ann@example.com");
     expect(one.main().textContent).not.toContain("No such account.");
   } finally {
     await one.close();
@@ -160,7 +160,7 @@ test("a sign-in the list calls failed shows Sign in again on the account's page"
     expect(one.rowOf("ann@example.com").textContent).toContain("Sign in again");
 
     await one.tap(one.rowOf("ann@example.com"), "left");
-    await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe("Claude");
+    await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe("ann@example.com");
     const rows = [...one.main().querySelectorAll<HTMLElement>("button[data-row]")];
     expect(rows.some((row) => row.textContent === "Sign in again")).toBe(true);
   } finally {

@@ -19,13 +19,13 @@ import { projectList } from "@/board/project-list";
 
 import { openAdd } from "./account-add";
 import { AddAccountDialog } from "./account-add-dialog";
-import type { LoginsRead } from "./account-contract";
+import type { Login, LoginsRead } from "./account-contract";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { MissionUses } from "./contract";
 import type { FarHost, FarLead } from "./far";
 import { hostRead, leadOf } from "./lead-of";
-import { Reading, ReadAccounts, vendors } from "./one-read";
+import { accountRows, Reading, ReadAccounts, vendors } from "./one-read";
 import { Row, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
 import { readProfiles } from "./profiles";
@@ -90,12 +90,13 @@ const lastHost = resource({
     },
 });
 
-function Projects({ failed }: { failed: readonly string[] }) {
+function Projects({ failed, logins }: { failed: readonly string[]; logins: readonly Login[] }) {
   const { all } = useData(groupsOf({}));
   const projects = useData(projectList);
   const lastPlace = useResource(lastHost);
 
   const leads = useResource(leadOf);
+  const { serviceOf } = useResource(accountRows);
   const here = useData(agents);
   const reach = useData(bridge.live.reach);
   const rows = useData(board.live.missions.where({}));
@@ -124,7 +125,7 @@ function Projects({ failed }: { failed: readonly string[] }) {
             const lead = leads.agentOf(
               leads.of({ project, slug, agents: here, far: farLeads, reach, host, hosts }),
             );
-            const vendor = lead ? (vendors[lead.provider] ?? lead.provider) : "";
+            const vendor = lead ? serviceOf(lead.provider, logins) : "";
             return (
               <Row
                 key={slug}
@@ -213,7 +214,7 @@ export function OneLive({ book }: { book: LoginsRead | undefined }) {
       </div>
       <AddAccountDialog />
       {accounts()}
-      <Projects failed={failed} />
+      <Projects failed={failed} logins={book?.kind === "read" ? book.logins : []} />
       <div className={group + " mt-5"}>
         <Row link={{ to: "/accounts/manage" }}>
           <RowText name="More" />
@@ -254,7 +255,8 @@ function Model({ id }: { id: string | null }) {
 }
 
 function Role({ agent, label, last }: { agent: Assignment; label: string; last: boolean }) {
-  const vendor = vendors[agent.service] ?? agent.service;
+  const { serviceOf } = useResource(accountRows);
+  const vendor = serviceOf(agent.service, []);
   const name = (
     <>
       <span className="block font-medium">

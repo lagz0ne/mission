@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { accountsKit, openPlace, probeLogin } from "./account-book";
 import type { AccountBook, AccountEntry, Login, LoginPlace } from "./account-contract";
 import { DefaultsForm } from "./account-controls";
-import { loginBook, overviewBook } from "./account-logins";
+import { loginBook, overviewBook, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { MoveWorkDialog } from "./account-move-dialog";
 import { openRetire } from "./account-retire";
@@ -15,7 +15,7 @@ import { RetireDialog } from "./account-retire-dialog";
 import { PlaceSheet, RollingSheet, UseFor } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
 import { Column, group, link, title } from "./one-live";
-import { Reading, rowOpens, vendors } from "./one-read";
+import { accountRows, Reading, rowOpens, vendors } from "./one-read";
 import { Row, RowButton, RowEnd, RowOpen, RowText, type RowLink } from "./one-row";
 import { Vendor } from "./one-service";
 import { profileList } from "./profiles";
@@ -40,34 +40,60 @@ function Card({ name, children }: { name?: string; children: ReactNode }) {
 export function OneAccount({ login }: { login: string }) {
   const kit = useResource(accountsKit);
   const got = useData(loginBook);
-  const { find } = useResource(accountPage);
-  const found = got.kind === "read" ? find(got.logins, login) : undefined;
+  const { find, rowOf } = useResource(accountPage);
+  const overview = useData(overviewBook);
+  const read = useRun(readLogins);
+
+  const managed = got.kind === "read" ? got.logins : [];
+  const found = find(managed, login);
+  const row = rowOf(managed, overview.kind === "read" ? overview.logins : [], found);
+
   return (
     <div ref={kit.shows} data-one-account={login} className="contents">
-      <Column>
-        <div className="mb-4 flex items-center gap-2">
-          <Link to="/accounts" className={link} aria-label="Back to accounts">
-            <ArrowLeft className="size-5" />
-          </Link>
-          <h1 className={title + " min-w-0 wrap-anywhere"}>{found?.name || "Account"}</h1>
-        </div>
-        {found ? (
-          <Parts login={found} />
-        ) : (
-          <p role="status">
-            {got.kind === "read"
-              ? "No such account."
-              : got.kind === "failed"
-                ? "Couldn’t read accounts."
-                : "Loading account…"}
-          </p>
-        )}
-      </Column>
+      <div
+        className="contents"
+        ref={(box) => {
+          if (!box || overview.kind !== "loading" || !read.isIdle) return;
+
+          read.run({ input: { overview: true } });
+        }}
+      >
+        <Column>
+          <div className="mb-4 flex items-center gap-2">
+            <Link to="/accounts" className={link} aria-label="Back to accounts">
+              <ArrowLeft className="size-5" />
+            </Link>
+            <Title login={found} row={row} />
+          </div>
+          {found ? (
+            <Parts login={found} row={row} />
+          ) : (
+            <p role="status">
+              {got.kind === "read"
+                ? "No such account."
+                : got.kind === "failed"
+                  ? "Couldn’t read accounts."
+                  : "Loading account…"}
+            </p>
+          )}
+        </Column>
+      </div>
       <RollingSheet />
       <MoveWorkDialog />
       <RetireDialog />
     </div>
   );
+}
+
+/** Its name as the list's row says it; with no such row, the management book's name. */
+function Title({ login, row }: { login: Login | undefined; row: Login | undefined }) {
+  const { nameOf } = useResource(accountRows);
+  const shown = row ?? login;
+  if (!shown) return <h1 className={title + " min-w-0 wrap-anywhere"}>Account</h1>;
+
+  const vendor = vendors[shown.harness] ?? shown.harness;
+  const name = (row ? "" : shown.name) || nameOf(shown, vendor);
+  return <h1 className={title + " min-w-0 wrap-anywhere"}>{name}</h1>;
 }
 
 type Books = readonly (AccountBook | null | undefined)[];
@@ -86,6 +112,11 @@ const accountPage = resource({
     keyOf: (place: LoginPlace) => place.server + "/" + place.provider,
     /** the login a row opened, by the rule More uses too */
     find: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
+    /** the list's row that opens this login: the page shows its name, age, number and problem */
+    rowOf: (managed: readonly Login[], overview: readonly Login[], login: Login | undefined) =>
+      login
+        ? overview.find((row) => opens.run({ input: { logins: managed, key: row.key } }) === login)
+        : undefined,
     /**
      * A sign-in that failed (Paseo says it expired or was refused, or a usage read was refused), here or in the list's
      * row that holds one of its places: the list says "Sign in again" from that row.
@@ -102,6 +133,11 @@ const accountPage = resource({
           /^(expired|rejected|request failed: status (401|403))$/.test(one.room.failed?.why ?? ""),
       );
     },
+    /** its room as the list's row reads it; a failed sign-in asks for a new one */
+    roomOf: (shown: Login, failed: boolean) =>
+      failed && !shown.room.failed
+        ? { ...shown.room, failed: { why: "expired", at: shown.room.at } }
+        : shown.room,
     /** the server row whose sign-in a "Sign in again" opens */
     outOf: (login: Login) =>
       login.places.find((one) => one.signedIn === false) ??
@@ -165,7 +201,7 @@ const accountPage = resource({
   }),
 });
 
-function Parts({ login }: { login: Login }) {
+function Parts({ login, row }: { login: Login; row: Login | undefined }) {
   const { keyOf, entryOf, nameOf } = useResource(accountPage);
   const books = useData(profileList, (list) => [list.book, ...list.hosts.map((one) => one.book)]);
   const home = useData(profileList, (list) => list.book?.server ?? "");
@@ -174,7 +210,7 @@ function Parts({ login }: { login: Login }) {
   );
   return (
     <>
-      <RoomCard login={login} />
+      <RoomCard login={login} row={row} />
       <PlacesCard login={login} books={books} />
       <WorkCard login={login} books={books} home={home} />
       <SettingsCard login={login} books={books} home={home} />
@@ -185,16 +221,13 @@ function Parts({ login }: { login: Login }) {
 }
 
 /** Its room as the list shows it; "Sign in again" only when a sign-in failed; "Check now" for a token. */
-function RoomCard({ login }: { login: Login }) {
-  const { failedAny, outOf } = useResource(accountPage);
+function RoomCard({ login, row }: { login: Login; row: Login | undefined }) {
+  const { failedAny, outOf, roomOf } = useResource(accountPage);
   const overview = useData(overviewBook, (book) => (book.kind === "read" ? book.logins : []));
 
   const vendor = vendors[login.harness] ?? login.harness;
   const failed = failedAny(login, overview);
-  const room =
-    failed && !login.room.failed
-      ? { ...login.room, failed: { why: "expired", at: login.room.at } }
-      : login.room;
+  const room = roomOf(row ?? login, failed);
   const out = outOf(login);
 
   return (

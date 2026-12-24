@@ -35,8 +35,12 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
 
   return (
     <>
-      <RowText key={at + left} name={name} detailRef={timestamp} />
-      <RowEnd>
+      <RowText
+        key={at + left}
+        name={<span className="block truncate">{name}</span>}
+        detailRef={timestamp}
+      />
+      <RowEnd width="w-16 sm:w-24">
         <span
           key={at + left}
           className={"block " + color()}
@@ -94,7 +98,7 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
             />
           </span>
         )}
-        {problem && <span className="block text-signal-text">{problem}</span>}
+        {problem && <span className="block text-xs text-signal-text sm:text-sm">{problem}</span>}
       </RowEnd>
     </>
   );
@@ -143,8 +147,9 @@ export const accountRows = resource({
         return own || vendor + " on " + machines.join(", ");
       },
       /**
-       * Each login of the management book no list row opens (the overview's essential rows): each account shows in
-       * exactly one of the two, the list or More, though one row can hold two logins of one e-mail.
+       * Each account of the management book no list row opens (the overview's essential rows), though one row can hold
+       * two logins of one e-mail: a Claude or Codex login, one in use, or one switched off. A harness with no login on
+       * a server is no account: Harnesses has it.
        */
       others: (managed: readonly Login[], overview: readonly Login[]) => {
         const opened = new Set(
@@ -152,7 +157,20 @@ export const accountRows = resource({
             .filter(rows.essential)
             .map((row) => opens.run({ input: { logins: managed, key: row.key } })),
         );
-        return managed.filter((one) => !opened.has(one));
+        const wanted = new Set([
+          ...managed.filter(rows.essential),
+          ...managed.filter(
+            (one) => one.harness in vendors || one.places.some((place) => !place.enabled),
+          ),
+        ]);
+        return managed.filter((one) => wanted.has(one) && !opened.has(one));
+      },
+      /** the service of a lead's provider: a profile ("claude-work") is its login's harness, else its own name */
+      serviceOf: (provider: string, logins: readonly Login[]) => {
+        const harness =
+          logins.find((one) => one.places.some((place) => place.provider === provider))?.harness ??
+          provider.replace(/-.*$/, "");
+        return vendors[harness] ?? vendors[provider] ?? provider;
       },
     };
     return rows;

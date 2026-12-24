@@ -75,11 +75,20 @@ export function RowText({
 }
 
 /** A row's end: one column, right aligned, the same width in every row. */
-export function RowEnd({ children, className = "" }: { children: ReactNode; className?: string }) {
+export function RowEnd({
+  children,
+  className = "",
+  width = "w-24",
+}: {
+  children: ReactNode;
+  className?: string;
+  /** the end column's width: the list's reading is narrower on a phone, so an e-mail fits */
+  width?: string;
+}) {
   return (
     <span
       data-end
-      className={"w-24 shrink-0 text-right text-muted-foreground tabular-nums " + className}
+      className={width + " shrink-0 text-right text-muted-foreground tabular-nums " + className}
     >
       {children}
     </span>

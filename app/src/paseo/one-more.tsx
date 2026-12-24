@@ -71,13 +71,20 @@ function Others({ logins }: { logins: readonly Login[] }) {
           <ul className={group}>
             {rest.map((one) => {
               const vendor = vendors[one.harness] ?? one.harness;
+              const name = one.name || nameOf(one, vendor);
+              const twice = rest.filter((each) => (each.name || nameOf(each, vendor)) === name);
+              const machine = one.places.map((place) => place.serverName).join(", ");
               return (
                 <li key={one.key}>
                   <Row
                     link={{ to: "/accounts/$login", params: { login: one.key } }}
                     mark={<Vendor name={vendor} />}
                   >
-                    <Reading room={one.room} name={one.name || nameOf(one, vendor)} />
+                    {one.room.left === null && !one.room.failed ? (
+                      <RowText name={name} detail={twice.length > 1 ? machine : undefined} />
+                    ) : (
+                      <Reading room={one.room} name={name} />
+                    )}
                   </Row>
                 </li>
               );

@@ -1,0 +1,182 @@
+import { expect, test } from "vite-plus/test";
+import { page } from "vite-plus/test/browser/context";
+
+import type { Login, LoginBook, LoginPlace } from "@/paseo/account-contract";
+
+import { openAccounts, type Accounts } from "./accounts-place";
+
+import "@/style.css";
+
+// Books shaped as the real server's (release 9 on real data, 12-24): the overview names a row by its e-mail and reads
+// its room; the management book names the same login "Claude" with no room, and lists seven harnesses with no login
+// on each of three servers. A lead runs on a profile ("claude-work").
+
+/** 23 letters, and 40 */
+const short = "jordan.mitchell@mail.co";
+const long = "alexandra.konstantinopoulou1@example.org";
+
+const servers = [
+  { server: "home", name: "Home", note: "" },
+  { server: "srv_a", name: "Box A", note: "" },
+  { server: "srv_b", name: "Box B", note: "" },
+];
+
+const nameOf = (server: string) => servers.find((one) => one.server === server)!.name;
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const none = { left: null, resetsAt: "", source: "none", at: ago(0) } as const;
+
+function place(server: string, provider: string, more: Partial<LoginPlace> = {}): LoginPlace {
+  const base = { server, serverName: nameOf(server), provider, enabled: true, signedIn: null };
+  return { ...base, leads: 0, chats: 0, ...more };
+}
+
+function login(
+  key: string,
+  harness: string,
+  name: string,
+  at: LoginPlace,
+  more: Partial<Login> = {},
+): Login {
+  return {
+    key,
+    name,
+    harness,
+    kind: "subscription",
+    status: "notchecked",
+    room: none,
+    places: [at],
+    ...more,
+  };
+}
+
+const harnesses = ["copilot", "opencode", "pi", "omp", "antigravity", "mistral", "muse"];
+
+function books(): { book: LoginBook; managed: LoginBook } {
+  const room = (left: number, minutes: number) =>
+    ({ left, resetsAt: "", source: "usage", at: ago(minutes) }) as const;
+  const book: LoginBook = {
+    kind: "read",
+    logins: [
+      login(
+        "home/claude",
+        "claude",
+        short,
+        place("home", "claude", { signInLabel: short, chats: 1 }),
+        {
+          room: room(49, 6),
+        },
+      ),
+      login(
+        "srv_a/codex",
+        "codex",
+        long,
+        place("srv_a", "codex", { signInLabel: long, leads: 1 }),
+        {
+          room: room(70, 3),
+        },
+      ),
+    ],
+    github: [],
+    servers,
+    note: "",
+  };
+  const managed: LoginBook = {
+    kind: "read",
+    logins: [
+      login(
+        "sub:1a2b3c4d5e6f",
+        "claude",
+        "Claude",
+        place("home", "claude", { signedIn: true, chats: 1 }),
+      ),
+      login(
+        "sub:6f5e4d3c2b1a",
+        "codex",
+        "Codex",
+        place("srv_a", "codex", { signedIn: true, leads: 1 }),
+      ),
+      login("srv_a/claude", "claude", "Claude", place("srv_a", "claude")),
+      login("srv_b/claude", "claude", "Claude", place("srv_b", "claude")),
+      ...servers.flatMap(({ server }) =>
+        harnesses.map((id) => login(server + "/" + id, id, "", place(server, id))),
+      ),
+    ],
+    github: [],
+    servers,
+    note: "",
+  };
+  return { book, managed };
+}
+
+/** the page a row opens says the row's name, age and number */
+async function checkOpens(one: Accounts, name: string, words: string[]) {
+  await one.atList();
+  await one.tap(one.rowOf(name), "left");
+  await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe(name);
+  for (const word of words) await expect.poll(() => one.main().textContent).toContain(word);
+
+  one.router.history.back();
+}
+
+test("a row's page shows the row's name, age and number, not the management book's", async () => {
+  const one = await openAccounts(books());
+
+  try {
+    await page.viewport(1400, 900);
+    await checkOpens(one, short, ["49% left", "6 min ago"]);
+    await checkOpens(one, long, ["70% left", "3 min ago"]);
+  } finally {
+    await one.close();
+  }
+});
+
+test("More lists Claude and Codex logins with no row, told apart by machine; no login-less harness", async () => {
+  const one = await openAccounts(books());
+
+  try {
+    await one.atList();
+    await one.router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => one.main().textContent).toContain("Other accounts");
+
+    const others = one.rows().filter((row) => row.getAttribute("href")?.startsWith("/accounts/"));
+    expect(others.map((row) => row.textContent)).toEqual(["ClaudeBox A", "ClaudeBox B"]);
+    expect(one.main().textContent).not.toMatch(/Not known|copilot|opencode|muse/i);
+  } finally {
+    await one.close();
+  }
+});
+
+test("a mission whose lead runs on a profile shows its service, not a key", async () => {
+  const one = await openAccounts({ ...books(), leadProvider: "claude-work" });
+
+  try {
+    await one.atList();
+    const row = one.rowOf("Orders");
+    expect(row.querySelector("[title]")?.getAttribute("title")).toBe("Claude");
+    expect(row.querySelector(".lucide-key-round, .lucide-key")).toBeNull();
+  } finally {
+    await one.close();
+  }
+});
+
+test("on a phone a 23-letter e-mail fits, a 40-letter one is cut, each row 56 px; the page shows it whole", async () => {
+  const one = await openAccounts(books());
+  const name = (text: string) => one.rowOf(text).querySelector<HTMLElement>(".truncate")!;
+
+  try {
+    await page.viewport(390, 844);
+    await one.atList();
+    expect(name(short).scrollWidth).toBeLessThanOrEqual(name(short).clientWidth);
+    expect(name(long).scrollWidth).toBeGreaterThan(name(long).clientWidth);
+
+    for (const row of [one.rowOf(short), one.rowOf(long)]) {
+      expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(56);
+      expect(row.getBoundingClientRect().height).toBeLessThan(64);
+    }
+
+    await one.tap(one.rowOf(long), "left");
+    await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe(long);
+  } finally {
+    await one.close();
+  }
+});

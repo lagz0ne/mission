@@ -78,7 +78,7 @@ const slugs = [
  * that differs, as the real server's does), a mission per slug, and no probe. Its helpers tap rows as a person does.
  */
 export async function openAccounts(
-  given: { book?: LoginBook; managed?: LoginBook; from?: string } = {},
+  given: { book?: LoginBook; managed?: LoginBook; from?: string; leadProvider?: string } = {},
 ) {
   document.documentElement.dataset.onePlace = "1";
 
@@ -123,6 +123,7 @@ export async function openAccounts(
   const { element, close, router } = await openMission(given.from ?? "/accounts", {
     fill: true,
     leads: { Orders: "running" },
+    leadProvider: given.leadProvider,
     missions: slugs.map((slug) => mission(slug, [])),
   });
 
