@@ -200,7 +200,6 @@ test("the config is read as `mission` reads it: MISSION_CONFIG, a list of worktr
   rmSync(root, { recursive: true, force: true });
 });
 
-
 test("the config's projects, and a new one put in it: the rest of the file kept; a name it has, no folder, a bad file: why", async () => {
   const root = mkdtempSync(`${tmpdir()}/page-`);
   const home = `${root}/home`;
@@ -218,7 +217,8 @@ test("the config's projects, and a new one put in it: the rest of the file kept;
   );
   const one = await joined(root, { MISSION_CONFIG: config, HOME: home });
   const list = () => one.tab.run(board.api["projects.read"], { input: {} });
-  const add = (name: string, dir: string) => one.tab.run(board.api["project.add"], { input: { name, dir } });
+  const add = (name: string, dir: string) =>
+    one.tab.run(board.api["project.add"], { input: { name, dir } });
 
   // by name, "~" as the home folder; a new one goes where most of them are (the first of a tie)
   expect(await list()).toEqual({
@@ -230,7 +230,11 @@ test("the config's projects, and a new one put in it: the rest of the file kept;
   });
 
   // a new one: only the projects change, "~" kept as it was written
-  expect(await add("alpha", `${home}/dev/alpha`)).toEqual({ kind: "added", name: "alpha", dir: `${home}/dev/alpha` });
+  expect(await add("alpha", `${home}/dev/alpha`)).toEqual({
+    kind: "added",
+    name: "alpha",
+    dir: `${home}/dev/alpha`,
+  });
   expect(JSON.parse(readFileSync(config, "utf8"))).toEqual({
     projects: { beta: "~/dev/beta", gamma: `${root}/elsewhere/gamma`, alpha: `${home}/dev/alpha` },
     worktrees: { beta: { setup: "bun install" } },
@@ -240,12 +244,18 @@ test("the config's projects, and a new one put in it: the rest of the file kept;
 
   // a name it has, a folder that is not there, a path that is not whole: nothing written
   const before = readFileSync(config, "utf8");
-  expect(await add("beta", `${home}/dev/alpha`)).toEqual({ kind: "failed", why: "beta is a project already" });
+  expect(await add("beta", `${home}/dev/alpha`)).toEqual({
+    kind: "failed",
+    why: "beta is a project already",
+  });
   expect(await add("delta", `${home}/dev/delta`)).toEqual({
     kind: "failed",
     why: `${home}/dev/delta is no folder on this machine`,
   });
-  expect(await add("delta", "dev/alpha")).toEqual({ kind: "failed", why: "dev/alpha is no folder on this machine" });
+  expect(await add("delta", "dev/alpha")).toEqual({
+    kind: "failed",
+    why: "dev/alpha is no folder on this machine",
+  });
   expect(readFileSync(config, "utf8")).toBe(before);
   await one.tab.close();
   await one.server.close();
@@ -253,7 +263,11 @@ test("the config's projects, and a new one put in it: the rest of the file kept;
   // a file that is no JSON object is left as it is; none at all: the first project makes it, and none goes in home
   writeFileSync(`${root}/bad.json`, "{ not json");
   const bad = await joined(root, { MISSION_CONFIG: `${root}/bad.json`, HOME: home });
-  expect(await bad.tab.run(board.api["project.add"], { input: { name: "alpha", dir: `${home}/dev/alpha` } })).toEqual({
+  expect(
+    await bad.tab.run(board.api["project.add"], {
+      input: { name: "alpha", dir: `${home}/dev/alpha` },
+    }),
+  ).toEqual({
     kind: "failed",
     why: `${root}/bad.json is no JSON object; it is left as it is`,
   });
@@ -262,18 +276,30 @@ test("the config's projects, and a new one put in it: the rest of the file kept;
   await bad.server.close();
 
   const enabled = await joined(root, { MISSION_CONFIG: config, HOME: home, APP_LEAST_BUSY: "1" });
-  expect(await enabled.tab.run(board.api["projects.read"], { input: {} })).toHaveProperty("least", true);
+  expect(await enabled.tab.run(board.api["projects.read"], { input: {} })).toHaveProperty(
+    "least",
+    true,
+  );
   await enabled.tab.close();
   await enabled.server.close();
 
   const none = await joined(root, { MISSION_CONFIG: `${root}/none.json`, HOME: home });
-  expect(await none.tab.run(board.api["projects.read"], { input: {} })).toEqual({ projects: [], parent: home });
-  expect(await none.tab.run(board.api["project.add"], { input: { name: "alpha", dir: `${home}/dev/alpha` } })).toEqual({
+  expect(await none.tab.run(board.api["projects.read"], { input: {} })).toEqual({
+    projects: [],
+    parent: home,
+  });
+  expect(
+    await none.tab.run(board.api["project.add"], {
+      input: { name: "alpha", dir: `${home}/dev/alpha` },
+    }),
+  ).toEqual({
     kind: "added",
     name: "alpha",
     dir: `${home}/dev/alpha`,
   });
-  expect(JSON.parse(readFileSync(`${root}/none.json`, "utf8"))).toEqual({ projects: { alpha: `${home}/dev/alpha` } });
+  expect(JSON.parse(readFileSync(`${root}/none.json`, "utf8"))).toEqual({
+    projects: { alpha: `${home}/dev/alpha` },
+  });
   await none.tab.close();
   await none.server.close();
 

@@ -167,13 +167,15 @@ export const projectsOf = operation({
   run: ({ whereOf, configOf, env }) => {
     const { projects } = whereOf.run();
 
-    const dirs = Object.values(projects).map((dir) => dir.slice(0, Math.max(dir.lastIndexOf("/"), 0)));
+    const dirs = Object.values(projects).map((dir) =>
+      dir.slice(0, Math.max(dir.lastIndexOf("/"), 0)),
+    );
     // the parent named most often; the first of a tie
     const counted = dirs.map((dir) => [dir, dirs.filter((one) => one === dir).length] as const);
-    const most = counted.reduce<readonly [string, number]>((best, one) => (one[1] > best[1] ? one : best), [
-      configOf.run().home,
-      0,
-    ]);
+    const most = counted.reduce<readonly [string, number]>(
+      (best, one) => (one[1] > best[1] ? one : best),
+      [configOf.run().home, 0],
+    );
 
     return {
       projects: Object.entries(projects)
@@ -206,7 +208,8 @@ export const addProjectOf = operation({
     }
 
     const { file, raw } = configOf.run();
-    if (!raw) return { kind: "failed", why: `${file} is no JSON object; it is left as it is` } as const;
+    if (!raw)
+      return { kind: "failed", why: `${file} is no JSON object; it is left as it is` } as const;
 
     const had = object.safeParse(raw.projects);
     const projects = { ...(had.success ? had.data : {}), [name]: dir };

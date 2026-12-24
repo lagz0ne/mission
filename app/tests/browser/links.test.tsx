@@ -152,7 +152,9 @@ async function setUp(answer = reply, message = said) {
 
   const router = createRouter({
     routeTree: root.addChildren([
-      chat, terminal, file,
+      chat,
+      terminal,
+      file,
       createRoute({ getParentRoute: () => root, path: "/asks", component: () => null }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/agents/a1"] }),
@@ -413,15 +415,17 @@ test("a bare address that trims down to its scheme alone stays text", async () =
 });
 
 test("old queue links in a chat go straight to Asks and Back returns to the chat", async () => {
-  const {router,link,end} = await setUp(`See [old](/queue?request=1) [absolute](${location.origin}/queue#hq-2)`);
+  const { router, link, end } = await setUp(
+    `See [old](/queue?request=1) [absolute](${location.origin}/queue#hq-2)`,
+  );
   try {
     expect(link("old").getAttribute("href")).toBe("/asks");
     expect(link("absolute").getAttribute("href")).toBe("/asks");
     await act(async () => link("old").click());
-    await expect.poll(()=>router.state.location.href).toBe("/asks");
+    await expect.poll(() => router.state.location.href).toBe("/asks");
 
     router.history.back();
-    await expect.poll(()=>router.state.location.href).toBe("/agents/a1");
+    await expect.poll(() => router.state.location.href).toBe("/agents/a1");
   } finally {
     await end();
   }

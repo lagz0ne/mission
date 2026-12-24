@@ -141,7 +141,6 @@ export const runArgv = operation({
   label: "lifecycle.argv",
   depends: { cli, watchRun },
   run: async ({ cli, watchRun }, { input: { argv, command }, clock }: Operation.Ctx<Argv>) => {
-
     // the command once it runs, so a throw on the way stops it; ended when it ended, or the run let go of it
     const held: { kill: (signal?: "SIGKILL") => void }[] = [];
     const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
@@ -279,7 +278,7 @@ export const runMission = operation({
       .filter(([, on]) => on === true)
       .map(([flag]) => flag);
     // Only the explicit least-busy choice leaves placement to the CLI. Home stays pinned.
-    const pin = () => input.least ? [] : ["--host", input.host || "here"];
+    const pin = () => (input.least ? [] : ["--host", input.host || "here"]);
     const words = input.command === "new" ? [input.goal, ...flags, ...pin()] : [];
     const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
     return runArgv.run({ input: { argv, command: input.command } });
@@ -312,7 +311,13 @@ export const runDoer = operation({
       stop: [doerWhy, ...flags],
       set: [...flags, "--why", doerWhy],
     }[input.command];
-    const argv = [...programOf.run(), "doer", input.command, `${input.project}/${input.slug}`, ...said];
+    const argv = [
+      ...programOf.run(),
+      "doer",
+      input.command,
+      `${input.project}/${input.slug}`,
+      ...said,
+    ];
     return runArgv.run({ input: { argv, command: `doer ${input.command}` } });
   },
 });

@@ -732,14 +732,14 @@ function FootLine(props: {
         <FootMenu busy={props.busy || props.stopping}>
           {/* the lead's word whole: the header's line may cut it (a far host out of reach says why here) */}
           <div data-admin-word className="flex max-w-64 px-2.5 py-1.5 [&_*]:whitespace-normal">
-            <FootWord
-              retiring={props.retiring}
-              far={props.far}
-              status={status}
-            />
+            <FootWord retiring={props.retiring} far={props.far} status={status} />
           </div>
           {props.asleep}
-          <Commands look={{ kind: "foot" }} {...props} far={props.far !== undefined || props.unknown} />
+          <Commands
+            look={{ kind: "foot" }}
+            {...props}
+            far={props.far !== undefined || props.unknown}
+          />
           {props.doer}
         </FootMenu>
       )}
@@ -805,8 +805,12 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const available = () => {
     const target = selected();
     return (
-      target && target.reach === "on" && far && !far.stale &&
-      far.server === target.server && reach === "on"
+      target &&
+      target.reach === "on" &&
+      far &&
+      !far.stale &&
+      far.server === target.server &&
+      reach === "on"
     );
   };
   const doerHost = () => {
@@ -818,7 +822,9 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
     return "";
   };
   const doerTarget = () => ({
-    off: doerHost(), lead: lead?.id, server: far?.server,
+    off: doerHost(),
+    lead: lead?.id,
+    server: far?.server,
   });
   const target = doerTarget();
   const key = `${project}/${slug}`;
@@ -880,15 +886,16 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
       <SaidBoxes
         stopped={[halt.data, doerHalt.data]}
         ran={[retire.data, life.data, doerRun.data]}
-        onPut={[
-          halt.reset,
-          doerHalt.reset,
-          retire.reset,
-          life.reset,
-          doerRun.reset,
-        ]}
+        onPut={[halt.reset, doerHalt.reset, retire.reset, life.reset, doerRun.reset]}
       />
-      <DoerAsks project={project} slug={slug} lead={lead} off={target.off} host={far?.host} onRun={askDoer} />
+      <DoerAsks
+        project={project}
+        slug={slug}
+        lead={lead}
+        off={target.off}
+        host={far?.host}
+        onRun={askDoer}
+      />
       <FootAsks
         project={project}
         slug={slug}
@@ -1019,7 +1026,9 @@ function GoalField() {
           rows={3}
           maxLength={goalMax}
           defaultValue={typed ?? title}
-          onInput={(event) => keep.run({ input: { from, field: "goal", text: event.currentTarget.value } })}
+          onInput={(event) =>
+            keep.run({ input: { from, field: "goal", text: event.currentTarget.value } })
+          }
           placeholder="What it is for, in a line"
         />
       </label>
@@ -1108,7 +1117,8 @@ function DoerPart() {
       <legend className="float-left mb-1">Doer</legend>
       {engines.kind !== "read" ? (
         <p data-doer-off className="clear-left text-xs text-muted-foreground">
-          The engine defaults are not read yet, so no doer starts with it. Actions can start one later.
+          The engine defaults are not read yet, so no doer starts with it. Actions can start one
+          later.
         </p>
       ) : (
         <div className="clear-left flex flex-wrap items-center gap-x-2 gap-y-3">
@@ -1278,7 +1288,10 @@ function MakingFoot({ now }: { now: Making }) {
   if (now.failed) return <MakingFailed now={now} />;
   if (now.step === "ready") return null;
   // only a step that waits on Paseo or the board can be slow; opened before its lead is there, no doer starts
-  const early = now.doer && now.step === "lead" ? " Open it now, and no doer starts: Actions can start one." : "";
+  const early =
+    now.doer && now.step === "lead"
+      ? " Open it now, and no doer starts: Actions can start one."
+      : "";
   const slow = now.step === "new" ? "" : stepWords[now.step].slow + early;
   return (
     <>
@@ -1320,7 +1333,7 @@ export function NewMission() {
   const set = useRun(setNewOpen);
   const pickHost = useRun(pickNewHost);
   const selected = useData(newHost);
-  const automatic = useData(projectList, (list) => list.least ? leastBusy : undefined);
+  const automatic = useData(projectList, (list) => (list.least ? leastBusy : undefined));
   // the slug typed before the dialog folded or shut (newDraft)
   const draftFrom = useData(newFrom);
   const typedSlug = useData(newDraft, (now) => (now.from === draftFrom ? now.slug : ""));
@@ -1333,7 +1346,7 @@ export function NewMission() {
     now?.finish || (now?.step === "new" && !now.failed) ? undefined : now?.pick,
   );
   const destination = () =>
-    pick?.name ? "Lead on " + pick.name : pick?.server ?? "Least busy server";
+    pick?.name ? "Lead on " + pick.name : (pick?.server ?? "Least busy server");
   const uncertain = useData(making, (now) =>
     Boolean(now?.deliveryFailed || (now?.pick && now.step === "new" && now.failed)),
   );
@@ -1399,7 +1412,8 @@ export function NewMission() {
             <p role="status">{destination()}</p>
             {uncertain ? (
               <p>
-                Close and check the menu before trying again. Choose “Put it away” to start a new mission.
+                Close and check the menu before trying again. Choose “Put it away” to start a new
+                mission.
               </p>
             ) : null}
             <MakingSteps />

@@ -16,7 +16,11 @@ export function ServerField({
   return (
     <label className="flex flex-col gap-1.5 text-sm">
       Paseo server
-      <select name="host" defaultValue={initial} onChange={(event) => onPick?.(event.currentTarget.value)}>
+      <select
+        name="host"
+        defaultValue={initial}
+        onChange={(event) => onPick?.(event.currentTarget.value)}
+      >
         <option value="">
           Home
           {servers.self && servers.self.trim().toLowerCase() !== "home" ? " · " + servers.self : ""}

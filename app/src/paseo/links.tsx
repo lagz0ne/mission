@@ -363,7 +363,10 @@ export const paseoLinks = resource({
     const missionPlace = (top: string, url: URL, from: string): Place => {
       // A terminal link with no host from a far agent belongs on that host.
       const away = top === "terminals" && !url.searchParams.get("host") ? hostOf(from) : "";
-      return { kind: "route", to: url.pathname + (away ? hostAdded(url.search, away) : url.search) };
+      return {
+        kind: "route",
+        to: url.pathname + (away ? hostAdded(url.search, away) : url.search),
+      };
     };
 
     /** A path on Mission's own address: Mission's page, Paseo's route, or a file. */
