@@ -177,7 +177,7 @@ board.openAnyway exits{value} faults{} reads{board.making.get} writes{board.maki
 board.order.kept exits{value} faults{} reads{board.order.get} writes{board.order.set} calls{} uses{board.order.file} needs{await,node} tables{} tree{?:(.then .catch) if} own{2} depth{2} reach{0} weight{2}
 board.order.moveMission exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{?,board.order.get} writes{} calls{src/board/order.ts#orderApi/order.set} uses{board.order.view} needs{await,tag:?} tables{} tree{.map ?? .filter .map src/board/order.ts#orderApi/order.set} own{0} depth{1} reach{1} weight{0}
 board.order.moveProject exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{?,board.order.get} writes{} calls{src/board/order.ts#orderApi/order.set} uses{board.order.view} needs{await,tag:?} tables{} tree{.map .filter .map src/board/order.ts#orderApi/order.set} own{0} depth{1} reach{1} weight{0}
-board.order.set exits{value} faults{} reads{} writes{board.order.set} calls{} uses{board.order.file} needs{await,node} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+board.order.set exits{value} faults{} reads{} writes{board.order.set} calls{} uses{board.order.writer} needs{await,given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 board.page.again exits{value} faults{} reads{board.page.tries.get} writes{board.page.tries.update} calls{} uses{} needs{} tables{} tree{.update} own{0} depth{1} reach{0} weight{0}
 board.page.show exits{value} faults{} reads{} writes{board.page.shown.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 board.pickDoerStartModel exits{value} faults{} reads{} writes{board.doerStartModel.update} calls{} uses{} needs{} tables{} tree{.update} own{0} depth{1} reach{0} weight{0}
@@ -1145,4 +1145,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{250} lines{59393}
+outside tests files{250} lines{59417}

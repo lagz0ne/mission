@@ -144,3 +144,30 @@ test("a move: the server keeps the new order in its file, every tab follows, and
   await broken.close();
   rmSync(dir, { recursive: true });
 });
+
+test("two orders at once: the file keeps the newest one, whole", async () => {
+  const dir = mkdtempSync(tmpdir() + "/menu-order-");
+  const kept = orderServer({ env: { APP_STATE_DIR: dir } });
+  const server = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), kept, board.live({ serve: true })],
+  }).ready;
+  const many = Array.from({ length: 60 }, (_, at) => `mission-${at}`);
+  const long = { projects: ["alpha", "beta"], missions: { alpha: many, beta: ["x"] } };
+  const short = { projects: ["beta", "alpha"], missions: { alpha: many.slice(1), beta: ["x"] } };
+
+  const files: unknown[] = [];
+  const said: unknown[] = [];
+  for (let round = 0; round < 200; round += 1) {
+    const [first, last] = round % 2 ? [long, short] : [short, long];
+    await Promise.all([
+      server.run(kept.set, { input: first }),
+      server.run(kept.set, { input: last }),
+    ]);
+    files.push(JSON.parse(readFileSync(dir + "/menu-order.json", "utf8")));
+    said.push(last);
+  }
+
+  expect(files).toEqual(said);
+  await server.close();
+  rmSync(dir, { recursive: true });
+});

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 
 import { capsule, isError, operation, resource, tag } from "@tinkered/core";
 
@@ -27,6 +27,30 @@ const orderFile = resource({
   },
 });
 
+/**
+ * Writes the order to its file: one write at a time, so the newest order is the last one written. A temp file, then a
+ * rename: a reader, or a start after a stop, finds a whole file.
+ */
+const orderWriter = resource({
+  label: "board.order.writer",
+  depends: { file: orderFile },
+  factory: ({ file }) => {
+    let tail: Promise<unknown> = Promise.resolve();
+    const put = async (text: string) => {
+      if (file === null) return;
+
+      await mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true, mode: 0o700 });
+      await writeFile(`${file}.tmp`, text);
+      await rename(`${file}.tmp`, file);
+    };
+    return (text: string) => {
+      const next = tail.then(() => put(text));
+      tail = next.catch(() => undefined);
+      return next;
+    };
+  },
+});
+
 /** The order the file keeps, into the live cell at the start; none, or one that does not read: the empty order. */
 export const keptOrder = operation({
   label: "board.order.kept",
@@ -45,13 +69,10 @@ export const keptOrder = operation({
 export const setOrder = operation({
   label: "board.order.set",
   input: menuOrder,
-  depends: { file: orderFile, order: order.controller },
-  run: async ({ file, order }, { input }) => {
+  depends: { write: orderWriter, order: order.controller },
+  run: async ({ write, order }, { input }) => {
     order.set(input);
-    if (file === null) return input;
-
-    await mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true, mode: 0o700 });
-    await writeFile(file, JSON.stringify(input) + "\n");
+    await write(JSON.stringify(input) + "\n");
     return input;
   },
 });
