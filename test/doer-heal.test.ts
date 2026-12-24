@@ -468,6 +468,20 @@ test("a resume soon after a switch waits as well, and a switch soon after a resu
   expect(w.events).toHaveLength(2);
 });
 
+test("a doer follows the shared strategy: its own harness first, or only, or as before", async () => {
+  for (const [fallback, to] of [[undefined, "other"], ["same-family-first", "claude-2"], ["same-family-only", "claude-2"]] as const) {
+    const w = world();
+    w.cfg.rotation = { accounts: ["claude", "other", "claude-2"], switchAt: 95 };
+    if (fallback) w.cfg.rotationStrategy = { fallback };
+    w.f.installed = ["claude", "other", "claude-2"];
+    w.local.providerBases = async () => ({ other: "codex", "claude-2": "claude" });
+    w.local.providerModes = async () => ({ other: ["auto-review"], claude: ["auto"], "claude-2": ["auto"] });
+    w.local.usage = async () => Object.entries({ claude: 97, other: 5, "claude-2": 50 }).map(([account, usedPct]) => ({ id: account, status: "available", error: "", windows: [{ id: "5h", usedPct, resetsAt: "" }] }));
+    await w.keeper().look();
+    expect([fallback, w.events.map((e) => e.opts.provider)]).toEqual([fallback, [to]]);
+  }
+});
+
 for (const host of ["home", "srv"]) test("two accounts that fail at once move a doer once in ten minutes, over a restart too, and it is said once " + host, async () => {
   const w = world(host), port = host === "home" ? w.local : w.linked, went: string[] = [];
   const swap = port.switchProvider!;

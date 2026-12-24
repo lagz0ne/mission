@@ -1,5 +1,6 @@
 import type { Birth } from "../../shared/first-doer.ts";
 import type { Creation, LaunchStore } from "../../shared/home-launch.ts";
+import type { RotationStrategy } from "../../shared/rotation-strategy.ts";
 // The shapes the mission tools pass around: the config, the host (disk, processes, terminal), the port to Paseo.
 // Types only: the cmd gives the values.
 
@@ -35,6 +36,8 @@ export interface Config {
   /** the accounts a lead may run on, and the used % at which an account counts as out (mission/account-auto-rotation);
    *  none: every lead runs on `lead`, as before */
   rotation?: Rotation;
+  /** "rotationStrategy": how work moves between those accounts (shared/rotation-strategy.ts); none: as before it */
+  rotationStrategy?: RotationStrategy;
   /** "probe": the heartbeat of accounts with no usage read (server/heartbeat.ts); none: the defaults */
   probe?: { beatMs: number; dir: string; cheap: Record<string, { model: string; thinking: string }> };
   /** idle compaction (server/compact.ts): an idle Claude or Codex agent with a big context gets "/compact" before its

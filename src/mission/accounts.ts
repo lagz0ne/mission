@@ -173,13 +173,27 @@ export const accountRooms = operation({
 
 /**
  * The provider a new lead runs on: `lead` with its provider swapped for the account with the most room (its model
- * stays). Accounts the daemon says nothing of come after those with room; out ones last, the first back first. No
+ * stays). bases: what each profile is built on, for a strategy that asks for the same harness. Accounts the daemon says nothing of come after those with room; out ones last, the first back first. No
  * rotation: `lead` as it is. why: what the human should know ("" when nothing).
  */
 export const pickAccount = operation({
   label: "account.pick",
   depends: { accountRooms, cfg },
-  run: (d, { input }: Operation.Ctx<{ lead: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null }>): { provider: string; why: string; fallback?: true } => {
+  run: (d, { input }: Operation.Ctx<{ lead: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string> }>): { provider: string; why: string; fallback?: true } => {
+    const strategy = d.cfg.rotationStrategy?.fallback ?? "configured", rot = d.cfg.rotation;
+    if (rot && strategy !== "configured") {
+      const kind = providerFamily(input.lead, input.bases), slash = input.lead.indexOf("/");
+      const free = (ids: string[]): AccountRoom[] => d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: ids.filter((id) => kind !== null && providerFamily(id, input.bases) === kind) } }).filter((r) => !r.out);
+      // the same harness: the most room first, one that is not known last; then the fallback's, in its order
+      const [best] = free(rot.accounts).sort((p, q) => (q.room ?? -1) - (p.room ?? -1));
+      if (best) return { provider: best.id + (slash === -1 ? "" : input.lead.slice(slash)), why: "" };
+
+      const [next] = free(rot.fallback ?? []);
+      if (next) return { provider: next.id, why: "", fallback: true };
+
+      if (strategy === "same-family-only") return { provider: input.lead, why: kind ? `no ${kind === "claude" ? "Claude" : "Codex"} account has room, and the config allows no other kind: the lead waits` : `the kind of account ${input.lead.split("/")[0] ?? ""} is not known, and the config allows no other kind: the lead waits` };
+    }
+
     const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
     // the first fallback that is not out (the lead's model is another account's: it runs on its own defaults)
     const fallback = d.cfg.rotation?.fallback ?? [];
@@ -245,7 +259,7 @@ export const planMoves = operation({
       if (!from || (lead.status !== "running" && lead.status !== "error" && !LIMIT.test(lead.lastError ?? ""))) return [];
 
       const not = input.not?.[lead.id] ?? [];
-      const picked = d.pickAccount.run({ input: { lead: lead.provider ?? "", usage: input.usage, now: input.now, limits: input.limits, ...(not.length > 0 ? { have: ids.filter((id) => !not.includes(id)) } : {}) } });
+      const picked = d.pickAccount.run({ input: { lead: lead.provider ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, ...(not.length > 0 ? { have: ids.filter((id) => !not.includes(id)) } : {}) } });
       if (picked.why !== "" || picked.provider === from.id) return [];
 
       const until = from.back ? ` until ${from.back}` : "";

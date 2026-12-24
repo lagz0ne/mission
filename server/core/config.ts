@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import type { CodexWatchWord } from "mission-core/codex-watch.ts";
 import { DOER_MODES, startAccounts } from "../../shared/provider-mode.ts";
+import { type RotationStrategy, rotationStrategyOf } from "../../shared/rotation-strategy.ts";
 
 /** The doer cap when the config file names none: claude's auto and codex's auto-review are one level (the lead, 12-22 09:0x). */
 export { DOER_MODES };
@@ -44,6 +45,8 @@ export interface Config {
   mainOnly?: string[];
   /** "rotation": the accounts a lead may run on, and the used % at which one is out (mission/account-auto-rotation) */
   rotation?: { accounts: string[]; switchAt: number; fallback?: string[] };
+  /** "rotationStrategy": how work moves between those accounts (shared/rotation-strategy.ts); none: as before it */
+  rotationStrategy?: RotationStrategy;
   /** "compact": idle compaction (server/compact.ts); none: no compaction */
   compact?: CompactWord;
   /** "codexWatch": the Codex usage watch (server/codex-watch.ts); none: no watch */
@@ -259,6 +262,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     worktrees: worktreesOf(raw.worktrees),
     mainOnly: mainOnlyOf(raw.worktrees),
     ...rotationOf(raw.rotation),
+    ...rotationStrategyOf(raw.rotationStrategy),
     ...compactOf(raw.compact),
     ...codexWatchOf(raw.codexWatch),
     ...probeOf(raw.probe),

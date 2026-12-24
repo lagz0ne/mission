@@ -1,0 +1,96 @@
+// The strategy of the account rotation ("rotationStrategy" in the config, shared/rotation-strategy.ts): one word for the
+// leads, their doers (test/doer-heal.test.ts) and the Project chat. With none, or a field it does not know, all is as before.
+import { expect, test } from "bun:test";
+
+import { exits } from "@tinkered/cli/test";
+import { capsule, createScope, operation } from "@tinkered/core";
+
+import { accountMemory } from "../../server/account-memory.ts";
+import { keepAccounts } from "../../server/rotation.ts";
+import { type RotationStrategy, rotationStrategyOf, STRATEGY } from "../../shared/rotation-strategy.ts";
+import { pickAccount } from "../../src/mission/accounts.ts";
+import { cfg } from "../../src/mission/deps.ts";
+import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/types.ts";
+
+const NOW = Date.parse("2026-12-24T09:00:00Z");
+const pick = operation({ label: "test.pick", depends: { pickAccount }, run: ({ pickAccount }, { input }: { input: { lead: string; usage: PortUsage[]; now: number; bases?: Record<string, string>; have?: string[] } }) => pickAccount.run({ input }) });
+const probe = capsule({ label: "strategy-probe", config: { cfg }, exports: { pick } });
+const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/opus", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
+  checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {} };
+const BASES = { work: "claude", spare: "claude", gpt: "codex", "gpt-2": "codex" };
+const use = (o: Record<string, number>): PortUsage[] => Object.entries(o).map(([id, usedPct]) => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct, resetsAt: "" }] }));
+const rotation = { accounts: ["claude", "work", "gpt"], switchAt: 95, fallback: ["gpt-2", "spare"] };
+
+async function picked(fallback: RotationStrategy["fallback"], lead: string, usage: PortUsage[], bases: Record<string, string> | undefined = BASES) {
+  const p = probe({ cfg: { ...base, rotation, ...(fallback ? { rotationStrategy: { fallback } } : {}) } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const out = await live.run(p.pick, { input: { lead, usage, now: NOW, bases } });
+  await live.close();
+  return out;
+}
+
+test("the same kind first: its account with the most room, then its own in the fallback, then the list as configured", async () => {
+  const rooms = use({ claude: 99, work: 60, gpt: 5, "gpt-2": 5, spare: 5 });
+  expect(await picked("same-family-first", "claude/opus", rooms)).toEqual({ provider: "work/opus", why: "" });
+  expect(await picked("same-family-first", "gpt/astra", rooms)).toEqual({ provider: "gpt/astra", why: "" });
+  const full = use({ claude: 99, work: 99, gpt: 5, "gpt-2": 5, spare: 5 });
+  expect(await picked("same-family-first", "claude/opus", full)).toEqual({ provider: "spare", why: "", fallback: true });
+  const none = use({ claude: 99, work: 99, gpt: 5, "gpt-2": 5, spare: 99 });
+  expect(await picked("same-family-first", "claude/opus", none)).toEqual(await picked(undefined, "claude/opus", none));
+  expect((await picked("same-family-first", "claude/opus", none)).provider).toStartWith("gpt");
+});
+
+test("only the same kind: it waits when that kind is out, and when its kind is not known", async () => {
+  const none = use({ claude: 99, work: 99, gpt: 5, "gpt-2": 5, spare: 99 });
+  expect(await picked("same-family-only", "claude/opus", none)).toEqual({ provider: "claude/opus", why: "no Claude account has room, and the config allows no other kind: the lead waits" });
+  expect((await picked("same-family-only", "kimi/x", none)).why).toContain("the kind of account kimi is not known");
+  expect(await picked("same-family-only", "claude/opus", use({ claude: 99, work: 10 }))).toEqual({ provider: "work/opus", why: "" });
+});
+
+test("no strategy, configured, and profiles whose base is not known: the pick of before", async () => {
+  for (const usage of [use({ claude: 99, work: 60, gpt: 5 }), use({ claude: 99, work: 99, gpt: 99, "gpt-2": 5 }), use({ claude: 99, work: 99, gpt: 99, "gpt-2": 99, spare: 99 })]) {
+    const before = await picked(undefined, "claude/opus", usage, undefined);
+    expect(await picked("configured", "claude/opus", usage)).toEqual(before);
+    if (usage[0]) expect(await picked("same-family-first", "work/opus", usage, {})).toEqual(await picked(undefined, "work/opus", usage, {}));
+  }
+});
+
+test("the config word: known values are kept, another one is named and keeps what was before", () => {
+  expect(rotationStrategyOf(undefined)).toEqual({});
+  expect(rotationStrategyOf([])).toEqual({});
+  expect(rotationStrategyOf({})).toEqual({});
+  expect(rotationStrategyOf({ fallback: "same-family-first", recover: "stay" })).toEqual({ rotationStrategy: { fallback: "same-family-first", recover: "stay" } });
+  expect(rotationStrategyOf({ fallback: "ask", running: "after-turn", recover: "return-after-turn" })).toEqual({ rotationStrategy: { running: "after-turn", unknown: ["fallback", "recover"] } });
+  expect(STRATEGY.recover).toEqual(["stay"]);
+});
+
+/** A daemon with one lead, or the Project chat (the lead of <project>/reporter), on an account that is out. */
+function daemon(strategy: unknown, mission: string) {
+  const said: string[] = [], went: string[] = [], waits: Record<string, number | "unknown">[] = [];
+  const a = { id: "lead", title: null, createdAt: "", updatedAt: "", status: "error", busy: false, lastError: "", workspaceId: "w", cwd: "/x", background: false, labels: { role: "lead", project: "p", mission }, metadata: {}, provider: "claude", model: "opus", mode: "auto" } as unknown as PortAgent;
+  const usage = { claude: 99, work: 60, gpt: 5 };
+  const port = { agents: async () => [structuredClone(a)], usage: async () => use(usage), providers: async () => ["claude", "work", "gpt"], providerBases: async () => BASES, providerModes: async () => ({}),
+    switchProvider: async (_id: string, to: { provider: string }) => { went.push(to.provider); } } as unknown as PaseoPort;
+  const keeper = keepAccounts({ cfg: { ...base, rotation: { accounts: ["claude", "work", "gpt"], switchAt: 95 }, ...rotationStrategyOf(strategy) }, memory: accountMemory(() => NOW), now: () => NOW, everyMs: 0,
+    say: (l) => { said.push(l); }, waits: (w) => { waits.push(w); }, ports: async () => ({ ports: [{ name: "home", id: "home", port }], close: async () => {} }) });
+  return { keeper, said, went, waits, usage };
+}
+
+test("a lead and the Project chat follow the strategy; with none they go where the most room is", async () => {
+  for (const mission of ["m", "reporter"]) {
+    for (const [strategy, to] of [[undefined, "gpt"], [{ fallback: "ask" }, "gpt"], [{ fallback: "same-family-first" }, "work"], [{ fallback: "same-family-only" }, "work"]] as const) {
+      const d = daemon(strategy, mission);
+      await d.keeper.look(); await d.keeper.look();
+      expect([mission, strategy, d.went]).toEqual([mission, strategy, [to]]);
+      expect(d.said.filter((l) => l.includes("rotationStrategy: fallback not known here"))).toHaveLength(strategy?.fallback === "ask" ? 1 : 0);
+    }
+  }
+});
+
+test("a lead that may only go to its own kind is shown as waiting while another kind has room", async () => {
+  const d = daemon({ fallback: "same-family-only" }, "m");
+  d.usage.work = 99;
+  await d.keeper.look();
+  expect(d.went).toEqual([]);
+  expect(d.waits.at(-1)).toEqual({ "p/m": "unknown" });
+});

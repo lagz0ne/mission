@@ -21,6 +21,7 @@ import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
 import { namesFileAt, portArgvOf } from "../server/names-file.ts";
+import { rotationStrategyOf } from "../shared/rotation-strategy.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config, Host } from "../src/mission/types.ts";
@@ -117,6 +118,7 @@ const base: Config = {
   mediatorWindow: typeof mediatorWindow === "number" ? mediatorWindow : 10,
   // the accounts a lead may run on (mission/account-auto-rotation); none: every lead on `lead`
   ...rotationOf(raw.rotation),
+  ...rotationStrategyOf(raw.rotationStrategy),
   // "workTools" and "logins" (the human's 12-22 design through mission/app): read only; migrate's preflight uses them
   ...workToolsOf(raw.workTools),
   ...loginsOf(raw.logins),

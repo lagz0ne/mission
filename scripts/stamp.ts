@@ -17,6 +17,7 @@ export function stampOf(root = ROOT): string {
   h.update("shared/names.ts\0").update(readFileSync(join(root, "shared", "names.ts"))).update("\0");
   h.update("server/names-file.ts\0").update(readFileSync(join(root, "server", "names-file.ts"))).update("\0");
   h.update("shared/provider-mode.ts\0").update(readFileSync(join(root, "shared", "provider-mode.ts"))).update("\0");
+  h.update("shared/rotation-strategy.ts\0").update(readFileSync(join(root, "shared", "rotation-strategy.ts"))).update("\0");
   h.update("shared/doer-slots.ts\0").update(readFileSync(join(root, "shared", "doer-slots.ts"))).update("\0");
   h.update("shared/doer-brief.ts\0").update(readFileSync(join(root, "shared", "doer-brief.ts"))).update("\0");
   h.update("shared/project-chat.ts\0").update(readFileSync(join(root, "shared", "project-chat.ts"))).update("\0");

@@ -95,11 +95,13 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // the accounts a turn found out, until their reset, as the memory keeps them
   const outOn = (name: string, key: string, found: Limit[], accounts: string[]): Limit[] =>
     memory.limits(key, found, accounts, (l) => o.say?.(`accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`));
+  // the fields of the strategy that do not read, as last said
+  let unread = "";
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
   const lookAt = async (routes: Awaited<ReturnType<KeepAccounts["ports"]>>["ports"], now0: Config, name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
     const swap = port.switchProvider;
     if (!swap) { o.say?.(`accounts: ${name} gives no switch: no rotation there`); return []; }
-    const policy = (c: Config) => JSON.stringify([c.ledgerDir, c.projects, c.rotation, c.doerModes]);
+    const policy = (c: Config) => JSON.stringify([c.ledgerDir, c.projects, c.rotation, c.rotationStrategy, c.doerModes]);
     const approved = policy(now0);
     const [reported, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
     // the probes only report: one that is not kept is said, and the rotation goes on
@@ -135,10 +137,14 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       known = out;
       if (o.waits) {
         // a fallback with room: no lead waits
-        const rooms = await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c) } });
-        if (rooms.length && rooms.every(r => r.out)) {
-          const first = Math.min(...rooms.map(r => Date.parse(r.back)).filter(Number.isFinite));
+        const all = await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c) } });
+        // with a strategy that allows its own harness only, a lead waits for those accounts
+        const only = c.rotationStrategy?.fallback === "same-family-only";
+        if (only || (all.length && all.every(r => r.out))) {
           for (const a of leads) {
+            const rooms = only ? all.filter(r => providerFamily(r.id, bases) === providerFamily(a.provider ?? "", bases)) : all;
+            if (!rooms.length || !rooms.every(r => r.out)) continue;
+            const first = Math.min(...rooms.map(r => Date.parse(r.back)).filter(Number.isFinite));
             const { project, mission } = a.labels;
             if (!project || !mission || a.status === "closed" || a.status === "running") continue;
             if (!rooms.some(r => r.id === a.provider) || (a.status !== "error" && !LIMIT.test(a.lastError ?? ""))) continue;
@@ -236,6 +242,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     // rotation turned off: no account waits any more
     if (c && !c.rotation) o.waits?.({});
     if (!c?.rotation) return [];
+    const unknown = (c.rotationStrategy?.unknown ?? []).join(", ");
+    if (unknown !== unread && unknown !== "") o.say?.(`accounts: rotationStrategy: ${unknown} not known here: what the rotation did before stays for it`);
+    unread = unknown;
     const { ports, close, listed } = await o.ports();
     try {
       const done: Move[] = [];
