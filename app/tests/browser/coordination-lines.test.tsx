@@ -285,3 +285,28 @@ test("a copied coordination followed by my question stays mine, including the se
     await close();
   }
 });
+
+test("a live agent_message carrying coordination shows the lead and only the body", async () => {
+  const { host, emit, close } = await mount(390);
+  try {
+    const text = coord("Check **the build**.");
+    await emit(7, {
+      ...doer,
+      callId: "paseo-agent-message:c7",
+      detail: { ...doer.detail, text },
+      agentMessage: { ...doer.agentMessage, text },
+    });
+
+    const rows = () => host.querySelectorAll<HTMLDetailsElement>("details[data-peer]");
+    await expect.poll(() => rows().length).toBe(4);
+    const row = rows().item(3);
+    expect(row.dataset.peer).toBe("coordination");
+    expect(row.querySelector("[data-peer-from]")?.textContent).toBe("alpha/muke-zamur");
+    sameRow(row, rows().item(2));
+    await act(async () => row.querySelector("summary")?.click());
+    expect(row.querySelector("strong")?.textContent).toBe("the build");
+    expect(row.textContent).not.toContain("Coordination from the lead of");
+  } finally {
+    await close();
+  }
+});

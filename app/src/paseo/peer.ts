@@ -192,6 +192,15 @@ export const peerOf = resource({
   factory: ({ peerCall, peerMail, peerSent }) => {
     const fromText = (text: string) =>
       mailHead.test(text) ? peerMail.run({ input: text }) : peerSent.run({ input: text });
+    const call = (item: Call): Peer | undefined => {
+      if (!peerCalls.has(item.name)) return undefined;
+      const peer = peerCall.run({ input: item });
+      if (item.name === "agent_message") {
+        const sent = fromText(peer.notes[0]?.text ?? "");
+        if (sent?.kind === "coordination") return sent;
+      }
+      return { kind: callKinds[item.name] ?? item.name, ...peer };
+    };
     const message = (item: Extract<Line["item"], { type: "user_message" }>) => {
       if (item.clientMessageId?.startsWith(humanMessagePrefix)) return undefined;
       if (item.messageId?.startsWith(humanMessagePrefix)) return undefined;
@@ -206,11 +215,7 @@ export const peerOf = resource({
     return {
       fromText,
       of: (item: Line["item"]): Peer | undefined => {
-        if (item.type === "tool_call") {
-          return peerCalls.has(item.name)
-            ? { kind: callKinds[item.name] ?? item.name, ...peerCall.run({ input: item }) }
-            : undefined;
-        }
+        if (item.type === "tool_call") return call(item);
         return item.type === "user_message" ? message(item) : undefined;
       },
     };
