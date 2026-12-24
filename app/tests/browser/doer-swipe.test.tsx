@@ -240,3 +240,41 @@ test("reduced motion: the doer's screen holds still under the finger and goes at
   await expect.poll(() => doer(element), { timeout: 100, interval: 10 }).toBeNull();
   expect(strip(element).hasAttribute("data-menu")).toBe(false);
 });
+
+test("a touch target that disappears mid-swipe leaves both chats in place", async () => {
+  const { element, pairNow } = await open();
+  const work = doer(element)?.querySelector("[data-working]");
+  if (!work) throw new Error("no working line");
+
+  await press(work, [45, 720], [235, 720]);
+  expect(doer(element)?.hasAttribute("data-sliding")).toBe(true);
+  pairNow({ pair: "idle" }, { pair: { status: "idle", at: "2026-12-24T00:00:00Z" } });
+  await expect.poll(() => work.isConnected).toBe(false);
+  lift(work);
+  expect(doer(element)?.style.transform).toBe("");
+  expect(doer(element)?.hasAttribute("data-sliding")).toBe(false);
+
+  const text = doerText(element);
+  await press(text, [310, 400], [135, 400]);
+  expect(strip(element).hasAttribute("data-sliding")).toBe(true);
+  pairNow({ pair: "idle" }, {});
+  await expect.poll(() => doer(element)).toBeNull();
+  lift(text);
+  expect(strip(element).hasAttribute("data-sliding")).toBe(false);
+  expect(element.querySelector<HTMLElement>("[data-chat-pane]")?.style.transform).toBe("");
+  expect(element.querySelector<HTMLElement>("[data-lead-chat]")?.inert).toBe(false);
+});
+
+test("dragging the doer back past the starting point cancels the swipe", async () => {
+  const { element } = await open();
+  const text = doerText(element);
+  await press(text, [50, 400], [240, 400]);
+  text.dispatchEvent(
+    new TouchEvent("touchmove", { bubbles: true, touches: [finger(text, 15, 400)] }),
+  );
+  lift(text);
+
+  await expect.poll(() => doer(element)?.hasAttribute("data-sliding")).toBe(false);
+  expect(doer(element)?.style.transform).toBe("");
+  expect(strip(element).hasAttribute("data-menu")).toBe(false);
+});

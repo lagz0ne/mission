@@ -79,12 +79,11 @@ export const swipe = resource({
 
     // The OS can take a gesture (including the native edge swipe). Leave the
     // page at its origin, or at the existing menu position, without navigating.
-    const cancel = (event: TouchEvent<HTMLElement>) => {
+    const cancel = (node: HTMLElement) => {
       const done = touch;
       touch = null;
       if (done?.axis !== "x") return;
 
-      const node = event.currentTarget;
       const screen = node.hasAttribute("data-under") ? node.nextElementSibling : node;
       if (!(screen instanceof HTMLElement)) return;
 
@@ -101,6 +100,29 @@ export const swipe = resource({
       screen.toggleAttribute("data-moved", open);
       screen.removeAttribute("data-sliding");
     };
+
+    // A working chip or archived doer can disappear mid-drag. The last event goes
+    // to the original target, but no longer bubbles to the strip.
+    const watchTarget = ({ target, currentTarget }: TouchEvent<HTMLElement>) => {
+      const started = touch;
+      if (!started || !(target instanceof Element)) return;
+
+      const finish = () => {
+        target.removeEventListener("touchend", finish);
+        target.removeEventListener("touchcancel", finish);
+        if (touch === started && !target.isConnected) cancel(currentTarget);
+      };
+      target.addEventListener("touchend", finish);
+      target.addEventListener("touchcancel", finish);
+    };
+
+    // A reversal stays with the same pane, but cannot count the old distance.
+    const distance = (move: Touch, dx: number, toward: number) => {
+      if (move.axis !== "x") return null;
+      if (Math.sign(dx) === toward && toward !== 0) return dx;
+      return move.pane ? 0 : null;
+    };
+
     return {
       target(path: string, server?: string, home: "missions" | "chats" = "missions") {
         if (server && path.startsWith("/hosts/") && path.includes("/a/")) {
@@ -111,10 +133,10 @@ export const swipe = resource({
         if (home === "chats") return { to: "/chats", name: "chats" } as const;
         return parent ?? ({ to: "/", name: "missions" } as const);
       },
-      cancel,
+      cancel: (event: TouchEvent<HTMLElement>) => cancel(event.currentTarget),
       begin: (event: TouchEvent<HTMLElement>) => {
         const finger = event.touches[0];
-        if (event.touches.length !== 1) return cancel(event);
+        if (event.touches.length !== 1) return cancel(event.currentTarget);
         const inner = event.target instanceof Element ? event.target.closest(own) : null;
 
         // a part between the finger and the surface that scrolls sideways (a carousel of pictures, a wide table) keeps
@@ -145,6 +167,7 @@ export const swipe = resource({
                 pane: null,
               }
             : null;
+        watchTarget(event);
       },
 
       move: (event: TouchEvent<HTMLElement>) => {
@@ -180,13 +203,13 @@ export const swipe = resource({
         const dy = finger.clientY - touch.y;
         const sideways = Math.abs(dx) > Math.abs(dy) * 1.5;
         touch.axis ??= Math.hypot(dx, dy) < 10 ? null : sideways ? "x" : "y";
-        // sideways, and toward the side it may go (one key, so one test)
-        if (`${touch.axis} ${Math.sign(dx)}` !== `x ${toward}`) return touch.pane !== null;
+        const shift = distance(touch, dx, toward);
+        if (shift === null) return false;
 
-        touch.dx = dx;
+        touch.dx = shift;
         touch.pane = pane;
         pane.style.transition = "none";
-        pane.style.transform = `translate3d(${dx}px, 0, 0)`;
+        pane.style.transform = `translate3d(${shift}px, 0, 0)`;
         event.currentTarget.toggleAttribute("data-sliding", true);
         return true;
       },
