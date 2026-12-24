@@ -294,11 +294,32 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     }),
     // a queued item's id is its messageId (withdraw and promote take it); a delivered one is a user_message in the timeline.
     // Not found proves nothing: the caller keeps holding.
-    messageSeen: (id, messageId) => as("Failed to look for the message", async () => {
-      const q = await c.listAgentQueue(id);
-      if (Array.isArray(q.items) && q.items.some((i: any) => i?.id === messageId)) return true;
-      const t = await c.fetchAgentTimeline(id, { direction: "tail", limit: 200, projection: "projected" });
-      return (t.entries ?? []).some((e: any) => e.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId));
+    // The queue and the timeline are read independently: either one proves it; a miss in one that read is not proof.
+    // The timeline is paged back to before the intent (since, with an hour's allowance for clock skew), or its start.
+    messageSeen: (id, messageId, since) => as("Failed to look for the message", async () => {
+      const inQueue = async () => {
+        const q = await c.listAgentQueue(id);
+        return Array.isArray(q.items) && q.items.some((i: any) => i?.id === messageId);
+      };
+      const inTimeline = async () => {
+        const floor = since ? Date.parse(since) - 3600e3 : NaN;
+        let page = await c.fetchAgentTimeline(id, { direction: "tail", limit: 200, projection: "projected" });
+        for (const epoch = page.epoch; ;) {
+          const entries: any[] = page.entries ?? [];
+          if (entries.some(e => e.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId))) return true;
+          const oldest = Date.parse(entries[0]?.timestamp ?? "");
+          if (!page.hasOlder || !page.startCursor || (Number.isFinite(floor) && Number.isFinite(oldest) && oldest < floor)) return false;
+          const cursor = page.startCursor;
+          page = await c.fetchAgentTimeline(id, { direction: "before", cursor, limit: 200, projection: "projected" });
+          // A reset history cannot show what was before it; stop rather than loop.
+          if (page.epoch !== epoch || page.staleCursor || page.reset ||
+            (page.startCursor && page.startCursor.seq >= cursor.seq)) return false;
+        }
+      };
+      const [q, t] = await Promise.allSettled([inQueue(), inTimeline()]);
+      if ((q.status === "fulfilled" && q.value) || (t.status === "fulfilled" && t.value)) return true;
+      if (q.status === "rejected" && t.status === "rejected") throw t.reason;
+      return false;
     }),
     // the tail of an agent's timeline, each item's kind and time (idle compaction: when the model last answered)
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () =>

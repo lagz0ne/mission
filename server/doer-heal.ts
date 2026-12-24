@@ -159,7 +159,7 @@ export async function observeRecovery(c: Config, host: string, port: PaseoPort, 
         if (launchStore.read(pending) !== text) return true;
         const rows = (await port.agents("all")).filter(r => r.id === a.id), fresh = rows.length === 1 ? rows[0]! : undefined;
         const ok = !!fresh && born(fresh) && fresh.status !== "archived" && binding(fresh, host) === record.binding && (resume
-          ? !!port.messageSeen && await port.messageSeen(a.id, record.event) === true
+          ? !!port.messageSeen && await port.messageSeen(a.id, record.event, typeof record.at === "string" ? record.at : undefined) === true
           : !!record.target && fresh.provider === record.target && fresh.mode === record.mode);
         if (ok) {
           finish(marker, true);
@@ -201,7 +201,8 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
   const all = await snapshot(), a = find(all), task = assignment(c, a, all, read());
   if (!task) return;
   const event = hash([key, host, id, a.createdAt, a.provider, a.workspaceId,
-    a.status === "running" ? turn(a) : [a.updatedAt, a.lastError]]);
+    // An out episode ends when a turn takes a message; a refreshed update time alone is the same episode.
+    a.status === "running" ? turn(a) : [a.lastError, a.lastUserMessageAt ?? null]]);
   const sent = () => {
     if (launchStore.read(marker + ".tmp") !== null) return true;
     const receipt = launchStore.read(marker);

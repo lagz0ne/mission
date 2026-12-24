@@ -344,3 +344,70 @@ test("the daemon port finds a resume by message id in the queue or the timeline,
   entries.push({ item: { type: "user_message", messageId: "m1" } });
   expect(await p.messageSeen!(id, "m1")).toBe(true);
 });
+
+for (const reset of ["epoch", "derived"]) test("a confirmed resume is not sent again for the same out episode when only updatedAt moves (" + reset + ")", async () => {
+  const w = world(), ids: string[] = [], seen = new Set<string>();
+  w.f.full = false; w.f.target = 100;
+  const error = reset === "epoch" ? "usage limit reached|" + (now / 1000 - 5) : "usage limit reached";
+  Object.assign(w.a, { status: "error", busy: false, lastError: error, updatedAt: new Date(now - 6 * 3600e3).toISOString() },
+    reset === "epoch" ? { lastUserMessageAt: new Date(now - 7 * 3600e3).toISOString() } : {});
+  w.local.send = async (_to: string, _text: string, how: any) => { ids.push(how.messageId); seen.add(how.messageId); throw new Error("timeout"); };
+  (w.local as any).messageSeen = async (_id: string, m: string) => seen.has(m);
+  await w.keeper().look();
+  expect(ids).toHaveLength(1);
+  await w.keeper().look();
+  expect(w.logs.some(s => s.includes("resume confirmed"))).toBe(true);
+  // Same error, queue empty, only the update time moves (a status refresh, not a new episode).
+  w.a.updatedAt = new Date(now - 5 * 3600e3).toISOString();
+  await w.keeper().look();
+  w.a.updatedAt = new Date(now - 4 * 3600e3).toISOString();
+  await w.keeper().look();
+  expect(ids).toHaveLength(1);
+  // A turn that took a message and ran out again is a new episode: one more resume once there is room.
+  w.a.lastUserMessageAt = new Date(now - 5.6 * 3600e3).toISOString();
+  w.a.updatedAt = new Date(now - 5.5 * 3600e3).toISOString();
+  await w.keeper().look();
+  await w.keeper().look();
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(2);
+});
+
+test("the timeline is paged back to the intent time, so an older delivered resume is still found", async () => {
+  const { portOn } = await import("../server/daemon-port.ts");
+  const since = new Date(now - 3 * 3600e3).toISOString();
+  // 600 entries, 200 a page, newest last; the resume is the oldest entry of the oldest page.
+  const all = Array.from({ length: 600 }, (_, i) => ({ seq: i + 1, timestamp: new Date(now - 2 * 3600e3 + i * 1000).toISOString(),
+    item: i === 0 ? { type: "user_message", messageId: "m1" } : { type: "assistant_message", text: "x" } }));
+  const calls: any[] = [];
+  const page = (end: number) => {
+    const entries = all.slice(Math.max(0, end - 200), end);
+    return { epoch: "e", entries, hasOlder: end - 200 > 0, startCursor: entries.length ? { epoch: "e", seq: entries[0]!.seq } : null };
+  };
+  const p = portOn({ listAgentQueue: async () => ({ held: false, items: [] }), fetchAgentTimeline: async (_id: string, o: any) => {
+    calls.push(o);
+    return page(o.direction === "tail" ? all.length : o.cursor.seq - 1);
+  } });
+  expect(await p.messageSeen!(id, "m1", since)).toBe(true);
+  expect(calls.length).toBe(3);
+  expect(await p.messageSeen!(id, "absent", since)).toBe(false);
+  // Paging stops once a page is older than the intent (less an hour for clock skew).
+  calls.length = 0;
+  expect(await p.messageSeen!(id, "absent", new Date(now - 2 * 3600e3 + 590 * 1000 + 3600e3).toISOString())).toBe(false);
+  expect(calls.length).toBe(1);
+});
+
+test("queue and timeline are read independently; either proves delivery, a single failure is no proof", async () => {
+  const { portOn } = await import("../server/daemon-port.ts");
+  let queue: any = Error("queue down"), timeline: any = [{ timestamp: at, item: { type: "user_message", messageId: "m1" } }];
+  const p = portOn({
+    listAgentQueue: async () => { if (queue instanceof Error) throw queue; return { held: false, items: queue }; },
+    fetchAgentTimeline: async () => { if (timeline instanceof Error) throw timeline; return { epoch: "e", entries: timeline, hasOlder: false, startCursor: null }; },
+  });
+  expect(await p.messageSeen!(id, "m1")).toBe(true);
+  expect(await p.messageSeen!(id, "m2")).toBe(false);
+  queue = [{ id: "m2" }]; timeline = Error("timeline down");
+  expect(await p.messageSeen!(id, "m2")).toBe(true);
+  expect(await p.messageSeen!(id, "m1")).toBe(false);
+  queue = Error("queue down");
+  await expect(p.messageSeen!(id, "m1")).rejects.toThrow();
+});
