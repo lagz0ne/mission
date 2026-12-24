@@ -10,6 +10,7 @@ import { createRoot as preactRoot } from "preact/compat/client";
  */
 const due: (() => void)[] = [];
 let queued = false;
+
 const flush = () => {
   queued = false;
   for (const run of due.splice(0)) run();
@@ -29,7 +30,7 @@ options.requestAnimationFrame = (run) => {
 export function createRoot(container: Element | DocumentFragment) {
   const root = preactRoot(container);
   return {
-    render: root.render,
+    render: (children: Parameters<typeof root.render>[0]) => root.render(children),
     unmount: () => {
       root.unmount();
       flush();
