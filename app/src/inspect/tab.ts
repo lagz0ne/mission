@@ -1,4 +1,5 @@
 import { operation, resource } from "@tinkered/core";
+import { Fragment, Suspense } from "react";
 import { z } from "zod/mini";
 
 import { book } from "./book";
@@ -130,32 +131,51 @@ export const hooksOf = operation({
   },
 });
 
-/** One fiber: its component's name, and its row when the name has `filter` in it (with props and hooks if a filter). */
+/**
+ * The same of a Preact node: its component (`__c`) keeps its hooks (`__H`) as a list (`__`), each with its value
+ * (`__`). A state hook is the one that knows its component; its value is the state and its setter.
+ */
+export const preactHooksOf = operation({
+  label: "inspect.react.preactHooks",
+  input: z.object({ node: z.unknown() }),
+  run: (_, { input }) => {
+    const component = Object(Reflect.get(Object(input.node), "__c"));
+    const list: unknown = Reflect.get(Object(Reflect.get(component, "__H")), "__");
+    if (!Array.isArray(list)) return [];
+
+    return list.slice(0, 30).map((one: unknown): unknown => {
+      const value: unknown = Reflect.get(Object(one), "__");
+      return Array.isArray(value) && "__c" in Object(one) ? value[0] : value;
+    });
+  },
+});
+
+/** One fiber, or one Preact node (its children are its `__k`): its component's name, and its row when the name has
+ * `filter` in it (with props and hooks if a filter). Preact's own Fragment and Suspense are functions: no name. */
 export const fiberOf = operation({
   label: "inspect.react.fiber",
   input: z.object({ fiber: z.unknown(), depth: z.number(), filter: z.string() }),
-  depends: { nameOf, hooksOf },
-  run: async ({ nameOf, hooksOf }, { input }) => {
+  depends: { nameOf, hooksOf, preactHooksOf },
+  run: async ({ nameOf, hooksOf, preactHooksOf }, { input }) => {
     const at = Object(input.fiber);
-    const name = await nameOf.run({ input: { type: Reflect.get(at, "type") } });
-    const shown = name !== "" && name.includes(input.filter);
-    const row = !shown
-      ? null
-      : input.filter === ""
-        ? { depth: input.depth, name }
-        : {
-            depth: input.depth,
-            name,
-            props: Reflect.get(at, "memoizedProps"),
-            hooks: await hooksOf.run({ input: { fiber: at } }),
-          };
-    return { name, row };
+    const type: unknown = Reflect.get(at, "type");
+    const own = type === Fragment || type === Suspense;
+    const name = own ? "" : await nameOf.run({ input: { type } });
+    if (name === "" || !name.includes(input.filter)) return { name, row: null };
+    if (input.filter === "") return { name, row: { depth: input.depth, name } };
+
+    const [props, hooks] =
+      "__k" in at
+        ? [Reflect.get(at, "props"), preactHooksOf.run({ input: { node: at } })]
+        : [Reflect.get(at, "memoizedProps"), hooksOf.run({ input: { fiber: at } })];
+    return { name, row: { depth: input.depth, name, props, hooks: await hooks } };
   },
 });
 
 /**
- * React's tree, from the root's fiber (as React DevTools reads it): every component by name and depth; with a
- * `filter`, the components whose name has it, with their props and each hook's state.
+ * React's tree, from the root's fiber (as React DevTools reads it), or Preact's, from the node its root keeps on the
+ * container (`__k`): every component by name and depth; with a `filter`, the components whose name has it, with their
+ * props and each hook's state.
  */
 export const reactOf = operation({
   label: "inspect.react",
@@ -165,9 +185,9 @@ export const reactOf = operation({
     const root = Object(document.getElementById("app"));
     const key = Object.keys(root).find((one) => one.startsWith("__reactContainer$")) ?? "";
     // the container keeps the root's first fiber; the tree on screen hangs from the root's current one
-    const first = Reflect.get(Object(Reflect.get(Object(Reflect.get(root, key)), "stateNode")), "current");
+    const current = Reflect.get(Object(Reflect.get(Object(Reflect.get(root, key)), "stateNode")), "current");
     const rows: unknown[] = [];
-    const stack: [unknown, number][] = [[first, 0]];
+    const stack: [unknown, number][] = [[Reflect.get(root, "__k") ?? current, 0]];
 
     while (stack.length > 0 && rows.length < 600) {
       const [fiber, depth] = stack.pop() ?? [null, 0];
@@ -176,7 +196,12 @@ export const reactOf = operation({
 
       const seen = await fiberOf.run({ input: { fiber: at, depth, filter: input.filter } });
       if (seen.row) rows.push(seen.row);
-      stack.push([Reflect.get(at, "sibling"), depth], [Reflect.get(at, "child"), depth + Number(seen.name !== "")]);
+
+      const under = depth + Number(seen.name !== "");
+      const kids: unknown = Reflect.get(at, "__k");
+      if (Array.isArray(kids)) {
+        stack.push(...kids.toReversed().map((kid: unknown): [unknown, number] => [kid, under]));
+      } else stack.push([Reflect.get(at, "sibling"), depth], [Reflect.get(at, "child"), under]);
     }
     return summary.run({ input: { value: rows, depth: input.filter === "" ? 2 : 5 } });
   },
