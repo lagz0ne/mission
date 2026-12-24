@@ -909,7 +909,10 @@ const KEPT_MS = 7 * 24 * 60 * 60_000;
 /** A refused sign-in, as a probe says it: it keeps its own words. */
 const refusedProbe = /^request failed: status (401|403)$/;
 
-/** The servers of one read: each one's name by its id, the ones that answered, and the linked ones that did not. */
+/**
+ * The servers of one read: each one's name by its id, the ones that answered, and the linked ones that did not. listed:
+ * the list of linked servers was read; else any of them may hold a login.
+ */
 export const serversOf = operation({
   label: "paseo.accounts.book.servers",
   run: (
@@ -931,7 +934,7 @@ export const serversOf = operation({
     const answered = new Set(read.filter((one) => one.note === "").map((one) => one.server));
     const asked = [...read, ...hosts.filter((one) => one.enabled)].map((one) => one.server);
     const silent = new Set(asked.filter((one) => !answered.has(one)));
-    return { names, answered, silent };
+    return { names, answered, silent, listed: directory !== undefined };
   },
 });
 
@@ -939,7 +942,8 @@ type Servers = ReturnType<typeof serversOf.run>;
 
 /**
  * Why no server shows a token now. The servers that had it last and did not answer; else any server that did not
- * answer (the token may be there: Mission does not say it is nowhere); else it is on no machine.
+ * answer (the token may be there: Mission does not say it is nowhere), also when the list of them did not come; else
+ * it is on no machine.
  */
 export const missedWhy = operation({
   label: "paseo.accounts.book.missed",
@@ -947,12 +951,11 @@ export const missedWhy = operation({
     _,
     { input: { had, servers } }: { input: { had: readonly string[]; servers: Servers } },
   ): RoomMissed => {
-    const { names, answered, silent } = servers;
+    const { names, answered, silent, listed } = servers;
     const known = [...new Set(had)].filter((one) => names.has(one) && !answered.has(one));
-    const out = known.length ? known : [...silent];
-    return out.length
-      ? { kind: "silent", servers: out.map((one) => names.get(one) ?? one).join(", ") }
-      : { kind: "nowhere" };
+    const out = (known.length ? known : [...silent]).map((one) => names.get(one) ?? one);
+    if (!out.length && !listed) out.push("The linked servers");
+    return out.length ? { kind: "silent", servers: out.join(", ") } : { kind: "nowhere" };
   },
 });
 

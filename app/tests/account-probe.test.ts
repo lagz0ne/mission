@@ -107,9 +107,12 @@ async function side() {
       ? new Promise((done) => hung.add(() => done(null)))
       : null;
   const box = { serverId: "srv_a", label: "Box A", status: "online", enabled: true };
+  // the link's list of hosts, failing while a test says so
+  const listed = { fails: false };
   const directory = { self: { serverId: "home", label: "Home" }, hosts: [box] };
   // the answers that come before the server's own: the host list, and a config that does not read
   const before = (method: string, server: string) => {
+    if (method === "listHosts" && listed.fails) throw new Error("the line dropped");
     if (method === "listHosts") return directory;
     if (method === "getDaemonConfig" && garbled.has(server)) return { config: "not a config" };
     return null;
@@ -193,6 +196,7 @@ async function side() {
     garbled,
     /** the host, as this daemon lists it */
     box,
+    listed,
     file: `${state}/account-probes.json`,
     probe: (server: string, provider: string) =>
       scope.run(accountProbe, { input: { server, provider } }),
@@ -489,6 +493,27 @@ test("a server that does not answer: its login keeps its last number and time, a
     book = await made.book();
     expect(book.kept).toBeUndefined();
     expect(book.logins.find((one) => one.key === keyOf("tok-test-h"))?.room).toEqual(last);
+  } finally {
+    await made.close();
+  }
+});
+
+test("the link's list of hosts fails: Mission does not say that a token is on no machine", async () => {
+  const made = await side();
+  try {
+    made.replies["tok-test-h"] = { status: 200, headers: unified(0.3, 0.1) };
+    await made.probe("srv_a", "tokH");
+    await made.book();
+
+    // one failed read: no host is known now, so none answered that it has no such token
+    made.listed.fails = true;
+    const kept = async () => (await made.book()).kept;
+    const silent = { kind: "silent", servers: "The linked servers" };
+    const login = { key: keyOf("tok-test-h"), name: "tokH", room: { ...last, missed: silent } };
+    expect(await kept()).toEqual([login]);
+
+    made.listed.fails = false;
+    expect(await kept()).toBeUndefined();
   } finally {
     await made.close();
   }
