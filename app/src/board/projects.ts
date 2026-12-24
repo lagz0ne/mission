@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import { bridge } from "@/paseo/bridge";
 
 import { board } from "./index";
-import { editDraft } from "./new-draft";
+import { editDraft, newDraft } from "./new-draft";
 import { projectList } from "./project-list";
 
 // A new project from Mission (the human, 12-13: "We'll need to be able to create new project ... Make use of what's
@@ -70,9 +70,11 @@ export const makeProject = operation({
     place: placeProject,
     add: board.api["project.add"],
     list: projectList.controller,
+    draft: newDraft.controller,
     editDraft,
   },
-  run: async ({ place, add, list, editDraft }, { input }) => {
+  run: async ({ place, add, list, draft, editDraft }, { input }) => {
+    const original = draft.get().projectRevision;
     const placedAt = await place.run({ input });
     if (placedAt.kind === "failed") return placedAt;
 
@@ -86,7 +88,8 @@ export const makeProject = operation({
       ...now,
       names: [...now.names.filter((one) => one !== added.name), added.name].sort(),
     });
-    editDraft.run({ input: { project: added.name } });
+    // A newer choice or a fresh dialog wins over this late reply.
+    if (draft.get().projectRevision === original) editDraft.run({ input: { project: added.name } });
     return { kind: "made", name: added.name, dir: added.dir } as const;
   },
 });

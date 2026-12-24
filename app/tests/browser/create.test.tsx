@@ -479,12 +479,16 @@ test("a typed slug and goal stay over a shut dialog; once the mission is made th
   expect(field("goal")?.value).toBe("a kept goal");
 
   // made: the next form is blank
+  const { projectRevision } = tab.controller(newDraft).get();
   await act(async () => form()?.requestSubmit());
   await expect.poll(() => asked.at(-1)).toBe('new mission/kept "a kept goal"');
   fake.tell({ kind: "upsert", entry: lead("kept") });
   server.controller(missions).set(row("kept"));
   await expect.poll(() => router.state.location.pathname).toBe("/m/mission/kept");
-  expect(tab.controller(newDraft).get()).toEqual(blankDraft);
+  expect(tab.controller(newDraft).get()).toEqual({
+    ...blankDraft,
+    projectRevision: projectRevision + 1,
+  });
   await dialogGone();
   await open(element);
   await expect.poll(() => field("slug")?.value).toBe("");
@@ -675,11 +679,19 @@ test("mission new with no answer: still waiting while the server may work on its
   expect(dialog()?.querySelector("[data-said]")?.textContent).toContain("no answer after 930 s");
   expect(button("Start")?.disabled).toBe(false);
 
-  // a call that breaks: failed, with what the wire said (the server keeps its own error to itself)
+  // a lost Home reply keeps the draft and warns that creation may have succeeded
   await fill(form(), "boom", "a goal");
   await expect
     .poll(() => dialog()?.querySelector("[data-said]")?.textContent)
-    .toContain("mission new did not run");
+    .toContain(
+      "The server did not confirm creation. The mission may exist: look in the menu first. A second Start with the same name is refused if it does.",
+    );
+  expect(tab.controller(newDraft).get()).toMatchObject({
+    project: "mission",
+    slug: "boom",
+    goal: "a goal",
+    host: "",
+  });
   expect(steps()).toEqual(["new failed", "lead later", "board later"]);
   expect(button("Start")?.disabled).toBe(false);
 
@@ -2295,7 +2307,7 @@ test("each correction survives a refusal and a reopen and reaches the next Start
   const corrections = [
     [{ main: true }, () => click(form()?.querySelector('input[value="main"]'))],
     [{ long: true }, () => click(form()?.querySelector('input[value="long"]'))],
-    [{ project: "mission" }, () => choose("project", "mission")],
+    [{ project: "mission", projectRevision: 1 }, () => choose("project", "mission")],
     [
       { slug: "held-changed" },
       () => browser.getByRole("textbox", { name: "Slug", exact: true }).fill("held-changed"),

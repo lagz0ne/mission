@@ -18,11 +18,26 @@ export const blankDraft = {
   effort: "",
   mode: "",
   revision: 0,
+  // A pending Make project survives typing, but never a new entry or another project pick.
+  projectRevision: 0,
 };
 
 export type Draft = typeof blankDraft;
 
 export const newDraft = data({ label: "board.newDraft", initial: blankDraft });
+
+/** Later edits belong to the next Start, but the scratch chat belongs only to this one. */
+export const completeDraft = operation({
+  label: "board.completeDraft",
+  depends: { making: making.controller, draft: newDraft.controller },
+  run: ({ making, draft }) => {
+    const sent = making.get();
+    draft.update((now) => {
+      const next = !sent || sent.revision === now.revision ? blankDraft : { ...now, from: "" };
+      return { ...next, projectRevision: now.projectRevision + 1 };
+    });
+  },
+});
 
 export const editDraft = operation({
   label: "board.editDraft",
@@ -45,7 +60,9 @@ export const editDraft = operation({
     draft.update((now) => {
       const switched = input.host !== undefined && input.host !== now.host;
       const reset = switched ? { model: "", effort: "" } : {};
-      return { ...now, ...input, ...reset, revision: now.revision + 1 };
+      const next = { ...now, ...input, ...reset, revision: now.revision + 1 };
+      if (next.project !== now.project) next.projectRevision++;
+      return next;
     });
     return true;
   },
@@ -77,7 +94,13 @@ export const freshNew = operation({
 
     making.set(null);
     const { project = "", from = "", goal = "" } = input;
-    draft.set({ ...blankDraft, project, from, goal });
+    draft.update((now) => ({
+      ...blankDraft,
+      project,
+      from,
+      goal,
+      projectRevision: now.projectRevision + 1,
+    }));
     return true;
   },
 });

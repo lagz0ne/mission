@@ -267,6 +267,18 @@ export const page = z.object({
 
 export type Page = z.infer<typeof page>;
 
+export const missionRun = z.object({
+  command: z.enum([...lifecycle, "reporter"]),
+  project: word,
+  slug: word,
+  goal: z.string().check(z.trim(), z.maxLength(goalMax)),
+  // new only (new-new): a long run (--long), in the main checkout (--main)
+  long: z.optional(z.boolean()),
+  main: z.optional(z.boolean()),
+  least: z.optional(z.boolean()),
+  host: z.optional(z.string().check(z.regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/))),
+});
+
 /**
  * The board's calls: the whole board, one mission in full, the human's answer to an ask, a lifecycle command, and a
  * mission's page with its worktree.
@@ -287,17 +299,7 @@ export const boardApi = rpc({
     output: answered,
   },
   "mission.run": {
-    input: z.object({
-      command: z.enum([...lifecycle, "reporter"]),
-      project: word,
-      slug: word,
-      goal: z.string().check(z.trim(), z.maxLength(goalMax)),
-      // new only (new-new): a long run (--long), in the main checkout (--main)
-      long: z.optional(z.boolean()),
-      main: z.optional(z.boolean()),
-      least: z.optional(z.boolean()),
-      host: z.optional(z.string().check(z.regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/))),
-    }),
+    input: missionRun,
     output: ran,
   },
   /** mission doer start|stop|set, as the human (lifecycle.doer): a click of the signed-in human, never a test's. */

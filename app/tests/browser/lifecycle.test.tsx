@@ -153,6 +153,7 @@ const targets: (string | undefined)[] = [];
 
 /** The projects put in the config file; while configDown holds a word, the config cannot be read. */
 const added: string[] = [];
+let holdAdd: Promise<void> | undefined;
 const configDown: string[] = [];
 
 const api = board.api({
@@ -211,11 +212,12 @@ const api = board.api({
     "project.add": operation({
       label: "test.life.addProject",
       input: boardApi["project.add"].input,
-      run: (_, { input }) => {
+      run: async (_, { input }) => {
         if (input.name === "taken") {
           return { kind: "failed", why: "taken is a project already" } as const;
         }
         added.push(`${input.name} ${input.dir}`);
+        await holdAdd;
         return { kind: "added", name: input.name, dir: input.dir } as const;
       },
     }),
@@ -590,6 +592,7 @@ test("New project in the New mission dialog: Paseo makes or finds its folder, th
   // a config that cannot be read: the list says so, and keeps what it had
   configDown.push("away");
   const read = await tab.run(readProjects, { input: {} });
+  configDown.pop();
   expect(read.kind).toBe("failed");
   await expect
     .poll(() => [...(select()?.options ?? [])].map((one) => one.value))
@@ -600,3 +603,67 @@ test("New project in the New mission dialog: Paseo makes or finds its folder, th
   await tab.close();
   await server.close();
 });
+
+for (const [path, expected] of [
+  ["fresh mission", "tools"],
+  ["fresh same project", "mission"],
+  ["typing", "earlier"],
+  ["manual pick", "tools"],
+] as const) {
+  test("a late New project reply respects " + path, async () => {
+    const { server, tab, element, page } = await mount(() => <NewMission />);
+    const gate = Promise.withResolvers<void>();
+    holdAdd = gate.promise;
+
+    const trigger = () => element.querySelector<HTMLElement>('[aria-label="New mission"]');
+    const field = (name: string) =>
+      document.querySelector<HTMLInputElement>(`#new-mission [name="${name}"]`);
+    try {
+      await click(trigger());
+      const fold = () => document.querySelector<HTMLElement>("[data-new-project] summary");
+      await expect.poll(fold).toBeTruthy();
+      await click(fold());
+      const box = document.querySelector<HTMLFormElement>('form[aria-label="New project"]');
+      if (!box) throw new Error("No project form");
+      await expect
+        .poll(() => box.querySelector<HTMLInputElement>('[name="where"]')?.value)
+        .toBe("/dev");
+      await expect.poll(() => field("project")?.value).toBe("mission");
+      const count = added.length;
+      await browser.getByRole("textbox", { name: "Name", exact: true }).fill("earlier");
+      await click(button(box, "Make project"));
+      await expect.poll(() => added[count]).toBe("earlier /dev/earlier");
+
+      if (path.startsWith("fresh")) {
+        await click(button(document.body, "Close"));
+        await expect.poll(() => field("project")).toBeNull();
+        tab.run(freshNew, { input: { project: expected } });
+        await click(trigger());
+        await expect.poll(() => field("project")?.value).toBe(expected);
+      }
+      if (path === "manual pick") {
+        await userEvent.selectOptions(field("project") ?? document.body, "tools");
+      }
+      await browser.getByRole("textbox", { name: "Slug", exact: true }).fill("private");
+      await userEvent.fill(field("goal") ?? document.body, "For tools only");
+      gate.resolve();
+      await expect
+        .poll(() => field("project")?.querySelector("option[value=earlier]"))
+        .toBeTruthy();
+      expect(field("project")?.value).toBe(expected);
+      expect(tab.controller(newDraft).get()).toMatchObject({
+        project: expected,
+        slug: "private",
+        goal: "For tools only",
+      });
+    } finally {
+      gate.resolve();
+      holdAdd = undefined;
+
+      await act(async () => page.unmount());
+      element.remove();
+      await tab.close();
+      await server.close();
+    }
+  });
+}

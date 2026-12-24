@@ -7,10 +7,10 @@ import type { Agent, Called } from "@/paseo/contract";
 import { leadOf } from "@/paseo/lead-of";
 import { go } from "@/paseo/state";
 
-import { doerRun, ran, runCapSeconds, type Ran } from "./contract";
+import { missionRun, doerRun, ran, runCapSeconds, type Ran } from "./contract";
 import { handOver } from "./hand-over";
 import { board } from "./index";
-import { making, newDraft, blankDraft } from "./new-draft";
+import { making, newDraft, completeDraft } from "./new-draft";
 import { placement } from "./placement";
 
 // A new mission from the app: `mission new <project>/<slug> "<goal>" [--long] [--main]` on the server. Made, its dialog shuts and the
@@ -119,18 +119,6 @@ const asked = z.object({
   from: z.optional(z.string()),
   /** A doer to start once the lead is there (doer-controls D); none: no doer. */
   doer: z.optional(doerAsk),
-});
-
-/** Later edits belong to the next Start, but the scratch chat belongs only to this one. */
-const completeDraft = operation({
-  label: "board.completeDraft",
-  depends: { making: making.controller, draft: newDraft.controller },
-  run: ({ making, draft }) => {
-    const sent = making.get();
-    draft.update((now) =>
-      !sent || sent.revision === now.revision ? blankDraft : { ...now, from: "" },
-    );
-  },
 });
 
 /** Moves the mission being made on to a step, if it is still the one being made: the last step's time is kept. */
@@ -260,15 +248,20 @@ const runNew = operation({
   input: asked,
   depends: { life: board.api["mission.run"] },
   run: async ({ life }, { input, clock }): Promise<Ran> => {
+    const command = { ...input, command: "new" as const };
+    const why = (error: unknown) => {
+      if (input.least || input.host) return "The server did not confirm creation.";
+      if (!missionRun.safeParse(command).success) {
+        return `mission new did not run: ${error instanceof Error ? error.message : String(error)}`;
+      }
+      return "The server did not confirm creation. The mission may exist: look in the menu first. A second Start with the same name is refused if it does.";
+    };
+
     const late = new AbortController();
     const told = await Promise.race([
-      life.run({ input: { ...input, command: "new" } }).catch((error: unknown) => ({
-        kind: "failed" as const,
-        why:
-          input.least || input.host
-            ? "The server did not confirm creation."
-            : `mission new did not run: ${error instanceof Error ? error.message : String(error)}`,
-      })),
+      life
+        .run({ input: command })
+        .catch((error: unknown) => ({ kind: "failed" as const, why: why(error) })),
       clock.sleep(newMs, late.signal).then(
         () => ({
           kind: "failed" as const,
