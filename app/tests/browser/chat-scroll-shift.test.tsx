@@ -206,7 +206,11 @@ async function scrollUpAndDown(width: number, height: number, scale: number) {
   await expect.poll(() => host.textContent).toContain("Line 600.");
   const scroller = host.querySelector<HTMLElement>("[data-scroller]");
   if (!scroller) throw new Error("no chat");
-  for (let at = 0; at < 10; at++) await frame();
+
+  // Let the deferred history paint separately. Chromium counts the first scroll as a shift
+  // if it shares a paint with the prepend, even when each row moves exactly 1200 px.
+  await expect.poll(() => scroller.querySelector('[data-at="541"]')).not.toBeNull();
+  await settle();
 
   // each step: where the scroller is, the page's size and scale (a page that changed size moves every row)
   const steps: Step[] = [];
