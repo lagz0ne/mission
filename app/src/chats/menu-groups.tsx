@@ -216,7 +216,10 @@ function Count({
     <span
       data-count={kind}
       data-zero={n === 0 ? "" : undefined}
-      className={cn("inline-flex shrink-0 items-center gap-1", quiet && "opacity-50")}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 @max-[15rem]/project:gap-0.5",
+        quiet && "opacity-50",
+      )}
     >
       <span className={cn(numberBox, "h-3.5 min-w-3.5 px-[3px] text-[10px]")}>{n}</span>
       {word}
@@ -234,7 +237,7 @@ function Counts({ missions, running, asks }: { missions: number; running: number
     <span
       aria-hidden="true"
       data-project-counts
-      className="flex min-w-0 items-center gap-3 overflow-hidden font-sans text-xs font-normal whitespace-nowrap text-muted-foreground"
+      className="flex min-w-0 items-center gap-3 overflow-hidden font-sans text-xs font-normal whitespace-nowrap text-muted-foreground @max-[15rem]/project:-mr-3 @max-[15rem]/project:gap-1 @max-[15rem]/project:text-[11px]"
     >
       <Count
         n={missions}
@@ -304,7 +307,7 @@ function ProjectName({
           aria-controls={lines}
           aria-label={said}
           aria-keyshortcuts="Shift+F10"
-          className="flex min-w-0 flex-1 cursor-pointer flex-col justify-center gap-1.5 rounded-sm px-4 text-left no-underline outline-none [-webkit-touch-callout:none] focus-visible:inset-ring-1 focus-visible:inset-ring-primary active:cursor-grabbing"
+          className="@container/project flex min-w-0 flex-1 cursor-pointer flex-col justify-center gap-1.5 rounded-sm px-4 text-left no-underline outline-none [-webkit-touch-callout:none] focus-visible:inset-ring-1 focus-visible:inset-ring-primary active:cursor-grabbing"
           onPointerDown={arm}
           onKeyDown={(event) => {
             if (event.key === "Enter") {

@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser";
 
-import { setMenu } from "@/shell/state";
+import { setMenu, setPane } from "@/shell/state";
 
 import { click, memoryStore, mission, openMission } from "./mission-screen";
 
@@ -383,3 +383,37 @@ test("the older section opens the same verified project, including projects only
   await expect.poll(() => chat(element)).toBe("other");
   expect(asked).toEqual([]);
 });
+
+for (const width of [320, 1400]) {
+  test(`the waiting count fits a narrow menu at ${width}px`, async () => {
+    await browser.viewport(width, 844);
+    const project = "a-project-with-a-very-long-name-which-will-truncate";
+    const waiting = Array.from({ length: 12 }, (_, i) => ({
+      ...mission("demo" + i, []),
+      project,
+      state: "ask" as const,
+    }));
+    const screen = await openMission("/m/mission/app#missions", {
+      ...base,
+      store: memoryStore(),
+      missions: [...base.missions, ...waiting],
+      reporters: [reporter(project, "full-id", { status: "running" })],
+    });
+    onTestFinished(screen.close);
+    screen.tab.run(setMenu, { input: "open" });
+    if (width === 1400) screen.tab.run(setPane, { input: { pane: "menu", width: 256 } });
+    const link = () => row(screen.element, project);
+    await expect
+      .poll(() => link()?.closest("nav")?.getBoundingClientRect().width)
+      .toBe(width === 320 ? 264 : 256);
+    const anchor = link();
+    const counts = anchor?.querySelector("[data-project-counts]");
+    const mark = anchor?.querySelector("[data-chat-dot]");
+    if (!anchor || !counts || !mark) throw new Error("missing project row");
+    await expect.poll(() => counts.textContent).toBe("12missions0running12waiting");
+    expect(counts.scrollWidth).toBeLessThanOrEqual(counts.clientWidth);
+    await expect.poll(() => anchor.getBoundingClientRect().height).toBe(65);
+    expect(mark.getBoundingClientRect().width).toBe(20);
+    expect(screen.asked).toEqual([]);
+  });
+}
