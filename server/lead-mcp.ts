@@ -401,6 +401,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     // a heartbeat's failed turn puts its account out, for a while from that turn (rotation.ts PROBE_OUT_MS)
     outs: (host) => shownProbes(probed[host] ?? { read: null, beats: [] })
       .filter((p) => p.by === "heartbeat" && p.ok === false).map((p) => ({ id: p.id, at: p.at, why: p.why })),
+    beats: (host) => shownProbes(probed[host] ?? { read: null, beats: [] }).filter((p) => p.by === "heartbeat" && p.ok === true).map((p) => ({ id: p.id, at: p.at })),
     cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
     ports,
     // a lead of a mission with no ledger here is another controller's

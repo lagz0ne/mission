@@ -7,13 +7,13 @@
 // without "codexWatch" in the config; with "dry": true it says what it would do and changes nothing.
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { type AccountRoom, type Limit, PROBE_OUT_MS, roomsAt, turnLimits } from "mission-core/accounts.ts";
+import { type AccountRoom, type Limit, PROBE_OUT_MS, roomsAt, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
 import { assignTargets, type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type Proof, proveTargets, type UsageReport, type WatchState } from "mission-core/codex-watch.ts";
 import type { PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
 import { type AccountMemory, accountMemory } from "./account-memory.ts";
 import type { Probe } from "./probe.ts";
-import { withTokenRoom } from "./token-room.ts";
+import { roomReadAt, withTokenRoom } from "./token-room.ts";
 
 type WeekIn = { reports: UsageReport[]; now: number; word: CodexWatchWord };
 type StepIn = { previous: WatchState | null; resetsAt: string; usedPct: number; switchAt: number };
@@ -27,9 +27,10 @@ const switches = operation({ label: "codex-watch.keeper.switches", depends: { co
 const after = operation({ label: "codex-watch.keeper.config", depends: { codexConfigAfter }, run: ({ codexConfigAfter }, { input }: { input: ConfigIn }) => codexConfigAfter.run({ input }) });
 const limits = operation({ label: "codex-watch.keeper.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input }) });
 const rooms = operation({ label: "codex-watch.keeper.rooms", depends: { roomsAt }, run: ({ roomsAt }, { input }: { input: RoomsIn }) => roomsAt.run({ input }) });
+const roomy = operation({ label: "codex-watch.keeper.roomy", depends: { roomyAccounts }, run: ({ roomyAccounts }, { input }: { input: { usage: PortUsage[] | null; now: number; switchAt: number } }) => roomyAccounts.run({ input }) });
 const prove = operation({ label: "codex-watch.keeper.prove", depends: { proveTargets }, run: ({ proveTargets }, { input }: { input: ProveIn }) => proveTargets.run({ input }) });
 const assign = operation({ label: "codex-watch.keeper.assign", depends: { assignTargets }, run: ({ assignTargets }, { input }: { input: { agents: string[]; proofs: Proof[]; not?: Record<string, string[]> } }) => assignTargets.run({ input }) });
-const watcher = capsule({ label: "codex-watch", exports: { week, step, switches, after, limits, rooms, prove, assign } });
+const watcher = capsule({ label: "codex-watch", exports: { week, step, switches, after, limits, rooms, roomy, prove, assign } });
 
 export const WATCH_MS = 60_000;
 /** a turn that ended because the account's sign-in was refused */
@@ -133,7 +134,9 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
     const beats = (o.probes?.(key) ?? []).filter((b) => b.by === "heartbeat");
     const failed = beats.filter((b) => b.ok === false && b.at + PROBE_OUT_MS > at).map((b) => ({ id: b.id, until: b.at + PROBE_OUT_MS, why: `heartbeat failed: ${b.why}` }));
     // kept until the reset, with those the rotation saw: the agent that hit one moves away and its error goes
-    const found = memory.limits(key, live.run(p.limits, { input: { agents, now: at } }), ids);
+    const roomy = roomReadAt(live.run(p.roomy, { input: { usage, now: at, switchAt } }), usage, reported, at);
+    const found = memory.limits(key, live.run(p.limits, { input: { agents, now: at } }), ids, undefined, [...roomy, ...beats.filter((b) => b.ok === true)],
+      (id) => o.say?.(`codex watch: ${id} on ${key} has room: the limit kept from before this controller started is dropped`));
     // a sign-in refused a moment ago: a reading can be older than that (the app's are up to 35 minutes). It lasts as a
     // failed heartbeat does, so an old error does not keep an account out after a new sign-in
     const refused = agents.filter((a) => a.status === "error" && REFUSED.test(a.lastError ?? "") && Date.parse(a.updatedAt ?? "") + PROBE_OUT_MS > at)

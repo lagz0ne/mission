@@ -15,6 +15,9 @@ export const TOLD_MS = 10 * 60_000;
 /** A switch starts at once when no turn runs: one that waits longer than this did not start. */
 export const START_MS = 2 * 60_000;
 
+/** The longest usage window there is: a limit read from the file holds no longer than this after it was found. */
+export const LONGEST_MS = 7 * 24 * 3_600_000;
+
 export type Keeper = "rotation" | "Codex watch";
 /** Why a move is not sent that needs no word: it is on its way. */
 export const ON_ITS_WAY: readonly string[] = ["its move is asked already", "its move is under way", "a switch waits in its queue"];
@@ -25,8 +28,10 @@ type Moved = Pick<PortAgent, "id" | "provider" | "status" | "lastError" | "updat
 export interface AccountMemory {
   /** Keeps the limits just found of these accounts of a host until their reset; gives those that still hold, also the
    *  ones found at an earlier look or by the other keeper (the agent moved away and its error went). fresh: an account
-   *  out whose limit no fresh was told yet, also one the other keeper saw first. */
-  limits(host: string, found: Limit[], ids: string[], fresh?: (l: Limit) => void): Limit[];
+   *  out whose limit no fresh was told yet, also one the other keeper saw first. good: the accounts a reading or a
+   *  heartbeat shows with room, and when: a limit an earlier controller left in the file goes on one that is TOLD_MS newer
+   *  than it (a restart cleared it before there was a file; a reading can lag a little), and back hears it. */
+  limits(host: string, found: Limit[], ids: string[], fresh?: (l: Limit) => void, good?: { id: string; at: number }[], back?: (id: string) => void): Limit[];
   /** What the other keeper did with an agent. why: this keeper leaves it where it is; "": it may move it. not: the
    *  accounts the other took it off, where it does not go back. */
   held(by: Keeper, host: string, a: Moved): { why: string; not: string[] };
@@ -44,8 +49,11 @@ export interface AccountMemory {
  *  have it all the same. seen: the agent's own last change then, by its host's clock. */
 interface Ask { by: Keeper; from: string; to: string; at: number; failed: boolean; seen: string }
 
+/** One account that is out: until when, and when that was found. */
+interface Out { until: number; at: number }
+
 /** What the memory keeps over a restart of the controller: no text of an agent, no secret. */
-interface Kept { version: 1; outs: [string, [string, number][]][]; known: string[]; asks: [string, Ask[]][]; told: [string, { by: Keeper; at: number }][] }
+interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[]; asks: [string, Ask[]][]; told: [string, { by: Keeper; at: number }][] }
 export interface MemoryStore { read(): unknown; write(kept: Kept): void }
 
 /** The memory's file, written whole each time. One that is not there or does not read is an empty memory. */
@@ -76,7 +84,9 @@ const minute = (at: number): string => new Date(at).toISOString().slice(0, 16) +
 /** store: where it is kept over a restart; none: only in this process. say: hears a store that does not write (the
  *  memory in this process goes on). */
 export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void): AccountMemory {
-  const outs = new Map<string, Map<string, number>>();
+  const outs = new Map<string, Map<string, Out>>();
+  // the outs an earlier controller found, as long as this one has not seen them itself
+  const old = new Set<string>();
   // the outs a fresh was told
   const known = new Set<string>();
   // every move of an agent asked within ASKED_MS, by both keepers, the oldest first
@@ -88,7 +98,12 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   if (get(kept, "version") === 1) {
     // a time ahead of now was written before the clock was set back: it would hold for longer than it says
     const past = (at: unknown): at is number => typeof at === "number" && at <= now() + START_MS;
-    for (const [host, list] of pairs(get(kept, "outs"))) outs.set(host, new Map(pairs(list).flatMap(([id, until]) => (typeof until === "number" ? [[id, until] as const] : []))));
+    for (const [host, list] of pairs(get(kept, "outs"))) outs.set(host, new Map(pairs(list).flatMap(([id, o]): [string, Out][] => {
+      const until = get(o, "until"), at = get(o, "at");
+      if (typeof until !== "number" || !past(at)) return [];
+      old.add(keyOf(host, id));
+      return [[id, { until: Math.min(until, at + LONGEST_MS), at }]];
+    })));
     const names = get(kept, "known");
     for (const k of Array.isArray(names) ? names : []) if (typeof k === "string") known.add(k);
     for (const [key, list] of pairs(get(kept, "asks"))) asks.set(key, (Array.isArray(list) ? list : []).flatMap(askOf).filter((x) => past(x.at)));
@@ -130,15 +145,20 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     return { why: failed ? "" : `the ${put.by} moved it to ${here} at ${minute(put.at)}: it stays there for ${ASKED_MS / 3_600_000} h`, not };
   };
   return {
-    limits: (host, found, ids, fresh) => {
-      const have = outs.get(host) ?? new Map<string, number>();
+    limits: (host, found, ids, fresh, good, back) => {
+      const have = outs.get(host) ?? new Map<string, Out>();
       outs.set(host, have);
       for (const l of found) {
-        if (!ids.includes(l.id) || l.until <= now() || l.until <= (have.get(l.id) ?? 0)) continue;
-        have.set(l.id, l.until);
+        if (!ids.includes(l.id) || l.until <= now()) continue;
+        old.delete(keyOf(host, l.id));
+        if (l.until > (have.get(l.id)?.until ?? 0)) have.set(l.id, { until: l.until, at: now() });
       }
-      for (const [id, until] of have) if (until <= now()) { have.delete(id); known.delete(keyOf(host, id)); }
-      const live = [...have].filter(([id]) => ids.includes(id)).map(([id, until]) => ({ id, until }));
+      const drop = (id: string): void => { have.delete(id); known.delete(keyOf(host, id)); old.delete(keyOf(host, id)); };
+      for (const [id, x] of have) {
+        if (x.until <= now()) drop(id);
+        else if (old.has(keyOf(host, id)) && good?.some((g) => g.id === id && g.at >= x.at + TOLD_MS)) { drop(id); back?.(id); }
+      }
+      const live = [...have].filter(([id]) => ids.includes(id)).map(([id, x]) => ({ id, until: x.until }));
       if (fresh) for (const l of live) if (!known.has(keyOf(host, l.id))) { known.add(keyOf(host, l.id)); fresh(l); }
       keep();
       return live;

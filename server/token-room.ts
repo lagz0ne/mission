@@ -32,6 +32,10 @@ export async function tokenKeys(providers: Record<string, Profile>, ids: string[
 
 // The app probes every 30 minutes, looking for due logins every five.
 const MAX_AGE = 35 * 60_000;
+/** The accounts of ids with room by a reading, and when it was read at the latest: the daemon's own read is of now, one
+ *  of the app's can be MAX_AGE old. reported: the daemon's, as withTokenRoom took them. */
+export const roomReadAt = (ids: string[], usage: PortUsage[] | null, reported: PortUsage[] | null, now: number): { id: string; at: number }[] =>
+  ids.map((id) => ({ id, at: usage?.some((u) => u.id === id && reported?.includes(u)) ? now : now - MAX_AGE }));
 
 export async function withTokenRoom(file: string, keys: Map<string, string>, usage: PortUsage[] | null, now: number): Promise<PortUsage[] | null> {
   if (!file || !keys.size) return usage;

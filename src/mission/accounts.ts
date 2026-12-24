@@ -160,6 +160,16 @@ export const roomsAt = operation({
   },
 });
 
+/** The accounts a usage reading shows with room: every window of theirs is known and under switchAt. */
+export const roomyAccounts = operation({
+  label: "account.roomy",
+  depends: { roomsAt },
+  run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; switchAt: number }>): string[] => {
+    const read = (input.usage ?? []).filter((u) => u.status === "available" && u.windows.length > 0 && u.windows.every((w) => w.usedPct !== null));
+    return d.roomsAt.run({ input: { usage: read, now: input.now, ids: read.map((u) => u.id), switchAt: input.switchAt } }).filter((r) => !r.out && r.room !== null).map((r) => r.id);
+  },
+});
+
 /** How each account of the rotation stands now, in the config's order. ids: other accounts to judge the same way (the
  *  fallback); none: the rotation's. */
 export const accountRooms = operation({

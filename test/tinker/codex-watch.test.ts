@@ -14,7 +14,7 @@ import { type AccountMemory, accountMemory, memoryFile } from "../../server/acco
 import { type CodexWatchPort, keepCodexWatch } from "../../server/codex-watch.ts";
 import { portOn } from "../../server/daemon-port.ts";
 import { keepAccounts } from "../../server/rotation.ts";
-import type { AccountRoom } from "../../src/mission/accounts.ts";
+import { type AccountRoom, roomyAccounts } from "../../src/mission/accounts.ts";
 import { assignTargets, type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type Proof, proveTargets, type UsageReport, type WatchState } from "../../src/mission/codex-watch.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/types.ts";
 import type { Probe } from "../../server/probe.ts";
@@ -684,6 +684,50 @@ test("a limit known only from a turn's error, and who told or moved an agent, ou
   }
 });
 
+test("a limit read from the file holds a week at most from when it was found, however often the controller starts again", async () => {
+  const DAY_MS = 86_400_000, clock = { now: NOW }, kept = keptMemory(() => clock.now), found = [{ id: "claude", until: NOW + 400 * DAY_MS }], out = () => kept.memory.limits("home", [], ["claude"]);
+  kept.memory.limits("home", found, ["claude"]);
+  for (let day = 1; day < 7; day++) {
+    clock.now = NOW + day * DAY_MS;
+    kept.restart();
+    expect([day, out()]).toEqual([day, [{ id: "claude", until: NOW + 7 * DAY_MS }]]);
+  }
+  clock.now = NOW + 7 * DAY_MS;
+  kept.restart();
+  expect(out()).toEqual([]);
+});
+
+test("after a restart a newer reading or heartbeat with room drops a limit from the file; an older one, or an agent that still shows it, does not", async () => {
+  const until = NOW + 5 * 3_600_000, one = (o: { restart?: boolean; at: number; again?: boolean }) => {
+    const clock = { now: NOW }, kept = keptMemory(() => clock.now), back: string[] = [];
+    kept.memory.limits("home", [{ id: "claude", until }], ["claude"]);
+    if (o.restart !== false) kept.restart();
+    clock.now = NOW + 3_600_000;
+    const list = kept.memory.limits("home", o.again ? [{ id: "claude", until }] : [], ["claude"], undefined, [{ id: "claude", at: NOW + o.at }], (id) => back.push(id));
+    return [list.length, back];
+  };
+  expect(one({ at: 600_000 })).toEqual([0, ["claude"]]);
+  expect(one({ at: 599_000 })).toEqual([1, []]);
+  expect(one({ at: 600_000, again: true })).toEqual([1, []]);
+  // a limit this controller found itself: as before
+  expect(one({ at: 600_000, restart: false })).toEqual([1, []]);
+});
+
+test("a wrong limit kept over a restart is dropped by both keepers' readings, with no strategy; a heartbeat that answered does it too", async () => {
+  for (const by of ["rotation", "watch", "heartbeat"] as const) {
+    const clock = { now: NOW }, kept = keptMemory(() => clock.now), said: string[] = [];
+    kept.memory.limits("home", [{ id: "claude", until: NOW + 400 * 86_400_000 }], ["claude"]);
+    kept.restart();
+    clock.now = NOW + 3_600_000;
+    const t = keepers({ lead: { provider: "codex-b" }, memory: kept.memory, usage: by === "heartbeat" ? [used("codex-b", 99)] : [used("codex-b", 99), used("claude", 10)] });
+    t.clock.now = clock.now;
+    if (by === "watch") await t.watch();
+    else await keepAccounts({ cfg: { ...BASE, rotation: { accounts: ["claude", "codex-b"], switchAt: 80 } }, ports: async () => ({ ports: [{ name: "home", id: "home", port: t.port }], close: async () => {} }), now: () => clock.now, everyMs: 0, memory: kept.memory, say: (l) => { said.push(l); }, ...(by === "heartbeat" ? { beats: () => [{ id: "claude", at: clock.now - 1000 }] } : {}) }).look();
+    expect([by, kept.memory.limits("home", [], ["claude"])]).toEqual([by, []]);
+    expect([by, [...said, ...t.box.said].filter((l) => l.includes("claude on home has room: the limit kept")).length]).toEqual([by, 1]);
+  }
+});
+
 test("a controller that stops inside a move's call may ask it again; the daemon's queue and provider decide", async () => {
   const clock = { now: NOW }, kept = keptMemory(() => clock.now), a = agent("lead", { provider: "claude", status: "error", updatedAt: at(-1000) });
   let queued = false, sent = 0;
@@ -1000,6 +1044,18 @@ test("the config after: only a Codex lead is rewritten, with the word's keys; a 
     expect(run(JSON.stringify({ lead: "codex/gpt", rotation: {} })).kind).toBe("refuse");
     expect(run("{").kind).toBe("refuse");
   });
+});
+
+test("a reading with room: every window known and under the switch point; one that is out, unknown in part, empty or refused is none", async () => {
+  const roomyOf = operation({ label: "codex-probe.roomy", depends: { roomyAccounts }, run: ({ roomyAccounts }, { input }: { input: { usage: PortUsage[] | null; now: number; switchAt: number } }) => roomyAccounts.run({ input }) });
+  const p = capsule({ label: "codex-probe-roomy", exports: { roomyOf } })({});
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const one = (id: string, pcts: (number | null)[], status = "available", resetsAt = at(DAY)): PortUsage => ({ id, status, error: "", windows: pcts.map((usedPct, i) => ({ id: "w" + i, usedPct, resetsAt })) });
+  const usage = [one("free", [10, 94]), one("full", [10, 95]), one("part", [10, null]), one("empty", []), one("refused", [10], "error"), one("reset", [99], "available", at(-1000))];
+  try {
+    expect(live.run(p.roomyOf, { input: { usage, now: NOW, switchAt: 95 } })).toEqual(["free", "reset"]);
+    expect(live.run(p.roomyOf, { input: { usage: null, now: NOW, switchAt: 95 } })).toEqual([]);
+  } finally { await live.close(); }
 });
 
 test("the proof: room is read, an answer to a heartbeat is one place, out is none, and nothing fresh is unproved; who runs there takes a place", async () => {

@@ -1,7 +1,7 @@
 import { bornDoer } from "../shared/doer-slots.ts";
 import { candidate, observeRecovery, recover, releaseRecovery, safePlan } from "./doer-heal.ts";
 import { interrupter, type MoveStore } from "./interrupt.ts";
-import { PROFILES_MS, within, withTokenRoom } from "./token-room.ts";
+import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
 // Mission's daemon and of each online host linked to it every minute (each daemon has its own accounts), and moves a lead whose account is out to the account with the most room
 // (src/mission/accounts.ts planMoves). A move waits for the lead's running turn (Paseo's switchAgentProvider, queued): a
@@ -14,7 +14,7 @@ import { PROFILES_MS, within, withTokenRoom } from "./token-room.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { accountRooms, LIMIT, type Limit, type Move, planMoves, planResumes, PROBE_OUT_MS, type Resume, turnLimits } from "mission-core/accounts.ts";
+import { accountRooms, LIMIT, type Limit, type Move, planMoves, planResumes, PROBE_OUT_MS, type Resume, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
@@ -41,7 +41,12 @@ const roomList = operation({
   depends: { accountRooms },
   run: ({ accountRooms }, { input }: { input: { usage: PortUsage[] | null; now: number; limits: Limit[]; ids?: string[] } }) => accountRooms.run({ input }),
 });
-const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves, resumes, limits, roomList } });
+const roomy = operation({
+  label: "rotation.roomy",
+  depends: { roomyAccounts },
+  run: ({ roomyAccounts }, { input }: { input: { usage: PortUsage[] | null; now: number; switchAt: number } }) => roomyAccounts.run({ input }),
+});
+const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves, resumes, limits, roomList, roomy } });
 
 export const ROTATION_MS = 60_000;
 /** how long a failed heartbeat keeps its account out (src/mission/accounts.ts) */
@@ -62,6 +67,8 @@ export interface KeepAccounts {
   /** each look at a host whose usage read: its accounts' probes (server/probe.ts), by the host's id */
   /** the accounts a host's heartbeat found out (server/heartbeat.ts), by the host's id: out for rolling as a limit is */
   outs?: (host: string) => { id: string; at: number; why: string }[];
+  /** the accounts a host's heartbeat got an answer from, and when: a limit kept from before a restart goes on one */
+  beats?: (host: string) => { id: string; at: number }[];
   probes?: (host: string, list: Probe[]) => void;
   /** more accounts to probe, by the host's name (the Codex watch's); the rotation itself never uses them */
   also?: () => Record<string, string[]>;
@@ -99,8 +106,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // why a planned move was not sent, as last said: said once, until it changes or the lead has no move planned
   const left = new Map<string, string>();
   // the accounts a turn found out, until their reset, as the memory keeps them
-  const outOn = (name: string, key: string, found: Limit[], accounts: string[]): Limit[] =>
-    memory.limits(key, found, accounts, (l) => o.say?.(`accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`));
+  const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: { id: string; at: number }[]): Limit[] =>
+    memory.limits(key, found, accounts, (l) => o.say?.(`accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`),
+      good, (id) => o.say?.(`accounts: ${id} on ${name} has room: the limit kept from before this controller started is dropped`));
   // the fields of the strategy that do not read, as last said
   let unread = "";
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
@@ -156,7 +164,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       const failed = (o.outs?.(key) ?? [])
         .filter((f) => every(c).includes(f.id) && f.at + PROBE_OUT_MS > now())
         .map((f) => ({ id: f.id, until: f.at + PROBE_OUT_MS, why: `heartbeat failed: ${f.why}` }));
-      const out = [...outOn(name, key, await live.run(p.limits, { input: { agents, now: now() } }), every(c)), ...failed];
+      const out = [...outOn(name, key, await live.run(p.limits, { input: { agents, now: now() } }), every(c),
+        [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? [])]), ...failed];
       known = out;
       if (o.waits) {
         // a fallback with room: no lead waits
