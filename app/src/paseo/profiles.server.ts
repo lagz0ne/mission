@@ -448,7 +448,9 @@ export const profileSignIn = operation({
       const { id: terminal, dir } = await loginTerminal(server, `Sign in: ${input.id}`, args);
       // setup-token only prints a token: the login changes when that one is saved
       if (input.how !== "token") {
-        await noteChange.run({ input: { server, provider: input.id, sign: { dir, mark } } });
+        await noteChange.run({
+          input: { server, provider: input.id, sign: { dir, mark, terminal } },
+        });
       }
       return { kind: "opened", terminal };
     } catch (failed) {

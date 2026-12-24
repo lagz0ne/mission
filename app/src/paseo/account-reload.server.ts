@@ -20,6 +20,9 @@ const HOST_MS = 8000;
 /** A sign-in with no mark is given up after this long. */
 const SIGN_MS = 60 * 60_000;
 
+/** While a sign-in runs, the server reads the chats loaded this often: the last read before it ends counts. */
+const SIGN_EVERY = 5000;
+
 const chatKept = z.object({ id: z.string(), key: z.string() });
 
 /** One change of an account: its profiles there (more than one when they share a login folder), and the chats then. */
@@ -29,7 +32,9 @@ const changeKept = z.object({
   providers: z.array(z.string()),
   at: z.number(),
   /** a sign-in in a terminal: the file it leaves in this folder when it worked; none: the change is made */
-  sign: z.optional(z.object({ dir: z.string(), mark: z.string() })),
+  sign: z.optional(
+    z.object({ dir: z.string(), mark: z.string(), terminal: z.optional(z.string()) }),
+  ),
   chats: z.array(chatKept),
 });
 
@@ -38,6 +43,8 @@ type Change = z.infer<typeof changeKept>;
 const fileSaid = z.object({ changes: z.array(changeKept) });
 
 const listed = z.object({ entries: z.array(z.object({ name: z.string() })) });
+
+const terminalsSaid = z.object({ terminals: z.array(z.object({ id: z.string() })) });
 
 const identity = z.object({ serverId: z.string() });
 
@@ -112,7 +119,10 @@ const sessionOf = operation({
   run: (_, { input: agent }: { input: Lead }) => (agent.usageScopeKey ?? "").split(":")[0] ?? "",
 });
 
-/** The chats of these profiles that are loaded now. A closed one reads its login when it opens. */
+/**
+ * The chats of these profiles that are loaded now: those with a session. A closed one, or one Paseo only has on its disk
+ * (after a stop), reads its login when it opens.
+ */
 const loadedOn = operation({
   label: "accounts.reload.loaded",
   depends: { sessionOf },
@@ -122,7 +132,8 @@ const loadedOn = operation({
   ) =>
     input.agents
       .filter((one) => input.providers.includes(one.provider) && one.status !== "closed")
-      .map((one) => ({ id: one.id, key: sessionOf.run({ input: one }) })),
+      .map((one) => ({ id: one.id, key: sessionOf.run({ input: one }) }))
+      .filter((one) => one.key),
 });
 
 /** Whether a reload of this chat stops nothing: no turn, no question open, no job in the background. */
@@ -152,53 +163,6 @@ const sameLogin = operation({
   },
 });
 
-/**
- * Keeps which chats run on an account as it changes. After a change: its chats loaded now run on the old login. With
- * sign: a sign-in opened in a terminal, which counts only once it left its mark. Never fails: the change itself is made.
- */
-export const noteChange = operation({
-  label: "accounts.reload.note",
-  depends: { link, liveAgents, sameLogin, loadedOn, changesWrite },
-  run: async (
-    { link, liveAgents, sameLogin, loadedOn, changesWrite },
-    {
-      input,
-      clock,
-      random,
-    }: {
-      input: { server: string | undefined; provider: string; sign?: Change["sign"] };
-      clock: { currentTimeMillis: () => number };
-      random: { uuid: () => string };
-    },
-  ) => {
-    const { provider, sign } = input;
-    try {
-      const info = identity.parse(await link.call("getLastServerInfoMessage", [], input.server));
-      const server = info.serverId;
-      const [providers, agents] = await Promise.all([
-        sameLogin.run({ input: { server, provider } }),
-        liveAgents.run({ input: server }),
-      ]);
-      const chats = loadedOn.run({ input: { agents, providers } });
-      if (!chats.length && !sign) return { kind: "none" } as const;
-
-      const at = clock.currentTimeMillis();
-      const change: Change = {
-        id: random.uuid(),
-        server,
-        providers,
-        at,
-        ...(sign ? { sign } : {}),
-        chats,
-      };
-      await changesWrite.run({ input: (was) => [...was, change] });
-      return { kind: "noted" } as const;
-    } catch {
-      return { kind: "failed" } as const;
-    }
-  },
-});
-
 /** A server's agents, or null when it does not answer in time. */
 const agentsSoon = operation({
   label: "accounts.reload.agents",
@@ -223,17 +187,28 @@ const agentsSoon = operation({
   },
 });
 
-/** Whether a sign-in left its mark: its CLI ended well. */
-const signDone = operation({
+/**
+ * How a change's sign-in stands: done (or none: the change is made) once its CLI left its mark; ended when its terminal
+ * is gone with no mark (it failed, or the human closed it); else it runs. A server that does not say: it runs.
+ */
+const signState = operation({
   label: "accounts.reload.signed",
   depends: { link },
   run: async ({ link }, { input: change }: { input: Change }) => {
     const { sign, server } = change;
-    if (!sign) return true;
+    if (!sign) return "done";
 
+    // the terminals first: one that ended well left its mark before it went
+    const open = terminalsSaid.safeParse(
+      await link.call("listTerminals", [], server).catch(() => null),
+    );
     const said = await link.call("listDirectory", [sign.dir, "."], server).catch(() => null);
     const read = listed.safeParse(said);
-    return read.success && read.data.entries.some((one) => one.name === sign.mark);
+    if (!read.success) return "runs";
+    if (read.data.entries.some((one) => one.name === sign.mark)) return "done";
+
+    const gone = open.success && !open.data.terminals.some((one) => one.id === sign.terminal);
+    return gone && sign.terminal ? "ended" : "runs";
   },
 });
 
@@ -243,9 +218,9 @@ const signDone = operation({
  */
 const changeNow = operation({
   label: "accounts.reload.now",
-  depends: { loadedOn, signDone },
+  depends: { loadedOn, signState },
   run: async (
-    { loadedOn, signDone },
+    { loadedOn, signState },
     {
       input: { change, agents },
       clock,
@@ -254,9 +229,11 @@ const changeNow = operation({
       clock: { currentTimeMillis: () => number };
     },
   ): Promise<Change | null> => {
-    const { sign, ...made } = change;
+    const { sign: _, ...made } = change;
     const loaded = loadedOn.run({ input: { agents, providers: change.providers } });
-    if (sign && !(await signDone.run({ input: change }))) {
+    const state = await signState.run({ input: change });
+    if (state === "ended") return null;
+    if (state === "runs") {
       const old = clock.currentTimeMillis() - change.at > SIGN_MS;
       return old ? null : { ...change, chats: loaded };
     }
@@ -318,6 +295,94 @@ const changesNow = operation({
   },
 });
 
+/**
+ * Reads the chats again every SIGN_EVERY while a sign-in runs, tab or no tab: a chat loaded meanwhile is on the login
+ * before. It ends with the last sign-in, and SIGN_MS after that one began at the latest.
+ */
+const signWatch = resource({
+  label: "accounts.reload.watch",
+  depends: { changesNow },
+  factory: ({ changesNow }, { closing, clock }) => {
+    let until = 0;
+    let follows = false;
+    let asked = 0;
+
+    const look = async () => {
+      while (!closing.aborted && clock.currentTimeMillis() < until) {
+        await clock.sleep(SIGN_EVERY, closing).catch(() => undefined);
+        if (closing.aborted) return;
+
+        const before = asked;
+        const read = await changesNow.run().catch(() => null);
+        const signing = !read || read.changes.some((one) => one.sign);
+        // a sign-in that began during this read is not in it
+        if (!signing && before === asked) return;
+      }
+    };
+    return {
+      /** A sign-in that began then runs. */
+      follow: (at: number) => {
+        until = Math.max(until, at + SIGN_MS);
+        asked++;
+        if (follows) return;
+
+        follows = true;
+        void look().finally(() => {
+          follows = false;
+        });
+      },
+    };
+  },
+});
+
+/**
+ * Keeps which chats run on an account as it changes. After a change: its chats loaded now run on the old login. With
+ * sign: a sign-in opened in a terminal, which counts only once it left its mark. Never fails: the change itself is made.
+ */
+export const noteChange = operation({
+  label: "accounts.reload.note",
+  depends: { link, liveAgents, sameLogin, loadedOn, changesWrite, signWatch },
+  run: async (
+    { link, liveAgents, sameLogin, loadedOn, changesWrite, signWatch },
+    {
+      input,
+      clock,
+      random,
+    }: {
+      input: { server: string | undefined; provider: string; sign?: Change["sign"] };
+      clock: { currentTimeMillis: () => number };
+      random: { uuid: () => string };
+    },
+  ) => {
+    const { provider, sign } = input;
+    try {
+      const info = identity.parse(await link.call("getLastServerInfoMessage", [], input.server));
+      const server = info.serverId;
+      const [providers, agents] = await Promise.all([
+        sameLogin.run({ input: { server, provider } }),
+        liveAgents.run({ input: server }),
+      ]);
+      const chats = loadedOn.run({ input: { agents, providers } });
+      if (!chats.length && !sign) return { kind: "none" } as const;
+
+      const at = clock.currentTimeMillis();
+      const change: Change = {
+        id: random.uuid(),
+        server,
+        providers,
+        at,
+        ...(sign ? { sign } : {}),
+        chats,
+      };
+      await changesWrite.run({ input: (was) => [...was, change] });
+      if (sign) signWatch.follow(at);
+      return { kind: "noted" } as const;
+    } catch {
+      return { kind: "failed" } as const;
+    }
+  },
+});
+
 /** The old chats of the changes that are made, by server and the profile each is on now; each chat once. */
 const placesOf = operation({
   label: "accounts.reload.places",
@@ -351,10 +416,13 @@ const placesOf = operation({
 export const oldChats = operation({
   label: "accounts.reload.read",
   input: paseoApi["accounts.old"].input,
-  depends: { changesNow, placesOf },
-  run: async ({ changesNow, placesOf }): Promise<OldRead> => {
+  depends: { changesNow, placesOf, signWatch },
+  run: async ({ changesNow, placesOf, signWatch }): Promise<OldRead> => {
     try {
       const { changes, agents } = await changesNow.run();
+      // a sign-in this server did not follow yet: it started again meanwhile
+      for (const { sign, at } of changes) if (sign) signWatch.follow(at);
+
       return {
         kind: "read",
         places: placesOf.run({ input: { changes, agents } }),

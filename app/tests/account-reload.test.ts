@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
-import { preset } from "@tinkered/core/testing";
+import { makeTestClock, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { tokenSave } from "@/paseo/account-add.server";
@@ -60,6 +60,10 @@ async function servers() {
     /** each file in the sign-in folder, on any server */
     files: [] as string[],
     terminals: [] as { args: string[] }[],
+    /** the sign-in's terminal is gone: its CLI ended, or the human closed it */
+    ended: false,
+    /** how often the agents were read */
+    reads: 0,
     reloads: [] as string[],
     onAgents: () => {},
   };
@@ -69,6 +73,7 @@ async function servers() {
     getDaemonConfig: () => structuredClone({ config: { providers } }),
     listHosts: () => ({ self: { serverId: "home", label: "Home" }, hosts: [] }),
     fetchAgents: (at) => {
+      state.reads++;
       state.onAgents();
       return {
         entries: (agents[at] ?? []).map((agent) => ({ agent: structuredClone(agent) })),
@@ -86,6 +91,7 @@ async function servers() {
       state.terminals.push(Object(args[3]));
       return { terminal: { id: "t1" } };
     },
+    listTerminals: () => ({ terminals: state.ended ? [] : [{ id: "t1" }], requestId: "r1" }),
     listDirectory: () => ({ path: ".", entries: state.files.map((name) => ({ name })) }),
   };
   const fake = fakeLink([], false, {
@@ -102,7 +108,9 @@ async function servers() {
   });
 
   const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
+  const clock = makeTestClock({ now: Date.now() });
   const scope = await createScope({
+    clock,
     tags: [daemonEnv({ HOME: home, APP_STATE_DIR: home })],
     capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
     presets: [
@@ -144,6 +152,11 @@ async function servers() {
     reload: (server: string, provider: string) =>
       scope.run(reloadChats, { input: { server, provider } }),
     save: (id: string) => scope.run(tokenSave, { input: { id, token: TOKEN } }),
+    /** Time goes on with no tab that reads; then what that started is over. */
+    wait: async (ms: number) => {
+      clock.advance(ms);
+      for (let turn = 0; turn < 20; turn++) await new Promise((done) => setTimeout(done, 1));
+    },
     signIn: (server?: string) => scope.run(profileSignIn, { input: { id: "claude-work", server } }),
     pair: async () => {
       const id = "claude-work";
@@ -264,18 +277,16 @@ test("a chat that starts to work after the press is not stopped; a job in the ba
 test("a reload that fails names its chat and keeps it; one reloaded, closed or moved by hand leaves; a silent server is named", async () => {
   const made = await servers();
   const { agents, chat, state } = made;
-  // Paseo of another version sends no key: only our own reload, or a close, takes such a chat off
-  const bare = chat("bare", "claude-work", { usageScopeKey: undefined });
   const [byHand, closed, moved] = ["hand", "closed", "moved"].map((id) => chat(id, "claude-work"));
   if (!byHand || !closed || !moved) throw new Error("no chats");
-  agents.lab = [chat("bad", "claude-work"), bare, byHand, closed, moved];
+  agents.lab = [chat("bad", "claude-work"), byHand, closed, moved];
 
   try {
     await made.note("lab", "claude-work");
     byHand.usageScopeKey = "by-hand:opus";
     closed.status = "closed";
     Object.assign(moved, { provider: "claude-other", usageScopeKey: "moved:opus" });
-    expect(await made.old()).toEqual(["lab/claude-work: Chat bad, Chat bare"]);
+    expect(await made.old()).toEqual(["lab/claude-work: Chat bad"]);
 
     state.refuse.add("bad");
     expect(await made.reload("lab", "claude-work")).toEqual({
@@ -292,6 +303,89 @@ test("a reload that fails names its chat and keeps it; one reloaded, closed or m
     });
     state.down.clear();
     expect(await made.old()).toEqual(["lab/claude-work: Chat bad"]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a chat Paseo has not loaded has no old login: it is not named, and no press starts it", async () => {
+  const made = await servers();
+  const { agents, chat, state } = made;
+  // after a hard stop of Paseo its chats are idle on its disk, with no session
+  const still = chat("still", "claude-work", { usageScopeKey: undefined });
+  const stops = chat("stops", "claude-work");
+  agents.lab = [still, chat("a", "claude-work"), stops];
+
+  try {
+    await made.note("lab", "claude-work");
+    stops.usageScopeKey = undefined;
+    expect(await made.old()).toEqual(["lab/claude-work: Chat a"]);
+    await made.reload("lab", "claude-work");
+    expect(state.reloads).toEqual(["lab/a"]);
+
+    agents.lab = [still];
+    await made.note("lab", "claude-work");
+    expect(await made.old()).toEqual([]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a sign-in counts the chats loaded while no tab reads; the server reads until it worked, then no more", async () => {
+  const made = await servers();
+  const { agents, chat, state } = made;
+  agents.lab = [chat("a", "claude-work")];
+
+  try {
+    await made.signIn("lab");
+    agents.lab.push(chat("b", "claude-work"));
+    await made.wait(5000);
+
+    state.files = [String(state.terminals[0]?.args[2])];
+    state.ended = true;
+    await made.wait(5000);
+    // it has the new login: it was loaded after the sign-in was seen to end
+    agents.lab.push(chat("new", "claude-work"));
+    const { reads } = state;
+    await made.wait(5000);
+    await made.wait(5000);
+    expect(state.reads).toBe(reads);
+    expect(await made.old()).toEqual(["lab/claude-work: Chat a, Chat b"]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("the server stops its reads when a sign-in fails or is left, and after an hour; a change with no sign-in starts none", async () => {
+  const made = await servers();
+  const { agents, chat, state } = made;
+  agents.lab = [chat("a", "claude-work")];
+  const quiet = async () => {
+    const { reads } = state;
+    await made.wait(5000);
+    await made.wait(5000);
+    return state.reads === reads;
+  };
+
+  try {
+    await made.note("lab", "claude-other");
+    expect(await quiet()).toBe(true);
+
+    // its terminal ends, and leaves no mark
+    await made.signIn("lab");
+    expect(await quiet()).toBe(false);
+    state.ended = true;
+    await made.wait(5000);
+    expect(JSON.parse(made.kept())).toEqual({ changes: [] });
+    expect(await quiet()).toBe(true);
+
+    // its terminal stays open, on a server that went silent: an hour at most
+    state.ended = false;
+    await made.signIn("lab");
+    state.down.add("lab");
+    await made.wait(61 * 60_000);
+    state.down.clear();
+    expect(await quiet()).toBe(true);
   } finally {
     await made.close();
   }
