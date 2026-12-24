@@ -1,8 +1,5 @@
-import { loadConfig } from "@repo/server/core/config.ts";
 import { operation, resource, capsule } from "@tinkered/core";
 import { z } from "zod/mini";
-
-import { configOf } from "@/board/page.server";
 
 import { HOST_MS, keptEnv, printOf, secretOf, targetsOf } from "./account-book.server";
 import type { ProbeAnswer } from "./account-contract";
@@ -16,6 +13,8 @@ import {
 } from "./account-probes.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
+import { daemonEnv } from "./own.server";
+import { snapshotSaid } from "./profile-cli.server";
 
 // A probe of a token login (the human, 12-21: Success 5): Paseo cannot read usage for a Claude long-lived token, so the
 // server makes the smallest request Claude Code makes with it (1 output token, the smallest model) and reads the
@@ -150,6 +149,10 @@ export const probeRequest = operation({
     }).catch(() => null);
     if (!answer) return { kind: "failed", why: "request failed: no answer" } as const;
 
+    if (answer.status === 401 || answer.status === 403) {
+      return { kind: "failed", why: `request failed: status ${answer.status}` } as const;
+    }
+
     // a refused request (429) still says its windows: the limit is reached. An answer with no figure (no utilization,
     // no remaining, no rejected window) is no read: it must not replace the last good one
     const windows = probeHeaders.run({ input: answer.headers });
@@ -167,6 +170,7 @@ const configSaid = z.object({
         z.string(),
         z.object({
           extends: z.optional(z.string()),
+          enabled: z.optional(z.boolean()),
           env: z.optional(z.record(z.string(), z.string())),
         }),
       ),
@@ -187,10 +191,10 @@ export const configWithin = operation({
   run: async (
     { link },
     {
-      input: server,
+      input: { server, listed },
       clock,
     }: {
-      input: string | undefined;
+      input: { server: string | undefined; listed: boolean };
       clock: { sleep: (ms: number, signal?: AbortSignal) => Promise<void> };
     },
   ): Promise<Providers | null> => {
@@ -200,12 +204,25 @@ export const configWithin = operation({
       () => null,
     );
 
-    const asked = link
-      .call("getDaemonConfig", [], server)
-      .then((data) => {
-        // a config that does not read is not known, not empty: a login on it is not judged by it
-        const said = configSaid.safeParse(data);
-        return said.success ? (said.data.config.providers ?? {}) : null;
+    // Only the schedule needs the list. Probe now already names a profile.
+    const asked = Promise.all([
+      link
+        .call("getDaemonConfig", [], server)
+        .then((data) => configSaid.parse(data).config.providers ?? {}),
+      listed
+        ? link
+            .call("getProvidersSnapshot", [{}], server)
+            .then((data) => snapshotSaid.parse(data).entries)
+        : null,
+    ])
+      .then(([providers, entries]) => {
+        if (!entries) return providers;
+        const enabled: Providers = {};
+        for (const entry of entries) {
+          const set = providers[entry.provider];
+          if (set && (set.enabled ?? entry.enabled ?? true)) enabled[entry.provider] = set;
+        }
+        return enabled;
       })
       .catch(() => null);
 
@@ -223,7 +240,9 @@ export const probeConfig = operation({
     const self = selfSaid.safeParse(await link.call("listHosts", []).catch(() => null));
     const home = self.success && self.data.self.serverId === server;
     // as a pass of the schedule, it waits HOST_MS for the server's daemon config
-    const providers = await configWithin.run({ input: home ? undefined : server });
+    const providers = await configWithin.run({
+      input: { server: home ? undefined : server, listed: false },
+    });
     return providers === null ? null : { home, providers };
   },
 });
@@ -298,7 +317,7 @@ export const probesLive = resource({
   label: "paseo.accounts.probe.live",
   factory: () => ({
     flying: new Map<string, Promise<ProbeAnswer>>(),
-    tried: new Map<string, number>(),
+    tried: new Map<string, { at: number; why: string }>(),
   }),
 });
 
@@ -324,10 +343,12 @@ export const probeExecute = operation({
     if (flying) return flying;
 
     const started = clock.currentTimeMillis();
-    probesLive.tried.set(read.key, started);
+    const attempt = { at: started, why: "" };
+    probesLive.tried.set(read.key, attempt);
     const at = new Date(started).toISOString();
     const probe = async (): Promise<ProbeAnswer> => {
       const outcome = await probeRequest.run({ input: read.token });
+      if (outcome.kind === "failed") attempt.why = outcome.why;
       const path = probesFile.run();
       await probeKeep.run({ input: { path, key: read.key, at, outcome } });
       if (outcome.kind === "failed") return { kind: "refused", why: outcome.why };
@@ -372,47 +393,51 @@ export const accountProbe = operation({
   run: ({ probeOne }, { input }): Promise<ProbeAnswer> => probeOne.run({ input }),
 });
 
-/**
- * The rolling's token logins that are due, with the token each was read with (it stays on the server): each account in the mission config's rotation (one list for all servers;
- * the keeper picks per host), on every server Mission reads, that signs in with a token, read from that server's
- * daemon config. One for each token, however many profiles or servers share it, when its last try (good or failed, in
- * the file or in this process) is PROBE_EVERY old or more. None when there is no rolling.
- */
+/** The last attempt can be newer than the file if saving it failed. A refused login waits a day. */
+const probeReady = operation({
+  label: "paseo.accounts.probe.ready",
+  depends: { probesLive },
+  run: (
+    { probesLive },
+    { input: { key, one, now } }: { input: { key: string; one?: Probe; now: number } },
+  ) => {
+    const kept = one?.failed ?? { at: one?.at ?? "", why: "" };
+    const saved = Date.parse(kept.at) || 0;
+
+    const tried = probesLive.tried.get(key);
+    const last = tried && tried.at >= saved ? tried : { at: saved, why: kept.why };
+
+    const delay = () =>
+      /^request failed: status (401|403)$/.test(last.why) ? 24 * 60 * 60_000 : PROBE_EVERY;
+    return now - last.at >= delay();
+  },
+});
+
+/** Each enabled token login listed by Accounts, once across all online servers. */
 export const probesDue = operation({
   label: "paseo.accounts.probe.due",
-  depends: { configOf, link, targetsOf, configWithin, tokenIn, probesFile, probesRead, probesLive },
+  depends: { link, targetsOf, configWithin, tokenIn, probesFile, probesRead, probeReady },
   run: async (
-    { configOf, link, targetsOf, configWithin, tokenIn, probesFile, probesRead, probesLive },
+    { link, targetsOf, configWithin, tokenIn, probesFile, probesRead, probeReady },
     { clock }: { clock: { currentTimeMillis: () => number } },
   ) => {
-    const { file, home } = configOf.run();
-    let accounts: string[];
-    try {
-      accounts = loadConfig({ HOME: home }, file).rotation?.accounts ?? [];
-    } catch {
-      return [];
-    }
-    if (accounts.length === 0) return [];
-
     const servers = targetsOf.run({ input: await link.call("listHosts", []).catch(() => null) });
     const probes = await probesRead.run({ input: probesFile.run() });
     const now = clock.currentTimeMillis();
-    const last = (key: string) => {
-      const one = probes.find((probe) => probe.key === key);
-      const tried = [one?.at ?? "", one?.failed?.at ?? ""].map((at) => Date.parse(at) || 0);
-      return Math.max(...tried, probesLive.tried.get(key) ?? 0);
-    };
 
     // each server's daemon config once in this pass; one that fails or is slow is left out of it
     const snapshots = await Promise.all(
       servers
         .filter((one) => one.id !== "")
-        .map(async (one) => ({ ...one, providers: await configWithin.run({ input: one.server }) })),
+        .map(async (one) => ({
+          ...one,
+          providers: await configWithin.run({ input: { server: one.server, listed: true } }),
+        })),
     );
     const places = snapshots.flatMap(({ server, id, providers }) =>
       providers === null
         ? []
-        : accounts.map((provider) => ({
+        : Object.keys(providers).map((provider) => ({
             server: id,
             home: server === undefined,
             providers,
@@ -431,7 +456,8 @@ export const probesDue = operation({
     return read.flatMap(({ server, provider, token }) => {
       if (token.kind !== "token" || keys.has(token.key)) return [];
       keys.add(token.key);
-      const due = now - last(token.key) >= PROBE_EVERY;
+      const one = probes.find((probe) => probe.key === token.key);
+      const due = probeReady.run({ input: { key: token.key, one, now } });
       return due ? [{ server, provider, key: token.key, token: token.token }] : [];
     });
   },
@@ -453,11 +479,13 @@ export const probeRound = operation({
   },
 });
 
-/** The schedule: every LOOK_EVERY, a round of probes for the rolling's token logins that are due, until it closes. */
+/** The schedule: every LOOK_EVERY, a round of probes for enabled token logins that are due, until it closes. */
 export const probeSchedule = resource({
   label: "paseo.accounts.probe.schedule",
-  depends: { probeRound },
-  factory: ({ probeRound }, { closing, clock }) => {
+  depends: { probeRound, env: daemonEnv },
+  factory: ({ probeRound, env }, { closing, clock }) => {
+    // A staging build can share the live daemon. Only the live service opts into automatic requests.
+    if (env.NODE_ENV !== "production" || env.APP_TOKEN_PROBES !== "1") return { every: 0 };
     void Promise.resolve()
       .then(async () => {
         while (!closing.aborted) {
@@ -480,7 +508,7 @@ export const accountProbes = capsule({
       const done = await next();
       await load(probeSchedule, {
         role: "worker",
-        explain: "Probes the rolling's token accounts every 30 minutes",
+        explain: "Probes enabled token accounts every 30 minutes",
       });
       return done;
     },

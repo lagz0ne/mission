@@ -23,6 +23,9 @@ OTEL_SERVICE_NAME=mission-app VICTORIA_TRACES_URL=http://127.0.0.1:9/traces \
   (`src/paseo/own.server.ts`).
 - `APP_LEDGER_DIR` names the ledger folder. Unset, the board reads the repo's scrubbed fixtures
   (`../test/fixtures/ledgers`).
+- Set `APP_TOKEN_PROBES=1` only on the live server with `NODE_ENV=production`. Every 30 minutes it checks
+  each distinct enabled Claude token login across Home and linked servers with a one-output-token request.
+  A 401 or 403 delays the next automatic attempt for a day. A replacement token or **Probe now** skips the wait.
 - The three telemetry keys are required by the template's telemetry (a missing one exits 78); an
   address that answers nothing is fine for dev.
 

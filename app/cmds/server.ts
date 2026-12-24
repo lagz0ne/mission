@@ -167,7 +167,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   // Paseo: the server holds the one link to the daemon (`PASEO_URL`, or Mission's own when the config file says
   // "daemon": "own"); tabs get what they need.
   const daemonSide = paseoServer({ url: { ...defaults, ...env }.PASEO_URL, env });
-  // Token accounts' probes every 30 min for the rolling's token accounts (account-probe.server.ts); "Probe now" is
+  // Live server only: APP_TOKEN_PROBES=1 checks enabled token logins every 30 min (account-probe.server.ts); "Probe now" is
   // accounts.probe.
   const probes = accountProbes();
   const pushed = pushServer({ env });

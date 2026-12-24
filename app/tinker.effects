@@ -287,6 +287,7 @@ paseo.accounts.probe.headers value writes{}
 paseo.accounts.probe.number value writes{}
 paseo.accounts.probe.one probed writes{}
 paseo.accounts.probe.one refused writes{}
+paseo.accounts.probe.ready value writes{}
 paseo.accounts.probe.request failed writes{}
 paseo.accounts.probe.request read writes{}
 paseo.accounts.probe.reset value writes{}
