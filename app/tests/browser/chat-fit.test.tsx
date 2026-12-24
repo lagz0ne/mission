@@ -1,9 +1,18 @@
+import { exits } from "@tinkered/cli/test";
+import { preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 
+import { paseo } from "@/paseo";
+import { ChatBody } from "@/paseo/chat-screen";
+
 import "@/style.css";
 
-import { fence, open, reply } from "./genui-mount";
+import { daemon, fence, open, reply } from "./genui-mount";
+import { fakeLink, joined } from "./paseo-side";
 
 const word = "LongIdentifier".repeat(15);
 const label = "Review" + word;
@@ -42,6 +51,110 @@ function checkButton(host: HTMLElement, text: string) {
 
   fits(button.parentElement, button);
   fits(button, leaf);
+}
+
+/** The first and last column of the host, in its own px, with ink left of a list line's text: its marker as drawn. */
+async function markerInk(host: HTMLElement, line: HTMLElement) {
+  const shot = await page.screenshot({ element: host, base64: true, save: false });
+  const picture = new Image();
+  picture.src = "data:image/png;base64," + shot;
+  await picture.decode();
+  const canvas = new OffscreenCanvas(picture.width, picture.height);
+  const draw = canvas.getContext("2d");
+  if (!draw) throw new Error("No canvas");
+  draw.drawImage(picture, 0, 0);
+
+  const outer = host.getBoundingClientRect();
+  const box = line.getBoundingClientRect();
+  const scale = picture.width / outer.width;
+  const width = Math.floor((box.left - outer.left) * scale);
+  const top = Math.ceil((box.top - outer.top) * scale);
+  const { data } = draw.getImageData(0, top, width, Math.floor(box.height * scale));
+  const paper = data.slice(0, 3);
+  const inked = Array.from({ length: width }, (_, x) => x).filter((x) => {
+    for (let at = x * 4; at < data.length; at += width * 4) {
+      if (paper.some((shade, part) => Math.abs(shade - (data[at + part] ?? 0)) > 40)) return true;
+    }
+    return false;
+  });
+  return [inked.at(0), inked.at(-1)].map((x) => (x === undefined ? null : x / scale));
+}
+
+/** The whole chat, its column and gutters too, with one reply. */
+async function openChat(text: string) {
+  const entry = { seqStart: 1, timestamp: "t1", item: { type: "assistant_message", text } };
+  const fake = fakeLink([], false, {
+    timeline: async () => ({
+      ...JSON.parse(JSON.stringify({ entries: [entry], endCursor: { epoch: "e1", seq: 1 } })),
+      reset: false,
+      hasOlder: false,
+    }),
+  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;inset:0;display:flex;flex-direction:column";
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <ScopeProvider scope={live}>
+        <ChatBody agent="a1" />
+      </ScopeProvider>,
+    ),
+  );
+
+  const close = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    await live.close();
+  };
+  return { host, close };
+}
+
+for (const width of [390, 1280]) {
+  test("a list's dots and numbers show whole at " + width, async () => {
+    await page.viewport(width, 844);
+    const chat = await openChat(
+      "What changed:\n\n- The dots of a list show whole\n\nThe last steps:\n\n10. The number shows whole\n11. This one too",
+    );
+    try {
+      await expect.poll(() => chat.host.querySelectorAll("li").length).toBe(3);
+      const column = chat.host.querySelector<HTMLElement>("[data-chat-column]");
+      const row = chat.host.querySelector<HTMLElement>("[data-at]");
+      const text = row?.querySelector("p");
+      if (!column || !row || !text) throw new Error("Missing row");
+
+      for (const line of row.querySelectorAll("li")) {
+        const shown = await markerInk(chat.host, line);
+        // the same marker with nothing to clip it
+        row.style.contentVisibility = "visible";
+        const whole = await markerInk(chat.host, line);
+        row.style.contentVisibility = "";
+
+        expect.soft(shown).toEqual(whole);
+        expect.soft(whole[0]).toBeGreaterThanOrEqual(row.getBoundingClientRect().left);
+      }
+
+      if (import.meta.env.VITE_SHOT) {
+        await page.screenshot({ element: chat.host, path: `../../.shots/list-dots-${width}.png` });
+      }
+
+      // the text keeps its edge, the column's own
+      const gutter = parseFloat(getComputedStyle(column).paddingLeft);
+      expect(text.getBoundingClientRect().left).toBe(column.getBoundingClientRect().left + gutter);
+      expect(text.getBoundingClientRect().right).toBe(
+        column.getBoundingClientRect().right - gutter,
+      );
+    } finally {
+      await chat.close();
+    }
+  });
 }
 
 test("long reply text wraps while tables and code scroll locally on a phone", async () => {

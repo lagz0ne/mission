@@ -772,6 +772,13 @@ function ChatRows({ agent, ids, away }: { agent: string; ids: string; away: bool
 }
 
 /**
+ * The skip clips a line at its box, and a list's dot or number hangs left of its text: a reply's box takes the column's
+ * empty gutter too, so the mark shows whole and the text stays where it was.
+ */
+const gutter =
+  "data-[item^=assistant]:-ml-3 data-[item^=assistant]:pl-3 sm:data-[item^=assistant]:-ml-6 sm:data-[item^=assistant]:pl-6";
+
+/**
  * One line; it draws again only when its own item changes. Off screen, the browser skips it; a line with a menu open
  * (rewind, fork) is drawn whole, since the skip's containment would paint the next line over the menu.
  */
@@ -786,7 +793,8 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
       return (
         <div
           data-at={id}
-          className={`${steps.has(view.line.item.type) && !(view.line.item.type === "tool_call" && peerCalls.has(view.line.item.name)) ? "[contain-intrinsic-size:auto_1rem] has-[[data-subagent]]:[contain-intrinsic-size:auto_3.5rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible] has-[[data-you]]:[content-visibility:visible]`}
+          data-item={view.line.item.type}
+          className={`${gutter} ${steps.has(view.line.item.type) && !(view.line.item.type === "tool_call" && peerCalls.has(view.line.item.name)) ? "[contain-intrinsic-size:auto_1rem] has-[[data-subagent]]:[contain-intrinsic-size:auto_3.5rem]" : "[contain-intrinsic-size:auto_3rem]"} [content-visibility:auto] has-[details[open]]:[content-visibility:visible] has-[[data-you]]:[content-visibility:visible]`}
         >
           {/* a link in it opens in this agent's workspace, a sub-agent's over this chat (links.tsx) */}
           <LinkFrom value={agent}>
@@ -798,7 +806,8 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
       return (
         <div
           data-at={id}
-          className="group flex flex-col gap-2 [contain-intrinsic-size:auto_6rem] [content-visibility:auto] has-[details[open]]:[content-visibility:visible]"
+          data-item={view.line.item.type}
+          className={`${gutter} group flex flex-col gap-2 [contain-intrinsic-size:auto_6rem] [content-visibility:auto] has-[details[open]]:[content-visibility:visible]`}
         >
           <LinkFrom value={agent}>
             {view.blocks.map((block) => (
