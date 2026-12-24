@@ -12,6 +12,7 @@ import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import { deliver } from "@/paseo/feed";
 import { outbox } from "@/paseo/outbox";
+import { editBack, sendAgain, takeBack } from "@/paseo/sending";
 import { running } from "@/paseo/state";
 import { nextProfiles, planProfile } from "@/paseo/tune";
 import { leaving } from "@/shell/stale";
@@ -303,6 +304,27 @@ test("the message stands in the chat at once; its line takes its place, one copy
   }
 });
 
+test("stale retry, edit and remove actions leave an in-flight send alone", async () => {
+  const ui = await open();
+  try {
+    await ui.send("already going");
+    await expect.poll(() => ui.held.length).toBe(1);
+    const id = ui.held[0]?.id;
+    if (!id) throw new Error("missing message id");
+
+    const input = { agent: "a1", id };
+    expect(await ui.live.run(sendAgain, { input })).toEqual({ kind: "gone" });
+    expect(ui.live.run(editBack, { input })).toEqual({ kind: "kept" });
+    expect(ui.live.run(takeBack, { input })).toEqual({ kind: "kept" });
+
+    expect(ui.field.value).toBe("");
+    expect(ui.held).toHaveLength(1);
+    expect(ui.must("already going").querySelector("[data-sending]")).not.toBeNull();
+  } finally {
+    await ui.close();
+  }
+});
+
 test("two equal messages in a row: both stand, the second goes after the first, each with its own id and line", async () => {
   const ui = await open();
   try {
@@ -519,7 +541,7 @@ test("a profile picked after the second Send belongs to the third message", asyn
     await ui.send("first");
     await expect.poll(() => ui.held.length).toBe(1);
     await ui.send("second");
-    await ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "other" } } });
+    ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "other" } } });
     await ui.send("third");
 
     await ui.answer(0);
@@ -538,9 +560,9 @@ test("Edit gives a message's profile back to the box; Remove drops it", async ()
   try {
     await ui.send("first");
     await expect.poll(() => ui.row("first")?.querySelector("[data-trouble=unsent]")).not.toBeNull();
-    await ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "kept" } } });
+    ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "kept" } } });
     await ui.send("second");
-    await ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "dropped" } } });
+    ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "dropped" } } });
     await ui.send("third");
     expect(pick()).toBeUndefined();
 

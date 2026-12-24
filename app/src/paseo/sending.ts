@@ -160,7 +160,7 @@ const surely = new Map([
 const failure = operation({
   label: "paseo.chat.failure",
   input: z.unknown(),
-  run: (_, { input }): Answer => {
+  run: (_, { input }): Extract<Answer, { kind: "failed" }> => {
     const fault = bridge.api.fault.is(input) ? input : undefined;
     const kind =
       fault?.fault === "link" && fault.sent === false ? "unlinked" : (fault?.fault ?? "");
