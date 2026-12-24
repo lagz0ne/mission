@@ -3,6 +3,7 @@ import { act } from "react";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
+import { making } from "@/board/new-draft";
 import { farDoers, farLeads } from "@/paseo/far";
 
 import {
@@ -248,6 +249,48 @@ const startShown = () => document.querySelector<HTMLElement>("[data-doer-start]"
 
 /** Clicks the start form's Start. */
 const startGo = () => click(named(startShown() ?? document.body, "Start"));
+
+test("Actions cannot start another doer while New mission still owns setup", async () => {
+  const { element, tab, doerRan, close } = await open();
+  onTestFinished(close);
+  const state = tab.controller(making);
+  const key = { project: "mission", slug: "pair" };
+  const active = {
+    ...key,
+    since: 0,
+    step: "lead" as const,
+    took: [],
+    failed: false,
+    said: null,
+    slow: false,
+  };
+  await act(async () => state.set(active));
+  await expect.poll(() => actions(element)).toBeDefined();
+  await click(actions(element));
+  await expect.poll(items).toContain("New mission is setting up the doer.");
+  expect(items()).not.toContain("Start a doer");
+
+  const finish = {
+    ...key,
+    lead: "lead-pair",
+    workspace: "w1",
+    created: "",
+    known: [],
+    goal: "Build",
+    doer: {},
+    messageId: "test",
+  };
+  await act(async () =>
+    state.set({ ...active, step: "doer", failed: true, finish: { ...finish, check: true } }),
+  );
+  await expect.poll(items).toContain("Doer start unconfirmed. Check in New mission.");
+  expect(items()).not.toContain("Start a doer");
+
+  await act(async () => state.set(null));
+  await expect.poll(items).toContain("Start a doer");
+  expect(menu().querySelector("[data-doer-items]")?.textContent).toContain("No doer");
+  expect(doerRan).toEqual([]);
+});
 
 test("with no doer, Start a doer opens a form: Start runs mission doer start, with the cap's first mode", async () => {
   await browser.viewport(1440, 900);

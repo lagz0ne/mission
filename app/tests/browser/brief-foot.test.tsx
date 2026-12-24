@@ -86,7 +86,7 @@ const foots = async (width: number, height: number) => {
   await act(() =>
     router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug: "busy" } }),
   );
-  const trigger = await oneLine(element, "The lead works");
+  const trigger = await oneLine(element, "Actions");
   await click(trigger);
   await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
@@ -132,9 +132,7 @@ test("Enter on a question just opened takes Keep, the button in focus: nothing s
     missions: [mission("busy", [leg("build", "now")])],
     leads: { busy: "running" },
   });
-  await expect
-    .poll(() => foot(element).textContent, { timeout: 10_000 })
-    .toContain("The lead works");
+  await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain("Actions");
   await click(named(foot(element), "Actions"));
   await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
@@ -154,9 +152,7 @@ test("a stop from the foot that does not go says why under its line", async () =
     missions: [mission("stuck", [leg("build", "now")])],
     leads: { stuck: "running" },
   });
-  await expect
-    .poll(() => foot(element).textContent, { timeout: 10_000 })
-    .toContain("The lead works");
+  await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain("Actions");
   await click(named(foot(element), "Actions"));
   await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
@@ -181,9 +177,7 @@ test("a question left open as the foot goes to another mission is put away: it s
   });
   const go = (slug: string) =>
     act(() => router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug } }));
-  await expect
-    .poll(() => foot(element).textContent, { timeout: 10_000 })
-    .toContain("The lead works");
+  await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain("Actions");
   await click(named(foot(element), "Actions"));
   await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
@@ -194,17 +188,17 @@ test("a question left open as the foot goes to another mission is put away: it s
   await expect.poll(() => foot(element).textContent).toContain("No lead");
   await expect.poll(asking).toBeNull();
   await go("busy");
-  await expect.poll(() => foot(element).textContent).toContain("The lead works");
+  await expect.poll(() => foot(element).textContent).toContain("Actions");
   expect(asking()).toBeNull();
   expect(stopped).toEqual([]);
 
   // the foot put it away as it went: nothing is left for this mission; another mission's question is its own
   const answers: boolean[] = [];
   await act(async () => {
-    answers.push(await tab.run(forgetFoot, { input: "mission/busy" }));
-    await tab.run(askFoot, { input: { ask: "stop", key: "mission/other" } });
-    answers.push(await tab.run(forgetFoot, { input: "mission/busy" }));
-    answers.push(await tab.run(forgetFoot, { input: "mission/other" }));
+    answers.push(tab.run(forgetFoot, { input: "mission/busy" }));
+    tab.run(askFoot, { input: { ask: "stop", key: "mission/other" } });
+    answers.push(tab.run(forgetFoot, { input: "mission/busy" }));
+    answers.push(tab.run(forgetFoot, { input: "mission/other" }));
   });
   expect(answers).toEqual([false, false, true]);
 
@@ -218,9 +212,7 @@ test("a lead gone while Stop's question is open: it says No lead to stop, with o
     missions: [mission("busy", [leg("build", "now")])],
     leads: { busy: "running" },
   });
-  await expect
-    .poll(() => foot(element).textContent, { timeout: 10_000 })
-    .toContain("The lead works");
+  await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain("Actions");
   await click(named(foot(element), "Actions"));
   await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));

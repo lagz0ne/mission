@@ -46,7 +46,7 @@ const shoot = async (width: number, slug: string, word: string) => {
 test.skipIf(!tag)(
   "shots: the brief of a long run with its lead, beside its chat on a computer",
   async () => {
-    await shoot(1440, "long", "The lead works");
+    await shoot(1440, "long", "Actions");
   },
 );
 

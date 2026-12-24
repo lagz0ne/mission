@@ -241,8 +241,6 @@ export function AdminFailed() {
 /** What the foot says of a lead, by its status in Paseo; another status is said as it is. */
 const leadWords: Readonly<Record<string, string>> = {
   "": "No lead",
-  running: "The lead works",
-  idle: "The lead waits",
   initializing: "The lead starts",
   error: "The lead has an error",
   closed: "The lead sleeps",
@@ -271,19 +269,17 @@ function SleepHint({ lead, look }: { lead: { status: string } | undefined; look:
 
 /**
  * How each lead's words look (the human, 12-16: "get loose of dot ... it should be implicit using color and
- * typography"): at work, the foreground a step heavier; waiting or starting, the foreground; asleep or none, muted; in
- * error, red. Another status reads as waiting.
+ * typography"): starting in the foreground, asleep or none muted, errors red.
  */
 const leadLooks: Readonly<Record<string, string>> = {
   "": "text-muted-foreground",
   retiring: "text-muted-foreground",
   unknown: "text-muted-foreground",
-  running: "font-medium text-foreground",
   closed: "text-muted-foreground",
   error: "text-destructive",
 };
 
-/** How the lead is, in its words alone: none, at work, waiting, starting, asleep, or in error. */
+/** How the lead is, in its words alone: none, starting, asleep, or in error. */
 function LeadWord({ status }: { status: string }) {
   return (
     <span
@@ -304,7 +300,9 @@ function FarWord({ lead }: { lead: LeadAt }) {
   const status = lead.stale ? "unknown" : lead.agent.status;
   const words = lead.stale
     ? `The lead runs on ${lead.host}, out of reach now`
-    : `${leadWords[status] ?? `The lead is ${status}`} on ${lead.host}`;
+    : status === "running" || status === "idle"
+      ? lead.host
+      : `${leadWords[status] ?? `The lead is ${status}`} on ${lead.host}`;
 
   return (
     <span
@@ -697,10 +695,23 @@ function FootSaid(props: {
  * The header line's word: it gives way first, for the mission's name; on a phone it is in the menu alone, but a retire
  * that runs has no menu, so its word stays.
  */
-function HeadWord(props: { retiring: boolean; far: LeadAt | undefined; status: string }) {
+function HeadWord(props: {
+  menu?: boolean;
+  retiring: boolean;
+  far: LeadAt | undefined;
+  status: string;
+}) {
+  if (!props.retiring && !props.far && ["running", "idle"].includes(props.status)) return null;
+  if (props.menu) {
+    return (
+      <div data-admin-word className="flex max-w-64 px-2.5 py-1.5 [&_*]:whitespace-normal">
+        <FootWord {...props} />
+      </div>
+    );
+  }
   return (
     <span className={cn("flex max-w-56 min-w-0", !props.retiring && "max-sm:hidden")}>
-      <FootWord retiring={props.retiring} far={props.far} status={props.status} />
+      <FootWord {...props} />
     </span>
   );
 }
@@ -727,20 +738,21 @@ function FootLine(props: {
 }) {
   const status = props.unknown ? "unknown" : (props.lead?.status ?? "");
 
+  const word = { retiring: props.retiring, far: props.far, status };
+
   return (
     <div
       data-admin-lead
+      data-lead-status={status}
       data-far-lead={props.far?.server}
       className="flex min-w-0 items-center gap-3 max-sm:gap-2"
     >
-      <HeadWord retiring={props.retiring} far={props.far} status={status} />
+      <HeadWord {...word} />
       {/* a retire that runs: nothing to do here until it ends */}
       {props.retiring ? null : (
         <FootMenu busy={props.busy || props.stopping} remote={Boolean(props.far)}>
           {/* the lead's word whole: the header's line may cut it (a far host out of reach says why here) */}
-          <div data-admin-word className="flex max-w-64 px-2.5 py-1.5 [&_*]:whitespace-normal">
-            <FootWord retiring={props.retiring} far={props.far} status={status} />
-          </div>
+          <HeadWord {...word} menu />
           {props.asleep}
           <Commands
             look={{ kind: "foot" }}
@@ -1113,16 +1125,11 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
   );
 }
 
-/**
- * The New mission dialog's Doer (doer-controls D): on by default, with its model, effort and mode (each its default);
- * off, the fields hide. Named servers use their own catalog. Automatic placement uses the chosen server’s defaults.
- */
 function DoerPart() {
   const enabled = useData(projectList, (list) => list.farDoer);
   const draft = useData(newDraft);
   const { host } = draft;
 
-  const edit = useRun(editDraft);
   const engines = useData(enginesDefaults);
   const read = useRun(readEngines);
   // once as it shows: a ref made each render would read again at each one, and each read renders it again
@@ -1134,50 +1141,22 @@ function DoerPart() {
     [],
   );
   return (
-    <fieldset
-      data-new-doer
-      ref={seen}
-      className="group/doer flex flex-col gap-2 border-t pt-4 text-sm"
-    >
+    <fieldset data-new-doer ref={seen} className="flex flex-col gap-2 border-t pt-4 text-sm">
       <legend className="float-left mb-1">Doer</legend>
       {host && !enabled ? (
         <p data-doer-off className="clear-left text-xs text-muted-foreground">
-          {host === leastBusy
-            ? "Choose Home to start a doer with the lead."
-            : "The lead runs on another server: mission doer runs a doer at home only for now."}
-        </p>
-      ) : engines.kind !== "read" ? (
-        <p data-doer-off className="clear-left text-xs text-muted-foreground">
-          The engine defaults are not read yet, so no doer starts with it. Actions can start one
-          later.
+          This server cannot start a doer. Choose Home.
         </p>
       ) : (
-        <div className="clear-left flex flex-wrap items-center gap-x-2 gap-y-3">
-          {/* the box right beside its words, which say on or off; off (not checked), the fields hide */}
-          <input
-            id="new-doer"
-            type="checkbox"
-            name="doer"
-            checked={draft.doer}
-            onChange={(event) => edit.run({ input: { doer: event.currentTarget.checked } })}
-            className="peer"
+        <div className="clear-left grid gap-3 sm:grid-cols-3">
+          <DoerFields
+            key={host}
+            mission="new"
+            draft={draft}
+            provider={host === leastBusy || engines.kind !== "read" ? "" : engines.lead.provider}
+            server={host && host !== leastBusy ? host : undefined}
+            cwd=""
           />
-          <label data-doer-on htmlFor="new-doer" className="peer-not-checked:hidden">
-            On: a doer starts once its lead is there
-          </label>
-          <label data-doer-no htmlFor="new-doer" className="peer-checked:hidden">
-            Off: no doer
-          </label>
-          <div className="grid basis-full gap-3 peer-not-checked:hidden sm:grid-cols-3">
-            <DoerFields
-              key={host}
-              mission="new"
-              draft={draft}
-              provider={host === leastBusy ? "" : engines.lead.provider}
-              server={host && host !== leastBusy ? host : undefined}
-              cwd=""
-            />
-          </div>
         </div>
       )}
     </fieldset>
@@ -1250,27 +1229,38 @@ function StepLine(props: { step: MakeStep; state: StepState; since: number; took
 }
 
 /** A step that waits longer than slowMs: what may hold it, and Open anyway (the create goes on). */
-function SlowWait({ project, slug, words }: { project: string; slug: string; words: string }) {
+function SlowWait({
+  project,
+  slug,
+  words,
+  board,
+}: {
+  board: boolean;
+  project: string;
+  slug: string;
+  words: string;
+}) {
   const anyway = useRun(openAnyway);
   return (
     <div data-slow className="flex flex-col gap-2 text-xs text-muted-foreground">
       <p>{words}</p>
-      <Button
-        size="sm"
-        variant="plain"
-        className="self-start"
-        onClick={() => anyway.run({ input: { project, slug } })}
-      >
-        Open anyway
-      </Button>
+      {board ? (
+        <Button
+          size="sm"
+          variant="plain"
+          className="self-start"
+          onClick={() => anyway.run({ input: { project, slug } })}
+        >
+          Open anyway
+        </Button>
+      ) : null}
     </div>
   );
 }
 
 /** The steps in order: each before the one it is on done, each after it later. */
 function StepList({ now }: { now: Making }) {
-  // the doer's step only when its Doer was on
-  const steps = makeSteps.filter((step) => step !== "doer" || now.doer);
+  const steps = makeSteps;
   const here = now.step === "ready" ? steps.length : steps.indexOf(now.step);
   const stuck = now.failed ? "failed" : "waiting";
   return (
@@ -1296,7 +1286,7 @@ function MakingFailed({ now }: { now: Making }) {
     <>
       {now.said ? <Said ran={now.said} /> : null}
       {/* The mission and lead exist even when the doer handoff is incomplete. */}
-      {now.step === "doer" ? (
+      {now.step === "doer" && now.finish && !now.finish.check ? (
         <Button
           type="button"
           size="sm"
@@ -1326,15 +1316,12 @@ function MakingFailed({ now }: { now: Making }) {
 function MakingFoot({ now }: { now: Making }) {
   if (now.failed) return <MakingFailed now={now} />;
   if (now.step === "ready") return null;
-  // only a step that waits on Paseo or the board can be slow; opened before its lead is there, no doer starts
-  const early =
-    now.doer && now.step === "lead"
-      ? " Open it now, and no doer starts: Actions can start one."
-      : "";
-  const slow = now.step === "new" ? "" : stepWords[now.step].slow + early;
+  const slow = now.step === "new" ? "" : stepWords[now.step].slow;
   return (
     <>
-      {now.slow && slow ? <SlowWait project={now.project} slug={now.slug} words={slow} /> : null}
+      {now.slow && slow ? (
+        <SlowWait board={now.step === "board"} project={now.project} slug={now.slug} words={slow} />
+      ) : null}
       <p className="text-xs text-muted-foreground">
         Shutting this does not stop it: the mission goes on, and opens from the menu once it is on
         the board.
@@ -1374,7 +1361,7 @@ export function NewMission() {
   const automatic = useData(projectList, (list) => (list.least ? leastBusy : undefined));
   const farDoer = useData(projectList, (list) => list.farDoer);
   const engines = useData(enginesDefaults);
-  const unavailable = useData(
+  const offline = useData(
     hostList,
     ({ hosts }) =>
       selected !== "" &&
@@ -1383,6 +1370,7 @@ export function NewMission() {
         (one) => one.serverId === selected && one.status === "online" && one.enabled !== false,
       ),
   );
+  const unavailable = () => offline || (selected !== "" && !farDoer);
   // a create on its way: no second Start, and no reset when the dialog opens again
   const going = useData(making, (now) => now !== null && now.step !== "ready" && !now.failed);
   const check = useRun(checkLead);
@@ -1407,7 +1395,7 @@ export function NewMission() {
   const busy =
     going || check.status === "pending" || life.status === "pending" || retry.status === "pending";
 
-  const disabled = () => uncertain || (!pick && !pending && unavailable);
+  const disabled = () => uncertain || (!pick && !pending && unavailable());
   return (
     <Dialog
       open={open}
@@ -1493,11 +1481,12 @@ export function NewMission() {
               className="flex flex-col gap-4"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (busy || unavailable || uncertain || !draft.project) return;
+                if (busy || unavailable() || uncertain || !draft.project) return;
                 const { project, slug, goal, long, main, host, from, model, effort, mode } = draft;
                 const picks = () => {
-                  if (!draft.doer || engines.kind !== "read" || (host && !farDoer)) return;
-                  if (host === leastBusy) return { provider: "", model: "", effort: "", mode };
+                  if (host === leastBusy || engines.kind !== "read") {
+                    return { provider: "", model: "", effort: "", mode };
+                  }
                   return { provider: engines.lead.provider, model, effort, mode };
                 };
                 life.run({

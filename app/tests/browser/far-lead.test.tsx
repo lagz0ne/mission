@@ -53,9 +53,7 @@ test("a far lead's mission page: its chat shows in place, read through its host;
   expect(screen.tab.controller(homes).get()["far-zero-issues"]).toBe("srv-far");
 
   const foot = () => document.querySelector("[data-admin='mission/zero-issues'] [data-far-lead]");
-  await expect
-    .poll(() => foot()?.querySelector("[data-lead-word]")?.textContent)
-    .toBe("The lead works on far");
+  await expect.poll(() => foot()?.querySelector("[data-lead-word]")?.textContent).toBe("far");
   expect(foot()?.getAttribute("data-far-lead")).toBe("srv-far");
   expect(foot()?.querySelector("a")).toBeNull();
 
@@ -249,9 +247,7 @@ test("a far lead stops from its mission's foot: the cancel goes to its host", as
     farLeads: { "zero-issues": "running" },
   });
 
-  await expect
-    .poll(() => footLine()?.querySelector("[data-lead-word]")?.textContent)
-    .toBe("The lead works on far");
+  await expect.poll(() => footLine()?.querySelector("[data-lead-word]")?.textContent).toBe("far");
   await fromFoot("Stop", "Stop");
   await expect.poll(() => screen.routed).toContain("cancelAgent srv-far");
   expect(screen.routed).not.toContain("cancelAgent home");
@@ -357,7 +353,9 @@ test("a mission whose ledger names a host that is not read: the foot says its le
   });
 
   const foot = () => document.querySelector("[data-admin='mission/moved'] [data-admin-lead]");
-  await expect.poll(() => foot()?.querySelector("[data-lead-word]")?.getAttribute("data-lead-word")).toBe("unknown");
+  await expect
+    .poll(() => foot()?.querySelector("[data-lead-word]")?.getAttribute("data-lead-word"))
+    .toBe("unknown");
   expect(foot()?.textContent).toContain("The lead is not known now");
   await click(named(foot() ?? document.body, "Actions"));
   await expect.poll(items).toEqual(["Retire"]);
@@ -371,7 +369,9 @@ test("a mission whose ledger names a host that is read and has no lead for it: n
   });
 
   const foot = () => document.querySelector("[data-admin='mission/moved'] [data-admin-lead]");
-  await expect.poll(() => foot()?.querySelector("[data-lead-word]")?.getAttribute("data-lead-word")).toBe("none");
+  await expect
+    .poll(() => foot()?.querySelector("[data-lead-word]")?.getAttribute("data-lead-word"))
+    .toBe("none");
   await click(named(foot() ?? document.body, "Actions"));
   await expect.poll(items).toEqual(["Start a lead", "Retire"]);
   await screen.close();

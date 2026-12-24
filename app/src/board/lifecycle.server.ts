@@ -291,6 +291,9 @@ export const runMission = operation({
       if (input.least && cli.env.APP_LEAST_BUSY !== "1") {
         return "Least busy server is off. Choose Home or a named server.";
       }
+      if (input.command === "new" && (input.host || input.least) && cli.env.APP_FAR_DOER !== "1") {
+        return "This server cannot start a doer. Choose Home.";
+      }
       if ((input.command === "reporter") !== (input.slug === "reporter")) {
         return "The reporter name is reserved for Project chat.";
       }

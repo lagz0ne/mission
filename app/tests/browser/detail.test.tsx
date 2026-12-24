@@ -19,7 +19,9 @@ const open = async (width: number, slug = "long") => {
 
   await act(() => screen.tab.run(setChat, { input: false }));
   const at = (sel: string) => screen.element.querySelector<HTMLElement>(sel);
-  await expect.poll(() => at("[data-admin]")?.textContent, { timeout: 10_000 }).toMatch(/lead/i);
+  await expect
+    .poll(() => at("[data-admin]")?.textContent, { timeout: 10_000 })
+    .toContain("Actions");
   return { ...screen, at };
 };
 
@@ -87,12 +89,11 @@ test("a long run shows its own icon in the facts, the same one the header marks"
   expect(at("h1 [data-mark='long']")?.getAttribute("data-icon")).toBe("long-run");
 });
 
-test("the lead's state is in the colour and weight of its words, no dot", async () => {
+test("a running lead needs no head words or dot", async () => {
   const { at } = await open(1440);
   expect(at("[data-admin-lead]")?.querySelector(".rounded-full")).toBeNull();
-  const word = at("[data-lead-word]");
-  expect(word?.getAttribute("data-lead-word")).toBe("running");
-  expect(word ? getComputedStyle(word).fontWeight : "").toBe("560");
+  expect(at("[data-lead-word]")).toBeNull();
+  expect(at("[data-admin-lead]")?.textContent).toBe("Actions");
 });
 
 test("with no lead, its words are muted, as the facts' labels", async () => {
