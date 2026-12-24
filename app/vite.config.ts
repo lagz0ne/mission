@@ -33,7 +33,7 @@ const onPreact = false;
 const preact = onPreact
   ? [
       { find: /^react\/jsx-(dev-)?runtime$/, replacement: "preact/jsx-runtime" },
-      { find: /^react-dom\/client$/, replacement: "preact/compat/client" },
+      { find: /^react-dom\/client$/, replacement: at("src/shell/preact-root.ts") },
       { find: /^react-dom$/, replacement: "preact/compat" },
       { find: /^react$/, replacement: "preact/compat" },
     ]
