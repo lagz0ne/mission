@@ -13,7 +13,7 @@ import { doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-
 import { type Operation, operation } from "@tinkered/core";
 
 import { canon } from "./claims.ts";
-import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
+import { actor, hostNote, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { keyOf } from "./agents.ts";
@@ -279,13 +279,28 @@ export const farGone = operation({
  *  (the one hostStart tagged), labelled as a child of the far lead (the far shim's childOf), on the far lead's provider. */
 export const doerStart = operation({
   label: "doer.start",
-  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, liveDoers, startSays, ws, meta, decided, secondTree, pageText, readLedger, doerTrees, lfile, append, actor, lock, farGone },
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, liveDoers, startSays, ws, meta, decided, secondTree, pageText, readLedger, doerTrees, lfile, append, actor, lock, farGone, hostNote },
   run: async (d, { input: { m, brief, f, why, firstMode, far, port }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; firstMode: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`, h = d.host.get(), day = (ms: number): string => d.text.iso(ms).slice(0, 10), now = clock.currentTimeMillis();
     if (brief.trim() === "") d.startSays.run({ input: { key, brief, live: [], second: "" } });
     // one start of a mission at a time (the lock of mission start): the doer count is read and the doer made under it
     const free = await d.lock.run({ input: m });
     try {
+    // The port was selected before this lock. Check its binding again after waiting
+    // and just before dispatch, since retire can withdraw a token during daemon reads.
+    // An authenticated remote caller supplies far directly, even though cmdDoer's fl is null.
+    const checkRegistration = (): void => {
+      if (!h.farLeadOf) return;
+      const current = h.farLeadOf(key), binding = current ?? far;
+      if (binding && (current?.serverId !== far?.serverId || current?.agentId !== far?.lead))
+        throw new Die(d.farGone.run({ input: { key, name: binding.name } }));
+    };
+    checkRegistration();
+    if (!far) {
+      // Revocation precedes archive. Only a later host: here clears a far placement.
+      const name = d.hostNote.run({ input: m }).name;
+      if (name) throw new Die(d.farGone.run({ input: { key, name } }));
+    }
     // a far mission: its host's own port (port), so a read that fails there stops the start, never an empty list
     const P = port ?? await d.paseo.get().open();
     let A: PortAgent[] = [];
@@ -316,6 +331,7 @@ export const doerStart = operation({
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: "doer", ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
     if (live.some(a => a.workspaceId === w)) throw new Die(`a doer already works in workspace ${w}`);
     const mode = tree?.mode ?? await doerMode(P, w, request, (message) => { throw new Die(message); });
+    checkRegistration();
     let id = "";
     try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels, prompt: DOER_ROLE + brief }); }
     catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for the doer of ${key}`); }
