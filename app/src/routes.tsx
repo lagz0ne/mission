@@ -6,7 +6,7 @@ import {
   Outlet,
 } from "@tanstack/react-router";
 import { isError, type Scope } from "@tinkered/core";
-import { lazy } from "react";
+import { lazy, useRef } from "react";
 import { z } from "zod/mini";
 
 import { baseVersion } from "~/components/health";
@@ -16,6 +16,19 @@ import { readPush } from "@/push/device";
 import { shell } from "@/shell";
 import { Frame } from "@/shell/frame";
 import { onePlace } from "@/shell/one-place";
+
+/**
+ * What a route's component reads from its match. On Preact the router's store can reach that component once more
+ * after the next route took its place, before it is taken down (React draws top-down and never does). It then keeps
+ * what it had, instead of throwing "Could not find an active match" into the error screen for a frame.
+ */
+function useHeld<T>(now: T): NonNullable<T> {
+  const last = useRef(now);
+  if (now !== undefined && now !== null) last.current = now;
+  const held = last.current;
+  if (held === undefined || held === null) throw new Error("This route has no match");
+  return held;
+}
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
 // Accounts, a mission in it, one account, More and Harnesses: one file.
@@ -164,7 +177,7 @@ export const missionChat = createRoute({
       .catch(() => undefined);
     return MissionChat.preload?.();
   },
-  component: () => <MissionChat {...missionChat.useParams()} />,
+  component: () => <MissionChat {...useHeld(missionChat.useParams({ shouldThrow: false }))} />,
 });
 
 // Old bookmarks include request IDs and HQ fragments which Asks does not use.
@@ -207,7 +220,9 @@ const spaces = createRoute({
 const spaceTerminals = createRoute({
   getParentRoute: () => root,
   path: "/workspaces/$space/terminals",
-  component: () => <TerminalsScreen {...spaceTerminals.useParams()} />,
+  component: () => (
+    <TerminalsScreen {...useHeld(spaceTerminals.useParams({ shouldThrow: false }))} />
+  ),
 });
 
 // A workspace's files (src/paseo/files-screen.tsx): a folder, and one file whole; the path in the search. The router
@@ -243,7 +258,12 @@ const spaceFiles = createRoute({
       )
       .catch(() => undefined);
   },
-  component: () => <FilesScreen {...spaceFiles.useParams()} {...spaceFiles.useSearch()} />,
+  component: () => (
+    <FilesScreen
+      {...useHeld(spaceFiles.useParams({ shouldThrow: false }))}
+      {...useHeld(spaceFiles.useSearch({ shouldThrow: false }))}
+    />
+  ),
 });
 
 /** Open full's way back (b-file-view): the chat's own place, a path in this app and never another site, and its agent. */
@@ -300,8 +320,14 @@ const spaceFile = createRoute({
       .catch(() => undefined);
   },
   component: () => {
-    const { line = 0, ...search } = spaceFile.useSearch();
-    return <FileScreen {...spaceFile.useParams()} {...search} line={line} />;
+    const { line = 0, ...search } = useHeld(spaceFile.useSearch({ shouldThrow: false }));
+    return (
+      <FileScreen
+        {...useHeld(spaceFile.useParams({ shouldThrow: false }))}
+        {...search}
+        line={line}
+      />
+    );
   },
 });
 
@@ -358,7 +384,10 @@ const terminal = createRoute({
   }),
   component: () => (
     <TermsScreen>
-      <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />
+      <TerminalScreen
+        {...useHeld(terminal.useParams({ shouldThrow: false }))}
+        {...useHeld(terminal.useSearch({ shouldThrow: false }))}
+      />
     </TermsScreen>
   ),
 });
@@ -391,7 +420,7 @@ const chat = createRoute({
       .catch(() => undefined);
     return ChatScreen.preload?.();
   },
-  component: () => <ChatScreen {...chat.useParams()} />,
+  component: () => <ChatScreen {...useHeld(chat.useParams({ shouldThrow: false }))} />,
 });
 
 // The chats on no mission: their menu by project; with an agent, its chat beside it.
@@ -426,7 +455,7 @@ const chatsChat = createRoute({
       .catch(() => undefined);
     return ChatsScreen.preload?.();
   },
-  component: () => <ChatsScreen {...chatsChat.useParams()} />,
+  component: () => <ChatsScreen {...useHeld(chatsChat.useParams({ shouldThrow: false }))} />,
 });
 
 // Settings: each visit reads the daemon's plugins again. The page shows at once; the list fills in.
@@ -444,7 +473,7 @@ const hostPage = createRoute({
       )
       .catch(() => undefined);
   },
-  component: () => <HostScreen {...hostPage.useParams()} />,
+  component: () => <HostScreen {...useHeld(hostPage.useParams({ shouldThrow: false }))} />,
 });
 
 // A chat with an agent on a host: the host is set for the agent before its chat reads (src/paseo/homes.ts); the
@@ -463,7 +492,7 @@ const hostChat = createRoute({
       })
       .then(() => HostChat.preload?.())
       .catch(() => undefined),
-  component: () => <HostChat {...hostChat.useParams()} />,
+  component: () => <HostChat {...useHeld(hostChat.useParams({ shouldThrow: false }))} />,
 });
 
 // Only the management routes start these reads. The overview and mission detail use their own loaders.
@@ -521,7 +550,9 @@ const accountIndex = createRoute({
     void context.scope.run(readProjects, { input: {} }).catch(() => undefined);
     return context.scope.run(readLogins, { input: { overview: true } });
   },
-  component: onePlace ? () => <Overview book={accountIndex.useLoaderData()} /> : () => null,
+  component: onePlace
+    ? () => <Overview book={useHeld(accountIndex.useMatch({ shouldThrow: false })).loaderData} />
+    : () => null,
   pendingMs: 0,
   pendingMinMs: 0,
   pendingComponent: () => <LoadingPlace name="Accounts" />,
@@ -559,7 +590,10 @@ const accountMission = createRoute({
     ),
   }),
   component: () => (
-    <Assignments {...accountMission.useParams()} {...accountMission.useLoaderData()} />
+    <Assignments
+      {...useHeld(accountMission.useParams({ shouldThrow: false }))}
+      {...useHeld(accountMission.useMatch({ shouldThrow: false })).loaderData}
+    />
   ),
 });
 
@@ -596,7 +630,9 @@ const settings = createRoute({
 const pluginSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings/plugins/$plugin/$screen",
-  component: () => <PluginSettingsScreen {...pluginSettings.useParams()} />,
+  component: () => (
+    <PluginSettingsScreen {...useHeld(pluginSettings.useParams({ shouldThrow: false }))} />
+  ),
 });
 
 // A plugin's screen; its params are the search, as strings.
@@ -605,7 +641,12 @@ const pluginScreen = createRoute({
   path: "/plugins/$plugin/$screen",
   validateSearch: (search: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(search).map(([key, value]) => [key, String(value)])),
-  component: () => <PluginScreen {...pluginScreen.useParams()} params={pluginScreen.useSearch()} />,
+  component: () => (
+    <PluginScreen
+      {...useHeld(pluginScreen.useParams({ shouldThrow: false }))}
+      params={useHeld(pluginScreen.useSearch({ shouldThrow: false }))}
+    />
+  ),
 });
 
 const tinker = createRoute({

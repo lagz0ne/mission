@@ -653,8 +653,14 @@ for (const [path, expected] of [
       await userEvent.fill(field("goal") ?? document.body, "For tools only");
       gate.resolve();
       await expect
-        .poll(() => field("project")?.querySelector("option[value=earlier]"))
-        .toBeTruthy();
+        .poll(() => {
+          const pick = field("project");
+          return (
+            pick instanceof HTMLSelectElement &&
+            [...pick.options].some((one) => one.value === "earlier")
+          );
+        })
+        .toBe(true);
       expect(field("project")?.value).toBe(expected);
       expect(tab.controller(newDraft).get()).toMatchObject({
         project: expected,

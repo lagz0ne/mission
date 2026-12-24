@@ -1,7 +1,8 @@
 import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 
-import type { Login, LoginBook, LoginPlace } from "@/paseo/account-contract";
+import type { Harness, Login, LoginBook, LoginPlace } from "@/paseo/account-contract";
+import { harnessRows } from "@/paseo/harness";
 
 import { openAccounts, type Accounts } from "./accounts-place";
 
@@ -308,6 +309,29 @@ test("More: switched-off harnesses stay under Harnesses; Claude, then Codex, the
     }
     expect(others[0]!.textContent).toContain("Box A · 2 min ago");
     expect(others[1]!.textContent).toContain("Box B");
+
+    // a harness row counts the models pinned, and says nothing with none
+    const harness = (label: string, pins: string[]): Harness => ({
+      id: label.toLowerCase(),
+      label,
+      inUse: true,
+      pins,
+      compact: { off: false, window: null, pct: null },
+      compacts: false,
+      models: [],
+      servers: [],
+    });
+    one.tab.controller(harnessRows).set({
+      kind: "read",
+      harnesses: [harness("Claude", ["opus", "sonnet"]), harness("Copilot", [])],
+      offline: [],
+    });
+    const pinned = () =>
+      one
+        .rows()
+        .filter((row) => row.getAttribute("href")?.startsWith("/harnesses/"))
+        .map((row) => row.textContent);
+    await expect.poll(pinned).toEqual(["Claude2 pinned", "Copilot"]);
   } finally {
     await one.close();
   }

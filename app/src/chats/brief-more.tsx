@@ -1,6 +1,6 @@
 import { useData, useRun, useResource } from "@tinkered/react";
 import { GitCommitVertical } from "lucide-react";
-import { Suspense, use, useDeferredValue } from "react";
+import { Suspense, use } from "react";
 
 import { board } from "@/board";
 import { Worktree } from "@/board/life";
@@ -10,6 +10,7 @@ import { LongRun } from "@/components/long-run";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { useKept } from "@/components/use-kept";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { hostList } from "@/paseo/hosts";
@@ -57,7 +58,7 @@ function WorktreeRow(key: Key) {
 
   // the last answer stays while the next one is on its way (reading): a read again shows that it reads
   const now = useData(missionPageOf(key));
-  const shown = useDeferredValue(now);
+  const shown = useKept(now);
   const got = use(shown);
   const reading = shown !== now;
   switch (got.kind) {
@@ -73,7 +74,7 @@ function WorktreeRow(key: Key) {
 /** The mission page as the lead wrote it, where the mission works. */
 function PageText(key: Key) {
   const now = useData(missionPageOf(key));
-  const shown = useDeferredValue(now);
+  const shown = useKept(now);
   const got = use(shown);
   const reading = shown !== now;
   switch (got.kind) {
@@ -225,7 +226,7 @@ function Held(key: Key) {
 
 /** The section under the road, once its page is read; a read again keeps it as it was until the answer is in. */
 function WhereItWorks(key: Key) {
-  use(useDeferredValue(useData(missionPageOf(key))));
+  use(useKept(useData(missionPageOf(key))));
   return (
     <section
       aria-label="Where it works"

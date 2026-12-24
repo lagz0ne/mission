@@ -47,6 +47,7 @@ import { loadHosts } from "@/paseo/hosts";
 import { shell } from "@/shell";
 import { Desk } from "@/shell/keys";
 
+import { optionOf } from "./option";
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 // Bug b-create (the human, 12-14): "the menu to create will be very stubborn till I fed up and close that myself. And
@@ -2095,7 +2096,7 @@ test("a named Start reopened before refusal keeps its server and doer choices on
   const field = (name: string) => form()?.querySelector<HTMLInputElement>(`[name="${name}"]`);
   try {
     await open(element);
-    await expect.poll(() => form()?.querySelector("option[value=far-id]")).not.toBeNull();
+    await expect.poll(() => optionOf(form(), "far-id")).toBeTruthy();
     await userEvent.selectOptions(field("host") ?? document.body, "far-id");
     await expect.poll(() => field("mode")).toBeTruthy();
 
@@ -2139,7 +2140,7 @@ test("every submitted field survives reopening before a refusal and a second Sta
     const field = (name: string) =>
       form()?.querySelector<HTMLElement>(`[name="${name}"]`) ?? document.body;
     const choose = async (name: string, value: string) => {
-      await expect.poll(() => field(name).querySelector(`option[value="${value}"]`)).toBeTruthy();
+      await expect.poll(() => optionOf(field(name), value)).toBeTruthy();
       await userEvent.selectOptions(field(name), value);
     };
 
@@ -2332,13 +2333,13 @@ test("only the same dialog restores a submission, every fresh entry isolates all
 
   try {
     await open(element);
-    await expect.poll(() => form()?.querySelector("option[value=far-id]")).toBeTruthy();
+    await expect.poll(() => optionOf(form(), "far-id")).toBeTruthy();
     await userEvent.selectOptions(
       form()?.querySelector("select[name=host]") ?? document.body,
       "far-id",
     );
 
-    await expect.poll(() => form()?.querySelector("option[value=m1]")).toBeTruthy();
+    await expect.poll(() => optionOf(form(), "m1")).toBeTruthy();
     await closeDialog();
 
     for (const [name, enter, expected] of paths) {
@@ -2461,7 +2462,7 @@ test("each correction survives a refusal and a reopen and reaches the next Start
   const field = (name: string) =>
     form()?.querySelector<HTMLElement>(`[name="${name}"]`) ?? document.body;
   const choose = async (name: string, value: string) => {
-    await expect.poll(() => field(name).querySelector(`option[value="${value}"]`)).toBeTruthy();
+    await expect.poll(() => optionOf(field(name), value)).toBeTruthy();
     await userEvent.selectOptions(field(name), value);
   };
 
@@ -2519,7 +2520,7 @@ test("each correction survives a refusal and a reopen and reaches the next Start
   try {
     tab.controller(newDraft).set({ ...expected });
     await open(element);
-    await expect.poll(() => field("mode").querySelector("option[value=acceptEdits]")).toBeTruthy();
+    await expect.poll(() => optionOf(field("mode"), "acceptEdits")).toBeTruthy();
     await submit();
 
     for (const [patch, change] of corrections) {
@@ -2625,9 +2626,7 @@ for (const change of [true, false]) {
       const select = (name: string) =>
         form()?.querySelector<HTMLSelectElement>(`select[name="${name}"]`);
       const choose = async (name: string, value: string) => {
-        await expect
-          .poll(() => select(name)?.querySelector(`option[value="${value}"]`))
-          .toBeTruthy();
+        await expect.poll(() => optionOf(select(name), value)).toBeTruthy();
         await userEvent.selectOptions(select(name) ?? document.body, value);
       };
       try {
@@ -2641,9 +2640,7 @@ for (const change of [true, false]) {
           await choose("host", "far-id");
         }
 
-        await expect
-          .poll(() => select("model")?.querySelector("option[value=remote-only]"))
-          .toBeTruthy();
+        await expect.poll(() => optionOf(select("model"), "remote-only")).toBeTruthy();
         expect(select("model")?.value).toBe(expected.model);
         expect(select("effort")?.value).toBe(expected.effort);
 

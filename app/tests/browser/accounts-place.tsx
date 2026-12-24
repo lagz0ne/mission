@@ -120,7 +120,7 @@ export async function openAccounts(
   };
   assignmentsNow.answer = ({ project }) => ({ ...uses, project });
 
-  const { element, close, router } = await openMission(given.from ?? "/accounts", {
+  const { element, close, router, tab } = await openMission(given.from ?? "/accounts", {
     fill: true,
     leads: { Orders: "running" },
     leadProvider: given.leadProvider,
@@ -144,6 +144,7 @@ export async function openAccounts(
   return {
     element,
     router,
+    tab,
     loginsNow,
     probed,
     main,

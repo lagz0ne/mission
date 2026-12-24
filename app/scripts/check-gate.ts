@@ -163,6 +163,38 @@ const kept = await tab.evaluate(
 
 expect(kept === true, "signed in, the worker kept no shell");
 
+// The built page draws itself: no browser test loads its start file (cmds/browser.tsx).
+const drawn = await tab
+  .waitForFunction(
+    "!document.querySelector('[data-splash]') && document.querySelector('#app a[href=\"/settings\"]') !== null",
+    undefined,
+    { timeout: 15_000 },
+  )
+  .then(() => true)
+  .catch(() => false);
+
+expect(drawn, "signed in, the page drew nothing");
+
+// A first open at Settings, as after its Update button: no worker is there yet, and the push row must still find one.
+// Headless Chromium blocks notifications, so the row says blocked; "Unsupported here" means it found no worker.
+const fresh = await browser.newContext();
+
+await fresh.addCookies([{ name: "mission", value: cookie.split("=")[1] ?? "", url: url.origin }]);
+
+const settings = await fresh.newPage();
+
+await settings.goto(new URL("/settings", url).href);
+
+const found = await settings
+  .waitForFunction("document.body.innerText.includes('Notifications are blocked')", undefined, {
+    timeout: 15_000,
+  })
+  .then(() => true)
+  .catch(() => false);
+
+expect(found, "a first open at Settings says this device gets no notifications");
+await fresh.close();
+
 await again.clearCookies();
 await tab.goto(url.href);
 

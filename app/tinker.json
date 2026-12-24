@@ -36,7 +36,30 @@
       },
       "src/paseo/runtime.tsx": {
         "useSettings": "Paseo's plugin API: a plugin's component calls this hook by its name, as `useSettings` from `@getpaseo/plugin/client`; React runs it, not Core."
+      },
+      "src/routes.tsx": {
+        "useHeld": "A React hook over the router's own match: it keeps a route's last params while Preact takes the route down. The router owns that state, not Core."
+      },
+      "src/components/use-kept.ts": {
+        "useKept": "What React's useDeferredValue(promise) does, for Preact, which has no deferred render. React runs it, not Core."
+      },
+      "src/components/use-painted.ts": {
+        "usePainted": "What React's useDeferredValue(true, false) does, for Preact, which has no deferred render. React runs it, not Core."
+      },
+      "src/shell/preact-root.ts": {
+        "flush": "Preact's stand-in for react-dom/client, the renderer itself: it runs before any scope and under every component. Runs the effects that are due.",
+        "soon": "Preact's stand-in for react-dom/client, the renderer itself: it runs before any scope and under every component. Takes Preact's effects before the paint.",
+        "focusNew": "Preact's stand-in for react-dom/client, the renderer itself: it runs before any scope and under every component. Focuses a new element that asks for it.",
+        "createRoot": "Preact's stand-in for react-dom/client, the renderer itself: it runs before any scope and under every component. Its unmount runs the cleanups before it returns.",
+        "render": "A step of createRoot.",
+        "unmount": "A step of createRoot."
       }
+    }
+  },
+  "page": {
+    "skip": {
+      "src/components/use-kept.ts": "One hook of React's own (useDeferredValue) made for Preact: its state is one mounted component's, and ends with it.",
+      "src/components/use-painted.ts": "One hook of React's own (useDeferredValue with a first value) made for Preact: its state is one mounted component's, and ends with it."
     }
   },
   "tests": "bun run test",

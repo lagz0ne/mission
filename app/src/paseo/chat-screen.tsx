@@ -14,7 +14,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { memo, Suspense, useDeferredValue, type ComponentType, type ReactNode } from "react";
+import { memo, Suspense, type ComponentType, type ReactNode } from "react";
 
 import { AgentName } from "@/components/agent-name";
 import { CopyButton } from "@/components/copy";
@@ -24,6 +24,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
+import { usePainted } from "@/components/use-painted";
 import { PlaceTitle, TopBar } from "@/shell/top-bar";
 
 import { AgentMenu, Fork } from "./agent-menu";
@@ -272,7 +273,9 @@ const reading = resource({
       foot: () => {
         const low = held.lines.reduce<Held | undefined>(
           (best, each) =>
-            each.line.isConnected && !(best && self.place(best.line) > self.place(each.line)) ? each : best,
+            each.line.isConnected && !(best && self.place(best.line) > self.place(each.line))
+              ? each
+              : best,
           undefined,
         );
         if (!low?.line.nextElementSibling?.matches("[data-at], [data-steps]")) return undefined;
@@ -424,8 +427,9 @@ function ChatFailure({ feed }: { feed: Feed }) {
   const here = useData(bridge.live.reach);
   const linkDown = useData(bridge.live.faults, (faults) => faults.reach?.fault === "link");
   const server = useData(homes, (routes) => routes[feed.agent]);
-  const far = useData(bridge.live.farReach, (hosts) =>
-    Object.values(hosts).find((one) => one.server === server)?.reach,
+  const far = useData(
+    bridge.live.farReach,
+    (hosts) => Object.values(hosts).find((one) => one.server === server)?.reach,
   );
   const lost = useData(hostViews, (hosts) => server && hosts[server]?.out);
 
@@ -737,20 +741,29 @@ const steps = new Set<Line["item"]["type"]>(["tool_call", "reasoning"]);
  */
 function ChatRows({ agent, ids, away }: { agent: string; ids: string; away: boolean }) {
   const finding = Boolean(useData(finds.of({ agent })));
-  const ready = useDeferredValue(true, false);
+  const ready = usePainted();
   const runs = ids.split(" ");
   const all = ready || finding || away || runs.length <= 24;
 
+  const line = (run: string) => {
+    if (!run.startsWith("~")) return <Row key={run} agent={agent} id={run} />;
+
+    // A run keeps its key as steps join it at either end, so an open run stays open.
+    const [key = "", list = ""] = run.slice(1).split(":");
+    return <Steps key={`~${key}`} agent={agent} ids={list} />;
+  };
+
+  // The earlier rows wait in their own Suspense: a wait there never hides the newest rows (Preact has no deferred
+  // render that keeps them).
   return (
     <>
-      {all ? <Older agent={agent} /> : null}
-      {(all ? runs : runs.slice(-16)).map((run) => {
-        if (!run.startsWith("~")) return <Row key={run} agent={agent} id={run} />;
-
-        // A run keeps its key as steps join it at either end, so an open run stays open.
-        const [key = "", list = ""] = run.slice(1).split(":");
-        return <Steps key={`~${key}`} agent={agent} ids={list} />;
-      })}
+      {all ? (
+        <Suspense fallback={null}>
+          <Older agent={agent} />
+          {runs.slice(0, -16).map(line)}
+        </Suspense>
+      ) : null}
+      {runs.slice(-16).map(line)}
     </>
   );
 }
@@ -839,10 +852,15 @@ function Peer({ line }: { line: Line }) {
   const Icon = peer.from === "Mailbox" ? Mail : peer.kind === "coordination" ? Network : Bot;
   const first = peer.notes.find((note) => note.text.trim() !== "");
   return (
-    <details data-peer={peer.kind} className="group/peer mr-auto w-full max-w-[85%] rounded-lg border bg-muted/40 text-sm">
+    <details
+      data-peer={peer.kind}
+      className="group/peer mr-auto w-full max-w-[85%] rounded-lg border bg-muted/40 text-sm"
+    >
       <summary className="flex min-w-0 cursor-pointer items-center gap-2 px-3 py-2 select-none focus-visible:outline-2 focus-visible:outline-ring">
         <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <span data-peer-from className="shrink-0 font-medium">{peer.from}</span>
+        <span data-peer-from className="shrink-0 font-medium">
+          {peer.from}
+        </span>
         <span className="shrink-0 text-xs text-muted-foreground">{peer.kind}</span>
         <span className="min-w-0 truncate text-muted-foreground group-open/peer:hidden">
           {first ? first.text.trim().split("\n")[0] : ""}
@@ -853,7 +871,9 @@ function Peer({ line }: { line: Line }) {
           <section key={at} className="flex flex-col gap-1">
             {peer.notes.length > 1 || note.meta ? (
               <p className="text-xs text-muted-foreground">
-                <span data-note-from className="font-medium text-foreground">{note.from}</span>
+                <span data-note-from className="font-medium text-foreground">
+                  {note.from}
+                </span>
                 {note.meta ? " · " + note.meta : ""}
               </p>
             ) : null}

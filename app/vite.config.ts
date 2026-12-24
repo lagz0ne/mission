@@ -24,6 +24,24 @@ const alias = [
 ];
 
 /**
+ * On: the page runs on Preact 11 (preact/compat), not React, for smaller start code. Off: React, as before. This one
+ * switch is the whole way back. React stays in package.json for its types and for the server.
+ */
+const onPreact = true;
+
+/** React's names, answered by Preact. The browser tests take the same list, with `act` added (tests/browser/react-on-preact.mjs). */
+const preact = onPreact
+  ? [
+      { find: /^react\/jsx-(dev-)?runtime$/, replacement: "preact/jsx-runtime" },
+      { find: /^react-dom\/client$/, replacement: at("src/shell/preact-root.ts") },
+      { find: /^react-dom$/, replacement: "preact/compat" },
+      { find: /^react$/, replacement: "preact/compat" },
+    ]
+  : [];
+
+const page = [...alias, ...preact];
+
+/**
  * Paseo's plugin SDK and the plugin runtime get their own zod in the build (the SDK's own 4.4.3, as Paseo's client
  * and protocol have). The page's start code uses zod/mini; one shared zod core would keep every export the plugins
  * need in start code. Dev keeps one zod: its dependency bundler does not see this.
@@ -128,7 +146,9 @@ export default defineConfig({
     missionBuild,
     vitestTmp,
   ],
-  resolve: { alias },
+  // A test project takes this list too, beside its own: the server's tests draw with React's server renderer, so only
+  // the page and its browser tests get Preact's names.
+  resolve: { alias: process.env.VITEST ? alias : page },
   build: {
     outDir: at("dist/client"),
     emptyOutDir: true,
@@ -168,9 +188,13 @@ export default defineConfig({
         },
       },
       {
-        // The page's modules, in a real Chromium.
+        // The page's modules, in a real Chromium, on what the page ships (Preact when onPreact).
         // The browser project inherits the React plugin from the root config.
-        resolve: { alias },
+        resolve: {
+          alias: onPreact
+            ? [{ find: /^react$/, replacement: at("tests/browser/react-on-preact.mjs") }, ...page]
+            : page,
+        },
         // Found up front, so a first run does not reload the page mid-test.
         optimizeDeps: {
           // Keep the static and dynamic Lucide imports together. Each isolated file otherwise
@@ -181,7 +205,9 @@ export default defineConfig({
           include: [
             "@tinkered/core/testing",
             "@tinkered/react",
-            "react-dom/client",
+            ...(onPreact
+              ? ["preact/compat", "preact/compat/client", "preact/jsx-runtime", "preact/test-utils"]
+              : ["react-dom/client"]),
             "@tanstack/react-router",
             "modern-screenshot",
             "react-spinners/esm/PacmanLoader",

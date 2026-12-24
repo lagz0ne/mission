@@ -32,10 +32,13 @@ const items = () =>
     .filter((one) => !one.closest("[data-doer-items]"))
     .map((one) => one.textContent?.trim());
 
-/** Opens the foot's one menu, Actions, and picks `name`. */
+/** Opens the foot's one menu, Actions, and picks `name` once it can be picked (a command still on its way holds it). */
 const pick = async (element: HTMLElement, name: string) => {
   await click(named(foot(element), "Actions"));
-  await expect.poll(() => named(menu(), name)).toBeDefined();
+  const item = () => named(menu(), name);
+  await expect
+    .poll(() => (item() ? (item()?.getAttribute("aria-disabled") ?? "on") : "none"))
+    .toBe("on");
   await click(named(menu(), name));
 };
 

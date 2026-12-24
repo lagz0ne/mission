@@ -646,7 +646,8 @@ export async function openMission(
         ],
       }),
     close: async () => {
-      page.unmount();
+      // in act, so the page's effect cleanups run before the scope closes (Preact runs them after paint)
+      await act(async () => page.unmount());
       element.remove();
       await tab.close();
       await server.close();
