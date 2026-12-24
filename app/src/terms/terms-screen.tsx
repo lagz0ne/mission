@@ -18,7 +18,7 @@ import { ServerField } from "@/paseo/server-field";
 
 import { type TermOwner, terms } from "./contract";
 import { termNames, type TermNames } from "./name";
-import { Notes, TermAbout, TermName } from "./term-label";
+import { Notes, TermAbout, TermName, TermRows } from "./term-label";
 import { endTerm, liveTerms, newOwned, terminalServer, termsKit, type LiveTerm } from "./terms";
 
 // The terminals, a first-level place (mission/terminal): one flat list of every live terminal of the daemon, each with
@@ -541,7 +541,7 @@ function TermRow({ term, owner }: { term: LiveTerm; owner: TermOwner | undefined
         activeOptions={{ exact: true, includeSearch: true }}
         className="flex min-w-0 flex-1 flex-col gap-1 py-2.5 pr-2 pl-4"
       >
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
           <RowName term={term} waits={waits} />
           {term.server ? (
             <span className="max-w-24 truncate text-xs text-muted-foreground" title={term.server}>
@@ -587,11 +587,11 @@ function TermList() {
       {list.read && !list.error && list.terms.length === 0 ? (
         <p className="px-6 py-8 text-sm text-muted-foreground max-sm:px-4">No terminals.</p>
       ) : null}
-      <ul aria-label="Terminals">
+      <TermRows list={list.terms} aria-label="Terminals">
         {list.terms.map((one) => (
           <TermRow key={(one.server ?? "") + "/" + one.id} term={one} owner={byId.get(one.id)} />
         ))}
-      </ul>
+      </TermRows>
     </div>
   );
 }

@@ -206,8 +206,8 @@ async function setUp(
   };
 }
 
-/** The name made from each terminal's id (src/terms/name.ts): no name was given. */
-const named: Readonly<Record<string, string>> = { t1: "honest-stork-12e", t7: "warm-yak-92e" };
+/** The two words made from each terminal's id (src/terms/name.ts): no name was given. */
+const named: Readonly<Record<string, string>> = { t1: "honest-stork", t7: "warm-yak" };
 
 /** A lead's wait in a terminal, as its row says it: the terminal's one name. */
 const waits = (id: string) => `Waits for you in a terminal: ${named[id] ?? id}Open`;
@@ -219,12 +219,12 @@ test("a workspace's terminals: one opens live, takes keys and the key bar's, end
   const { calls, typed, screens, host, router, close } = await setUp("/workspaces/w1/terminals");
 
   // the list, read by the workspace's id and folder (its route's chunk loads first: slow when the box is busy)
-  // no name given: a name made from its id, never Paseo's "Terminal 1"
+  // no name given: two words made from its id, never Paseo's "Terminal 1"
   await expect
     .poll(() => host.querySelector("[data-terminal=t1] [data-term-name]")?.textContent, {
       timeout: 15_000,
     })
-    .toBe("honest-stork-12e");
+    .toBe("honest-stork");
   expect(calls[0]).toBe('listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]');
 
   // one opens whole: its screen as the daemon replays it, then live at this box's size
@@ -284,8 +284,8 @@ test("a terminal's own page: its one name in its head and the tab's title; the c
     .poll(() => host.querySelector("[data-terminal-head] [data-term-name]")?.textContent, {
       timeout: 15_000,
     })
-    .toBe("honest-stork-12e");
-  await expect.poll(() => document.title).toContain("honest-stork-12e");
+    .toBe("honest-stork");
+  await expect.poll(() => document.title).toContain("honest-stork");
   await expect
     .poll(() => host.querySelector("[data-term-command] summary")?.textContent)
     .toContain("…");
@@ -647,7 +647,7 @@ test("an empty list keeps a lead's Open link; a list read before its terminal wa
     .poll(() => late.host.querySelector("[data-terminal=t1] [data-term-name]")?.textContent, {
       timeout: 15_000,
     })
-    .toBe("honest-stork-12e");
+    .toBe("honest-stork");
 
   // t7 is made, and its lead's wait shows: the old list does not hide it while the new read is on its way
   let land = () => {};
@@ -897,6 +897,24 @@ test("an exit during replay shows the bytes already received and stays exited", 
     send?.({ kind: "end", error: null });
     await expect.poll(() => shown(host)).toContain("last diagnostic");
     expect(host.querySelector("[data-terminal-state]")?.textContent).toBe("exited");
+  } finally {
+    await close();
+  }
+});
+
+test("the workspace list shows ID pieces for twins but its terminal page keeps just the words", async () => {
+  const { host, close } = await setUp("/workspaces/w1/terminals", [], [], [
+    { id: "t723", name: "Terminal 1" },
+    { id: "t820", name: "Terminal 2" },
+  ]);
+  try {
+    await expect.poll(() => host.querySelectorAll("[data-term-piece]").length).toBe(2);
+    expect(host.querySelector("[data-terminal=t723] [data-term-piece]")?.textContent).toBe("723");
+    await userEvent.click(host.querySelector("[data-terminal=t723] a") ?? host);
+
+    const head = () => host.querySelector("[data-terminal-head]");
+    await expect.poll(() => head()?.querySelector("[data-term-name]")?.textContent).toBe("vivid-cobra");
+    expect(head()?.querySelector("[data-term-piece]")).toBeNull();
   } finally {
     await close();
   }

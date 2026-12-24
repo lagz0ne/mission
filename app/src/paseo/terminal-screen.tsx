@@ -7,7 +7,7 @@ import { Plus, SquareTerminal, Trash2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { PlaceTitle, TopBar } from "@/shell/top-bar";
-import { TermAbout, TermName } from "@/terms/term-label";
+import { TermAbout, TermName, TermRows } from "@/terms/term-label";
 import { liveTerms } from "@/terms/terms";
 
 import { bridge } from "./bridge";
@@ -131,7 +131,7 @@ function TerminalRows({
           No terminals in this workspace.
         </p>
       )}
-      <ul className="divide-y border-y bg-card">
+      <TermRows list={terms} className="divide-y border-y bg-card">
         {terms.map((one) => (
           <li key={one.id} data-terminal={one.id}>
             <Link
@@ -153,7 +153,7 @@ function TerminalRows({
             </Link>
           </li>
         ))}
-      </ul>
+      </TermRows>
     </>
   );
 }

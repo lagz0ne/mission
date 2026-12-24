@@ -1,8 +1,8 @@
 import { resource } from "@tinkered/core";
 
 // One name for a terminal (term-links, the human 12-23 03:57: "the terminal link should have a name (or render a random
-// name so user can be recalled from the chat"). The name a person or an agent gave it; else two words and a short suffix from
-// its id ("calm-otter-2ab"): the same on every screen, host and reload, and nothing is stored. A name that says nothing is no
+// name so user can be recalled from the chat"). The name a person or an agent gave it; else two friendly words made from
+// its id ("calm-otter"): the same on every screen, host and reload, and nothing is stored. A name that says nothing is no
 // name given: the command line's "For you: <command>", Paseo's "Terminal 6", a shell's name, or the command itself (the
 // title, which the shell sets to what runs). The command line is to make the same words from the same id
 // (src/mission/term.ts, the next part of term-links): then a test in each pins the same ids to the same names.
@@ -183,10 +183,16 @@ const termRules = resource({
       for (const char of id) {
         hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0;
       }
-      // Keep the original 12 bits for the words. Three base-32 characters add 15 bits:
-      // for 500 independent uniform hashes, at most 124750 / 2^27 chance of a repeat.
-      const suffix = ((hash >>> 12) & 0x7fff).toString(32).padStart(3, "0");
-      return `${adjectives[hash % 64] ?? "calm"}-${animals[(hash >>> 6) % 64] ?? "otter"}-${suffix}`;
+      return `${adjectives[hash % 64] ?? "calm"}-${animals[(hash >>> 6) % 64] ?? "otter"}`;
+    },
+
+    /** Move the three-character window back if the trailing characters also match. */
+    piece: (id: string, twins: readonly string[]) => {
+      for (let skip = 0; skip < id.length - 3; skip++) {
+        const part = (one: string) => one.slice(-3 - skip, one.length - skip);
+        if (!twins.some((other) => other !== id && part(other) === part(id))) return part(id);
+      }
+      return id.slice(0, 3);
     },
 
     /** Whether a name says something: not empty, not one made for the terminal, not a shell's. */
@@ -206,11 +212,26 @@ export const termNames = resource({
     const self = {
       words: rules.words,
       given: rules.given,
+      supplied: ({ names, paseo }: TermNames) =>
+        [...names, paseo].find((one): one is string => typeof one === "string" && rules.given(one)),
       /** The one name: the first given (a person's or a lead's, then Paseo's), else its generated name. */
-      of: ({ id, names, paseo }: TermNames): string =>
-        [...names, paseo].find(
-          (one): one is string => typeof one === "string" && rules.given(one),
-        ) ?? rules.words(id),
+      of: (term: TermNames): string => self.supplied(term) ?? rules.words(term.id),
+      /** Disambiguate only generated twins in this list. Prefer the last three characters. */
+      pieces: (list: readonly TermNames[]) => {
+        const groups = new Map<string, string[]>();
+        for (const term of list) {
+          if (self.supplied(term)) continue;
+          const name = rules.words(term.id);
+          groups.set(name, [...(groups.get(name) ?? []), term.id]);
+        }
+
+        const pieces = new Map<string, string>();
+        for (const ids of groups.values()) {
+          if (ids.length < 2) continue;
+          for (const id of ids) pieces.set(id, rules.piece(id, ids));
+        }
+        return pieces;
+      },
       /** The name an owner record keeps when an owner is set: the one given, else Paseo's, else none. */
       kept: ({ names, paseo }: TermNames) =>
         names.find((one) => typeof one === "string" && one.trim() !== "") ?? paseo ?? "",

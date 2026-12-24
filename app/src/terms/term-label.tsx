@@ -1,5 +1,5 @@
 import { useData, useResource } from "@tinkered/react";
-import { type ReactNode, useCallback } from "react";
+import { type ComponentProps, createContext, type ReactNode, use, useCallback } from "react";
 
 import { CopyButton } from "@/components/copy";
 import { bridge } from "@/paseo/bridge";
@@ -61,6 +61,37 @@ export function Notes({
   return <>{children(owner, here ?? (farLead ?? farDoer)?.agent.terminal?.name, all ?? spaces)}</>;
 }
 
+const Pieces = createContext<ReadonlyMap<string, string>>(new Map());
+
+/** Only the two terminal lists compare the visible names. Match the owner and note priority in Notes. */
+export function TermRows({ list, ...props }: ComponentProps<"ul"> & { list: readonly Named[] }) {
+  const kit = useResource(termNames);
+  const owners = useData(terms.live.termOwners.where({}));
+  const here = useData(agents);
+  const far = [
+    ...useData(bridge.live.farLeads.where({})),
+    ...useData(bridge.live.farDoers.where({})),
+  ];
+
+  const pieces = kit.pieces(
+    list.map(({ id, name }) => ({
+      id,
+      names: [
+        owners.find((one) => one.id === id)?.name,
+        here.find((one) => one.terminal?.id === id)?.terminal?.name ??
+          far.find((one) => one.agent.terminal?.id === id)?.agent.terminal?.name,
+      ],
+      paseo: name,
+    })),
+  );
+
+  return (
+    <Pieces value={pieces}>
+      <ul {...props} />
+    </Pieces>
+  );
+}
+
 /**
  * A terminal's one name: the name given (its owner record's, its lead's note), Paseo's when it is not the command, else
  * its two words. `tab`: the tab's title says it too, while it shows (a terminal's own page).
@@ -72,9 +103,10 @@ export function TermName({
   className,
   tab,
 }: Named & { className?: string; tab?: boolean }) {
+  const piece = use(Pieces).get(id);
   const kit = useResource(termNames);
 
-  return (
+  const label = (
     <Notes id={id} list={name === undefined}>
       {(owner, noted, listed) => (
         <Called
@@ -84,11 +116,21 @@ export function TermName({
             paseo: name ?? listed?.name,
             title: title ?? listed?.title,
           })}
-          className={className}
+          className={piece ? "text-sm" : className}
           tab={tab}
         />
       )}
     </Notes>
+  );
+  if (!piece) return label;
+
+  return (
+    <span className="flex flex-1 items-baseline gap-1 whitespace-nowrap">
+      {label}
+      <span data-term-piece className="font-mono text-xs text-muted-foreground">
+        {piece}
+      </span>
+    </span>
   );
 }
 

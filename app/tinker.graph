@@ -939,6 +939,7 @@ view src/shell/stale-error.tsx#AppError reads{shell.stale.reloading.get} runs{}
 view src/shell/update-banner.tsx#UpdateBanner reads{?,shell.build.get} runs{shell.update}
 view src/terms/owned.tsx#OwnedTerms reads{paseo.agents.get,terms.list.get,terms.owners.where} runs{}
 view src/terms/term-label.tsx#Notes reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where,paseo.terminals.get,terms.list.get,terms.owners.of} runs{}
+view src/terms/term-label.tsx#TermRows reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where,terms.owners.where} runs{}
 view src/terms/terms-screen.tsx#Destination reads{paseo.hosts.views.get,terms.server.get} runs{}
 view src/terms/terms-screen.tsx#EndOne reads{} runs{terms.endOne}
 view src/terms/terms-screen.tsx#HandPick reads{board.missions.where} runs{terms.api/terms.hand}
@@ -1024,4 +1025,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3563}
-outside tests files{228} lines{50926}
+outside tests files{228} lines{51014}
