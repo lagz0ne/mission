@@ -7,6 +7,8 @@ import {
   rmSync,
   writeFileSync,
   renameSync,
+  utimesSync,
+  chmodSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -739,6 +741,27 @@ test("a project that comes, is renamed, goes or is moved in: a read each, and it
     await makes(
       () => renameSync(`${dir}/evidence/in`, `${dir}/in`),
       ["fresh/was done", "in/kept now", "p/one now"],
+    );
+  } finally {
+    await close();
+  }
+});
+
+test("a change of the ledger folder itself, which the watch gives no name: a read each, and none throws", async () => {
+  const { dir, reads, makes, close } = await counted();
+
+  try {
+    const board = ["old/was now", "p/one now"];
+    await makes(() => utimesSync(dir, new Date(), new Date()), board);
+    expect(reads).toEqual(["all"]);
+
+    await makes(() => chmodSync(dir, 0o755), board);
+    expect(reads).toEqual(["all"]);
+
+    // the watch still works after them
+    await makes(
+      () => appendFileSync(`${dir}/p/one.jsonl`, legLine("done")),
+      ["old/was now", "p/one done"],
     );
   } finally {
     await close();

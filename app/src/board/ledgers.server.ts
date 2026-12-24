@@ -488,18 +488,19 @@ export const follow = resource({
        * Whether a change can change the board. A ledger's (it has a slug) can, but not the reporter's. The folder also
        * holds agent profiles, evidence and state files, and those change all the time: a read of every ledger for each
        * kept the server busy. The board (readBoard) reads the project folders, their ledgers and the account waits, so
-       * of the rest only a folder that comes, a project that goes and the waits count. No name can be any of them.
+       * of the rest only a folder that comes, a project that goes and the waits count. No name can be any of them:
+       * Bun gives undefined, not null, for a change of the ledger folder itself.
        */
-      counts: (name: string | null, slug: string) => {
+      counts: (name: string | null | undefined, slug: string) => {
         if (slug !== "") return slug !== "reporter";
-        if (name === null || name === ".account-waits.json") return true;
+        if (name === null || name === undefined || name === ".account-waits.json") return true;
         if (name.includes("/") || name.startsWith("_")) return false;
         return (
           host.get().isDir(`${dir}/${name}`) || missions.get().some((one) => one.project === name)
         );
       },
       /** What changed, as the watch names it: a ledger reads itself again; else all are read, when it counts. */
-      changed: (_event: string, name: string | null) => {
+      changed: (_event: string, name: string | null | undefined) => {
         const [, project = "", slug = ""] = /^([^/_][^/]*)\/([^/]+)\.jsonl$/.exec(name ?? "") ?? [];
         if (!self.counts(name, slug)) return;
 
