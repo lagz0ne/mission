@@ -33,6 +33,12 @@ export function coordination(from: string, target: { p: string; s: string }, tex
   return `Coordination from the lead of ${from}${flags.remote ? " on another host" : ""} for ${key} (${intent}, no human mandate).\n${text}`;
 }
 
+// The wake Project chat gets when lead activity changed (server/manager-updates.ts). The app shows it as the coordinator's
+// (app/src/paseo/peer.ts), so a change here must keep that shape.
+export function managerUpdate(p: string): string {
+  return `Project coordination only. Lead activity changed. Refresh mission board ${p} and mission news ${p} --mark. Verify current evidence before acting. Stay silent unless the human needs a decision, a blocker needs their help, or a requested outcome is verified.`;
+}
+
 export async function verifiedManager(p: string, discover: () => Promise<Parameters<typeof projectOwner>[0]>,
   records: (id: string) => readonly RecordOfAgent[], fail: Refuse): Promise<string> {
   const key = p + "/reporter";

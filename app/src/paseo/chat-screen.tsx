@@ -11,6 +11,7 @@ import {
   CircleAlert,
   Image,
   Mail,
+  Network,
   Paperclip,
   Search,
   X,
@@ -859,7 +860,8 @@ function Peer({ line }: { line: Line }) {
   const peer = useResource(peerOf).of(line.item);
   if (!peer) return null;
 
-  const Icon = peer.from === "Mailbox" ? Mail : Bot;
+  // the kind is in words beside it; the icon only helps the eye
+  const Icon = peer.from === "Mailbox" ? Mail : peer.kind === "coordination" ? Network : Bot;
   const first = peer.notes.find((note) => note.text.trim() !== "");
   return (
     <details data-peer={peer.kind} className="group/peer mr-auto w-full max-w-[85%] rounded-lg border bg-muted/40 text-sm">

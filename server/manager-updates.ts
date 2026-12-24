@@ -3,6 +3,7 @@
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Line, PortAgent } from "mission-core/types.ts";
+import { managerUpdate } from "../shared/manager-send.ts";
 import { projectOwner } from "../shared/project-chat.ts";
 import { tryFlock } from "./core/lock.ts";
 import type { MailPort } from "./mediator.ts";
@@ -132,7 +133,7 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
         const owner = port.owner(id);
         const daemon = owner && port.at(owner);
         if (!daemon || manager(await daemon.agents("all"), p) !== id) throw Error("cannot verify the manager on its daemon");
-        const text = `Project coordination only. Lead activity changed. Refresh mission board ${p} and mission news ${p} --mark. Verify current evidence before acting. Stay silent unless the human needs a decision, a blocker needs their help, or a requested outcome is verified.`;
+        const text = managerUpdate(p);
         attempted = true;
         await daemon.send(id, text, { steer: false, from: "", messageId: s.pending });
         s.unreadSince = now(); delete s.pending; delete s.later;

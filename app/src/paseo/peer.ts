@@ -5,7 +5,9 @@ import type { Line } from "./feed";
 // Who sent a chat line that is not the human's own (the human, 12-22: "keep me as 'me' only"). Paseo draws every prompt
 // as the human's; the mediator's mail (src/mission/mail.ts mailBlock), a lead's send (src/mission/lead-cmds.ts cmdSend)
 // and a reporter's word come as prompts, and Paseo's own notes of a peer (send_agent_prompt, an agent that finished) as
-// its agent_* tool calls with their sender (@getpaseo/protocol agent-message.ts).
+// its agent_* tool calls with their sender (@getpaseo/protocol agent-message.ts). Project chat also gets a lead's
+// coordination and the coordinator's wake (shared/manager-send.ts coordination, managerUpdate); tests/peer.test.ts reads
+// their real text.
 
 /** The words Paseo's calls that carry another agent's words say for each kind. */
 const callKinds: Readonly<Record<string, string>> = {
@@ -33,11 +35,64 @@ const noteHead = /^(\S.*?), (\d+ (?:min|h \d+ min)) ago(?:, (fyi|now|human))?: (
 /** The line mailBlock adds under a note for the lead to answer with: not the note's text. */
 const answerRow = /^ {2}answer: mission send \S+ "\.\.\."( --ask)?$/;
 
-/** A lead's send, a reporter's word or question, as cmdSend writes them: the shape, its kind, and its sender's prefix. */
-const sends: readonly [RegExp, string, string][] = [
-  [/^\(from the lead of ([^,)]+)(?:, on another host)?\) ([^]*)$/, "message", ""],
-  [/^From the reporter of (\S+) \(the human's word\): ([^]*)$/, "the human's word", "reporter of "],
-  [/^Question from the reporter of (\S+) \([^)]*\): ([^]*)$/, "question", "reporter of "],
+/**
+ * A lead's send, a reporter's word or question (cmdSend), a lead's coordination and the coordinator's wake to Project
+ * chat (shared/manager-send.ts): the whole shape from the start, its kind, its sender (a fixed start, then the group
+ * that names it), and the groups of its text and of the words beside it.
+ */
+type Send = {
+  shape: RegExp;
+  kind: string;
+  from: string;
+  who?: number;
+  said: number;
+  meta: readonly number[];
+};
+
+const sends: readonly Send[] = [
+  {
+    shape: /^\(from the lead of ([^,)]+)(?:, on another host)?\) ([^]*)$/,
+    kind: "message",
+    from: "",
+    who: 1,
+    said: 2,
+    meta: [],
+  },
+  {
+    shape: /^From the reporter of (\S+) \(the human's word\): ([^]*)$/,
+    kind: "the human's word",
+    from: "reporter of ",
+    who: 1,
+    said: 2,
+    meta: [],
+  },
+  {
+    shape: /^Question from the reporter of (\S+) \([^)]*\): ([^]*)$/,
+    kind: "question",
+    from: "reporter of ",
+    who: 1,
+    said: 2,
+    meta: [],
+  },
+  // its head line is not its text: beside it, its flags (none when plain) and another host
+  {
+    shape:
+      /^Coordination from the lead of (([^\s/]+)\/[^\s/]+)( on another host)? for \2\/[^\s/]+ \((plain|--ask(?: --now)?(?: --fyi)?|--now(?: --fyi)?|--fyi), no human mandate\)\.\n([^]*)$/,
+    kind: "coordination",
+    from: "",
+    who: 1,
+    said: 5,
+    meta: [4, 3],
+  },
+  // all of it is its text; its project beside it
+  {
+    shape:
+      /^(Project coordination only\. Lead activity changed\. Refresh mission board (\S+) and mission news \2 --mark\. Verify current evidence before acting\. Stay silent unless the human needs a decision, a blocker needs their help, or a requested outcome is verified\.)\s*$/,
+    kind: "coordination",
+    from: "Project coordinator",
+    said: 1,
+    meta: [2],
+  },
 ];
 
 /** A peer's call: its sender as Paseo names it; a finished agent's answer, not the note around it. */
@@ -70,18 +125,38 @@ export const peerWrapped = operation({
   },
 });
 
-/** A send, a reporter's word or Paseo's wrapper of another agent's prompt; else the human's own (undefined). */
+/** One of the sends above as it matched: its sender, its text, and the words beside it ("plain" says nothing). */
+const peerSend = operation({
+  label: "paseo.peer.send",
+  run: (_, { input: { send, got } }: Operation.Ctx<{ send: Send; got: RegExpExecArray }>): Peer => {
+    const from = send.from + (send.who === undefined ? "" : (got[send.who] ?? ""));
+    const meta = send.meta
+      .map((at) => got[at]?.trim() ?? "")
+      .filter((word) => word !== "" && word !== "plain");
+    return {
+      kind: send.kind,
+      from,
+      notes: [{ from, meta: meta.join(", "), text: got[send.said] ?? "" }],
+    };
+  },
+});
+
+/**
+ * A send, a reporter's word, a coordination or Paseo's wrapper of another agent's prompt; else the human's own
+ * (undefined). A wrapper's text is read for a send too, so its head is not shown and its sender is the one it names.
+ */
 export const peerSent = operation({
   label: "paseo.peer.sent",
-  depends: { peerWrapped },
-  run: ({ peerWrapped }, { input: text }: Operation.Ctx<string>): Peer | undefined => {
-    for (const [shape, kind, prefix] of sends) {
-      const got = shape.exec(text);
-      const from = prefix + (got?.[1] ?? "");
-      if (got) return { kind, from, notes: [{ from, meta: "", text: got[2] ?? "" }] };
+  depends: { peerWrapped, peerSend },
+  run: ({ peerWrapped, peerSend }, { input: text }: Operation.Ctx<string>): Peer | undefined => {
+    const wrapped = peerWrapped.run({ input: text });
+    const body = wrapped?.notes[0]?.text ?? text;
+    for (const send of sends) {
+      const got = send.shape.exec(body);
+      if (got) return peerSend.run({ input: { send, got } });
     }
 
-    return peerWrapped.run({ input: text });
+    return wrapped;
   },
 });
 
