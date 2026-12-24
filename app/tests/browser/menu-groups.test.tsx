@@ -6,21 +6,26 @@ import {
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
 import { createScope, operation } from "@tinkered/core";
-import { memory } from "@tinkered/core/testing";
+import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider, useData } from "@tinkered/react";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser/context";
+import { cdp, page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { missions, type Mission } from "@/board/contract";
+import { MissionRow } from "@/board/mission-row";
 import { newFor } from "@/board/new-for";
 import { groupsOf, menuOrder, menus, order } from "@/board/order";
 import { MenuGroups } from "@/chats/menu-groups";
+import { paseo } from "@/paseo";
+import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 
 import "@/style.css";
+
+import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 const mission = (project: string, slug: string): Mission => ({
   project,
@@ -44,7 +49,15 @@ function Row({ project, slug }: { project: string; slug: string }) {
   );
 }
 
-function Shown() {
+/** A row as the stand-in draws it. */
+const standIn = (project: string, slug: string) => <Row project={project} slug={slug} />;
+
+/** A row as the app's menu draws it (mission-chat.tsx): the real line, under its project's name. */
+const real = (project: string, slug: string) => (
+  <MissionRow project={project} slug={slug} grouped />
+);
+
+function Shown({ row }: { row: (project: string, slug: string) => ReactNode }) {
   const groups = useData(groupsOf({}));
   const picked = useData(newFor);
   return (
@@ -61,31 +74,70 @@ function Shown() {
         }}
         groups={groups.active}
         all={groups.all}
-        row={(project, slug) => <Row project={project} slug={slug} />}
+        row={row}
       />
     </>
   );
 }
 
+/** No daemon behind the real rows: they read no agents. */
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+/**
+ * Paseo's side, for the real rows (MissionRow reads each mission's lead): the server's bridge on a link with no agents,
+ * and the tab's half with its backend; the stand-in needs only the menu's order.
+ */
+const sides = (row: typeof standIn) => {
+  if (row === standIn) {
+    return {
+      server: [menus.live({ serve: true }), menus.api({ implement: { "order.set": set } })],
+      services: [menus.live, menus.api],
+      serverPresets: [],
+      tab: [menus.live({ read: memory.client }), menus.api({ remote: memory.client })],
+      tabPresets: [],
+    };
+  }
+  const paseoSide = serverSide(fakeLink([]).link);
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  return {
+    server: paseoSide.capsules,
+    services: paseoSide.services,
+    serverPresets: paseoSide.presets,
+    tab: [...tabSide(), backend],
+    tabPresets: [preset(backend.daemon, async () => daemon)],
+  };
+};
+
+/** The server keeps the order in its live cell, as order.server.ts does without a file. */
+const set = operation({
+  label: "test.menu.order",
+  input: menuOrder,
+  depends: { kept: order.controller },
+  run: ({ kept }, { input }) => {
+    kept.set(input);
+    return input;
+  },
+});
+
 /** A server with alpha's two missions and gamma's one, its order in memory, and the menu drawn in a tab. */
-const open = async (more: Mission[] = []) => {
-  // the server keeps the order in its live cell, as order.server.ts does without a file
-  const set = operation({
-    label: "test.menu.order",
-    input: menuOrder,
-    depends: { kept: order.controller },
-    run: ({ kept }, { input }) => {
-      kept.set(input);
-      return input;
-    },
-  });
+const open = async (more: Mission[] = [], row = standIn) => {
+  const side = sides(row);
   const server = await createScope({
     capsules: [
       board.live({ serve: true }),
-      menus.live({ serve: true }),
-      menus.api({ implement: { "order.set": set } }),
-      memory.server({ services: [board.live, menus.live, menus.api] }),
+      ...side.server,
+      memory.server({ services: [board.live, ...side.services] }),
     ],
+    presets: side.serverPresets,
   }).ready;
   const write = server.controller(missions);
   for (const one of [
@@ -102,16 +154,16 @@ const open = async (more: Mission[] = []) => {
       exits({ store: localStorage }),
       memory.client({ peer: server }),
       board.live({ read: memory.client }),
-      menus.live({ read: memory.client }),
-      menus.api({ remote: memory.client }),
+      ...side.tab,
       shell({ store: localStorage }),
     ],
+    presets: side.tabPresets,
   }).ready;
   const element = document.createElement("div");
   document.body.append(element);
   const page = createRoot(element);
   const router = createRouter({
-    routeTree: createRootRoute({ component: Shown }),
+    routeTree: createRootRoute({ component: () => <Shown row={row} /> }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   await act(async () =>
@@ -259,6 +311,96 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
   await expect.poll(projects).toEqual(["alpha", "gamma"]);
 
   await close();
+});
+
+/** A screen `width` wide; `touch`: a phone's (a coarse pointer, no hover, touch events), else a mouse's. */
+async function emulate(width: number, touch: boolean) {
+  await browser.viewport(width, width < 640 ? 900 : 896);
+  await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 5 });
+  await cdp().send("Emulation.setEmulatedMedia", {
+    features: touch
+      ? [
+          { name: "pointer", value: "coarse" },
+          { name: "hover", value: "none" },
+        ]
+      : [],
+  });
+}
+
+/** Whose each point of a head is: its name's link, its +, or another (its tag); whole pixels, as the browser hits them. */
+function hitsOf(box: DOMRect, link: Element, plus: Element) {
+  const tap = plus.getBoundingClientRect();
+  const at = (x: number, y: number) => {
+    const hit = document.elementFromPoint(Math.floor(x), Math.floor(y));
+    if (plus.contains(hit)) return "+";
+    return link.contains(hit) ? "link" : (hit?.tagName ?? "none");
+  };
+  const [top, bottom, middle] = [box.top, box.bottom - 1, box.top + box.height / 2];
+  return {
+    topLeft: at(box.left, top),
+    bottomLeft: at(box.left, bottom),
+    blank: at((box.left + tap.left) / 2 + 30, middle),
+    blankTop: at(tap.left - 1, top),
+    blankBottom: at(tap.left - 1, bottom),
+    besidePlus: at(tap.left - 1, middle),
+    plus: at(tap.left + tap.width / 2, middle),
+    plusLeft: at(tap.left, middle),
+    topRight: at(box.right - 1, top),
+    bottomRight: at(box.right - 1, bottom),
+  };
+}
+
+/** alpha's head, as the app's menu draws it on this screen: its height, its + and whose each point is. */
+async function headOn(width: number, touch: boolean) {
+  await emulate(width, touch);
+  expect(matchMedia("(pointer: coarse)").matches).toBe(touch);
+  const { element, close } = await open([], real);
+  const head = () => element.querySelector("[data-group-of='alpha'] [data-project-head]");
+  await expect.poll(head, { timeout: 5000 }).not.toBeNull();
+  await expect.poll(() => element.querySelector("[data-mission='alpha/a']")).not.toBeNull();
+  const link = element.querySelector("[data-group-of='alpha'] [data-project-chat]");
+  const plus = element.querySelector(
+    "[data-group-of='alpha'] button[aria-label='New mission in alpha']",
+  );
+  const line = element.querySelector("[data-mission='alpha/a']");
+  if (!link || !plus || !line) throw new Error("no head, + or line in alpha");
+  // the rows came in with a glide (auto-animate's scale): measured once it ends
+  await Promise.all(document.getAnimations().map((one) => one.finished));
+  const box = head()?.getBoundingClientRect() ?? new DOMRect();
+  const tap = plus.getBoundingClientRect();
+
+  // as tall as a mission's line, its line under it included
+  expect(box.height).toBe(line.getBoundingClientRect().height);
+  // the + takes the head's whole height, 40 px wide (a finger's), at the head's end
+  expect(tap.height).toBe(box.height);
+  expect(tap.width).toBeGreaterThanOrEqual(40);
+  expect(tap.right).toBe(box.right);
+  // a tap anywhere on it, its edge pixels and the blank between, is its name's; only the + is apart, with no gap
+  expect(hitsOf(box, link, plus)).toEqual({
+    topLeft: "link",
+    bottomLeft: "link",
+    blank: "link",
+    blankTop: "link",
+    blankBottom: "link",
+    besidePlus: "link",
+    plus: "+",
+    plusLeft: "+",
+    topRight: "+",
+    bottomRight: "+",
+  });
+  // the name and the missions' names start at one x, 16 px in
+  const name = link.querySelector("span")?.getBoundingClientRect().left;
+  expect(name).toBe(box.left + 16);
+  expect(line.querySelector("a")?.getBoundingClientRect().left).toBe(name);
+  await close();
+}
+
+test("a project's head is as tall as a mission's line, on a phone and wide; a tap anywhere on it opens its chat, but on its +", async () => {
+  localStorage.removeItem("mission.folded");
+  // a phone (390, a finger), then a wide screen (1400, a mouse)
+  await headOn(390, true);
+  await headOn(1400, false);
+  await emulate(414, false);
 });
 
 async function fold(one: Element | null, keyboard = false) {

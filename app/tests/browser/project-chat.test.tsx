@@ -49,26 +49,35 @@ const chat = (element: HTMLElement) =>
 const row = (element: HTMLElement, project: string) =>
   element.querySelector<HTMLElement>(`a[data-project-chat="${project}"]`);
 
-function expectFits(link: HTMLElement) {
-  const header = link.closest("h3");
-  if (!header) throw new Error("missing header");
-  const plus = header.querySelector("button");
-  if (!plus) throw new Error("missing header controls");
-
-  const box = link.getBoundingClientRect();
-  expect(header.getBoundingClientRect().height).toBe(32);
-  expect(box.height).toBe(header.clientHeight);
-  expect(box.top).toBe(header.getBoundingClientRect().top);
-  expect(box.bottom).toBeLessThanOrEqual(header.getBoundingClientRect().bottom);
-  expect(box.right).toBeLessThanOrEqual(plus.getBoundingClientRect().left);
-
+/** The project's name starts where its missions' names do, 16 px in, and sits level with its +. */
+function expectAligned(link: HTMLElement, header: Element, line: Element, plus: Element) {
   const name = link.firstElementChild?.getBoundingClientRect();
-  const slug = header.closest("li")?.querySelector("[data-mission] a")?.getBoundingClientRect();
+  const slug = line.querySelector("a")?.getBoundingClientRect();
   if (!name || !slug) throw new Error("missing project or mission name");
+
   const button = plus.getBoundingClientRect();
   expect(name.left - header.getBoundingClientRect().left).toBe(16);
   expect(name.left).toBe(slug.left);
   expect(name.top + name.height / 2).toBe(button.top + button.height / 2);
+}
+
+function expectFits(link: HTMLElement) {
+  const header = link.closest("h3");
+  if (!header) throw new Error("missing header");
+  const plus = header.querySelector("button");
+  const line = header.closest("li")?.querySelector("[data-mission]");
+  if (!plus || !line) throw new Error("missing header controls or mission line");
+
+  const box = link.getBoundingClientRect();
+  // as tall as a mission's line (each without the line under it: a group's last draws none); its name fills it, its
+  // line under it too, up to its +
+  expect(header.clientHeight).toBe(line.clientHeight);
+  expect(box.height).toBe(header.getBoundingClientRect().height);
+  expect(box.top).toBe(header.getBoundingClientRect().top);
+  expect(box.bottom).toBe(header.getBoundingClientRect().bottom);
+  expect(box.right).toBe(plus.getBoundingClientRect().left);
+
+  expectAligned(link, header, line, plus);
 }
 
 for (const width of [390, 1280]) {
@@ -281,7 +290,7 @@ for (const width of [390, 1280]) {
 
     screen.tab.run(setMenu, { input: "open" });
     await expect.poll(() => link.checkVisibility()).toBe(true);
-    await expect.poll(() => link.getBoundingClientRect().height).toBe(31);
+    await expect.poll(() => link.getBoundingClientRect().height).toBe(65);
     expectFits(link);
     if (width === 1280) {
       await userEvent.hover(link);
