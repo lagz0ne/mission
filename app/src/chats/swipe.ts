@@ -57,6 +57,10 @@ export const swipe = resource({
     // A phone set to reduce motion: style.css holds [data-swipe] still, and back goes at once.
     const still = matchMedia("(prefers-reduced-motion: reduce)");
 
+    // one pane for each touch: a move another pane took stays with it
+    const free = (pane: HTMLElement | null): pane is HTMLElement =>
+      pane !== null && (touch?.pane ?? pane) === pane;
+
     const afterBackSlide = (back: () => void) => setTimeout(back, still.matches ? 0 : 160);
 
     // A chat can stay mounted offscreen. Release its message or find field on a committed
@@ -87,6 +91,7 @@ export const swipe = resource({
       if (done.pane) {
         done.pane.style.transition = "";
         done.pane.style.transform = "";
+        done.pane.removeAttribute("data-sliding");
       }
 
       const open = screen.hasAttribute("data-menu");
@@ -169,7 +174,7 @@ export const swipe = resource({
        */
       slide: (event: TouchEvent<HTMLElement>, pane: HTMLElement | null, toward: number) => {
         const finger = event.touches[0];
-        if (!touch || !finger || !pane) return false;
+        if (!touch || !finger || !free(pane)) return false;
 
         const dx = finger.clientX - touch.x;
         const dy = finger.clientY - touch.y;
@@ -206,6 +211,42 @@ export const swipe = resource({
         clearTimeout(settling);
         const screen = event.currentTarget;
         settling = setTimeout(() => screen.toggleAttribute("data-sliding", false), 220);
+        return true;
+      },
+
+      /**
+       * The finger lifts after a slide of the pane it is on (a doer full screen over the lead's chat): past the line (or
+       * quick) to the right, the pane goes off and `back` runs once it is out of sight; short, it comes back. Says if it
+       * took the lift.
+       */
+      leave: (event: TouchEvent<HTMLElement>, back: () => unknown) => {
+        const done = touch;
+        const pane = event.currentTarget;
+        if (!done || done.pane !== pane) return false;
+
+        touch = null;
+        const width = pane.clientWidth;
+        const speed = done.dx / Math.max(event.timeStamp - done.t, 1);
+        pane.style.transition = settle;
+        if (done.dx <= width * far && speed <= quick) {
+          pane.style.transform = "";
+          setTimeout(() => pane.removeAttribute("data-sliding"), 180);
+          return true;
+        }
+
+        pane.querySelector<HTMLElement>(chatField)?.blur();
+        pane.style.transform = `translate3d(${width}px, 0, 0)`;
+        afterBackSlide(() => {
+          if (!pane.isConnected) return;
+          // it goes once back is drawn; if it is still there then, it comes back in place
+          void Promise.resolve(back()).finally(() =>
+            requestAnimationFrame(() => {
+              pane.style.transition = "none";
+              pane.style.transform = "";
+              pane.removeAttribute("data-sliding");
+            }),
+          );
+        });
         return true;
       },
 

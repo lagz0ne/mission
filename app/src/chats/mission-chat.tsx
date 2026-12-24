@@ -723,6 +723,7 @@ function DoerScreen({
   main,
 }: Key & { lead: string; doer: Agent; title: string; main: boolean }) {
   const show = useRun(showDoer);
+  const swiper = useResource(swipe);
   const key = `${project}/${slug}`;
 
   return (
@@ -731,6 +732,18 @@ function DoerScreen({
       data-doer-main={main ? "" : undefined}
       aria-label="Doer's chat"
       className="absolute inset-0 z-20 flex flex-col bg-background"
+      // a phone (Strip begins the touch): a swipe right takes only this screen off, back to the lead's chat, as
+      // ‹ Lead does; any other move is Strip's. Not with the menu open, nor with the chat aside over the brief.
+      onTouchMove={(event) => {
+        const free = !event.currentTarget.closest(
+          "[data-swipe][data-menu], [data-chat-pane][data-aside]",
+        );
+        if (free && swiper.slide(event, event.currentTarget, 1)) event.stopPropagation();
+      }}
+      onTouchEnd={(event) => {
+        const back = () => show.run({ input: { key, how: "" } });
+        if (swiper.leave(event, back)) event.stopPropagation();
+      }}
     >
       <header className="flex h-9 shrink-0 items-center gap-2 border-b px-2 text-xs">
         <button
