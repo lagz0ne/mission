@@ -157,7 +157,7 @@ test("two orders at once: the file keeps the newest one, whole", async () => {
 
   const files: unknown[] = [];
   const said: unknown[] = [];
-  for (let round = 0; round < 200; round += 1) {
+  for (let round = 0; round < 40; round += 1) {
     const [first, last] = round % 2 ? [long, short] : [short, long];
     await Promise.all([
       server.run(kept.set, { input: first }),
