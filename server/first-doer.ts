@@ -171,10 +171,10 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     say(`the lead of ${w.key} (${to.slice(0, 7)}) has the notice of doer ${r.doerId.slice(0, 7)}`);
   }
 
-  /** One request, under its mission's lock. */
-  async function step(c: Config, w: Work, listed: boolean, routes: Route[]): Promise<void> {
+  /** One request, under its mission's lock. busy: a command holds that lock, so nothing was looked at. */
+  async function step(c: Config, w: Work, listed: boolean, routes: Route[]): Promise<"busy" | void> {
     const free = await tryFlock(`${c.ledgerDir}/${w.p}/.${w.s}.lock`, 0);
-    if (free === "busy") return;
+    if (free === "busy") return free;
     try {
       const F = record(c, w);
       let r = F.read();
@@ -271,7 +271,8 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     try {
       for (const w of works) {
         const before = mark(w);
-        try { await step(c, w, listed !== false, ports); } catch (e) { failed(w, e); }
+        // a retry whose command still holds the lock is on disk already: it is no look that found nothing new
+        try { if (await step(c, w, listed !== false, ports) === "busy") continue; } catch (e) { failed(w, e); }
         const after = mark(w), n = after === before ? Math.min((slow.get(w.key)?.n ?? 0) + 1, 10) : 0;
         slow.set(w.key, { n, at: n === 0 ? 0 : now() + Math.min(EVERY_MS * 2 ** (n - 1), SLOW_MS), line: slow.get(w.key)?.line ?? "", mark: after });
       }

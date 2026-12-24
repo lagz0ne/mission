@@ -9,6 +9,8 @@
 #   sh linked-host.sh keep <settings>      say that the home machine sees the host: without it, install takes itself back
 #   sh linked-host.sh check <settings>     reads what runs now
 #   sh linked-host.sh undo <settings>      everything back as it was before install, also by hand on the machine itself
+#   sh linked-host.sh undo-stopped <settings> <inside>=<outside>   the same for a container that stands, from its machine
+#   sh linked-host.sh worker <settings>    prints the start script that install would put in a container; changes nothing
 #
 # The settings file holds plain lines KEY=value; a path is full and has no blank in it:
 #   KIT=       the folder that "kit" made, copied here
@@ -23,17 +25,25 @@
 #   NODE=      node (22.16 or later), full path
 #   UNIT=      the systemd slice, such as mission-daemon; empty where there is no user systemd
 #   KEEP_MIN=  the minutes install waits for "keep" (15)
+#   WORKER=    in a container whose start script watches the daemon: that script; empty or left out elsewhere
 #
 # An install in order: the binary, the server and the plugin are put beside the old ones and tried with a daemon of their
 # own; then the old daemon and its controller stop, all is copied, the new parts take their place, the daemon starts and
 # is checked. A step that fails, or no "keep" in time, takes everything back. Agents that run on this daemon are stopped
 # by it: see from home that none does.
+#
+# In a container (WORKER) the end of the daemon ends the container, and all that runs in it. So install changes nothing
+# while it runs: it puts a start script for a linked host in WORKER and stops the old daemon. The container ends, its
+# supervisor starts it again (it must: read its unit first), and the new start script copies, changes, starts, checks and
+# waits for "keep". $BACKUP/state says how far it came: a container killed at any step goes on from there at its next
+# start; the third start that does not come through goes back, and so do a failed check, a daemon that ends and no "keep".
+# A way back that fails three times leaves the container up with no daemon, for a human ("undo" tries again).
 set -u
 umask 077
 here=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 say() { printf '%s\n' "$*"; }
 stop() { say "stop: $*"; exit 1; }
-usage() { sed -n '6,12p' "$here"; exit 2; }
+usage() { sed -n '6,14p' "$here"; exit 2; }
 sum() { sha256sum "$1" | cut -d' ' -f1; }
 
 if [ "${1:-}" = kit ]; then
@@ -56,20 +66,19 @@ if [ "${1:-}" = kit ]; then
   exit 0
 fi
 
-[ $# = 2 ] || usage
-step=$1; settings=$2
-case $step in look|install|keep|check|undo|go|back) ;; *) usage ;; esac
+step=${1:-}; settings=${2:-}
+case $step:$# in look:2|install:2|keep:2|check:2|undo:2|go:2|back:2|nudge:2|boot:2|return:2|worker:2|undo-stopped:3) ;; *) usage ;; esac
 [ -f "$settings" ] || stop "no settings file $settings"
 settings=$(cd "$(dirname "$settings")" && pwd)/$(basename "$settings")
-KIT= BIN= CONFIG= DAEMON_HOME= SERVER= PLUGIN= LEDGERS= BACKUP= ALSO= NODE= UNIT= KEEP_MIN=15
+KIT= BIN= CONFIG= DAEMON_HOME= SERVER= PLUGIN= LEDGERS= BACKUP= ALSO= NODE= UNIT= KEEP_MIN=15 WORKER=
 while IFS= read -r l || [ -n "$l" ]; do
   case $l in ''|'#'*) continue ;; esac
   k=${l%%=*}; v=${l#*=}
-  case $k in KIT|BIN|CONFIG|DAEMON_HOME|SERVER|PLUGIN|LEDGERS|BACKUP|ALSO|NODE|UNIT|KEEP_MIN) ;; *) stop "the settings file has a line that is not known: $k" ;; esac
+  case $k in KIT|BIN|CONFIG|DAEMON_HOME|SERVER|PLUGIN|LEDGERS|BACKUP|ALSO|NODE|UNIT|KEEP_MIN|WORKER) ;; *) stop "the settings file has a line that is not known: $k" ;; esac
   [ "$k" = ALSO ] || case $v in *[!A-Za-z0-9/._+@:-]*) stop "$k has a character this script does not take" ;; esac
   eval "$k=\$v"
 done < "$settings"
-for k in KIT BIN CONFIG DAEMON_HOME SERVER PLUGIN LEDGERS BACKUP NODE $(for x in $ALSO; do echo "=$x"; done); do
+for k in KIT BIN CONFIG DAEMON_HOME SERVER PLUGIN LEDGERS BACKUP NODE ${WORKER:+WORKER} $(for x in $ALSO; do echo "=$x"; done); do
   case $k in =*) v=${k#=}; k=ALSO ;; *) eval "v=\$$k" ;; esac
   case $v in /*) ;; *) stop "$k is not a full path" ;; esac
 done
@@ -77,6 +86,15 @@ case $KEEP_MIN in ''|*[!0-9]*) stop "KEEP_MIN is minutes" ;; esac
 # the settings of whoever runs this (a Paseo terminal, a lead) name another daemon than the settings file
 for v in $(env | sed -n -e 's/^\(PASEO_[A-Za-z0-9_]*\)=.*/\1/p' -e 's/^\(MISSION_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
 export MISSION_CONFIG="$CONFIG" MISSION_TELEMETRY=off
+if [ $step = undo-stopped ]; then
+  in=${3%%=*}; out=${3#*=}
+  case $in:$out in /*:/*) ;; *) stop "say where the container's folder is on this machine: <path inside>=<path here>" ;; esac
+  inside=$WORKER
+  for k in BIN CONFIG DAEMON_HOME BACKUP WORKER; do
+    eval "v=\$$k"
+    case $v in "$in"/*) eval "$k=\$out\${v#\"\$in\"}" ;; *) stop "$k ($v) is not under $in" ;; esac
+  done
+fi
 PIN=$(cat "$KIT/PIN" 2>/dev/null); state=$BACKUP/state; log=$BACKUP.log
 js() { "$NODE" -e "$@"; }
 # the processes of this user that are a controller of this command (after the swap its file reads as deleted)
@@ -84,11 +102,11 @@ controllers() {
   for p in /proc/[0-9]*; do
     [ -O "$p" ] || continue
     case $(readlink "$p/exe" 2>/dev/null) in "$BIN"|"$BIN (deleted)") ;; *) continue ;; esac
-    case $(tr '\0' ' ' < "$p/cmdline" 2>/dev/null) in *" lead-mcp "*) echo "${p#/proc/}" ;; esac
+    case $(tr '\0' ' ' 2>/dev/null < "$p/cmdline") in *" lead-mcp "*) echo "${p#/proc/}" ;; esac
   done
 }
 # the daemon's pid, when that process is the daemon of this home: after a container's restart the number may be another's
-pid_of() { q=$(pid_in "$1"); [ -n "$q" ] && tr '\0' '\n' < "/proc/$q/environ" 2>/dev/null | grep -qx "PASEO_HOME=$1" && echo "$q"; }
+pid_of() { q=$(pid_in "$1"); [ -n "$q" ] && tr '\0' '\n' 2>/dev/null < "/proc/$q/environ" | grep -qx "PASEO_HOME=$1" && echo "$q"; }
 pid_in() { js 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1] + "/paseo.pid", "utf8")).pid) } catch {}' "$1"; }
 # a first process that does not reap leaves an ended daemon as a zombie: that one is not alive
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null && ! grep -q '^State:.*Z' "/proc/$1/status" 2>/dev/null; }
@@ -138,8 +156,21 @@ look() {
   [ ! -e "$BACKUP" ] || no "$BACKUP is there already (an earlier install): give a new folder"
   for x in $ALSO; do [ -e "$x" ] || no "ALSO names $x, which is not there"; done
   c=$(controllers | tr '\n' ' '); say "info controllers of this command that run here: ${c:-none }(none after the install)"
+  if [ -n "$WORKER" ]; then
+    [ -z "$UNIT" ] || no "UNIT and WORKER do not go together"
+    if [ -f "$WORKER" ]; then say "info the start script $WORKER ($(sum "$WORKER" | cut -c1-12)) is replaced, and kept in $BACKUP"; else no "there is no start script $WORKER"; fi
+    case "$(tr '\0' ' ' 2>/dev/null < /proc/1/cmdline)" in *" $WORKER "*) say "ok   the first process here is that script" ;; *) no "the first process here is not $WORKER: $(tr '\0' ' ' 2>/dev/null < /proc/1/cmdline | cut -c1-80)" ;; esac
+    command -v bash >/dev/null 2>&1 || no "bash is missing"
+    # what the next container start needs is on the disk that lasts: the one of the start script
+    d=$(stat -c %d "$(dirname "$WORKER")")
+    for x in "$KIT" "$BIN" "$CONFIG" "$DAEMON_HOME" "$SERVER" "$PLUGIN" "$BACKUP" "$settings"; do
+      while [ ! -e "$x" ]; do x=$(dirname "$x"); done
+      [ "$(stat -c %d "$x")" = "$d" ] || no "$x is on another disk than $WORKER: it may be gone at the next container start"
+    done
+    say "info the change needs a supervisor that starts this container again when it ends with 1: that does not show from here"
+  fi
   if [ -n "$UNIT" ]; then command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1 && say "ok   the user systemd answers" || no "no user systemd here: leave UNIT empty"
-  else say "info no systemd slice: the first process here is $(tr '\0' ' ' < /proc/1/cmdline 2>/dev/null | cut -c1-80)"; fi
+  else say "info no systemd slice: the first process here is $(tr '\0' ' ' 2>/dev/null < /proc/1/cmdline | cut -c1-80)"; fi
   # an ended process whose parent is gone goes to the first process; one that leaves it makes every stop of a daemon slow
   o=$(sh -c 'sleep 0.1 >/dev/null 2>&1 & echo $!'); sleep 1
   grep -q '^State:.*Z' "/proc/$o/status" 2>/dev/null && say "info the first process here does not take in ended processes: each stop takes about 100 s and says that it timed out; that is known here"
@@ -156,7 +187,7 @@ check() {
   case $s in *"controller: on the home machine"*) say "ok   the controller is on the home machine" ;; *) no "status does not say that the controller is on the home machine" ;; esac
   c=$(controllers | tr '\n' ' '); [ -z "$c" ] && say "ok   no controller runs here" || no "a controller runs here: $c"
   "$BIN" lead-mcp >/dev/null 2>&1; [ $? = 3 ] && say "ok   a controller by hand is refused" || no "a controller by hand is not refused"
-  tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -q '^CLAUDE_CODE_OAUTH_TOKEN=' && no "the shell's Claude login is in the daemon" || say "ok   no Claude login of a shell is in the daemon"
+  tr '\0' '\n' 2>/dev/null < "/proc/$p/environ" | grep -q '^CLAUDE_CODE_OAUTH_TOKEN=' && no "the shell's Claude login is in the daemon" || say "ok   no Claude login of a shell is in the daemon"
   v=$(js 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).daemonServer) } catch {}' "$CONFIG"); [ "$v" = "$SERVER" ] && say "ok   the Paseo server is $PIN" || no "the config names another server folder"
   say "info its config: $(config_says "$DAEMON_HOME/config.json")"
   if [ -f "$BACKUP/home/server-id" ]; then
@@ -164,6 +195,7 @@ check() {
     js 'const r = (f) => JSON.parse(require("fs").readFileSync(f + "/config.json", "utf8")); const a = r(process.argv[1]), b = r(process.argv[2]); const s = (c) => JSON.stringify([c.daemon?.relay, Object.keys(c.agents?.providers ?? {}).sort()]);
       const names = (c) => Object.keys(c.agents?.providers ?? {}); process.exit(JSON.stringify(a.daemon?.relay) === JSON.stringify(b.daemon?.relay) && names(a).every((n) => names(b).includes(n)) ? 0 : 1)' "$BACKUP/home" "$DAEMON_HOME" && say "ok   the relay and the accounts from before are there" || no "the relay or an account from before is gone"
   fi
+  [ -z "$WORKER" ] || { worker | cmp -s - "$WORKER" && say "ok   the start script is a linked host's" || no "the start script $WORKER is not a linked host's"; }
   return $bad
 }
 
@@ -173,7 +205,9 @@ apart() {
     spawn("/bin/sh", process.argv.slice(2), { detached: true, stdio: ["ignore", fd, fd], cwd: "/" }).unref();' "$log" "$here" "$1" "$settings" || stop "cannot start the work apart from this terminal"
   say "it goes on apart from this terminal, which may close now. Its lines: $log"
 }
-at() { printf '%s\n' "$1" > "$state.new" && mv "$state.new" "$state"; }
+# a small file, whole or as it was. By root for another (podman unshare): it stays readable for that one
+put() { printf '%s\n' "$2" > "$1.new" && { [ "$(id -u)" != 0 ] || chown --reference="$BACKUP" "$1.new"; } && mv "$1.new" "$1"; }
+at() { put "$state" "$1"; }
 gone() { for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do alive "$1" || return 0; sleep 1; done; return 1; }
 # ends the daemon that is there with the command that is there, and every controller of that command
 halt() {
@@ -183,11 +217,23 @@ halt() {
   return 0
 }
 
+# the files as they were; what is there now goes to a new folder beside the copies. From any point, any number of times
+restore() {
+  F=$BACKUP/failed; n=1; while [ -e "$F" ]; do n=$((n + 1)); F=$BACKUP/failed-$n; done; mkdir "$F" || stop "cannot make $F"
+  [ ! -e "$DAEMON_HOME" ] || mv "$DAEMON_HOME" "$F/home" || stop "cannot move the new home away"
+  [ ! -e "$BACKUP/home" ] || cp -a "$BACKUP/home" "$DAEMON_HOME" || stop "cannot put the old home back: it is in $BACKUP/home"
+  for x in mission config.json; do
+    [ $x = mission ] && t=$BIN || t=$CONFIG
+    [ ! -e "$t" ] || mv "$t" "$F/$x" || stop "cannot move $t away"
+    [ ! -e "$BACKUP/$x" ] || cp -a "$BACKUP/$x" "$t" || stop "cannot put $t back: it is in $BACKUP/$x"
+  done
+}
+
 # an install or an undo that changes things now; one that only waits for keep, or was told keep, may be undone
 busy() {
   case $(cat "$state" 2>/dev/null) in copying|changing|undoing) ;; *) return 0 ;; esac
   g=$(cat "$BACKUP/pid" 2>/dev/null)
-  [ "$g" != $$ ] && alive "$g" && tr '\0' ' ' < "/proc/$g/cmdline" | grep -Eq " (go|back) $settings " && stop "an install or an undo is at work (pid $g): wait for its end"
+  [ "$g" != $$ ] && alive "$g" && tr '\0' ' ' 2>/dev/null < "/proc/$g/cmdline" | grep -Eq " (go|back) $settings " && stop "an install or an undo is at work (pid $g): wait for its end"
   return 0
 }
 
@@ -201,35 +247,42 @@ back() {
   halt || stop "the daemon does not stop: nothing was put back"
   case $s in
     copying) ;;  # nothing was changed yet
-    *)
-      F=$BACKUP/failed; n=1; while [ -e "$F" ]; do n=$((n + 1)); F=$BACKUP/failed-$n; done; mkdir "$F"
-      [ ! -e "$DAEMON_HOME" ] || mv "$DAEMON_HOME" "$F/home" || stop "cannot move the new home away"
-      [ ! -e "$BACKUP/home" ] || cp -a "$BACKUP/home" "$DAEMON_HOME" || stop "cannot put the old home back: it is in $BACKUP/home"
-      for x in mission config.json; do
-        [ $x = mission ] && t=$BIN || t=$CONFIG
-        [ ! -e "$t" ] || mv "$t" "$F/$x" || stop "cannot move $t away"
-        [ ! -e "$BACKUP/$x" ] || cp -a "$BACKUP/$x" "$t" || stop "cannot put $t back: it is in $BACKUP/$x"
-      done ;;
+    *) restore ;;
   esac
   if [ -e "$BACKUP/ran" ]; then "$BIN" daemon start || stop "all is back in its place, and the old daemon does not start (above): start it by hand, or undo again"; fi
   at back
   say "$(date -u +%H:%M:%S) back as before. What the new daemon left is in $BACKUP/failed"
 }
-fail() { say "FAIL $*"; back; exit 1; }
+fail() { say "FAIL $*"; [ -z "$WORKER" ] || return_now; back; exit 1; }
 
 go() {
   say "$(date -u +%H:%M:%S) install: commit $(cut -c1-8 "$KIT/COMMIT"), Paseo $PIN"
   echo $$ > "$BACKUP/pid"; at copying
   p=$(pid_of "$DAEMON_HOME"); if alive "$p"; then : > "$BACKUP/ran"; fi
   halt || fail "the old daemon does not stop"
-  [ ! -e "$DAEMON_HOME" ] || cp -a "$DAEMON_HOME" "$BACKUP/home" || fail "cannot copy the daemon home"
-  [ ! -e "$BIN" ] || cp -a "$BIN" "$BACKUP/mission" || fail "cannot copy the command"
-  [ ! -e "$CONFIG" ] || cp -a "$CONFIG" "$BACKUP/config.json" || fail "cannot copy the config"
-  old=$(js 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).plugins.mission.path) } catch {}' "$DAEMON_HOME/config.json")
-  [ -z "$old" ] || [ ! -d "$old" ] || cp -a "$old" "$BACKUP/plugin" || fail "cannot copy the old plugin"
-  n=0; for x in $ALSO; do n=$((n + 1)); cp -a "$x" "$BACKUP/also-$n" || fail "cannot copy $x"; done
-  say "$(date -u +%H:%M:%S) copied"
+  save
   at changing
+  change
+  "$BIN" daemon start || fail "the new daemon does not start"
+  check || fail "the check"
+  at waiting
+  say "$(date -u +%H:%M:%S) it runs. See it from home, then: keep. Without it, it is taken back in $KEEP_MIN min"
+  i=0; while [ $i -lt $((KEEP_MIN * 12)) ]; do
+    [ "$(cat "$state")" = waiting ] || { say "$(date -u +%H:%M:%S) $(cat "$state")"; return 0; }
+    sleep 5; i=$((i + 1))
+  done
+  fail "no keep in $KEEP_MIN min"
+}
+# a copy that was cut off is made again
+copy() { [ ! -e "$1" ] || [ -e "$BACKUP/$2" ] || { rm -rf "$BACKUP/$2.part"; cp -a "$1" "$BACKUP/$2.part" && mv "$BACKUP/$2.part" "$BACKUP/$2"; } || fail "cannot copy $1"; }
+save() {
+  copy "$DAEMON_HOME" home; copy "$BIN" mission; copy "$CONFIG" config.json
+  old=$(js 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).plugins.mission.path) } catch {}' "$DAEMON_HOME/config.json")
+  [ -z "$old" ] || [ ! -d "$old" ] || copy "$old" plugin
+  n=0; for x in $ALSO; do n=$((n + 1)); copy "$x" "also-$n"; done
+  say "$(date -u +%H:%M:%S) copied"
+}
+change() {
   mkdir -p "$(dirname "$BIN")" "$(dirname "$CONFIG")" "$LEDGERS"
   js 'const fs = require("node:fs"), [f, home, server, node, unit, ledgers] = process.argv.slice(1); let c = { projects: {}, ledgerDir: ledgers }; try { c = JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { if (e.code !== "ENOENT") throw e; }
     Object.assign(c, { ledgerDir: c.ledgerDir ?? ledgers, daemon: "own", daemonHome: home, daemonServer: server, daemonNode: node, daemonUnit: unit, linkedHost: true });
@@ -240,15 +293,83 @@ go() {
   js 'const fs = require("node:fs"), [f, path] = process.argv.slice(1), c = JSON.parse(fs.readFileSync(f, "utf8"));
     c.pluginsEnabled = true; c.plugins = { ...c.plugins, mission: { source: "directory", path, enabled: true } };
     fs.writeFileSync(f + ".new", JSON.stringify(c, null, 2) + "\n", { mode: 0o600 }); fs.renameSync(f + ".new", f);' "$DAEMON_HOME/config.json" "$PLUGIN" || fail "cannot name the plugin in the daemon config"
+}
+
+# ---- a container: the change at its start ----
+# the start script of a linked host. It needs no controller file, and the config stays as it is
+worker() {
+  l=$(js 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).ledgerDir ?? "") } catch {}' "$CONFIG"); [ -n "$l" ] || l=$LEDGERS
+  cat <<END
+#!/usr/bin/env bash
+# The start script of a container that is a linked host of Mission (scripts/linked-host.sh put it here): it starts
+# Mission's daemon and watches that one process; the controller is on the home machine. While an install is under way,
+# $BACKUP/state says how far it came, and this goes on with it or takes it back.
+set -u
+for v in \$(env | sed -n -e 's/^\(PASEO_[A-Za-z0-9_]*\)=.*/\1/p' -e 's/^\(MISSION_[A-Za-z0-9_]*\)=.*/\1/p'); do [ "\$v" = MISSION_TELEMETRY ] || unset "\$v"; done
+export MISSION_CONFIG=$CONFIG
+state() { cat $BACKUP/state 2>/dev/null || echo none; }
+rest() { sleep "\$1" & wait \$!; }
+bye() { trap '' TERM INT; $BIN daemon stop; exit 0; }
+trap bye TERM INT
+# 0: the new daemon runs; 10: the old files are back, and the old start script with them; else: neither, a human is needed
+work() {
+  while :; do
+    sh $BACKUP/linked-host.sh "\$1" $BACKUP/settings; r=\$?
+    [ \$r != 0 ] || return 0
+    [ \$r != 10 ] || exec bash $WORKER
+    echo "start script: no daemon runs, and the way back failed: see $BACKUP.log. This container waits for a human"
+    while [ "\$(state)" != undoing ]; do rest 10; done
+    set -- return
+  done
+}
+# a process number of the last container start may be another process now
+for f in $DAEMON_HOME/paseo.pid $l/.lead-mcp.json; do [ ! -e "\$f" ] || mv "\$f" "\$f.previous"; done
+case \$(state) in kept|back|none) $BIN daemon start || exit 1 ;; *) work boot ;; esac
+daemon=\$(sed -n 's/.*"pid"[^0-9]*\([0-9][0-9]*\).*/\1/p' $DAEMON_HOME/paseo.pid | head -n 1)
+while kill -0 "\$daemon" 2>/dev/null; do
+  rest 5
+  case \$(state) in
+    waiting) [ "\$(date +%s)" -lt "\$(cat $BACKUP/until)" ] 2>/dev/null || work return ;;
+    undoing) work return ;;
+  esac
+done
+[ "\$(state)" != waiting ] || work return
+echo "start script: the daemon ended"
+exit 1
+END
+}
+# puts a start script in place whole; the running one keeps its old file
+place() { cp "$1" "$WORKER.new" && chmod --reference="$BACKUP/start-worker" "$WORKER.new" && { [ "$(id -u)" != 0 ] || chown --reference="$BACKUP/start-worker" "$WORKER.new"; } && mv "$WORKER.new" "$WORKER"; }
+
+TRIES=3
+# one more start of the container at this step; false: too many
+count() { t=$(cat "$BACKUP/tries" 2>/dev/null); case $t in ''|*[!0-9]*) t=0 ;; esac; put "$BACKUP/tries" $((t + 1)); [ "$t" -lt $TRIES ]; }
+# back to the old files and the old start script, which then starts the old daemon. Exit 10; 3 when that failed too often
+return_now() {
+  [ "$(cat "$state")" = undoing ] || { put "$BACKUP/tries" 0; at undoing; }
+  while count; do
+    say "$(date -u +%H:%M:%S) taking it back"
+    if (halt || stop "the daemon does not stop"; [ ! -e "$BACKUP/saved" ] || restore; place "$BACKUP/start-worker" || stop "cannot put $WORKER back"); then at back; say "$(date -u +%H:%M:%S) back as before; the old start script goes on"; exit 10; fi
+    sleep 2
+  done
+  at stuck; say "the way back failed $TRIES times. By hand: undo, or undo-stopped from the machine"; exit 3
+}
+boot() {
+  s=$(cat "$state" 2>/dev/null)
+  say "$(date -u +%H:%M:%S) container start, the install is at: $s"
+  case $s in undoing) return_now ;; stuck) exit 3 ;; esac
+  if [ "$s" = waiting ]; then
+    [ "$(date +%s)" -lt "$(cat "$BACKUP/until")" ] 2>/dev/null || fail "no keep in $KEEP_MIN min"
+  else
+    count || fail "$TRIES container starts did not come through it"
+  fi
+  case $s in ready|copying) at copying; save; put "$BACKUP/saved" yes; at changing; s=changing ;; esac
+  case $s in changing) change; at starting ;; esac
   "$BIN" daemon start || fail "the new daemon does not start"
   check || fail "the check"
-  at waiting
+  [ "$s" = waiting ] || { put "$BACKUP/until" $(($(date +%s) + KEEP_MIN * 60)); at waiting; }
   say "$(date -u +%H:%M:%S) it runs. See it from home, then: keep. Without it, it is taken back in $KEEP_MIN min"
-  i=0; while [ $i -lt $((KEEP_MIN * 12)) ]; do
-    [ "$(cat "$state")" = waiting ] || { say "$(date -u +%H:%M:%S) $(cat "$state")"; return 0; }
-    sleep 5; i=$((i + 1))
-  done
-  fail "no keep in $KEEP_MIN min"
+  exit 0
 }
 
 case $step in
@@ -271,8 +392,37 @@ case $step in
     say "ok   a trial daemon of the new server started and stopped"
     mkdir -p "$(dirname "$BACKUP")" "$(dirname "$PLUGIN")" && mkdir "$BACKUP" || stop "cannot make $BACKUP"
     cp -a "$KIT/plugin" "$PLUGIN" || { rmdir "$BACKUP"; stop "cannot copy the plugin"; }
-    apart go ;;
-  undo) [ -f "$state" ] || stop "no install in $BACKUP"; busy; say "this puts the daemon home back as it was at the install: what ran on it since is moved to $BACKUP/failed"; apart back ;;
+    [ -n "$WORKER" ] || { apart go; exit 0; }
+    cp -a "$WORKER" "$BACKUP/start-worker" && cp "$here" "$BACKUP/linked-host.sh" && cp "$settings" "$BACKUP/settings" && worker > "$BACKUP/start-worker.linked" && at ready && place "$BACKUP/start-worker.linked" || stop "cannot put the start script in place: undo"
+    say "the start script is in place. The old daemon stops now, the container ends, and its next start makes the change"
+    apart nudge ;;
+  nudge) say "$(date -u +%H:%M:%S) stopping the old daemon, so that the container starts again"; halt || say "the old daemon does not stop. The change waits for the next start of the container" ;;
+  worker) [ -n "$WORKER" ] || stop "no WORKER in the settings"; worker ;;
+  boot|return) [ -n "$WORKER" ] || stop "no WORKER in the settings"; exec >> "$log" 2>&1; [ $step = boot ] && boot || return_now ;;
+  undo-stopped)
+    for c in cp mv mkdir cat chmod chown stat grep id date; do command -v $c >/dev/null 2>&1 || stop "$c is missing here"; done
+    s=$(cat "$state" 2>/dev/null) || stop "no install in $BACKUP, or it does not read as this user: try with podman unshare in front"
+    [ "$s" != back ] || { say "it was taken back already"; exit 0; }
+    # another container may have a start script at the same path inside: it is this one when its folder is ours, or does not read
+    for p in /proc/[0-9]*; do
+      case "$(tr '\0' ' ' 2>/dev/null < "$p/cmdline")" in *" $inside "*) ;; *) continue ;; esac
+      [ -d "$p/root/" ] && ! [ "$p/root$(dirname "$inside")" -ef "$(dirname "$WORKER")" ] || stop "the container still runs (pid ${p#/proc/}): stop it first, by its unit"
+    done
+    [ "$(id -u)" = 0 ] || [ -O "$BACKUP/state" ] || stop "the files belong to another user here: the same command with podman unshare in front"
+    [ ! -e "$BACKUP/saved" ] || { at undoing; restore; }
+    place "$BACKUP/start-worker" || stop "cannot put $WORKER back"
+    at back; say "back as before, the start script too. Start the container by its unit" ;;
+  undo) [ -f "$state" ] || stop "no install in $BACKUP"
+    if [ -n "$WORKER" ]; then
+      case $(cat "$state") in
+        back) say "it was taken back already" ;;
+        ready) place "$BACKUP/start-worker" && at back && say "nothing was changed yet: the old start script is back" || stop "cannot put $WORKER back" ;;
+        copying|changing|starting) stop "the install is at work: wait until it waits for keep, or goes back by itself" ;;
+        *) put "$BACKUP/tries" 0; at undoing; say "the start script takes it back within some seconds, and the link ends with the daemon. What ran since the install goes to $BACKUP/failed. Its lines: $log" ;;
+      esac
+      exit 0
+    fi
+    [ -f "$state" ] || stop "no install in $BACKUP"; busy; say "this puts the daemon home back as it was at the install: what ran on it since is moved to $BACKUP/failed"; apart back ;;
   go) go ;;
   back) back ;;
 esac
