@@ -79,8 +79,8 @@ accounts.move.one value writes{}
 accounts.move.switch value writes{}
 accounts.move.verify value writes{}
 accounts.pair value writes{}
+accounts.preview.missions value writes{}
 accounts.prompt value writes{}
-accounts.rehearse value writes{}
 accounts.remote.status value writes{}
 accounts.retire done writes{}
 accounts.retire failed writes{}
