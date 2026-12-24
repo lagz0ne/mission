@@ -1,5 +1,5 @@
 # tinker.graph 5
-accounts.add exits{added,adrift,elsewhere,failed,refused} faults{} reads{} writes{} calls{accounts.add.keyprint,accounts.add.one,accounts.add.picked,accounts.add.token,accounts.add.why,paseo.accounts.book.print,paseo.accounts.book.targets} uses{accounts.add.locks,paseo.server.link} needs{await,given,state} tables{} tree{?:(||) accounts.add.why if .catch paseo.accounts.book.targets accounts.add.picked if && if(paseo.accounts.book.print .run(accounts.add.token)) accounts.add.keyprint for(accounts.add.one)} own{7} depth{6} reach{48} weight{482}
+accounts.add exits{added,adrift,elsewhere,failed,refused} faults{} reads{} writes{} calls{accounts.add.keyprint,accounts.add.one,accounts.add.picked,accounts.add.token,accounts.add.why,paseo.accounts.book.print,paseo.accounts.book.targets} uses{accounts.add.locks,paseo.server.link} needs{await,given,state} tables{} tree{?:(||) accounts.add.why if .catch paseo.accounts.book.targets accounts.add.picked if fn && if(paseo.accounts.book.print .run(named(accounts.add.token))) accounts.add.keyprint named(for(accounts.add.one))} own{8} depth{7} reach{48} weight{636}
 accounts.add.adrift exits{added,adrift,elsewhere} faults{} reads{} writes{} calls{accounts.add.miss} uses{} needs{} tables{} tree{|| if &&(.some) if(??) accounts.add.miss} own{4} depth{2} reach{1} weight{5}
 accounts.add.ask exits{value} faults{} reads{} writes{} calls{accounts.add.target} uses{} needs{} tables{} tree{accounts.add.target ?: ?:} own{2} depth{2} reach{1} weight{7}
 accounts.add.check exits{checked,none} faults{} reads{accounts.add.draft.get} writes{accounts.add.draft.set} calls{accounts.add.check.one,accounts.logins.read,accounts.probe.tab} uses{} needs{await} tables{} tree{if accounts.logins.read fn(?:(.find(.some(&&)))) if(for(?: if accounts.probe.tab accounts.logins.read)) .map(accounts.add.check.one)} own{13} depth{5} reach{9} weight{83}
@@ -1145,4 +1145,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{250} lines{59417}
+outside tests files{250} lines{59436}

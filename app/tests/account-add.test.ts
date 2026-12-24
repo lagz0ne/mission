@@ -920,3 +920,24 @@ test("Replace token: a token that runs on another server, or on another profile 
     await made.scope.close();
   }
 });
+
+test("two adds of one name at once on a linked server make two profiles", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  const add = (secret: string) =>
+    made.add({ harness: "claude", kind: "apikey", servers: ["lab"], name: "console", secret });
+  try {
+    const said = await Promise.all([add("key-one-abcdefgh"), add("key-two-abcdefgh")]);
+
+    expect(
+      said.flatMap((one) => (one.kind === "added" ? one.servers : [])).map((one) => one.id),
+    ).toEqual(["claude-console", "claude-console-2"]);
+    expect(made.providers.lab?.["claude-console"]?.env).toEqual({
+      ANTHROPIC_API_KEY: "key-one-abcdefgh",
+    });
+    expect(made.providers.lab?.["claude-console-2"]?.env).toEqual({
+      ANTHROPIC_API_KEY: "key-two-abcdefgh",
+    });
+  } finally {
+    await made.scope.close();
+  }
+});

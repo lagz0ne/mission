@@ -924,19 +924,23 @@ export const accountAdd = operation({
     const picked = pickedOf.run({ input: { ask, targets } });
     if (picked.kind === "refused") return picked;
 
+    // one add of a name at a time: the second reads the first's profile, and takes the next id
+    const named = <T>(work: () => Promise<T>) => printLocks.run(`${ask.harness}-${slug}`, work);
     const [here] = picked.chosen;
     if (ask.kind === "token" && here) {
       const print = printOf.run({ input: { prefix: "tok", secret } });
       const input = { ask, targets, here, slug, secret, print, listed };
-      return printLocks.run(print, () => tokenAdd.run({ input }));
+      return printLocks.run(print, () => named(() => tokenAdd.run({ input })));
     }
 
-    const servers = [];
     const print = keyPrint.run({ input: { ask, secret } });
-    for (const target of picked.chosen) {
-      servers.push(await addOn.run({ input: { target, ask, slug, secret, print } }));
-    }
-    return { kind: "added", servers };
+    return named(async () => {
+      const servers = [];
+      for (const target of picked.chosen) {
+        servers.push(await addOn.run({ input: { target, ask, slug, secret, print } }));
+      }
+      return { kind: "added", servers };
+    });
   },
 });
 
