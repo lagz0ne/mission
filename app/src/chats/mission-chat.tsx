@@ -752,7 +752,7 @@ const escIn =
 
 const escOpen = "[role=dialog], [role=alertdialog], [role=menu]";
 
-const escHere = "[data-find], [data-hint], [data-ask-panel], details[data-controls][open]";
+const escHere = "[data-find], [role=listbox], [data-ask-panel], details[data-controls][open]";
 
 /** The doer's chat over the lead's (DoerOver); main: in the main place, wide. */
 function DoerScreen({
@@ -879,7 +879,7 @@ function DoerScreen({
                   lead={lead}
                   start={
                     // first on the strip, and in sight at its left edge as it scrolls sideways to the shown doer's card
-                    <div className="sticky -left-3 z-10 -ml-3 shrink-0 bg-background pl-3 sm:-left-6 sm:-ml-6 sm:pl-6">
+                    <div className="sticky -left-3 z-10 -mr-1 -ml-3 shrink-0 bg-background pr-1 pl-3 sm:-left-6 sm:-ml-6 sm:pl-6">
                       <button
                         type="button"
                         data-work-row="lead"
@@ -998,6 +998,7 @@ function DoerRow({
         data-work-row="doer"
         ref={current ? reveal : undefined}
         aria-current={current ? "true" : undefined}
+        onMouseDown={current ? (event) => event.preventDefault() : undefined}
         onClick={(event) => (current ? undefined : onDoer(event.currentTarget))}
         className={cn(
           chatChip,

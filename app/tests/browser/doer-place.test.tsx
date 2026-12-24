@@ -122,9 +122,13 @@ test("1400: the doer's head says who and how; the strip leads with the lead and 
   await expect.poll(() => document.activeElement).toBe(doerBox(element));
 
   // a tap on the current card does nothing
-  await click(card(element, 2));
+  const current = card(element, 2);
+  if (!current) throw new Error("Missing current card");
+  await userEvent.click(current);
   expect(shownAgent(element)).toBe(first.id);
   expect(document.activeElement).toBe(doerBox(element));
+  await userEvent.keyboard("hello");
+  expect(doerBox(element)?.value).toBe("hello");
 });
 
 /** Whether Lead lies on top at its place on the strip, over the cards scrolled under it. */
@@ -132,6 +136,14 @@ const leadOnTop = (element: HTMLElement) => {
   const lead = toLead(element);
   const at = box(lead);
   return document.elementFromPoint(at.left + 4, at.top + at.height / 2)?.closest("button") === lead;
+};
+
+/** What a tap 2 px past Lead's right edge lands on: a button, or none (the gap). */
+const besideLead = (element: HTMLElement) => {
+  const edge = box(toLead(element));
+  return (
+    document.elementFromPoint(edge.right + 2, edge.top + edge.height / 2)?.closest("button") ?? null
+  );
 };
 
 test("1000: the shown doer's card comes into sight on a strip too narrow for every card", async () => {
@@ -153,6 +165,8 @@ test("1000: the shown doer's card comes into sight on a strip too narrow for eve
   expect(box(toLead(element)).left).toBeGreaterThanOrEqual(box(strip).left);
   expect(box(toLead(element)).left).toBeLessThan(box(strip).left + 30);
   expect(leadOnTop(element)).toBe(true);
+  // Keep the same gap beside Lead even when another card has scrolled underneath.
+  expect(besideLead(element)).toBeNull();
 });
 
 test("1400: the strip stays where it is over the lead's box and the doer's: nothing jumps", async () => {
@@ -258,6 +272,28 @@ test("1400: Esc over the / list shuts the list; the doer stays", async () => {
   await esc();
   await expect.poll(hint).toBeNull();
   expect(main(element)).not.toBeNull();
+});
+
+test("1400: Esc over a failed @ search keeps Enter in the doer's chat", async () => {
+  await browser.viewport(1400, 900);
+  const { element, close, sends } = await open({
+    calls: { getDirectorySuggestions: () => ({ entries: [], error: "Unavailable" }) },
+  });
+  onTestFinished(close);
+  await ready(element);
+  leadBox(element)?.focus();
+  await userEvent.keyboard("unfinished");
+  await click(card(element, 2));
+  await expect.poll(() => document.activeElement).toBe(doerBox(element));
+  await userEvent.keyboard("@src");
+  const list = () => main(element)?.querySelector("[role=listbox]");
+  await expect.poll(() => list()?.textContent).toContain("Unavailable");
+
+  await esc();
+  await expect.poll(list).toBeNull();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => sends).toEqual(["doer-one home: @src"]);
+  expect(leadBox(element)?.value).toBe("unfinished");
 });
 
 test("1400: Esc in the settings picker shuts the picker only", async () => {
