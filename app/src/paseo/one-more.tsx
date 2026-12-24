@@ -124,9 +124,9 @@ function Harnesses() {
           <li key={one.id}>
             <Row link={{ to: "/harnesses/$id", params: { id: one.id } }}>
               <RowText name={one.label} />
-              <RowEnd className="text-xs">
-                {one.pins.length} model{one.pins.length === 1 ? "" : "s"}
-              </RowEnd>
+              {one.pins.length ? (
+                <RowEnd className="text-xs">{one.pins.length} pinned</RowEnd>
+              ) : null}
             </Row>
           </li>
         ))}
