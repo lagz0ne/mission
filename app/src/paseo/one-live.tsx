@@ -20,8 +20,6 @@ import { projectList } from "@/board/project-list";
 import { openAdd } from "./account-add";
 import { AddAccountDialog } from "./account-add-dialog";
 import type { LoginsRead } from "./account-contract";
-import { MoveWorkDialog } from "./account-move-dialog";
-import { RetireDialog } from "./account-retire-dialog";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { MissionUses } from "./contract";
@@ -209,8 +207,6 @@ export function OneLive({ book }: { book: LoginsRead | undefined }) {
         <Add />
       </div>
       <AddAccountDialog />
-      <MoveWorkDialog />
-      <RetireDialog />
       {accounts()}
       <Projects failed={failed} />
       <div className={group + " mt-5"}>
