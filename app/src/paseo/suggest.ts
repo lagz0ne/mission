@@ -51,7 +51,13 @@ export const offerCommands = operation({
     offer: offer.controller,
   },
   run: async ({ load, slashes, unslashed, running, offer }, { input: { agent, query, to } }) => {
-    await load.run({ input: { agent } });
+    if (slashes.get()[agent] === undefined) {
+      const want = JSON.stringify([agent, to, query]);
+      offer.set({ agent, from: 0, to, hints: [], at: 0, error: "", want });
+      await load.run({ input: { agent } });
+      // a later key asked again, or the list closed: this answer is old
+      if (offer.get()?.want !== want) return { kind: "stale" } as const;
+    }
 
     const own = (slashes.get()[agent] ?? []).map((command) => ({
       key: command.name,

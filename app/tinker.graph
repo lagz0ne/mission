@@ -469,7 +469,7 @@ paseo.commits.file.read exits{failed,read,refused} faults{decode,encode,failed,i
 paseo.commits.fold exits{failed,folded,read,refused} faults{} reads{paseo.commits.shown.get} writes{paseo.commits.shown.set} calls{paseo.commits.read} uses{} needs{await} tables{} tree{.filter ?: if paseo.commits.read} own{2} depth{1} reach{2} weight{4}
 paseo.commits.read exits{failed,read,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.commits.set} calls{paseo.bridge.api/daemon.call} uses{} needs{await} tables{} tree{paseo.bridge.api/daemon.call if if .map ??} own{2} depth{1} reach{1} weight{2}
 paseo.commits.toggle exits{closed,opened} faults{} reads{paseo.commits.open.get} writes{paseo.commits.open.set} calls{} uses{} needs{} tables{} tree{?:(.filter) ?:} own{2} depth{2} reach{0} weight{2}
-paseo.composer.commands exits{commands} faults{} reads{paseo.chat.slashes.get,paseo.chat.unslashed.get,paseo.plugins.running.get} writes{paseo.composer.offer.set} calls{paseo.chat.slashes.load} uses{} needs{@getpaseo/plugin,@getpaseo/protocol,await} tables{} tree{paseo.chat.slashes.load ?? .map .flatMap(.flatMap(?:)) .filter .sort ??} own{3} depth{3} reach{3} weight{8}
+paseo.composer.commands exits{commands,stale} faults{} reads{paseo.chat.slashes.get,paseo.chat.unslashed.get,paseo.composer.offer.get,paseo.plugins.running.get} writes{paseo.composer.offer.set} calls{paseo.chat.slashes.load} uses{} needs{@getpaseo/plugin,@getpaseo/protocol,await} tables{} tree{if(paseo.chat.slashes.load if) ?? .map .flatMap(.flatMap(?:)) .filter .sort ??} own{6} depth{3} reach{3} weight{18}
 paseo.composer.files exits{failed,files,stale} faults{} reads{paseo.composer.offer.get,paseo.composer.seen.get} writes{paseo.composer.offer.set} calls{paseo.composer.files.key,paseo.composer.files.read} uses{} needs{await} tables{} tree{paseo.composer.files.key fn(&& ?:) ?? paseo.composer.files.read if if(?: ?? ?:)} own{9} depth{2} reach{3} weight{14}
 paseo.composer.files.key exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 paseo.composer.files.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.composer.seen.get} writes{paseo.composer.seen.set} calls{paseo.bridge.api/daemon.call,paseo.composer.files.key} uses{} needs{await} tables{} tree{paseo.bridge.api/daemon.call if if .map(?:) paseo.composer.files.key} own{4} depth{2} reach{2} weight{5}
@@ -1145,4 +1145,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{250} lines{59378}
+outside tests files{250} lines{59393}

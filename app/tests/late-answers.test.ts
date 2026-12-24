@@ -5,10 +5,11 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { find, finds, toggleFind } from "@/paseo/find";
+import { offer, offerCommands, unoffer } from "@/paseo/suggest";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
-// The human goes on while the daemon still answers: a newer search, or a closed bar. The daemon here
+// The human goes on while the daemon still answers: a newer search, a closed bar, or a / taken away. The daemon here
 // answers one call after the other, in the order asked.
 
 const daemon: Daemon = {
@@ -22,6 +23,13 @@ const daemon: Daemon = {
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
 
+const slashes = {
+  agentId: "a1",
+  commands: [{ name: "compact", description: "Compact the context", argumentHint: "" }],
+  error: null,
+  requestId: "r1",
+};
+
 /** "the" has four pages of matches; any other word has one match. */
 function searched(args: readonly unknown[]) {
   const { query, cursor = 1 } = JSON.parse(JSON.stringify(args[0]));
@@ -33,8 +41,8 @@ function searched(args: readonly unknown[]) {
 async function tab() {
   let line: Promise<unknown> = Promise.resolve();
   const fake = fakeLink([], false, {
-    call: (_, args) => {
-      line = line.then(() => searched(args));
+    call: (method, args) => {
+      line = line.then(() => (method === "listCommands" ? slashes : searched(args)));
       return line;
     },
   });
@@ -73,5 +81,16 @@ test("a find bar that closes while the search reads stays closed", async () => {
 
   expect(await search).toEqual({ kind: "stale" });
   expect(live.resolve(finds)).toEqual([]);
+  await live.close();
+});
+
+test("commands that come after the / has gone open no list", async () => {
+  const live = await tab();
+
+  const offered = live.run(offerCommands, { input: { agent, query: "", to: 1 } });
+  await live.run(unoffer);
+
+  expect(await offered).toEqual({ kind: "stale" });
+  expect(live.resolve(offer)).toBeNull();
   await live.close();
 });
