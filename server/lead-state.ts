@@ -11,7 +11,7 @@ export const leadStateFile = (ledgerDir: string): string => `${ledgerDir}/.lead-
  *  it is up */
 /** Where each host's way back to the lead MCP is: its port on the host's loopback, 0 while it is down. */
 export interface TunnelState { [name: string]: { serverId: string; remotePort: number } }
-/** firstDoer: the version of the first doer requests it starts; none: a controller from before them */
+/** firstDoer: the version of the first doer requests it starts; none: a controller from before them, so v1 is off */
 export interface LeadState { firstDoer?: number; linked?: string[]; pid: number; port: number; hosts: TunnelState; paseo?: PaseoHost[]; bridges?: Record<string, BridgeRow> }
 export interface BridgeRow { host: string; port: number; up: boolean }
 

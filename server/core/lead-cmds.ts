@@ -517,11 +517,14 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   gate(c, m, { cmd: "retire" });
   const now = iso(c.now()), P = await c.paseo(), leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
+  // a first doer that is still asked for ends with its lead: no launch of it runs beside this
+  const asked = first(c, m), mine = asked.active() ? await lock(c, m) : null;
+  try {
   const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
   if (launch.pending()) {
-    const free = await lock(c, m);
+    const free = mine === null ? await lock(c, m) : null;
     try { if (!launch.confirm(leads)) die(launch.message); }
-    finally { await free(); }
+    finally { await free?.(); }
   }
   const dirty = dirtyOf(c, m, ids), f = lfile(c, m);
   const held = hasData(f) ? [...(activeClaims(readLedger(f)) ?? new Map()).keys()].join(" ") : "";
@@ -545,11 +548,14 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   // the doer goes with its lead (the pair, mission/mediator-2): Paseo's archive ends its turn, as a lead's
   // background doers too (view all), and the one the page names (pair.ts doersToRetire)
   const ofMission = (pid: string): boolean => { const r = agentRecord(c.cfg, pid); return r?.labels?.project === m.p && r?.labels?.mission === m.s; };
+  const went: string[] = [];
   for (const d of doersToRetire(await P.agents("all"), m, pageText(m), ids, ofMission)) {
     let at = "";
     try { at = await P.archiveAgent(d.id); } catch (err) { c.e(`Error: ${(err as Error).message}`); die(`could not archive doer ${short(d.id)}`); }
     c.w(table(ARCHIVE, { agentId: d.id, status: "archived", archivedAt: at }));
+    went.push(d.id);
   }
+  asked.stopped(went, new Date(c.now()).toISOString(), true);
   // a worktree goes with its workspace (Paseo removes the folder, uncommitted files too), so only when it holds
   // nothing that origin/main lacks (MT5); else it stays for a ship or the next lead
   const keep = m.wt ? unlanded(c, m.wt) : "", branch = m.wt ? (gitOut(m.wt, ["rev-parse", "--abbrev-ref", "HEAD"]) ?? "").trim() : "";
@@ -558,6 +564,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   c.w(`retired ${m.p}/${m.s}: ${n} open streams parked, claims freed: ${held || "none"}`);
   if (m.wt) c.w(retireWorktree(c, m, keep, archived, branch, (text) => append(f, { t: now, by: actor(c), stream: "-", kind: "step", text })));
   if (dirty.length > 0) { c.w(`uncommitted files its leads edited (still in ${m.dir}; ship them, or a lead takes them):`); for (const x of dirty) c.w(`  ${x}`); }
+  } finally { await mine?.(); }
 }
 
 /** adopt <project/slug>: this chat becomes the lead of the mission (the only way to take over by hand) */

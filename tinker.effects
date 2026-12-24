@@ -115,6 +115,7 @@ doer.args value writes{}
 doer.decided value writes{}
 doer.farGone value writes{}
 doer.first value writes{}
+doer.firstMove value writes{}
 doer.gitTrees value writes{}
 doer.inside value writes{}
 doer.live value writes{}

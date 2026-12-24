@@ -21,6 +21,7 @@ import { callStore } from "./link-calls.ts";
 import { linkedMcp, type Deliver } from "./linked-mcp.ts";
 import type { Call } from "./mission-link.ts";
 import { LINK_TOOLS, TOOLS } from "../shared/lead-tools.ts";
+import { COMMAND_VERSION } from "../shared/first-doer.ts";
 import { keepHost } from "./host-broker.ts";
 
 import type { missionPort } from "./mission-port.ts";
@@ -80,7 +81,7 @@ export type BridgeAt = { serverId: string; cwd: string } | null;
 /** How often the controller asks Paseo for its hosts again (a host linked or dropped, a config change). */
 const HOSTS_MS = 60_000;
 
-export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerDir: string; configFile: string; port?: number; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart; hold?: LeadMcpOptions["hold"] }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
+export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerDir: string; configFile: string; port?: number; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart; hold?: LeadMcpOptions["hold"]; /** the first doer requests this controller starts (server/first-doer.ts), for its state file */ firstDoer?: number }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
   const file = leadStateFile(o.ledgerDir);
   // one at a time across processes: two starts at once would both find no other (a folder is the lock, as the tokens),
   // held until the state file is written; one older than a minute was left by a start that died (Fable 12-15)
@@ -139,7 +140,7 @@ export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerD
   const save = (): void => {
     if (closed) return;
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts, ...(o.daemon ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges.size > 0 ? { bridges: rows() } : {}) }, null, 2)}\n`, { mode: 0o600 });
+    writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts, ...(o.firstDoer !== undefined ? { firstDoer: o.firstDoer } : {}), ...(o.daemon ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges.size > 0 ? { bridges: rows() } : {}) }, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, file);
   };
   // where a stdio server's bridge runs: home here; another host by Paseo's rows of the last look and the config (its
@@ -317,7 +318,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     return { c, close: async () => { await Promise.resolve().then(() => c.close()).catch(() => {}); } };
   };
   let s: Awaited<ReturnType<typeof startLeadMcp>>;
-  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, doers: mail ? homeDoers(mail,ledgerDir,configFile) : undefined, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile) }); }
+  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, doers: mail ? homeDoers(mail,ledgerDir,configFile) : undefined, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile), firstDoer: COMMAND_VERSION }); }
   catch (e) {
     // another one runs: its own code (3), so systemd does not start this one again and again (server/controller.ts)
     if (e instanceof Error && /already runs/.test(e.message)) { say(`lead-mcp: ${e.message}\n`); return 3; }

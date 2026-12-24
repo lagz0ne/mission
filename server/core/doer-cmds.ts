@@ -8,7 +8,7 @@ import { asked, managementRefusal, doerLine, PLACE_FLAGS, PLACE_USE, priorReason
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
 // src/mission/doer-cmds.ts.
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
-import { CAPABILITIES_USE, STATUS_USE } from "../../shared/first-doer.ts";
+import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-mode.ts";
 import { canon } from "./claims.ts";
 import { existsSync, readdirSync, realpathSync } from "node:fs";
@@ -17,12 +17,12 @@ import { type Ctx, type Mission, actor, die, lfile, reserved, scope, split } fro
 import { iso } from "./jq.ts";
 import { type Line, legs, lstate, mine as legHas, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
-import { doerReads, first } from "./first-doer.ts";
+import { controllerOf, doerReads, first } from "./first-doer.ts";
 import { gitOut, gitWorktrees, keyOf, lock, meta, short, ws } from "./lead-cmds.ts";
 import type { PaseoPort, PortAgent } from "./port.ts";
 import { gate, ownerOf, whoIs } from "./who.ts";
 
-export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | " + STATUS_USE + " | " + CAPABILITIES_USE;
+export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | " + STATUS_USE + " | " + MOVES_USE + " | " + CAPABILITIES_USE;
 const FLAGS: Record<string, string[]> = { start: ["--model", "--effort", "--mode", ...PLACE_FLAGS, "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
 
 /** The words of a doer command: its sub command, the mission, its one text (the brief of start, the why of stop, the
@@ -113,9 +113,28 @@ export function answerSays(ask: { kind: string; paths?: string[]; unsure?: boole
 const day = (ms: number): string => iso(ms).slice(0, 10);
 const decided = (c: Ctx, m: Mission, text: string, slotReason = ""): void => append(lfile(c, m), { ...(slotReason ? { slotReason } : {}), t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `decided: ${text}` });
 
+/** doer retry|cancel|release <project>/<slug>: the human's move on the first doer's request (shared/first-doer.ts act), then its
+ *  status. Refused without a change when what the human saw is not so any more. */
+async function firstMove(c: Ctx, a: readonly string[]): Promise<void> {
+  const x = moveArgs(a);
+  if (typeof x === "string") return die(x);
+  const m = split(c, x.key);
+  scope(c, m);
+  gate(c, m, { cmd: "doer", state: x.move });
+  const free = await lock(c, m);
+  try {
+    const F = first(c, m), controller = await controllerOf(c), listed = (await (await c.paseo()).agents("all")).map((y) => y.id);
+    const no = F.act(x, controller, listed, new Date(c.now()).toISOString());
+    if (no !== "") die(no);
+    decided(c, m, `first doer ${x.move}: request ${x.request}${x.move === "release" ? ", with the risk that its first launch still makes a doer" : ""}: by the human`);
+    c.w(JSON.stringify(F.status(controller, c.now())));
+  } finally { await free(); }
+}
+
 /** doer start|stop|set|answer <project>/<slug> ... */
 export async function cmdDoer(c: Ctx, a: string[]): Promise<void> {
   if (await doerReads(c, a)) return;
+  if (MOVES.some((x) => x === a[0])) return firstMove(c, a);
   const { sub, key, text, more, f } = doerArgs(a), m = split(c, key), cap = c.cfg.doerModes ?? DOER_MODES;
   scope(c, m);
   gate(c, m, { cmd: "doer", state: sub });
@@ -140,7 +159,7 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   const key = `${m.p}/${m.s}`;
   if (brief.trim() === "") die(`give the brief: mission doer start ${key} "<brief>"`);
   // the first doer the human asked for with the mission is the controller's to start, never a second launcher's
-  const held = first(c, m).hold();
+  const held = first(c, m).hold(await controllerOf(c));
   if (held !== "") die(held);
   // The plugin starts only at home. Match ctx.hostNote under the start lock,
   // including an explicit return home after an earlier remote placement.
@@ -193,6 +212,7 @@ async function doerStop(c: Ctx, m: Mission, idArg: string, why: string): Promise
   const open = lstate(lines).filter((x) => x.open && (owned.some((g) => legHas(x, g)) || opener.get(x.stream) === me));
   for (const x of open) append(f, { t: iso(c.now()), by: actor(c), stream: x.stream, kind: "step", text: `stopped by the lead: ${why}` });
   decided(c, m, `doer ${d.id} stop: ${why}`);
+  first(c, m).stopped([d.id], new Date(c.now()).toISOString());
   c.w(`doer ${d.id} of ${key} stopped: ${open.length} open ${open.length === 1 ? "stream" : "streams"} logged, revoked, archived`);
   await treeEnd(c, P, m, d);
   c.w(`Take it off the page's Doer: line: ${d.id}`);

@@ -34,7 +34,7 @@ function world(core: (typeof CORES)[number], over: Partial<PaseoPort> = {}) {
   writeFileSync(paseo, JSON.stringify(state));
   const cfg = loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
   const w = {
-    ledgers, file, over, version: 1, now: Date.parse("2026-12-24T09:00:00Z"),
+    ledgers, file, paseoFile: paseo, over, version: 1, now: Date.parse("2026-12-24T09:00:00Z"),
     port: (): PaseoPort => ({ ...fakePort(paseo, w.now), serverId: async () => "srv-home", ...w.over }),
     paseo: () => loadState(paseo),
     runs: (role: string) => loadState(paseo).calls.filter((c) => c.op === "run" && c.labels.role === role),
@@ -198,6 +198,115 @@ for (const core of CORES) {
     expect((await w.run(["new", "proj/one", "again"])).code).toBe(0);
     expect(await w.status()).toMatchObject({ state: "cancelled", requestId: old, revision: 2 });
     expect((await w.run(["doer", "start", "proj/one", "brief"])).code).toBe(0);
+  });
+}
+
+const LOST = { id: "11111111-1111-4111-8111-111111111111", agentId: "22222222-2222-4222-8222-222222222222", serverId: "srv-home", workspaceId: "w", end: null };
+/** The words of a move on what status says now. */
+const moveOf = (sub: string, s: { requestId: string; revision: number }, risk = sub === "release"): string[] =>
+  ["doer", sub, "proj/one", "--request", s.requestId, "--revision", String(s.revision), ...(risk ? ["--accept-late-risk"] : []), "--json"];
+
+for (const core of CORES) {
+  /** a mission whose request the controller left as change says, with its look of just now */
+  const left = async (change: Record<string, unknown>) => {
+    const w = world(core);
+    // the command reads the real clock
+    w.now = Date.now();
+    await w.run(ASK);
+    const at = new Date(w.now).toISOString(), r = w.record(), attempts = (change.attempts as object[] | undefined ?? []).map((a) => ({ ...a, requestId: r.requestId }));
+    writeFileSync(w.file, JSON.stringify({ ...r, since: at, seen: { at, ok: true, clear: true }, ...change, attempts }));
+    return w;
+  };
+  const sentAgo = (s: number) => ({ ...LOST, at: new Date(Date.now() - s * 1000).toISOString() }), old = () => sentAgo(120);
+  const no = { state: "blocked", reason: { code: "launch_refused", message: "no such model" } };
+
+  test(`${core}: retry asks the controller again once, cancel frees the place, both by the human on what is true now`, async () => {
+    const w = await left(no), s = await w.status();
+    expect([s.canRetry, s.canCancel, s.canRelease, s.stale]).toEqual([true, true, false, false]);
+    for (const who of [{ id: "some-agent" }, { tty: false }]) for (const sub of ["retry", "cancel", "release"]) expect((await w.run(moveOf(sub, s), who)).code).toBe(1);
+    expect((await w.run(moveOf("retry", s), { tty: false })).err).toBe("mission: only the human may retry the first doer of proj/one. Ask the human.\n");
+    expect(await w.status()).toEqual(s);
+    const r = await w.run(moveOf("retry", s));
+    expect({ code: r.code, err: r.err }).toEqual({ code: 0, err: "" });
+    expect(JSON.parse(r.out)).toEqual({ ...s, state: "pending", reason: null, revision: s.revision + 1, canRetry: false, canCancel: false, since: expect.any(String) });
+    expect(await w.run(moveOf("retry", s))).toEqual({ code: 1, out: "", err: `mission: retry of the first doer of proj/one is refused: it changed since (revision ${s.revision + 1}, not ${s.revision}). See: mission doer status proj/one --json\n` });
+    expect(w.runs("doer")).toEqual([]);
+
+    const c = await left(no), before = await c.status(), done = await c.run(moveOf("cancel", before));
+    expect(JSON.parse(done.out)).toMatchObject({ state: "cancelled", reason: null, leadId: before.leadId, stale: false });
+    expect(c.paseo().calls.filter((x) => x.op !== "run").every((x) => !["archive", "send"].includes(x.op))).toBe(true);
+    expect((await c.run(["doer", "start", "proj/one", "brief"])).code).toBe(0);
+  });
+
+  test(`${core}: release takes its risk flag, moves to blocked only, and writes the choice in the ledger`, async () => {
+    const w = await left({ reason: { code: "launch_unknown", message: "lost" }, attempts: [old()] }), s = await w.status();
+    expect([s.canRetry, s.canCancel, s.canRelease]).toEqual([false, false, true]);
+    expect((await w.run(moveOf("release", s, false))).err).toBe("mission: The original doer could still appear. Releasing may create a duplicate if you retry. To go on, add --accept-late-risk\n");
+    expect(JSON.parse((await w.run(moveOf("release", s))).out)).toMatchObject({ state: "blocked", reason: { code: "released_unknown", message: "The original doer could still appear. Releasing may create a duplicate if you retry." }, canRetry: true, canCancel: false });
+    expect(w.record().attempts).toMatchObject([{ id: LOST.id, agentId: LOST.agentId, end: "released" }]);
+    expect(w.runs("doer")).toEqual([]);
+    expect(readFileSync(join(w.ledgers, "proj", "one.jsonl"), "utf8")).toContain(`decided: first doer release: request ${s.requestId}, with the risk that its first launch still makes a doer: by the human`);
+  });
+
+  test(`${core}: the words of a move are checked before anything is read`, async () => {
+    const w = await left(no), s = await w.status(), use = "mission doer retry <project>/<slug> --request <requestId> --revision <revision> --json";
+    for (const argv of [["doer", "retry"], ["doer", "retry", "proj/one"], ["doer", "retry", "proj/one", "--json"], moveOf("retry", s).slice(0, -1), [...moveOf("retry", s), "--json"], [...moveOf("retry", s), "--accept-late-risk"], ["doer", "retry", "proj/one", "--request", s.requestId, "--revision", "1x", "--json"]])
+      expect(await w.run(argv), argv.join(" ")).toEqual({ code: 1, out: "", err: `mission: usage: ${use}\n` });
+    expect(await w.status()).toEqual(s);
+    const none = world(core);
+    expect((await none.run(moveOf("retry", s))).err).toContain("there is no such request");
+  });
+
+  test(`${core}: with no controller that serves v1 the refusal names the command that frees the place, and it does`, async () => {
+    // a request that never sent a thing: the disk alone proves it
+    const w = await left({}), free = async (x: typeof w): Promise<string[]> => {
+      const said = (await x.run(["doer", "start", "proj/one", "brief"])).err, line = /mission doer (?:cancel|release) .* --json/.exec(said)?.[0] ?? "";
+      expect(said).toContain("and no controller that starts it runs here");
+      return line.split(" ").slice(1);
+    };
+    w.version = 0;
+    expect(await w.status()).toMatchObject({ stale: true, canRetry: false, canCancel: false, canRelease: false });
+    expect((await w.run(await free(w))).code).toBe(0);
+    expect((await w.run(["doer", "start", "proj/one", "brief"])).code).toBe(0);
+    // a lost launch: first the risk, then the cancel
+    const lost = await left({ attempts: [old()] });
+    lost.version = 0;
+    expect((await lost.run(moveOf("cancel", await lost.status()))).code).toBe(1);
+    const words = await free(lost);
+    expect(words).toContain("--accept-late-risk");
+    expect((await lost.run(words)).code).toBe(0);
+    expect((await lost.run(moveOf("retry", await lost.status()))).code).toBe(1);
+    expect((await lost.run(await free(lost))).code).toBe(0);
+    expect((await lost.run(["doer", "start", "proj/one", "brief"])).code).toBe(0);
+    // one that was sent just now is not given up
+    const fresh = await left({ attempts: [sentAgo(30)] });
+    fresh.version = 0;
+    expect((await fresh.run(moveOf("release", await fresh.status()))).err).toContain("less than 90 s old");
+  });
+
+  test(`${core}: a retire ends the request; a launch that is still unknown keeps its guard, and a doer that is there goes along`, async () => {
+    const retired = async (change: Record<string, unknown>, doer = false) => {
+      const w = await left(change), boss = w.paseo().agents[0]!;
+      const s = w.paseo();
+      s.agents[0]!.status = "idle";
+      if (doer) s.agents.push({ ...boss, id: LOST.agentId, status: "running", labels: { project: "proj", mission: "one", role: "doer" }, metadata: { mission: { key: "proj/one", project: "proj", slug: "one", role: "doer", by: boss.id } } });
+      writeFileSync(w.paseoFile, JSON.stringify(s));
+      expect((await w.run(["retire", "proj/one"])).code).toBe(0);
+      return w;
+    };
+    const plain = await retired({});
+    expect(await plain.status()).toMatchObject({ state: "cancelled", stale: false });
+    expect((await plain.run(["doer", "start", "proj/one", "brief"])).err).not.toContain("the first doer of proj/one");
+    const lost = await retired({ attempts: [old()] });
+    expect(lost.record()).toMatchObject({ state: "cancelled", attempts: [{ end: null }] });
+    expect((await lost.run(["doer", "start", "proj/one", "brief"])).err).toContain("may still make a doer");
+    const there = await retired({ attempts: [old()] }, true);
+    expect(there.record()).toMatchObject({ state: "cancelled", attempts: [{ end: "stopped" }] });
+    expect(there.paseo().agents.every((a) => a.archivedAt !== null)).toBe(true);
+    // a retire that does not finish ends nothing
+    const kept = await left({});
+    expect((await kept.run(["retire", "proj/one"])).code).toBe(1);
+    expect(await kept.status()).toMatchObject({ state: "pending" });
   });
 }
 

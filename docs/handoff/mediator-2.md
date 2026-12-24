@@ -66,7 +66,7 @@ A sixth cannot write. Doers here and on other hosts count together. The first ca
 Commands agreed with the app on the leg's notes (12-24 07:48 to 07:51) and in first-doer-contract. Without `--first-doer` nothing changes: the app server of release 7 starts the doer itself after `mission new`.
 
 - `mission new <key> "<goal>" --first-doer v1 [--doer-model <provider/model>] [--doer-effort <effort>] [--doer-mode <mode>]`, the human only. The request is on disk before the lead is dispatched, in `<ledgerDir>/<project>/.<slug>.first-doer` (`shared/first-doer.ts`), and changes only under the mission lock. Its one owner is the controller. While it is pending or blocked it takes the first doer's place: every `mission doer start` is refused, an extra one too.
-- `mission doer status <key> --json` reads that record. It never starts or sends a thing. `stale` is true for an open request while no live controller serves it. A record that does not read is an error, never `none`, and holds every start.
+- `mission doer status <key> --json` reads that record. It never starts or sends a thing. `stale` is true while a request still needs the controller and its last full look is more than 150 s old, did not reach every daemon, or no controller of v1 runs. Then no move is allowed. A record that does not read is an error, never `none`, and holds every start.
 - `mission doer capabilities --json` gives `{"commandVersion":1,"controllerVersion":0|1}`. The controller's number comes from its own live state file (`firstDoer` in `.lead-mcp.json`); a controller that is not running, or is from before this, reads 0.
 
 How the app detects v1: run `capabilities` for each new request and use `--first-doer v1` only when both numbers are 1. An unknown command, a failure or a 0 means the release 7 way for that new request. `mission new` refuses the flag by itself when the controller's number is not 1, before anything changes. After a `mission new --first-doer v1`, whatever its exit, never start or notify from the app: read `status`.
@@ -79,7 +79,19 @@ The controller's side is `server/first-doer.ts`, a loop of 5 s that opens no dae
 - `blocked` means surely nothing was made: `slot_full`, `permission_refused`, `account_out`, `place_unsupported` (a host whose Paseo has no keyed creation or birth tag) and `launch_refused` (refused before the call, or the daemon's final no). It waits for the human.
 - `lead_unconfirmed` (pending) means that nothing was sent yet: two leads, no lead, a host that does not answer, a lead on the move. It goes on by itself.
 
-The controller writes no `firstDoer` in its state file yet, so v1 stays off until retry, cancel and release ship.
+The human's moves, all human only and under the mission lock: `mission doer retry|cancel|release <key> --request <requestId> --revision <revision> --json`. Each prints the new status, or exits 1 and changes nothing: another request, an older revision (a second click), an old look, a host that did not answer, or a doer that is listed. None of them starts or sends a thing. Offer each only when status says `canRetry`, `canCancel` or `canRelease`.
+
+- `retry`: from `blocked` to `pending`. The controller then looks at every daemon again before it launches.
+- `cancel`: only when surely nothing was made. The lead stays, the place is free.
+- `release`: for a `launch_unknown` older than 90 s, when the last look found no doer and no creation that still runs. It needs `--accept-late-risk`: "The original doer could still appear. Releasing may create a duplicate if you retry." It goes to `blocked` with `released_unknown` and launches nothing. The attempt stays in the record. After it only retry is offered, not cancel, since a doer may still come.
+- A released doer that comes before the retry's launch becomes the one doer, and nothing else is started. One that comes beside the retried doer is reported on the status as `late_doer`. It gets no work, the lead hears nothing more, and nothing is archived. If the lead had no notice yet, it waits until the human stops one of the two. The controller looks for such a doer for 24 h.
+- `doer_gone` (cancelled): the doer was archived before its lead heard of it.
+
+`mission retire` ends an open request after it archived the lead and the doers, and `mission doer stop` ends one whose doer it stops. A launch that is still unknown then keeps its guard: no other doer starts until the controller knows what became of it, or the human releases it.
+
+After a rollback to a controller without v1 nothing serves an open request. A command that knows v1 then names what frees the place in its refusal of `doer start`: `cancel` when nothing was ever sent, else `release`, then `cancel`. The older command does not read the record and holds nothing.
+
+The controller writes `firstDoer: 1` in its state file, so v1 is on where this command and controller run.
 
 ## Mission
 The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief.

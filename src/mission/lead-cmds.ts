@@ -1378,7 +1378,7 @@ export const dirtyOf = operation({
 /** retire <project/slug>: the mission is done or parked. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, lock, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire },
+  depends: { cfg, lock, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire, first },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -1389,12 +1389,15 @@ export const cmdRetire = operation({
     d.gate.run({ input: { m, a: { cmd: "retire" } } });
     const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open(), leads = await d.leadsOf.run({ input: m }), ids = leads.map((l) => l.id);
     for (const l of leads) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
+    // a first doer that is still asked for ends with its lead: no launch of it runs beside this
+    const asked = d.first.run({ input: m }), mine = asked.active() ? await d.lock.run({ input: m }) : null;
+    try {
     // Reconcile a late registration before archive makes it invisible.
     const launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m);
     if (launch.pending()) {
-      const free = await d.lock.run({ input: m });
+      const free = mine === null ? await d.lock.run({ input: m }) : null;
       try { if (!launch.confirm(leads)) throw new Die(launch.message); }
-      finally { await free(); }
+      finally { await free?.(); }
     }
     // a lead on another host: its token goes first, before anything that can fail, so a half retire leaves no lead that
     // counts as live here and holds its claims for good
@@ -1432,6 +1435,7 @@ export const cmdRetire = operation({
     // the doer goes with its lead (the pair, mission/mediator-2): Paseo's archive ends its turn, as a lead's
     // background doers too (view all), and the one the page names (pair.ts doersToRetire)
     const ofMission = (pid: string): boolean => { const l = t.get(d.agentRecords.run({ input: { id: pid, exact: true } })[0] ?? null, "labels"); return t.S(t.get(l, "project")) === m.p && t.S(t.get(l, "mission")) === m.s; };
+    const went: string[] = [];
     for (const x of d.doersToRetire.run({ input: { A: await P.agents("all"), m, page: d.pageText.run({ input: m }), leads: ids, ours: ofMission } })) {
       let at = "";
       try { at = await P.archiveAgent(x.id); } catch (err) {
@@ -1439,7 +1443,9 @@ export const cmdRetire = operation({
         throw new Die(`could not archive doer ${x.id.slice(0, 7)}`);
       }
       h.say(t.table(TABLES.ARCHIVE, { agentId: x.id, status: "archived", archivedAt: at }));
+      went.push(x.id);
     }
+    asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
     // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
     const termsEnded = await d.endOwned.run({ input: { P, owner: `${m.p}/${m.s}` } });
     // the ledger only after every lead is archived (the bash CLI wrote it first, so a failed archive left a mission the
@@ -1485,6 +1491,7 @@ export const cmdRetire = operation({
       else { h.park?.(`${m.p}/${m.s}`, x); left.push(x); }
     }
     if (left.length > 0) throw new Die(left.map((x) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not archived: that host did not answer. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${m.p}/${m.s} again when ${x.name} is back, and it archives it there (start refuses until then).`).join("\n"));
+    } finally { await mine?.(); }
   },
 });
 

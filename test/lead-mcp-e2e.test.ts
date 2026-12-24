@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { leadTokensFile, tokenStore } from "../server/lead-mcp.ts";
+import { controllerVersion } from "../server/lead-state.ts";
 
 const d = mkdtempSync(join(tmpdir(), "lead-mcp-e2e-")), proj = join(d, "proj"), ledgers = join(d, "ledgers");
 const main = join(import.meta.dir, "..", "cmds", "mission.ts");
@@ -53,6 +54,12 @@ test("a remote lead writes its own mission through the lead MCP, as the token na
   expect(ledger.text).toContain("started next: more");
   const lines = readFileSync(join(ledgers, "demo", "one.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   expect(lines.filter((l) => l.stream === "s1").map((l) => l.by)).toEqual(["paseo-remote-@hostb", "paseo-remote-@hostb"]);
+}, 60_000);
+
+test("the running controller says that it starts first doers (v1), and mission doer capabilities reads it", () => {
+  expect(controllerVersion(ledgers)).toBe(1);
+  const r = spawnSync(process.execPath, [main, "doer", "capabilities", "--json"], { env, cwd: proj, encoding: "utf8" });
+  expect(JSON.parse(r.stdout)).toEqual({ commandVersion: 1, controllerVersion: 1 });
 }, 60_000);
 
 test("an old claim in its own mission remains visible; another mission's ledger is refused at the door and by the command", async () => {

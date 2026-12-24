@@ -1,5 +1,6 @@
-// The first doer asked for with a mission (shared/first-doer.ts): its record here, and the two reads the app makes of it,
-// mission doer status and mission doer capabilities. Neither starts, sends or writes a thing. The same as
+// The first doer asked for with a mission (shared/first-doer.ts): its record here, the two reads the app makes of it,
+// mission doer status and mission doer capabilities, and the human's three moves, mission doer retry, cancel and release
+// (doer-cmds.ts). None of them starts or sends a thing. The same as
 // src/mission/first-doer.ts.
 import { CAPABILITIES_USE, COMMAND_VERSION, firstDoer, STATUS_USE } from "../../shared/first-doer.ts";
 import { type Ctx, die, scope, split } from "./ctx.ts";
@@ -22,6 +23,6 @@ export async function doerReads(c: Ctx, a: readonly string[]): Promise<boolean> 
   if (a.length !== 3 || json !== "--json" || key.startsWith("--")) die(`usage: ${STATUS_USE}`);
   const m = split(c, key);
   scope(c, m);
-  c.w(JSON.stringify(first(c, m).status(await controllerOf(c))));
+  c.w(JSON.stringify(first(c, m).status(await controllerOf(c), c.now())));
   return true;
 }

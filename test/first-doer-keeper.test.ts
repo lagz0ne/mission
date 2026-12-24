@@ -33,7 +33,7 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
   for (const f of Object.values(files)) writeFileSync(f, JSON.stringify(empty));
   const seen = new Set<string>(), creations: Record<string, any> = {}, said: string[] = [];
   const w = {
-    dir, proj, ledgers, cfg, files, said, seen, creations, now: Date.parse("2026-12-24T09:00:00Z"), listed: true, down: "", opened: 0,
+    dir, proj, ledgers, cfg, files, said, seen, creations, now: Date.parse("2026-12-24T09:00:00Z"), listed: true, down: "", opened: 0, version: 1,
     providers: ["claude", "codex"], full: "", over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
     port: (at: Place): PaseoPort => ({
       ...fakePort(files[at], w.now), serverId: async () => (at === "home" ? "srv-home" : "srv"), providers: async () => w.providers, providerBases: async () => ({}),
@@ -55,8 +55,14 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
     agents: (at: Place) => loadState(files[at]).agents,
     set: (at: Place, f: (s: FakeState) => void) => { const s = loadState(files[at]); f(s); writeFileSync(files[at], JSON.stringify(s)); },
     ledger: () => { try { return readFileSync(join(ledgers, "proj", "one.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } },
-    cli: (argv: string[], id = "") => runCli(argv, { cfg, agentId: id, tty: id === "", cwd: proj, now: () => w.now, paseo: async () => w.port("home"), check: async () => ({ rc: 0, out: "" }), controllerVersion: () => 1 }),
+    cli: (argv: string[], id = "") => runCli(argv, { cfg, agentId: id, tty: id === "", cwd: proj, now: () => w.now, paseo: async () => w.port("home"), check: async () => ({ rc: 0, out: "" }), controllerVersion: () => w.version }),
     status: async () => JSON.parse((await w.cli(["doer", "status", KEY, "--json"])).stdout),
+    /** a human's move as the app sends it, on what status says now (or on an older status) */
+    move: async (sub: string, o: { on?: any; id?: string; risk?: boolean } = {}) => {
+      const s = o.on ?? await w.status();
+      return w.cli(["doer", sub, KEY, "--request", s.requestId, "--revision", String(s.revision), ...(sub === "release" && o.risk !== false ? ["--accept-late-risk"] : []), "--json"], o.id ?? "");
+    },
+    can: async () => { const s = await w.status(); return [s.canRetry, s.canCancel, s.canRelease, s.stale]; },
     first: () => firstDoer(launchStore, ledgers, { p: "proj", s: "one" }, (l) => { throw new Error(l); }),
   };
   if (o.lead === false) return w;
@@ -231,6 +237,223 @@ test("while mission new holds the mission the controller waits; a lead whose rep
   expect([w.runs().length, w.notes().length, w.calls("home", "run").length]).toEqual([1, 1, 2]);
 });
 
+/** A first launch whose answer was lost; late() lets its doer appear after all. */
+async function lostWorld(place: Place = "home") {
+  const w = await world(place), real = w.port(place).run, l = { sent: 0, late: async (): Promise<unknown> => undefined };
+  w.over[place] = { run: async (r) => { if (l.sent++ === 0) { l.late = () => real(r); throw new Error("the connection closed"); } return real(r); } };
+  await w.look();
+  return { w, l };
+}
+const NO = [false, false, false, false];
+
+for (const place of BOTH) {
+  test(`${place}: a lost launch may be released after 90 s on a full look, never launches by itself, and a retry starts one`, async () => {
+    const { w, l } = await lostWorld(place);
+    for (const s of [30, 59]) { w.now += s * 1000; await w.look(); expect(await w.can()).toEqual(NO); }
+    expect((await w.move("release")).stderr).toContain("release of the first doer of proj/one is refused: its launch is less than 90 s old");
+    w.now += 5_000;
+    expect(await w.can()).toEqual([false, false, true, false]);
+    const before = await w.status(), bare = await w.move("release", { risk: false });
+    expect(bare).toMatchObject({ code: 1, stdout: "", stderr: "mission: The original doer could still appear. Releasing may create a duplicate if you retry. To go on, add --accept-late-risk\n" });
+    for (const sub of ["retry", "cancel"]) expect((await w.move(sub)).code, sub).toBe(1);
+    expect((await w.move("release", { id: before.leadId })).code).toBe(1);
+    expect(await w.status()).toEqual(before);
+    const did = await w.move("release"), s = await w.status();
+    expect(did.code).toBe(0);
+    expect(JSON.parse(did.stdout)).toEqual(s);
+    expect(s).toMatchObject({ state: "blocked", reason: { code: "released_unknown" }, canRetry: true, canCancel: false, canRelease: false, revision: before.revision + 1, requestId: before.requestId });
+    // the same click again does nothing, and no look launches
+    expect((await w.move("release", { on: before })).code).toBe(1);
+    for (let i = 0; i < 3; i++) { w.now += 60_000; await w.look(); }
+    expect([l.sent, (await w.status()).revision]).toEqual([1, s.revision]);
+    expect((await w.move("retry")).code).toBe(0);
+    expect((await w.move("retry", { on: s })).stderr).toContain("it changed since");
+    expect(l.sent).toBe(1);
+    await w.look();
+    await w.look();
+    const [old, again] = w.record().attempts;
+    expect(await w.status()).toMatchObject({ state: "confirmed", doerId: again.agentId, notified: true });
+    expect([l.sent, w.runs().length, w.notes().length, old.end]).toEqual([2, 1, 1, "released"]);
+    expect(w.ledger().filter((x) => String(x.text).startsWith("decided: first doer ")).map((x) => x.text)).toEqual([
+      `decided: first doer release: request ${s.requestId}, with the risk that its first launch still makes a doer: by the human`, `decided: first doer retry: request ${s.requestId}: by the human`]);
+  });
+
+  test(`${place}: the released doer that comes before the retry, or before its launch, is the one doer`, async () => {
+    for (const retried of [false, true]) {
+      const { w, l } = await lostWorld(place);
+      w.now += 91_000;
+      await w.look();
+      await w.move("release");
+      if (retried) await w.move("retry");
+      await l.late();
+      // a retry sees the doers of this machine itself; one on a host is found by the look before the launch
+      if (!retried && place === "home") expect((await w.move("retry")).stderr).toContain("is there");
+      await w.look();
+      await w.look();
+      expect(await w.status()).toMatchObject({ state: "confirmed", doerId: w.record().attempts[0].agentId, notified: true, reason: null });
+      expect([l.sent, w.runs().length, w.notes().length]).toEqual([1, 1, 1]);
+    }
+  });
+
+  test(`${place}: a late doer beside the retried one is reported, gets nothing, and the lead hears once`, async () => {
+    const { w, l } = await lostWorld(place);
+    w.now += 91_000;
+    await w.look();
+    await w.move("release");
+    await w.move("retry");
+    await w.look();
+    await l.late();
+    w.now += 60_000;
+    await w.look();
+    await w.look();
+    const s = await w.status(), [late, doer] = w.record().attempts;
+    expect(s).toMatchObject({ state: "confirmed", doerId: doer.agentId, notified: true, reason: { code: "late_doer" }, canRetry: false, canCancel: false, canRelease: false });
+    expect(s.reason.message).toContain(late.agentId.slice(0, 7));
+    expect([l.sent, w.notes().length, w.agents(place).filter((a) => a.archivedAt === null).length]).toEqual([2, 1, 3]);
+  });
+}
+
+test("a late doer before the notice holds the notice; when the human stops one, the lead hears of the other", async () => {
+  const { w, l } = await lostWorld();
+  w.now += 91_000;
+  await w.look();
+  await w.move("release");
+  await w.move("retry");
+  const run = w.over.home.run!;
+  w.over.home = { run, send: async () => { throw new Error("the connection closed"); } };
+  await w.look();
+  await l.late();
+  w.over.home = { run };
+  await w.look();
+  expect(await w.status()).toMatchObject({ state: "confirmed", notified: false, reason: { code: "late_doer" } });
+  w.over.home = { run, cancelAgent: async () => {} };
+  expect((await w.cli(["doer", "stop", KEY, "--id", w.record().attempts[0].agentId])).code).toBe(0);
+  await w.look();
+  expect(await w.status()).toMatchObject({ state: "confirmed", notified: true, reason: null, doerId: w.record().attempts[1].agentId });
+  expect(w.notes().length).toBe(1);
+});
+
+test("a launch that surely made nothing: one retry a click, or a cancel that frees the place", async () => {
+  const w = await world();
+  w.over.home = { run: async () => { throw new BeforeCreate("no such model"); } };
+  await w.look();
+  const s = await w.status();
+  expect([s.canRetry, s.canCancel, s.canRelease]).toEqual([true, true, false]);
+  expect((await w.move("retry", { id: s.leadId })).code).toBe(1);
+  expect((await w.move("retry", { on: { ...s, requestId: "other" } })).code).toBe(1);
+  // two clicks at once: one takes
+  expect((await Promise.all([w.move("retry", { on: s }), w.move("retry", { on: s })])).map((r) => r.code).sort()).toEqual([0, 1]);
+  await w.look();
+  const again = await w.status();
+  expect(again).toMatchObject({ state: "blocked", requestId: s.requestId, revision: s.revision + 2 });
+  expect(w.record().attempts.map((a: any) => a.end)).toEqual(["no_create", "no_create"]);
+  expect((await w.move("cancel")).code).toBe(0);
+  expect(await w.status()).toMatchObject({ state: "cancelled", canRetry: false, canCancel: false, stale: false, leadId: s.leadId });
+  expect((await w.move("cancel", { on: again })).code).toBe(1);
+  w.over.home = {};
+  await w.look();
+  expect(w.runs()).toEqual([]);
+  expect((await w.cli(["doer", "start", KEY, "brief"])).code).toBe(0);
+  expect(lead(w, "home").archivedAt).toBeNull();
+});
+
+test("no move goes on what is old, on a host that does not answer, or while the launch may still run", async () => {
+  const refused = async (w: Awaited<ReturnType<typeof world>>, name: string): Promise<void> => {
+    const s = await w.status();
+    expect([s.canRetry, s.canCancel, s.canRelease], name).toEqual([false, false, false]);
+    for (const sub of ["retry", "cancel", "release"]) expect((await w.move(sub)).code, name + " " + sub).toBe(1);
+    expect(await w.status(), name).toEqual(s);
+  };
+  const blocked = async () => { const w = await world(); w.over.home = { run: async () => { throw new BeforeCreate("no such model"); } }; await w.look(); return w; };
+  const down = await blocked();
+  down.down = "no answer in 20 s";
+  await down.look();
+  await refused(down, "offline");
+  expect((await down.status()).stale).toBe(true);
+  down.down = "";
+  await down.look();
+  expect((await down.status()).canRetry).toBe(true);
+  const old = await blocked();
+  old.now += 151_000;
+  await refused(old, "old look");
+  expect((await old.status()).stale).toBe(true);
+  for (const phase of ["accepted", "workspace_ready", "agent_ready", "prompt_started", ""]) {
+    const { w } = await lostWorld();
+    w.now += 100_000;
+    if (phase) w.creations[w.record().attempts[0].id] = { phase, agentId: null, error: null, failedStage: null, outcomeUnknown: false };
+    else w.over.home = { creation: async () => { throw new Error("no answer"); } };
+    await w.look();
+    await refused(w, phase || "no word of the creation");
+  }
+  // a doer the daemon lists stops a release, also when no look has seen it yet
+  const { w, l } = await lostWorld();
+  w.now += 91_000;
+  await w.look();
+  await l.late();
+  expect((await w.move("release")).stderr).toContain("is there");
+});
+
+for (const place of BOTH) {
+  test(`${place}: a request taken back while its launch is unknown holds the place until the daemon says; its doer gets no work`, async () => {
+    for (const end of ["late", "none", "release"]) {
+      const { w, l } = await lostWorld(place), a = w.record().attempts[0];
+      w.first().stopped([], new Date(w.now).toISOString(), true);
+      expect(await w.status()).toMatchObject({ state: "cancelled" });
+      expect(w.first().hold(1), end).toContain("may still make a doer");
+      if (end === "late") await l.late();
+      if (end === "none") w.creations[a.id] = { phase: "failed", failedStage: "agent", outcomeUnknown: false, agentId: a.agentId, error: "no such model" };
+      w.now += 91_000;
+      await w.look();
+      if (end === "release") { expect((await w.status()).canRelease).toBe(true); expect((await w.move("release")).code).toBe(0); }
+      expect([w.record().state, w.record().attempts[0].end, w.first().hold(1), w.notes().length, l.sent], end).toEqual(["cancelled", end === "late" ? "late" : end === "none" ? "no_create" : "released", "", 0, 1]);
+      expect(w.record().reason?.code ?? null).toBe(end === "late" ? "late_doer" : null);
+    }
+  });
+}
+
+test("a doer that is gone before its lead heard of it: the lead hears nothing", async () => {
+  for (const how of ["stop", "archive"]) {
+    const w = await world();
+    w.over.home = { cancelAgent: async () => {}, send: async () => { throw new Error("the connection closed"); } };
+    await w.look();
+    const id = (await w.status()).doerId;
+    if (how === "stop") expect((await w.cli(["doer", "stop", KEY])).code).toBe(0);
+    else await w.port("home").archiveAgent(id);
+    w.over.home = {};
+    await w.look();
+    expect(await w.status(), how).toMatchObject({ state: "cancelled", notified: false, reason: how === "stop" ? null : { code: "doer_gone" } });
+    expect(w.notes(), how).toEqual([]);
+    expect(w.record().attempts[0].end).toBe("stopped");
+  }
+});
+
+test("a new request waits for the lost launch of the one before it, then counts its doer", async () => {
+  const { w, l } = await lostWorld();
+  const iso = new Date(w.now).toISOString();
+  w.first().stopped([], iso, true);
+  w.first().ask("again", { model: null, effort: null, mode: null }, iso);
+  await w.look();
+  expect(await w.status()).toMatchObject({ state: "pending", reason: { code: "launch_unknown" } });
+  await l.late();
+  await w.look();
+  await w.look();
+  expect(await w.status()).toMatchObject({ state: "blocked", reason: { code: "slot_full" }, doerId: null });
+  expect([l.sent, w.notes().length]).toEqual([1, 0]);
+});
+
+test("a look asks again at once after the human's retry, not at the end of its pause", async () => {
+  const w = await world(), k = w.keeper({ everyMs: 10 });
+  w.over.home = { run: async () => { throw new BeforeCreate("no such model"); } };
+  for (let i = 0; i < 200 && w.record().state !== "blocked"; i++) await Bun.sleep(10);
+  await Bun.sleep(60);
+  // its clock stands still here, so a pause never ends by itself
+  w.over.home = {};
+  expect((await w.move("retry")).code).toBe(0);
+  for (let i = 0; i < 200 && !w.record().notified; i++) await Bun.sleep(10);
+  await k.close();
+  expect(w.record()).toMatchObject({ state: "confirmed", notified: true });
+});
+
 test("a held mission lock is left alone, and with no request no daemon is asked", async () => {
   const w = await world(), free = await flock(join(w.ledgers, "proj", ".one.lock"), 0, () => { throw new Error("busy"); });
   await w.look();
@@ -260,6 +483,8 @@ test("the daemon port sends the doer's own id, key and tag, refuses an old host 
   expect(asked.pop()).toMatchObject({ agentId: "a", idempotencyKey: "k", metadata: birth.metadata, workspaceId: "w" });
   expect(await P.creation!("k")).toEqual({ phase: "accepted", agentId: "a", error: null, failedStage: null, outcomeUnknown: false });
   expect(asked.pop()).toMatchObject({ message: { type: "creation.subscribe.request", kind: "agent", idempotencyKey: "k" }, responseType: "creation.subscribe.response" });
+  const gone = portOn({ ...client, sendCorrelatedSessionRequest: async () => ({ snapshot: null, error: "Previously created agent no longer exists" }) });
+  expect(await gone.creation!("k")).toMatchObject({ phase: "completed", agentId: null });
   features.entityMetadata = false;
   await expect(P.run(run)).rejects.toBeInstanceOf(OldHost);
   expect(asked).toEqual([]);

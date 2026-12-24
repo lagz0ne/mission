@@ -9,7 +9,7 @@ import { asked, remoteSlots, managementRefusal, doerLine, PLACE_FLAGS, PLACE_USE
 // mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); one doer
 // only. The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
-import { CAPABILITIES_USE, STATUS_USE } from "../../shared/first-doer.ts";
+import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { DOER_MODES, doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -26,7 +26,7 @@ import { text } from "./text.ts";
 import type { Line, PaseoPort, PortAgent } from "./types.ts";
 import { gate, levelSays, ownerOf, whoIs } from "./who.ts";
 
-export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | " + STATUS_USE + " | " + CAPABILITIES_USE;
+export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | " + STATUS_USE + " | " + MOVES_USE + " | " + CAPABILITIES_USE;
 const FLAGS: Readonly<Record<string, readonly string[]>> = { start: ["--model", "--effort", "--mode", ...PLACE_FLAGS, "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
 interface DoerArgs { sub: string; key: string; text: string; more: string; f: Record<string, string> }
 type Ask = { id: string; provider?: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean };
@@ -287,7 +287,7 @@ export const doerStart = operation({
     const free = await d.lock.run({ input: m });
     try {
     // the first doer the human asked for with the mission is the controller's to start, never a second launcher's
-    const held = d.first.run({ input: m }).hold();
+    const held = d.first.run({ input: m }).hold((await h.controllerVersion?.()) ?? 0);
     if (held !== "") throw new Die(held);
     // The port was selected before this lock. Check its binding again after waiting
     // and just before dispatch, since retire can withdraw a token during daemon reads.
@@ -354,7 +354,7 @@ export const doerStart = operation({
 /** doer stop: log each open stream of the doer's legs, end its turn, revoke it, archive it. */
 export const doerStop = operation({
   label: "doer.stop",
-  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, treeEnd, farGone, pageText, lock, cfg },
+  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, treeEnd, farGone, pageText, lock, cfg, first },
   run: async (d, { input: { m, id, why, far, port }, clock }: Operation.Ctx<{ m: Mission; id: string; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const free = await d.lock.run({ input: m });
     try {
@@ -381,6 +381,7 @@ export const doerStop = operation({
     const open = d.lstate.run({ input: lines }).filter((x) => x.open && (owned.some((g) => d.legOf.run({ input: { stream: x.stream, leg: g, by: "mine", streamLeg: x.leg } })) || opener.get(x.stream) === me));
     for (const x of open) d.append.run({ input: { file: f, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: x.stream, kind: "step", text: `stopped by the lead: ${why}` } } });
     d.decided.run({ input: { m, said: `doer ${doer.id} stop: ${why}` } });
+    d.first.run({ input: m }).stopped([doer.id], new Date(clock.currentTimeMillis()).toISOString());
     h.say(`doer ${doer.id} of ${key} stopped: ${open.length} open ${open.length === 1 ? "stream" : "streams"} logged, revoked, archived`);
     await d.treeEnd.run({ input: { m, doer } });
     h.say(`Take it off the page's Doer: line: ${doer.id}`);
@@ -499,12 +500,35 @@ export const doerAnswer = operation({
   },
 });
 
+/** doer retry|cancel|release <project>/<slug>: the human's move on the first doer's request (shared/first-doer.ts act), then its
+ *  status. Refused without a change when what the human saw is not so any more. */
+export const firstMove = operation({
+  label: "doer.firstMove",
+  depends: { host: host.required, paseo: paseo.required, split, scope, gate, lock, first, decided },
+  run: async (d, { input: a, clock }: Operation.Ctx<readonly string[]>): Promise<void> => {
+    const x = moveArgs(a), h = d.host.get(), now = clock.currentTimeMillis();
+    if (typeof x === "string") throw new Die(x);
+    const m = d.split.run({ input: x.key });
+    d.scope.run({ input: m });
+    d.gate.run({ input: { m, a: { cmd: "doer", state: x.move } } });
+    const free = await d.lock.run({ input: m });
+    try {
+      const F = d.first.run({ input: m }), controller = (await h.controllerVersion?.()) ?? 0, listed = (await (await d.paseo.get().open()).agents("all")).map((y) => y.id);
+      const no = F.act(x, controller, listed, new Date(now).toISOString());
+      if (no !== "") throw new Die(no);
+      d.decided.run({ input: { m, said: `first doer ${x.move}: request ${x.request}${x.move === "release" ? ", with the risk that its first launch still makes a doer" : ""}: by the human` } });
+      h.say(JSON.stringify(F.status(controller, now)));
+    } finally { await free(); }
+  },
+});
+
 /** doer start|stop|set|answer <project>/<slug> ... */
 export const cmdDoer = operation({
   label: "cmd.doer",
-  depends: { caller, cfg, host: host.required, paseo: paseo.required, doerReads, doerArgs, split, scope, gate, levelSays, farGone, doerStart, doerStop, doerSet, doerAnswer },
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, doerReads, firstMove, doerArgs, split, scope, gate, levelSays, farGone, doerStart, doerStop, doerSet, doerAnswer },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
     if (await d.doerReads.run({ input: a })) return;
+    if (MOVES.some((x) => x === a[0])) return d.firstMove.run({ input: a });
     const { sub, key, text: said, more, f } = d.doerArgs.run({ input: a }), m = d.split.run({ input: key }), cap = d.cfg.doerModes ?? DOER_MODES;
     d.scope.run({ input: m });
     d.gate.run({ input: { m, a: { cmd: "doer", state: sub } } });
