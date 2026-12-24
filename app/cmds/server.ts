@@ -219,7 +219,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       menus.live({ serve: true, onStart }),
       // Paseo: the server's one link to the daemon; its agents live for each tab, and its calls.
       daemonSide,
-      probes,
+      ...(env.APP_ONE_PLACE === "1" ? [] : [probes]),
       bridge.api({
         implement: {
           "agent.send": daemonSide.send,

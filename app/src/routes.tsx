@@ -15,12 +15,12 @@ import { paseo } from "@/paseo";
 import { readPush } from "@/push/device";
 import { shell } from "@/shell";
 import { Frame } from "@/shell/frame";
+import { onePlace } from "@/shell/one-place";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
-const AccountsScreen = lazyRouteComponent(
-  () => import("@/paseo/profiles-screen"),
-  "AccountsScreen",
-);
+const AccountsScreen = onePlace
+  ? lazyRouteComponent(() => import("@/paseo/one-live"), "OneLive")
+  : lazyRouteComponent(() => import("@/paseo/profiles-screen"), "AccountsScreen");
 
 const HarnessesScreen = lazyRouteComponent(
   () => import("@/paseo/profiles-screen"),
@@ -483,6 +483,9 @@ const accountsLogin = createRoute({
 const harnesses = createRoute({
   getParentRoute: () => root,
   path: "/harnesses",
+  beforeLoad: () => {
+    if (onePlace) throw redirect({ to: "/accounts", replace: true });
+  },
   loader: ({ context }) => {
     void import("@/paseo/profiles")
       .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))

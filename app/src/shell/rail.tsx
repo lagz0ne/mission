@@ -1,21 +1,14 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import {
-  Cpu,
-  Hand,
-  KeyRound,
-  MessageCircleMore,
-  Rocket,
-  Settings,
-  Terminal,
-} from "lucide-react";
+import { Cpu, Hand, KeyRound, MessageCircleMore, Rocket, Settings, Terminal } from "lucide-react";
 import type { MouseEvent } from "react";
 
 import { Logo } from "@/brand/logo";
 import { swipe } from "@/chats/swipe";
 import { Tip } from "@/components/tip";
 
+import { onePlace } from "./one-place";
 import { selectedPlace } from "./selected";
 import { setMenu } from "./state";
 
@@ -26,7 +19,7 @@ const places = [
   { to: "/asks", label: "Asks", Icon: Hand },
   { to: "/terminals", label: "Terminals", Icon: Terminal },
   { to: "/accounts", label: "Accounts", Icon: KeyRound },
-  { to: "/harnesses", label: "Harnesses", Icon: Cpu },
+  ...(onePlace ? [] : ([{ to: "/harnesses", label: "Harnesses", Icon: Cpu }] as const)),
 ] as const;
 
 const settings = {
@@ -56,7 +49,13 @@ const owners = [
 ] as const;
 
 /** current: the item of the open page (owners), the same on the rail and the dock: one selected item at a time. */
-function RailLink({ place, current }: { place: (typeof places)[number] | typeof settings; current?: string }) {
+function RailLink({
+  place,
+  current,
+}: {
+  place: (typeof places)[number] | typeof settings;
+  current?: string;
+}) {
   const { to, label, Icon } = place;
   const fold = useRun(setMenu);
   return (
@@ -72,7 +71,10 @@ function RailLink({ place, current }: { place: (typeof places)[number] | typeof 
           event.preventDefault();
           fold.run({ input: getComputedStyle(list).display === "none" ? "open" : "shut" });
         }}
-        className={cn("grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground", selectedPlace)}
+        className={cn(
+          "grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+          selectedPlace,
+        )}
       >
         <Icon className="size-4" />
       </Link>
@@ -110,7 +112,7 @@ export function PhonePlaces() {
       data-phone-dock
       className="shrink-0 overflow-clip bg-card sm:hidden"
     >
-      <div className="grid h-14 grid-cols-7 border-t">
+      <div className={cn("grid h-14 border-t", onePlace ? "grid-cols-6" : "grid-cols-7")}>
         {destinations.map(({ to, label, Icon }) => (
           <Link
             key={to}
@@ -147,7 +149,10 @@ function MissionsToggle({ current }: { current?: string }) {
         type="button"
         aria-label="Missions"
         aria-current={current === "/" ? "page" : undefined}
-        className={cn("grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground", selectedPlace)}
+        className={cn(
+          "grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+          selectedPlace,
+        )}
         onClick={() => {
           const list = document.querySelector("[aria-label='Missions menu']");
           const folded = !list || getComputedStyle(list).display === "none";
@@ -179,7 +184,12 @@ export function Rail() {
       aria-label="Places"
       className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-card pt-2 pb-3 max-sm:hidden"
     >
-      <Link to="/" aria-label="Mission" activeOptions={{ exact: true }} className="mb-3 grid h-7 place-items-center max-sm:hidden">
+      <Link
+        to="/"
+        aria-label="Mission"
+        activeOptions={{ exact: true }}
+        className="mb-3 grid h-7 place-items-center max-sm:hidden"
+      >
         <Logo word={false} />
       </Link>
       <MissionsToggle current={current} />
