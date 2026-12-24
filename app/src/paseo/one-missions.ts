@@ -2,54 +2,72 @@ import { operation } from "@tinkered/core";
 
 import type { Account } from "./one-fixtures";
 
-type Plan = {
+type Intent = "Open" | "Close" | "Move" | "Remove" | "Confirm" | "Undo" | "Cancel" | "Add";
+export type Pick = (action: Intent, source?: Account, target?: string) => void;
+
+// Only local preview state. A pending choice can still be undone after opening another row.
+type Change = { action: "Move" | "Remove" | "Add"; target?: string };
+type Input = {
   accounts: Account[];
-  source: Account;
-  action: "Move" | "Remove" | "Sign in again";
+  source?: Account;
+  action: Intent;
   target?: string;
+  pending?: Map<string, Change>;
 };
 
-// A single destination for every mission. No account, settings or agent calls.
+export type Panel = {
+  key: string;
+  step: "actions" | "choose" | "confirm" | "blocked" | "pending" | "add" | "closed";
+  pending: Map<string, Change>;
+  choices?: Account[];
+  title?: string;
+  removing?: boolean;
+};
+
 export const plan = operation({
   label: "accounts.preview.missions",
-  run: (_, { input }: { input: Plan }) => {
-    const { source, accounts, action, target } = input;
-    const missions = new Set(source.work.map((w) => w.mission).filter(Boolean));
-    const peers = accounts.filter((a) =>
-      source.service ? a.vendor === source.vendor : !a.service,
-    );
-    // A doer can be running on a different account from its lead.
-    const busy = peers.some((a) => a.work.some((w) => missions.has(w.mission) && w.running));
-    const destinations = peers.filter(
-      (a) => a.key !== source.key && !a.issue && (a.service || (a.left ?? 0) > 0),
-    );
-    const destination = destinations.find((a) => a.key === target);
-    const blocked = () => {
-      if (action === "Sign in again") return "Sign-in is off in this sample.";
-      if (action === "Remove" && source.work.some((w) => !w.mission))
-        return "Other work still uses this account.";
-      if (missions.size && !destinations.length)
-        return source.service
-          ? "Add another " + source.vendor + " account first."
-          : "No other account can take these missions.";
-      return "";
+  run: (_, { input }: { input: Input }): Panel => {
+    const { accounts, source, action, target } = input;
+    const key = source?.key ?? "";
+    const pending = new Map(input.pending);
+    const base = { key, pending };
+    if (action === "Close") return { ...base, step: "closed" };
+    if (action === "Undo") pending.delete(key);
+    if (pending.has(key)) return { ...base, step: "pending" };
+
+    const queue = (action: Change["action"]): Panel => {
+      pending.set(key, { action, target });
+      return { ...base, step: "pending" };
     };
-    const count = missions.size + (missions.size === 1 ? " mission" : " missions");
-    const result = () => {
-      if (target === undefined) return "";
-      if (missions.size && !destination) return "Choose another account.";
-      const move = destination
-        ? "Would move " + count + " to " + destination.vendor + ", " + destination.name
-        : "";
-      if (action === "Move") return move + ".";
-      return (
-        (move ? move + ", then remove " : "Would remove ") +
-        source.vendor +
-        ", " +
-        source.name +
-        " everywhere."
-      );
+    const add = (): Panel => (action === "Add" && target ? queue("Add") : { ...base, step: "add" });
+    if (!source) return add();
+
+    const destination = (intent: "Move" | "Remove"): Panel => {
+      const choices = accounts.filter((a) => {
+        if (a.key === key || a.issue || pending.has(a.key)) return false;
+        return source.service ? a.vendor === source.vendor : !a.service && (a.left ?? 0) > 0;
+      });
+      if (!choices.length)
+        return {
+          ...base,
+          step: "blocked",
+          title: "No other " + (source.service ? source.vendor + " " : "") + "account available",
+        };
+      if (!choices.some((a) => a.key === target))
+        return { ...base, step: "choose", choices, removing: intent === "Remove" };
+      return queue(intent);
     };
-    return { action, destinations, busy, message: blocked() || result() };
+    const remove = (): Panel => {
+      if (source.otherWork || [...pending.values()].some((change) => change.target === key))
+        return { ...base, step: "blocked", title: "Account still in use" };
+      if (source.missions) return destination("Remove");
+      return action === "Confirm" ? queue("Remove") : { ...base, step: "confirm" };
+    };
+    const next = (): Panel => {
+      if (action === "Remove" || action === "Confirm") return remove();
+      if (action === "Move" && source.missions) return destination("Move");
+      return { ...base, step: "actions" };
+    };
+    return next();
   },
 });

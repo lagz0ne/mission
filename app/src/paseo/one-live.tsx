@@ -73,14 +73,15 @@ export function OneLive() {
       unnamed.set(key, number);
       return kind + " " + number;
     };
+    const work = places.flatMap((p) => p.work ?? []);
     return [
       {
         key: login.key,
         name: identify(),
         vendor: vendors[login.harness] ?? login.harness,
-        work: places.flatMap((p) => p.work ?? []),
+        missions: new Set(work.map((job) => job.mission).filter(Boolean)).size,
+        otherWork: work.some((job) => !job.mission),
         left,
-        signIn,
         issue: issue(),
       },
     ];

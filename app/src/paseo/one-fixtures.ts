@@ -3,39 +3,37 @@ export type Account = {
   key: string;
   name: string;
   vendor: string;
-  work: { mission: string; running: boolean }[];
+  missions: number;
+  otherWork?: boolean;
   left?: number | null;
   service?: string;
   issue?: string;
-  signIn?: boolean;
 };
 export type Snapshot = { accounts: Account[]; tools: string[] };
 
-const search = { mission: "Search", running: false };
-const launch = { mission: "Website", running: false };
 const personal: Account = {
   key: "personal",
   name: "ann@example.com",
   vendor: "Claude",
   left: 63,
-  work: [search, { ...search, running: true }, launch],
+  missions: 2,
 };
 const others: Account[] = [
-  { key: "work", name: "work@example.com", vendor: "Claude", left: 81, work: [] },
+  { key: "work", name: "work@example.com", vendor: "Claude", left: 81, missions: 0 },
   {
     key: "codex",
     name: "ann@example.com",
     vendor: "Codex",
     left: 47,
-    work: [{ mission: "Settings", running: false }],
+    missions: 1,
   },
-  { key: "git", name: "@ann", vendor: "GitHub", service: "Works", work: [search] },
+  { key: "git", name: "@ann", vendor: "GitHub", service: "Works", missions: 1 },
   {
     key: "cloud",
     name: "work@example.com",
     vendor: "Cloudflare",
     service: "Expires in 9 days",
-    work: [launch],
+    missions: 1,
   },
 ];
 const tools = ["Claude", "Codex", "GitHub", "Cloudflare"];
@@ -45,6 +43,6 @@ export const examples: Record<string, Snapshot & { label: string }> = {
   dead: {
     label: "One dead",
     tools,
-    accounts: [{ ...personal, left: null, issue: "Token expired", signIn: true }, ...others],
+    accounts: [{ ...personal, left: null, issue: "Token expired" }, ...others],
   },
 };

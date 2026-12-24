@@ -60,36 +60,51 @@ test("the default rail keeps both destinations, the sample is a single list", as
   try {
     expect(host.querySelector("a[href='/harnesses']")).not.toBeNull();
     expect(host.querySelector("a[href='/accounts']")).not.toBeNull();
-    expect(host.querySelectorAll("details[name=account]")).toHaveLength(6);
+    expect(host.querySelectorAll("button[aria-expanded=false]")).toHaveLength(6);
     expect(host.textContent).toContain("Sample. Nothing changes.");
-    expect(host.textContent).not.toMatch(/Draft|All good|Who uses what|Machines|Rehearsal/);
-    expect(host.querySelector("details[open]")).toBeNull();
-    const summaries = host.querySelectorAll("details > summary");
-    expect(summaries[0]?.textContent).toContain("work@example.com");
-    expect(summaries[1]?.textContent).toContain("ann@example.com");
-    expect(summaries[2]?.textContent).toContain("Codex");
-    expect(summaries[3]?.textContent).toContain("GitHub");
+    expect(host.textContent).not.toMatch(/Search|Website|Who uses what|Machines|Rehearsal/);
+    expect(host.querySelector("select")).toBeNull();
+    const rows = host.querySelectorAll("button[aria-expanded]");
+    expect(rows[0]?.textContent).toContain("work@example.com");
+    expect(rows[1]?.textContent).toContain("ann@example.com");
+    expect(rows[2]?.textContent).toContain("Codex");
+    expect(rows[3]?.textContent).toContain("GitHub");
   } finally {
     await close();
   }
 });
 
-test("a dead account opens in place and one choice covers both missions", async () => {
-  const { host, close } = await open("dead");
+test("one question at a time, with named buttons, cancel and undo", async () => {
+  const { host, close } = await open("low");
   try {
-    const row = host.querySelectorAll("details")[1];
-    await act(async () => row?.querySelector("summary")?.click());
-    expect(row?.textContent).toContain("Token expired");
-    expect(row?.textContent).toContain("Sign in again");
-    expect(row?.querySelectorAll("li")).toHaveLength(2);
-    await act(async () => row?.querySelector("button")?.click());
-    await expect.poll(() => row?.querySelectorAll("select").length).toBe(1);
-    await act(async () => row?.querySelector("form")?.requestSubmit());
-    await expect
-      .poll(() => row?.textContent)
-      .toContain("Would move 2 missions to Claude, work@example.com");
-    expect(row?.textContent).toContain("after their turn");
-    expect(host.querySelector("a[href^='/accounts/']")).toBeNull();
+    const row = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Claude, ann@example.com, 12% left"]',
+    );
+    if (!row) throw Error("missing account");
+    await act(async () => row.click());
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    const panel = document.getElementById(row.getAttribute("aria-controls") ?? "");
+    if (!panel) throw Error("missing controls");
+    const tap = async (label: string) => {
+      const button = panel.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]');
+      if (!button) throw Error("missing " + label);
+      await act(async () => button.click());
+    };
+    expect(panel.querySelectorAll("button")).toHaveLength(2);
+    await tap("Move 2 missions from Claude, ann@example.com");
+    expect(panel.querySelector("h3")?.textContent).toContain("Move 2 missions to");
+    expect(panel.textContent).not.toContain("Remove");
+    await tap("Cancel for Claude, ann@example.com");
+    await tap("Remove Claude, ann@example.com");
+    expect(panel.querySelector("h3")?.textContent).toContain("Move 2 missions and remove");
+    await tap(
+      "Move 2 missions from Claude, ann@example.com to Claude, work@example.com, 81% left, then remove the source account",
+    );
+    expect(panel.textContent).toContain("Moving 2 missions");
+    await tap("Undo removal of Claude, ann@example.com");
+    expect(panel.querySelectorAll("button")).toHaveLength(2);
+    await act(async () => row.click());
+    expect(row.getAttribute("aria-expanded")).toBe("false");
   } finally {
     await close();
   }

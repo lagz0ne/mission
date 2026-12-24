@@ -94,7 +94,7 @@ accounts.move.verify exits{value} faults{} reads{} writes{} calls{accounts.agent
 accounts.pair exits{value} faults{} reads{} writes{} calls{accounts.begin,accounts.verify} uses{accounts.sessions} tree{if(accounts.begin) || if if if accounts.verify catch} own{6} depth{3} reach{5} weight{46}
 accounts.pick exits{detail,list} faults{} reads{} writes{accounts.open.set} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
 accounts.place.menu exits{closed,open} faults{} reads{} writes{accounts.place.open.set} calls{} uses{} tree{?: ?:} own{2} depth{1} reach{0} weight{2}
-accounts.preview.missions exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map .filter(?:) .some(.some(&&)) .filter(&& ||(??)) .find fn(if &&(.some) if && if(?:)) ?: fn(if && if ?: if ?:) ||} own{29} depth{3} reach{0} weight{29}
+accounts.preview.missions exits{value} faults{} reads{} writes{} calls{} uses{} tree{?? if if if fn fn(&& ?:) if fn(.filter(|| if ?:(&&(??))) if(?:) .some if) fn(||(.some) if if ?:) fn(|| if && if)} own{35} depth{3} reach{0} weight{35}
 accounts.probe.tab exits{probed,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.logins.get} writes{} calls{accounts.logins.keep,accounts.logins.read,paseo.bridge.api/accounts.probe} uses{} tree{paseo.bridge.api/accounts.probe .catch && if(.map(?:) accounts.logins.keep) accounts.logins.read} own{5} depth{3} reach{6} weight{39}
 accounts.prompt exits{value} faults{} reads{} writes{} calls{} uses{} tree{if(fn && if) if fn(&&) if .some if} own{8} depth{2} reach{0} weight{8}
 accounts.remote.status exits{value} faults{} reads{} writes{} calls{} uses{paseo.login.terminal,paseo.server.link} tree{?: ?: ?: for(.map .find if(?:(?:))) .catch} own{13} depth{4} reach{0} weight{13}
@@ -893,7 +893,7 @@ view src/paseo/new-agent.tsx#NewAgent reads{paseo.new.models.get,paseo.new.provi
 view src/paseo/new-agent.tsx#Picked reads{paseo.chat.models.get,paseo.new.models.get} runs{}
 view src/paseo/new-agent.tsx#ProviderField reads{harness.rows.get,paseo.new.models.get,paseo.new.picked.get,paseo.new.providers.get} runs{paseo.new.model.clear,paseo.new.pick}
 view src/paseo/one-live.tsx#OneLive reads{accounts.logins.get,paseo.profiles.get} runs{}
-view src/paseo/one-place.tsx#Actions reads{} runs{accounts.preview.missions}
+view src/paseo/one-place.tsx#OnePlace reads{} runs{accounts.preview.missions}
 view src/paseo/pairing.tsx#GuidedLogin reads{} runs{paseo.bridge.api/profiles.pair,paseo.profiles.load}
 view src/paseo/panels.tsx#ChatPanels reads{paseo.plugins.running.get} runs{}
 view src/paseo/panels.tsx#Panel reads{paseo.panel.tabs.of} runs{paseo.panel.tab}
@@ -1043,4 +1043,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{47}
 outside scripts files{17} lines{3563}
-outside tests files{235} lines{53481}
+outside tests files{235} lines{53528}

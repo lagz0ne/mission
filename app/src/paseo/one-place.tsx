@@ -1,14 +1,14 @@
 import { useRun } from "@tinkered/react";
-import { ChevronDown, KeyRound, Plus } from "lucide-react";
-import type { ReactNode } from "react";
+import { KeyRound, Plus } from "lucide-react";
+import { useId, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import type { Account, Snapshot } from "./one-fixtures";
-import { plan } from "./one-missions";
+import { plan, type Panel, type Pick } from "./one-missions";
 
 const row =
-  "flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 text-sm hover:bg-muted/60 [&::-webkit-details-marker]:hidden";
+  "flex w-full min-h-12 cursor-pointer items-center gap-3 px-4 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2";
 const small = "text-xs text-muted-foreground";
 
 function Vendor({ name }: { name: string }) {
@@ -48,7 +48,7 @@ function Vendor({ name }: { name: string }) {
     ),
   };
   return (
-    <span className="size-5 shrink-0" role="img" aria-label={name} title={name}>
+    <span className="size-5 shrink-0" aria-hidden="true">
       {marks[name] ? (
         <svg viewBox="0 0 24 24" aria-hidden="true">
           {marks[name]}
@@ -57,82 +57,6 @@ function Vendor({ name }: { name: string }) {
         <KeyRound className="size-5" />
       )}
     </span>
-  );
-}
-
-function Actions({ account, accounts }: { account: Account; accounts: Account[] }) {
-  const preview = useRun(plan);
-  const result = preview.data;
-  const missions = [...new Set(account.work.map((job) => job.mission).filter(Boolean))];
-  const confirm = () => {
-    if (result?.action === "Move") return "Confirm move";
-    return missions.length ? "Move and remove" : "Confirm removal";
-  };
-  const submitTone = () => (result?.action === "Move" ? ("primary" as const) : ("danger" as const));
-  const choose = (action: "Move" | "Remove" | "Sign in again", target?: string) =>
-    preview.run({ input: { accounts, source: account, action, target } });
-  return (
-    <div className="space-y-3 px-4 pb-4 text-sm sm:pl-12">
-      {missions.length ? (
-        <ul className="space-y-1">
-          {missions.map((name) => (
-            <li key={name}>{name}</li>
-          ))}
-        </ul>
-      ) : (
-        <p className={small}>No missions</p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={!missions.length} onClick={() => choose("Move")}>
-          Move missions
-        </Button>
-        <Button onClick={() => choose("Remove")}>Remove</Button>
-        {account.signIn && <Button onClick={() => choose("Sign in again")}>Sign in again</Button>}
-      </div>
-      {result && (
-        <div className="space-y-2 border-t pt-3">
-          {result.message ? (
-            <p role="status">{result.message}</p>
-          ) : (
-            <form
-              key={result.action}
-              className="flex flex-wrap items-end gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const target = new FormData(event.currentTarget).get("target");
-                choose(result.action, typeof target === "string" ? target : "");
-              }}
-            >
-              {missions.length ? (
-                <label className="min-w-0 flex-1 max-sm:basis-full">
-                  <span className={small}>Move all missions to</span>
-                  <select
-                    className="mt-1 block h-10 w-full rounded-md border bg-background px-2 sm:h-8"
-                    name="target"
-                    required
-                  >
-                    {result.destinations.map((a) => (
-                      <option value={a.key} key={a.key}>
-                        {a.vendor}, {a.name}
-                        {a.left != null ? ", " + Math.round(a.left) + "% left" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <span className="mr-auto self-center">Remove {account.name} everywhere?</span>
-              )}
-              <Button type="submit" variant={submitTone()}>
-                {confirm()}
-              </Button>
-            </form>
-          )}
-          {result.busy && result.action !== "Sign in again" && (
-            <p className={small}>Running missions move after their turn.</p>
-          )}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -145,45 +69,246 @@ function Service({ name }: { name: string }) {
   );
 }
 
-function AccountRow({
+type Menu = { panel?: Panel; pick: Pick };
+
+function AccountButton({
   account,
-  accounts,
   single,
-}: {
-  account: Account;
-  accounts: Account[];
-  single: boolean;
-}) {
-  const { left, issue, service } = account;
+  panel,
+  pick,
+  destination,
+}: Menu & { account: Account; single: boolean; destination?: { source: Account; title: string } }) {
+  const id = useId();
+  const { name, vendor, issue, left, service } = account;
   const color = () =>
     issue || left === 0 ? "text-signal-text" : left != null && left < 25 ? "text-working" : "";
-  const tone = color();
   const amount = () =>
     issue || (service ?? (left == null ? "Room unknown" : Math.round(left) + "% left"));
+  const text = amount();
+  const tone = color();
   const label = () => (single ? "pl-8 text-xs " + (tone || "text-muted-foreground") : "text-sm");
+  const active = () => !destination && panel?.key === account.key && panel.step !== "closed";
+  const open = active();
+  const back = (action: "Undo" | "Cancel") => {
+    document.getElementById(id + "-toggle")?.focus({ preventScroll: true });
+    pick(action, account);
+  };
+  const title = vendor + ", " + name + ", " + text;
+  const attrs = () =>
+    destination
+      ? {
+          "aria-label":
+            destination.title +
+            " to " +
+            title +
+            (panel?.removing ? ", then remove the source account" : ""),
+          onClick: () => pick(panel?.removing ? "Remove" : "Move", destination.source, account.key),
+        }
+      : {
+          "aria-label": title,
+          "aria-expanded": open,
+          "aria-controls": id,
+          onClick: () => pick(open ? "Close" : "Open", account),
+        };
   return (
-    <details name="account" className="group">
-      <summary className={row + " " + tone + (single ? " py-3" : " min-h-12")}>
+    <>
+      <button
+        type="button"
+        id={id + "-toggle"}
+        {...attrs()}
+        className={row + " " + tone + (single ? " py-3" : "")}
+      >
         <span className={"flex min-w-0 flex-1 flex-col gap-0.5 " + (single ? "" : "pl-8")}>
-          {single && <Service name={account.vendor} />}
-          <span title={account.name} className={"truncate " + label()}>
-            {account.name}
+          {single && <Service name={vendor} />}
+          <span title={name} className={"truncate " + label()}>
+            {name}
           </span>
         </span>
-        <span className={"shrink-0 tabular-nums " + (tone || "text-muted-foreground")}>
-          {amount()}
+        <span className={"shrink-0 tabular-nums " + (tone || "text-muted-foreground")}>{text}</span>
+      </button>
+      {!destination && (
+        <div hidden={!open} id={id}>
+          {open && panel && <Actions source={account} panel={panel} pick={pick} back={back} />}
+        </div>
+      )}
+    </>
+  );
+}
+
+const controls = "flex flex-wrap items-center gap-2 px-4 pb-4 sm:pl-12";
+function Actions({
+  source,
+  panel,
+  pick,
+  back,
+}: {
+  source: Account;
+  panel: Panel;
+  pick: Pick;
+  back: (action: "Undo" | "Cancel") => void;
+}) {
+  const account = source.vendor + ", " + source.name;
+  const count = source.missions + (source.missions === 1 ? " mission" : " missions");
+  const move = "Move " + count;
+  const cancel = (
+    <Button
+      ref={(node) => {
+        if (panel.step === "confirm") node?.focus();
+      }}
+      aria-label={"Cancel for " + account}
+      onClick={() => back("Cancel")}
+    >
+      Cancel
+    </Button>
+  );
+  if (panel.step === "actions") {
+    return (
+      <div className={controls}>
+        {source.missions > 0 && (
+          <Button aria-label={move + " from " + account} onClick={() => pick("Move", source)}>
+            {move}
+          </Button>
+        )}
+        <Button aria-label={"Remove " + account} onClick={() => pick("Remove", source)}>
+          Remove
+        </Button>
+      </div>
+    );
+  }
+  const pending = () => {
+    const change = panel.pending.get(source.key);
+    const status = source.missions ? "Moving " + count : "Removing";
+    return (
+      <div className={controls + " justify-between text-sm"}>
+        <span role="status">
+          {status}
+          <span className="sr-only"> · {account}</span>
         </span>
-        <ChevronDown
-          aria-hidden
-          className="size-4 shrink-0 text-muted-foreground group-open:rotate-180"
-        />
-      </summary>
-      <Actions account={account} accounts={accounts} />
-    </details>
+        <Button
+          ref={(node) => {
+            node?.focus();
+          }}
+          aria-label={
+            "Undo " + (change?.action === "Remove" ? "removal of " : "move from ") + account
+          }
+          onClick={() => back("Undo")}
+        >
+          Undo
+        </Button>
+      </div>
+    );
+  };
+  if (panel.step === "pending") return pending();
+  if (panel.step === "confirm") {
+    return (
+      <div className={controls}>
+        {cancel}
+        <Button
+          variant="danger"
+          aria-label={"Remove " + account + " everywhere"}
+          onClick={() => pick("Confirm", source)}
+        >
+          Remove
+        </Button>
+      </div>
+    );
+  }
+  const question = () => panel.title ?? move + (panel.removing ? " and remove" : " to");
+  const title = question();
+  const label = move + " from " + account;
+  return (
+    <div className="mx-3 mb-3 rounded-lg border bg-background text-sm">
+      <h3
+        tabIndex={-1}
+        ref={(node) => {
+          node?.focus();
+        }}
+        className="px-4 py-3 font-medium outline-none"
+      >
+        {title}
+        <span className="sr-only"> · {account}</span>
+      </h3>
+      <div className="divide-y border-y">
+        {panel.choices?.map((target) => (
+          <AccountButton
+            key={target.key}
+            account={target}
+            single
+            panel={panel}
+            pick={pick}
+            destination={{ source, title: label }}
+          />
+        ))}
+      </div>
+      <div className="p-2">{cancel}</div>
+    </div>
+  );
+}
+
+function Add({ tools, panel, pick }: Menu & { tools: string[] }) {
+  const id = useId();
+  const open = panel?.key === "" && panel.step !== "closed";
+  const back = (action: "Close" | "Undo") => {
+    document.getElementById(id + "-toggle")?.focus({ preventScroll: true });
+    pick(action);
+  };
+  const adding = panel?.pending.get("")?.target;
+  return (
+    <>
+      <button
+        type="button"
+        id={id + "-toggle"}
+        aria-expanded={open}
+        aria-controls={id}
+        className={row}
+        onClick={() => pick(open ? "Close" : "Add")}
+      >
+        <Plus className="size-5" aria-hidden />
+        Add
+      </button>
+      <div id={id} hidden={!open} className="pb-3 text-sm">
+        {adding ? (
+          <div className="flex items-center justify-between px-4">
+            <span role="status">Adding {adding}</span>
+            <Button
+              ref={(node) => {
+                if (open) node?.focus();
+              }}
+              aria-label={"Undo adding " + adding}
+              onClick={() => back("Undo")}
+            >
+              Undo
+            </Button>
+          </div>
+        ) : (
+          <>
+            {tools.map((tool) => (
+              <button
+                key={tool}
+                className={row}
+                aria-label={"Add " + tool}
+                onClick={() => pick("Add", undefined, tool)}
+              >
+                <Service name={tool} />
+              </button>
+            ))}
+            <Button
+              className="ml-4"
+              aria-label="Cancel adding an account"
+              onClick={() => back("Close")}
+            >
+              Cancel
+            </Button>
+          </>
+        )}
+      </div>
+    </>
   );
 }
 
 export function OnePlace({ snapshot, selector }: { snapshot: Snapshot; selector?: ReactNode }) {
+  const preview = useRun(plan);
+  const panel = preview.data;
   const grouped = Map.groupBy(snapshot.accounts, (a) => a.vendor);
   const groups = [...grouped].sort(
     ([, a], [, b]) => Number(Boolean(a[0]?.service)) - Number(Boolean(b[0]?.service)),
@@ -193,10 +318,12 @@ export function OnePlace({ snapshot, selector }: { snapshot: Snapshot; selector?
     items: items.sort((a, b) => (b.left ?? -1) - (a.left ?? -1)),
   }));
   const accounts = ordered.flatMap((g) => g.items);
+  const pick: Pick = (action, source, target) =>
+    preview.run({ input: { accounts, action, source, target, pending: panel?.pending } });
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-xl px-4 pb-8 sm:px-6 sm:pt-6">
-        <div className={"flex h-12 items-center justify-between gap-2 " + small}>
+        <div className={"flex min-h-12 flex-wrap items-center justify-between gap-x-2 " + small}>
           Sample. Nothing changes.
           {selector}
         </div>
@@ -210,32 +337,17 @@ export function OnePlace({ snapshot, selector }: { snapshot: Snapshot; selector?
                 </h2>
               )}
               {items.map((account) => (
-                <AccountRow
+                <AccountButton
                   key={account.key}
                   account={account}
-                  accounts={accounts}
                   single={items.length === 1}
+                  panel={panel}
+                  pick={pick}
                 />
               ))}
             </div>
           ))}
-          <details name="account">
-            <summary className={row}>
-              <Plus className="size-5" aria-hidden />
-              Add
-            </summary>
-            <div className="space-y-2 px-4 pb-4">
-              <select
-                className="h-10 w-full rounded-md border bg-background px-2 text-sm"
-                aria-label="Vendor"
-              >
-                {snapshot.tools.map((tool) => (
-                  <option key={tool}>{tool}</option>
-                ))}
-              </select>
-              <p className={small}>Sign-in is off in this sample.</p>
-            </div>
-          </details>
+          <Add tools={snapshot.tools} panel={panel} pick={pick} />
         </div>
       </div>
     </div>
