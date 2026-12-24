@@ -8,6 +8,7 @@ import { bridge } from "./bridge";
 import type { TimelineItem } from "./daemon";
 import type { Line } from "./feed";
 import { agentCall, chatHost } from "./homes";
+import { readFault } from "./read-fault";
 
 // A lead's sub-agents, as Paseo's own track has them (agent.provider_subagents): the daemon lists them, then tells
 // each change. Each names the Agent call that launched it, so the chat draws a card under that call, counts the ones
@@ -297,17 +298,21 @@ export const takeSubagent = operation({
 /** A sub-agent's newest timeline items, read from the daemon now, as its lines. */
 const readSubagent = operation({
   label: "paseo.subagents.read",
-  input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { call: agentCall, toLine: lineOf },
-  run: async ({ call, toLine }, { input: { agent, id } }) => {
-    const answer = await call.run({
-      input: {
-        agent,
-        method: "fetchProviderSubagentTimeline",
-        args: [agent, id, { direction: "tail", limit: newest, timeout: deadline }],
-      },
-    });
-    if (answer.kind === "failed") return { kind: "failed", error: answer.error } as const;
+  depends: { readFault, call: agentCall, toLine: lineOf },
+  run: async (
+    { readFault, call, toLine },
+    { input: { agent, id } }: Operation.Ctx<{ agent: string; id: string }>,
+  ) => {
+    const answer = await call
+      .run({
+        input: {
+          agent,
+          method: "fetchProviderSubagentTimeline",
+          args: [agent, id, { direction: "tail", limit: newest, timeout: deadline }],
+        },
+      })
+      .catch(readFault);
+    if (answer.kind === "failed") return answer;
 
     const read = page.safeParse(answer.value);
     if (!read.success) {
@@ -439,15 +444,6 @@ const landRead = operation({
   },
 });
 
-/** What a last read comes to: its lines counted, or why it failed. */
-const outcomeOf = operation({
-  label: "paseo.subagents.outcome",
-  run: (_, { input: answer }: Operation.Ctx<Answer>) =>
-    answer.kind === "failed"
-      ? ({ kind: "failed", error: answer.error } as const)
-      : ({ kind: "read", count: answer.lines.length } as const),
-});
-
 /**
  * A chain of reads ended (its answer landed, the panel shut, a wait cut short, a read that threw): the view it held busy
  * is free, so the next open or word reads again. The panel shut on it keeps the lines; moved away, they go.
@@ -476,11 +472,10 @@ const fillSubagent = operation({
     shown: shownView,
     read: readSubagent,
     land: landRead,
-    outcome: outcomeOf,
     idle: idleView,
   },
   run: async (
-    { views, shown, read, land, outcome, idle },
+    { views, shown, read, land, idle },
     { input: { agent, id }, clock, signal }: Operation.Ctx<{ agent: string; id: string }>,
   ) => {
     let failed = 0;
@@ -494,7 +489,11 @@ const fillSubagent = operation({
         const answer = await read.run({ input: { agent, id } });
         const next = land.run({ input: { agent, id, answer, failed } });
         if (next === "closed") return { kind: "closed" } as const;
-        if (next === "done") return outcome.run({ input: answer });
+        if (next === "done") {
+          return answer.kind === "failed"
+            ? answer
+            : ({ kind: "read", count: answer.lines.length } as const);
+        }
         if (answer.kind === "failed") failed += 1;
 
         // the scope's clock: a scope that closes cuts the wait short
@@ -578,9 +577,8 @@ export const openSubagent = operation({
     const done = await fill.run({ input: { agent, id } });
     switch (done.kind) {
       case "closed":
-        return { kind: "closed" } as const;
       case "failed":
-        return { kind: "failed", error: done.error } as const;
+        return done;
       case "read":
         return { kind: "opened", count: done.count } as const;
     }

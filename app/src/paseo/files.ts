@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
 import type { FileRead } from "./contract";
+import { readFault } from "./read-fault";
 
 // A workspace's files, as Paseo's app has them (P2 files): a folder lists its folders and files (listDirectory), a file
 // shows its text (file.read: the server reads it and sends text, or says what it is). Read when a page shows, never
@@ -42,18 +43,6 @@ const listed = z.object({
   entries: z.array(
     z.object({ name: z.string(), path: z.string(), kind: z.string(), size: z.number() }),
   ),
-});
-
-// A broken browser link rejects the RPC before the daemon can return a failed answer.
-const readFault = resource({
-  label: "paseo.files.fault",
-  factory: () => (error: unknown) => {
-    if (!bridge.api.fault.is(error)) throw error;
-    return {
-      kind: "failed",
-      error: error.fault === "link" ? "Paseo is out of reach" : error.message,
-    } as const;
-  },
 });
 
 /** Reads a folder: its folders first, then its files, each by name. */

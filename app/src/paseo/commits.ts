@@ -2,6 +2,7 @@ import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { readFault } from "./read-fault";
 import type { ChangedFile } from "./changes";
 
 // A workspace's commits, as Paseo's app shows them (P2 git): the branch's newest commits, each with the files it
@@ -76,11 +77,13 @@ const listed = z.object({
 export const readCommits = operation({
   label: "paseo.commits.read",
   input: z.object({ dir: z.string() }),
-  depends: { call: bridge.api["daemon.call"], lists: commitLists.controller },
-  run: async ({ call, lists }, { input: { dir } }) => {
+  depends: { readFault, call: bridge.api["daemon.call"], lists: commitLists.controller },
+  run: async ({ readFault, call, lists }, { input: { dir } }) => {
     lists.set({ dir, state: "reading", base: "", commits: [], error: "" });
 
-    const answer = await call.run({ input: { method: "listCheckoutCommits", args: [dir] } });
+    const answer = await call
+      .run({ input: { method: "listCheckoutCommits", args: [dir] } })
+      .catch(readFault);
     if (answer.kind === "failed") {
       lists.set({ dir, state: "failed", base: "", commits: [], error: answer.error });
       return answer;

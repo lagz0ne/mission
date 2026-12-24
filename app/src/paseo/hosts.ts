@@ -5,6 +5,7 @@ import { z } from "zod/mini";
 import { bridge } from "./bridge";
 import type { Agent, HostSeen, Workspace } from "./contract";
 import { routeChats } from "./far-homes";
+import { readFault } from "./read-fault";
 
 // Paseo's hosts, as Paseo's app has them (the human, 12-13: "connect to be host from mission. Make use of what's
 // provided by paseo already"). The daemon keeps the hosts it reaches: its own, and each one added to it by a
@@ -42,20 +43,12 @@ const summary = z.custom<Host>(
 export const loadHosts = operation({
   label: "paseo.hosts.load",
   input: z.object({}),
-  depends: { call: bridge.api["daemon.call"], list: hostList.controller },
-  run: async ({ call, list }) => {
+  depends: { readFault, call: bridge.api["daemon.call"], list: hostList.controller },
+  run: async ({ readFault, call, list }) => {
     list.set({ ...list.get(), state: "loading", error: "" });
     // offline, the socket fails the call unsent and it throws a fault of the wire: a failed list with why, as
     // terms.ts listTerminals does (mission/bugee b-offline-link); the list never stays "loading"
-    const answer = await call
-      .run({ input: { method: "listHosts", args: [] } })
-      .catch((error: unknown) => {
-        if (!bridge.api.fault.is(error)) throw error;
-        return {
-          kind: "failed",
-          error: error.fault === "link" ? "Paseo is out of reach" : error.message,
-        } as const;
-      });
+    const answer = await call.run({ input: { method: "listHosts", args: [] } }).catch(readFault);
     if (answer.kind === "failed") {
       list.set({ ...list.get(), state: "failed", error: answer.error });
       return answer;
@@ -155,11 +148,11 @@ export const hostViews = data<Readonly<Record<string, HostView>>>({
 export const readHost = operation({
   label: "paseo.hosts.read",
   input: z.object({ server: z.string() }),
-  depends: { read: bridge.api["host.read"], views: hostViews.controller },
-  run: async ({ read, views }, { input: { server } }) => {
+  depends: { readFault, read: bridge.api["host.read"], views: hostViews.controller },
+  run: async ({ readFault, read, views }, { input: { server } }) => {
     const before = { read: false, out: false, workspaces: [], agents: [], ...views.get()[server] };
     views.set({ ...views.get(), [server]: { ...before, state: "loading", error: "" } });
-    const answer = await read.run({ input: { server } });
+    const answer = await read.run({ input: { server } }).catch(readFault);
     // what the watch said while it read stays
     const now = { ...before, ...views.get()[server] };
     if (answer.kind === "failed") {

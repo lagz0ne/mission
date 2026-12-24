@@ -3,6 +3,7 @@ import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { readFault } from "./read-fault";
 import { go } from "./state";
 
 // Resume and import, as Paseo's app has them. An archived agent comes back with Paseo's Unarchive: the daemon reloads
@@ -47,22 +48,24 @@ const page = 50;
 export const loadArchived = operation({
   label: "paseo.archived.load",
   input: z.object({ search: z.string() }),
-  depends: { call: bridge.api["daemon.call"], shelf: shelf.controller },
-  run: async ({ call, shelf }, { input: { search } }) => {
+  depends: { readFault, call: bridge.api["daemon.call"], shelf: shelf.controller },
+  run: async ({ readFault, call, shelf }, { input: { search } }) => {
     shelf.set({ ...shelf.get(), state: "loading", error: "" });
-    const answer = await call.run({
-      input: {
-        method: "fetchAgentHistory",
-        args: [
-          {
-            filter: { archivedOnly: true },
-            sort: [{ key: "archived_at", direction: "desc" }],
-            page: { limit: page },
-            ...(search ? { search } : {}),
-          },
-        ],
-      },
-    });
+    const answer = await call
+      .run({
+        input: {
+          method: "fetchAgentHistory",
+          args: [
+            {
+              filter: { archivedOnly: true },
+              sort: [{ key: "archived_at", direction: "desc" }],
+              page: { limit: page },
+              ...(search ? { search } : {}),
+            },
+          ],
+        },
+      })
+      .catch(readFault);
     if (answer.kind === "failed") {
       shelf.set({ state: "failed", entries: [], more: false, error: answer.error });
       return answer;
@@ -135,15 +138,17 @@ const listed = 30;
 export const findSessions = operation({
   label: "paseo.import.find",
   input: z.object({ cwd: z.string(), query: z.string() }),
-  depends: { call: bridge.api["daemon.call"], sessions: sessions.controller },
-  run: async ({ call, sessions }, { input: { cwd, query } }) => {
+  depends: { readFault, call: bridge.api["daemon.call"], sessions: sessions.controller },
+  run: async ({ readFault, call, sessions }, { input: { cwd, query } }) => {
     sessions.set({ state: "loading", entries: [], skipped: [], error: "" });
-    const answer = await call.run({
-      input: {
-        method: "fetchRecentProviderSessions",
-        args: [{ limit: listed, ...(cwd ? { cwd } : {}), ...(query ? { query } : {}) }],
-      },
-    });
+    const answer = await call
+      .run({
+        input: {
+          method: "fetchRecentProviderSessions",
+          args: [{ limit: listed, ...(cwd ? { cwd } : {}), ...(query ? { query } : {}) }],
+        },
+      })
+      .catch(readFault);
     if (answer.kind === "failed") {
       sessions.set({ state: "failed", entries: [], skipped: [], error: answer.error });
       return answer;

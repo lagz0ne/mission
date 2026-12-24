@@ -3,6 +3,7 @@ import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { readFault } from "./read-fault";
 import { go } from "./state";
 
 // A new agent, as Paseo starts one: a provider, a folder, what to do, and a model when one is picked. The providers are read when the form opens.
@@ -37,18 +38,21 @@ const listed = z.custom<Listed>();
 export const loadProviders = operation({
   label: "paseo.new.providers.load",
   depends: {
+    readFault,
     call: bridge.api["daemon.call"],
     turns: providerTurn.controller,
     providers: providers.controller,
     unprovided: unprovided.controller,
   },
-  run: async ({ call, turns, providers, unprovided }) => {
+  run: async ({ readFault, call, turns, providers, unprovided }) => {
     if (providers.get() !== null) return { kind: "kept" } as const;
 
     unprovided.set("");
     const turn = turns.get() + 1;
     turns.set(turn);
-    const answer = await call.run({ input: { method: "listAvailableProviders", args: [] } });
+    const answer = await call
+      .run({ input: { method: "listAvailableProviders", args: [] } })
+      .catch(readFault);
     // a newer read began since: its answer is the one kept
     if (turns.get() !== turn) return { kind: "kept" } as const;
 

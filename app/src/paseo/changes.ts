@@ -2,6 +2,7 @@ import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { readFault } from "./read-fault";
 
 // A workspace's changes, as Paseo's app shows them (P2 git; the mission page: git maps to a Mission view): the files
 // changed, each with its lines added and taken, and its diff a tap away. Paseo reads them (getCheckoutDiff): the ones
@@ -89,12 +90,14 @@ const diffed = z.object({
 export const readChanges = operation({
   label: "paseo.changes.read",
   input: z.object({ dir: z.string(), mode: z.enum(diffModes) }),
-  depends: { call: bridge.api["daemon.call"], changes: changes.controller, shown: changesMode.controller },
-  run: async ({ call, changes, shown }, { input: { dir, mode } }) => {
+  depends: { readFault, call: bridge.api["daemon.call"], changes: changes.controller, shown: changesMode.controller },
+  run: async ({ readFault, call, changes, shown }, { input: { dir, mode } }) => {
     shown.set(mode);
     changes.set({ dir, mode, state: "reading", files: [], error: "" });
 
-    const answer = await call.run({ input: { method: "getCheckoutDiff", args: [dir, { mode }] } });
+    const answer = await call
+      .run({ input: { method: "getCheckoutDiff", args: [dir, { mode }] } })
+      .catch(readFault);
     if (answer.kind === "failed") {
       changes.set({ dir, mode, state: "failed", files: [], error: answer.error });
       return answer;
