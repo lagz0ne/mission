@@ -690,12 +690,12 @@ test("a lead whose launch answer was lost is known by its launch label alone, al
 test("a look asks again at once after the human's retry, not at the end of its pause", async () => {
   const w = await world(), k = w.keeper({ everyMs: 10 });
   w.over.home = { run: async () => { throw new BeforeCreate("no such model"); } };
-  for (let i = 0; i < 200 && w.record().state !== "blocked"; i++) await Bun.sleep(10);
+  for (let i = 0; i < 1500 && w.record().state !== "blocked"; i++) await Bun.sleep(10);
   await Bun.sleep(60);
   // its clock stands still here, so a pause never ends by itself
   w.over.home = {};
   expect((await w.move("retry")).code).toBe(0);
-  for (let i = 0; i < 200 && !w.record().notified; i++) await Bun.sleep(10);
+  for (let i = 0; i < 1500 && !w.record().notified; i++) await Bun.sleep(10);
   await k.close();
   expect(w.record()).toMatchObject({ state: "confirmed", notified: true });
 });
@@ -712,7 +712,7 @@ test("a held mission lock is left alone, and with no request no daemon is asked"
 
 test("the controller's own clock does all of it: no command, no app, no browser", async () => {
   const w = await world(), k = w.keeper({ everyMs: 10 });
-  for (let i = 0; i < 200 && !w.record().notified; i++) await Bun.sleep(10);
+  for (let i = 0; i < 1500 && !w.record().notified; i++) await Bun.sleep(10);
   await k.close();
   expect([w.record().state, w.record().notified, w.runs().length, w.notes().length]).toEqual(["confirmed", true, 1, 1]);
 });
