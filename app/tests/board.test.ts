@@ -479,6 +479,58 @@ test("an answer to an ask goes on its leg as `mission note` writes it; no such l
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("an answer to a leg that a doer holds sends it back to that doer, as `mission note` does", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
+  mkdirSync(`${dir}/p`);
+  const doer = { worker: "b-1", owner: "paseo-b", task: "Make the menu" };
+  const leg = { kind: "leg", leg: "a", by: "paseo-b", ...doer };
+  const file = `${dir}/p/one.jsonl`;
+  const before = [
+    {
+      t: "2026-12-24T10:00:00Z",
+      by: "paseo-a",
+      kind: "leg",
+      leg: "a",
+      state: "next",
+      text: "Make the menu",
+    },
+    {
+      t: "2026-12-24T10:01:00Z",
+      ...leg,
+      state: "now",
+      text: "building the menu",
+      review: "building",
+    },
+    {
+      t: "2026-12-24T10:02:00Z",
+      ...leg,
+      by: "paseo-a",
+      state: "ask",
+      text: "Left or right?",
+      review: "ask",
+    },
+  ];
+  writeFileSync(file, before.map((line) => `${JSON.stringify(line)}\n`).join(""));
+  const { server, tab } = await joined(dir);
+
+  try {
+    const ask = { project: "p", slug: "one", leg: "a", text: "left" };
+    expect(await tab.run(board.api["ask.answer"], { input: ask })).toEqual({ kind: "noted" });
+
+    const written = readFileSync(file, "utf8").trim().split("\n").slice(3);
+    expect(written.map((line) => JSON.parse(line))).toMatchObject([
+      { kind: "note", leg: "a", text: "human: left" },
+      { kind: "leg", leg: "a", state: "now", review: "building", ...doer },
+    ]);
+    const { asks } = await tab.run(board.api["board.read"], { input: {} });
+    expect(asks).toEqual([]);
+  } finally {
+    await tab.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a ledger with a line cut in the middle keeps its mission and every other one on the board", async () => {
   const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
   cpSync(fixtures, dir, { recursive: true });

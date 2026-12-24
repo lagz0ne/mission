@@ -1,6 +1,7 @@
 import { watch } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
+import { transition } from "@repo/shared/review.ts";
 import { accountWait } from "@repo/src/mission/account-wait.ts";
 import { host } from "@repo/src/mission/deps.ts";
 import { append } from "@repo/src/mission/ledger-cmds.ts";
@@ -433,31 +434,49 @@ export const answerOf = operation({
   label: "ledgers.answer",
   input: boardApi["ask.answer"].input,
   depends: { dir: ledgerDir, host: host.required, readLedger, legs, append, text },
-  run: (d, { input, clock }) => {
+  run: async (d, { input, clock }) => {
     const file = `${d.dir}/${input.project}/${input.slug}.jsonl`;
-    const there = input.slug !== "reporter" && d.host.get().exists(file);
-    const road = there ? d.legs.run({ input: d.readLedger.run({ input: file }) }) : [];
-    const leg = road.find((one) => one.leg === input.leg && one.state !== "cut");
-    if (!leg) {
-      return {
-        kind: "refused",
-        why: `no leg ${input.leg} on the road of ${input.project}/${input.slug}`,
-      } as const;
-    }
+    const missing = {
+      kind: "refused",
+      why: `no leg ${input.leg} on the road of ${input.project}/${input.slug}`,
+    } as const;
+    if (input.slug === "reporter" || !d.host.get().exists(file)) return missing;
 
-    d.append.run({
-      input: {
-        file,
-        line: {
-          t: d.text.iso(clock.currentTimeMillis()),
-          by: "human",
-          kind: "note",
-          leg: input.leg,
-          text: `human: ${input.text}`,
+    // the lock `mission note` and `mission leg` take: the road read here is the road written on
+    const free = await d.host.get().flock(`${file}.road.lock`, 20);
+    if (free === "busy") return { kind: "refused", why: "the road is busy. Try again." } as const;
+
+    try {
+      const lines = d.readLedger.run({ input: file });
+      const road = d.legs.run({ input: lines });
+      if (!road.some((one) => one.leg === input.leg && one.state !== "cut")) {
+        return missing;
+      }
+
+      const line: Line = {
+        t: d.text.iso(clock.currentTimeMillis()),
+        by: "human",
+        kind: "note",
+        leg: input.leg,
+        text: `human: ${input.text}`,
+      };
+      // an answer sends the leg back to its doer, and what rests on it back to its lead, as the command does
+      const changes = transition(
+        lines,
+        road,
+        line,
+        "human",
+        "",
+        () => false,
+        (why) => {
+          throw new Error(why);
         },
-      },
-    });
-    return { kind: "noted" } as const;
+      );
+      d.append.run({ input: { file, line, changes } });
+      return { kind: "noted" } as const;
+    } finally {
+      await free();
+    }
   },
 });
 
