@@ -26,7 +26,7 @@ function Card({ name, children }: { name?: string; children: ReactNode }) {
   return (
     <>
       {name ? <h2 className={head}>{name}</h2> : null}
-      <div className={group}>{children}</div>
+      <div className={group + (name ? "" : " mt-5")}>{children}</div>
     </>
   );
 }
@@ -100,8 +100,8 @@ function Parts({ login }: { login: Login }) {
     (entryOf(one)?.leads ?? []).map((lead) => ({ ...lead, place: one })),
   );
   const workOf = (one: LoginPlace) => {
-    const entry = entryOf(one);
-    const count = entry ? entry.leads.length : one.leads;
+    // only the leads the Work card lists: none until the server's list is read
+    const count = entryOf(one)?.leads.length ?? 0;
     const parts = [
       count ? count + " lead" + (count === 1 ? "" : "s") : "",
       one.chats ? one.chats + " chat" + (one.chats === 1 ? "" : "s") : "",
@@ -124,7 +124,7 @@ function Parts({ login }: { login: Login }) {
   const movable = login.status === "ready" || login.status === "low";
   return (
     <>
-      <Card>
+      <div className={group}>
         <Row mark={<Vendor name={vendor} />}>
           <Reading room={room} name={vendor} />
         </Row>
@@ -150,7 +150,7 @@ function Parts({ login }: { login: Login }) {
             />
           </RowButton>
         ) : null}
-      </Card>
+      </div>
 
       <Card name="Signed in on">
         {login.places.map((one) => (

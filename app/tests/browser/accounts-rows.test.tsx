@@ -206,7 +206,7 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
           // one account and More, for the pictures
           for (const name of ["one", "more"] as const) {
             await (name === "one"
-              ? router.navigate({ to: "/accounts/$login", params: { login: "claude-ann" } })
+              ? router.navigate({ to: "/accounts/$login", params: { login: "claude-work" } })
               : router.navigate({ to: "/accounts/manage" }));
             await expect
               .poll(() => main().querySelector("[data-one-account], [data-more]"))
@@ -294,6 +294,10 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
           /How it works|Where this login|No lead runs|Sign in again/,
         );
         expect(main().textContent).toContain("Signed in on");
+        // a lead count shows only beside the lead rows it counts (the fixture's login read says 1 lead, its server
+        // list none: the old page said "1 lead" beside "No lead runs on it")
+        const leadRows = main().querySelectorAll('a[href^="/agents/"], a[href^="/hosts/"]').length;
+        if (!leadRows) expect(main().textContent).not.toMatch(/\d+ leads?/);
         expect(main().querySelector("[data-main-action]")).toBeNull();
         await tap(rowOf("Move work here"), "left");
         await expect.poll(() => dialog()?.textContent).toContain("Move work to");
