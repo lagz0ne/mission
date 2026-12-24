@@ -45,7 +45,7 @@ import { setBrief, setChat } from "@/shell/state";
 
 import { askFoot, footAsked } from "./admin";
 import { briefMax, type DoerCommand, type Ran } from "./contract";
-import { awaitingDoer } from "./new-mission";
+import { awaitingDoer, clearDoerWait } from "./new-mission";
 
 // doer-controls (the human, 12-22 15:20: "Options for doer are not on the new dialog"): a mission's doer from its
 // Actions menu, as the human. With a doer: open its chat, its mode, model and effort (each with its value now), stop its
@@ -112,28 +112,37 @@ export function DoerItems(props: {
   onHalt: (agent: string) => void;
 }) {
   const waiting = useData(awaitingDoer, (all) => all[props.project + "/" + props.slug]);
-  const hold = waiting
-    ? "Waiting for confirmation from the doer’s server. No second start will be sent."
-    : "";
+  const hold = () =>
+    waiting?.expired
+      ? "No doer seen. Check the server, then try again"
+      : "Waiting for confirmation from the doer’s server. No second start will be sent.";
   return (
     <DoerOf project={props.project} slug={props.slug}>
       {(doer, server, known) => {
         const mismatch = doer && server !== props.server;
         const off =
+          (!doer && waiting && hold()) ||
           props.off ||
-          (!doer && hold) ||
           (!known
             ? "The doers are not read yet."
             : mismatch
               ? "The doer and lead are on different servers."
               : "");
-        return <DoerMenu {...props} doer={doer} off={off} />;
+        return (
+          <DoerMenu
+            {...props}
+            doer={doer}
+            off={off}
+            release={!doer && waiting?.expired ? waiting.since : undefined}
+          />
+        );
       }}
     </DoerOf>
   );
 }
 
 function DoerMenu(props: {
+  release?: number;
   lead?: string;
   project: string;
   slug: string;
@@ -145,6 +154,8 @@ function DoerMenu(props: {
 }) {
   const key = `${props.project}/${props.slug}`;
   const ask = useRun(askFoot);
+  const clear = useRun(clearDoerWait);
+  const since = props.release;
 
   return (
     <>
@@ -169,6 +180,11 @@ function DoerMenu(props: {
             Start a doer
           </DropdownMenuItem>
         )}
+        {since !== undefined ? (
+          <DropdownMenuItem onClick={() => clear.run({ input: { key, since } })}>
+            Clear wait
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuGroup>
     </>
   );

@@ -1,3 +1,4 @@
+import { makeTestClock } from "@tinkered/core/testing";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
@@ -33,6 +34,7 @@ const actions = (element: HTMLElement) =>
 const open = (
   doer?: DoerGiven,
   more: {
+    clock?: ReturnType<typeof makeTestClock>;
     host?: string;
     refuses?: string;
     calls?: Record<string, () => unknown>;
@@ -52,6 +54,7 @@ const open = (
     ...(more.refuses ? { doerRefuses: more.refuses } : {}),
     ...(more.calls ? { calls: more.calls } : {}),
     ...(more.leadModes ? { leadModes: more.leadModes } : {}),
+    clock: more.clock,
     store: memoryStore(),
   });
 
@@ -617,4 +620,34 @@ test("a far lead going offline closes the remote doer form without starting anyt
 
   await expect.poll(startShown).toBeNull();
   expect(doerRan).toEqual([]);
+});
+
+test("a lost start can be cleared after two minutes without sending another start", async () => {
+  const clock = makeTestClock({ now: Date.now() });
+  const { element, close, doerRan } = await open(undefined, {
+    clock,
+    host: "far",
+    farLeads: { pair: "idle" },
+    refuses: "reply lost",
+  });
+  onTestFinished(close);
+  await startForm(element);
+  startShown()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']")?.focus();
+  await userEvent.keyboard("Check the server");
+  await startGo();
+  await expect.poll(startShown).toBeNull();
+
+  await click(actions(element));
+  await expect.poll(() => menu().textContent).toContain("Waiting for confirmation");
+  await clock.advance(119_999);
+  expect(items()).not.toContain("Clear wait");
+  await clock.advance(1);
+  await expect.poll(items).toContain("No doer seen. Check the server, then try again");
+
+  expect(items()).not.toContain("Start a doer");
+  await click(named(menu(), "Clear wait"));
+  await expect.poll(() => named(menu(), "Clear wait")).toBeUndefined();
+  await click(actions(element));
+  await expect.poll(items).toContain("Start a doer");
+  expect(doerRan).toHaveLength(1);
 });

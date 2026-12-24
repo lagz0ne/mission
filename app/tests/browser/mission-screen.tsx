@@ -6,7 +6,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
-import { createScope, operation, type Scope } from "@tinkered/core";
+import { type Clock, createScope, operation, type Scope } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
@@ -215,6 +215,7 @@ const daemon: Daemon = {
 export async function openMission(
   path: string,
   given: {
+    clock?: Clock.Handle;
     missions: Mission[];
     leads?: Record<string, string>;
     reporters?: object[];
@@ -454,7 +455,8 @@ export async function openMission(
         run: (_, { input }) => {
           doerRan.push(input);
           const refused = given.doerRefuses;
-          if (refused) return { kind: "ran", code: 1, out: "", err: `mission: ${refused}\n` } as const;
+          if (refused)
+            return { kind: "ran", code: 1, out: "", err: `mission: ${refused}\n` } as const;
           return { kind: "ran", code: 0, out: `doer ${input.command} done\n`, err: "" } as const;
         },
       }),
@@ -511,6 +513,7 @@ export async function openMission(
   const answering = given.daemon ?? daemon;
   const backend = paseo({ store, go: () => undefined });
   const starting = createScope({
+    clock: given.clock,
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: slow.peer }),

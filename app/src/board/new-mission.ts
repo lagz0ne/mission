@@ -484,7 +484,13 @@ const doerRefused = operation({
 });
 
 /** An unconfirmed remote start stays check-only across dialog and menu closes. */
-type PendingDoer = { server: string; lead?: string; known: string[] };
+type PendingDoer = {
+  server: string;
+  lead?: string;
+  known: string[];
+  since: number;
+  expired?: boolean;
+};
 
 export const awaitingDoer = data<Readonly<Record<string, PendingDoer | undefined>>>({
   label: "board.awaitingDoer",
@@ -499,7 +505,7 @@ const remoteStarts = resource({
     waiting: awaitingDoer.controller,
     doers: bridge.live.farDoers.where({}),
   },
-  factory: ({ waiting, doers }, { defer }) => {
+  factory: ({ waiting, doers }, { defer, clock, closing }) => {
     const confirm = () => {
       for (const { agent, server, stale } of doers.get()) {
         const key = agent.labels.project + "/" + agent.labels.mission;
@@ -513,8 +519,31 @@ const remoteStarts = resource({
     defer(doers.watch(confirm));
     return (key: string, server: string, lead?: string) => {
       const known = [...doers.get()].map((one) => one.agent.id);
-      waiting.update((now) => ({ ...now, [key]: { server, lead, known } }));
+      const held = { server, lead, known, since: clock.currentTimeMillis() };
+      waiting.update((now) => ({ ...now, [key]: held }));
+
+      // Unlock only the manual escape. A timeout is never a reason to send another command.
+      void clock.sleep(120_000, closing).then(
+        () => {
+          if (waiting.get()[key] === held) {
+            waiting.update((now) => ({ ...now, [key]: { ...held, expired: true } }));
+          }
+        },
+        () => undefined,
+      );
     };
+  },
+});
+
+export const clearDoerWait = operation({
+  label: "board.clearDoerWait",
+  input: z.object({ key: z.string(), since: z.number() }),
+  depends: { waiting: awaitingDoer.controller },
+  run: ({ waiting }, { input: { key, since } }) => {
+    const held = waiting.get()[key];
+    if (held?.expired && held.since === since) {
+      waiting.update((now) => ({ ...now, [key]: undefined }));
+    }
   },
 });
 
@@ -548,7 +577,7 @@ export const doerCommand = operation({
       why: error instanceof Error ? error.message : String(error),
     }));
     const clear = () => {
-      if (held && waiting.get()[key] === held) {
+      if (held && waiting.get()[key]?.since === held.since) {
         waiting.update((now) => ({ ...now, [key]: undefined }));
       }
     };
