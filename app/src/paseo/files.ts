@@ -44,6 +44,15 @@ const listed = z.object({
   ),
 });
 
+// A broken browser link rejects the RPC before the daemon can return a failed answer.
+const readFault = (error: unknown) => {
+  if (!bridge.api.fault.is(error)) throw error;
+  return {
+    kind: "failed",
+    error: error.fault === "link" ? "Paseo is out of reach" : error.message,
+  } as const;
+};
+
 /** Reads a folder: its folders first, then its files, each by name. */
 export const readFolder = operation({
   label: "paseo.files.folder",
@@ -54,9 +63,11 @@ export const readFolder = operation({
     const kept = folders.of({ host, dir, path }).get()?.entries ?? [];
     folders.set({ host, dir, path, state: "reading", entries: kept, error: "" });
 
-    const answer = await call.run({
-      input: { method: "listDirectory", args: [dir, path || "."], server: host || undefined },
-    });
+    const answer = await call
+      .run({
+        input: { method: "listDirectory", args: [dir, path || "."], server: host || undefined },
+      })
+      .catch(readFault);
     if (answer.kind === "failed") {
       folders.set({
         host,
@@ -95,7 +106,9 @@ export const readShown = operation({
     const previous = shown.of({ host, dir, path }).get();
     if (!host) shown.delete({ host, dir, path });
 
-    const answer = await read.run({ input: { dir, path, server: host || undefined } });
+    const answer = await read
+      .run({ input: { dir, path, server: host || undefined } })
+      .catch(readFault);
     if (host && answer.kind === "failed" && previous?.read.kind === "text") {
       shown.set({ ...previous, stale: answer.error });
     } else {

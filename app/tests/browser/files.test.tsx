@@ -15,11 +15,11 @@ import { userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
-import { readFolder, readShown } from "@/paseo/files";
+import { folders, readFolder, readShown } from "@/paseo/files";
 import { FileScreen, FilesScreen } from "@/paseo/files-screen";
 import { readHost } from "@/paseo/hosts";
 
-import { fakeLink, joined } from "./paseo-side";
+import { fakeLink, joining } from "./paseo-side";
 
 import "@/style.css";
 
@@ -121,7 +121,7 @@ const setUp = async (start: string) => {
     [space],
   );
   const backend = paseo({ store: localStorage, go: () => undefined });
-  const live = await joined(fake.link, {
+  const { live, server } = await joining(fake.link, {
     first: () => exits({ store: localStorage }),
     capsules: [backend],
     presets: [preset(backend.daemon, async () => daemon)],
@@ -161,6 +161,7 @@ const setUp = async (start: string) => {
   return {
     asked,
     held,
+    server,
     live,
     element,
     router,
@@ -301,4 +302,29 @@ test("a workspace on another host: its folder and its files are read there, thro
   await expect.poll(() => element.textContent).not.toContain("Stale");
 
   await close();
+});
+
+test("a browser link lost during refresh leaves the remote file and folder visibly stale", async () => {
+  const { live, server, element, close } = await setUp("/workspaces/rw1/files?host=srv-h1");
+  try {
+    await live.run(readHost, { input: { server: "srv-h1" } });
+    await expect.poll(() => names(element)).toContain("README.md");
+    await opens(element, "README.md");
+    const heading = () => element.querySelector("[data-file-doc] h1")?.textContent;
+    await expect.poll(heading).toBe("Site");
+    await server.close();
+    const folder = { host: "srv-h1", dir: "/box/site", path: "" };
+    const input = { ...folder, path: "README.md" };
+    const file = await live.run(readShown, { input });
+    const list = await live.run(readFolder, { input: folder });
+    expect(file).toBe("failed");
+    expect(list.kind).toBe("failed");
+    const kept = live.resolve(folders.of(folder)).get();
+    expect(kept?.state).toBe("failed");
+    expect(kept?.entries.map((one) => one.name)).toContain("README.md");
+    expect(heading()).toBe("Site");
+    await expect.poll(() => element.textContent).toContain("Stale");
+  } finally {
+    await close();
+  }
 });
