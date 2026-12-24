@@ -232,7 +232,7 @@ lifecycle.doer ran writes{}
 lifecycle.goesOn stop writes{}
 lifecycle.goesOn wait writes{}
 lifecycle.program value writes{}
-lifecycle.remoteDoerOff value writes{}
+lifecycle.remoteMission value writes{}
 lifecycle.run failed writes{}
 lifecycle.run ran writes{}
 lifecycle.watch value writes{}

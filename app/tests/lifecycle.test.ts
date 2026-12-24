@@ -446,7 +446,7 @@ echo "$* $APP_MISSION_BIN $MISSION_SELF $MISSION_HUMAN [$PASEO_AGENT_ID]"
   }
 });
 
-test("the server refuses remote doer commands by default, even before the host step", async () => {
+test("remote worktrees are refused and remote doers require opt-in, even before the host step", async () => {
   const dir = mkdtempSync(tmpdir() + "/doer-");
   mkdirSync(dir + "/mission");
   writeFileSync(
@@ -463,6 +463,14 @@ test("the server refuses remote doer commands by default, even before the host s
     const { server, tab } = await joined({ env: { MISSION_LEDGER_DIR: dir, APP_FAR_DOER: flag } });
     try {
       for (const slug of ["away", "early"]) {
+        const worktree = await tab.run(board.api["mission.run"], {
+          input: { ...call, slug, command: "worktree" },
+        });
+        expect(worktree).toMatchObject({
+          kind: "failed",
+          why: expect.stringContaining("another server"),
+        });
+
         for (const command of ["start", "set", "stop"] as const) {
           const input = {
             project: "mission",

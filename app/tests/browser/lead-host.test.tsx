@@ -44,15 +44,33 @@ test("a lead here: the Host is this Paseo's own name, after the Type", async () 
   expect(await screen.read()).toMatchObject({ kind: "listed" });
   await expect.poll(() => screen.texts("dt")).toEqual(["Type", "Host"]);
   expect(screen.texts("dd")).toEqual(["Until done", "home"]);
+  await expect
+    .poll(() => screen.element.querySelector("[data-worktree]")?.textContent)
+    .toContain("Make a worktree");
 });
 
 test("a lead on a linked host: the Host is that host's name, from its live row, with no read of the host", async () => {
   const screen = await open("far", { farLeads: { far: "running" } });
   await expect.poll(() => screen.texts("dd")).toEqual(["Until done", "far"]);
+  await expect.poll(() => screen.element.textContent).toContain("Mission page");
+  expect(screen.element.querySelector("[data-worktree]")).toBeNull();
 });
 
 test("Paseo's hosts not read: no Host, the read says why", async () => {
   const screen = await open("near", { leads: { near: "running" } });
-  expect(await screen.read()).toEqual({ kind: "failed", error: expect.stringMatching(/listHosts/) });
+  expect(await screen.read()).toEqual({
+    kind: "failed",
+    error: expect.stringMatching(/listHosts/),
+  });
   expect(screen.texts("dt")).toEqual(["Type"]);
+});
+
+test("a ledger host keeps the Home worktree action hidden while the linked lead is away", async () => {
+  const screen = await openMission("/m/mission/away", {
+    missions: [{ ...mission("away", [leg("build", "now")]), host: "Away" }],
+  });
+  onTestFinished(() => screen.close());
+  await act(() => screen.tab.run(setChat, { input: false }));
+  await expect.poll(() => screen.element.textContent).toContain("Mission page");
+  expect(screen.element.querySelector("[data-worktree]")).toBeNull();
 });

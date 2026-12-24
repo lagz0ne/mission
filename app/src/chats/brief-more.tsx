@@ -43,6 +43,18 @@ function Unread({ link, reading }: { link: boolean; reading: boolean }) {
 
 /** The worktree row, for a project with worktrees in the config; nothing for the others. */
 function WorktreeRow(key: Key) {
+  const { project, slug } = key;
+  const host = useData(board.live.missions.of({ project, slug }))?.host;
+  const leads = useResource(leadOf);
+  const far = useData(bridge.live.farLeads.where({}));
+  // The host step can precede its live row, or arrive after it. This button only acts on Home.
+  const away = useData(agents, (list) => {
+    if (host) return true;
+    const pick = leads.of({ project, slug, agents: list, far, reach: "on" });
+    if (pick.kind === "many") return pick.leads.some((lead) => lead.server !== "");
+    return Boolean(leads.farOf(pick));
+  });
+
   // the last answer stays while the next one is on its way (reading): a read again shows that it reads
   const now = useData(missionPageOf(key));
   const shown = useDeferredValue(now);
@@ -52,7 +64,7 @@ function WorktreeRow(key: Key) {
     case "unread":
       return <Unread link={got.link} reading={reading} />;
     case "read":
-      return got.worktree === "off" ? null : (
+      return got.worktree === "off" || (away && got.worktree === "none") ? null : (
         <Worktree project={key.project} slug={key.slug} state={got.worktree} branch={got.branch} />
       );
   }
