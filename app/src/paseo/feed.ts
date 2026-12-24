@@ -488,12 +488,15 @@ const following = resource({
           }
 
           // a line that comes back the same keeps its row: no write, so its readers and React keep it; only the lines
-          // the page lost go
+          // the page lost go. The rest land in one write with one copy of the cell (setMany, Core ADR 0211): a first
+          // page is up to 400 lines.
+          const changed: Line[] = [];
           shown.forEach((line, at) => {
             const old = was.get(line.id);
             if (old && feed.same(old, line)) shown[at] = old;
-            else lines.set(line);
+            else changed.push(line);
           });
+          if (changed.length) lines.setMany(changed);
 
           const now = new Set(shown.map((line) => line.id));
           for (const id of was.keys()) if (!now.has(id)) lines.delete({ agent, id });
@@ -708,8 +711,9 @@ const following = resource({
           )
           .map(lineOf);
         shown.unshift(...made);
+        // one write with one copy of the cell for the whole page (setMany, Core ADR 0211)
         const wrote = feed.together(() => {
-          for (const line of made) lines.set(line);
+          if (made.length) lines.setMany(made);
         });
         cap += made.length;
         older = page.hasOlder && made.length > 0;
