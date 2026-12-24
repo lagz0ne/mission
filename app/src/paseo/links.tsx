@@ -318,17 +318,15 @@ export const paseoLinks = resource({
       return null;
     };
 
-    /** Prefer the linked lead or doer, or its host's view. The chat list may already
-     * know a routed agent before either of those rows arrives. */
+    /** Wait for the linked workspace. Home can have an unrelated agent with the same id. */
     const agentOf = (id: string, host: string) => {
-      const known = agents.get().find((agent) => agent.id === id);
-      if (!host) return known;
+      if (!host) return agents.get().find((agent) => agent.id === id);
 
       const lead = [...leads.get(), ...doers.get()].find(
         (one) => one.server === host && one.agent.id === id,
       );
       const theirs = Object.hasOwn(views.get(), host) ? (views.get()[host]?.agents ?? []) : [];
-      return lead?.agent ?? theirs.find((agent) => agent.id === id) ?? known;
+      return lead?.agent ?? theirs.find((agent) => agent.id === id);
     };
 
     /**

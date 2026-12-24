@@ -48,16 +48,17 @@ async function tab() {
     .set([
       agent("a1", "/repo/w1", "w1"),
       agent("a2", "/repo/w2", "w2"),
-      agent("a3", "/far/w3", "w3"),
+      agent("a3", "/home/other", "wrong"),
+      agent("missing", "/home/other", "wrong"),
     ]);
-  live.controller(homes).set({ a3: "far", h1: "far" });
+  live.controller(homes).set({ a3: "far", h1: "far", missing: "far" });
   live.controller(hostViews).set({
     far: {
       state: "done",
       read: true,
       out: false,
       workspaces: [],
-      agents: [agent("h1", "/far/w4", "w4")],
+      agents: [agent("a3", "/far/w3", "w3"), agent("h1", "/far/w4", "w4")],
       error: "",
     },
   });
@@ -243,6 +244,12 @@ test("a file an agent names opens beside its chat, at its line; one outside it s
 
   expect(place("./src/a.ts")).toEqual(file(0));
   expect(place("src/a.ts:3:7")).toEqual(file(3));
+
+  // No workspace on that host yet, even if Home has this id.
+  expect(place("src/a.ts", "missing")).toEqual({
+    kind: "none",
+    note: "no workspace to open it in",
+  });
 
   // an agent on another host: its host goes with the file
   expect(place("src/a.ts", "a3")).toEqual({

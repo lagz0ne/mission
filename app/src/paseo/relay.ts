@@ -36,13 +36,19 @@ const watches = new Set([
   "observePluginRpc",
 ]);
 
-// The files, images and diffs of the agent's checkout. Gallery and settings
+// Agent files and project reads belong to the checkout. Gallery and settings
 // requests still belong to the daemon that supplied the plugin.
 const genuiReads = new Set([
   "genui.load_data",
   "genui.load_image",
+  "genui.load_audio",
   "genui.project_changes",
   "genui.project_patches",
+  "genui.project_commits",
+  "genui.project_pull_request",
+  "genui.project_threads",
+  "genui.project_environments",
+  "genui.project_environment",
 ]);
 
 /**
