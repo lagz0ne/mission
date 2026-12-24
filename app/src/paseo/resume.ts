@@ -50,7 +50,8 @@ export const loadArchived = operation({
   input: z.object({ search: z.string() }),
   depends: { readFault, call: bridge.api["daemon.call"], shelf: shelf.controller },
   run: async ({ readFault, call, shelf }, { input: { search } }) => {
-    shelf.set({ ...shelf.get(), state: "loading", error: "" });
+    const mine: Shelf = { ...shelf.get(), state: "loading", error: "" };
+    shelf.set(mine);
     const answer = await call
       .run({
         input: {
@@ -66,6 +67,9 @@ export const loadArchived = operation({
         },
       })
       .catch(readFault);
+    // a newer search began while the daemon read: this answer is old
+    if (shelf.get() !== mine) return { kind: "stale" } as const;
+
     if (answer.kind === "failed") {
       shelf.set({ state: "failed", entries: [], more: false, error: answer.error });
       return answer;

@@ -407,7 +407,7 @@ paseo.agent.rename exits{done,failed} faults{} reads{} writes{} calls{paseo.chat
 paseo.agent.resume exits{failed,resumed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.archived.get} writes{paseo.archived.set} calls{paseo.bridge.api/daemon.call} uses{} needs{await,given} tables{} tree{paseo.bridge.api/daemon.call if .filter} own{1} depth{1} reach{1} weight{1}
 paseo.agent.rewind exits{failed,rewound} faults{} reads{} writes{} calls{paseo.chat.agentCall} uses{} needs{await} tables{} tree{paseo.chat.agentCall switch(case case(?:(??)))} own{3} depth{2} reach{2} weight{4}
 paseo.agents.hold exits{value} faults{} reads{paseo.agents.get} writes{paseo.agents.held.set} calls{} uses{} needs{} tables{} tree{.map} own{0} depth{1} reach{0} weight{0}
-paseo.archived.load exits{failed,listed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.archived.get} writes{paseo.archived.set} calls{paseo.bridge.api/daemon.call} uses{paseo.fault} needs{await,given} tables{} tree{paseo.bridge.api/daemon.call ?: if .map(?? ?? ??)} own{2} depth{1} reach{1} weight{2}
+paseo.archived.load exits{failed,listed,stale} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.archived.get} writes{paseo.archived.set} calls{paseo.bridge.api/daemon.call} uses{paseo.fault} needs{await,given} tables{} tree{paseo.bridge.api/daemon.call ?: if if .map(?? ?? ??)} own{3} depth{1} reach{1} weight{3}
 paseo.attachment exits{value} faults{} reads{} writes{} calls{gate.signedIn} uses{gate.password,paseo.server.link} needs{await,given,tag:?} tables{} tree{||(gate.signedIn ??) ?? || if .catch if} own{4} depth{1} reach{1} weight{6}
 paseo.changes.fold exits{failed,folded,read,refused} faults{} reads{paseo.changes.mode.get,paseo.changes.shown.get} writes{paseo.changes.shown.set} calls{paseo.changes.read} uses{} needs{await} tables{} tree{.filter ?: if paseo.changes.read} own{2} depth{2} reach{2} weight{6}
 paseo.changes.read exits{failed,read,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.changes.mode.set,paseo.changes.set} calls{paseo.bridge.api/daemon.call} uses{paseo.fault} needs{await,given} tables{} tree{paseo.bridge.api/daemon.call if ?:(??) || if .map(?? .flatMap)} own{4} depth{2} reach{1} weight{4}
@@ -1146,4 +1146,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{251} lines{59579}
+outside tests files{251} lines{59599}
