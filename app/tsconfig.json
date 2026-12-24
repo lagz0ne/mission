@@ -15,5 +15,5 @@
     "types": ["bun"],
     "paths": { "~/*": ["./tinker/*"], "@/*": ["./src/*"], "@repo/*": ["../*"], "@tinkered/core": ["./node_modules/@tinkered/core/dist/index.d.mts"] }
   },
-  "include": ["src", "cmds", "tinker", "tests", "scripts"]
+  "include": ["preview", "src", "cmds", "tinker", "tests", "scripts"]
 }

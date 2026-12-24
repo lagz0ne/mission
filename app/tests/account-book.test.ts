@@ -23,6 +23,8 @@ import { accountBook, seenWrite } from "@/paseo/account-book.server";
 import type { Login, LoginBook } from "@/paseo/account-contract";
 import { loginBook, readLogins } from "@/paseo/account-logins";
 import { link, paseoServer } from "@/paseo/bridge.server";
+import { readUses } from "@/paseo/mission-uses";
+import { missionUses } from "@/paseo/mission-uses.server";
 import { daemonEnv, fsModule } from "@/paseo/own.server";
 import { readProfiles } from "@/paseo/profiles";
 
@@ -33,7 +35,7 @@ import { fakeLink, joined, loginsNow, serverSide, tabSide } from "./browser/pase
 
 const now = Date.parse("2026-12-21T12:00:00Z");
 
-/** A usage report of Paseo's for one Claude account, `used` % into its session window; its label must never show. */
+/** A usage report of Paseo's for one Claude account, `used` % into its session window; its label stays private on the original pages. */
 function report(account: string, used: number, status: "available" | "expired" = "available") {
   return {
     id: `claude:${account}`,
@@ -78,7 +80,11 @@ type Server = {
 const hex = (secret: string) => createHash("sha256").update(secret).digest("hex").slice(0, 12);
 
 /** A daemon with linked hosts: `world` has each server by id; this daemon is "home". */
-async function side(build: (root: string) => Record<string, Server>, hosts: unknown[]) {
+async function side(
+  build: (root: string) => Record<string, Server>,
+  hosts: unknown[],
+  preview = false,
+) {
   const root = mkdtempSync(`${tmpdir()}/book-`);
   const world = build(root);
   // a server that hangs answers when the test ends, so the scope can close
@@ -136,7 +142,10 @@ async function side(build: (root: string) => Record<string, Server>, hosts: unkn
     clock,
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
-      paseoServer({ url: "ws://test/ws" }),
+      paseoServer({
+        url: "ws://test/ws",
+        env: preview ? { APP_ONE_PLACE: "1", APP_STATE_DIR: root, HOME: root } : {},
+      }),
       missionPage({
         env: { HOME: root, MISSION_CONFIG: `${root}/config.json` },
         ledgers: `${root}/ledgers`,
@@ -511,6 +520,14 @@ test("a tab reads the logins through the server, and says so when the connection
     const failed = { kind: "failed", error: "Connection lost. Refresh to try again." };
     expect(await lost.run(readLogins, { input: {} })).toEqual(failed);
     expect(lost.resolve(loginBook)).toEqual(failed);
+    const input = { project: "market", mission: "orders" };
+    expect(await lost.run(readUses, { input })).toEqual({
+      project: "market",
+      missions: [],
+      tools: [],
+      unreachable: [],
+      error: "Couldn’t read this mission.",
+    });
   } finally {
     await live.close();
     await lost.close();
@@ -926,6 +943,35 @@ test("a login read that ends after a newer one is not kept: the newest read wins
   }
 });
 
+test("opening the overview can neither cancel nor replace an in-flight management read", async () => {
+  const first = () => exits({ file: process.env.TINKER_EXITS });
+  const live = await joined(fakeLink([]).link, { first, capsules: [] });
+  const setup: LoginBook = { kind: "read", logins: [], servers: [], note: "setup" };
+  const overview: LoginBook = { ...setup, note: "overview" };
+  const waiting = Promise.withResolvers<void>();
+
+  try {
+    loginsNow.reads = 0;
+    loginsNow.book = setup;
+    loginsNow.wait = () => waiting.promise;
+    const pending = live.run(readLogins, { input: {} });
+    while (loginsNow.reads === 0) await new Promise((tick) => setTimeout(tick, 5));
+
+    loginsNow.wait = async () => undefined;
+    loginsNow.book = overview;
+    expect(await live.run(readLogins, { input: { overview: true } })).toEqual(overview);
+
+    waiting.resolve();
+    await pending;
+    expect(live.resolve(loginBook)).toEqual(setup);
+  } finally {
+    waiting.resolve();
+    loginsNow.wait = async () => undefined;
+    loginsNow.reads = 0;
+    await live.close();
+  }
+});
+
 test("one refresh reads the logins once: a profile read reads them, a fresh one reads them alone", async () => {
   const first = () => exits({ file: process.env.TINKER_EXITS });
   const answers: Record<string, unknown> = {
@@ -962,5 +1008,252 @@ test("one refresh reads the logins once: a profile read reads them, a fresh one 
   } finally {
     loginsNow.reads = 0;
     await live.close();
+  }
+});
+
+function sample(root: string, state: string): Record<string, Server> {
+  const email = "ann@example.com";
+  const old = state === "old";
+  const shared = state === "shared";
+  const readAt = old ? "2026-12-19T12:00:00Z" : "2026-12-21T11:48:00Z";
+  const observed = {
+    ...report("personal", 37),
+    account: { label: email },
+    fetchedAt: "2026-12-21T11:59:00Z",
+    report: {
+      status: "available",
+      observedAt: readAt,
+      windows: [
+        { remainingPct: 63, resetsAt: old ? "2026-12-19T16:00:00Z" : "2026-12-21T16:00:00Z" },
+        { usedPct: 12, resetsAt: "2026-12-25T13:00:00Z" },
+      ],
+    },
+  };
+  mkdirSync(root + "/.codex");
+  const claim = Buffer.from(JSON.stringify({ email })).toString("base64url");
+  writeFileSync(
+    root + "/.codex/auth.json",
+    JSON.stringify({ tokens: { id_token: "fake." + claim + ".fixture" } }),
+  );
+  writeFileSync(root + "/.claude.json", JSON.stringify({ oauthAccount: { emailAddress: email } }));
+
+  mkdirSync(root + "/.config/gh", { recursive: true });
+  writeFileSync(
+    root + "/.config/gh/hosts.yml",
+    "github.com:\n  user: ann\n  users:\n    ANN:\n      oauth_token: never-show\n",
+  );
+  const code = {
+    ...observed,
+    sourceId: "codex",
+    id: "codex:personal",
+    report: { status: "available", windows: [{ usedPct: 53 }] },
+  };
+  const home: Server = {
+    entries: [
+      { provider: "claude" },
+      { provider: "codex" },
+      { provider: "kept", label: "Studio" },
+      { provider: "empty", label: "Empty" },
+    ],
+    providers: {
+      kept: { extends: "claude", env: { CLAUDE_CONFIG_DIR: root + "/kept" } },
+      empty: { extends: "claude" },
+    },
+    agents: [],
+    reports: {},
+    whole: [observed, code],
+  };
+
+  const failure =
+    state === "failed" ? { why: "request failed: status 403", at: "2026-12-21T11:59:00Z" } : null;
+  const at = old ? readAt : "2026-12-21T11:52:00Z";
+  const windows = [
+    { id: "week", status: "ok", usedPct: 7, resetsAt: "" },
+    { id: "day", status: "ok", usedPct: 19, resetsAt: old ? "2026-12-20T10:00:00Z" : "" },
+  ];
+  if (state !== "unknown") {
+    writeFileSync(
+      root + "/account-probes.json",
+      JSON.stringify({
+        probes: [{ key: "tok:" + hex("tok-test-2"), at, windows, failed: failure }],
+      }),
+    );
+  }
+
+  if (shared) {
+    home.entries.push({ provider: "extra" });
+    home.providers.extra = { extends: "claude", env: { CLAUDE_CONFIG_DIR: root } };
+  }
+  const host: Server = {
+    entries: [{ provider: "claude" }, { provider: "other", label: "Remote" }],
+    providers: { other: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-2" } } },
+    agents: [{ id: "lead", provider: "claude" }],
+    reports: { lead: [{ ...report("a".repeat(64), 72), account: { label: "ANN@example.com" } }] },
+  };
+  return { home, host };
+}
+
+for (const state of ["normal", "old", "unknown", "shared", "failed"]) {
+  test("read-only sign-ins and room on the list — " + state, async () => {
+    const made = await side(
+      (root) => sample(root, state),
+      state === "shared" ? [online("host")] : [],
+      true,
+    );
+    try {
+      const read = await made.scope.run(accountBook, { input: {} });
+      expect(read.logins.map((one) => one.name)).toEqual([
+        "ann@example.com",
+        "ann@example.com",
+        "Studio",
+      ]);
+      expect(read.github).toEqual(["@ann"]);
+      expect(JSON.stringify(read)).not.toMatch(
+        /tok-test|never-show|fake\.|Empty|personal|id_token/,
+      );
+      expect(readdirSync(made.root)).not.toContain("account-logins.json");
+
+      expect(read.logins).toMatchObject([
+        {
+          room: { left: 63, at: state === "old" ? "2026-12-19T12:00:00Z" : "2026-12-21T11:48:00Z" },
+        },
+        { room: { left: 47 } },
+        { room: { left: state === "unknown" ? null : 81 } },
+      ]);
+      expect(read.logins.map((one) => one.places.length)).toEqual(
+        state === "shared" ? [3, 1, 2] : [1, 1, 1],
+      );
+      expect(Boolean(read.logins[2]?.room.failed)).toBe(state === "failed");
+
+      expect(
+        made.calls.every((call) =>
+          / (listHosts|getLastServerInfoMessage|getProvidersSnapshot|getDaemonConfig|fetchAgents|listUsageReports)$/.test(
+            call,
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      await made.close();
+    }
+  });
+}
+
+test("mission uses only its labelled agents, a project groups missions across hosts without mistaking local gh for a project login", async () => {
+  const made = await side(
+    (root) => {
+      const { home, host } = sample(root, "shared");
+      if (!home || !host) throw Error("incomplete fixture");
+      const labels = { project: "market", mission: "orders", role: "lead" };
+
+      home.agents.push(
+        { id: "lead", provider: "claude", labels },
+        { id: "old", provider: "kept", labels, status: "closed" },
+        { id: "other", provider: "kept", labels: { ...labels, mission: "stock" } },
+        { id: "chat", provider: "claude" },
+      );
+      // A linked daemon can mirror the home lead. Count that lead once.
+      host.agents = [
+        { id: "lead", provider: "claude", labels: { ...labels, role: "doer" } },
+        { id: "lead", provider: "claude", labels },
+      ];
+      return { home, host };
+    },
+    [online("host"), { ...online("away", "Away"), status: "offline" }],
+    true,
+  );
+  try {
+    writeFileSync(
+      made.root + "/config.json",
+      JSON.stringify({
+        workTools: {
+          market: [
+            { name: "gh", account: "orchard", check: "never-run" },
+            { name: "Bun", check: "private-check" },
+          ],
+        },
+      }),
+    );
+    const input = { project: "market" };
+    const got = await made.scope.run(missionUses, { input: { ...input, mission: "orders" } });
+    expect(got.missions).toMatchObject([
+      {
+        mission: "orders",
+        agents: [
+          {
+            role: "lead",
+            server: "home",
+            service: "claude",
+            login: "ann@example.com",
+            room: { left: 63 },
+          },
+          { role: "doer", server: "host", service: "claude", login: "ann@example.com" },
+        ],
+      },
+    ]);
+    expect(got.unreachable).toEqual(["Away"]);
+    expect(got.tools).toEqual([{ name: "gh", account: "orchard" }, { name: "Bun" }]);
+    expect(JSON.stringify(got)).not.toMatch(/never-run|private-check|@ann|tok-test/);
+
+    const project = await made.scope.run(missionUses, { input });
+    expect(project.missions.map((row) => row.mission)).toEqual(["orders", "stock"]);
+    expect(project.missions[1]?.agents[0]?.login).toBe("Studio");
+    expect(
+      made.calls.every((call) =>
+        / (listHosts|getLastServerInfoMessage|getProvidersSnapshot|getDaemonConfig|fetchAgents|listUsageReports)$/.test(
+          call,
+        ),
+      ),
+    ).toBe(true);
+    expect(readdirSync(made.root)).not.toContain("account-logins.json");
+  } finally {
+    await made.close();
+  }
+});
+
+test("mission inventory is off by default and makes no call", async () => {
+  const made = await side(world, []);
+  try {
+    const got = await made.scope.run(missionUses, { input: { project: "market" } });
+    expect(got.error).toBeTruthy();
+    expect(made.calls).toEqual([]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a profile label alone is neither a login nor an assignment, but remains available for setup", async () => {
+  const made = await side(
+    (root) => {
+      const world = sample(root, "unknown");
+      if (!world.home) throw Error("missing home");
+      world.home.agents.push({
+        id: "new",
+        provider: "empty",
+        labels: { project: "Market", mission: "Orders", role: "lead" },
+      });
+      return world;
+    },
+    [],
+    true,
+  );
+  try {
+    const read = await made.scope.run(accountBook, { input: {} });
+    expect(read.logins.some((row) => row.places.some((place) => place.provider === "empty"))).toBe(
+      false,
+    );
+
+    const setup = await made.scope.run(accountBook, { input: { management: true } });
+    expect(setup.logins.some((row) => row.places.some((place) => place.provider === "empty"))).toBe(
+      true,
+    );
+
+    const uses = await made.scope.run(missionUses, {
+      input: { project: "Market", mission: "Orders" },
+    });
+    expect(uses.missions[0]?.agents[0]?.login).toBeNull();
+    expect(uses.missions[0]?.agents[0]?.room).toBeNull();
+    expect(readdirSync(made.root)).not.toContain("account-logins.json");
+  } finally {
+    await made.close();
   }
 });

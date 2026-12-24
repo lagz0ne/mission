@@ -25,6 +25,27 @@ import { retireAsk, type AccountRetired } from "./account-retire-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farDoers, farLeads, farReach } from "./far";
 
+export type MissionUses = {
+  project: string;
+  missions: {
+    mission: string;
+    agents: {
+      role: "lead" | "doer";
+      id: string;
+      server: string;
+      serverName: string;
+      service: string;
+      login: string | null;
+      model: string | null;
+      running: boolean;
+      room: { left: number | null; at: string; failed: boolean; resetsAt?: string } | null;
+    }[];
+  }[];
+  tools: { name: string; account?: string }[];
+  unreachable: string[];
+  error: string;
+};
+
 // Paseo through Mission's server: the server holds the one daemon connection; a tab reads what it
 // mirrors and calls what it needs. No daemon client in the page for these.
 
@@ -156,7 +177,15 @@ export const firstItems = 80;
  * Paseo, live: its agents, its workspaces and their labels, whether it is in reach, and the linked hosts' leads and doers,
  * served to each tab that reads them.
  */
-export const paseoLive = remoteData({ agents, reach: daemonReach, workspaces, labels, farLeads, farDoers, farReach });
+export const paseoLive = remoteData({
+  agents,
+  reach: daemonReach,
+  workspaces,
+  labels,
+  farLeads,
+  farDoers,
+  farReach,
+});
 
 /** A message to an agent: sent, or why not. */
 export const sent = z.union([
@@ -394,10 +423,20 @@ export const paseoApi = rpc({
   },
   "engines.read": { input: z.object({}), output: z.custom<EnginesRead>() },
   "engines.set": { input: enginesChange, output: z.custom<EnginesSaved>() },
-  "accounts.book": { input: z.object({}), output: z.custom<LoginsRead>() },
+  "accounts.book": {
+    input: z.object({ management: z.optional(z.boolean()) }),
+    output: z.custom<LoginsRead>(),
+  },
   "accounts.probe": { input: probeAsk, output: z.custom<ProbeAnswer>() },
   "accounts.add": { input: accountAdd, output: z.custom<AccountAdded>() },
   "accounts.work": { input: workAsk, output: z.custom<WorkRead>() },
+  "missions.uses": {
+    input: z.object({
+      project: z.string().check(z.minLength(1)),
+      mission: z.optional(z.string().check(z.minLength(1))),
+    }),
+    output: z.custom<MissionUses>(),
+  },
   "accounts.move": { input: moveAsk, output: z.custom<AccountMoved>() },
   "accounts.retire": { input: retireAsk, output: z.custom<AccountRetired>() },
   "harness.read": { input: z.object({}), output: z.custom<HarnessRead>() },

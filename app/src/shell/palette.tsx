@@ -14,6 +14,7 @@ import {
 import { PluginCommands } from "@/paseo/commands";
 
 import { KeyCaps } from "./keys";
+import { onePlace } from "./one-place";
 import { palette, setKeySheet, setPalette, toggleTheme } from "./state";
 
 const places = [
@@ -22,7 +23,7 @@ const places = [
   { to: "/agents", label: "Agents" },
   { to: "/workspaces", label: "Workspaces" },
   { to: "/accounts", label: "Accounts" },
-  { to: "/harnesses", label: "Harnesses" },
+  ...(onePlace ? [] : ([{ to: "/harnesses", label: "Harnesses" }] as const)),
   { to: "/settings", label: "Settings" },
 ] as const;
 

@@ -5,7 +5,14 @@
  */
 const metafiles = Bun.argv.slice(2);
 
-const test = [/@tinkered\/core\/dist\/testing\./, /\.testing\.tsx?$/];
+// The separately built Accounts preview contains fictional logins and simulated actions.
+const test = [
+  /(?:^|\/)src\/paseo\/one-(?:fixtures|place|missions|move|add|strategy)\.tsx?$/,
+  /(?:^|\/)preview\/preview\.tsx$/,
+  /@tinkered\/core\/dist\/testing\./,
+  /\.testing\.tsx?$/,
+];
+
 let leaks = 0;
 
 for (const metafile of metafiles) {

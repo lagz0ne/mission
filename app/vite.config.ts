@@ -66,7 +66,16 @@ const stamp = new Date().toISOString().slice(0, 16).replaceAll("-", ".").replace
 
 const missionBuild: Plugin = {
   name: "mission:build",
-  transformIndexHtml: { order: "pre", handler: (html) => html.replaceAll("%MISSION_BUILD%", stamp) },
+  transformIndexHtml: {
+    order: "pre",
+    handler(html, context) {
+      const page = html.replaceAll("%MISSION_BUILD%", stamp);
+      // Dev serves its own shell. Production selects at server start (cmds/pages.ts).
+      return context.server && process.env.APP_ONE_PLACE === "1"
+        ? page.replace("<html ", '<html data-one-place="1" ')
+        : page;
+    },
+  },
 };
 
 /**

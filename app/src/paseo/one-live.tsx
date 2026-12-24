@@ -1,0 +1,313 @@
+import { Link } from "@tanstack/react-router";
+import { resource } from "@tinkered/core";
+import { useData, useResource } from "@tinkered/react";
+import { ArrowLeft, CircleDot, Folder, Laptop, Wrench, type LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { board } from "@/board";
+import { groupsOf } from "@/board/order";
+import { projectList } from "@/board/project-list";
+
+import type { LoginsRead } from "./account-contract";
+import { bridge } from "./bridge";
+import type { MissionUses } from "./contract";
+import type { FarHost, FarLead } from "./far";
+import { hostRead } from "./lead-of";
+import { Reading, ReadAccounts, vendors } from "./one-read";
+import { Vendor } from "./one-service";
+
+const row = "flex min-h-12 items-center gap-3 px-4 py-2.5 text-sm";
+const icon = "size-5 shrink-0 text-muted-foreground";
+const group = "divide-y overflow-hidden rounded-xl border bg-card";
+const title = "text-xl font-semibold tracking-tight";
+const quiet = "text-xs text-muted-foreground";
+
+const link =
+  "rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground";
+
+function Column({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-xl px-4 pt-3 pb-8 sm:px-6 sm:pt-6">{children}</div>
+    </div>
+  );
+}
+
+type Roster = {
+  hosts: Readonly<Record<string, FarHost>>;
+  far: readonly FarLead[];
+  failed: readonly string[];
+};
+
+// The ledger survives a lost link, even after a restart with no mirrored agents yet.
+const lastHost = resource({
+  label: "missions.uses.lastHost",
+  depends: { hostRead },
+  factory:
+    ({ hostRead }) =>
+    (roster: Roster, project: string, slug: string, host?: string) => {
+      const where = hostRead.run({ input: { host, hosts: roster.hosts } });
+      if (
+        host &&
+        (!where.read || roster.failed.includes(where.server ?? "") || roster.failed.includes(host))
+      ) {
+        return host;
+      }
+      return roster.far.find(
+        ({ agent, stale, server }) =>
+          (stale || roster.failed.includes(server)) &&
+          agent.labels.project === project &&
+          agent.labels.mission === slug,
+      )?.host;
+    },
+});
+
+function Projects({ failed }: { failed: readonly string[] }) {
+  const { all } = useData(groupsOf({}));
+  const projects = useData(projectList);
+  const lastPlace = useResource(lastHost);
+
+  const rows = useData(board.live.missions.where({}));
+  const hosts = useData(bridge.live.farReach);
+  const leads = useData(bridge.live.farLeads.where({}));
+  const doers = useData(bridge.live.farDoers.where({}));
+
+  const roster = { hosts, far: [...leads, ...doers], failed };
+  const ledger = new Map([...rows].map((one) => [one.project + "/" + one.slug, one.host]));
+
+  const names = new Map(all.map((one) => [one.project, one.missions]));
+  for (const name of projects.names) if (!names.has(name)) names.set(name, []);
+  return (
+    <>
+      <h2 className={"mt-5 mb-3 " + title}>Projects</h2>
+      {[...names].map(([project, missions]) => (
+        <section className={group + " mb-3"} key={project}>
+          <h3 className="flex min-h-12 items-center gap-3 px-4 py-2 font-medium wrap-anywhere">
+            <Folder className="size-5 shrink-0" />
+            {project}
+          </h3>
+          {missions.map((slug) => {
+            const last = lastPlace(roster, project, slug, ledger.get(project + "/" + slug));
+            return (
+              <Link
+                key={slug}
+                to="/accounts/$project/$slug"
+                preload={false}
+                params={{ project, slug }}
+                className={row + " hover:bg-muted/60"}
+              >
+                <CircleDot className={icon} />
+                <span className="min-w-0 flex-1 wrap-anywhere">{slug}</span>
+                {last && <span className={quiet}>Last known</span>}
+              </Link>
+            );
+          })}
+        </section>
+      ))}
+      {projects.state === "failed" && <p className={quiet}>Couldn’t read all projects.</p>}
+      {!names.size && projects.state === "done" && <p>No projects.</p>}
+    </>
+  );
+}
+
+export function OneLive({ book }: { book: LoginsRead | undefined }) {
+  const accounts = () => {
+    if (!book) return <p>Loading accounts…</p>;
+    if (book.kind === "failed") return <p>Couldn’t read accounts.</p>;
+    return <ReadAccounts book={book} />;
+  };
+  const failed =
+    book?.kind === "read"
+      ? book.servers.filter((one) => one.note).flatMap((one) => [one.server, one.name])
+      : [];
+
+  return (
+    <Column>
+      <h1 className={title + " mb-4"}>Accounts</h1>
+      {accounts()}
+      <Projects failed={failed} />
+      <nav className="mt-4 flex flex-wrap justify-center gap-2" aria-label="Account settings">
+        <Link className={link} preload={false} to="/accounts/manage">
+          Manage accounts
+        </Link>
+        <Link className={link} preload={false} to="/harnesses">
+          Harnesses
+        </Link>
+      </nav>
+    </Column>
+  );
+}
+
+type Assignment = MissionUses["missions"][number]["agents"][number];
+
+function Role({ agent, label, last }: { agent: Assignment; label: string; last: boolean }) {
+  const vendor = vendors[agent.service] ?? agent.service;
+  const name = (
+    <>
+      <span className="block font-medium">
+        {label} · {vendor}
+      </span>
+      <span className={quiet}>
+        {[agent.login ?? "Login not known", agent.model].filter(Boolean).join(" · ")}
+      </span>
+    </>
+  );
+  const room = agent.room;
+  return (
+    <div className={row}>
+      <Vendor name={vendor} />
+      {last || !room ? (
+        <>
+          <span className="min-w-0 flex-1 wrap-anywhere">{name}</span>
+          <span className={quiet}>{last ? "Last known" : "Not known"}</span>
+        </>
+      ) : (
+        <Reading
+          name={name}
+          room={{
+            ...room,
+            source: "usage",
+            resetsAt: room.resetsAt ?? "",
+            failed: room.failed ? { why: "failed", at: room.at } : undefined,
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Item({
+  mark: Mark,
+  name,
+  detail,
+  value,
+}: {
+  mark: LucideIcon;
+  name: string;
+  detail?: string;
+  value?: string;
+}) {
+  return (
+    <div className={row}>
+      <Mark className={icon} />
+      <span className="min-w-0 flex-1 wrap-anywhere">
+        {name}
+        {detail && <span className={"block " + quiet}>{detail}</span>}
+      </span>
+      {value && <span className={quiet}>{value}</span>}
+    </div>
+  );
+}
+
+export function OneMission({
+  project,
+  slug,
+  usage,
+}: {
+  project: string;
+  slug: string;
+  usage: MissionUses;
+}) {
+  const lastPlace = useResource(lastHost);
+  const mission = useData(board.live.missions.of({ project, slug }));
+  const hosts = useData(bridge.live.farReach);
+  const far = [
+    ...useData(bridge.live.farLeads.where({})),
+    ...useData(bridge.live.farDoers.where({})),
+  ];
+
+  const last = lastPlace({ hosts, far, failed: usage.unreachable }, project, slug, mission?.host);
+  const agents = usage.missions.find((one) => one.mission === slug)?.agents ?? [];
+  const stale = far.filter(
+    (one) =>
+      one.stale &&
+      one.agent.status !== "closed" &&
+      one.agent.labels.project === project &&
+      one.agent.labels.mission === slug &&
+      !agents.some((a) => a.id === one.agent.id && a.role === one.agent.labels.role),
+  );
+
+  const previous: Assignment[] = stale.map(({ agent, host, server }) => ({
+    id: agent.id,
+    role: agent.labels.role === "lead" ? "lead" : "doer",
+    server,
+    serverName: host,
+    service: agent.provider,
+    login: null,
+    model: agent.model,
+    running: false,
+    room: null,
+  }));
+
+  const roster = [...agents, ...previous];
+  const machines = new Set(roster.map((one) => one.serverName));
+  if (last) machines.add(last);
+  const roles = (role: "lead" | "doer", label: string) => {
+    const found = roster.filter((one) => one.role === role);
+    if (!found.length) return <Item mark={CircleDot} name={label} value="Not known" />;
+    return found.map((one, index) => (
+      <Role
+        key={one.server + "/" + one.id}
+        agent={one}
+        label={index ? label + " " + (index + 1) : label}
+        last={previous.includes(one) || one.serverName === last}
+      />
+    ));
+  };
+
+  const services = usage.tools.filter((one) => one.account);
+  const tools = usage.tools.filter((one) => !one.account);
+
+  return (
+    <Column>
+      <div className="mb-4 flex items-center gap-2">
+        <Link to="/accounts" className={link} aria-label="Back to accounts">
+          <ArrowLeft className="size-5" />
+        </Link>
+        <h1 className={title + " min-w-0 wrap-anywhere"}>
+          {project} / {slug}
+        </h1>
+      </div>
+      <div className={group}>
+        {roles("lead", "Lead")}
+        {roles("doer", "Doer")}
+        {[...machines].map((name) => (
+          <Item
+            key={name}
+            mark={Laptop}
+            name="Machine"
+            detail={name}
+            value={last === name || usage.unreachable.includes(name) ? "Last known" : "Reachable"}
+          />
+        ))}
+        {!machines.size && <Item mark={Laptop} name="Machine" value="Not known" />}
+        {services.map(({ name, account }) => {
+          const service = /^(gh|github)$/i.test(name)
+            ? "GitHub"
+            : /^(wrangler|cloudflare)$/i.test(name)
+              ? "Cloudflare"
+              : name;
+          return (
+            <div key={name} className={row}>
+              <Vendor name={service} />
+              <span className="min-w-0 flex-1 wrap-anywhere">
+                {service}
+                <span className={"block " + quiet}>{account}</span>
+              </span>
+              <span className={quiet}>Required</span>
+            </div>
+          );
+        })}
+        {tools.length > 0 && (
+          <Item
+            mark={Wrench}
+            name="Tools"
+            detail={tools.map((tool) => tool.name).join(", ")}
+            value="Required"
+          />
+        )}
+      </div>
+      {usage.error && <p className={"mt-3 " + quiet}>{usage.error}</p>}
+    </Column>
+  );
+}

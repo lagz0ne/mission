@@ -213,7 +213,7 @@ export const probeKeep = operation({
  */
 export const probeRoom = operation({
   label: "paseo.accounts.probes.room",
-  run: (_, { input }: { input: { probe: Probe; now: number } }): LoginRoom => {
+  run: (_, { input }: { input: { probe: Probe; now: number; measured?: boolean } }): LoginRoom => {
     const { probe, now } = input;
     const failed = probe.failed ? { failed: probe.failed } : {};
     if (!probe.at) {
@@ -226,10 +226,13 @@ export const probeRoom = operation({
       };
     }
 
+    const when = input.measured ? Date.parse(probe.at) : now;
+    const skip = (pct: number, live: boolean) => input.measured && (!live || pct < 0 || pct > 100);
     const used = probe.windows.flatMap((one) => {
       const pct = one.usedPct ?? (one.status === "rejected" ? 100 : null);
       if (pct === null) return [];
-      const live = !one.resetsAt || Date.parse(one.resetsAt) > now;
+      const live = !one.resetsAt || Date.parse(one.resetsAt) > when;
+      if (skip(pct, live)) return [];
       return [{ pct: live ? pct : 0, resetsAt: live ? one.resetsAt : "" }];
     });
     const most = used.reduce<{ pct: number; resetsAt: string } | null>(

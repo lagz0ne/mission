@@ -20,8 +20,17 @@ const packable = /\.(js|css|html|svg|json|webmanifest|txt)$/;
  */
 export const pages: Record<string, Response> = {};
 
+// Select at server start, including deep links that get the plain shell.
+const html = files["/index.html"] ? await Bun.file(files["/index.html"]).text() : undefined;
+
+export const shellPage =
+  process.env.APP_ONE_PLACE === "1" ? html?.replace("<html ", '<html data-one-place="1" ') : html;
+
 for (const [path, file] of Object.entries(files)) {
-  const bytes = await Bun.file(file).bytes();
+  const bytes =
+    path === "/index.html" && shellPage
+      ? new TextEncoder().encode(shellPage)
+      : await Bun.file(file).bytes();
   const pack = packable.test(path);
 
   pages[path] = new Response(pack ? Bun.gzipSync(bytes, { level: 9 }) : bytes, {
@@ -42,8 +51,3 @@ if (pages["/index.html"]) {
     headers: { "cache-control": "no-store", "content-type": "text/plain" },
   });
 }
-
-/** The built page as text: the server's screens put their first data in it (src/first.server.ts). None in dev. */
-export const shellPage = files["/index.html"]
-  ? await Bun.file(files["/index.html"]).text()
-  : undefined;
