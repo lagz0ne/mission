@@ -9,6 +9,7 @@ import { board } from "./index";
 /** The projects of the config file as last read, the folder a new one goes in, and the one just made. */
 export type Projects = {
   state: "idle" | "loading" | "done" | "failed";
+  least?: boolean;
   names: readonly string[];
   parent: string;
   /** a project made in this dialog: the mission's project picks it */
@@ -30,7 +31,13 @@ export const readProjects = operation({
     list.set({ ...list.get(), state: "loading", error: "" });
     try {
       const got = await read.run({ input: {} });
-      list.set({ ...list.get(), state: "done", names: got.projects.map((one) => one.name), parent: got.parent });
+      list.set({
+        ...list.get(),
+        state: "done",
+        names: got.projects.map((one) => one.name),
+        parent: got.parent,
+        least: got.least,
+      });
       return { kind: "read", count: got.projects.length } as const;
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);

@@ -261,6 +261,11 @@ test("the config's projects, and a new one put in it: the rest of the file kept;
   await bad.tab.close();
   await bad.server.close();
 
+  const enabled = await joined(root, { MISSION_CONFIG: config, HOME: home, APP_LEAST_BUSY: "1" });
+  expect(await enabled.tab.run(board.api["projects.read"], { input: {} })).toHaveProperty("least", true);
+  await enabled.tab.close();
+  await enabled.server.close();
+
   const none = await joined(root, { MISSION_CONFIG: `${root}/none.json`, HOME: home });
   expect(await none.tab.run(board.api["projects.read"], { input: {} })).toEqual({ projects: [], parent: home });
   expect(await none.tab.run(board.api["project.add"], { input: { name: "alpha", dir: `${home}/dev/alpha` } })).toEqual({

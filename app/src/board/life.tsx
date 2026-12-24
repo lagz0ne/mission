@@ -1300,6 +1300,7 @@ export function NewMission() {
   const set = useRun(setNewOpen);
   const pickHost = useRun(pickNewHost);
   const selected = useData(newHost);
+  const automatic = useData(projectList, (list) => list.least ? leastBusy : undefined);
   // the slug typed before the dialog folded or shut (newDraft)
   const draftFrom = useData(newFrom);
   const typedSlug = useData(newDraft, (now) => (now.from === draftFrom ? now.slug : ""));
@@ -1446,7 +1447,7 @@ export function NewMission() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <ProjectField />
                 <ServerField
-                  automatic={leastBusy}
+                  automatic={automatic}
                   initial={selected}
                   onPick={(server) => pickHost.run({ input: server })}
                 />

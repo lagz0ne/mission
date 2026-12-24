@@ -861,6 +861,7 @@ export const newRefused = operation({
     };
 
     if (result.kind === "failed") {
+      if (result.why === "Least busy server is off. Choose Home or a named server.") return true;
       return (
         slug === "reporter" && result.why === "The reporter name is reserved for Project chat."
       );

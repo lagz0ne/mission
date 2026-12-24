@@ -110,6 +110,8 @@ function refusal(slug: string) {
   return `mission: ${startRefusal("mission/" + slug, live)}${extra}\n`;
 }
 
+let enableLeast = true;
+
 const api = board.api({
   implement: {
     "board.read": operation({
@@ -140,7 +142,7 @@ const api = board.api({
     "projects.read": operation({
       label: "test.create.projects",
       input: boardApi["projects.read"].input,
-      run: () => ({ projects: [{ name: "mission", dir: "/dev/mission" }], parent: "/dev" }),
+      run: () => ({ projects: [{ name: "mission", dir: "/dev/mission" }], parent: "/dev", least: enableLeast }),
     }),
     "project.add": operation({
       label: "test.create.addProject",
@@ -1694,3 +1696,22 @@ for (const slug of ["auto-far-drop", "auto-far-sent"]) {
     }
   });
 }
+
+test("Least busy off keeps the Home default and the named servers", async () => {
+  const { element, page, server, tab } = await mount();
+  enableLeast = false;
+  try {
+    await open(element);
+    await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+    const host = () => form()?.querySelector<HTMLSelectElement>('[name="host"]');
+    await expect.poll(() => [...(host()?.options ?? [])].map((one) => one.text)).toEqual(["Home", "Build Mac"]);
+    expect(host()?.value).toBe("");
+  } finally {
+    enableLeast = true;
+    await act(async () => page.unmount());
+    element.remove();
+
+    await tab.close();
+    await server.close();
+  }
+});

@@ -163,8 +163,8 @@ export const pageOf = operation({
 export const projectsOf = operation({
   label: "page.projects",
   input: boardApi["projects.read"].input,
-  depends: { whereOf, configOf },
-  run: ({ whereOf, configOf }) => {
+  depends: { whereOf, configOf, env },
+  run: ({ whereOf, configOf, env }) => {
     const { projects } = whereOf.run();
 
     const dirs = Object.values(projects).map((dir) => dir.slice(0, Math.max(dir.lastIndexOf("/"), 0)));
@@ -180,6 +180,7 @@ export const projectsOf = operation({
         .map(([name, dir]) => ({ name, dir }))
         .sort((a, b) => a.name.localeCompare(b.name)),
       parent: most[0],
+      ...(env.APP_LEAST_BUSY === "1" ? { least: true } : {}),
     };
   },
 });

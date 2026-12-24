@@ -187,8 +187,21 @@ test("the chosen Paseo server goes to mission new with the goal and flags", asyn
   await server.close();
 });
 
+test("Least busy is off by default even for a direct request", async () => {
+  const { server, tab } = await joined({env: {}});
+  try {
+    const answer = await tab.run(board.api["mission.run"], {
+      input: { ...call, command: "new", goal: "a goal", least: true },
+    });
+    expect(answer).toEqual({kind:"failed",why:"Least busy server is off. Choose Home or a named server."});
+  } finally {
+    await tab.close();
+    await server.close();
+  }
+});
+
 test("only Least busy server leaves a new lead unpinned", async () => {
-  const { server, tab } = await joined({});
+  const { server, tab } = await joined({env:{...process.env, APP_LEAST_BUSY:"1"}});
   try {
     const made = await tab.run(board.api["mission.run"], {
       input: { ...call, command: "new", goal: "a goal", long: true, least: true },

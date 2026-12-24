@@ -258,8 +258,11 @@ const reporters = resource({
 export const runMission = operation({
   label: "lifecycle.run",
   input: boardApi["mission.run"].input,
-  depends: { programOf, runArgv, reporters },
-  run: async ({ programOf, runArgv, reporters }, { input }): Promise<Ran> => {
+  depends: { programOf, runArgv, reporters, cli },
+  run: async ({ programOf, runArgv, reporters, cli }, { input }): Promise<Ran> => {
+    if (input.least && cli.env.APP_LEAST_BUSY !== "1") {
+      return { kind: "failed", why: "Least busy server is off. Choose Home or a named server." };
+    }
     if (input.command === "reporter" && input.slug === "reporter") {
       return reporters.open(input.project);
     }
@@ -276,8 +279,8 @@ export const runMission = operation({
       .filter(([, on]) => on === true)
       .map(([flag]) => flag);
     // Only the explicit least-busy choice leaves placement to the CLI. Home stays pinned.
-    const pin = input.least ? [] : ["--host", input.host || "here"];
-    const words = input.command === "new" ? [input.goal, ...flags, ...pin] : [];
+    const pin = () => input.least ? [] : ["--host", input.host || "here"];
+    const words = input.command === "new" ? [input.goal, ...flags, ...pin()] : [];
     const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
     return runArgv.run({ input: { argv, command: input.command } });
   },
