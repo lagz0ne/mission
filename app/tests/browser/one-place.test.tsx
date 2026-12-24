@@ -64,6 +64,7 @@ test("the default rail keeps both destinations, the sample is a single list", as
     expect(host.textContent).toContain("Sample. Nothing changes.");
     expect(host.textContent).not.toMatch(/Search|Website|Who uses what|Machines|Rehearsal/);
     expect(host.querySelector("select")).toBeNull();
+
     const rows = host.querySelectorAll("button[aria-expanded]");
     expect(rows[0]?.textContent).toContain("work@example.com");
     expect(rows[1]?.textContent).toContain("ann@example.com");
@@ -83,6 +84,7 @@ test("one question at a time, with named buttons, cancel and undo", async () => 
     if (!row) throw Error("missing account");
     await act(async () => row.click());
     expect(row.getAttribute("aria-expanded")).toBe("true");
+
     const panel = document.getElementById(row.getAttribute("aria-controls") ?? "");
     if (!panel) throw Error("missing controls");
     const tap = async (label: string) => {
@@ -90,20 +92,37 @@ test("one question at a time, with named buttons, cancel and undo", async () => 
       if (!button) throw Error("missing " + label);
       await act(async () => button.click());
     };
-    expect(panel.querySelectorAll("button")).toHaveLength(2);
-    await tap("Move 2 missions from Claude, ann@example.com");
+    expect(panel.querySelectorAll("button")).toHaveLength(3);
     expect(panel.querySelector("h3")?.textContent).toContain("Move 2 missions to");
     expect(panel.textContent).not.toContain("Remove");
+
     await tap("Cancel for Claude, ann@example.com");
-    await tap("Remove Claude, ann@example.com");
+
+    await act(async () => {
+      row.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }),
+      );
+    });
+
+    const menu = document.querySelector('[role="menu"]');
+    expect(menu?.textContent).toContain("Check now");
+    await act(async () => row.click());
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+
+    const remove = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+      (node) => node.textContent === "Remove",
+    );
+    if (!remove) throw Error("missing Remove");
+    await act(async () => remove.click());
     expect(panel.querySelector("h3")?.textContent).toContain("Move 2 missions and remove");
+
     await tap(
       "Move 2 missions from Claude, ann@example.com to Claude, work@example.com, 81% left, then remove the source account",
     );
     expect(panel.textContent).toContain("Moving 2 missions");
+
     await tap("Undo removal of Claude, ann@example.com");
-    expect(panel.querySelectorAll("button")).toHaveLength(2);
-    await act(async () => row.click());
+    expect(panel.querySelectorAll("button")).toHaveLength(0);
     expect(row.getAttribute("aria-expanded")).toBe("false");
   } finally {
     await close();
