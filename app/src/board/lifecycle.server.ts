@@ -252,6 +252,29 @@ const reporters = resource({
   },
 });
 
+// Do not trust a host supplied by the tab. The CLI consults its active remote lead
+// before the board necessarily has the host step. Refuse Home-only actions on either source.
+const remoteMission = operation({
+  label: "lifecycle.remoteMission",
+  input: z.object({ project: z.string(), slug: z.string() }),
+  depends: { cli, configOf, readLedger, hostOf },
+  run: ({ cli, configOf, readLedger, hostOf }, { input }) => {
+    const { home, raw } = configOf.run();
+    const configured =
+      typeof raw?.ledgerDir === "string" ? raw.ledgerDir : "~/.local/share/mission";
+    const dir = (cli.env.MISSION_LEDGER_DIR || configured).replace(/^~(?=\/|$)/, home);
+    const key = input.project + "/" + input.slug;
+
+    if (farLeadIdOf(dir)(key)) return true;
+    const dirs = new Set([dir, cli.env.APP_LEDGER_DIR]);
+    return [...dirs].some((folder) => {
+      if (!folder) return false;
+      const lines = readLedger.run({ input: folder + "/" + key + ".jsonl" });
+      return hostOf.run({ input: lines }) !== "here";
+    });
+  },
+});
+
 /**
  * Runs `mission <command> <project>/<slug> [goal] [--long] [--main]` as the human: with no agent id, so the ledger says `by: human`,
  * and MISSION_HUMAN=1, so its role check (src/mission/who.ts) lets the human retire.
@@ -262,17 +285,23 @@ const reporters = resource({
 export const runMission = operation({
   label: "lifecycle.run",
   input: boardApi["mission.run"].input,
-  depends: { programOf, runArgv, reporters, cli },
-  run: async ({ programOf, runArgv, reporters, cli }, { input }): Promise<Ran> => {
-    if (input.least && cli.env.APP_LEAST_BUSY !== "1") {
-      return { kind: "failed", why: "Least busy server is off. Choose Home or a named server." };
-    }
-    if (input.command === "reporter" && input.slug === "reporter") {
-      return reporters.open(input.project);
-    }
-    if (input.command === "reporter" || input.slug === "reporter") {
-      return { kind: "failed", why: "The reporter name is reserved for Project chat." };
-    }
+  depends: { programOf, runArgv, reporters, cli, remoteMission },
+  run: async ({ programOf, runArgv, reporters, cli, remoteMission }, { input }): Promise<Ran> => {
+    const refusal = () => {
+      if (input.least && cli.env.APP_LEAST_BUSY !== "1") {
+        return "Least busy server is off. Choose Home or a named server.";
+      }
+      if ((input.command === "reporter") !== (input.slug === "reporter")) {
+        return "The reporter name is reserved for Project chat.";
+      }
+      if (input.command === "worktree" && remoteMission.run({ input })) {
+        return "The lead runs on another server. A worktree here would be on Home.";
+      }
+      return "";
+    };
+    const why = refusal();
+    if (why) return { kind: "failed", why };
+    if (input.command === "reporter") return reporters.open(input.project);
 
     const flags = (
       [
@@ -293,30 +322,6 @@ export const runMission = operation({
 /** The words the app's doer commands carry as their why: the ledger says the human did it, from the app. */
 export const doerWhy = "by the human, in the app";
 
-// Do not trust a host supplied by the tab. The CLI consults its active remote lead
-// before the board necessarily has the host step. Refuse on either source while off.
-const remoteDoerOff = operation({
-  label: "lifecycle.remoteDoerOff",
-  input: boardApi["doer.run"].input,
-  depends: { cli, configOf, readLedger, hostOf },
-  run: ({ cli, configOf, readLedger, hostOf }, { input }) => {
-    if (cli.env.APP_FAR_DOER === "1") return false;
-    const { home, raw } = configOf.run();
-    const configured =
-      typeof raw?.ledgerDir === "string" ? raw.ledgerDir : "~/.local/share/mission";
-    const dir = (cli.env.MISSION_LEDGER_DIR || configured).replace(/^~(?=\/|$)/, home);
-    const key = input.project + "/" + input.slug;
-
-    if (farLeadIdOf(dir)(key)) return true;
-    const dirs = new Set([dir, cli.env.APP_LEDGER_DIR]);
-    return [...dirs].some((folder) => {
-      if (!folder) return false;
-      const lines = readLedger.run({ input: folder + "/" + key + ".jsonl" });
-      return hostOf.run({ input: lines }) !== "here";
-    });
-  },
-});
-
 /**
  * Runs `mission doer start|stop|set <project>/<slug>` as the human, as runMission runs the lifecycle (runArgv): start with
  * its brief and --why; stop with its why as its text; set with --why; each with the flags given (--model, --effort,
@@ -325,9 +330,9 @@ const remoteDoerOff = operation({
 export const runDoer = operation({
   label: "lifecycle.doer",
   input: boardApi["doer.run"].input,
-  depends: { programOf, runArgv, remoteDoerOff },
-  run: async ({ programOf, runArgv, remoteDoerOff }, { input }): Promise<Ran> => {
-    if (remoteDoerOff.run({ input })) {
+  depends: { programOf, runArgv, remoteMission, cli },
+  run: async ({ programOf, runArgv, remoteMission, cli }, { input }): Promise<Ran> => {
+    if (cli.env.APP_FAR_DOER !== "1" && remoteMission.run({ input })) {
       return {
         kind: "failed",
         why: "The lead runs on another server: mission doer runs a doer at home only for now.",

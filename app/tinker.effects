@@ -109,6 +109,9 @@ accounts.work.name value writes{}
 board.order.kept value writes{board.order}
 board.order.kept value writes{}
 board.order.set value writes{board.order}
+chats.markRun ended writes{chats.runMarks}
+chats.markRun kept writes{}
+chats.markRun picked writes{chats.runMarks}
 chats.scratch.make failed writes{}
 chats.scratch.make made writes{}
 connection.askHealth value writes{}
@@ -230,7 +233,7 @@ lifecycle.doer ran writes{}
 lifecycle.goesOn stop writes{}
 lifecycle.goesOn wait writes{}
 lifecycle.program value writes{}
-lifecycle.remoteDoerOff value writes{}
+lifecycle.remoteMission value writes{}
 lifecycle.run failed writes{}
 lifecycle.run ran writes{}
 lifecycle.watch value writes{}
@@ -285,6 +288,7 @@ paseo.accounts.probe.headers value writes{}
 paseo.accounts.probe.number value writes{}
 paseo.accounts.probe.one probed writes{}
 paseo.accounts.probe.one refused writes{}
+paseo.accounts.probe.ready value writes{}
 paseo.accounts.probe.request failed writes{}
 paseo.accounts.probe.request read writes{}
 paseo.accounts.probe.reset value writes{}

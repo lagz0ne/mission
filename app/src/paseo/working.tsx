@@ -21,7 +21,7 @@ export function Working({ agent, since, children }: Work & { children?: ReactNod
     <div
       data-work-line
       data-chat-items
-      className="relative mx-auto -mt-10 flex h-10 w-full max-w-[30rem] shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain bg-background px-3 text-xs text-muted-foreground tabular-nums not-has-[:is(button,a,[data-working])]:hidden sm:-mt-8 sm:h-8 sm:pointer-coarse:-mt-10 sm:pointer-coarse:h-10 sm:px-6 md:max-w-3xl"
+      className="relative mx-auto -mt-10 flex h-10 w-full max-w-[30rem] shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain bg-background px-3 text-xs text-muted-foreground tabular-nums not-has-[:is(button,a,[data-working],[data-work-stale])]:hidden sm:-mt-8 sm:h-8 sm:pointer-coarse:-mt-10 sm:pointer-coarse:h-10 sm:px-6 md:max-w-3xl"
     >
       {since === null ? null : <Strip since={since} />}
       {children}

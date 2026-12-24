@@ -58,3 +58,23 @@ test("a linked chat uses the reach of its own host when the local daemon is up",
   await expect.poll(() => chat()?.textContent).toContain("when the connection is back");
   expect(chat()?.textContent).not.toContain("No messages yet");
 });
+
+test("a lost browser link overrides stale daemon reach on a failed chat", async () => {
+  const { element, server, close } = await openMission("/m/mission/pair", {
+    missions: [mission("pair", [])],
+    leads: { pair: "idle" },
+    timelines: { "lead-pair": [] },
+    timelineFails: ["lead-pair"],
+    store: memoryStore(),
+    fill: true,
+  });
+  onTestFinished(close);
+
+  const text = () =>
+    element.querySelector("[data-chat-agent='lead-pair'] [data-chat-column]")?.textContent;
+  await expect.poll(text).toContain("Error: agent.timeline: failed");
+  await server.close();
+  await expect.poll(text).toContain("It will load when the connection is back.");
+  expect(text()).not.toContain("Error: agent.timeline");
+  expect(text()).not.toContain("No messages yet");
+});

@@ -1,4 +1,3 @@
-import { useData } from "@tinkered/react";
 import bash from "highlight.js/lib/languages/bash";
 import css from "highlight.js/lib/languages/css";
 import diff from "highlight.js/lib/languages/diff";
@@ -27,8 +26,7 @@ import remarkGfm from "remark-gfm";
 import { ChatImage } from "@/components/chat-image";
 import { Picture } from "@/components/picture";
 import { Fence } from "@/components/road-fence";
-import { homes } from "@/paseo/homes";
-import { ChatLink, LinkFrom, nameLine } from "@/paseo/links";
+import { AttachmentUrl, ChatLink, LinkFrom, nameLine } from "@/paseo/links";
 
 /**
  * The languages a fence may name, highlighted as highlight.js does (rehype-highlight, through lowlight). Only a fence
@@ -77,27 +75,19 @@ const components: Components = { img: MarkdownImage, pre: Fence, a: ChatLink };
 /** Tool screenshots can arrive as file URLs outside Paseo's hashed attachments. A browser cannot open them. */
 function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   const agent = use(LinkFrom);
+  if (agent && src?.includes("/api/attachment?") && !/^file:/i.test(src)) {
+    return (
+      <AttachmentUrl agent={agent} url={src}>
+        {(url) => <Picture src={url} alt={alt} />}
+      </AttachmentUrl>
+    );
+  }
   if (!src || !/^file:/i.test(src)) return <Picture src={src} alt={alt} />;
   if (!agent) return <span data-image-unavailable>Image unavailable</span>;
   return <ChatImage agent={agent} src={src} alt={alt} />;
 }
 
-/** Only a chat block with an attachment needs to watch the agent's host. */
-function AttachmentBlock({ text, agent }: { text: string; agent: string }) {
-  const host = useData(homes, (byId) => (Object.hasOwn(byId, agent) ? byId[agent] : undefined));
-  return <Block text={text} host={host} />;
-}
-
-type Source = { text: string; host?: string };
-
-const Block = memo(function Block(props: Source) {
-  return <Rendered {...props} />;
-});
-
-function Rendered({
-  text,
-  host,
-}: Source) {
+const Block = memo(function Block({ text }: { text: string }) {
   return (
     <ReactMarkdown
       remarkPlugins={remarkPlugins}
@@ -117,8 +107,7 @@ function Rendered({
         }
         try {
           const path = decodeURIComponent(new URL(url).pathname);
-          const route = host ? `&host=${encodeURIComponent(host)}` : "";
-          return `/api/attachment?path=${encodeURIComponent(path)}${route}`;
+          return `/api/attachment?path=${encodeURIComponent(path)}`;
         } catch {
           return "";
         }
@@ -128,7 +117,7 @@ function Rendered({
       {text}
     </ReactMarkdown>
   );
-}
+});
 
 /** The splitter's parse, with the extensions remark-gfm gives the renderer: a table or a footnote is one block. */
 const parse = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
@@ -166,7 +155,6 @@ const last: { text: string; starts: number[]; safe: boolean[] } = {
  * again. A text that defines links or footnotes by name, at any depth, draws whole, since a block alone would lose them.
  */
 export function Markdown({ children }: { children: string }) {
-  const agent = use(LinkFrom);
   const count = last.starts.length;
   const keep = children.startsWith(last.text) && last.safe[count - 3] ? count - 2 : 0;
   const from = last.starts[keep] ?? 0;
@@ -197,13 +185,9 @@ export function Markdown({ children }: { children: string }) {
   last.safe = named ? [false] : [...last.safe.slice(0, keep), ...safe];
   return (
     <div className="text-sm leading-relaxed sm:text-base [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_li]:ml-4 [&_ol]:list-decimal [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2 [&_ul]:list-disc [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-sm [&_img]:border">
-      {blocks.map((text, at) =>
-        agent && text.includes("/paseo-attachments/") ? (
-          <AttachmentBlock key={at} text={text} agent={agent} />
-        ) : (
-          <Block key={at} text={text} />
-        ),
-      )}
+      {blocks.map((text, at) => (
+        <Block key={at} text={text} />
+      ))}
     </div>
   );
 }

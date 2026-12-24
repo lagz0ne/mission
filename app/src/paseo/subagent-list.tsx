@@ -51,7 +51,7 @@ export function SubagentList({ agent }: { agent: string }) {
     Object.hasOwn(routes, agent) ? routes[agent] : undefined,
   );
   return server ? (
-    <FarWork agent={agent} server={server} />
+    <FarWork key={server} agent={agent} server={server} />
   ) : (
     <WorkRows agent={agent} stale={false} />
   );
@@ -62,7 +62,7 @@ function FarWork({ agent, server }: { agent: string; server: string }) {
   const doer = useData(bridge.live.farDoers.of({ id: agent }));
   const row = [lead, doer].find((one) => one?.server === server);
 
-  const failedRead = useData(staleJobs.of({ agent }));
+  const failedRead = useData(staleJobs.of({ agent }))?.server === server;
   const down = useData(bridge.live.reach) === "out";
   const away = useData(bridge.live.farReach, (hosts) =>
     Object.values(hosts).some((one) => one.server === server && one.reach === "out"),

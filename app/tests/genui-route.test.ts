@@ -39,6 +39,18 @@ test("GenUI reads follow the current agent route and never retry a lost read at 
     live.controller(homes).set({ lead: "second" });
     const patches = { agentId: "lead", paths: ["src/main.ts"], target: null };
     expect(await api.invoke("genui", "genui.project_patches", patches)).toBe("second");
+    const cards = [
+      "genui.project_commits",
+      "genui.project_pull_request",
+      "genui.project_threads",
+      "genui.project_environments",
+      "genui.project_environment",
+      "genui.load_audio",
+    ];
+    for (const name of cards) {
+      expect(await api.invoke("genui", name, read), name).toBe("second");
+    }
+
     expect(await api.invoke("other", "genui.load_data", read)).toBe("home");
     expect(await api.invoke("genui", "genui.gallery_list", {})).toBe("home");
 
@@ -46,7 +58,8 @@ test("GenUI reads follow the current agent route and never retry a lost read at 
     expect(await api.invoke("genui", "genui.load_data", local)).toBe("home");
     live.controller(homes).set({ lead: "offline" });
     await expect(api.invoke("genui", "genui.load_data", read)).rejects.toThrow("host lost");
-    expect(calls).toHaveLength(6);
+    await expect(api.invoke("genui", "genui.project_commits", read)).rejects.toThrow("host lost");
+    expect(calls).toHaveLength(7 + cards.length);
   } finally {
     await live.close();
   }

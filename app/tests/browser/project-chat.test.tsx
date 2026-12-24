@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser";
 
-import { setMenu } from "@/shell/state";
+import { setMenu, setPane } from "@/shell/state";
 
 import { click, memoryStore, mission, openMission } from "./mission-screen";
 
@@ -50,15 +50,25 @@ const row = (element: HTMLElement, project: string) =>
   element.querySelector<HTMLElement>(`a[data-project-chat="${project}"]`);
 
 /** The project's name starts where its missions' names do, 16 px in, and sits level with its +. */
+/** A project head's name and the line of its counts, as text. */
+function headText(link: Element | null | undefined) {
+  return [
+    link?.querySelector("span span")?.textContent,
+    link?.querySelector("[data-project-counts]")?.textContent,
+  ];
+}
+
 function expectAligned(link: HTMLElement, header: Element, line: Element, plus: Element) {
   const name = link.firstElementChild?.getBoundingClientRect();
+  const counts = link.querySelector("[data-project-counts]")?.getBoundingClientRect();
   const slug = line.querySelector("a")?.getBoundingClientRect();
-  if (!name || !slug) throw new Error("missing project or mission name");
+  if (!name || !counts || !slug) throw new Error("missing project name, counts or mission name");
 
   const button = plus.getBoundingClientRect();
   expect(name.left - header.getBoundingClientRect().left).toBe(16);
   expect(name.left).toBe(slug.left);
-  expect(name.top + name.height / 2).toBe(button.top + button.height / 2);
+  // its name over its counts, the two in the middle of the row, as its + is
+  expect((name.top + counts.bottom) / 2).toBe(button.top + button.height / 2);
 }
 
 function expectFits(link: HTMLElement) {
@@ -96,9 +106,15 @@ for (const width of [390, 1280]) {
     const link = row(element, "create");
     if (!link) throw new Error("missing category");
     expect(link.closest("[data-project-head]")).toBeTruthy();
-    expect(link.textContent).toBe("create");
+    // its name, then its counts under it; no running mark while its chat does not run
+    expect(link.querySelector("span span")?.textContent).toBe("create");
+    expect(link.querySelector("[data-project-counts]")?.textContent).toBe(
+      "1mission0running0waiting",
+    );
     expect(link.querySelector("svg")).toBeNull();
-    expect(link.getAttribute("aria-label")).toBe("Project chat for create");
+    expect(link.getAttribute("aria-label")).toBe(
+      "Project chat for create, Project chat is idle, 1 mission",
+    );
     expect(element.querySelector("ul [data-project-chat]")).toBeNull();
     await click(link);
     await expect.poll(() => asked).toEqual(["reporter create/reporter"]);
@@ -112,7 +128,7 @@ for (const width of [390, 1280]) {
     await expect.poll(() => chat(element)).toBe("full-id");
     expect(row(element, "create")?.getAttribute("aria-current")).toBe("page");
     expect(getComputedStyle(row(element, "create") ?? element).textDecorationLine).toBe("none");
-    expect(row(element, "create")?.textContent).toBe("create");
+    expect(headText(row(element, "create"))[0]).toBe("create");
     expect(row(element, "create")?.querySelector("time")).toBeNull();
 
     await click(row(element, "mission"));
@@ -330,7 +346,7 @@ for (const width of [390, 1280]) {
     await click(action());
     await expect.poll(() => link.getAttribute("aria-expanded")).toBe("false");
     await expect.poll(action).toBeNull();
-    expect(link.querySelector("[data-group-count]")?.textContent).toBe("1");
+    expect(link.querySelector("[data-count='missions'] span")?.textContent).toBe("1");
     expect(asked).toEqual([]);
     expect(router.state.location.pathname).toBe("/m/mission/app");
 
@@ -367,3 +383,43 @@ test("the older section opens the same verified project, including projects only
   await expect.poll(() => chat(element)).toBe("other");
   expect(asked).toEqual([]);
 });
+
+for (const width of [320, 1400]) {
+  test(`the waiting count fits a narrow menu at ${width}px`, async () => {
+    await browser.viewport(width, 844);
+    const project = "a-project-with-a-very-long-name-which-will-truncate";
+    const waiting = Array.from({ length: 12 }, (_, i) => ({
+      ...mission("demo" + i, []),
+      project,
+      state: "ask" as const,
+    }));
+
+    const screen = await openMission("/m/mission/app#missions", {
+      ...base,
+      store: memoryStore(),
+      missions: [...base.missions, ...waiting],
+      reporters: [reporter(project, "full-id", { status: "running" })],
+    });
+    onTestFinished(screen.close);
+
+    screen.tab.run(setMenu, { input: "open" });
+    if (width === 1400) screen.tab.run(setPane, { input: { pane: "menu", width: 256 } });
+
+    const link = () => row(screen.element, project);
+    await expect
+      .poll(() => link()?.closest("nav")?.getBoundingClientRect().width)
+      .toBe(width === 320 ? 264 : 256);
+
+    const anchor = link();
+    const counts = anchor?.querySelector("[data-project-counts]");
+    const mark = anchor?.querySelector("[data-chat-dot]");
+    if (!anchor || !counts || !mark) throw new Error("missing project row");
+
+    await expect.poll(() => counts.textContent).toBe("12missions0running12waiting");
+    expect(counts.scrollWidth).toBeLessThanOrEqual(counts.clientWidth);
+
+    await expect.poll(() => anchor.getBoundingClientRect().height).toBe(65);
+    expect(mark.getBoundingClientRect().width).toBe(20);
+    expect(screen.asked).toEqual([]);
+  });
+}

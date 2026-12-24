@@ -398,7 +398,7 @@ export async function joining(fake: Link, tab: Joining) {
   live.onClose(async () => {
     await server.close();
   });
-  return { starting, live };
+  return { starting, live, server };
 }
 
 /** As `joining`, the ready tab alone. */

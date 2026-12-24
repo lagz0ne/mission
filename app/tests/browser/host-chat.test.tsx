@@ -106,7 +106,11 @@ const onHost = JSON.parse(
 const page = JSON.parse(
   JSON.stringify({
     entries: [
-      { seqStart: 1, timestamp: "t1", item: { type: "user_message", text: "Check it", messageId: "u1" } },
+      {
+        seqStart: 1,
+        timestamp: "t1",
+        item: { type: "user_message", text: "Check it", messageId: "u1" },
+      },
       { seqStart: 2, timestamp: "t2", item: { type: "assistant_message", text: "All green." } },
     ],
     endCursor: { epoch: "e1", seq: 2 },
@@ -124,7 +128,7 @@ const ask = {
   detail: { type: "shell", command: "make deploy" },
 };
 
-const setUp = async () => {
+const setUp = async (direct = false) => {
   // each call the link got, with the host it named (none: this daemon)
   const calls: string[] = [];
   // the host's watch, while a page of it shows
@@ -136,7 +140,8 @@ const setUp = async () => {
         // a message through Paseo's own call: what it does to a running turn
         const options = args[2];
         if (method === "sendAgentMessage" && typeof options === "object" && options !== null) {
-          const behavior = "activeTurnBehavior" in options ? String(options.activeTurnBehavior) : "none";
+          const behavior =
+            "activeTurnBehavior" in options ? String(options.activeTurnBehavior) : "none";
           calls.push(`message ${String(args[0])} ${server} ${behavior}: ${String(args[1])}`);
         }
         return undefined;
@@ -193,7 +198,9 @@ const setUp = async () => {
   });
   const router = createRouter({
     routeTree: root.addChildren([hostPage, hostChat]),
-    history: createMemoryHistory({ initialEntries: ["/hosts/srv-h1"] }),
+    history: createMemoryHistory({
+      initialEntries: [direct ? "/hosts/srv-h1/a/ra1" : "/hosts/srv-h1"],
+    }),
   });
   const view = createRoot(element);
   await act(async () =>
@@ -204,7 +211,7 @@ const setUp = async () => {
     ),
   );
   await live.run(loadHosts, { input: {} });
-  await live.run(readHost, { input: { server: "srv-h1" } });
+  if (!direct) await live.run(readHost, { input: { server: "srv-h1" } });
 
   return {
     calls,
@@ -241,15 +248,22 @@ test("a host's agent opens as a chat: its lines and its stream come from that ho
   await expect.poll(() => calls).toContain("follow ra1 srv-h1");
 
   // the human's message goes to the host; the agent runs there, so it steers its turn (a plain send interrupts it)
-  expect(await live.run(say, { input: { agent: "ra1", text: "Ship it" } })).toEqual({ kind: "sent" });
+  expect(await live.run(say, { input: { agent: "ra1", text: "Ship it" } })).toEqual({
+    kind: "sent",
+  });
   expect(calls).toContain("message ra1 srv-h1 steer: Ship it");
   expect(calls).not.toContain("send ra1 srv-h1: Ship it");
 
   // with a picture, Paseo's own call takes it: that call goes to the host too
   await live.run(attach, {
-    input: { agent: "ra1", files: [new File([new Uint8Array([1, 2])], "a.png", { type: "image/png" })] },
+    input: {
+      agent: "ra1",
+      files: [new File([new Uint8Array([1, 2])], "a.png", { type: "image/png" })],
+    },
   });
-  expect(await live.run(say, { input: { agent: "ra1", text: "This one" } })).toEqual({ kind: "sent" });
+  expect(await live.run(say, { input: { agent: "ra1", text: "This one" } })).toEqual({
+    kind: "sent",
+  });
   expect(calls).toContain("sendAgentMessage srv-h1 3");
 
   await close();
@@ -306,15 +320,19 @@ test("a host's agent's permits show in its chat as the host's watch tells them, 
     .poll(() => element.querySelector("[data-host-agents] li")?.textContent)
     .toBe("deploy checkidle");
 
-  await router.navigate({ to: "/hosts/$server/a/$agent", params: { server: "srv-h1", agent: "ra1" } });
+  await router.navigate({
+    to: "/hosts/$server/a/$agent",
+    params: { server: "srv-h1", agent: "ra1" },
+  });
   await expect.poll(() => element.textContent).toContain("All green.");
 
   // it asks: the permit shows, and Allow goes to the host
   tell({ kind: "all", entries: [agentWith("running", [ask])] });
   await expect.poll(() => element.querySelector("[data-permit='p1']")).not.toBeNull();
   await userEvent.click(
-    [...element.querySelectorAll("[data-permit='p1'] button")].find((one) => one.textContent === "Allow") ??
-      element,
+    [...element.querySelectorAll("[data-permit='p1'] button")].find(
+      (one) => one.textContent === "Allow",
+    ) ?? element,
   );
   await expect.poll(() => calls).toContain('permit ra1 srv-h1 p1 {"behavior":"allow"}');
 
@@ -341,4 +359,19 @@ test("a Host page whose host goes out of reach watches it again after a pause", 
   act(() => tell({ kind: "reach", reach: "out" }));
   await expect.poll(watched, { timeout: 5_000 }).toBe(2);
   await close();
+});
+
+test("a direct chat opens on its host before the workspace arrives without a conflict warning", async () => {
+  const { calls, live, element, close } = await setUp(true);
+  try {
+    await expect.poll(() => element.textContent).toContain("All green.");
+    expect(calls).toContain("timeline ra1 srv-h1");
+    expect(element.textContent).not.toContain("Another server uses this agent ID");
+
+    await live.run(readHost, { input: { server: "srv-h1" } });
+    await expect.poll(() => element.textContent).toContain("studiodeploy check");
+    expect(element.textContent).not.toContain("Another server uses this agent ID");
+  } finally {
+    await close();
+  }
 });

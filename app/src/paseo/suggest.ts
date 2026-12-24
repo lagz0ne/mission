@@ -15,6 +15,7 @@ export type Hint = { key: string; text: string; about: string; insert: string };
 /** The list over the box: for which agent, the typed word it replaces (from, to), the one chosen, and why it is short. */
 export type Offer = {
   agent: string;
+  server?: string;
   from: number;
   to: number;
   hints: readonly Hint[];
@@ -81,15 +82,25 @@ export const offerCommands = operation({
   },
 });
 
+/** A linked host may have a different checkout under the very same path. */
+const fileKey = operation({
+  label: "paseo.composer.files.key",
+  run: (
+    _,
+    { input: { server, cwd, query } }: { input: { server?: string; cwd: string; query: string } },
+  ) => (server ? JSON.stringify([server, cwd, query]) : cwd + "\n" + query),
+});
+
 /** Searches the folder's files and folders for the words, and keeps what it found. */
 export const readFiles = operation({
   label: "paseo.composer.files.read",
-  input: z.object({ cwd: z.string(), query: z.string() }),
-  depends: { call: bridge.api["daemon.call"], seen: seen.controller },
-  run: async ({ call, seen }, { input: { cwd, query } }) => {
+  input: z.object({ cwd: z.string(), server: z.optional(z.string()), query: z.string() }),
+  depends: { call: bridge.api["daemon.call"], fileKey, seen: seen.controller },
+  run: async ({ call, seen, fileKey }, { input: { cwd, query, server } }) => {
     const answer = await call.run({
       input: {
         method: "getDirectorySuggestions",
+        server,
         args: [
           {
             query,
@@ -113,7 +124,7 @@ export const readFiles = operation({
       about: "",
       insert: `@${entry.path} `,
     }));
-    seen.set({ ...seen.get(), [`${cwd}\n${query}`]: hints });
+    seen.set({ ...seen.get(), [fileKey.run({ input: { cwd, query, server } })]: hints });
     return { kind: "read", hints } as const;
   },
 });
@@ -121,20 +132,35 @@ export const readFiles = operation({
 /** Lists the files for the typed @word: what an earlier search found at once, then the daemon's answer. */
 export const offerFiles = operation({
   label: "paseo.composer.files",
-  input: z.object({ agent: z.string(), cwd: z.string(), query: z.string(), to: z.number() }),
-  depends: { read: readFiles, seen: seen.controller, offer: offer.controller },
-  run: async ({ read, seen, offer }, { input: { agent, cwd, query, to } }) => {
-    const want = `${to}:${query}`;
-    const shown = { agent, from: to - query.length - 1, to, at: 0, error: "", want };
-    const kept = seen.get()[`${cwd}\n${query}`];
-    offer.set({ ...shown, hints: kept ?? offer.get()?.hints ?? [] });
+  input: z.object({
+    agent: z.string(),
+    cwd: z.string(),
+    server: z.optional(z.string()),
+    query: z.string(),
+    to: z.number(),
+  }),
+  depends: { read: readFiles, fileKey, seen: seen.controller, offer: offer.controller },
+  run: async ({ read, seen, offer, fileKey }, { input: { agent, cwd, query, to, server } }) => {
+    const want = JSON.stringify([agent, server, cwd, to, query]);
+    const shown = { agent, server, from: to - query.length - 1, to, at: 0, error: "", want };
+    const kept = seen.get()[fileKey.run({ input: { cwd, query, server } })];
+    const prior = () => {
+      const previous = offer.get();
+      return previous?.agent === agent && previous.server === server ? previous.hints : [];
+    };
+    offer.set({ ...shown, hints: kept ?? prior() });
 
-    const answer = await read.run({ input: { cwd, query } });
+    const answer = await read.run({ input: { cwd, query, server } });
     // a later key asked again, or the list closed: this answer is old
     if (offer.get()?.want !== want) return { kind: "stale" } as const;
 
     if (answer.kind === "failed") {
-      offer.set({ ...shown, hints: [], error: answer.error });
+      const stale = server ? kept : undefined;
+      offer.set({
+        ...shown,
+        hints: stale ?? [],
+        error: stale ? "Stale · " + answer.error : answer.error,
+      });
       return answer;
     }
 

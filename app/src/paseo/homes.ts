@@ -1,4 +1,4 @@
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
@@ -28,4 +28,15 @@ export const agentCall = operation({
     const server = Object.hasOwn(now, agent) ? now[agent] : undefined;
     return call.run({ input: { method, args, server } });
   },
+});
+
+const agentId = tag<string>({ label: "paseo.chat.homeAgent" });
+
+/** Restart only this agent's watches when its chat moves to a different server. */
+export const chatHost = resource({
+  label: "paseo.chat.home",
+  config: { agent: agentId.required },
+  depends: { homes },
+  factory: ({ homes }, { config: { agent } }) =>
+    Object.hasOwn(homes, agent) ? (homes[agent] ?? "") : "",
 });

@@ -18,6 +18,8 @@ import {
   probeFetch,
   probeRound,
   probesDue,
+  probesLive,
+  probeSchedule,
 } from "@/paseo/account-probe.server";
 import { type Probe, probeKeep, probeNext } from "@/paseo/account-probes.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
@@ -77,7 +79,7 @@ async function side() {
         kept: { extends: "claude", env: { CLAUDE_CONFIG_DIR: `${root}/kept` } },
         // the same token as tokA: one login, probed once
         twin: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-a" } },
-        // a token outside the rolling: probed only by hand
+        // a token outside the rolling: also probed by the schedule
         tokC: { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-c" } },
         codex: { extends: "codex", env: { OPENAI_API_KEY: "key-test-1" } },
       },
@@ -184,6 +186,7 @@ async function side() {
     root,
     /** the fake daemon link and network, for a second scope on the same world */
     presets: [preset(link, async () => fake.link), preset(probeFetch, () => send)],
+    servers,
     replies,
     holds,
     sent,
@@ -285,7 +288,7 @@ test("a probe's room shows in Accounts with source probe and its time, so its ag
   }
 });
 
-test("the schedule probes only the rolling's token logins, once a token, every 30 minutes", async () => {
+test("the schedule probes all enabled token logins, once a token, every 30 minutes", async () => {
   const made = await side();
   try {
     // tokB was probed 10 minutes ago: not due yet
@@ -297,17 +300,20 @@ test("the schedule probes only the rolling's token logins, once a token, every 3
     expect(await made.scope.run(probesDue, {})).toMatchObject([
       { server: "home", provider: "tokA" },
       { server: "home", provider: "kept" },
+      { server: "home", provider: "tokC" },
       { server: "srv_a", provider: "tokH" },
     ]);
     const round = await made.scope.run(probeRound, {});
     expect(round.map((one) => [one.server, one.provider, one.answer.kind])).toEqual([
       ["home", "tokA", "probed"],
       ["home", "kept", "probed"],
+      ["home", "tokC", "probed"],
       ["srv_a", "tokH", "probed"],
     ]);
     expect(made.sent.map((one) => one.token)).toEqual([
       "tok-test-a",
       "tok-test-kept",
+      "tok-test-c",
       "tok-test-h",
     ]);
 
@@ -321,6 +327,7 @@ test("the schedule probes only the rolling's token logins, once a token, every 3
       "tokA",
       "tokB",
       "kept",
+      "tokC",
       "tokH",
     ]);
   } finally {
@@ -328,26 +335,91 @@ test("the schedule probes only the rolling's token logins, once a token, every 3
   }
 });
 
-test("no rolling, or a config that does not read: the schedule probes none", async () => {
+test("without rotation every listed, enabled token is due once, including linked logins", async () => {
   const made = await side();
   try {
-    writeFileSync(`${made.root}/config.json`, JSON.stringify({}));
-    expect(await made.scope.run(probesDue, {})).toEqual([]);
-    writeFileSync(`${made.root}/config.json`, "{ not json");
-    expect(await made.scope.run(probesDue, {})).toEqual([]);
+    writeFileSync(`${made.root}/config.json`, "{}");
+    const home = made.servers.home;
+    if (!home || home === "throw") throw new Error("missing fixture");
+
+    home.providers.hidden = {
+      extends: "claude",
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-hidden" },
+    };
+    home.providers.off = {
+      extends: "claude",
+      enabled: false,
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-off" },
+    };
+    home.entries.push("off");
+
+    const due = await made.scope.run(probesDue, {});
+    expect(due.map((one) => [one.server, one.provider])).toEqual([
+      ["home", "tokA"],
+      ["home", "tokB"],
+      ["home", "kept"],
+      ["home", "tokC"],
+      ["srv_a", "tokH"],
+    ]);
   } finally {
     await made.close();
   }
 });
 
-test("the server's schedule runs a round on its own as time passes", async () => {
+test("401 and 403 wait a day except for a replacement token or Probe now", async () => {
+  const made = await side();
+  try {
+    const due = async () => (await made.scope.run(probesDue, {})).map((one) => one.provider);
+    made.replies["tok-test-b"] = { status: 401, headers: {} };
+    made.replies["tok-test-h"] = { status: 403, headers: {} };
+    made.replies["tok-test-c"] = { status: 503, headers: {} };
+
+    await made.scope.run(probeRound, {});
+    made.clock.advance(PROBE_EVERY);
+    expect(await due()).toEqual(["tokA", "kept", "tokC"]);
+
+    // The same cooldown survives a restart with only the saved attempts.
+    made.scope.resolve(probesLive).tried.clear();
+    expect(await due()).toEqual(["tokA", "kept", "tokC"]);
+
+    const home = made.servers.home;
+    if (!home || home === "throw") throw new Error("missing fixture");
+    home.providers.tokB = {
+      extends: "claude",
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-replaced" },
+    };
+    expect(await due()).toContain("tokB");
+
+    made.clock.advance(24 * 3600_000 - PROBE_EVERY - 1);
+    expect(await due()).not.toContain("tokH");
+    made.clock.advance(1);
+    expect(await due()).toContain("tokH");
+
+    await made.probe("srv_a", "tokH");
+    delete made.replies["tok-test-h"];
+    expect((await made.probe("srv_a", "tokH")).kind).toBe("probed");
+    made.clock.advance(PROBE_EVERY);
+    expect(await due()).toContain("tokH");
+  } finally {
+    await made.close();
+  }
+});
+
+test.each([
+  ["production", "1", true],
+  ["production", "", false],
+  ["test", "1", false],
+] as const)("automatic probes in %s with APP_TOKEN_PROBES=%s", async (mode, flag, scheduled) => {
   const made = await side();
   const probes = accountProbes();
   const scope = await createScope({
     clock: made.clock,
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
-      paseoServer({ url: "ws://test/ws", env: { APP_STATE_DIR: `${made.root}/state` } }),
+      paseoServer({
+        url: "ws://test/ws",
+        env: { NODE_ENV: mode, APP_TOKEN_PROBES: flag, APP_STATE_DIR: `${made.root}/state` },
+      }),
       missionPage({
         env: { HOME: made.root, MISSION_CONFIG: `${made.root}/config.json` },
         ledgers: `${made.root}/ledgers`,
@@ -360,9 +432,14 @@ test("the server's schedule runs a round on its own as time passes", async () =>
   try {
     expect(made.sent).toEqual([]);
     made.clock.advance(5 * 60_000);
+    if (!scheduled) {
+      expect(scope.resolve(probeSchedule).every).toBe(0);
+      expect(made.sent).toEqual([]);
+      return;
+    }
     await expect
       .poll(() => made.sent.map((one) => one.token))
-      .toEqual(["tok-test-a", "tok-test-b", "tok-test-kept", "tok-test-h"]);
+      .toEqual(["tok-test-a", "tok-test-b", "tok-test-kept", "tok-test-c", "tok-test-h"]);
     expect(await scope.run(accountProbe, { input: { server: "home", provider: "sub" } })).toEqual({
       kind: "refused",
       why: "not a token",
@@ -576,6 +653,7 @@ test("a probes file that cannot be kept: the schedule still waits 30 minutes aft
     expect((await made.scope.run(probesDue, {})).map((one) => one.provider)).toEqual([
       "tokA",
       "kept",
+      "tokC",
       "tokH",
     ]);
 
@@ -594,6 +672,7 @@ test("a round of the schedule reads each server's daemon config once, and leaves
       ["home", "tokA", "probed"],
       ["home", "tokB", "probed"],
       ["home", "kept", "probed"],
+      ["home", "tokC", "probed"],
       ["srv_a", "tokH", "probed"],
     ]);
     // the whole round: one listHosts and one config read for each server, none again for each probe
@@ -617,11 +696,13 @@ test("a round of the schedule reads each server's daemon config once, and leaves
       ["home", "tokA"],
       ["home", "tokB"],
       ["home", "kept"],
+      ["home", "tokC"],
     ]);
     expect(made.sent.map((one) => one.token)).toEqual([
       "tok-test-a",
       "tok-test-b",
       "tok-test-kept",
+      "tok-test-c",
     ]);
 
     // "Probe now" on the slow host waits HOST_MS too, then says why

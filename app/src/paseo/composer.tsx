@@ -342,7 +342,8 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
   const files = useRun(offerFiles);
   const hide = useRun(unoffer);
   const move = useRun(stepOffer);
-  const cwd = useData(agents, (list) => list.find((one) => one.id === agent)?.cwd ?? "");
+  const search = (query: string, to: number) =>
+    files.run({ input: { agent, cwd: row?.cwd ?? "", server, query, to } });
   const listed = useData(offer, (one) => one?.agent === agent);
   const pills = useData(running, (all) =>
     Object.values(all).some((one) =>
@@ -397,7 +398,7 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
             act();
           }}
         >
-          <Offered agent={agent} edit={edit} />
+          <Offered agent={agent} server={server} edit={edit} />
           <textarea
             key={agent}
             ref={takeKeys}
@@ -417,7 +418,7 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
               if (slash) {
                 commands.run({ input: { agent, query: slash[1] ?? "", to: before.length } });
               } else if (file) {
-                files.run({ input: { agent, cwd, query: file[1] ?? "", to: before.length } });
+                search(file[1] ?? "", before.length);
               } else if (listed) {
                 hide.run();
               }
@@ -465,8 +466,18 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
 }
 
 /** The commands or files for the word being typed, over the box; a tap puts one in place of the word. */
-function Offered({ agent, edit }: { agent: string; edit: (text: string) => void }) {
-  const shown = useData(offer, (one) => (one?.agent === agent ? one : null));
+function Offered({
+  agent,
+  server,
+  edit,
+}: {
+  agent: string;
+  server?: string;
+  edit: (text: string) => void;
+}) {
+  const shown = useData(offer, (one) =>
+    one?.agent === agent && (!one.want || one.server === server) ? one : null,
+  );
   const hide = useRun(unoffer);
   if (!shown || (!shown.hints.length && !shown.error)) return null;
 

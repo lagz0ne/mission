@@ -29,7 +29,7 @@ export const folders = data({
 });
 
 /** A file of a workspace, as last read; no member yet: it is being read. */
-export type Shown = { host: string; dir: string; path: string; read: FileRead };
+export type Shown = { host: string; dir: string; path: string; read: FileRead; stale?: string };
 
 export const shownFiles = data({
   label: "paseo.files.shown",
@@ -44,21 +44,42 @@ const listed = z.object({
   ),
 });
 
+// A broken browser link rejects the RPC before the daemon can return a failed answer.
+const readFault = resource({
+  label: "paseo.files.fault",
+  factory: () => (error: unknown) => {
+    if (!bridge.api.fault.is(error)) throw error;
+    return {
+      kind: "failed",
+      error: error.fault === "link" ? "Paseo is out of reach" : error.message,
+    } as const;
+  },
+});
+
 /** Reads a folder: its folders first, then its files, each by name. */
 export const readFolder = operation({
   label: "paseo.files.folder",
   input: z.object({ host: z.string(), dir: z.string(), path: z.string() }),
-  depends: { call: bridge.api["daemon.call"], folders: folders.controller },
-  run: async ({ call, folders }, { input: { host, dir, path } }) => {
+  depends: { readFault, call: bridge.api["daemon.call"], folders: folders.controller },
+  run: async ({ readFault, call, folders }, { input: { host, dir, path } }) => {
     // read before, its entries stay while it reads again: Back shows the list at once, nothing grows
     const kept = folders.of({ host, dir, path }).get()?.entries ?? [];
     folders.set({ host, dir, path, state: "reading", entries: kept, error: "" });
 
-    const answer = await call.run({
-      input: { method: "listDirectory", args: [dir, path || "."], server: host || undefined },
-    });
+    const answer = await call
+      .run({
+        input: { method: "listDirectory", args: [dir, path || "."], server: host || undefined },
+      })
+      .catch(readFault);
     if (answer.kind === "failed") {
-      folders.set({ host, dir, path, state: "failed", entries: [], error: answer.error });
+      folders.set({
+        host,
+        dir,
+        path,
+        state: "failed",
+        entries: host ? kept : [],
+        error: answer.error,
+      });
       return answer;
     }
 
@@ -83,12 +104,19 @@ export const readFolder = operation({
 export const readShown = operation({
   label: "paseo.files.read",
   input: z.object({ host: z.string(), dir: z.string(), path: z.string() }),
-  depends: { read: bridge.api["file.read"], shown: shownFiles.controller },
-  run: async ({ read, shown }, { input: { host, dir, path } }) => {
-    shown.delete({ host, dir, path });
+  depends: { readFault, read: bridge.api["file.read"], shown: shownFiles.controller },
+  run: async ({ readFault, read, shown }, { input: { host, dir, path } }) => {
+    const previous = shown.of({ host, dir, path }).get();
+    if (!host) shown.delete({ host, dir, path });
 
-    const answer = await read.run({ input: { dir, path, server: host || undefined } });
-    shown.set({ host, dir, path, read: answer });
+    const answer = await read
+      .run({ input: { dir, path, server: host || undefined } })
+      .catch(readFault);
+    if (host && answer.kind === "failed" && previous?.read.kind === "text") {
+      shown.set({ ...previous, stale: answer.error });
+    } else {
+      shown.set({ host, dir, path, read: answer });
+    }
     return answer.kind;
   },
 });
