@@ -1,5 +1,6 @@
 import { STRATEGY } from "../shared/rotation-strategy.ts";
 import { accountMemory, memoryFile } from "./account-memory.ts";
+import { moveFiles } from "./interrupt.ts";
 import { roomFile } from "./token-room.ts";
 import { doerAccess } from "./remote-doer.ts";
 // The mission tools over HTTP for leads on other machines (docs/research/hosts.md, Ledger and Trust): MCP's Streamable
@@ -386,6 +387,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   const accounts = keepAccounts({
     also,
     memory,
+    moves: moveFiles(ledgerDir, (f) => say(`lead-mcp: accounts: ${f} does not read: the agent of that move may be stopped\n`)),
     probeFile: roomFile(process.env),
     waits(snapshot) {
       const data = JSON.stringify(snapshot);

@@ -137,6 +137,13 @@ const finish = (marker: string, accepted: boolean) => {
   try { fsyncSync(dir); } finally { closeSync(dir); }
 };
 
+/** A move this controller gave up knowing that the daemon does not have it (server/interrupt.ts): its intent goes, so the
+ *  doer is planned again. */
+export async function releaseRecovery(c: Config, a: PortAgent, event: string) {
+  const marker = receiptPath(c, a), text = launchStore.read(marker + ".tmp");
+  if (text !== null && JSON.parse(text).event === event) finish(marker, false);
+}
+
 // Observe even when the new provider has plenty of room and the planner is idle.
 // An unrelated queue item or a later turn cannot prove that a switch failed.
 // Confirmation reads the agent again from its owning daemon under the mission lock;
@@ -181,7 +188,7 @@ function born(a: PortAgent) {
 
 export async function recover(c: Config, routes: Route[], host: string, port: PaseoPort, original: PortAgent,
   proposal: Plan, refresh: (rows: Seen[]) => Promise<Plan | undefined>, current: () => boolean,
-  now: () => number, againMs: number, waits?: (why: string) => void) {
+  now: () => number, againMs: number, waits?: (why: string) => void, stop?: (a: PortAgent, plan: Move, event: string) => Promise<string>) {
   if (!candidate(original) || !host || !routes.some(r => "port" in r && r.id === "home") ||
     routes.some(r => !("port" in r) || !r.id) || new Set(routes.map(r => "id" in r && r.id)).size !== routes.length) return;
   const key = keyOf(original), base = c.ledgerDir + "/" + key, id = original.id;
@@ -243,7 +250,9 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
         target: "to" in plan ? plan.to : null, mode: "to" in plan ? plan.mode : null };
       launchStore.create(marker + ".tmp", JSON.stringify(intent));
       try {
-        if ("to" in plan) {
+        // a strategy that does not wait for the turn: its stop moves the doer too, under this same intent (server/interrupt.ts)
+        if ("to" in plan && me.status === "running" && stop && await stop(me, plan, event) === "") { /* moved */ }
+        else if ("to" in plan) {
           await port.switchProvider!(id, { provider: plan.to, model: plan.model, thinking: plan.thinking, mode: plan.mode }, text, event);
         } else {
           const receipt = await port.send(id, text, { steer: false, from: "", messageId: event });

@@ -13,7 +13,7 @@ export interface RotationStrategy { fallback?: Fallback; running?: Running; reco
 
 /** What this controller can do, for its state file: the app offers no choice that is not here. */
 export const STRATEGY: { fallback: Fallback[]; running: Running[]; recover: Recover[] } = {
-  fallback: ["configured", "same-family-first", "same-family-only"], running: ["after-turn"], recover: ["stay"],
+  fallback: ["configured", "same-family-first", "same-family-only"], running: ["after-turn", "interrupt"], recover: ["stay"],
 };
 
 export function rotationStrategyOf(v: unknown): { rotationStrategy?: RotationStrategy } {

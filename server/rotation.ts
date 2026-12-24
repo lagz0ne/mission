@@ -1,5 +1,6 @@
 import { bornDoer } from "../shared/doer-slots.ts";
-import { candidate, observeRecovery, recover, safePlan } from "./doer-heal.ts";
+import { candidate, observeRecovery, recover, releaseRecovery, safePlan } from "./doer-heal.ts";
+import { interrupter, type MoveStore } from "./interrupt.ts";
 import { PROFILES_MS, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
 // Mission's daemon and of each online host linked to it every minute (each daemon has its own accounts), and moves a lead whose account is out to the account with the most room
@@ -66,11 +67,15 @@ export interface KeepAccounts {
   also?: () => Record<string, string[]>;
   /** what the rotation and the Codex watch know together (server/account-memory.ts); none: the rotation's own */
   memory?: AccountMemory;
+  /** where a move that stops a running turn is kept while it is under way (server/interrupt.ts), for rotationStrategy.running
+   *  "interrupt"; none: every move waits for the turn's end */
+  moves?: MoveStore;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
 }
 
+const running = (a: PortAgent): boolean => a.status === "running" || a.status === "initializing";
 /** How long a look waits for the modes of the accounts; past it, a move to another harness takes the target's own mode. */
 const MODES_MS = 5000;
 /** Starts the keeper; no rotation in the config: it does nothing. look: one look now (the tests call it). */
@@ -90,6 +95,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // the accounts a lead can be on: the rotation's and its fallback's
   const every = (c: Config): string[] => [...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])];
   const memory = o.memory ?? accountMemory(now);
+  const mover = o.moves ? interrupter(o.moves, now) : null;
   // why a planned move was not sent, as last said: said once, until it changes or the lead has no move planned
   const left = new Map<string, string>();
   // the accounts a turn found out, until their reset, as the memory keeps them
@@ -101,13 +107,30 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   const lookAt = async (routes: Awaited<ReturnType<KeepAccounts["ports"]>>["ports"], now0: Config, name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
     const swap = port.switchProvider;
     if (!swap) { o.say?.(`accounts: ${name} gives no switch: no rotation there`); return []; }
+    // first the moves under way: a turn this controller stopped goes on, also when the strategy or the rotation changed since
+    const halfway = async (): Promise<void> => {
+      const rows = mover?.under(key).length ? await port.agents("all") : [];
+      await mover?.settle(port, key, (x, s) => {
+        const who = `accounts: ${x.role} ${x.id.slice(0, 7)} (${x.key}) on ${name}`, mark = "move\n" + key + "\n" + x.id;
+        if (s.kind === "wait") { if (s.why && left.get(mark) !== s.why) { left.set(mark, s.why); o.say?.(`${who} waits in its move to ${x.to}: ${s.why}`); } return; }
+        left.delete(mark);
+        if (s.kind === "moved") o.say?.(`${who} is on ${x.to}: its move is done`);
+        if (s.kind === "left") o.say?.(`${who} is left: ${s.why}`);
+        if (s.kind === "stayed") o.say?.(`${who} goes on on ${x.from}: ${s.why}`);
+        const a = rows.find((r) => r.id === x.id);
+        if (x.role === "doer" && a && s.kind !== "moved" && s.kind !== "sent") void releaseRecovery(now0, a, x.event).catch(() => {});
+      });
+    };
+    await halfway();
+    if (!now0.rotation) return [];
+    const mid = mover?.under(key) ?? [];
     const policy = (c: Config) => JSON.stringify([c.ledgerDir, c.projects, c.rotation, c.rotationStrategy, c.doerModes]);
     const approved = policy(now0);
     const [reported, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
     // the probes only report: one that is not kept is said, and the rotation goes on
     try { if (reported) o.probes?.(key, probesOf(name, reported, [...every(now0), ...(o.also?.()[name] ?? [])], have, now())); }
     catch (e) { o.say?.(`accounts: ${name}: its probes were not kept: ${e instanceof Error ? e.message : String(e)}`); }
-    const leads = agents.filter((a) => a.labels.role === "lead" && !bornDoer(a.metadata?.mission) && ours(a));
+    const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornDoer(a.metadata?.mission) && ours(a));
     const c = here(now0, have);
     const ids = every(c);
     const profiles = o.probeFile && port.rotationProfiles
@@ -163,7 +186,16 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       const who = leads.find((l) => l.id === m.id);
       const mission = who ? `${who.labels.project ?? "?"}/${who.labels.mission ?? "?"}` : "?";
       try {
-        const why = await memory.move("rotation", key, port, who ?? { id: m.id, provider: m.from, status: "" }, m.to, () => swap(m.id, { provider: m.to, model: m.model, mode: m.mode, thinking: m.thinking }, m.text));
+        // the turn that runs: it ends first, or is stopped, by the strategy; one that cannot be stopped safely ends first
+        let how = "";
+        const why = await memory.move("rotation", key, port, who ?? { id: m.id, provider: m.from, status: "" }, m.to, async () => {
+          if (c.rotationStrategy?.running === "interrupt" && who && running(who)) {
+            const no = mover ? await mover.stop(port, key, who, m) : "this controller keeps no moves";
+            how = no === "" ? ", its running turn stopped" : `, after its turn (${no})`;
+            if (no === "") return;
+          }
+          await swap(m.id, { provider: m.to, model: m.model, mode: m.mode, thinking: m.thinking }, m.text);
+        });
         if (why) {
           if (!ON_ITS_WAY.includes(why) && left.get(key + "\n" + m.id) !== why) {
             left.set(key + "\n" + m.id, why);
@@ -173,7 +205,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         }
         left.delete(key + "\n" + m.id);
         done.push(m);
-        o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} moves from ${m.from} to ${m.to}`);
+        o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} moves from ${m.from} to ${m.to}${how}`);
       } catch (e) { o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} did not move to ${m.to}: ${e instanceof Error ? e.message : String(e)}`); }
     }
     for (const r of goOn) {
@@ -186,7 +218,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     // but keep their pending switches, resume messages and retries independent.
     const doers: PortAgent[] = [];
     for (const a of agents) {
-      if (a.labels.role !== "doer" || !bornDoer(a.metadata?.mission)) continue;
+      if (a.labels.role !== "doer" || !bornDoer(a.metadata?.mission) || mid.includes(a.id)) continue;
       if (await observeRecovery(c, key, port, a, line => o.say?.(line))) continue;
       if (candidate(a) && ours(a) && ids.includes(a.provider!)) doers.push(a);
     }
@@ -225,7 +257,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             if (left.get(key + "\n" + a.id) === why) return;
             left.set(key + "\n" + a.id, why);
             o.say?.("accounts: doer " + a.id.slice(0,7) + " on " + name + " waits: " + why);
-          });
+          }, c.rotationStrategy?.running === "interrupt" && mover ? (row, plan, event) => mover.stop(port, key, row, plan, event) : undefined);
           if (result && "to" in result) done.push(result);
           if (result) o.say?.("accounts: recovered doer " + a.id.slice(0,7) + " on " + name);
         } catch {
@@ -241,7 +273,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const c = read();
     // rotation turned off: no account waits any more
     if (c && !c.rotation) o.waits?.({});
-    if (!c?.rotation) return [];
+    if (!c || (!c.rotation && !mover?.any())) return [];
     const unknown = (c.rotationStrategy?.unknown ?? []).join(", ");
     if (unknown !== unread && unknown !== "") o.say?.(`accounts: rotationStrategy: ${unknown} not known here: what the rotation did before stays for it`);
     unread = unknown;

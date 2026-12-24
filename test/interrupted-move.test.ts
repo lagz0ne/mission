@@ -1,0 +1,229 @@
+// A move that stops the running turn (rotationStrategy.running "interrupt"; server/interrupt.ts): the stop, what Git says
+// before and after it, one move and one message, also when the controller dies or an answer is lost at any call.
+import { afterEach, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { accountMemory, memoryFile } from "../server/account-memory.ts";
+import { moveFiles, type MoveStore } from "../server/interrupt.ts";
+import { RecoveryRefused } from "../server/recovery-receipt.ts";
+import { keepAccounts } from "../server/rotation.ts";
+import type { RotationStrategy } from "../shared/rotation-strategy.ts";
+import type { Config, PaseoPort, PortAgent } from "../src/mission/types.ts";
+
+const roots: string[] = [];
+afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
+const NOW = Date.parse("2026-12-24T09:00:00Z");
+
+/** One daemon with one lead in a turn on claude, whose account is at 97 %; work has room. The lead's folder is a real checkout. */
+function world(strategy: RotationStrategy | undefined = { running: "interrupt" }) {
+  const root = mkdtempSync(join(tmpdir(), "interrupt-")), dir = join(root, "led"), cwd = join(root, "tree");
+  roots.push(root);
+  mkdirSync(dir); mkdirSync(cwd);
+  const git = (...a: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: root } }).trim();
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(cwd, "a.txt"), "1\n"); git("add", "-A"); git("commit", "-qm", "one");
+  writeFileSync(join(cwd, "a.txt"), "2\n"); writeFileSync(join(cwd, "new file.txt"), "x\n");
+  const a = { id: "lead", title: null, createdAt: "", updatedAt: "", status: "running", busy: true, activeTurnId: "t1", workspaceId: "w", cwd, background: false, labels: { role: "lead", project: "p", mission: "m" }, metadata: {}, provider: "claude", model: "opus", mode: "auto", thinking: "high" } as unknown as PortAgent;
+  const clock = { now: NOW }, said: string[] = [], calls: string[] = [], seen = new Set<string>();
+  /** what each account was told, in order; queue: messages and switches that wait */
+  const told: string[] = [], queue: { id: string; text: string; to?: string }[] = [];
+  const on = { stop: () => {}, refuse: false };
+  let turn = 1;
+  const start = (text: string) => { a.status = "running"; a.busy = true; a.activeTurnId = "t" + ++turn; told.push(a.provider + ": " + text); };
+  const drain = () => { while (a.status !== "running" && queue.length > 0) { const m = queue.shift()!; if (m.to) a.provider = m.to; start(m.text); } };
+  const end = () => { a.status = "idle"; a.busy = false; delete a.activeTurnId; };
+  const daemon = {
+    agents: async () => [structuredClone(a)],
+    usage: async () => ["claude", "work"].map((id, i) => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct: i ? 10 : 97, resetsAt: "" }] })),
+    providers: async () => ["claude", "work"], providerBases: async () => ({ work: "claude" }), providerModes: async () => ({}),
+    queued: async () => queue.length > 0, switching: async () => queue.some((m) => m.to),
+    cancelAgent: async () => { calls.push("stop " + a.activeTurnId); on.stop(); end(); },
+    switchProvider: async (_id: string, to: { provider: string }, text: string, id = "none") => {
+      if (on.refuse) throw new RecoveryRefused("no");
+      if (id !== "none" && seen.has(id)) return;
+      seen.add(id); calls.push("switch"); queue.push({ id, text, to: to.provider }); drain();
+    },
+    send: async (_id: string, text: string, how: { messageId?: string }) => { if (how.messageId && seen.has(how.messageId)) return {}; if (how.messageId) seen.add(how.messageId); calls.push("send"); queue.push({ id: how.messageId ?? "", text }); drain(); return {}; },
+  };
+  const cfg: Config = { projects: {}, ledgerDir: dir, lead: "claude/opus", mode: "", thinking: "", reporterThinking: "", ctxMax: 1, checkTimeout: "1", checkTimeoutRun: "1", home: root, paseoHome: root, claudeHome: root, cacheDir: root, worktrees: {},
+    rotation: { accounts: ["claude", "work"], switchAt: 95 }, ...(strategy ? { rotationStrategy: strategy } : {}) };
+  const controller = (port: object = daemon, moves: MoveStore = moveFiles(dir), host = "home") => keepAccounts({ cfg, moves, memory: accountMemory(() => clock.now, memoryFile(join(dir, ".account-memory.json"))), now: () => clock.now, everyMs: 0,
+    say: (l) => { said.push(l); }, ports: async () => ({ ports: [{ name: host, id: host, port: port as PaseoPort }], close: async () => {} }) });
+  const files = () => readdirSync(dir).filter((f) => f.startsWith(".move-"));
+  return { a, dir, cwd, git, clock, said, calls, told, queue, on, daemon, cfg, controller, files, end, drain, start };
+}
+
+test("a lead in the middle of a command is stopped once, moved once, and told what Git says; the move is on disk until it is seen", async () => {
+  const w = world(), k = w.controller(), head = w.git("rev-parse", "HEAD").slice(0, 12);
+  await k.look();
+  expect(w.calls).toEqual(["stop t1", "switch"]);
+  expect(w.told).toHaveLength(1);
+  expect(w.told[0]).toStartWith("work: Mission stopped your turn and moved you from account claude (out) to work.");
+  expect(w.told[0]).toContain(`just before the stop: ${head} on main, 2 changed files ("a.txt", "new file.txt")`);
+  expect(w.told[0]).toContain("a commit that ran then was not made");
+  expect(w.told[0]).toContain("never repeat one that changes something on a guess");
+  expect(w.said.some((l) => /lead lead \(p\/m\) on home moves from claude to work, its running turn stopped/.test(l))).toBe(true);
+  expect(w.files()).toHaveLength(1);
+  expect(statSync(join(w.dir, w.files()[0]!)).mode & 0o777).toBe(0o600);
+  expect(readFileSync(join(w.dir, w.files()[0]!), "utf8")).not.toContain("Mission stopped");
+  for (let i = 0; i < 3; i++) { w.clock.now += 60_000; await k.look(); }
+  expect(w.files()).toEqual([]);
+  expect(w.calls).toEqual(["stop t1", "switch"]);
+  expect(w.said.filter((l) => l.includes("its move is done"))).toHaveLength(1);
+});
+
+test("a commit that finishes at the stop is told; one that still runs is not cut: the move waits for the turn", async () => {
+  const w = world();
+  w.on.stop = () => { w.git("add", "-A"); w.git("commit", "-qm", "two"); };
+  await w.controller().look();
+  expect(w.told[0]).toContain(`After it: ${w.git("rev-parse", "HEAD").slice(0, 12)} on main, no changed files. HEAD moved at the stop`);
+
+  const u = world(), lock = join(u.cwd, ".git/index.lock");
+  writeFileSync(lock, "");
+  await u.controller().look();
+  expect(u.calls).toEqual(["switch"]);
+  expect(u.told).toEqual([]);
+  expect(u.said.some((l) => l.includes("moves from claude to work, after its turn (a Git command runs in its checkout)"))).toBe(true);
+  u.end(); u.drain();
+  expect(u.told[0]).toStartWith("work: Mission moved you from account claude");
+
+  // it ends within the wait: stopped after it
+  const v = world(), held = join(v.cwd, ".git/index.lock");
+  writeFileSync(held, "");
+  setTimeout(() => rmSync(held), 300);
+  await v.controller().look();
+  expect(v.calls).toEqual(["stop t1", "switch"]);
+
+  // a lock the stop itself left behind is named
+  const x = world();
+  x.on.stop = () => writeFileSync(join(x.cwd, ".git/index.lock"), "");
+  await x.controller().look();
+  expect(x.told[0]).toContain("A Git lock (index.lock) is still there");
+}, 30_000);
+
+test("what cannot be stopped safely moves after its turn, as with no strategy: mail in its queue, an open question, another machine, a folder that does not read, no turn named", async () => {
+  const cases: [why: string, (w: ReturnType<typeof world>) => string | void][] = [
+    ["a message waits in its queue", (w) => { w.queue.push({ id: "m1", text: "MAIL" }); }],
+    ["a question of it is open", (w) => { w.a.asks = [{ id: "1", name: "Bash", kind: "tool" }]; }],
+    ["its checkout is on another machine", () => "srv"],
+    ["its Git state does not read", (w) => { w.a.cwd = w.cwd + "/gone"; }],
+    ["no turn of it is named", (w) => { delete w.a.activeTurnId; }],
+  ];
+  for (const [why, change] of cases) {
+    const w = world(), host = change(w) ?? "home";
+    await w.controller(w.daemon, moveFiles(w.dir), host).look();
+    expect([why, w.calls, w.files()]).toEqual([why, ["switch"], []]);
+    expect([why, w.said.some((l) => l.includes(", after its turn (" + why))]).toEqual([why, true]);
+  }
+  for (const strategy of [undefined, { running: "after-turn" as const }]) {
+    const w = world(strategy === undefined ? {} : strategy);
+    if (!strategy) delete w.cfg.rotationStrategy;
+    await w.controller().look();
+    expect(w.calls).toEqual(["switch"]);
+    expect(w.said.at(-1)).toBe("accounts: lead lead (p/m) on home moves from claude to work");
+  }
+});
+
+test("a turn that ends by itself right before the stop is not started again", async () => {
+  const w = world();
+  let reads = 0;
+  // the look and the memory read it in its turn; the read before the stop finds it done
+  await w.controller({ ...w.daemon, agents: async () => { if (++reads === 3) w.end(); return w.daemon.agents(); } }).look();
+  expect(w.calls).toEqual([]);
+  expect(w.files()).toEqual([]);
+  expect(w.said.some((l) => l.includes("did not move to work: its turn ended"))).toBe(true);
+});
+
+test("mail that comes between the stop and the move is kept, once, in its order", async () => {
+  const w = world();
+  w.on.stop = () => { setTimeout(() => { void w.daemon.send("lead", "MAIL", { messageId: "mail" }); }, 0); };
+  const daemon = { ...w.daemon, cancelAgent: async () => { await w.daemon.cancelAgent(); await Bun.sleep(5); } };
+  const k = w.controller(daemon);
+  await k.look();
+  expect(w.told).toEqual(["claude: MAIL"]);
+  w.end(); w.drain();
+  for (let i = 0; i < 3; i++) { w.clock.now += 60_000; await k.look(); }
+  expect(w.told.map((t) => t.slice(0, 28))).toEqual(["claude: MAIL", "work: Mission stopped your t"]);
+  expect(w.calls).toEqual(["stop t1", "send", "switch"]);
+});
+
+test("the controller dies, or loses an answer, at any one call: one stop of the turn, one move, one message", async () => {
+  const names = ["agents", "queued", "switching", "cancelAgent", "switchProvider", "send"] as const;
+  let runs = 0;
+  for (const when of ["before", "after"] as const) for (const dies of [true, false]) for (let at = 1; at < 40; at++) {
+    const w = world();
+    let n = 0, dead = false, hit = false;
+    // the at-th call to the daemon or the move's file fails, before or after it took effect; dies: and all after it
+    const over = <A extends unknown[], R>(f: (...x: A) => R) => async (...x: A): Promise<Awaited<R>> => {
+      if (dead) throw new Error("dead");
+      const mine = ++n === at;
+      if (mine) { hit = true; dead = dies; }
+      if (mine && when === "before") throw new Error("no answer");
+      const out = await f(...x);
+      if (mine) throw new Error("no answer");
+      return out;
+    };
+    const port = { ...w.daemon, ...Object.fromEntries(names.map((k) => [k, over(w.daemon[k] as (...x: unknown[]) => unknown)])) };
+    const real = moveFiles(w.dir), step = (f: () => void) => { if (dead) throw new Error("dead"); const mine = ++n === at; if (mine) { hit = true; dead = dies; if (when === "before") throw new Error("disk"); } f(); if (mine) throw new Error("disk"); };
+    const store: MoveStore = { list: () => { if (dead) throw new Error("dead"); return real.list(); }, put: (x) => step(() => real.put(x)), drop: (x) => step(() => real.drop(x)) };
+    const first = w.controller(port, store);
+    for (let i = 0; i < 2; i++) { await first.look(); w.clock.now += 60_000; }
+    if (!hit) break;
+    runs++;
+    // the controller starts again, with its files only
+    const next = dies ? w.controller() : first;
+    for (let i = 0; i < 4; i++) { await next.look(); w.clock.now += 60_000; }
+    const all = { when, dies, at, provider: w.a.provider, stops: w.calls.filter((c) => c.startsWith("stop")).length, told: w.told.length, files: w.files() };
+    expect(all).toEqual({ when, dies, at, provider: "work", stops: 1, told: 1, files: [] });
+  }
+  expect(runs).toBeGreaterThan(30);
+}, 120_000);
+
+test("a daemon that does not take the move: the agent this program stopped is told to go on where it is, once, and is not stopped again", async () => {
+  const w = world();
+  w.on.refuse = true;
+  const k = w.controller();
+  for (let i = 0; i < 4; i++) { await k.look(); w.clock.now += 60_000; }
+  expect(w.calls).toEqual(["stop t1", "send"]);
+  expect(w.told[0]).toStartWith("claude: Mission stopped your turn to move you from account claude to work, and the move did not go");
+  expect(w.files()).toEqual([]);
+  w.on.refuse = false;
+  await k.look();
+  expect(w.calls).toEqual(["stop t1", "send", "switch"]);
+  expect(w.said.at(-1)).toContain("after its turn (its daemon did not take the last move at once)");
+});
+
+test("a move under way is finished also when the rotation is taken out of the config; an agent that somebody moved since is left", async () => {
+  for (const moved of [false, true]) {
+    const w = world();
+    await w.controller({ ...w.daemon, switchProvider: async () => { throw new Error("no answer"); } }).look();
+    expect(w.calls).toEqual(["stop t1"]);
+    delete w.cfg.rotation; delete w.cfg.rotationStrategy;
+    if (moved) w.a.provider = "third";
+    const k = w.controller();
+    await k.look(); await k.look();
+    expect([moved, w.a.provider, w.told.length, w.files()]).toEqual([moved, moved ? "third" : "work", moved ? 0 : 1, []]);
+    if (moved) expect(w.said.some((l) => l.includes("is left: it is on third now"))).toBe(true);
+  }
+});
+
+test("an agent archived or closed in the middle of its move is left", async () => {
+  for (const status of ["archived", "closed"]) {
+    const w = world();
+    await w.controller({ ...w.daemon, switchProvider: async () => { throw new Error("no answer"); } }).look();
+    w.a.status = status;
+    await w.controller().look();
+    expect([status, w.calls, w.files()]).toEqual([status, ["stop t1"], []]);
+  }
+});
+
+test("a move's file that does not read is said, and stops nothing", async () => {
+  const w = world(), bad: string[] = [];
+  writeFileSync(join(w.dir, ".move-" + "0".repeat(32) + ".json"), "{");
+  await w.controller(w.daemon, moveFiles(w.dir, (f) => bad.push(f))).look();
+  expect(bad.length).toBeGreaterThan(0);
+  expect(w.calls).toEqual(["stop t1", "switch"]);
+});

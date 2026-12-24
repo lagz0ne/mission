@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { type AccountMemory, accountMemory } from "../server/account-memory.ts";
+import { moveFiles } from "../server/interrupt.ts";
 import { type CodexWatchPort, keepCodexWatch } from "../server/codex-watch.ts";
 import { keepAccounts } from "../server/rotation.ts";
 import { doerCredentials } from "../server/remote-doer.ts";
@@ -47,7 +48,7 @@ function world(host = "home") {
     send: async (to: string, text: string, opts: object) => { if (f.fail) throw new RecoveryRefused("offline before dispatch"); events.push({ name, to, opts, text }); },
   }) as unknown as PaseoPort;
   const local = port("home", home), linked = port("srv", far);
-  const keeper = (memory?: AccountMemory) => keepAccounts({ cfg, ...(memory ? { memory } : {}), say: line => logs.push(line), now: () => clock.now, everyMs: 0, ports: async () => ({
+  const keeper = (memory?: AccountMemory) => keepAccounts({ cfg, moves: moveFiles(dir), ...(memory ? { memory } : {}), say: line => logs.push(line), now: () => clock.now, everyMs: 0, ports: async () => ({
     listed: f.listed, ports: [{ id: "home", name: "home", port: local }, { id: "srv", name: "remote", port: linked }], close: async () => {},
   }) });
   return { a, lead, cfg, f, dir, home, far, local, linked, creds, row, page, ledger, keeper, events, logs, clock };
@@ -480,6 +481,46 @@ test("a doer follows the shared strategy: its own harness first, or only, or as 
     await w.keeper().look();
     expect([fallback, w.events.map((e) => e.opts.provider)]).toEqual([fallback, [to]]);
   }
+});
+
+for (const lost of ["nothing", "the stop's answer", "the switch", "the switch's answer"]) test("a doer in its turn is stopped, moved and told once under one intent, with " + lost + " lost", async () => {
+  const w = world(), calls: string[] = [], events = new Set<string>(), swap = w.local.switchProvider!;
+  w.cfg.rotationStrategy = { running: "interrupt" };
+  w.a.activeTurnId = "t1";
+  let lose = lost;
+  const gone = (what: string) => { if (lose === what) { lose = ""; throw Error("no answer"); } };
+  w.local.cancelAgent = async () => { calls.push("stop"); Object.assign(w.a, { status: "idle", busy: false, activeTurnId: undefined }); gone("the stop's answer"); };
+  w.local.switchProvider = async (to, opts, text, event) => {
+    gone("the switch");
+    if (!events.has(event!)) { events.add(event!); await swap(to, opts, text, event); Object.assign(w.a, { provider: opts.provider, mode: opts.mode, status: "running", busy: true, activeTurnId: "t2" }); }
+    gone("the switch's answer");
+  };
+  await w.keeper().look();
+  for (let i = 0; i < 3; i++) { w.clock.now += 60_000; await w.keeper().look(); }
+  expect(calls).toEqual(["stop"]);
+  expect(w.events).toHaveLength(1);
+  expect(w.events[0].opts).toMatchObject({ provider: "other", mode: "auto-review" });
+  expect(w.events[0].text).toContain("Mission stopped your turn");
+  expect(w.events[0].text).toContain("still assigned to your id");
+  // both intents are over: the doer can be recovered again
+  expect([...readdirSync(w.dir), ...readdirSync(join(w.dir, "p"))].filter((f) => f.startsWith(".move-") || f.endsWith(".tmp"))).toEqual([]);
+});
+
+test("a doer whose move is refused after its stop is told to go on, and its next move waits for the turn", async () => {
+  const w = world(), calls: string[] = [], swap = w.local.switchProvider!;
+  w.cfg.rotationStrategy = { running: "interrupt" };
+  w.a.activeTurnId = "t1";
+  let refuse = true;
+  w.local.cancelAgent = async () => { calls.push("stop"); Object.assign(w.a, { status: "idle", busy: false, activeTurnId: undefined }); };
+  w.local.switchProvider = async (...x) => { if (refuse) throw new RecoveryRefused("no"); await swap(...x); };
+  w.local.send = async (_to, text) => { calls.push(text.slice(0, 45)); Object.assign(w.a, { status: "running", busy: true, activeTurnId: "t2" }); return {}; };
+  const k = w.keeper();
+  await k.look(); await k.look();
+  expect(calls).toEqual(["stop", "Mission stopped your turn to move you from ac"]);
+  refuse = false;
+  await k.look();
+  expect(calls).toHaveLength(2);
+  expect(w.events).toHaveLength(1);
 });
 
 for (const host of ["home", "srv"]) test("two accounts that fail at once move a doer once in ten minutes, over a restart too, and it is said once " + host, async () => {
