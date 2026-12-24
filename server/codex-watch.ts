@@ -177,10 +177,15 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
         const proofs = await proofsOf(live, p, key, port, ids, agents, word.switchAt);
         tell(`codex watch${dry}: ${name}: probe: ${proofs.map((x) => `${x.id} ${x.state === "room" || x.state === "works" ? "" : x.state + ", "}${x.why}`).join("; ")}`);
         // asked already: not again until RETRY_MS has passed, the agent is still on Codex, and nothing waits in its queue
+        const waiting = async (id: string): Promise<boolean> => {
+          const ask = port.switching ?? port.queued;
+          return ask ? within(ask(id), callMs, "the read of its queue") : false;
+        };
         const asked = async (id: string): Promise<boolean> => {
           if (!(id in state.pending)) return false;
           if (now() - (state.pending[id] ?? 0) < RETRY_MS) return true;
-          return port.queued ? within(port.queued(id), callMs, "the read of its queue") : false;
+          // a queue that does not read now may hold the move: that agent waits, the others go on
+          return waiting(id).catch((e: unknown) => { tell(`codex watch${dry}: ${name}: agent ${id.slice(0, 8)} waits: ${err(e)}`); return true; });
         };
         // a running turn goes on; its agent is planned when it ends. The leads first; what was asked keeps its place
         const sent: PortAgent[] = [], ready: PortAgent[] = [], runs: PortAgent[] = [], not: Record<string, string[]> = {};
@@ -194,7 +199,7 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
         }
         ready.sort((a, b) => Number(b.labels.role === "lead") - Number(a.labels.role === "lead"));
         // a move that still waits on the daemon keeps its place; one that failed holds none from the others
-        const waits = await Promise.all(sent.map((a) => (port.queued ? within(port.queued(a.id), callMs, "the read of its queue").catch(() => false) : false)));
+        const waits = await Promise.all(sent.map((a) => waiting(a.id).catch(() => false)));
         const goes = live.run(p.assign, { input: { agents: [...sent.filter((_, i) => waits[i]), ...ready].map((a) => a.id), proofs, not } });
         const moves = ready.flatMap((a) => (goes[a.id] ? [{ a, to: goes[a.id] ?? "" }] : [])), stays = ready.filter((a) => !goes[a.id]);
         const short = (l: PortAgent[]): string => l.map((a) => a.id.slice(0, 8)).join(" ");

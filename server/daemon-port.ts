@@ -317,6 +317,9 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
       return q.held === true || (Array.isArray(q.items) && q.items.length > 0);
     }),
     switching: (id) => as("Failed to list the agent queue", async () => {
+      // a daemon with no such call (Paseo before 0.18.2) holds no switch in a queue; one whose call fails may hold one
+      const info = c.getLastServerInfoMessage?.();
+      if (info && info.features?.agentMessageQueue !== true) return false;
       const q = await c.listAgentQueue(id);
       return Array.isArray(q.items) && q.items.some((i: any) => i?.providerSwitch != null);
     }),

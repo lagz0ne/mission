@@ -30,7 +30,8 @@ export interface AccountMemory {
   held(by: Keeper, host: string, a: Moved): { why: string; not: string[] };
   /** Sends a move to an account, once: right before it the agent is read again. Gives "" when it was sent, or why it was
    *  not: the agent is gone, is on another provider than planned, a move of it is under way, queued or asked before, or
-   *  the other keeper holds it. An agent or a queue that does not read fails, and nothing is sent. idle: only an agent
+   *  the other keeper holds it. An agent or a queue that does not read fails, and nothing is sent; a daemon with no
+   *  queue call is not one (port.switching says false). idle: only an agent
    *  with no turn running. */
   move(by: Keeper, host: string, port: Pick<PaseoPort, "agents" | "switching">, planned: Moved, to: string, send: () => Promise<void>, idle?: boolean): Promise<string>;
   /** Tells an agent to go on, unless it was told, or asked to move, less than TOLD_MS ago. Gives whether it was sent. */

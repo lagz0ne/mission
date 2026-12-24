@@ -682,6 +682,33 @@ test("a switch that did not start and waits in the queue is said by the rotation
   expect(t.said.filter((l) => /stays on/.test(l))).toEqual([]);
 });
 
+test("a daemon that has no queue call is no obstacle; one whose call failed this time holds the move, and it is said", async () => {
+  const on = (features: Record<string, boolean>) => portOn({ getLastServerInfoMessage: () => ({ features }), listAgentQueue: async () => { throw new Error("no answer"); } } as never).switching?.("a");
+  expect(await on({})).toBe(false);
+  await expect(on({ agentMessageQueue: true })).rejects.toThrow("no answer");
+
+  const t = keepers({ lead: { provider: "claude" } });
+  let down = true;
+  t.h.port.switching = async () => { if (down) throw new Error("no answer"); return false; };
+  await t.rotation();
+  expect(t.been).toHaveLength(1);
+  expect(t.said.some((l) => /did not move to codex-b: no answer/.test(l))).toBe(true);
+  down = false;
+  await t.rotation();
+  expect(t.been).toEqual(["claude", "codex-b"]);
+});
+
+test("a watch move asked long ago whose queue does not read holds that agent only, and says so", async () => {
+  const t = keepers({ lead: { provider: "codex-b" }, usage: [used("claude", 5)], to: ["claude"] });
+  t.box.state = { reset: at(DAY), changed: true, pending: { lead: NOW - DAY } };
+  t.h.agents.push(agent("next", { provider: "codex-b", labels: { role: "lead" } }));
+  t.h.port.switching = async (id) => { if (id === "lead") throw new Error("queue down"); return false; };
+  t.h.port.switchProvider = async (id) => { t.been.push(id); };
+  await t.watch();
+  expect(t.been.slice(1)).toEqual(["next"]);
+  expect(t.box.said.some((l) => /agent lead waits: queue down/.test(l))).toBe(true);
+});
+
 test("a queue that does not read: nothing is sent, and the next look tries again", async () => {
   const t = twoAccounts([used("claude", 5)], { config: CLAUDE_LEAD });
   t.h.agents.splice(0, t.h.agents.length, agent("lead", CODEX_LEAD));
