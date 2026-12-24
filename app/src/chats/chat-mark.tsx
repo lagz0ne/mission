@@ -176,6 +176,7 @@ export function ChatMark({ project, state }: { project: string; state: ChatState
   const mark = useData(runMarks, (all) => (Object.hasOwn(all, project) ? all[project] : undefined));
   const Drawing = mark ? drawings[mark] : undefined;
 
+  // the dash and the ring by key: one node for both would count as a layout shift as it grows from one to the other
   return (
     <span
       aria-hidden="true"
@@ -191,9 +192,9 @@ export function ChatMark({ project, state }: { project: string; state: ChatState
           </svg>
         ) : null
       ) : state === "unknown" ? (
-        <span className="h-px w-2 bg-current opacity-50" />
+        <span key="dash" className="h-px w-2 bg-current opacity-50" />
       ) : (
-        <span className="size-2 rounded-full border-[1.5px] border-current opacity-70" />
+        <span key="ring" className="size-2 rounded-full border-[1.5px] border-current opacity-70" />
       )}
     </span>
   );

@@ -255,11 +255,30 @@ const rowsOf = (host: HTMLElement) =>
     (one) => one.getAttribute("data-mission") ?? "",
   );
 
+/** A move a person can see: over half a pixel. */
+const VISIBLE = 0.5;
+
+/** Where each row and each project's mark is, by its name. */
+const placesIn = (host: HTMLElement) =>
+  new Map(
+    [
+      ...host.querySelectorAll(
+        "[aria-label='Missions menu'] :is(li[data-mission], [data-chat-dot])",
+      ),
+    ].map((one, at) => [
+      one.getAttribute("data-mission") ?? "mark " + at,
+      one.getBoundingClientRect(),
+    ]),
+  );
+
 /**
- * Watches the menu from now on: each order of its rows a frame showed, each row taken out of it, and the layout shift
- * of its nodes. `stop` gives what it saw.
+ * Watches the menu from now on: each order of its rows a frame showed, each row taken out of it, the layout shift of
+ * its nodes, and each row or project's mark a frame showed at another place (Chrome counts no shift under 3 px).
+ * `stop` gives what it saw.
  */
 const watchMenu = (host: HTMLElement) => {
+  const first = placesIn(host);
+  const moved = new Set<string>();
   // each row once: a row's line drawn again fades its old one out where it was (menu-groups.tsx, auto-animate)
   const placesOf = () => [...new Set(rowsOf(host))].join(" ");
   const orders: string[] = [placesOf()];
@@ -300,6 +319,10 @@ const watchMenu = (host: HTMLElement) => {
     if (!live.on) return;
     const now = placesOf();
     if (orders.at(-1) !== now) orders.push(now);
+    for (const [name, at] of placesIn(host)) {
+      const was = first.get(name);
+      if (was && Math.hypot(at.x - was.x, at.y - was.y) > VISIBLE) moved.add(name);
+    }
     requestAnimationFrame(look);
   };
   requestAnimationFrame(look);
@@ -311,9 +334,13 @@ const watchMenu = (host: HTMLElement) => {
     removed.disconnect();
 
     const total = shifts.reduce((sum, one) => sum + one.value, 0);
-    return { orders, gone, shifts, total };
+    return { orders, gone, shifts, total, moved: [...moved] };
   };
 };
+
+/** The Project chats' marks beside the projects' names, by state: they come after the missions. */
+const marksOf = (host: HTMLElement) =>
+  [...host.querySelectorAll("[data-chat-dot]")].map((one) => one.getAttribute("data-chat-dot"));
 
 /** Two frames: what a change drew has been laid out and painted. */
 const frames = async () => {
@@ -338,16 +365,20 @@ test("reloaded offline, the desktop menu draws its rows in the kept order, and t
   await expect.poll(tab.state, { timeout: 15_000 }).toBe("ready");
   // the kept order, on the tab
   await expect.poll(() => rowsOf(tab.host), { timeout: 5_000 }).toEqual(keptRows);
+  // each project's mark goes from not known to idle, in its place
+  await expect.poll(() => marksOf(tab.host), { timeout: 5_000 }).toEqual(["idle", "idle"]);
   await frames();
   await frames();
   const seen = stop();
 
   // no row is drawn again, moves or leaves the order, and nothing shifts
   console.info("menu-back offline-reload", JSON.stringify({ offline, ...seen }));
-  expect({ offline, orders: seen.orders, gone: seen.gone, shift: seen.total }).toEqual({
+  const { orders, gone, moved, total: shift } = seen;
+  expect({ offline, orders, gone, moved, shift }).toEqual({
     offline: keptRows,
     orders: [keptRows.join(" ")],
     gone: [],
+    moved: [],
     shift: 0,
   });
   await tab.close();
@@ -358,6 +389,9 @@ test("the desktop menu keeps its rows, in place, through a link fault and the re
   const tab = await open(false);
   await expect.poll(() => rowsOf(tab.host), { timeout: 10_000 }).toEqual(keptRows);
   await expect.poll(tab.state).toBe("ready");
+  await expect.poll(() => marksOf(tab.host), { timeout: 5_000 }).toEqual(["idle", "idle"]);
+  // the menu has opened: its pane scales in as it comes
+  await Promise.all(document.getAnimations().map((one) => one.finished));
   await frames();
 
   const stop = watchMenu(tab.host);
@@ -368,6 +402,7 @@ test("the desktop menu keeps its rows, in place, through a link fault and the re
 
   await tab.back();
   await expect.poll(tab.state, { timeout: 15_000 }).toBe("ready");
+  await expect.poll(() => marksOf(tab.host), { timeout: 5_000 }).toEqual(["idle", "idle"]);
   await frames();
   await frames();
   const seen = stop();
@@ -377,11 +412,13 @@ test("the desktop menu keeps its rows, in place, through a link fault and the re
     rows: rowsOf(tab.host),
     orders: seen.orders.length,
     gone: seen.gone,
+    moved: seen.moved,
     shift: seen.total,
   }).toEqual({
     rows: keptRows,
     orders: 1,
     gone: [],
+    moved: [],
     shift: 0,
   });
   await tab.close();
