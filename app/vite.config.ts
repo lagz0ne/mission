@@ -27,7 +27,7 @@ const alias = [
  * On: the page runs on Preact 11 (preact/compat), not React, for smaller start code. Off: React, as before. This one
  * switch is the whole way back. React stays in package.json for its types and for the server.
  */
-const onPreact = false;
+const onPreact = true;
 
 /** React's names, answered by Preact. The browser tests take the same list, with `act` added (tests/browser/react-on-preact.mjs). */
 const preact = onPreact
