@@ -2,8 +2,9 @@ import { data, operation, type Operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
-import { agentCall } from "./homes";
 import { agents } from "./chat";
+import { agentCall, chatHost, homes } from "./homes";
+import { hostViews } from "./hosts";
 
 // An agent's jobs in the background (a shell it left running, a monitor), as Paseo's app lists them: the daemon
 // answers listAgentBackgroundWork, and stopAgentBackgroundWork stops one that says it can stop. The list over the
@@ -23,6 +24,7 @@ const described = z.object({
 
 /** A job of an agent, as the list keeps it: its kind as Paseo draws one (a kind it does not know is "other"). */
 export type Job = {
+  server?: string;
   agent: string;
   id: string;
   kind: "shell" | "monitor" | "other";
@@ -145,34 +147,103 @@ const putJobs = operation({
   run: (
     { entry, all },
     {
-      input: { agent, items },
-    }: Operation.Ctx<{ agent: string; items: z.infer<typeof described>[] }>,
+      input: { agent, items, server },
+    }: Operation.Ctx<{ agent: string; server?: string; items: z.infer<typeof described>[] }>,
   ) => {
     const kept = new Set(items.map((one) => one.id));
     for (const one of [...all.where({ agent }).get()]) {
       if (!kept.has(one.id)) all.delete({ agent, id: one.id });
     }
-    for (const item of items) all.set(entry.run({ input: { agent, item } }));
+    for (const item of items) {
+      const row = entry.run({ input: { agent, item } });
+      all.set(server ? { ...row, server } : row);
+    }
     return items.length;
   },
 });
 
-/**
- * Reads an agent's jobs whole: one the daemon no longer lists leaves. A list that fails shows none, so no row says a job
- * runs that may have ended. An answer that lands after a newer read's (a poll that was slow, then Stop's read) is
- * stale: it changes nothing, so a stopped job does not come back.
- */
+/** The chat route wins even if Home lists the same id. Only the matching server can supply a far row. */
+const workSource = resource({
+  label: "paseo.jobs.source",
+  depends: {
+    routes: homes.controller,
+    leads: bridge.live.farLeads.where({}),
+    doers: bridge.live.farDoers.where({}),
+    hosts: bridge.live.farReach,
+    reach: bridge.live.reach,
+    views: hostViews.controller,
+  },
+  factory: ({ routes, leads, doers, hosts, reach, views }) => {
+    const offline = (server: string) =>
+      reach.get() === "out" ||
+      Object.values(hosts.get()).some((one) => one.server === server && one.reach === "out");
+
+    return (agent: string) => {
+      const routesNow = routes.get();
+      const server = Object.hasOwn(routesNow, agent) ? routesNow[agent] : undefined;
+      if (!server) return undefined;
+
+      const row = [...leads.get(), ...doers.get()].find(
+        (one) => one.server === server && one.agent.id === agent,
+      );
+      const view = views.get()[server];
+      const last = () => row?.agent ?? view?.agents.find((one) => one.id === agent);
+      const away = offline(server) || (row?.stale ?? view?.out);
+      return { server, away, agent: away ? undefined : last() };
+    };
+  },
+});
+
+/** A failed remote read keeps the last list, marked until a new answer arrives. */
+export const staleJobs = data({
+  label: "paseo.jobs.stale",
+  mode: "keyed",
+  key: (one: { agent: string; server: string }) => ({ agent: one.agent }),
+});
+
+/** Only the newest answer counts. A failed Home read clears the jobs as before. */
 export const loadJobs = operation({
   label: "paseo.jobs.load",
   input: z.object({ agent: z.string() }),
-  depends: { call: agentCall, list: listOf, put: putJobs, numbers: reads },
-  run: async ({ call, list, put, numbers }, { input: { agent } }) => {
+  depends: {
+    call: agentCall,
+    list: listOf,
+    put: putJobs,
+    numbers: reads,
+    source: workSource,
+    stale: staleJobs.controller,
+  },
+  run: async ({ call, list, put, numbers, source, stale }, { input: { agent } }) => {
+    const remote = source(agent);
+    if (remote?.away) return { kind: "failed", error: "Server out of reach" } as const;
+
     const mine = numbers.start(agent);
-    const answer = await call.run({ input: { agent, method: "listAgentBackgroundWork", args: [agent] } });
-    if (!numbers.last(agent, mine)) return { kind: "stale" } as const;
+    const answer = await call.run({
+      input: { agent, method: "listAgentBackgroundWork", args: [agent] },
+    });
+    const superseded = () => !numbers.last(agent, mine) || source(agent)?.server !== remote?.server;
+    if (superseded()) return { kind: "stale" } as const;
 
     const read = answer.kind === "failed" ? answer : list.run({ input: answer.value });
-    const count = put.run({ input: { agent, items: read.kind === "failed" ? [] : read.items } });
+    const keep = () => {
+      if (!remote) return undefined;
+      if (read.kind === "failed" || source(agent)?.away) {
+        stale.set({ agent, server: remote.server });
+        numbers.end(agent, false, 0);
+        return read.kind === "failed" ? read : ({ kind: "stale" } as const);
+      }
+      stale.delete({ agent });
+      return undefined;
+    };
+    const kept = keep();
+    if (kept) return kept;
+
+    const rows = () => ({
+      agent,
+      server: remote?.server,
+      items: read.kind === "failed" ? [] : read.items,
+    });
+    const count = put.run({ input: rows() });
     numbers.end(agent, read.kind !== "failed", count);
     return read.kind === "failed" ? read : ({ kind: "read", count } as const);
   },
@@ -182,10 +253,14 @@ export const loadJobs = operation({
 export const stopJob = operation({
   label: "paseo.jobs.stop",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { call: agentCall, all: jobs.controller, load: loadJobs },
-  run: async ({ call, all, load }, { input: { agent, id } }) => {
+  depends: { call: agentCall, all: jobs.controller, load: loadJobs, routes: homes.controller },
+  run: async ({ call, all, load, routes }, { input: { agent, id } }) => {
     const one = all.of({ agent, id }).get();
-    if (!one?.item.canStop || !one.item.stopToken) return { kind: "unstoppable" } as const;
+    const now = routes.get();
+    const server = Object.hasOwn(now, agent) ? now[agent] : undefined;
+    if (one?.server !== server || !one?.item.canStop || !one.item.stopToken) {
+      return { kind: "unstoppable" } as const;
+    }
 
     const answer = await call.run({
       input: { agent, method: "stopAgentBackgroundWork", args: [agent, one.item] },
@@ -205,9 +280,13 @@ export const stopJob = operation({
  */
 const jobsDue = operation({
   label: "paseo.jobs.due",
-  depends: { all: agents, mine: jobs.controller, numbers: reads },
-  run: ({ all, mine, numbers }, { input: { agent }, clock }: Operation.Ctx<{ agent: string }>) => {
-    const one = all.find((each) => each.id === agent);
+  depends: { all: agents, mine: jobs.controller, numbers: reads, source: workSource },
+  run: (
+    { all, mine, numbers, source },
+    { input: { agent }, clock }: Operation.Ctx<{ agent: string }>,
+  ) => {
+    const remote = source(agent);
+    const one = remote ? remote.agent : all.find((each) => each.id === agent);
     const now = clock.currentTimeMillis();
     if (!one) {
       numbers.gone(agent, now);
@@ -219,7 +298,10 @@ const jobsDue = operation({
       numbers.failed(agent, now) ||
       one.status === "running" ||
       (one.background ?? 0) > 0 ||
-      mine.where({ agent }).get().length > 0
+      mine
+        .where({ agent })
+        .get()
+        .some((job) => job.server === remote?.server)
     );
   },
 });
@@ -244,7 +326,13 @@ const agentId = tag<string>({ label: "paseo.jobs.agent" });
 export const pollJobs = resource({
   label: "paseo.jobs.poll",
   config: { agent: agentId.required },
-  depends: { load: loadJobs, due: jobsDue, nap, numbers: reads },
+  depends: (c) => ({
+    route: chatHost({ agent: c.agent }),
+    load: loadJobs,
+    due: jobsDue,
+    nap,
+    numbers: reads,
+  }),
   factory: ({ load, due, nap, numbers }, { config: { agent }, defer }) => {
     const left = new AbortController();
     defer(() => {
@@ -290,9 +378,12 @@ export const jobList = resource({
   label: "paseo.jobs.list",
   config: { agent: agentId.required },
   depends: (c) => ({
+    route: chatHost({ agent: c.agent }),
     mine: jobs.where({ agent: c.agent }),
     poll: pollJobs({ agent: c.agent }),
   }),
-  factory: ({ mine }) =>
-    [...mine.get()].sort((a, b) => a.item.startedAt.localeCompare(b.item.startedAt)),
+  factory: ({ mine, route }) =>
+    [...mine.get()]
+      .filter((job) => (job.server ?? "") === route.get())
+      .sort((a, b) => a.item.startedAt.localeCompare(b.item.startedAt)),
 });

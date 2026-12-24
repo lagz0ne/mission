@@ -6,6 +6,8 @@ import { expect, test } from "vite-plus/test";
 
 import type { Link } from "@/paseo/bridge.server";
 import type { Line } from "@/paseo/feed";
+import { homes } from "@/paseo/homes";
+import { chatOnHost } from "@/paseo/hosts";
 import { SubagentList } from "@/paseo/subagent-list";
 import { SubagentPanel } from "@/paseo/subagent-panel";
 import { subagentPanel, subagents, watchSubagents } from "@/paseo/subagents";
@@ -404,4 +406,104 @@ test("a running sub-agent with a start time that does not read says it runs, in 
   expect(row.textContent).toContain("running");
 
   await end();
+});
+
+test("a lead on a linked host: its sub-agents are watched and listed on its host, and a lost route opens the watch again", async () => {
+  // bugee xr2 item 9: daemon.observe dropped the host, so a far lead's sub-agents were watched on home and never changed
+  const watched: string[] = [];
+  const listedOn: string[] = [];
+  const watchers = new Set<Parameters<Link["observe"]>[2]>();
+  const fake = fakeLink([], false, {
+    call: async (method, args, server) => {
+      if (method === "listProviderSubagents") listedOn.push(server ?? "home");
+      return JSON.parse(JSON.stringify({ parentAgentId: args[0], subagents: [], error: null }));
+    },
+    observe: (_method, _args, listener, server) => {
+      watched.push(server ?? "home");
+      watchers.add(listener);
+      setTimeout(() => listener({ kind: "snapshot", value: { subscriptionId: "s" } }), 0);
+      return () => void watchers.delete(listener);
+    },
+  });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+  });
+  // the lead runs on host srv-far (farHomes puts a far lead's host here)
+  live.controller(homes).set({ a1: "srv-far" });
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+
+  await expect.poll(() => watched).toEqual(["srv-far"]);
+  await expect.poll(() => listedOn.at(-1)).toBe("srv-far");
+  const tell = (seen: Parameters<Parameters<Link["observe"]>[2]>[0]) =>
+    watchers.forEach((listener) => listener(seen));
+  tell({
+    kind: "update",
+    message: JSON.parse(
+      JSON.stringify({
+        type: "agent.provider_subagents.update",
+        payload: { kind: "upsert", subagent: described("s1", "running") },
+      }),
+    ),
+  });
+  await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(1);
+
+  // the host's route drops: the server ends the watch with why, and the chat watches again, on the host
+  tell({ kind: "error", error: "Host srv-far out of reach: its route dropped" });
+  await expect.poll(() => watched, { timeout: 5_000 }).toEqual(["srv-far", "srv-far"]);
+
+  await expect.poll(() => watchers.size).toBe(1);
+  held();
+  await expect.poll(() => watchers.size).toBe(0);
+  await live.close();
+});
+
+test("changing hosts with the same agent id releases the previous watch and replaces its helpers", async () => {
+  const active = new Map<string, Parameters<Link["observe"]>[2]>();
+  const fake = fakeLink([], false, {
+    call: async (_method, args, server) => ({
+      parentAgentId: args[0],
+      subagents: [described(server ?? "home", "running")],
+      error: null,
+    }),
+    observe: (_method, _args, listener, server) => {
+      const key = server ?? "home";
+      active.set(key, listener);
+      queueMicrotask(() => listener({ kind: "snapshot", value: { subscriptionId: key } }));
+      return () => void active.delete(key);
+    },
+  });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+  });
+
+  const visit = (server: string) => live.run(chatOnHost, { input: { server, agent: "a1" } });
+  visit("srv-a");
+  const held = live.resolve(watchSubagents({ agent: "a1" })).watch(() => undefined);
+  const ids = () => [...live.resolve(subagents.where({ agent: "a1" })).get()].map((one) => one.id);
+  try {
+    await expect.poll(ids).toEqual(["srv-a"]);
+    visit("srv-b");
+    active.get("srv-a")?.({
+      kind: "update",
+      message: JSON.parse(
+        JSON.stringify({
+          type: "agent.provider_subagents.update",
+          payload: { kind: "upsert", subagent: described("late-a", "running") },
+        }),
+      ),
+    });
+
+    await expect
+      .poll(() => ({ watches: [...active.keys()], helpers: ids() }))
+      .toEqual({
+        watches: ["srv-b"],
+        helpers: ["srv-b"],
+      });
+    held();
+    await expect.poll(() => active.size).toBe(0);
+  } finally {
+    await live.close();
+  }
 });

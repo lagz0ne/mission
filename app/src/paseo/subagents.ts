@@ -7,7 +7,7 @@ import { pongRounds } from "@/shell/wake";
 import { bridge } from "./bridge";
 import type { TimelineItem } from "./daemon";
 import type { Line } from "./feed";
-import { agentCall } from "./homes";
+import { agentCall, chatHost } from "./homes";
 
 // A lead's sub-agents, as Paseo's own track has them (agent.provider_subagents): the daemon lists them, then tells
 // each change. Each names the Agent call that launched it, so the chat draws a card under that call, counts the ones
@@ -196,12 +196,16 @@ export const loadSubagents = operation({
     drop: dropSubagent,
     all: subagents.controller,
   },
-  run: async ({ call, entry, drop, all }, { input: { agent, touched = new Set<string>() } }) => {
+  run: async (
+    { call, entry, drop, all },
+    { input: { agent, touched = new Set<string>() }, signal },
+  ) => {
     const answer = await call.run({
       input: { agent, method: "listProviderSubagents", args: [agent] },
     });
     if (answer.kind === "failed") return answer;
 
+    if (signal.aborted) return { kind: "failed", error: "Chat closed" } as const;
     const read = listed.safeParse(answer.value);
     if (!read.success) {
       return {
@@ -621,17 +625,18 @@ const callId = tag<string>({ label: "paseo.subagents.call" });
 export const watchSubagents = resource({
   label: "paseo.subagents.watch",
   config: { agent: leadId.required },
-  depends: {
+  depends: (c) => ({
     observe: bridge.api["daemon.observe"],
+    route: chatHost({ agent: c.agent }),
     rounds: linkRounds.controller,
     pongs: pongRounds.controller,
     load: loadSubagents,
     take: takeSubagent,
     refresh: refreshSubagent,
     release: releasePanel,
-  },
+  }),
   factory: (
-    { observe, rounds, pongs, load, take, refresh, release },
+    { observe, route, rounds, pongs, load, take, refresh, release },
     { config: { agent }, defer },
   ) => {
     const left = new AbortController();
@@ -709,11 +714,17 @@ export const watchSubagents = resource({
         }
       },
 
-      // The daemon's changes until the watch ends or fails; once in, the list again for what came before it.
+      // The daemon's changes until the watch ends or fails; once in, the list again for what came before it. A lead on a
+      // linked host is watched on that host (its home, as agentCall reads it; bugee xr2 item 9).
       listen: async () => {
         const mine = new AbortController();
+        const server = route.get();
         const seen = await observe.run({
-          input: { method: "observeEvents", args: [["agent.provider_subagents.update"]] },
+          input: {
+            method: "observeEvents",
+            args: [["agent.provider_subagents.update"]],
+            ...(server ? { server } : {}),
+          },
           signal: AbortSignal.any([left.signal, mine.signal]),
         });
         try {

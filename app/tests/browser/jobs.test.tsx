@@ -6,9 +6,12 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
+import type { Told } from "@/paseo/bridge.server";
 import type { Daemon } from "@/paseo/daemon";
+import { homes } from "@/paseo/homes";
+import { chatOnHost } from "@/paseo/hosts";
 import { jobs, loadJobs, reads as marks, stopJob } from "@/paseo/jobs";
-import { SubagentList } from "@/paseo/subagent-list";
+import { Working } from "@/paseo/working";
 
 import "@/style.css";
 
@@ -32,8 +35,12 @@ const item = (id: string, more: object = {}) => ({
  * `now.down`: a1's list fails, as when Paseo is down; `now.held`: a1's list is read at once, its answer sent when it
  * settles, as over a slow link.
  */
-function daemon(items: object[], subagents: object[] = [], listed: object[] = []) {
+function daemon(items: object[], subagents: object[] = [], listed: object[] = [], far?: object) {
   const asked: string[] = [];
+  const servers: (string | undefined)[] = [];
+  const stops: (string | undefined)[] = [];
+  const watchers = new Set<(told: Told) => void>();
+
   const now: { down: boolean; held: Promise<void> | null } = { down: false, held: null };
   const answers: Record<string, (args: readonly unknown[]) => unknown> = {
     listProviderSubagents: (args) => ({ parentAgentId: args[0], subagents, error: null }),
@@ -55,7 +62,34 @@ function daemon(items: object[], subagents: object[] = [], listed: object[] = []
     },
   };
   const fake = fakeLink(JSON.parse(JSON.stringify(listed)), false, {
-    call: async (method, args) => {
+    hosts: async () => ({
+      self: { label: "home" },
+      hosts: far
+        ? [
+            {
+              serverId: "srv-far",
+              label: "far",
+              targetDescription: "ssh://far",
+              status: "online",
+              enabled: true,
+            },
+          ]
+        : [],
+    }),
+    watchHost: (_server, listener) => {
+      watchers.add(listener);
+      const first = setTimeout(
+        () => listener({ kind: "all", entries: JSON.parse(JSON.stringify([far])) }),
+        0,
+      );
+      return () => {
+        clearTimeout(first);
+        watchers.delete(listener);
+      };
+    },
+    call: async (method, args, server) => {
+      if (method === "listAgentBackgroundWork") servers.push(server);
+      if (method === "stopAgentBackgroundWork") stops.push(server);
       asked.push(`${method} ${JSON.stringify(args)}`);
       const answer = answers[method];
       if (!answer) throw new Error(`no ${method} here`);
@@ -70,7 +104,7 @@ function daemon(items: object[], subagents: object[] = [], listed: object[] = []
       return () => undefined;
     },
   });
-  return { link: fake.link, tell: fake.tell, asked, items, now };
+  return { link: fake.link, tell: fake.tell, asked, items, now, servers, watchers, stops };
 }
 
 /** A daemon with no plugins. */
@@ -113,8 +147,9 @@ async function mount(
   subagents: object[] = [],
   listed: object[] = [],
   failWait = false,
+  far?: object,
 ) {
-  const fake = daemon(items, subagents, listed);
+  const fake = daemon(items, subagents, listed, far);
   const backend = paseo({ store: localStorage, go: () => undefined });
   const clock = makeTestClock({ now: Date.parse("2026-12-16T10:05:00Z") });
   const naps: (string | undefined)[] = [];
@@ -138,13 +173,14 @@ async function mount(
     },
   });
 
+  if (far) await expect.poll(() => live.controller(homes).get().a1).toBe("srv-far");
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   await act(async () =>
     root.render(
       <ScopeProvider scope={live}>
-        <SubagentList agent="a1" />
+        <Working agent="a1" since={null} />
       </ScopeProvider>,
     ),
   );
@@ -633,6 +669,103 @@ test("a broken clock still reports a failed job wait", async () => {
   const { end, naps } = await mount([], [], [working], true);
   try {
     await expect.poll(() => naps).toContain("failed");
+  } finally {
+    await end();
+  }
+});
+
+for (const role of ["lead", "doer"]) {
+  test(
+    "a far " + role + " reads jobs on its own server and keeps stale rows when away",
+    async () => {
+      const far = listedAs("running");
+      far.agent.labels = { project: "mission", mission: "other", role };
+      const { fake, clock, host, live, close } = await mount(
+        [],
+        [],
+        [listedAs("idle")],
+        false,
+        far,
+      );
+      const { reads, pass } = counted(fake, clock);
+
+      const stale = () => host.querySelector("[data-work-stale]")?.textContent;
+      try {
+        await expect.poll(() => fake.servers).toEqual(["srv-far"]);
+        fake.items.push(item("remote"));
+        await pass(5);
+        await expect.poll(() => rows(host)[0]?.textContent).toContain("Job remote");
+        expect(fake.servers).toEqual(["srv-far", "srv-far"]);
+
+        fake.now.down = true;
+        await pass(5);
+        await expect.poll(stale).toContain("Stale");
+        expect(rows(host)).toHaveLength(1);
+
+        fake.now.down = false;
+        await pass(10);
+        await expect.poll(stale).toBeUndefined();
+        expect(rows(host)).toHaveLength(1);
+
+        fake.tell({ kind: "all", entries: [working] });
+        fake.watchers.forEach((listener) => listener({ kind: "reach", reach: "out" }));
+        await expect.poll(stale).toContain("Stale");
+        const before = reads();
+        await pass(10);
+        expect(reads()).toBe(before);
+        expect(rows(host)).toHaveLength(1);
+        expect(new Set(fake.servers)).toEqual(new Set(["srv-far"]));
+      } finally {
+        await close();
+        await live.close();
+      }
+    },
+  );
+}
+
+test("a second host with the same agent id never gets the first host's job or Stop token", async () => {
+  const far = listedAs("running");
+  far.agent.labels = { project: "mission", mission: "other", role: "lead" };
+  const { fake, live, host, end } = await mount(
+    [item("private", { canStop: true, stopToken: "first-only" })],
+    [],
+    [],
+    false,
+    far,
+  );
+  try {
+    await expect.poll(() => rows(host)[0]?.textContent).toContain("Job private");
+    expect(fake.servers).toEqual(["srv-far"]);
+    fake.now.down = true;
+    await act(async () => {
+      live.run(chatOnHost, { input: { agent: "a1", server: "srv-other" } });
+    });
+
+    expect(live.controller(homes).get().a1).toBe("srv-other");
+    const leaked = rows(host).map((row) => row.dataset.job);
+    const result = await live.run(stopJob, { input: { agent: "a1", id: "private" } });
+
+    expect({ leaked, sentTo: fake.stops, result: result.kind }).toEqual({
+      leaked: [],
+      sentTo: [],
+      result: "unstoppable",
+    });
+    await expect.poll(() => fake.servers.at(-1)).toBe("srv-other");
+  } finally {
+    await end();
+  }
+});
+
+test("an idle remote chat with no cached work shows the stale notice when its host drops", async () => {
+  const far = listedAs("idle");
+  far.agent.labels = { project: "mission", mission: "other", role: "doer" };
+  const { fake, host, end } = await mount([], [], [], false, far);
+  try {
+    await expect.poll(() => fake.servers).toEqual(["srv-far"]);
+    fake.watchers.forEach((listener) => listener({ kind: "reach", reach: "out" }));
+    const notice = () => host.querySelector<HTMLElement>("[data-work-stale]");
+    await expect.poll(() => notice()?.textContent).toContain("Stale");
+    expect(notice()?.getBoundingClientRect().height).toBeGreaterThan(0);
   } finally {
     await end();
   }

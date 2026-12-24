@@ -119,18 +119,27 @@ function Listed({ space, folder }: { space: string; folder: Folder }) {
     );
   }
 
-  return folder.state === "failed" ? (
-    <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
-      <AlertDescription>{folder.error}</AlertDescription>
-    </Alert>
-  ) : (
-    <ul className="divide-y border-y bg-card">
-      {folder.entries.map((one) => (
-        <li key={one.path} data-entry={one.path}>
-          <EntryLink host={folder.host} space={space} entry={one} />
-        </li>
-      ))}
-    </ul>
+  return (
+    <>
+      {" "}
+      {folder.state === "failed" ? (
+        <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
+          <AlertDescription>
+            {folder.entries.length ? "Stale · " : ""}
+            {folder.error}
+          </AlertDescription>
+        </Alert>
+      ) : null}{" "}
+      {folder.entries.length ? (
+        <ul className="divide-y border-y bg-card">
+          {folder.entries.map((one) => (
+            <li key={one.path} data-entry={one.path}>
+              <EntryLink host={folder.host} space={space} entry={one} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
   );
 }
 
@@ -288,11 +297,16 @@ export function FileBody({
   line?: number;
 }) {
   const kit = useResource(filesKit);
-  const read = useData(shownFiles.of({ host, dir, path }))?.read;
+  const shown = useData(shownFiles.of({ host, dir, path }));
   return (
     <div ref={kit.file(host, dir, path)}>
-      {read ? (
-        <Content read={read} line={line} path={path} />
+      {shown?.stale ? (
+        <p role="alert" className="px-4 py-2 text-sm">
+          Stale · {shown.stale}
+        </p>
+      ) : null}
+      {shown ? (
+        <Content read={shown.read} line={line} path={path} />
       ) : (
         <Spinner className="mx-6 mt-4 size-4 max-sm:mx-4" />
       )}

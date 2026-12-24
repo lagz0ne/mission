@@ -52,6 +52,18 @@ const sameWaits = resource({
   },
 });
 
+/** The same for the missions at work (atWork). */
+const sameAtWork = resource({
+  label: "board.order.sameAtWork",
+  factory: () => {
+    let last: ReadonlySet<string> = new Set();
+    return (next: ReadonlySet<string>) => {
+      if (next.size !== last.size || [...next].some((key) => !last.has(key))) last = next;
+      return last;
+    };
+  },
+});
+
 /** All assigned doers can be waiting, even when the newest is busy. Read the same live lists as Asks. */
 export const permissionWaits = resource({
   label: "board.order.permissionWaits",
@@ -76,6 +88,43 @@ export const permissionWaits = resource({
       if (role === "lead" || role === "doer") waiting.add(`${project}/${mission}`);
     }
     return sameWaits(waiting);
+  },
+});
+
+/** A lead or a doer at work or starting, as a mission's row shows it in semibold (mission-row.tsx). */
+const working = new Set(["running", "initializing"]);
+
+/**
+ * The missions whose lead or a doer is at work, by `<project>/<slug>`: each mission once, however many of its agents
+ * work. From the live lists the tab already holds (here, and the linked hosts' rows that are not stale); it reads,
+ * never asks. A host out of reach shows none at work, not its last seen.
+ */
+export const atWork = resource({
+  label: "board.order.atWork",
+  config: {},
+  depends: {
+    agents,
+    sameAtWork,
+    reach: bridge.live.reach,
+    faults: bridge.live.faults,
+    leads: bridge.live.farLeads.where({}),
+    doers: bridge.live.farDoers.where({}),
+  },
+  factory: ({ agents, leads, doers, reach, faults, sameAtWork }) => {
+    const busy = new Set<string>();
+    // A disconnected tab keeps the last snapshot of both local and linked agents.
+    if (faults.get().reach?.fault === "link") return sameAtWork(busy);
+
+    const here = reach.get() === "on" ? agents : [];
+    const far = [...leads.get(), ...doers.get()]
+      .filter((one) => !one.stale)
+      .map((one) => one.agent);
+    for (const agent of [...here, ...far]) {
+      if (!working.has(agent.status)) continue;
+      const { role, project, mission } = agent.labels;
+      if (role === "lead" || role === "doer") busy.add(`${project}/${mission}`);
+    }
+    return sameAtWork(busy);
   },
 });
 

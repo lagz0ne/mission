@@ -549,7 +549,12 @@ test("a + on a project's head opens the dialog on that project; until done in a 
   await expect.poll(() => form()?.querySelector("select")?.value).toBe("zeta");
   expect(picked()).toEqual(["long", "main"]);
 
-  held.get("held-long")?.({ kind: "ran", code: 1, out: "", err: "taken\n" });
+  held.get("held-long")?.({
+    kind: "ran",
+    code: 1,
+    out: "",
+    err: "mission: unknown project: zeta\n",
+  });
   await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
 
   // the dialog shuts by itself once the mission is ready: the pick goes too
@@ -636,13 +641,18 @@ test("a create that fails with the dialog shut: opened again, the failed step an
   await closeDialog();
 
   // mission new says no while the dialog is shut
-  held.get("held-fail")?.({ kind: "ran", code: 1, out: "", err: "mission: held-fail is taken\n" });
+  held.get("held-fail")?.({
+    kind: "ran",
+    code: 1,
+    out: "",
+    err: "mission: unknown project: mission\n",
+  });
   await expect.poll(() => tab.controller(making).get()?.failed).toBe(true);
 
   // opened again: the failed step and its words, with Start back
   await open(element);
   await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
-  expect(dialog()?.querySelector("[data-said]")?.textContent).toContain("held-fail is taken");
+  expect(dialog()?.querySelector("[data-said]")?.textContent).toContain("unknown project: mission");
   expect(button("Start")?.disabled).toBe(false);
 
   // shut and opened again: still there, until it is put away
@@ -659,7 +669,48 @@ test("a create that fails with the dialog shut: opened again, the failed step an
   await server.close();
 });
 
-test("mission new with no answer: still waiting while the server may work on its items; after the server's cap and a margin the step fails, and one that breaks says why", async () => {
+test("Home stays locked if the watchdog stopped the command before the daemon listed its lead", async () => {
+  const { server, tab, element, page } = await mount();
+  try {
+    await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
+    await open(element);
+    await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+
+    const slug = "held-quiet";
+    const goal = "Keep this goal\nwith its second line";
+    await fill(form(), slug, goal);
+    await expect.poll(() => held.has(slug)).toBe(true);
+    held.get(slug)?.({
+      kind: "failed",
+      why: "mission new went quiet for 120 s after: Using workspace wks_a000000000000001",
+    });
+
+    await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
+    expect(button("Start")).toBeUndefined();
+    await closeDialog();
+    await open(element);
+    await expect.poll(() => button("Check lead")?.disabled).toBe(true);
+    expect(dialog()?.querySelector('form [role="status"]')?.textContent).toBe("Home");
+    const submitted = dialog()?.querySelector("[data-submitted-goal]");
+    if (!submitted) throw new Error("Missing submitted goal");
+    expect(submitted.textContent).toBe(goal);
+    expect(getComputedStyle(submitted).userSelect).toBe("text");
+
+    expect(tab.run(freshNew, { input: { project: "zeta" } })).toBe(false);
+    const count = asked.length;
+    await tab.run(newMission, { input: { project: "mission", slug, goal: "a goal" } });
+    expect(asked).toHaveLength(count);
+    await click(button("Put it away"));
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("mission new with no answer: still waiting while the server may work on its items; a timeout or lost Home reply locks Start until put away", async () => {
   const { server, tab, router, element, page, clock } = await mount();
 
   await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
@@ -673,18 +724,20 @@ test("mission new with no answer: still waiting while the server may work on its
   await act(async () => new Promise((done) => setTimeout(done, 100)));
   expect(steps()).toEqual(["new waiting", "lead later", "board later"]);
 
-  // the server's cap of 15 min and a margin, with no answer: failed, with what to look at, and Start back
+  // the server's cap of 15 min and a margin, with no answer: failed, with the request still locked
   await act(async () => clock.advance(930_000 - 150_000));
   await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
   expect(dialog()?.querySelector("[data-said]")?.textContent).toContain("no answer after 930 s");
-  expect(button("Start")?.disabled).toBe(false);
+  expect(button("Start")).toBeUndefined();
+  expect(button("Check lead")?.disabled).toBe(true);
+  await click(button("Put it away"));
 
   // a lost Home reply keeps the draft and warns that creation may have succeeded
   await fill(form(), "boom", "a goal");
   await expect
     .poll(() => dialog()?.querySelector("[data-said]")?.textContent)
     .toContain(
-      "The server did not confirm creation. The mission may exist: look in the menu first. A second Start with the same name is refused if it does.",
+      "The server did not confirm creation. The mission may exist: look in the menu first.",
     );
   expect(tab.controller(newDraft).get()).toMatchObject({
     project: "mission",
@@ -693,7 +746,8 @@ test("mission new with no answer: still waiting while the server may work on its
     host: "",
   });
   expect(steps()).toEqual(["new failed", "lead later", "board later"]);
-  expect(button("Start")?.disabled).toBe(false);
+  expect(button("Start")).toBeUndefined();
+  expect(button("Check lead")?.disabled).toBe(true);
 
   // the late answer to the first one changes nothing: the create stays as it is, and the app where it is
   const before = tab.controller(making).get();
@@ -1627,6 +1681,35 @@ test("only complete mission new preflight refusals for this request allow anothe
         "mission: another start of mission/fresh runs now. Wait a minute, then: mission status mission/fresh",
       ),
     ).toBe(true);
+
+    const refusals = [
+      "mission: give the goal",
+      "mission: give the host after --host",
+      "mission: unknown flag: --bad (new takes --main, --long and --host)",
+      "mission: mission/fresh works in a worktree, its ledger says; --main does not move it",
+      "mission: mission/fresh has 2 workspaces: Sample (w1), Other (w2). Run: mission doctor",
+      'mission: mission/fresh has a workspace already: "Sample" (w1) in /repo. A worktree needs a workspace of its own. Archive that one when nothing in it is needed (paseo workspace archive w1; for a worktree this deletes its folder), then start again.',
+      "mission: the worktree /repo/a copy on m-fresh has the workspace of mission/other. Retire that, or move the worktree, then start again.",
+      "Error: branch exists\nmission: could not make the worktree of mission/fresh",
+      "mission-meta: unavailable\nmission: could not tag workspace w1 of /repo/a copy with mission/fresh. Start again: it takes that worktree.",
+      "mission: mission/fresh reaches the ledger of mission/alias. Give its exact name: mission/alias",
+    ];
+    for (const refusal of refusals) {
+      expect(check(refusal + "\n"), refusal).toBe(true);
+      expect(check("Using workspace w1\n" + refusal), refusal).toBe(false);
+      expect(check(refusal + "\nmore"), refusal).toBe(false);
+    }
+
+    expect(
+      check(
+        "mission: mission/fresh has 3 workspaces: Sample (w1), Other (w2). Run: mission doctor",
+      ),
+    ).toBe(false);
+    expect(check("mission: could not make the worktree of mission/fresh")).toBe(false);
+    expect(
+      check("Error: branch exists\nmission: could not make the worktree of mission/other"),
+    ).toBe(false);
+    expect(check("mission: paseo run failed for mission/fresh")).toBe(false);
 
     const held =
       "mission/fresh has a lead on host Build Mac: abc1234. Its lead may be live there, also when that host is offline.";
