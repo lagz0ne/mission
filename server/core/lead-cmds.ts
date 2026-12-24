@@ -1,3 +1,5 @@
+import { cameHome, farLines, HERE, notedHost } from "../../shared/far-lead.ts";
+import { farLeads } from "../lead-tokens.ts";
 import { homeLaunch } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { launchStore } from "./launch-store.ts";
@@ -86,8 +88,28 @@ export async function lock(c: Ctx, m: Mission): Promise<() => Promise<void>> {
   // 5 s: a send holds it (shared) while its message goes
   return flock(join(dir, `.${m.s}.lock`), 5, () => die(`another start of ${m.p}/${m.s} runs now. Wait a minute, then: mission status ${m.p}/${m.s}`));
 }
+/** Why no lead of this mission may be here: it has one on another host, or may have. Read from the tokens on disk, so no
+ *  caller of this core can leave it out. */
+function farSaid(c: Ctx, m: Mission, me = ""): string[] {
+  const key = `${m.p}/${m.s}`;
+  try { const at = farLeads(c.cfg.ledgerDir, key); return farLines(key, at.far, at.parked, me); }
+  catch (err) { return die(err instanceof Error ? err.message : String(err)); }
+}
+/** The lead id is on this machine: a ledger whose last host note names another host says so now, or no doer could start.
+ *  Gives that host; "" when there was nothing to write. */
+async function noteHome(c: Ctx, P: PaseoPort, m: Mission, id: string): Promise<string> {
+  const f = lfile(c, m), name = notedHost(readLedger(f));
+  if (name === "") return "";
+  // which daemon an agent is on is known after a list of all of them
+  if (P.localAgent) { await P.agents("all"); if (!(await P.localAgent(id))) return ""; }
+  append(f, { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: HERE });
+  return name;
+}
 /** Says where the lead of this mission is, when another open lead holds it. */
 async function taken(c: Ctx, P: PaseoPort, m: Mission, me = ""): Promise<boolean> {
+  const far = farSaid(c, m, me);
+  for (const line of far) c.w(line);
+  if (far.length > 0) return true;
   const leads = await leadsOf(P, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
   if (!launch.confirm(leads)) die(launch.message);
   const j = leads.filter((a) => a.status !== "closed" && a.id !== me);
@@ -96,6 +118,8 @@ async function taken(c: Ctx, P: PaseoPort, m: Mission, me = ""): Promise<boolean
   for (const a of j) {
     c.w(`${m.p}/${m.s} has a lead: ${short(a.id)} (${a.status}) in workspace "${S((a.workspaceId != null ? names.get(a.workspaceId) : undefined) ?? a.workspaceId)}".`);
     c.w(`Talk to it: mission send ${m.p}/${m.s} "...". Do not start a second lead.`);
+    const name = await noteHome(c, P, m, a.id);
+    if (name !== "") c.w(cameHome(`${m.p}/${m.s}`, name));
   }
   return true;
 }
@@ -128,6 +152,7 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
   }
   await mtag(c, P, m, id, gen, prev, w);
   c.w(id);
+  if (!chat) await noteHome(c, P, m, id);
 }
 
 
@@ -515,6 +540,9 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
     ? { p: p0, s: k.slice(p0.length + 1), dir: "", hd: "" } : split(c, a[0] ?? die("give <project>/<slug>"));
   // the human's (roles-build.3): a lead leaves it to the human
   gate(c, m, { cmd: "retire" });
+  // its lead on another host is not in this core's lists: a retire here would leave it live, with its claims free
+  const far = farSaid(c, m);
+  if (far.length > 0) die(`${far[0]} This command does not reach that host: run mission retire ${m.p}/${m.s} with the installed mission command`);
   const now = iso(c.now()), P = await c.paseo(), leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
   // a first doer that is still asked for ends with its lead: no launch of it runs beside this, and its record is written
@@ -581,6 +609,7 @@ export async function cmdAdopt(c: Ctx, a: string[]): Promise<number> {
     const gen = String(g + 1);
     await P.updateAgent(me, { name: title(m), labels: { project: m.p, mission: m.s, role: "lead", gen } });
     const row = (await P.agents("ls")).find((x) => x.id === me), w = row ? S(row.workspaceId) : "";
+    await noteHome(c, P, m, me);
     let mine = await wsFind(P, m);
     if (mine === "") {
       if ((await P.agents("ls")).filter((x) => x.workspaceId === w && x.status !== "closed" && x.id !== me).length === 0) {

@@ -49,6 +49,15 @@ export const leadTokensFile = (ledgerDir: string): string => `${ledgerDir}/.lead
 /** The server core's farLeadOf over the tokens file of ledgerDir: the id of a mission's lead on another host, null for none. */
 export const farLeadIdOf = (ledgerDir: string) => (mission: string): string | null => tokenStore(leadTokensFile(ledgerDir)).has((x) => x.mission === mission)?.agentId ?? null;
 
+/** A lead on another host as the commands name it. */
+export const leadInfo = (l: Lead): { agentId: string; serverId: string; name: string } => ({ agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12) });
+/** The leads of a mission on other hosts, as farLines takes them: the one of its token, else one a migrate holds; and
+ *  the parked ones. A tokens file that does not read throws: it is never "no leads". */
+export function farLeads(ledgerDir: string, mission: string): { far: ReturnType<typeof leadInfo> | null; parked: ReturnType<typeof leadInfo>[] } {
+  const t = tokenStore(leadTokensFile(ledgerDir)), mine = (l: Lead): boolean => l.mission === mission, far = t.has(mine) ?? t.held(mine)[0];
+  return { far: far ? leadInfo(far) : null, parked: t.parked(mine).map(leadInfo) };
+}
+
 /** a parked entry as park writes it; a hand-edited one that is not is left out */
 const isLead = (x: unknown): x is Lead => x !== null && typeof x === "object" && "mission" in x && typeof x.mission === "string"
   && "agentId" in x && typeof x.agentId === "string" && "serverId" in x && typeof x.serverId === "string";

@@ -733,7 +733,8 @@ for (const path of ["app", "plugin"]) {
       const result = await run();
       expect(log.slice(before)).toEqual([]);
       expect(result.code).toBe(1);
-      expect(result.err).toContain(path === "app" ? "host far does not list a workspace of " + key : "the lead of " + key + " runs on another host");
+      expect(result.err).toContain("host far does not list a workspace of " + key);
+      expect(result.err).toContain("mission start " + key + " --host here");
       lead.status = "archived";
       appendFileSync(file, JSON.stringify({ ...note, text: "host: here" }) + "\n");
       const home = await run();

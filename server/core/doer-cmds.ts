@@ -8,6 +8,7 @@ import { asked, managementRefusal, doerLine, PLACE_FLAGS, PLACE_USE, priorReason
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
 // src/mission/doer-cmds.ts.
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
+import { notedHost, strayNote } from "../../shared/far-lead.ts";
 import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-mode.ts";
 import { canon } from "./claims.ts";
@@ -164,9 +165,9 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   // The plugin starts only at home. Match ctx.hostNote under the start lock,
   // including an explicit return home after an earlier remote placement.
   const lines = readLedger(lfile(c, m));
-  const last = lines.findLast(l => l.stream === "-" && l.kind === "step" && /^host: \S/.test(l.text));
-  const host = /^host: (\S+)/.exec(last?.text)?.[1];
-  if ((host && host !== "here") || c.farLeadOf?.(key)) die(farSays(key));
+  if (c.farLeadOf?.(key)) die(farSays(key));
+  const noted = notedHost(lines);
+  if (noted !== "") die(strayNote(key, noted));
   const P = await c.paseo(), live = liveDoers(await P.agents("all"), m), place = asked(f), extra = place?.why ?? "";
   if (reserved(c.cfg.ledgerDir,key).some(({id}) => !live.some(a => a.id === id))) die("remote doer roster unavailable");
   const refusal = startRefusal(key, live, f, priorReasons(live, pageText(m), lines));

@@ -7,7 +7,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Config, FarLeadInfo, Host, HostLeadPlan } from "mission-core/types.ts";
 import { daemonClient, hostLink } from "./daemon-port.ts";
 import { readLeadState } from "./lead-mcp.ts";
-import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
+import { leadInfo, leadTokensFile, tokenStore } from "./lead-tokens.ts";
 import { installShimVia, removeLeadFilesVia, SHIM_PATH } from "./lead-shim.ts";
 import { type TermRun, termRunOn } from "./term-run.ts";
 import { routedClient } from "./tunnel-client.ts";
@@ -262,18 +262,17 @@ export function linkAgain(cfg: Config, env: Record<string, string | undefined>, 
  *  hosts of the config file. */
 export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, term?: TermOpen, hostTerm?: HostTerm, verify?: Verify): Host {
   const store = (): ReturnType<typeof tokenStore> => tokenStore(leadTokensFile(ledgerDir));
-  const info = (l: Lead): FarLeadInfo => ({ agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12) });
   return {
     ...base,
     farLeadOf: (mission): FarLeadInfo | null => {
       const l = store().has((x) => x.mission === mission);
-      return l ? info(l) : null;
+      return l ? leadInfo(l) : null;
     },
-    parkedOf: (mission) => store().parked((x) => x.mission === mission).map(info),
+    parkedOf: (mission) => store().parked((x) => x.mission === mission).map(leadInfo),
     // a migrate's cutover holds the old lead's tokens (they stop working, and are kept); a failed start gives them back,
     // a good one drops them and removes their files on the old host as revokeLeads does
     holdLeads: (mission) => store().hold((x) => x.mission === mission),
-    heldOf: (mission) => store().held((x) => x.mission === mission).map(info),
+    heldOf: (mission) => store().held((x) => x.mission === mission).map(leadInfo),
     releaseLeads: (mission) => store().release((x) => x.mission === mission),
     dropHeld: async (mission, far) => {
       const ids = store().held((x) => x.mission === mission).map((x) => x.agentId);

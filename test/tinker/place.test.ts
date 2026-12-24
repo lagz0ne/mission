@@ -25,6 +25,7 @@ import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
 import { placeHost } from "../../src/mission/place.ts";
 import type { Host, HostLoad } from "../../src/mission/types.ts";
+import { leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
 import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-22T10:00:00Z");
@@ -92,7 +93,7 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
   const remote = fakePort(bState, NOW), local = fakePort(homeState, NOW);
   let delay: "lost" | "reply" | undefined;
   type Refusal = "missing" | "config" | "disabled" | "dispatched" | "enabled";
-  let refusal: Refusal | undefined;
+  let refusal: Refusal | undefined, caller = "";
   const homePort = { ...local, run: async (req: Parameters<typeof local.run>[0]) => {
     if (refusal) return portOn({
       fetchWorkspaces: async () => ({ entries: refusal === "missing" ? [] : [{ id: req.workspace, workspaceDirectory: proj }] }),
@@ -139,7 +140,7 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
     said = "";
     let code = 0;
     const live = await scopeOf();
-    try { code = await live.run(app.main, { input: { argv, agentId: "", taskActor: "", cwd: dir } }); } catch (e) { said += String(e); code = -1; }
+    try { code = await live.run(app.main, { input: { argv, agentId: caller, taskActor: "", cwd: dir } }); } catch (e) { said += String(e); code = -1; }
     await live.close();
     return { code, out: said };
   };
@@ -149,8 +150,8 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
   const runs = (state: string): number => loadState(state).calls.filter((c) => c.op === "run").length;
   // the leads at home end their turn, so a retire may go on
   const idle = (): void => { const s = loadState(homeState); for (const a of s.agents) a.status = "idle"; writeFileSync(homeState, JSON.stringify(s)); };
-  const plugin = async (...argv: string[]) => runCli(argv, { cfg, cwd: dir, agentId: "", check: runCheckProcess, paseo: async () => homePort });
-  return { run, plugin, refuse: (reason: Refusal) => { refusal = reason; }, ledger, runs, led, dir, cfgFile, delay: (x?: "lost" | "reply") => { delay = x; }, archives, revoked: () => revoked, homeState, bState, git, proj, idle, setLoads: (x: HostLoad[]) => { loads = x; }, reads: () => reads, end: () => rmSync(dir, { recursive: true, force: true }) };
+  const plugin = async (...argv: string[]) => runCli(argv, { cfg, cwd: dir, agentId: caller, check: runCheckProcess, paseo: async () => homePort });
+  return { as: (id: string) => { caller = id; }, run, plugin, refuse: (reason: Refusal) => { refusal = reason; }, ledger, runs, led, dir, cfgFile, delay: (x?: "lost" | "reply") => { delay = x; }, archives, revoked: () => revoked, homeState, bState, git, proj, idle, setLoads: (x: HostLoad[]) => { loads = x; }, reads: () => reads, end: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 for (const cmd of ["new", "start"]) {
@@ -489,4 +490,93 @@ for (const core of ["run", "plugin"] as const) {
       expect(w.runs(w.homeState)).toBe(1);
     } finally { w.end(); }
   });
+}
+
+type World = Awaited<ReturnType<typeof world>>;
+/** one command on a core: its code, and all it said */
+const on = async (w: World, core: "run" | "plugin", ...argv: string[]): Promise<{ code: number; out: string }> => {
+  const r = await w[core](...argv);
+  return { code: r.code, out: "out" in r ? r.out : r.stdout + r.stderr };
+};
+const hostNoted = (w: World, slug: string): void => writeFileSync(join(w.led, "gamma", slug + ".jsonl"), JSON.stringify({ t: "2026-12-21T00:00:00Z", by: "human", stream: "-", kind: "step", text: "host: hostb (worktree /b/there there; gen 1)" }) + "\n");
+/** a chat of the human here, in a workspace of its own */
+const chatHere = (w: World): string => {
+  const st = loadState(w.homeState), id = "c0ffee00-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  st.workspaces.push({ id: "wks_chat", name: "chat", dir: w.proj, createdAt: "2026-12-21T00:00:00Z", metadata: {}, background: false, archivedAt: null });
+  st.agents.push({ id, title: "chat", status: "idle", labels: {}, metadata: {}, workspaceId: "wks_chat", cwd: w.proj, createdAt: "2026-12-21T00:00:00Z", background: false, archivedAt: null });
+  writeFileSync(w.homeState, JSON.stringify(st));
+  return id;
+};
+
+for (const core of ["run", "plugin"] as const) {
+  for (const at of ["token", "held", "parked"] as const) test(`launch guard: ${core} starts, makes and adopts no lead here while one is on another host (${at})`, async () => {
+    const w = await world("home", "claude");
+    try {
+      const T = tokenStore(leadTokensFile(w.led)), far = { mission: "gamma/pin", agentId: "fa4fa4fa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", serverId: "srv-b", name: "hostb" };
+      if (at === "parked") T.park(far); else T.mint(far);
+      if (at === "held") T.hold((l) => l.mission === "gamma/pin");
+      const chat = chatHere(w);
+      for (const argv of [["start", "gamma/pin"], launchArgs("new"), ["adopt", "gamma/pin"]]) {
+        w.as(argv[0] === "adopt" ? chat : "");
+        const r = await on(w, core, ...argv);
+        expect(r.code, r.out).toBe(1);
+        expect(r.out).toContain("gamma/pin has a lead on host hostb");
+        expect(r.out).toContain("fa4fa4f");
+        expect(r.out).toContain("mission retire gamma/pin");
+      }
+      // the server core sees no agent of that host, so its retire would leave the lead live and call the mission retired
+      if (core === "plugin") {
+        w.as("");
+        const r = await on(w, core, "retire", "gamma/pin");
+        expect(r.code, r.out).toBe(1);
+        expect(r.out).toContain("gamma/pin has a lead on host hostb");
+        expect(w.ledger("pin")).toBe("");
+      }
+      expect(w.runs(w.homeState)).toBe(0);
+      expect(loadState(w.homeState).agents[0]!.labels).toEqual({});
+      // tokens that do not read are never "no lead there"
+      w.as("");
+      writeFileSync(leadTokensFile(w.led), "{ torn");
+      const torn = await on(w, core, "start", "gamma/pin").catch((e: unknown) => ({ code: 1, out: String(e) }));
+      expect(torn.code).not.toBe(0);
+      expect(torn.out).toContain("lead tokens file");
+      expect(w.runs(w.homeState)).toBe(0);
+    } finally { w.end(); }
+  }, 30000);
+
+  for (const cmd of ["start", "new", "adopt"] as const) test(`host note: ${core} ${cmd} at home says so when the ledger names another host, so its lead can start a doer`, async () => {
+    const w = await world("home", "claude");
+    try {
+      hostNoted(w, "pin");
+      if (cmd === "adopt") w.as(chatHere(w));
+      const argv = cmd === "adopt" ? ["adopt", "gamma/pin"] : cmd === "new" ? launchArgs("new") : ["start", "gamma/pin", ...(core === "run" ? ["--host", "here"] : [])];
+      const r = await on(w, core, ...argv);
+      expect(r.code, r.out).toBe(0);
+      expect(w.ledger("pin").match(/"text":"host: here"/g)).toHaveLength(1);
+      w.as("");
+      const doer = await on(w, core, "doer", "start", "gamma/pin", "build it");
+      expect(doer.code, doer.out).toBe(0);
+    } finally { w.end(); }
+  }, 30000);
+
+  test(`host note: ${core} with a lead here and an old note, the refused doer start names a command that works`, async () => {
+    const w = await world("home", "claude");
+    try {
+      expect((await on(w, core, "start", "gamma/pin")).code).toBe(0);
+      // no note without need: a mission that never left stays as it was
+      expect(w.ledger("pin")).not.toContain("host: here");
+      hostNoted(w, "pin");
+      const no = await on(w, core, "doer", "start", "gamma/pin", "build it");
+      expect(no.code).toBe(1);
+      const advice = /mission (start gamma\/pin --host here)/.exec(no.out)?.[1];
+      expect(advice, no.out).toBeTruthy();
+      const again = await on(w, core, ...advice!.split(" "));
+      expect(again.code).toBe(1);
+      expect(again.out).toContain("has a lead");
+      expect(again.out).toContain("it says now that its lead is here");
+      expect(w.runs(w.homeState)).toBe(1);
+      const doer = await on(w, core, "doer", "start", "gamma/pin", "build it");
+      expect(doer.code, doer.out).toBe(0);
+    } finally { w.end(); }
+  }, 30000);
 }

@@ -1,3 +1,4 @@
+import { cameHome, farLines, HERE } from "../../shared/far-lead.ts";
 import { homeLaunch } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { noMail } from "../../shared/review.ts";
@@ -128,28 +129,38 @@ export const lock = operation({
   },
 });
 
+/** The lead id is on this machine: a ledger whose last host note names another host says so now, or no doer could start.
+ *  Gives that host; "" when there was nothing to write. listed: only a list of every daemon showed it, which may name a
+ *  lead of another host: it counts as here by its record on this disk, or as an agent of this machine's daemons alone. */
+export const noteHome = operation({
+  label: "lead.noteHome",
+  depends: { paseo: paseo.required, text, hostNote, lfile, append, actor, agentIndex },
+  run: async (d, { input: { m, id, listed }, clock }: Operation.Ctx<{ m: Mission; id: string; listed?: boolean }>): Promise<string> => {
+    const { name } = d.hostNote.run({ input: m });
+    if (name === "") return "";
+    if (listed && !d.agentIndex.run().some((x) => x.live && x.id7 !== "" && id.startsWith(x.id7))) {
+      const P = await d.paseo.get().open();
+      // which daemon an agent is on is known after a list of all of them
+      if (P.localAgent) { await P.agents("all"); if (!(await P.localAgent(id))) return ""; }
+    }
+    d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: HERE } } });
+    return name;
+  },
+});
+
 /** Says where the lead of this mission is, when another open lead holds it. */
 export const taken = operation({
   label: "lead.taken",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, leadsOf },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, leadsOf, noteHome },
   run: async (d, { input }: Operation.Ctx<{ m: Mission; me: string }>): Promise<boolean> => {
     const { m, me } = input, t = d.text, h = d.host.get();
     // a lead on another host holds a token until it retires: its host may be offline now, and a miss of a read there is
     // no proof that it is gone, so no second lead starts
     // A killed migrate can leave the token held before the old lead is parked.
     const key = `${m.p}/${m.s}`;
-    const far = h.farLeadOf?.(key) ?? h.heldOf?.(key)[0] ?? null;
-    if (far !== null && far.agentId !== me) {
-      h.say(`${m.p}/${m.s} has a lead on host ${far.name}: ${far.agentId.slice(0, 7)}. Its lead may be live there, also when that host is offline.`);
-      h.say(`Talk to it: mission send ${m.p}/${m.s} "...". Or retire it: mission retire ${m.p}/${m.s}. Do not start a second lead.`);
-      return true;
-    }
-    // one that a retire could not archive (its host did not answer) may still run there
-    for (const x of h.parkedOf?.(`${m.p}/${m.s}`) ?? []) {
-      h.say(`${m.p}/${m.s} has a lead on host ${x.name} that a retire could not archive: ${x.agentId.slice(0, 7)}.`);
-      h.say(`Run mission retire ${m.p}/${m.s} when host ${x.name} answers: it archives it there. Do not start a second lead.`);
-      return true;
-    }
+    const away = farLines(key, h.farLeadOf?.(key) ?? h.heldOf?.(key)[0] ?? null, h.parkedOf?.(key) ?? [], me);
+    for (const line of away) h.say(line);
+    if (away.length > 0) return true;
     const P = await d.paseo.get().open();
     const leads = await d.leadsOf.run({ input: m });
     const launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m);
@@ -160,6 +171,8 @@ export const taken = operation({
     for (const a of j) {
       h.say(`${m.p}/${m.s} has a lead: ${a.id.slice(0, 7)} (${a.status}) in workspace "${t.S((a.workspaceId != null ? names.get(a.workspaceId) : undefined) ?? a.workspaceId)}".`);
       h.say(`Talk to it: mission send ${m.p}/${m.s} "...". Do not start a second lead.`);
+      const name = await d.noteHome.run({ input: { m, id: a.id, listed: true } });
+      if (name !== "") h.say(cameHome(key, name));
     }
     return true;
   },
@@ -226,7 +239,7 @@ export const leadSession = operation({
 /** Starts a lead as the human and prints its id. */
 export const spawnLead = operation({
   label: "lead.spawn",
-  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount, turnLimits, heartbeatOuts, first },
+  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount, turnLimits, heartbeatOuts, first, noteHome },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean; placed?: (at: Placed) => void }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     const w = await d.ws.run({ input: m });
@@ -285,6 +298,7 @@ export const spawnLead = operation({
     }
     await d.mtag.run({ input: { m, id, gen, prev, w } });
     h.say(id);
+    if (!input.chat) await d.noteHome.run({ input: { m, id } });
   },
 });
 
@@ -1499,7 +1513,7 @@ export const cmdRetire = operation({
 /** adopt <project/slug>: this chat becomes the lead of the mission (the only way to take over by hand) */
 export const cmdAdopt = operation({
   label: "cmd.adopt",
-  depends: { caller, host: host.required, paseo: paseo.required, text, split, lock, taken, wsFind, meta, mtag, nextGen, first },
+  depends: { caller, host: host.required, paseo: paseo.required, text, split, lock, taken, wsFind, meta, mtag, nextGen, first, noteHome },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
     const t = d.text, h = d.host.get();
     if (a[0] === undefined) throw new Die("give <project>/<slug>");
@@ -1512,6 +1526,7 @@ export const cmdAdopt = operation({
       const { gen } = await d.nextGen.run({ input: m });
       await P.updateAgent(me, { name: title, labels: { project: m.p, mission: m.s, role: "lead", gen } });
       const row = (await P.agents("ls")).find((x) => x.id === me), w = row ? t.S(row.workspaceId) : "";
+      await d.noteHome.run({ input: { m, id: me } });
       let mine = d.wsFind.run({ input: { W: await P.workspaces("all"), m } });
       if (mine === "") {
         if ((await P.agents("ls")).filter((x) => x.workspaceId === w && x.status !== "closed" && x.id !== me).length === 0) {

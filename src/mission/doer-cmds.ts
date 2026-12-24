@@ -9,6 +9,7 @@ import { asked, remoteSlots, managementRefusal, doerLine, PLACE_FLAGS, PLACE_USE
 // mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); one doer
 // only. The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
+import { strayNote } from "../../shared/far-lead.ts";
 import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { DOER_MODES, doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
@@ -302,7 +303,7 @@ export const doerStart = operation({
     if (!far) {
       // Revocation precedes archive. Only a later host: here clears a far placement.
       const name = d.hostNote.run({ input: m }).name;
-      if (name) throw new Die(d.farGone.run({ input: { key, name } }));
+      if (name) throw new Die(strayNote(key, name));
     }
     // a far mission: its host's own port (port), so a read that fails there stops the start, never an empty list
     const P = port ?? await d.paseo.get().open();
