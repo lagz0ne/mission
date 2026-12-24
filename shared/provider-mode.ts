@@ -25,6 +25,9 @@ export async function startMode(port: ProviderPort, workspace: string, provider:
   return fallback ? undefined : mode;
 }
 
+/** The modes a lead may give its doer when the config names none (doerModes). */
+export const DOER_MODES: readonly string[] = ["auto", "acceptEdits", "auto-review"];
+
 export interface DoerMode { provider: string; firstMode: string; explicit?: string; cap: readonly string[]; key: string }
 
 /** Resolve once on the owner of a retained workspace, or at home before making a new sibling tree. */

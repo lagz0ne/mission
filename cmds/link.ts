@@ -59,6 +59,7 @@ export const paseoLink = resource({
           agentProviderBases: p.agentProviderBases,
           providerBases: p.providerBases,
           workspacePort: p.workspacePort,
+          serverId: p.serverId,
           localAgent: p.localAgent,
           // a host's own daemon, for a start there (its reads are not kept: a start reads it once)
           host: p.host,

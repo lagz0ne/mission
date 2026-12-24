@@ -46,6 +46,7 @@ cmd.leg value writes{}
 cmd.legShow value writes{}
 cmd.list value writes{}
 cmd.migrate value writes{}
+cmd.new value writes{mission.caller,mission.names}
 cmd.new value writes{}
 cmd.news value writes{}
 cmd.note value writes{}
@@ -113,11 +114,13 @@ doer.answerSays value writes{}
 doer.args value writes{}
 doer.decided value writes{}
 doer.farGone value writes{}
+doer.first value writes{}
 doer.gitTrees value writes{}
 doer.inside value writes{}
 doer.live value writes{}
 doer.pick value writes{}
 doer.pickAsk value writes{}
+doer.reads value writes{}
 doer.secondTree value writes{}
 doer.set value writes{}
 doer.start value writes{}
@@ -147,6 +150,7 @@ lead.one value writes{}
 lead.placeHost value writes{}
 lead.placedLaunch value writes{}
 lead.session value writes{}
+lead.spawn value writes{mission.caller,mission.names}
 lead.spawn value writes{}
 lead.startFresh value writes{}
 lead.taken value writes{}

@@ -15,6 +15,7 @@ import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { hostLeads, linkAgain, linkWithin, managedVerifier, termOpener } from "../server/host-start.ts";
 import { senderTerm } from "../server/host-sender.ts";
 import { liveLoads } from "../server/host-load.ts";
+import { controllerVersion } from "../server/lead-state.ts";
 import { missionPort } from "../server/mission-port.ts";
 import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
@@ -257,7 +258,7 @@ else {
   const placed = resource({
     label: "host.placed",
     depends: { b: backend },
-    factory: ({ b }): Host => ({ ...b, ...liveLoads(cfg, env, cfg.ledgerDir, cfg.configFile ?? "") }),
+    factory: ({ b }): Host => ({ ...b, ...liveLoads(cfg, env, cfg.ledgerDir, cfg.configFile ?? ""), controllerVersion: () => controllerVersion(cfg.ledgerDir) }),
   });
   const app = mission({ cfg, host: hostOf({ backend: placed }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none

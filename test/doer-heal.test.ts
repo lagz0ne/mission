@@ -33,7 +33,7 @@ function world(host = "home") {
   (host === "home" ? home : far).push(a);
   const creds = doerCredentials(dir);
   if (host !== "home") creds.issue({ mission: "p/m", agentId: id, createdAt: at, serverId: host });
-  const events: any[] = [], logs: string[] = [];
+  const events: any[] = [], logs: string[] = [], clock = { now };
   const f = { listed: true, full: true, fail: false, installed: ["claude","other"], modes: ["auto-review"], target: 10 };
   const port = (name: string, rows: PortAgent[]) => ({
     queued: async () => false, agents: async () => structuredClone(rows), workspaces: async () => [{ id: "w", dir }],
@@ -45,10 +45,10 @@ function world(host = "home") {
     send: async (to: string, text: string, opts: object) => { if (f.fail) throw new RecoveryRefused("offline before dispatch"); events.push({ name, to, opts, text }); },
   }) as unknown as PaseoPort;
   const local = port("home", home), linked = port("srv", far);
-  const keeper = () => keepAccounts({ cfg, say: line => logs.push(line), now: () => now, everyMs: 0, ports: async () => ({
+  const keeper = () => keepAccounts({ cfg, say: line => logs.push(line), now: () => clock.now, everyMs: 0, ports: async () => ({
     listed: f.listed, ports: [{ id: "home", name: "home", port: local }, { id: "srv", name: "remote", port: linked }], close: async () => {},
   }) });
-  return { a, lead, cfg, f, dir, home, far, local, linked, creds, row, page, ledger, keeper, events, logs };
+  return { a, lead, cfg, f, dir, home, far, local, linked, creds, row, page, ledger, keeper, events, logs, clock };
 }
 
 for (const host of ["home","srv"]) test("assigned doer moves only on its owner and once across retries and restart " + host, async () => {
@@ -379,6 +379,7 @@ for (const reset of ["epoch", "derived"]) test("a confirmed resume is not sent a
   // A turn that took a message and ran out again is a new episode: one more resume once there is room.
   w.a.lastUserMessageAt = new Date(now - 5.6 * 3600e3).toISOString();
   w.a.updatedAt = new Date(now - 5.5 * 3600e3).toISOString();
+  w.clock.now += 10 * 60e3;
   await w.keeper().look();
   await w.keeper().look();
   expect(ids).toHaveLength(2);
@@ -423,4 +424,44 @@ test("queue and timeline are read independently; either proves delivery, a singl
   expect(await p.messageSeen!(id, "m1")).toBe(false);
   queue = Error("queue down");
   await expect(p.messageSeen!(id, "m1")).rejects.toThrow();
+});
+
+for (const host of ["home", "srv"]) test("a resumed doer that fails again at once is resumed once in ten minutes, over a restart too " + host, async () => {
+  const w = world(host), port = host === "home" ? w.local : w.linked, sent: number[] = [];
+  w.f.full = false; w.f.target = 100;
+  Object.assign(w.a, { status: "error", busy: false, lastError: "usage limit reached|" + (now / 1000 - 5), lastUserMessageAt: new Date(now - 3600e3).toISOString() });
+  // the daemon delivers it, so the last user message moves; the turn ends at once on the same error
+  port.send = async () => {
+    sent.push((w.clock.now - now) / 60e3);
+    w.a.lastUserMessageAt = w.a.updatedAt = new Date(w.clock.now).toISOString();
+    return {};
+  };
+  let k = w.keeper();
+  for (let minute = 0; minute < 25; minute++) {
+    if (minute === 4) k = w.keeper(); // the controller starts again
+    w.clock.now = now + minute * 60e3;
+    await k.look();
+  }
+  expect(sent).toEqual([0, 10, 20]);
+});
+
+test("a resume soon after a switch waits as well, and a switch soon after a resume does not", async () => {
+  const w = world(), resumed: string[] = [];
+  w.local.send = async (_to, _text, how) => { resumed.push(how.messageId ?? ""); return {}; };
+  const out = () => Object.assign(w.a, { status: "error", busy: false, lastError: "usage limit reached|" + (w.clock.now / 1000 - 5), lastUserMessageAt: new Date(w.clock.now).toISOString(), updatedAt: new Date(w.clock.now).toISOString() });
+  await w.keeper().look();
+  expect(w.events).toHaveLength(1); // the switch
+  w.f.full = false; w.f.target = 100;
+  w.clock.now += 60e3; out();
+  await w.keeper().look();
+  expect(resumed).toHaveLength(0);
+  w.clock.now += 10 * 60e3;
+  await w.keeper().look();
+  expect(resumed).toHaveLength(1);
+  // its account is out for real now: the move does not wait
+  Object.assign(w.a, { status: "running", busy: true, lastError: undefined });
+  w.f.full = true; w.f.target = 10; w.clock.now += 60e3;
+  w.a.lastUserMessageAt = new Date(w.clock.now).toISOString();
+  await w.keeper().look();
+  expect(w.events).toHaveLength(2);
 });

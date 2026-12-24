@@ -44,6 +44,13 @@ CLI output changed by the live-7b ask-shell-legs commit (the lead 12-22 16:5x: a
 The human, 13:04: no hand-offs or shared files inside a mission; the lead does mostly read-only, small recoverable work;
 the doer makes the mission meet its goal (builds, commits, ships). Text: docs/research/mediator-2/doer-rules.md.
 
+## Doer recovery
+
+The account keeper resumes a doer at most once in ten minutes, as it does a lead (`TOLD_MS`, `server/rotation.ts`). The time is in the doer's receipt beside its ledger, so a controller restart keeps it. A move to another account does not wait. Known limits, neither reachable on Paseo 0.22.4:
+
+- A doer record with no `lastUserMessageAt` is known by its error text alone, so a later stop with the same text is not resumed (`server/doer-heal.ts`).
+- A daemon clock more than an hour behind can end the search for a resume's message too early; the doer then stays held, and nothing is sent twice (`server/daemon-port.ts`).
+
 ## Five doers (12-24, the human)
 
 The human, 12-24 08:45: "let's raise the limit to 5 doers max", "for all". This replaces the limit of three of 12-23 (ask-mediator-plan). The limit is `MAX_DOERS` and the places are `ORDINALS` in `shared/doer-slots.ts`; the flags, tool fields, page labels, both cores, remote grants and doer recovery read them there.
@@ -53,6 +60,26 @@ Start with one. Add a doer only for an independent ready leg, with the flag of t
     Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>; fourth: <id> (<date>) <why>; fifth: <id> (<date>) <why>
 
 A sixth cannot write. Doers here and on other hosts count together. The first can still work from a legacy page. Each other one requires a reason on that line that no earlier one has. Each works on a separate branch. A stop frees its place without moving another doer, and prints the line for those left. The sibling trees use -d2 to -d5 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
+
+## First doer with a new mission (doer-reconcile, v1)
+
+Commands agreed with the app on the leg's notes (12-24 07:48 to 07:51) and in first-doer-contract. Without `--first-doer` nothing changes: the app server of release 7 starts the doer itself after `mission new`.
+
+- `mission new <key> "<goal>" --first-doer v1 [--doer-model <provider/model>] [--doer-effort <effort>] [--doer-mode <mode>]`, the human only. The request is on disk before the lead is dispatched, in `<ledgerDir>/<project>/.<slug>.first-doer` (`shared/first-doer.ts`), and changes only under the mission lock. Its one owner is the controller. While it is pending or blocked it takes the first doer's place: every `mission doer start` is refused, an extra one too.
+- `mission doer status <key> --json` reads that record. It never starts or sends a thing. `stale` is true for an open request while no live controller serves it. A record that does not read is an error, never `none`, and holds every start.
+- `mission doer capabilities --json` gives `{"commandVersion":1,"controllerVersion":0|1}`. The controller's number comes from its own live state file (`firstDoer` in `.lead-mcp.json`); a controller that is not running, or is from before this, reads 0.
+
+How the app detects v1: run `capabilities` for each new request and use `--first-doer v1` only when both numbers are 1. An unknown command, a failure or a 0 means the release 7 way for that new request. `mission new` refuses the flag by itself when the controller's number is not 1, before anything changes. After a `mission new --first-doer v1`, whatever its exit, never start or notify from the app: read `status`.
+
+A lead that surely did not start takes its request along (cancelled). A lost reply keeps it pending.
+
+The controller's side is `server/first-doer.ts`, a loop of 5 s that opens no daemon while no request is open. Under the mission lock it finds the mission's one lead (every online daemon must answer), writes the attempt with the doer's own id and key, sends one keyed creation to the lead's daemon and confirms the doer only from that daemon's listing: id, workspace, labels and birth tag. Then the lead gets one notice with one message id; only the notice is ever sent again.
+
+- A lost answer stays `pending` with `launch_unknown` and is never sent again. Paseo keeps each creation by its key: only its own `failed` at the agent stage, outcome known, counts as "made none". An empty answer or an empty listing never does.
+- `blocked` means surely nothing was made: `slot_full`, `permission_refused`, `account_out`, `place_unsupported` (a host whose Paseo has no keyed creation or birth tag) and `launch_refused` (refused before the call, or the daemon's final no). It waits for the human.
+- `lead_unconfirmed` (pending) means that nothing was sent yet: two leads, no lead, a host that does not answer, a lead on the move. It goes on by itself.
+
+The controller writes no `firstDoer` in its state file yet, so v1 stays off until retry, cancel and release ship.
 
 ## Mission
 The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief.

@@ -1,3 +1,4 @@
+import type { Birth, Creation } from "../../shared/first-doer.ts";
 import type { LaunchStore } from "../../shared/home-launch.ts";
 // The shapes the mission tools pass around: the config, the host (disk, processes, terminal), the port to Paseo.
 // Types only: the cmd gives the values.
@@ -93,6 +94,8 @@ export interface Host {
   /** Supplement the chosen daemon's report with fresh, login-matched token windows. */
   tokenRoom?(port: PaseoPort, rotation: Rotation, usage: PortUsage[] | null, now: number): Promise<PortUsage[] | null>;
   launchStore: LaunchStore;
+  /** which first doer requests the live controller of this machine starts (server/lead-state.ts); 0 or none: none */
+  controllerVersion?(): number | Promise<number>;
   /** the text of a file, or null when it cannot be read */
   read(path: string, strict?: boolean): string | null;
   /** the size of a file in bytes, or -1 when there is none */
@@ -231,7 +234,7 @@ export interface PortPlan {
 export type LeadMcp = { type: "stdio"; command: string; args: string[]; env: Record<string, string> } | { type: "http"; url: string; headers: Record<string, string> };
 export interface LeadSession { agentId: string; systemPrompt: string; mcpServers: Record<string, LeadMcp>; dropped?: boolean }
 /** mode, thinking: none on a fallback account, which starts on its own defaults (another harness may have other words) */
-export interface RunRequest { workspace: string; provider: string; mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession }
+export interface RunRequest { workspace: string; provider: string; mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession; birth?: Birth }
 export type View = "ls" | "all";
 /** host: the serverId of the host it is made on (a many port routes it; server/many-port.ts); none: here */
 export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean; host?: string }
@@ -315,6 +318,8 @@ export interface PaseoPort {
   queued?(agentId: string): Promise<boolean>;
   /** whether a message with this id is in the agent's queue or the tail of its timeline (a resume's evidence) */
   messageSeen?(agentId: string, messageId: string, since?: string): Promise<boolean>;
+  /** what the daemon says of the agent creation with this key; null: it knows none (yet) */
+  creation?(key: string): Promise<Creation | null>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */
@@ -323,6 +328,8 @@ export interface PaseoPort {
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   localAgent?(id: string): Promise<boolean>;
   host?(serverId: string): Promise<PaseoPort>;
+  /** the serverId of the daemon behind this port, as Paseo names it (null: it did not say) */
+  serverId?(): Promise<string | null>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
   workspacePort?(workspace: string): Promise<PaseoPort>;
   /** which daemon holds a workspace, as the controller's account checks name it: "home" (Mission's daemon), a host's

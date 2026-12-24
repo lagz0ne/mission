@@ -1,11 +1,13 @@
 import { homeLaunch } from "../../shared/home-launch.ts";
+import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { launchStore } from "./launch-store.ts";
+import { controllerOf, first } from "./first-doer.ts";
 import { noMail } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
 // The commands that talk to Paseo about leads: start, new, send, status, list, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
-import { startMode } from "../../shared/provider-mode.ts";
+import { DOER_MODES, startMode } from "../../shared/provider-mode.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -103,7 +105,7 @@ async function mtag(c: Ctx, P: PaseoPort, m: Mission, id: string, gen: string, p
     c.e(`mission: could not tag ${id} with ${m.p}/${m.s}`);
 }
 /** Starts a lead as the human and prints its id. */
-async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string, prompt: string, chat = false): Promise<void> {
+async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string, prompt: string, chat = false, placed?: (at: Placed) => void): Promise<void> {
   const w = await ws(c, P, m);
   const labels: Record<string, string> = { project: m.p, mission: m.s, role: "lead", gen };
   if (prev !== "") labels.prev = prev.slice(0, 7);
@@ -120,6 +122,10 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
   }
   if (m.s === "reporter" && !validId(id)) die(`paseo run failed for ${m.p}/reporter`);
   if (labels.launch && (!validId(id) || !launch.confirm(await P.agents("ls").catch(() => []), id))) die(launch.message);
+  if (placed) {
+    const at = P.workspacePort ? await P.workspacePort(w).catch(() => null) : P;
+    placed({ leadId: id, workspaceId: w, serverId: (await at?.serverId?.().catch(() => null)) ?? null });
+  }
   await mtag(c, P, m, id, gen, prev, w);
   c.w(id);
 }
@@ -310,7 +316,8 @@ export async function cmdWorktree(c: Ctx, a: string[]): Promise<number> {
 }
 /** What a long run's lead reads first, before the page. */
 const LONG_WORDS = "Long run. Repeat until stopped.\n";
-/** new <project/slug> "<goal>" [--main] [--long]: a mission with no handoff file yet. It works in a worktree of its own in any
+/** new <project/slug> "<goal>" [--main] [--long] [--first-doer v1 [--doer-model <provider/model>] [--doer-effort <effort>]
+ *  [--doer-mode <mode>]]: a mission with no handoff file yet. It works in a worktree of its own in any
  *  git project with origin/main (the setup from the config, or none), unless --main or the config sets the project to
  *  false: then in the project folder, and the ledger says so, so a later start keeps it there. --long: a long run, it goes
  *  on round after round; the ledger says so, and its lead's first words ask for its rounds, not Done when. A mission
@@ -318,7 +325,13 @@ const LONG_WORDS = "Long run. Repeat until stopped.\n";
  *  new-new (new-new). */
 export async function cmdNew(c: Ctx, a: string[]): Promise<number> {
   let m = split(c, a[0]);
-  const flags: string[] = a.slice(1).filter((x) => x === "--main" || x === "--long"), rest = a.slice(1).filter((x) => !flags.includes(x));
+  const { rest: args, ask, no } = firstDoerAsk(a.slice(1), m.s, c.cfg.doerModes ?? DOER_MODES);
+  if (no !== "") die(no);
+  if (ask !== null) {
+    gate(c, m, { cmd: "new", flags: ["--first-doer"] });
+    if (await controllerOf(c) !== 1) die(noController);
+  }
+  const flags: string[] = args.filter((x) => x === "--main" || x === "--long"), rest = args.filter((x) => !flags.includes(x));
   const main = flags.includes("--main"), long = flags.includes("--long"), odd = rest.find((x) => x.startsWith("--"));
   const free = await lock(c, m);
   try {
@@ -326,6 +339,17 @@ export async function cmdNew(c: Ctx, a: string[]): Promise<number> {
     if (await taken(c, P, m)) return 1;
     if (odd !== undefined) die(`unknown flag: ${odd} (new takes --main and --long)`);
     if (!rest[0]) die("give the goal");
+    // one owner of the first doer's launch, on disk before the lead: the controller when the human asked for it here,
+    // else whoever starts one by hand, so an older request whose lead is gone is taken back
+    const doer = first(c, m), at0 = iso(c.now());
+    if (ask !== null) doer.ask(rest[0], ask, at0); else doer.cancel(at0);
+    let led = false;
+    const placed = (x: Placed): void => {
+      led = true;
+      // the controller finds the lead by itself too: a write that fails here costs the new lead nothing
+      try { if (ask !== null) doer.placed(x); } catch (e) { c.e(`mission: where the lead is was not written for the first doer: ${e instanceof Error ? e.message : String(e)}`); }
+    };
+    try {
     const w = c.cfg.worktrees?.[m.p] ?? null, at = existsSync(lfile(c, m)) ? checkoutOf(c, m) : null;
     if (at === "worktree" && main) die(`${m.p}/${m.s} works in a worktree, its ledger says; --main does not move it`);
     // folder: the project folder with no line, as before; main: the project folder, and the ledger says so
@@ -340,8 +364,13 @@ export async function cmdNew(c: Ctx, a: string[]): Promise<number> {
     await spawn(c, P, m, "1", "", `${m.s}: ${rest[0]}.
 ${long ? LONG_WORDS : ""}Write the mission page at the top of docs/handoff/${m.s}.md. Use docs/handoff/README.md for the rest.
 Get the human's yes before anyone builds.
-${rules(m, c.cfg)}`);
+${rules(m, c.cfg)}`, false, placed);
     return 0;
+    } catch (err) {
+      // a lead that surely is not there takes its request along; one that may be there keeps it, with its one owner
+      if (ask !== null && !led && !homeLaunch(launchStore, c.cfg.ledgerDir, m).pending()) doer.cancel(at0);
+      throw err;
+    }
   } finally { await free(); }
 }
 

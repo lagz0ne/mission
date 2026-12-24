@@ -180,7 +180,8 @@ function born(a: PortAgent) {
 }
 
 export async function recover(c: Config, routes: Route[], host: string, port: PaseoPort, original: PortAgent,
-  proposal: Plan, refresh: (rows: Seen[]) => Promise<Plan | undefined>, current: () => boolean) {
+  proposal: Plan, refresh: (rows: Seen[]) => Promise<Plan | undefined>, current: () => boolean,
+  now: () => number, againMs: number) {
   if (!candidate(original) || !host || !routes.some(r => "port" in r && r.id === "home") ||
     routes.some(r => !("port" in r) || !r.id) || new Set(routes.map(r => "id" in r && r.id)).size !== routes.length) return;
   const key = keyOf(original), base = c.ledgerDir + "/" + key, id = original.id;
@@ -210,6 +211,9 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
     if (/^[0-9a-f]{64}$/.test(receipt)) return receipt === event;
     const prior = JSON.parse(receipt);
     if (prior.version !== 1 || !prior.event) return blocked();
+    // Each resume is itself a message, so a turn that fails at once looks like a new episode. The receipt's time
+    // holds the next resume back, over a restart too. A move to another account does not wait.
+    if (!("to" in proposal) && Math.abs(now() - Date.parse(prior.at)) < againMs) return true;
     return prior.event === event;
   };
   if (sent() || !current()) return;
@@ -229,7 +233,7 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
       if ("to" in plan && !port.switchProvider) return;
       // Exclusive create and fsync of both file and directory before the RPC.
       // If the process dies anywhere up to receipt commit, the intent remains.
-      const intent = { version: 1, event, binding: binding(a, host), at: new Date().toISOString(),
+      const intent = { version: 1, event, binding: binding(a, host), at: new Date(now()).toISOString(),
         target: "to" in plan ? plan.to : null, mode: "to" in plan ? plan.mode : null };
       launchStore.create(marker + ".tmp", JSON.stringify(intent));
       try {

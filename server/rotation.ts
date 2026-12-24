@@ -214,7 +214,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             const beats = (o.outs?.(key) ?? []).map(f => ({ id: f.id, until: f.at + PROBE_OUT_MS }));
             const [fresh] = await propose([a], readings, [...known, ...latest, ...beats], auth.bases, listed);
             if (fresh && safePlan(a, fresh, c, auth.bases, listed, readings)) return fresh;
-          }, current);
+          }, current, now, TOLD_MS);
           if (result && "to" in result) done.push(result);
           if (result) o.say?.("accounts: recovered doer " + a.id.slice(0,7) + " on " + name);
         } catch {

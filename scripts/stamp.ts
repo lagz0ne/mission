@@ -23,6 +23,7 @@ export function stampOf(root = ROOT): string {
   h.update("shared/manager-send.ts\0").update(readFileSync(join(root, "shared", "manager-send.ts"))).update("\0");
   h.update("shared/review.ts\0").update(readFileSync(join(root, "shared", "review.ts"))).update("\0");
   h.update("shared/home-launch.ts\0").update(readFileSync(join(root, "shared", "home-launch.ts"))).update("\0");
+  h.update("shared/first-doer.ts\0").update(readFileSync(join(root, "shared", "first-doer.ts"))).update("\0");
   h.update("shared/questions.ts\0").update(readFileSync(join(root, "shared", "questions.ts"))).update("\0");
   return h.digest("hex").slice(0, 16);
 }

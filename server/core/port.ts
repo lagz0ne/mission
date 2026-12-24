@@ -1,5 +1,6 @@
 // The port to Paseo: the few things the mission tools ask of it. The plugin gives it its own Paseo API;
 // the bin gives it the running plugin (a local socket) or a daemon connection. It gives data; the core makes the text.
+import type { Birth, Creation } from "../../shared/first-doer.ts";
 
 export interface PortAgent {
   id: string;
@@ -61,6 +62,8 @@ export interface RunRequest {
   /** <provider>/<model> */
   provider: string;
   mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string;
+  /** a creation that must happen at most once (the first doer): a host that cannot promise it refuses before the call */
+  birth?: Birth;
 }
 /** "ls": what "paseo ls -g" and "paseo workspace ls" show: not archived, not in the background; agents the newest first.
  *  "all": the same with the background ones, in the order of the daemon (the doctor reads this). */
@@ -135,6 +138,8 @@ export interface PaseoPort {
   queued?(agentId: string): Promise<boolean>;
   /** whether a message with this id is in the agent's queue or the tail of its timeline (a resume's evidence) */
   messageSeen?(agentId: string, messageId: string, since?: string): Promise<boolean>;
+  /** what the daemon says of the agent creation with this key; null: it knows none (yet) */
+  creation?(key: string): Promise<Creation | null>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */
@@ -143,6 +148,8 @@ export interface PaseoPort {
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   localAgent?(id: string): Promise<boolean>;
   host?(serverId: string): Promise<PaseoPort>;
+  /** the serverId of the daemon behind this port, as Paseo names it (null: it did not say) */
+  serverId?(): Promise<string | null>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
   workspacePort?(workspace: string): Promise<PaseoPort>;
   /** which daemon holds a workspace, as the controller's account checks name it: "home" (Mission's daemon), a host's
@@ -178,6 +185,7 @@ export function remember(p: PaseoPort): PaseoPort {
   return {
     ...(p.localAgent ? { localAgent: p.localAgent.bind(p) } : {}),
     ...(p.workspacePort ? { workspacePort: p.workspacePort.bind(p) } : {}),
+    ...(p.serverId ? { serverId: p.serverId.bind(p) } : {}),
     ...(p.agentProviderBases ? { agentProviderBases: p.agentProviderBases.bind(p) } : {}),
     ...(p.providerBases ? { providerBases: p.providerBases.bind(p) } : {}),
     agents: (v) => read("a:" + v, () => p.agents(v)), workspaces: (v) => read("w:" + v, () => p.workspaces(v)), schedules: () => read("s", () => p.schedules()),

@@ -1,10 +1,11 @@
 import { homeLaunch } from "../../shared/home-launch.ts";
+import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { noMail } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
 // The commands that start, talk to and end leads: start, new, send, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
-import { startMode } from "../../shared/provider-mode.ts";
+import { DOER_MODES, startMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, wsFind } from "./agents.ts";
@@ -16,6 +17,7 @@ import { caller, cfg, host, ids, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { hasData, lstate, readLedger, readLines } from "./ledger.ts";
 import { append, missionPage } from "./ledger-cmds.ts";
+import { first } from "./first-doer.ts";
 import { ackOnly, mailBlock, mailOf, type Note, SEND_MAX } from "./mail.ts";
 import { rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
@@ -225,7 +227,7 @@ export const leadSession = operation({
 export const spawnLead = operation({
   label: "lead.spawn",
   depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount, turnLimits, heartbeatOuts },
-  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean }>): Promise<void> => {
+  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean; placed?: (at: Placed) => void }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     const w = await d.ws.run({ input: m });
     const P = await d.paseo.get().open();
@@ -277,6 +279,10 @@ export const spawnLead = operation({
     if (session && !session.dropped && id !== session.agentId) h.err(`mission: the daemon gave the lead id ${id}, not ${session.agentId}: its MCP server cannot tell who it is\n`);
     if (m.s === "reporter" && !validId(id)) throw new Die(`paseo run failed for ${m.p}/reporter`);
     if (labels.launch && (!validId(id) || !launch.confirm(await P.agents("ls").catch(() => []), id))) throw new Die(launch.message);
+    if (input.placed) {
+      const at = P.workspacePort ? await P.workspacePort(w).catch(() => null) : P;
+      input.placed({ leadId: id, workspaceId: w, serverId: (await at?.serverId?.().catch(() => null)) ?? null });
+    }
     await d.mtag.run({ input: { m, id, gen, prev, w } });
     h.say(id);
   },
@@ -458,7 +464,7 @@ ${rules.run({ input: m })}`;
   },
 });
 
-type HostLaunch = { m: Mission; name: string; fresh?: { goal: string; long: boolean; main: boolean } };
+type HostLaunch = { m: Mission; name: string; placed?: (at: Placed) => void; fresh?: { goal: string; long: boolean; main: boolean } };
 
 /** start on another host (docs/research/hosts.md): the worktree of the project's clone there, made by that host's
  *  daemon through the host link, and the lead there with the mission tools over HTTP through the tunnel (its token in
@@ -594,6 +600,7 @@ export const hostStart = operation({
       await d.mtag.run({ input: { m, id, gen, prev, w } });
       if (input.fresh?.long) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "run: long" } } });
       d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `host: ${name} (${where} ${dir} there; gen ${gen})` } } });
+      input.placed?.({ leadId: id, workspaceId: w, serverId: plan.serverId });
       h.say(id);
       return 0;
     } catch (err) {
@@ -1126,7 +1133,8 @@ export const cmdWorktree = operation({
 /** What a long run's lead reads first, before the page. */
 const LONG_WORDS = "Long run. Repeat until stopped.\n";
 
-/** new <project/slug> "<goal>" [--main] [--long] [--host <name>]: a mission with no handoff file yet. It works in a worktree of its own in
+/** new <project/slug> "<goal>" [--main] [--long] [--host <name>] [--first-doer v1 [--doer-model <provider/model>]
+ *  [--doer-effort <effort>] [--doer-mode <mode>]]: a mission with no handoff file yet. It works in a worktree of its own in
  *  any git project with origin/main (the setup from the config, or none), unless --main or the config sets the project
  *  to false: then in the project folder, and the ledger says so, so a later start keeps it there. --long: a long run, it
  *  goes on round after round; the ledger says so, and its lead's first words ask for its rounds, not Done when. A
@@ -1134,10 +1142,16 @@ const LONG_WORDS = "Long run. Repeat until stopped.\n";
  *  before new-new (new-new). */
 export const cmdNew = operation({
   label: "cmd.new",
-  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, placedLaunch, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, startFresh },
+  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, placedLaunch, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, startFresh, first, gate },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
-    const args = a.slice(1), idx = args.indexOf("--host");
+    const { rest: args, ask, no } = firstDoerAsk(a.slice(1), m.s, d.cfg.doerModes ?? DOER_MODES);
+    if (no !== "") throw new Die(no);
+    if (ask !== null) {
+      d.gate.run({ input: { m, a: { cmd: "new", flags: ["--first-doer"] } } });
+      if ((await d.host.get().controllerVersion?.()) !== 1) throw new Die(noController);
+    }
+    const idx = args.indexOf("--host");
     const given = idx < 0 ? null : args.splice(idx, 2)[1];
     let target = given ?? "here";
     if (given !== null && (!given || given.startsWith("-"))) throw new Die("give the host after --host");
@@ -1153,9 +1167,20 @@ export const cmdNew = operation({
       const fresh = given === null && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && (await d.startFresh.run({ input: { m, isNew: true } }));
       const place = fresh ? await d.placeHost.run({ input: { m, pin: null, fresh } }) : null;
       if (place?.picked && place.name !== "") target = place.name;
+      // one owner of the first doer's launch, on disk before the lead: the controller when the human asked for it here,
+      // else whoever starts one by hand, so an older request whose lead is gone is taken back
+      const doer = d.first.run({ input: m }), at0 = d.text.iso(clock.currentTimeMillis());
+      if (ask !== null) doer.ask(rest[0], ask, at0); else doer.cancel(at0);
+      let led = false;
+      const placed = (x: Placed): void => {
+        led = true;
+        // the controller finds the lead by itself too: a write that fails here costs the new lead nothing
+        try { if (ask !== null) doer.placed(x); } catch (e) { d.host.get().err(`mission: where the lead is was not written for the first doer: ${e instanceof Error ? e.message : String(e)}\n`); }
+      };
+      try {
       if (target !== "here") {
         const useMain = main || (d.cfg.mainOnly ?? []).includes(m.p);
-        const far = await d.placedLaunch.run({ input: { m, name: target, fresh: { goal: rest[0], long, main: useMain }, picked: !!place?.picked } });
+        const far = await d.placedLaunch.run({ input: { m, name: target, fresh: { goal: rest[0], long, main: useMain }, picked: !!place?.picked, placed } });
         if (far !== null) return far;
         target = "here";
       }
@@ -1173,10 +1198,17 @@ export const cmdNew = operation({
       if (long && !(h.read(file) ?? "").includes('"text":"run: long"')) d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "run: long" } } });
       const { gen, prev } = await d.nextGen.run({ input: m });
       const prompt = d.newPrompt.run({ input: { m, goal: rest[0], long } });
-      await d.spawnLead.run({ input: { m, gen, prev, prompt } });
+      await d.spawnLead.run({ input: { m, gen, prev, prompt, placed } });
       // home as the least loaded, once its lead is there: the note keeps the next start here too
       if (place?.picked) d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
       return 0;
+      } catch (err) {
+        // a lead that surely is not there takes its request along; one that may be there keeps it, with its one owner
+        const h = d.host.get(), key = `${m.p}/${m.s}`, maybe = led || homeLaunch(h.launchStore, d.cfg.ledgerDir, m).pending()
+          || !!h.farLeadOf?.(key) || !!h.parkedOf?.(key).length || !!h.heldOf?.(key).length;
+        if (ask !== null && !maybe) doer.cancel(at0);
+        throw err;
+      }
     } finally { await free(); }
   },
 });
