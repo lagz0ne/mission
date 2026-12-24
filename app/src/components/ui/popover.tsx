@@ -2,8 +2,35 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cn } from "cn";
 import * as React from "react";
 
-function Popover({ ...props }: PopoverPrimitive.Root.Props) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />;
+/** What a dialog draws over the page: its box and what is behind it. */
+const overlays =
+  '[data-slot="dialog-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-content"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-content"], [data-slot="sheet-overlay"]';
+
+/**
+ * A press in a dialog that this popover opened is not a press outside it: the popover stays, and the dialog in it with
+ * it. React tells the popover of that press through the portal; Preact's portals do not, so it is said here. A dialog
+ * that holds an open popover's trigger is under the popover, not over it: a press there still closes it.
+ */
+function Popover({ onOpenChange, ...props }: PopoverPrimitive.Root.Props) {
+  return (
+    <PopoverPrimitive.Root
+      data-slot="popover"
+      onOpenChange={(open, details) => {
+        const { target } = details.event;
+        const over =
+          details.reason === "outside-press" && target instanceof Element
+            ? target.closest(overlays)
+            : null;
+        if (over && !over.querySelector('[data-slot="popover-trigger"][aria-expanded="true"]')) {
+          details.cancel();
+          return;
+        }
+
+        onOpenChange?.(open, details);
+      }}
+      {...props}
+    />
+  );
 }
 
 function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
