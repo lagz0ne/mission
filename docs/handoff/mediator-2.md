@@ -2,11 +2,13 @@
 
 Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
 Mode: mediator (2026-12-21).
-### Resume on 2026-12-23
+### Resume on 2026-12-24
 
-The live command and controller use `4d54bddb`. Keep `live-9` blocked on `hold-doer-auto`. On main, `d818bbaa` narrows `c273251e` so Codex Default Permissions and ambiguous `auto` profiles keep ordinary safeguards. Resolve `ask-doer-paths` and verify the resulting file policy before requesting release approval. The socket protocol changed from 5 to 6. Check the pinned app clients and controller together during staging and rollback.
+The human chose B on `ask-doer-paths` at 00:02 UTC on 2026-12-24. For Claude auto and explicit auto-review, leads decide each tool prompt against the brief, including outside, unresolved, symlink and unverifiable remote paths. Give a reason to allow or deny. Keep `d818bbaa` safeguards for Codex Default Permissions and ambiguous auto profiles. Native permissions, plans, questions, mode changes and irreversible actions keep their existing rules.
 
-Accepted on main, pending installation. `4650903c` removes file tracking from agent instructions and tool lists while preserving human CLI commands and historical ledgers. `14bbad82` names the original handoff file for all three doer slots after a rename.
+Live-9 is installed. The command and controller use `9989e071`. Both remote daemons reconnected. App pins remain `43362e31` and `4d54bddb` for ordinary commands and Project chat respectively. Both read the road with the version 6 test socket present. Existing sessions and remote shims were left in place. Check the deployment with `sh dist/mediator-2/check9.sh`. Rollback for this release is `sh dist/mediator-2/goback-7.sh 9989e071`.
+
+Included in live-9. `4650903c` removes file tracking from agent instructions and tool lists while preserving human CLI commands and historical ledgers. `14bbad82` names the original handoff file for all three doer slots after a rename.
 
 Accepted manager review in `0159182b` with the retry fix in `1f00ab3b`. After a rejected push, the current owner can retry the same SHA or rebase and register a new SHA. A changed SHA requires fresh passing proof. See docs/research/mediator-2/manager-tool.md for the limits of correction capture and cut handling.
 

@@ -74,7 +74,7 @@ export const rulesLead = operation({
       "Start with one doer. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>.\n" +
       "mission refuses a fourth doer's writes.\n" +
       "Set its model, effort and mode for the leg: a high effort for a design leg, a lower one for a rename. A mode above the doer cap is the human's.\n" +
-      "Decide tool prompts in Claude auto or explicit auto-review after checking the full action against the brief. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases.\n" +
+      "In Claude auto or explicit auto-review, check each tool request against the brief and give a reason to allow or deny it. This includes paths outside the worktree, unresolved paths, symlinks and remote paths Mission cannot verify. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases.\n" +
       "A step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n" +
       "Brief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n" +
       "how it proves a leg ready for review; what to do when a thing is missing (say exactly what and stop: no mock, no guess);\n" +

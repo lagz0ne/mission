@@ -114,7 +114,7 @@ doer), so it does nothing.
 
 **Answering file prompts**
 
-For Claude auto and explicit auto-review doers, the lead reviews tool prompts on the host that owns the doer. A path on that host alone does not require a human decision. Resolve profiles on the owning daemon. For Codex auto (Default Permissions), ambiguous profiles and other or unknown modes, Mission still reserves file approvals for the human because home cannot resolve remote links.
+For Claude auto and explicit auto-review doers, the lead reviews tool prompts on the host that owns the doer. The lead explicitly allows or denies each request with a reason, including outside paths, unresolved edits and symlinks whose destinations home cannot verify. The daemon still resolves the request. A plan, mode change or question keeps its own rules. Resolve profiles on the owning daemon. For Codex auto (Default Permissions), ambiguous profiles and other or unknown modes, Mission still reserves file approvals for the human because home cannot resolve remote links.
 
 ## 4. What the hook sees
 
@@ -177,7 +177,7 @@ Not changed: the bash CLI command names (`doer` is not a bash command; no name c
    `mission: host vibea does not list a workspace of mission/app: it is offline, or its lead was not started there (mission start mission/app --host vibea)`
 2. A second doer on a far mission:
    `mission: a second doer of mission/app on host vibea waits on a later leg: go on with one doer`
-3. An allow of a path ask from a far doer (the same form as the other "human's" lines):
+3. An allow of a path ask from a far doer in Codex Default Permissions or another mode without delegated review:
    `mission: doer 1a2b3c4 asks for src/a.ts on host vibea, where mission cannot read its links (Write): that is the human's. Add an ask leg: mission leg mission/app ask-doer ask "doer prompt Write: <why>"`
 4. The rules line for a far lead (src/mission/texts.ts:69, server/core/texts.ts:40). Now:
    `Your lead on another host: mission_doer refuses. Use Paseo there, label it {project: mission, mission: app, role: doer}, and note each decision: mission note mission/app <leg> "decided: <what>".`
