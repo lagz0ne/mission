@@ -35,6 +35,7 @@ import {
 import { paseo } from "@/paseo";
 import { agents } from "@/paseo/chat";
 import type { Daemon } from "@/paseo/daemon";
+import { farLeads, farReach } from "@/paseo/far";
 import { shell } from "@/shell";
 
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
@@ -118,7 +119,10 @@ const api = board.api({
     "mission.read": operation({
       label: "test.create.detail",
       input: boardApi["mission.read"].input,
-      run: () => ({ kind: "missing" }) as const,
+      run: (_, { input }) =>
+        input.slug.startsWith("auto-far")
+          ? ({ kind: "found", ...input, legs: [], host: "Build Mac" } as const)
+          : ({ kind: "missing" } as const),
     }),
     "ask.answer": operation({
       label: "test.create.answer",
@@ -175,9 +179,17 @@ const api = board.api({
       run: async (_, { input }) => {
         const flags = `${input.long ? " --long" : ""}${input.main ? " --main" : ""}`;
         asked.push(
-          `${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}${flags}`,
+          `${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}${flags}${input.least ? " automatic" : ""}`,
         );
 
+        if (input.least && input.slug !== "boom") {
+          return {
+            kind: "ran",
+            code: 0,
+            out: "",
+            err: "host: Wrong server (progress only)",
+          } as const;
+        }
         if (input.slug === "boom") throw new Error("the server fell over");
         const answer: Ran = { kind: "ran", code: 0, out: "lead-9\n", err: "Using workspace w1\n" };
         if (!input.slug.startsWith("held-")) return answer;
@@ -196,6 +208,14 @@ async function mount(
   // the daemon's calls: a message to an agent is kept (sendAgentMessage); any other call is refused, as before
   const fake = fakeLink([], false, {
     call: async (method, args) => {
+      if (method === "listHosts") {
+        return {
+          self: { label: "home" },
+          hosts: [
+            { registrationId: "build", serverId: "far-id", label: "Build Mac", status: "online" },
+          ],
+        };
+      }
       if (method === "buildAgentForkContext") {
         daemonCalls.push(method);
         return { attachment: { name: "original.txt" } };
@@ -208,11 +228,9 @@ async function mount(
       if (method !== "sendAgentMessage") throw new Error("no calls in this test");
       daemonCalls.push(`${method} ${JSON.stringify(args)}`);
       // a lead of a slug that starts "untold-" does not take the message, as one Paseo cannot reach
-      if (
-        typeof args[0] === "string" &&
-        ["lead-retry-tell", "lead-scratch", "lead-closed"].includes(args[0]) &&
-        daemonCalls.length === 1
-      ) {
+      const drops = (id: unknown) =>
+        typeof id === "string" && ["lead-retry-tell", "lead-scratch", "lead-closed"].includes(id);
+      if (drops(args[0]) && daemonCalls.length === 1) {
         throw new Error("connection lost");
       }
       if (String(args[0]).startsWith("lead-untold-")) throw new Error("Paseo is down");
@@ -1246,6 +1264,196 @@ test("a closed or replaced doer blocks retrying the original notification", asyn
     expect(daemonCalls).toHaveLength(1);
     expect(doerAsked).toHaveLength(1);
     expect(asked).toHaveLength(1);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+async function automatic(element: HTMLElement) {
+  await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
+  await open(element);
+  await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
+
+  const field = form()?.querySelector<HTMLSelectElement>('[name="host"]');
+  if (!field) throw new Error("Missing server choice");
+  await expect
+    .poll(() => [...field.options].map((option) => option.text))
+    .toEqual(["Home", "Least busy server", "Build Mac"]);
+
+  expect(field.value).toBe("");
+
+  const least = field.options[1];
+  if (!least) throw new Error("Missing automatic choice");
+  await userEvent.selectOptions(field, least.value);
+}
+
+for (const width of [390, 1400]) {
+  test(
+    "least busy server follows the ledger and rechecks a dropped link without recreating at " +
+      width,
+    async () => {
+      await browser.viewport(width, width === 390 ? 844 : 900);
+      const { server, tab, router, element, page } = await mount();
+      const slug = "auto-far-" + width;
+
+      const reach = (state: "on" | "out") =>
+        server.controller(farReach).set({
+          "Build Mac": { server: "far-id", listed: true, reach: state },
+        });
+      const count = asked.length;
+      try {
+        reach("on");
+        await automatic(element);
+        if (import.meta.env.VITE_SHOT) {
+          await browser.screenshot({ path: `../../.shots/least-${width}.png` });
+        }
+
+        await fill(form(), slug, "Review the roadmap");
+        await expect.poll(() => dialog()?.textContent).toContain("Lead on Build Mac");
+        expect(dialog()?.textContent).not.toContain("Wrong server");
+
+        if (import.meta.env.VITE_SHOT) {
+          await browser.screenshot({ path: `../../.shots/placed-${width}.png` });
+        }
+
+        reach("out");
+        await expect
+          .poll(() => dialog()?.textContent)
+          .toContain("connection to Build Mac was lost");
+        expect(router.state.location.pathname).toBe("/");
+
+        expect(dialog()?.textContent).toContain("Review the roadmap");
+        expect(button("Start")).toBeUndefined();
+
+        await closeDialog();
+        await open(element);
+        reach("on");
+        server.controller(missions).set({ ...row(slug), host: "Build Mac" });
+
+        const far = { agent: lead(slug).agent, server: "far-id", host: "Build Mac", stale: true };
+        server.controller(farLeads).set(far);
+        await click(button("Check lead"));
+
+        await expect.poll(steps).toEqual(["new done", "lead waiting", "board later"]);
+        expect(router.state.location.pathname).toBe("/");
+
+        server.controller(farLeads).set({ ...far, stale: false });
+        await expect.poll(() => router.state.location.pathname).toBe("/m/mission/" + slug);
+        expect(tab.controller(making).get()?.placed).toEqual({
+          lead: "lead-" + slug,
+          name: "Build Mac",
+        });
+        expect(asked.slice(count)).toEqual([
+          "new mission/" + slug + ' "Review the roadmap" automatic',
+        ]);
+      } finally {
+        await act(async () => page.unmount());
+        element.remove();
+        await tab.close();
+        await server.close();
+
+        await browser.viewport(1024, 768);
+      }
+    },
+  );
+}
+
+test("least busy server can fall back to Home despite remote progress", async () => {
+  const { server, tab, router, element, page, fake } = await mount();
+  try {
+    await automatic(element);
+    await fill(form(), "auto-home", "Stay here");
+    await expect.poll(() => dialog()?.textContent).toContain("Lead on Home");
+
+    server.controller(missions).set(row("auto-home"));
+    fake.tell({ kind: "upsert", entry: lead("auto-home") });
+    await expect.poll(() => router.state.location.pathname).toBe("/m/mission/auto-home");
+    expect(tab.controller(making).get()?.placed?.name).toBe("Home");
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+
+    await server.close();
+  }
+});
+
+test("least busy server keeps the brief when the command reply is lost and never repeats it", async () => {
+  const { server, tab, router, element, page } = await mount();
+  const count = asked.length;
+  try {
+    await automatic(element);
+    form()?.querySelector<HTMLInputElement>('[name="slug"]')?.focus();
+    await userEvent.keyboard("boom");
+    form()?.querySelector<HTMLTextAreaElement>('[name="goal"]')?.focus();
+    await userEvent.keyboard("Remember this goal");
+
+    await click(button("Start"));
+    await expect.poll(() => dialog()?.textContent).toContain("The server did not confirm creation.");
+    expect(dialog()?.textContent).toContain("Remember this goal");
+
+    expect(button("Start")).toBeUndefined();
+    expect(button("Check lead")?.disabled).toBe(true);
+
+    await click(button("Check lead"));
+    expect(router.state.location.pathname).toBe("/");
+    expect(tab.controller(newDraft).get()).toMatchObject({
+      slug: "boom",
+      goal: "Remember this goal",
+    });
+    expect(asked.length).toBe(count + 1);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+
+    await server.close();
+  }
+});
+
+test("least busy server never substitutes a different lead while the board catches up", async () => {
+  const { server, tab, router, element, page, fake, clock } = await mount();
+  const count = asked.length;
+  const slug = "auto-locked";
+  try {
+    await automatic(element);
+    await fill(form(), slug, "Keep the original");
+    await expect.poll(() => dialog()?.textContent).toContain("Lead on Home");
+    fake.tell({ kind: "upsert", entry: lead(slug) });
+
+    await expect.poll(steps).toEqual(["new done", "lead done", "board waiting"]);
+    await act(async () => clock.advance(90_000));
+    await expect.poll(() => dialog()?.textContent).toContain("Could not confirm");
+    expect(button("Open anyway")).toBeUndefined();
+
+    const original = lead(slug);
+    fake.tell({
+      kind: "upsert",
+      entry: { ...original, agent: { ...original.agent, status: "closed" } },
+    });
+    fake.tell({
+      kind: "upsert",
+      entry: { ...original, agent: { ...original.agent, id: "replacement" } },
+    });
+    await expect
+      .poll(
+        () =>
+          tab
+            .controller(agents)
+            .get()
+            .find((one) => one.id === "replacement")?.status,
+      )
+      .toBe("running");
+
+    server.controller(missions).set(row(slug));
+    await click(button("Check lead"));
+    await expect.poll(() => dialog()?.textContent).toContain("original lead is no longer listed");
+
+    expect(router.state.location.pathname).toBe("/");
+    expect(asked.length).toBe(count + 1);
   } finally {
     await act(async () => page.unmount());
     element.remove();
