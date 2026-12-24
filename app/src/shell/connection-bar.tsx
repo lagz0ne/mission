@@ -100,7 +100,7 @@ function Reconnecting({ now }: { now: Extract<Status, { kind: "reconnecting" }> 
         onClick={() => {
           if (retry.status !== "pending") retry.run();
         }}
-        className="h-6 cursor-pointer rounded px-2 font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-disabled:opacity-50"
+        className="h-6 cursor-pointer rounded px-2 font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-disabled:opacity-50"
       >
         Retry now
       </button>
@@ -158,7 +158,7 @@ function Line({
           aria-expanded={open}
           aria-controls={id}
           onClick={() => show.run({ input: !open })}
-          className="flex h-6 min-w-0 cursor-pointer items-center gap-2 rounded px-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-6 min-w-0 cursor-pointer items-center gap-2 rounded px-2 hover:bg-muted"
         >
           <Icon
             className={cn("size-3.5 shrink-0 text-muted-foreground", icons[kind])}

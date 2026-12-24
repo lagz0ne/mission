@@ -287,6 +287,24 @@ html:has([data-panes], [data-chat-scroll]),
   outline-offset: -1px;
 }
 
+/* Buttons, links, toggles and tabs: a mouse click shows nothing; the keyboard a 1 px line in the text's own colour,
+   inside the shape, so a scrolling parent cannot cut it. A part's own focus class still wins (layer base). */
+@layer base {
+  :is(
+    button:not([data-field]),
+    a[href],
+    summary,
+    [role="button"],
+    [role="tab"],
+    [role="switch"],
+    [role="checkbox"],
+    [role="radio"]
+  ):focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: -2px;
+  }
+}
+
 /* Keep text fields and their adjacent actions on the same baseline. The composer
    owns its own toolbar and grows with the draft. */
 :where(
