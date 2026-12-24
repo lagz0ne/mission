@@ -21,7 +21,11 @@ test("a new machine is set up in 5 steps or fewer, and they are numbered in orde
   expect(steps).toEqual(steps.map((_, i) => i + 1));
   // Mission is a Paseo client: the setup builds the command line and adds the hooks, with no plugin
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
-  expect(pkg.scripts.build).toContain("--outfile dist/mission");
+  // the build makes dist/mission, with the one Bun the package names
+  expect(pkg.scripts.build).toBe("bun scripts/build.ts");
+  expect(pkg.packageManager).toBe("bun@1.5.0");
+  expect(readFileSync(join(ROOT, "scripts", "build.ts"), "utf8")).toContain('join(root, "dist", "mission")');
+  expect(setupPart).toContain("Bun 1.5.0");
   for (const line of ["bun run build", "bun bin/mission-setup.ts", "cp dist/mission ~/.local/bin/mission"]) expect(setupPart).toContain(line);
   expect(setupPart.indexOf("bun bin/mission-setup.ts")).toBeLessThan(setupPart.indexOf("cp dist/mission"));
   expect(setupPart).not.toContain("paseo plugin install");

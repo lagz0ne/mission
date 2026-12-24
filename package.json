@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "packageManager": "bun@1.5.0",
   "description": "Mission-based development for Paseo: one lead for each mission, a ledger, a road and a board.",
   "license": "MIT",
   "files": [
@@ -27,7 +28,7 @@
     "typecheck": "tsc --noEmit && tsc -p tla/app",
     "bench": "bun scripts/bench.ts",
     "smoke:ops": "bun scripts/ops-matrix.ts",
-    "build": "bun build --compile --bytecode --format esm --minify cmds/mission.ts --outfile dist/mission",
+    "build": "bun scripts/build.ts",
     "golden:record": "bun scripts/golden-record.ts",
     "golden:record-hooks": "bun scripts/golden-record-hooks.ts",
     "stamp": "bun scripts/stamp.ts",

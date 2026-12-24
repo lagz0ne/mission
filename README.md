@@ -22,13 +22,13 @@ daemon to daemon through it: see "Mission's own daemon" below.
 ## Set up a new machine
 
 You need a running Paseo daemon (tested with 0.21), git, bash with `timeout` (the checks of a stream run through them),
-and bun (https://bun.sh, to build and for the hooks). With Mission's own daemon (below) you need no Paseo, but Node 22.16
+and Bun 1.5.0 (https://bun.sh, to build and for the hooks; the build refuses another version). With Mission's own daemon (below) you need no Paseo, but Node 22.16
 or later and npm.
 
 1. **Build the command line and add the lead hooks**, from a checkout of this repo that stays where it is.
    ```sh
    bun install
-   bun run build                          # dist/mission, one file
+   bun run build                          # dist/mission, one file (--bytecode: the older kind of build)
    bun bin/mission-setup.ts               # --dry-run only says what it would do
    cp dist/mission ~/.local/bin/mission   # the compiled command line in place of the launcher
    ```
