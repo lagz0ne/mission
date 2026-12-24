@@ -78,7 +78,14 @@ const slugs = [
  * that differs, as the real server's does), a mission per slug, and no probe. Its helpers tap rows as a person does.
  */
 export async function openAccounts(
-  given: { book?: LoginBook; managed?: LoginBook; from?: string; leadProvider?: string } = {},
+  given: {
+    book?: LoginBook;
+    managed?: LoginBook;
+    from?: string;
+    leadProvider?: string;
+    /** the daemon's answers a dialog's run needs, by method */
+    calls?: Record<string, (args: readonly unknown[]) => unknown>;
+  } = {},
 ) {
   document.documentElement.dataset.onePlace = "1";
 
@@ -124,6 +131,7 @@ export async function openAccounts(
     fill: true,
     leads: { Orders: "running" },
     leadProvider: given.leadProvider,
+    ...(given.calls ? { calls: given.calls } : {}),
     missions: slugs.map((slug) => mission(slug, [])),
   });
 

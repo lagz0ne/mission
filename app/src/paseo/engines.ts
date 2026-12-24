@@ -109,6 +109,16 @@ export const readEngines = operation({
   run: ({ reader }, { input }) => reader.engines(input.automatic),
 });
 
+/** The defaults and the rolling for a change: as last read, else read now (a dialog open from Accounts' list). */
+export const knownEngines = operation({
+  label: "engines.defaults.known",
+  depends: { defaults: enginesDefaults.controller, readEngines },
+  run: async ({ defaults, readEngines }) => {
+    const got = defaults.get();
+    return got.kind === "read" ? got : readEngines.run({ input: { automatic: true } });
+  },
+});
+
 /** Writes a change of the defaults and the rolling to the mission config, then reads them again. */
 export const saveEngines = operation({
   label: "engines.defaults.save",

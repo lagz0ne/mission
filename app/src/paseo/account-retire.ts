@@ -4,11 +4,11 @@ import { z } from "zod/mini";
 import { useInRolling } from "./account-book";
 import type { EnginesRead, Login, LoginBook, LoginStatus } from "./account-contract";
 import { loginBook, readLogins } from "./account-logins";
-import type { Work, WorkRead } from "./account-move-contract";
 import { followWord, type MoveView, serverMove } from "./account-move";
+import type { Work, WorkRead } from "./account-move-contract";
 import type { AccountRetired, RetireAsk } from "./account-retire-contract";
 import { bridge } from "./bridge";
-import { enginesDefaults } from "./engines";
+import { knownEngines } from "./engines";
 
 // Accounts > Hand-over (docs/research/horrible-account/ux.md 5.5): pause, remove, or take an account off a server. Its
 // leads and chats move first, each to an account on its own server (a lead cannot change server), each verified. The
@@ -425,7 +425,7 @@ export const nextLead = operation({
 /**
  * A profile that left this server leaves the rolling; when it was the default lead's account, the lead goes to
  * nextLead's (else the defaults would name an account that is gone, and their save would be refused). No write when
- * it was neither.
+ * it was neither. "" when done, else why it may still be named.
  */
 type Rotation = Extract<EnginesRead, { kind: "read" }>["rotation"];
 
@@ -443,17 +443,19 @@ const rollingOut = operation({
 
 export const leaveRolling = operation({
   label: "accounts.retire.rolling",
-  depends: { defaults: enginesDefaults.controller, useInRolling, nextLead, rollingOut },
+  depends: { knownEngines, useInRolling, nextLead, rollingOut },
   run: async (
-    { defaults, useInRolling, nextLead, rollingOut },
+    { knownEngines, useInRolling, nextLead, rollingOut },
     { input }: { input: { changes: readonly RetireChange[]; home: string; harness: string } },
   ) => {
-    const got = defaults.get();
-    if (got.kind !== "read") return "";
-
     const gone = input.changes
       .filter((one) => one.state === "done" && one.server === input.home)
       .map((one) => one.provider);
+    if (!gone.length) return "";
+
+    const got = await knownEngines.run();
+    if (got.kind !== "read") return "Couldn’t read the defaults. Check New leads, under More.";
+
     const rolling = got.rotation?.rooms.map((one) => one.id) ?? [];
     const out = rollingOut.run({ input: { gone, rotation: got.rotation } });
     const lead = nextLead.run({

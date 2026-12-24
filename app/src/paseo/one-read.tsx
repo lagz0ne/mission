@@ -8,6 +8,7 @@ import type { Login, LoginRoom, LoginBook } from "./account-contract";
 import { loginBook } from "./account-logins";
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
+import { readEngines } from "./engines";
 import { Row, RowEnd, RowText, type RowLink } from "./one-row";
 import { Service } from "./one-service";
 import { readProfiles } from "./profiles";
@@ -184,13 +185,17 @@ function AccountActions({ row }: { row: string }) {
  */
 function AccountMenu({ row, name, children }: { row: string; name: string; children: ReactNode }) {
   const profiles = useRun(readProfiles);
+  const engines = useRun(readEngines);
   const box = useRef<HTMLDivElement>(null);
   return (
     <ContextMenu.Root
       onOpenChange={(shown) => {
         // the finger that held must not open the row as it lifts
         box.current?.toggleAttribute("data-held", shown);
-        if (shown) profiles.run({ input: { automatic: true } });
+        if (!shown) return;
+        // what the account's page reads for the dialogs: the accounts, and the rolling a pause or a remove leaves
+        profiles.run({ input: { automatic: true } });
+        engines.run({ input: { automatic: true } });
       }}
     >
       <ContextMenu.Trigger

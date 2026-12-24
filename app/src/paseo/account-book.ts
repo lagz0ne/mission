@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import type { EnginesRead, Login } from "./account-contract";
 import { keepLogins, loginBook, readLogins } from "./account-logins";
 import { bridge } from "./bridge";
-import { enginesDefaults, saveEngines } from "./engines";
+import { knownEngines, saveEngines } from "./engines";
 import { readProfiles } from "./profiles";
 
 // The Accounts tab's own cells and actions; the logins themselves are in account-logins.ts.
@@ -181,9 +181,9 @@ export const useInRolling = operation({
     /** the account the default lead goes to instead (its model stays) */
     lead: z.optional(z.string()),
   }),
-  depends: { defaults: enginesDefaults.controller, saveEngines, rollingNext },
-  run: async ({ defaults, saveEngines, rollingNext }, { input }) => {
-    const got = defaults.get();
+  depends: { knownEngines, saveEngines, rollingNext },
+  run: async ({ knownEngines, saveEngines, rollingNext }, { input }) => {
+    const got = await knownEngines.run();
     if (got.kind !== "read") {
       return {
         kind: "refused",

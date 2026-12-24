@@ -1,11 +1,13 @@
 import { operation } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser/context";
+import { z } from "zod/mini";
 
 import type { LoginBook } from "@/paseo/account-contract";
 import { retireDraft } from "@/paseo/account-retire";
 
 import { fakeBook, openAccounts, sizes, type Accounts } from "./accounts-place";
+import { enginesChanges, enginesDown } from "./paseo-side";
 
 import "@/style.css";
 
@@ -204,6 +206,134 @@ test("an account removed from its row's menu leaves the list, and the dialog kee
     await expect.poll(() => one.main().textContent).not.toContain("work@example.com");
     expect(one.loginsNow.reads).toBe(reads + 1);
     expect(one.dialog()?.dataset.step).toBe("3");
+    await one.shut();
+  } finally {
+    await one.close();
+  }
+});
+
+/**
+ * A daemon with the account the test server's rolling holds ("work", after "claude"), on from /accounts: a pause or a
+ * move is written to its config and its agents, in memory.
+ */
+function daemonWithWork() {
+  const providers: Record<string, { extends: string; enabled?: boolean }> = {
+    claude: { extends: "claude" },
+    work: { extends: "claude" },
+  };
+  const agents = [
+    { id: "chat-1", provider: "claude", status: "idle", title: "Notes", labels: {} as object },
+  ];
+  const calls: Record<string, (args: readonly unknown[]) => unknown> = {
+    getLastServerInfoMessage: () => ({ serverId: "home" }),
+    getDaemonConfig: () => ({ config: { providers: structuredClone(providers) } }),
+    patchDaemonConfig: ([patch]) => {
+      const { providers: sets } = z
+        .object({ providers: z.record(z.string(), z.object({ enabled: z.boolean() })) })
+        .parse(patch);
+      for (const [id, set] of Object.entries(sets)) {
+        providers[id] = { extends: "claude", ...providers[id], ...set };
+      }
+      return {};
+    },
+    getProvidersSnapshot: () => ({
+      entries: Object.entries(providers).map(([provider, set]) => ({
+        provider,
+        label: provider,
+        status: "ready",
+        enabled: set.enabled ?? true,
+        source: "custom",
+        models: [{ id: "opus", label: "Opus" }],
+      })),
+    }),
+    fetchAgents: () => ({
+      entries: agents.map((agent) => ({ agent: { ...agent } })),
+      pageInfo: { nextCursor: null },
+    }),
+  };
+
+  const book = fakeBook();
+  const logins = book.logins.map((one) =>
+    one.key === "claude-work"
+      ? { ...one, places: one.places.map((at) => ({ ...at, provider: "work" })) }
+      : one,
+  );
+  return { providers, agents, calls, book: { ...book, logins } };
+}
+
+/** a tap on the dialog's button of this mark, once it takes one */
+const press = async (one: Accounts, mark: string) => {
+  const button = () => one.dialog()?.querySelector<HTMLElement>("[" + mark + "]:not([disabled])");
+  await expect.poll(button).toBeTruthy();
+  await page.elementLocator(button()!).click();
+};
+
+/** Pause from the row's menu to its end, from the list alone: no account's page was open */
+const pauseWork = async (one: Accounts) => {
+  await one.atList();
+  await rightClick(one, "83% left");
+  await expect.poll(words).toContain("Pause");
+  await item("Pause").click();
+
+  for (const mark of ["data-next", "data-next", "data-hand-over"]) await press(one, mark);
+  await expect.poll(() => one.dialog()?.querySelector("[data-change-state='done']")).not.toBeNull();
+};
+
+test("an account paused from the list leaves the rolling too, with no account's page opened before", async () => {
+  const daemon = daemonWithWork();
+  const one = await openAccounts({ book: daemon.book, calls: daemon.calls });
+  const before = enginesChanges.length;
+
+  try {
+    await pauseWork(one);
+    expect(daemon.providers.work?.enabled).toBe(false);
+
+    await expect.poll(() => enginesChanges.length).toBe(before + 1);
+    expect(enginesChanges.at(-1)?.rotation?.accounts).toEqual(["claude"]);
+    expect(one.dialog()?.querySelector("[data-rolled-why]")).toBeNull();
+    await one.shut();
+  } finally {
+    await one.close();
+  }
+});
+
+test("the defaults can't be read: a pause from the list says that the rolling may still name the account", async () => {
+  const daemon = daemonWithWork();
+  const one = await openAccounts({ book: daemon.book, calls: daemon.calls });
+  const before = enginesChanges.length;
+  enginesDown.now = true;
+
+  try {
+    await pauseWork(one);
+
+    await expect
+      .poll(() => one.dialog()?.querySelector("[data-rolled-why]")?.textContent)
+      .toBe("Not taken out of rolling: Couldn’t read the defaults. Check New leads, under More.");
+    expect(enginesChanges).toHaveLength(before);
+    await one.shut();
+  } finally {
+    enginesDown.now = false;
+    await one.close();
+  }
+});
+
+test("Move work here from the list can also put the account first in the rolling", async () => {
+  const daemon = daemonWithWork();
+  const one = await openAccounts({ book: daemon.book, calls: daemon.calls });
+
+  try {
+    await one.atList();
+    await rightClick(one, "83% left");
+    await expect.poll(words).toContain("Move work here");
+    await item("Move work here").click();
+    await press(one, "data-tick-all");
+    await press(one, "data-next");
+    await press(one, "data-move-first");
+    await press(one, "data-move-them");
+
+    // the rolling is asked after the moves, whatever they said (account-move.test.tsx has the moves)
+    await expect.poll(() => enginesChanges.at(-1)?.rotation?.accounts).toEqual(["work", "claude"]);
+    expect(one.dialog()?.querySelector("[data-rolled-why]")).toBeNull();
     await one.shut();
   } finally {
     await one.close();
