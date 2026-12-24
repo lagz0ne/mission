@@ -573,6 +573,7 @@ function EndQuestion({ mission, onYes }: { mission: string; onYes: () => void })
  * models of its provider, the efforts of the model picked, the modes of the doer cap. Its provider goes with the form.
  */
 export function DoerFields(props: {
+  initial?: Record<string, string>;
   server?: string;
   /** whose picks: a mission's start form, or "new" for the New mission dialog */
   mission: string;
@@ -582,6 +583,7 @@ export function DoerFields(props: {
   lead?: Agent;
 }) {
   const { provider, cwd } = props;
+  const initial: Record<string, string> = props.initial ?? {};
   const linked = useData(homes, (all) => props.lead && all[props.lead.id]);
   const server = props.server || linked;
   const catalog = server ? JSON.stringify([server, provider]) : provider;
@@ -592,13 +594,14 @@ export function DoerFields(props: {
   const picked = useData(startModel, (all) => all[props.mission] ?? "");
   const pick = useRun(pickStartModel);
   const efforts = rows.find((one) => one.id === picked)?.thinkingOptions ?? noRows;
+  const effort = () => (picked === initial.model ? initial.effort : undefined);
 
   // as it shows, and again for a new provider: the cap and the provider's models (asked again, as a picker opened by
-  // hand: a read that failed once is not kept failed); each showing starts on the default model, as its select does
+  // hand: a read that failed once is not kept failed); a reopened submission starts with its previous model
   const seen = useCallback(
     (node: HTMLElement | null) => {
       if (!node) return;
-      pick.run({ input: { mission: props.mission, model: "" } });
+      pick.run({ input: { mission: props.mission, model: initial.model ?? "" } });
       read.run({ input: { automatic: true } });
       if (provider) load.run({ input: { provider, cwd, server, again: true } });
     },
@@ -611,7 +614,7 @@ export function DoerFields(props: {
         <p className="text-xs text-muted-foreground sm:col-span-2">
           The doer starts beside the lead with the server’s defaults.
         </p>
-        <ModePick picked="" lead={undefined} />
+        <ModePick initial={initial.mode} picked="" lead={undefined} />
       </>
     );
   }
@@ -629,14 +632,27 @@ export function DoerFields(props: {
       <input type="hidden" name="provider" value={provider} />
       <Pick
         name="model"
+        initial={initial.model}
         label="Model"
         options={rows.map((one) => ({ id: one.id, label: one.label }))}
         first="The default"
       />
       {/* keyed by the model: a new model starts on the default effort, so no effort of another model is sent */}
-      <Pick key={picked} name="effort" label="Effort" options={efforts} first="The default" />
+      <Pick
+        key={picked}
+        initial={effort()}
+        name="effort"
+        label="Effort"
+        options={efforts}
+        first="The default"
+      />
       {/* the modes are the provider's, not the model's: a choice stays over a change of model, and resets only as one is first picked */}
-      <ModePick key={picked ? "picked" : "default"} picked={picked} lead={props.lead} />
+      <ModePick
+        initial={initial.mode}
+        key={picked ? "picked" : "default"}
+        picked={picked}
+        lead={props.lead}
+      />
     </div>
   );
 }
@@ -748,13 +764,22 @@ function StartForm(props: {
  * provider takes, when it says them; none picked, the doer's provider is the config's: the cap whole, and the command
  * line's own default first.
  */
-function ModePick({ picked, lead }: { picked: string; lead: Agent | undefined }) {
+function ModePick({
+  picked,
+  lead,
+  initial,
+}: {
+  initial?: string;
+  picked: string;
+  lead: Agent | undefined;
+}) {
   const cap = useData(enginesDefaults, (got) => (got.kind === "read" ? got.doerModes : noModes));
   const takes = picked ? (lead?.modes ?? []) : [];
   const modes = cap.filter((id) => takes.length === 0 || takes.some((one) => one.id === id));
   return (
     <Pick
       name="mode"
+      initial={initial}
       label="Mode"
       options={modes.map((id) => ({ id, label: id }))}
       // the provider says its modes: the first it takes is picked, never the command line's cap[0] it may not take;
@@ -769,6 +794,7 @@ function ModePick({ picked, lead }: { picked: string; lead: Agent | undefined })
 
 /** One pick of the start form: a native select, its first option the default when there is one. */
 function Pick(props: {
+  initial?: string;
   name: string;
   label: string;
   options: readonly { id: string; label: string }[];
@@ -781,6 +807,7 @@ function Pick(props: {
       {props.label}
       <select
         name={props.name}
+        defaultValue={props.initial}
         required={props.required}
         className="h-9 rounded-md border bg-background px-2"
       >

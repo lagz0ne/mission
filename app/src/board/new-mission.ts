@@ -46,7 +46,13 @@ export const newMs = (runCapSeconds + 30) * 1000;
  */
 export type Making = {
   finish?: Finish;
-  submitted?: { host: string; long?: boolean; main?: boolean; from?: string; doer: boolean };
+  submitted?: {
+    host: string;
+    long?: boolean;
+    main?: boolean;
+    from?: string;
+    doer?: Record<string, string>;
+  };
   deliveryFailed?: boolean;
   pick?: {
     project: string;
@@ -1116,9 +1122,7 @@ export const newMission = operation({
     const host = asking.least ? leastBusy : asking.host;
     const setup = () => ({
       doer: doer !== undefined,
-      submitted: host
-        ? { host, long: asking.long, main: asking.main, from, doer: doer !== undefined }
-        : undefined,
+      submitted: { host: host ?? "", long: asking.long, main: asking.main, from, doer },
       pick: checking() ? pending : undefined,
     });
     making.set({

@@ -20,7 +20,7 @@ import "@/style.css";
 import { board } from "@/board";
 import { boardApi, missions, type Mission, type Ran } from "@/board/contract";
 import { NewMission } from "@/board/life";
-import { newFor, pickNewFor } from "@/board/new-for";
+import { newFor, newFrom, pickNewFor } from "@/board/new-for";
 import {
   awaitingDoer,
   failWords,
@@ -251,6 +251,21 @@ async function mount(
           ],
         };
       }
+      if (method === "listProviderModels") {
+        return {
+          provider: "claude",
+          models: [
+            {
+              provider: "claude",
+              id: "m1",
+              label: "One",
+              thinkingOptions: [{ id: "high", label: "High" }],
+            },
+          ],
+          fetchedAt: "t1",
+          requestId: "r1",
+        };
+      }
       if (method === "buildAgentForkContext") {
         daemonCalls.push(method);
         return { attachment: { name: "original.txt" } };
@@ -266,8 +281,10 @@ async function mount(
       routes.push(via);
       // a lead of a slug that starts "untold-" does not take the message, as one Paseo cannot reach
       const drops = (id: unknown) =>
-        typeof id === "string" && ["lead-retry-tell", "lead-scratch", "lead-closed"].includes(id);
-      if (drops(args[0]) && daemonCalls.length === 1) {
+        daemonCalls.length === 1 &&
+        typeof id === "string" &&
+        ["lead-retry-tell", "lead-scratch", "lead-closed"].includes(id);
+      if (drops(args[0])) {
         throw new Error("connection lost");
       }
       if (/^lead-(untold-|auto-far-drop$)/.test(String(args[0]))) throw new Error("Paseo is down");
@@ -485,7 +502,7 @@ const picked = () =>
 // new-new (the human, 12-15): "the sidebar menu of the mission, per project should instead have a + button, and that one
 // will trigger the new mission for the corresponding project; ... mission can be long run ... and mission can be onto
 // main or onto worktree, by default wt."
-test("a + on a project's head opens the dialog on that project; until done in a worktree is picked; a long run in the main checkout says so to mission new; shut, the pick goes", async () => {
+test("a + on a project's head opens the dialog on that project; until done in a worktree is picked; a long run in the main checkout says so to mission new; reopened, the submission stays", async () => {
   const { server, tab, router, element, page, fake } = await mount();
   server.controller(missions).set({ ...row("other"), project: "zeta" });
   await expect.poll(() => element.querySelector('[aria-label="New mission"]')).not.toBeNull();
@@ -507,13 +524,13 @@ test("a + on a project's head opens the dialog on that project; until done in a 
   await fill(form(), "held-long", "a goal");
   await expect.poll(() => asked.at(-1)).toBe('new zeta/held-long "a goal" --long --main');
 
-  // shut: the pick goes; opened again, the first project, until done, in a worktree
+  // Closing clears the menu pick. Reopening restores the pending submission.
   await act(async () => expect(await tab.run(setNewOpen, { input: false })).toBe(false));
   expect(tab.controller(newFor).get()).toBe("");
   await dialogGone();
   await open(element);
-  await expect.poll(() => form()?.querySelector("select")?.value).toBe("mission");
-  expect(picked()).toEqual(["done", "worktree"]);
+  await expect.poll(() => form()?.querySelector("select")?.value).toBe("zeta");
+  expect(picked()).toEqual(["long", "main"]);
 
   held.get("held-long")?.({ kind: "ran", code: 1, out: "", err: "taken\n" });
   await expect.poll(steps).toEqual(["new failed", "lead later", "board later"]);
@@ -1883,6 +1900,7 @@ test("a named server going offline before Start never turns the request into Hom
 test("a named Start reopened before refusal keeps its server and Doer off on correction", async () => {
   await browser.viewport(390, 844);
   const { server, tab, element, page } = await mount();
+
   const slug = "held-named";
   const count = asked.length;
   const field = (name: string) => form()?.querySelector<HTMLInputElement>(`[name="${name}"]`);
@@ -1892,7 +1910,8 @@ test("a named Start reopened before refusal keeps its server and Doer off on cor
     await userEvent.selectOptions(field("host") ?? document.body, "far-id");
     await expect.poll(() => field("doer")?.checked).toBe(true);
     await click(field("doer"));
-    await userEvent.fill(field("slug") ?? document.body, slug);
+
+    await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
     await userEvent.fill(field("goal") ?? document.body, "Build on the Mac");
     await click(button("Start"));
     await expect.poll(() => held.has(slug)).toBe(true);
@@ -1908,7 +1927,7 @@ test("a named Start reopened before refusal keeps its server and Doer off on cor
       out: `mission/${slug} has a lead: abc1234 (idle) in workspace "Roadmap".\nTalk to it: mission send mission/${slug} "...". Do not start a second lead.\n`,
     });
     await expect.poll(() => button("Start")?.disabled).toBe(false);
-    await userEvent.fill(field("slug") ?? document.body, "auto-taken");
+    await browser.getByRole("textbox", { name: "Slug", exact: true }).fill("auto-taken");
     await click(button("Start"));
     await expect.poll(() => asked.length).toBe(count + 2);
     expect([lastTarget, tab.controller(making).get()?.doer]).toEqual(["far-id", false]);
@@ -1918,5 +1937,86 @@ test("a named Start reopened before refusal keeps its server and Doer off on cor
     element.remove();
     await tab.close();
     await server.close();
+  }
+});
+
+test("every submitted field survives reopening before a refusal and a second Start", async () => {
+  for (const host of ["", "far-id", ":least"]) {
+    const { server, tab, element, page } = await mount();
+    const slug = "held-reopen";
+    const refuse = () =>
+      held.get(slug)?.({ kind: "ran", code: 1, out: "", err: "mission: unknown project: zeta" });
+
+    const field = (name: string) =>
+      form()?.querySelector<HTMLElement>(`[name="${name}"]`) ?? document.body;
+    const choose = async (name: string, value: string) => {
+      await expect.poll(() => field(name).querySelector(`option[value="${value}"]`)).toBeTruthy();
+      await userEvent.selectOptions(field(name), value);
+    };
+
+    const submits: Record<string, FormDataEntryValue>[] = [];
+    const record = (event: Event) => {
+      if (event.target instanceof HTMLFormElement) {
+        submits.push(Object.fromEntries(new FormData(event.target)));
+      }
+    };
+    document.addEventListener("submit", record, true);
+
+    try {
+      tab.controller(newFrom).set("scratch-a");
+      await tab.run(pickNewFor, { input: "zeta" });
+      await open(element);
+      if (host) await choose("host", host);
+
+      await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
+      await userEvent.fill(field("goal"), "Keep this goal");
+      for (const value of ["long", "main"]) {
+        await click(form()?.querySelector<HTMLInputElement>(`input[value="${value}"]`));
+      }
+
+      if (host !== ":least") {
+        await choose("model", "m1");
+        await choose("effort", "high");
+      }
+      await choose("mode", "acceptEdits");
+
+      await click(button("Start"));
+      await expect.poll(() => held.has(slug)).toBe(true);
+      expect(submits[0]).toEqual({
+        project: "zeta",
+        host,
+        slug,
+        goal: "Keep this goal",
+        from: "scratch-a",
+        runs: "long",
+        where: "main",
+        doer: "on",
+        mode: "acceptEdits",
+        ...(host === ":least" ? {} : { provider: "claude", model: "m1", effort: "high" }),
+      });
+
+      await closeDialog();
+      await open(element);
+      await expect.poll(() => button(host ? "Check lead" : "Start")?.disabled).toBe(true);
+
+      refuse();
+      held.delete(slug);
+      await expect.poll(() => button("Start")?.disabled).toBe(false);
+
+      await click(button("Start"));
+      await expect.poll(() => held.has(slug)).toBe(true);
+      refuse();
+      await expect.poll(() => tab.controller(making).get()?.failed).toBe(true);
+      expect(submits[1]).toEqual(submits[0]);
+    } finally {
+      document.removeEventListener("submit", record, true);
+      refuse();
+      held.delete(slug);
+
+      await act(async () => page.unmount());
+      element.remove();
+      await tab.close();
+      await server.close();
+    }
   }
 });

@@ -1120,10 +1120,15 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
  */
 function DoerPart() {
   const enabled = useData(projectList, (list) => list.farDoer);
-  const on = useData(making, (now) => now?.submitted?.doer ?? true);
+  const on = useData(making, (now) => !now?.submitted || !!now.submitted.doer);
 
   const engines = useData(enginesDefaults);
   const host = useData(newHost);
+  const initial = useData(making, (now) => {
+    const saved = now?.submitted;
+    const provider = host === leastBusy || engines.kind !== "read" ? "" : engines.lead.provider;
+    return saved?.host === host && saved.doer?.provider === provider ? saved.doer : undefined;
+  });
   const read = useRun(readEngines);
   // once as it shows: a ref made each render would read again at each one, and each read renders it again
   const seen = useCallback(
@@ -1165,6 +1170,7 @@ function DoerPart() {
             <DoerFields
               key={host}
               mission="new"
+              initial={initial}
               provider={host === leastBusy ? "" : engines.lead.provider}
               server={host && host !== leastBusy ? host : undefined}
               cwd=""
