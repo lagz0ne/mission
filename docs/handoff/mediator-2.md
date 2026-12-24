@@ -6,7 +6,11 @@ Mode: mediator (2026-12-21).
 
 The human chose B on `ask-doer-paths` at 00:02 UTC on 2026-12-24. For Claude auto and explicit auto-review, leads decide each tool prompt against the brief, including outside, unresolved, symlink and unverifiable remote paths. Give a reason to allow or deny. Keep `d818bbaa` safeguards for Codex Default Permissions and ambiguous auto profiles. Native permissions, plans, questions, mode changes and irreversible actions keep their existing rules.
 
-Live-9 is installed. The command and controller use `9989e071`. Both remote daemons reconnected. App pins remain `43362e31` and `4d54bddb` for ordinary commands and Project chat respectively. Both read the road with the version 6 test socket present. Existing sessions and remote shims were left in place. Check the deployment with `sh dist/mediator-2/check9.sh`. Rollback for this release is `sh dist/mediator-2/goback-7.sh 9989e071`.
+The human chose A on `ask-live-launch`. The command and controller now use `b3eeb692`, including the duplicate launch fix in `257d15c5` and the doer placement check after remote retirement. Both app pins still used `9989e071` at verification. The app lead owns their update. One broker reported a busy port after restart and recovered automatically by 03:53 UTC. Both remote lists passed repeatedly.
+
+Check this deployment with `sh dist/mediator-2/check-launch.sh`. It expects the app pins at deployment time, so check the running app environment for later updates. Roll back to live-9 with `sh dist/mediator-2/goback-7.sh b3eeb692`. Verify controller host membership as well as direct remote calls.
+
+The synthetic offline probe in `a1828272` passed independently. Wait for the human on `ask-env-trial` before using the sandbox for a real task. Only task execution would run in Docker. The agent would remain on the host with its existing permissions.
 
 Included in live-9. `4650903c` removes file tracking from agent instructions and tool lists while preserving human CLI commands and historical ledgers. `14bbad82` names the original handoff file for all three doer slots after a rename.
 
