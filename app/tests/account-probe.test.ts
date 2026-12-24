@@ -537,20 +537,19 @@ test("a token on no machine now: its login keeps its last number and says so, fo
     expect(book.kept).toEqual(kept);
     expect(JSON.stringify(book) + readFileSync(made.file, "utf8")).not.toContain("tok-test-");
 
-    // a probe from before this release did not keep where: the short hash names it
+    // a probe from before this release did not keep where: with no name, on no machine, it says nothing and is left out
     const { probes } = JSON.parse(readFileSync(made.file, "utf8"));
     writeFileSync(
       made.file,
       JSON.stringify({ probes: probes.map((one: Probe) => ({ ...one, on: undefined })) }),
     );
-    expect((await made.book()).kept?.[0]?.name).toBe(`Claude (${key.slice(4, 8)}…)`);
+    expect((await made.book()).kept).toBeUndefined();
 
-    // a server that did not answer may hold it: Mission does not say that no machine has it
+    // a server that did not answer may hold it: Mission does not say that no machine has it; its short hash names it
     made.box.status = "offline";
-    expect((await made.book()).kept?.[0]?.room.missed).toEqual({
-      kind: "silent",
-      servers: "Box A",
-    });
+    const [silent] = (await made.book()).kept ?? [];
+    expect(silent?.name).toBe(`Claude (${key.slice(4, 8)}…)`);
+    expect(silent?.room.missed).toEqual({ kind: "silent", servers: "Box A" });
     made.box.status = "online";
 
     // its longest window is over: the number says nothing more

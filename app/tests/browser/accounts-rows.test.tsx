@@ -145,7 +145,7 @@ function bookWithKept() {
     },
     {
       key: "tok:ba9876543210",
-      name: "Claude (ba98…)",
+      name: "Day",
       room: { ...room, left: 4, missed: { kind: "nowhere" as const } },
     },
     {
@@ -169,7 +169,7 @@ test("a login with no new number keeps its last one with its age and says why, a
       await page.viewport(width, height);
       await one.atList();
       expect(one.element.scrollWidth).toBeLessThanOrEqual(width);
-      for (const name of ["Night", "Claude (ba98…)", "12% left"]) {
+      for (const name of ["Night", "Day", "12% left"]) {
         const { height: tall } = one.rowOf(name).getBoundingClientRect();
         expect(tall).toBeGreaterThanOrEqual(56);
         expect(tall).toBeLessThan(64);
@@ -177,7 +177,7 @@ test("a login with no new number keeps its last one with its age and says why, a
 
       const said = (name: string) => one.rowOf(name).textContent;
       expect(said("Night")).toBe("Night3 h ago · Harbor did not answer62% left");
-      expect(said("Claude (ba98…)")).toBe("Claude (ba98…)3 h ago · Token on no machine4% left");
+      expect(said("Day")).toBe("Day3 h ago · Token on no machine4% left");
       // a refused login keeps the words it has
       expect(said("Refused")).toBe("Refused3 h ago62% leftSign in again");
       expect(said("12% left")).toBe("ann@example.com8 min ago · Loft did not answer12% left");

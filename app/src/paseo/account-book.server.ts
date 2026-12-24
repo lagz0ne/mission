@@ -975,12 +975,28 @@ export const keptName = operation({
   },
 });
 
-/** The token logins with a number that no server shows now: each with its last number, its time, and why. */
+/** Its last number, with why there is no new one; a refused login keeps the words it has. */
+const keptRoom = operation({
+  label: "paseo.accounts.book.kept.room",
+  depends: { probeRoom },
+  run: (
+    { probeRoom },
+    { input: { probe, now, missed } }: { input: { probe: Probe; now: number; missed: RoomMissed } },
+  ) => {
+    const room = probeRoom.run({ input: { probe, now, measured: true } });
+    return refusedProbe.test(room.failed?.why ?? "") ? room : { ...room, missed };
+  },
+});
+
+/**
+ * The token logins with a number that no server shows now: each with its last number, its time, and why. One on no
+ * machine that nothing names is left out.
+ */
 export const keptLogins = operation({
   label: "paseo.accounts.book.gone",
-  depends: { probeRoom, missedWhy, keptName },
+  depends: { keptRoom, missedWhy, keptName },
   run: (
-    { probeRoom, missedWhy, keptName },
+    { keptRoom, missedWhy, keptName },
     {
       input: { probes, shown, seen, servers, now },
     }: {
@@ -996,17 +1012,19 @@ export const keptLogins = operation({
   ): KeptLogin[] =>
     probes
       .filter((one) => !one.removed && !shown.has(one.key) && now - Date.parse(one.at) < KEPT_MS)
-      .map((probe) => {
+      .flatMap((probe) => {
         const { key } = probe;
         const places = seen.filter((one) => one.key === key);
         const on = probe.on ?? places[0] ?? {};
         const had = [...(probe.on ? [probe.on] : []), ...places].map((one) => one.server);
 
-        const room = probeRoom.run({ input: { probe, now, measured: true } });
-        const refused = refusedProbe.test(room.failed?.why ?? "");
-        const missed = refused ? {} : { missed: missedWhy.run({ input: { had, servers } }) };
+        const missed = missedWhy.run({ input: { had, servers } });
+        // on no machine and with no name, it tells the human nothing
+        if (missed.kind === "nowhere" && !had.length) return [];
+
+        const room = keptRoom.run({ input: { probe, now, missed } });
         const name = keptName.run({ input: { key, on, names: servers.names } });
-        return { key, name, room: { ...room, ...missed } };
+        return [{ key, name, room }];
       }),
 });
 
