@@ -23,6 +23,7 @@ import { accountBook, seenWrite } from "@/paseo/account-book.server";
 import type { Login, LoginBook } from "@/paseo/account-contract";
 import { loginBook, readLogins } from "@/paseo/account-logins";
 import { link, paseoServer } from "@/paseo/bridge.server";
+import { missionUses } from "@/paseo/mission-uses.server";
 import { daemonEnv, fsModule } from "@/paseo/own.server";
 import { readProfiles } from "@/paseo/profiles";
 
@@ -1098,3 +1099,81 @@ for (const state of ["normal", "old", "unknown", "shared", "failed"]) {
     }
   });
 }
+
+test("mission uses only its labelled agents, a project groups missions across hosts without mistaking local gh for a project login", async () => {
+  const made = await side(
+    (root) => {
+      const { home, host } = sample(root, "shared");
+      if (!home || !host) throw Error("incomplete fixture");
+      const labels = { project: "market", mission: "orders", role: "lead" };
+
+      home.agents.push(
+        { id: "lead", provider: "claude", labels },
+        { id: "other", provider: "kept", labels: { ...labels, mission: "stock" } },
+        { id: "chat", provider: "claude" },
+      );
+      host.agents = [{ id: "lead", provider: "claude", labels: { ...labels, role: "doer" } }];
+      return { home, host };
+    },
+    [online("host"), { ...online("away", "Away"), status: "offline" }],
+    true,
+  );
+  try {
+    writeFileSync(
+      made.root + "/config.json",
+      JSON.stringify({
+        workTools: {
+          market: [
+            { name: "gh", account: "orchard", check: "never-run" },
+            { name: "Bun", check: "private-check" },
+          ],
+        },
+      }),
+    );
+    const input = { project: "market" };
+    const got = await made.scope.run(missionUses, { input: { ...input, mission: "orders" } });
+    expect(got.missions).toMatchObject([
+      {
+        mission: "orders",
+        agents: [
+          {
+            role: "lead",
+            server: "home",
+            service: "claude",
+            login: "ann@example.com",
+            room: { left: 63 },
+          },
+          { role: "doer", server: "host", service: "claude", login: "ann@example.com" },
+        ],
+      },
+    ]);
+    expect(got.unreachable).toEqual(["Away"]);
+    expect(got.tools).toEqual([{ name: "gh", account: "orchard" }, { name: "Bun" }]);
+    expect(JSON.stringify(got)).not.toMatch(/never-run|private-check|@ann|tok-test/);
+
+    const project = await made.scope.run(missionUses, { input });
+    expect(project.missions.map((row) => row.mission)).toEqual(["orders", "stock"]);
+    expect(project.missions[1]?.agents[0]?.login).toBe("Studio");
+    expect(
+      made.calls.every((call) =>
+        / (listHosts|getLastServerInfoMessage|getProvidersSnapshot|getDaemonConfig|fetchAgents|listUsageReports)$/.test(
+          call,
+        ),
+      ),
+    ).toBe(true);
+    expect(readdirSync(made.root)).not.toContain("account-logins.json");
+  } finally {
+    await made.close();
+  }
+});
+
+test("mission inventory is off by default and makes no call", async () => {
+  const made = await side(world, []);
+  try {
+    const got = await made.scope.run(missionUses, { input: { project: "market" } });
+    expect(got.error).toBeTruthy();
+    expect(made.calls).toEqual([]);
+  } finally {
+    await made.close();
+  }
+});

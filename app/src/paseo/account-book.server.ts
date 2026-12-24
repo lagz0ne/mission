@@ -597,6 +597,8 @@ export const serverLogins = operation({
           harness: entry.base,
           name: name(),
           room: roomOf.run({ input: { report: who.report, now, measured } }),
+          // Joined to login evidence on the server only. Never send agent records with the account list.
+          agents: on,
           place,
         };
       }),
@@ -885,9 +887,8 @@ export const seenWrite = operation({
  * A server that fails or does not answer in time shows none, and says why; the others still show. A profile with no
  * live agent now takes the key a live agent's report gave it before, so it still merges across servers.
  */
-export const accountBook = operation({
-  label: "paseo.accounts.book",
-  input: paseoApi["accounts.book"].input,
+export const accountScan = operation({
+  label: "paseo.accounts.scan",
   depends: {
     link,
     targetsOf,
@@ -924,7 +925,7 @@ export const accountBook = operation({
       env,
     },
     { clock },
-  ): Promise<LoginBook> => {
+  ) => {
     const path = seenFile.run();
     const before = await seenRead.run({ input: path });
     const saved = Object.fromEntries(
@@ -934,7 +935,8 @@ export const accountBook = operation({
       ),
     );
 
-    const targets = targetsOf.run({ input: await link.call("listHosts", []).catch(() => null) });
+    const directory = await link.call("listHosts", []).catch(() => null);
+    const targets = targetsOf.run({ input: directory });
     const read = await Promise.all(
       targets.map((target) => timedLogins.run({ input: { ...target, saved } })),
     );
@@ -965,7 +967,7 @@ export const accountBook = operation({
     const home = targets.find((one) => one.server === undefined)?.id ?? "";
     const checks = await accountChecks.run().catch(() => ({}));
     const logins = withChecks.run({ input: { logins: merged, home, checks } });
-    return {
+    const book: LoginBook = {
       kind: "read",
       logins: measured
         ? logins.filter(
@@ -981,5 +983,13 @@ export const accountBook = operation({
       servers: read.map((one) => ({ server: one.server, name: one.name, note: one.note })),
       note,
     };
+    return { book, placed, directory: directorySaid.safeParse(directory).data };
   },
+});
+
+export const accountBook = operation({
+  label: "paseo.accounts.book",
+  input: paseoApi["accounts.book"].input,
+  depends: { accountScan },
+  run: async ({ accountScan }): Promise<LoginBook> => (await accountScan.run()).book,
 });

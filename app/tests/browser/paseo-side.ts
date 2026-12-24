@@ -304,6 +304,18 @@ const addSaid = operation({
   },
 });
 
+const noAssignments = operation({
+  label: "test.side.assignments",
+  input: paseoApi["missions.uses"].input,
+  run: (_, { input }) => ({
+    project: input.project,
+    error: "Off",
+    unreachable: [],
+    missions: [],
+    tools: [],
+  }),
+});
+
 export function serverSide(fake: Link) {
   const side = paseoServer({ url: "ws://test/ws" });
   return {
@@ -335,6 +347,7 @@ export function serverSide(fake: Link) {
           "accounts.add": addSaid,
           "accounts.work": accountWork,
           "accounts.move": accountMove,
+          "missions.uses": noAssignments,
           "accounts.retire": accountRetire,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
