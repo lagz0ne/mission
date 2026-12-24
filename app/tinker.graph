@@ -670,7 +670,7 @@ view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,paseo.agents.
 view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
 view src/board/doer-admin.tsx#DoerAsks reads{board.footAsked.get} runs{board.askFoot}
 view src/board/doer-admin.tsx#DoerFields reads{board.doerStartModel.get,paseo.chat.homes.get,paseo.chat.models.get} runs{board.pickDoerStartModel,engines.defaults.read,paseo.chat.models.load}
-view src/board/doer-admin.tsx#DoerHeld reads{} runs{chats.showDoer,shell.setBrief,shell.setChat}
+view src/board/doer-admin.tsx#DoerHeld reads{} runs{chats.showDoer,shell.setChat}
 view src/board/doer-admin.tsx#DoerItems reads{board.awaitingDoer.get} runs{}
 view src/board/doer-admin.tsx#DoerMenu reads{} runs{board.askFoot,board.clearDoerWait}
 view src/board/doer-admin.tsx#DoerOf reads{paseo.agents.get,paseo.chat.homes.get,paseo.live.farDoers.where,paseo.live.reach.get} runs{}
@@ -727,13 +727,10 @@ view src/chats/mission-chat.tsx#BackToLead reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.briefOpen.get,shell.chat.get} runs{}
 view src/chats/mission-chat.tsx#BriefStrip reads{board.missions.of,board.unsent.get,shell.briefOpen.get} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#ChatDoers reads{chats.doerShown.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farDoers.where,paseo.live.reach.get} runs{}
-view src/chats/mission-chat.tsx#Chats reads{chats.doerShown.get,shell.chat.get} runs{chats.showDoer,paseo.chat.find.toggle,shell.setBrief,shell.setChat}
-view src/chats/mission-chat.tsx#DockedDoer reads{} runs{chats.showDoer}
-view src/chats/mission-chat.tsx#DoerDock reads{chats.doerShown.get} runs{}
+view src/chats/mission-chat.tsx#Chats reads{chats.doerShown.get,shell.chat.get} runs{chats.showDoer,paseo.chat.find.toggle,shell.setChat}
 view src/chats/mission-chat.tsx#DoerLeg reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#DoerLine reads{chats.doerLines.get} runs{chats.doerLine.read}
 view src/chats/mission-chat.tsx#DoerScreen reads{} runs{chats.showDoer}
-view src/chats/mission-chat.tsx#DoerSwitch reads{chats.doerShown.get} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerWords reads{paseo.live.farReach.get,paseo.live.reach.get} runs{}
 view src/chats/mission-chat.tsx#Head reads{board.making.get,board.missions.of} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{chats.openReporter}
@@ -1043,4 +1040,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3563}
-outside tests files{234} lines{53871}
+outside tests files{235} lines{54249}

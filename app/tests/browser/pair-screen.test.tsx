@@ -66,7 +66,7 @@ test("a doer that comes leaves the lead's chat as it was: the same chat, scrolle
   expect(Math.abs(scroller.scrollTop - kept)).toBeLessThan(2);
 });
 
-test("removing the open doer closes the dock until the replacement is selected", async () => {
+test("removing the open doer closes its chat until the replacement is selected", async () => {
   await browser.viewport(1440, 900);
   const { element, pairNow, close } = await openMission("/m/mission/pair", {
     missions: [mission("pair", legs)],
@@ -85,9 +85,9 @@ test("removing the open doer closes the dock until the replacement is selected",
   await expect.poll(() => count(element, "[data-work-row='doer']"), { timeout: 10_000 }).toBe(1);
   await click(one(element, "[data-work-row='doer']"));
   await expect
-    .poll(() => text(element, "[data-doer-dock]"), { timeout: 10_000 })
+    .poll(() => text(element, "[data-doer-main]"), { timeout: 10_000 })
     .toContain("Doer line 40.");
-  const old = one(element, "[data-doer-dock] [data-scroller]");
+  const old = one(element, "[data-doer-main] [data-scroller]");
   await chatPage(old);
   old.scrollTop = -600;
   await expect.poll(() => old.scrollTop).toBeLessThan(-500);
@@ -104,14 +104,14 @@ test("removing the open doer closes the dock until the replacement is selected",
       },
     },
   );
-  await expect.poll(() => count(element, "[data-doer-dock]")).toBe(0);
+  await expect.poll(() => count(element, "[data-doer-main]")).toBe(0);
   await expect.poll(() => text(element, "[data-work-row='doer']")).toContain("New doer line 40.");
   await click(one(element, "[data-work-row='doer']"));
-  await expect.poll(() => text(element, "[data-doer-dock]")).toContain("New doer line 40.");
-  expect(one(element, "[data-doer-dock] [data-chat-agent]").getAttribute("data-chat-agent")).toBe(
+  await expect.poll(() => text(element, "[data-doer-main]")).toContain("New doer line 40.");
+  expect(one(element, "[data-doer-main] [data-chat-agent]").getAttribute("data-chat-agent")).toBe(
     "doer2-pair",
   );
-  const now = one(element, "[data-doer-dock] [data-scroller]");
+  const now = one(element, "[data-doer-main] [data-scroller]");
   await chatPage(now);
   expect(now).not.toBe(old);
   expect(Math.abs(now.scrollTop)).toBeLessThan(2);
@@ -132,6 +132,6 @@ test("a solo mission opens on its lead's chat alone, with no doer row", async ()
     .poll(() => text(element, "[data-chat-pane]"), { timeout: 10_000 })
     .toContain("Lead line 40.");
   expect(count(element, "[data-work-row='doer']")).toBe(0);
-  expect(count(element, "[data-doer-full], [data-doer-dock]")).toBe(0);
+  expect(count(element, "[data-doer-full]")).toBe(0);
   expect(count(element, "[data-chat-pane] [data-ask-bar]")).toBe(1);
 });

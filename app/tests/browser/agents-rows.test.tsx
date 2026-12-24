@@ -7,8 +7,8 @@ import { click, leg, memoryStore, mission, openMission, type DoerGiven } from ".
 
 // pair-phone (the human, 12-22 04:3x and 05:5x, via mediator-2): one mission screen for every mission. Over the lead's
 // box, the agents at work, one row each: the lead when it is not at rest, then the doer, "Doer · leg · state · its leg's
-// last word · age ›"; a solo mission at rest shows none. A doer row opens the doer: wide, in the brief, docked under its
-// blockers; on a phone, full screen with "‹ Lead" back. A warning icon when the doer waits on the human. No Lead | Doer
+// last word · age ›"; a solo mission at rest shows none. A doer row opens the doer in the lead's chat place: wide,
+// beside the brief (doer-place.test.tsx); on a phone, full screen with "‹ Lead" back. A warning icon when the doer waits on the human. No Lead | Doer
 // toggle and no side-by-side chats are left.
 
 const said = "Said at some length to fill the chat, and then some more of it. ";
@@ -98,7 +98,7 @@ test("a pair shows one doer row over the lead's box, with its leg, state, last w
   expect(count(element, "[data-chat-pane] [data-scroller]")).toBe(1);
 });
 
-test("wide, the doer row opens the brief with the doer docked: its chat and its own box", async () => {
+test("wide, the doer row shows the doer in the lead's chat place, beside the brief: its chat and its own box", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await open("running", { status: "running", leg: "build" });
   onTestFinished(close);
@@ -109,9 +109,11 @@ test("wide, the doer row opens the brief with the doer docked: its chat and its 
   expect(count(element, "[data-at-work] [data-work-row]")).toBe(1);
   await click(row(element, "doer"));
   await expect
-    .poll(() => text(element, "[data-brief-pane] [data-doer-dock]"), { timeout: 10_000 })
+    .poll(() => text(element, "[data-chat-pane] [data-doer-main]"), { timeout: 10_000 })
     .toContain("Doer line 12.");
-  expect(count(element, "[data-brief-pane] [data-doer-dock] [data-composer] textarea")).toBe(1);
+  expect(count(element, "[data-chat-pane] [data-doer-main] [data-composer] textarea")).toBe(1);
+  // nothing opens in the brief, which stays beside it as it was
+  expect(count(element, "[data-brief-pane] [data-chat-agent]")).toBe(0);
   expect(element.querySelector("[data-brief-pane]")?.hasAttribute("data-folded")).toBe(false);
 });
 
@@ -166,27 +168,31 @@ test("the status signals an error and retains its user icon", async () => {
   expect(text(element, "[data-work-row=doer] .text-signal-text")).toBe("error");
 });
 
-test("the doer open as the mission narrows goes full screen, the lead's chat under it out of reach; widened, docked again", async () => {
+test("the doer open as the mission narrows goes full screen, the lead's chat under it out of reach; widened, in the main place again", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await open("idle", { status: "running", leg: "build" });
   onTestFinished(close);
 
   await expect.poll(() => row(element, "doer"), { timeout: 10_000 }).not.toBeNull();
   await click(row(element, "doer"));
-  await expect.poll(() => count(element, "[data-doer-dock]"), { timeout: 10_000 }).toBe(1);
+  await expect.poll(() => count(element, "[data-doer-main]"), { timeout: 10_000 }).toBe(1);
 
   await browser.viewport(393, 852);
   await expect
-    .poll(() => seen(element.querySelector("[data-doer-full]")), { timeout: 10_000 })
+    .poll(() => seen(element.querySelector("[data-doer-full]:not([data-doer-main])")), {
+      timeout: 10_000,
+    })
     .toBe(true);
-  expect(count(element, "[data-doer-dock]")).toBe(0);
+  // full screen as on a phone: ‹ Lead, no lead on the strip
+  expect(count(element, "[data-doer-full] [data-back-lead]")).toBe(1);
+  expect(count(element, '[data-work-row="lead"]')).toBe(0);
   // the lead's chat under it: drawn, but out of reach of the keys
   expect(element.querySelector("[data-chat-pane] [inert] [data-composer] textarea")).not.toBeNull();
 
   await browser.viewport(1440, 900);
-  await expect.poll(() => count(element, "[data-doer-dock]"), { timeout: 10_000 }).toBe(1);
-  expect(count(element, "[data-doer-full]")).toBe(0);
-  expect(count(element, "[data-chat-pane] [inert]")).toBe(0);
+  await expect.poll(() => count(element, "[data-doer-main]"), { timeout: 10_000 }).toBe(1);
+  expect(count(element, "[data-doer-full] [data-back-lead]")).toBe(0);
+  expect(count(element, '[data-doer-main] [data-work-row="lead"]')).toBe(1);
 });
 
 test("with no ask, the doer shares the lead's working line", async () => {
@@ -209,7 +215,10 @@ test("with no ask, the doer shares the lead's working line", async () => {
   expect(doer && band ? doer.top >= band.top && doer.bottom <= band.bottom : false).toBe(true);
 });
 
-for (const [leg, start] of [["build", "build · at work"], ["fence", "at work"]] as const) {
+for (const [leg, start] of [
+  ["build", "build · at work"],
+  ["fence", "at work"],
+] as const) {
   test(`Doer stays in the accessible name while the card starts with ${start}`, async () => {
     await browser.viewport(390, 844);
     const { element, close } = await open("idle", "running", [held(leg)]);
@@ -402,7 +411,7 @@ test("after the doer's plain line, an item with no words, or a message to it, is
   );
 });
 
-test("wide, on a first visit the brief is folded (slice 3): the doer row opens it, with the doer docked", async () => {
+test("wide, on a first visit the brief is folded (slice 3): the doer row shows the doer and leaves the brief folded", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await openMission("/m/mission/pair", {
     missions: [{ ...mission("pair", legs), open: holding }],
@@ -419,7 +428,7 @@ test("wide, on a first visit the brief is folded (slice 3): the doer row opens i
   expect(element.querySelector("[data-brief-pane]")?.hasAttribute("data-folded")).toBe(true);
   await click(row(element, "doer"));
   await expect
-    .poll(() => text(element, "[data-brief-pane] [data-doer-dock]"), { timeout: 10_000 })
+    .poll(() => text(element, "[data-doer-main]"), { timeout: 10_000 })
     .toContain("Doer line 12.");
-  expect(element.querySelector("[data-brief-pane]")?.hasAttribute("data-folded")).toBe(false);
+  expect(element.querySelector("[data-brief-pane]")?.hasAttribute("data-folded")).toBe(true);
 });

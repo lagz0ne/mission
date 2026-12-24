@@ -16,13 +16,14 @@ const tools = {
   waits: true,
 };
 
+/** A doer's card on the strip in sight: over the shown doer's box, else over the lead's. */
 const card = (element: HTMLElement, slot: number) =>
-  element.querySelector<HTMLElement>(`[data-work-row=doer]:has([data-doer-slot="${slot}"])`);
+  (element.querySelector("[data-doer-main]") ?? element).querySelector<HTMLElement>(
+    `[data-work-row=doer]:has([data-doer-slot="${slot}"])`,
+  );
 
 const chat = (element: HTMLElement) =>
-  element
-    .querySelector("[data-doer-full] [data-chat-agent], [data-doer-dock] [data-chat-agent]")
-    ?.getAttribute("data-chat-agent");
+  element.querySelector("[data-doer-full] [data-chat-agent]")?.getAttribute("data-chat-agent");
 
 async function open() {
   const messages: unknown[][] = [];
@@ -72,7 +73,7 @@ async function open() {
   return { ...screen, messages };
 }
 
-test("each numbered card docks its own chat, tracks selection through resize and switches to main", async () => {
+test("each numbered card shows its own chat in the lead's place, its card current, and keeps it through a resize", async () => {
   await browser.viewport(1440, 900);
   const { element, follows } = await open();
   expect(card(element, 1)).toHaveAccessibleName(/^Doer 1 · at rest/);
@@ -84,10 +85,14 @@ test("each numbered card docks its own chat, tracks selection through resize and
     [3, tools],
     [2, gym],
   ] as const) {
+    // from the strip over the shown doer's box after the first: one doer to the next, no way back between
     await click(card(element, slot));
     await expect.poll(() => chat(element)).toBe(one.id);
-    expect(element.querySelector("[data-doer-dock] header")?.textContent).toContain("Doer " + slot);
-    expect(element.querySelectorAll("[data-work-row=doer]")).toHaveLength(3);
+
+    expect(element.querySelector("[data-doer-main] header")?.textContent).toContain("Doer " + slot);
+    expect(element.querySelectorAll("[data-doer-main] [data-work-row=doer]")).toHaveLength(3);
+    expect(card(element, slot)?.getAttribute("aria-current")).toBe("true");
+    expect(element.querySelectorAll("[data-doer-main] [aria-current]")).toHaveLength(1);
   }
   expect(follows).toContain(old.id + " srv-far");
   expect(follows).toContain(gym.id + " home");
@@ -99,11 +104,9 @@ test("each numbered card docks its own chat, tracks selection through resize and
     )
     .toBe(gym.id);
   await browser.viewport(1440, 900);
-  await expect.poll(() => element.querySelector("[data-doer-dock]")).not.toBeNull();
-  await click(element.querySelector("[data-doer-block] button:last-child"));
   await expect.poll(() => element.querySelector("[data-doer-main]")).not.toBeNull();
   expect(chat(element)).toBe(gym.id);
-  await click(element.querySelector("[data-back-lead]"));
+  await click(element.querySelector('[data-doer-main] [data-work-row="lead"]'));
   await expect.poll(() => chat(element)).toBeUndefined();
 });
 
@@ -156,6 +159,6 @@ test("a card stays on its id as slots move, then closes on removal", async () =>
   expect(card(element, 3)?.textContent).toContain("tooling");
   await click(card(element, 3));
   await expect.poll(() => chat(element)).toBe(tools.id);
-  await click(element.querySelector("[aria-label='Close the doer']"));
+  await click(element.querySelector('[data-doer-main] [data-work-row="lead"]'));
   await expect.poll(() => chat(element)).toBeUndefined();
 });

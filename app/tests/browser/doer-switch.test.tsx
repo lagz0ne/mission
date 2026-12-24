@@ -4,13 +4,12 @@ import { page as browser, userEvent } from "vite-plus/test/browser";
 import { click, leg, memoryStore, mission, openMission, type DoerGiven } from "./mission-screen";
 
 // doer-controls B (the lead, 12-22, as the human approved the mockup): a Doer block in the brief, under the blockers,
-// with the doer's state, now leg, newest line and time, and the switch Lead | Doer (wide). Lead, the default: as
-// before, the doer's row docks its chat under the block. Doer: its chat in the main place, over the lead's (covered,
-// inert), with its own box ("Message the doer, ...") and "‹ Lead" back; the dock is not drawn, so the doer's chat shows
-// once; the lead's asks stay in sight, with the working line's room under them. Each chat keeps its draft over a switch,
-// and the lead's chat its scroll (it stays drawn under the doer's); the doer's scroll starts at its newest again, as
-// between dock and full screen (a known limit). A doer that ends there goes back to Lead. A phone: full screen with
-// "‹ Lead", no switch.
+// with the doer's state, now leg, newest line and time. doer-in-place (the human, 12-24: "It'll replace the current
+// chat, and have a way to go back"): wide, the doer's row opens its chat in the main place, over the lead's (covered,
+// inert), beside the brief, with its own box ("Message the doer, ..."); the lead's asks stay in sight, with the working
+// line's room under them, and the agents at work stay over its box with the lead first, the way back. Each chat keeps
+// its draft there and back, and the lead's chat its scroll (it stays drawn under the doer's); the doer's scroll starts
+// at its newest again (a known limit). A doer that ends there goes back to Lead. A phone: full screen with "‹ Lead".
 
 const said = "Said at some length to fill the chat, and then some more of it. ";
 
@@ -55,12 +54,15 @@ const sleepFor = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 const block = (element: HTMLElement) => element.querySelector<HTMLElement>("[data-doer-block]");
 
-const side = (element: HTMLElement, name: string) =>
-  [...(block(element)?.querySelectorAll<HTMLElement>("[data-doer-switch] button") ?? [])].find(
-    (one) => one.textContent?.trim() === name,
-  );
-
 const main = (element: HTMLElement) => element.querySelector<HTMLElement>("[data-doer-main]");
+
+/** The doer's row over the lead's box, which opens its chat. */
+const row = (element: HTMLElement) =>
+  element.querySelector<HTMLElement>('[data-lead-chat] [data-work-row="doer"]');
+
+/** The lead first on the strip over the doer's box: the way back. */
+const toLead = (element: HTMLElement) =>
+  main(element)?.querySelector<HTMLElement>('[data-work-row="lead"]') ?? null;
 
 const leadBox = (element: HTMLElement) =>
   element.querySelector<HTMLTextAreaElement>("[data-lead-chat] [data-composer] textarea");
@@ -68,7 +70,7 @@ const leadBox = (element: HTMLElement) =>
 const mainBox = (element: HTMLElement) =>
   main(element)?.querySelector<HTMLTextAreaElement>("[data-composer] textarea") ?? null;
 
-test("the brief has a Doer block under the blockers: state, now leg, newest line, time, and the switch on Lead", async () => {
+test("the brief has a Doer block under the blockers: state, now leg, newest line, time, and no switch", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await open({ status: "running" });
   onTestFinished(close);
@@ -84,23 +86,22 @@ test("the brief has a Doer block under the blockers: state, now leg, newest line
     one.getAttribute("aria-label"),
   );
   expect(sections.indexOf("Doer")).toBe(sections.indexOf("Blockers") + 1);
-  expect(side(element, "Lead")?.getAttribute("aria-pressed")).toBe("true");
-  expect(side(element, "Doer")?.getAttribute("aria-pressed")).toBe("false");
+  expect(element.querySelector("[data-doer-switch]")).toBeNull();
 });
 
-test("Doer puts the doer's chat in the main place: the lead's is covered and inert, the asks stay, ‹ Lead goes back", async () => {
+test("the doer's row puts its chat in the main place: the lead's is covered and inert, its box has the keys", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await open({ status: "running" });
   onTestFinished(close);
 
-  await expect.poll(() => side(element, "Doer"), { timeout: 10_000 }).toBeDefined();
-  await click(side(element, "Doer"));
+  await expect.poll(() => row(element), { timeout: 10_000 }).not.toBeNull();
+  await click(row(element));
   await expect
     .poll(() => main(element)?.textContent ?? "", { timeout: 10_000 })
     .toContain("Doer line 12.");
-  expect(side(element, "Doer")?.getAttribute("aria-pressed")).toBe("true");
-  // drawn once: no dock while it is in the main place
-  expect(element.querySelector("[data-doer-dock]")).toBeNull();
+  // drawn once, in the lead's place: nothing opens in the brief, which stays beside it
+  expect(element.querySelector("[data-brief-pane] [data-chat-agent]")).toBeNull();
+  expect(element.querySelector("[data-brief-pane]")?.checkVisibility()).toBe(true);
   // the lead's chat under it takes no keys and is not read
   expect(element.querySelector("[data-lead-chat]")?.hasAttribute("inert")).toBe(true);
   leadBox(element)?.focus();
@@ -115,30 +116,32 @@ test("in the main place the lead's asks stay in sight, with the working line's r
   const { element, close } = await open({ status: "running" });
   onTestFinished(close);
 
-  await expect.poll(() => side(element, "Doer"), { timeout: 10_000 }).toBeDefined();
-  await click(side(element, "Doer"));
+  await expect.poll(() => row(element), { timeout: 10_000 }).not.toBeNull();
+  await click(row(element));
   const over = () => main(element)?.querySelector<HTMLElement>("[data-over-box]") ?? null;
   await expect.poll(over, { timeout: 10_000 }).not.toBeNull();
   expect(over()?.querySelector("[data-ask-bar]")?.textContent).toContain("logo");
   expect(getComputedStyle(over() ?? document.body).paddingBottom).toBe("0px");
 });
 
-test("‹ Lead at the head of the doer's chat goes back without the brief; the keys go back to the lead's box", async () => {
+test("the lead on the strip over the doer's box goes back; the head has no back button; the keys go to the lead's box", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await open({ status: "running" });
   onTestFinished(close);
 
-  await expect.poll(() => side(element, "Doer"), { timeout: 10_000 }).toBeDefined();
-  await click(side(element, "Doer"));
+  await expect.poll(() => row(element), { timeout: 10_000 }).not.toBeNull();
+  await click(row(element));
   await expect.poll(() => main(element), { timeout: 10_000 }).not.toBeNull();
-  // back without the brief: ‹ Lead at the head of the doer's chat; the keys go back to the lead's box
-  const back = main(element)?.querySelector<HTMLElement>("[data-back-lead]");
-  expect(back?.textContent).toContain("Lead");
-  await click(back);
+  // the head says who and how, with no back button: the strip is the way back (the human, 12-24)
+  expect(main(element)?.querySelector("[data-back-lead]")).toBeNull();
+  expect(main(element)?.querySelector("header")?.textContent).toBe("Doer · at work");
+  expect(toLead(element)?.textContent).toBe("Lead");
+  await click(toLead(element));
   await expect.poll(() => main(element)).toBeNull();
   expect(element.querySelector("[data-lead-chat]")?.hasAttribute("inert")).toBe(false);
   await expect.poll(() => document.activeElement).toBe(leadBox(element));
-  expect(side(element, "Lead")?.getAttribute("aria-pressed")).toBe("true");
+  // over the lead's own box the strip has no lead
+  expect(element.querySelector('[data-work-row="lead"]')).toBeNull();
 });
 
 test("the lead's chat keeps its scroll under the doer's, there and back", async () => {
@@ -156,9 +159,9 @@ test("the lead's chat keeps its scroll under the doer's, there and back", async 
   // reversed: up is negative
   scroller()?.scrollTo({ top: -200 });
   await expect.poll(() => Math.round(scroller()?.scrollTop ?? 0)).toBe(-200);
-  await click(side(element, "Doer"));
+  await click(row(element));
   await expect.poll(() => main(element), { timeout: 10_000 }).not.toBeNull();
-  await click(side(element, "Lead"));
+  await click(toLead(element));
   await expect.poll(() => main(element)).toBeNull();
   expect(Math.round(scroller()?.scrollTop ?? 0)).toBe(-200);
 });
@@ -171,38 +174,16 @@ test("each chat keeps its draft over a switch, there and back", async () => {
   await expect.poll(() => leadBox(element), { timeout: 10_000 }).not.toBeNull();
   leadBox(element)?.focus();
   await userEvent.keyboard("to the lead");
-  await click(side(element, "Doer"));
+  await click(row(element));
   await expect.poll(() => mainBox(element), { timeout: 10_000 }).not.toBeNull();
   await expect.poll(() => document.activeElement).toBe(mainBox(element));
   await userEvent.keyboard("to the doer");
 
-  await click(side(element, "Lead"));
+  await click(toLead(element));
   await expect.poll(() => main(element)).toBeNull();
   expect(leadBox(element)?.value).toBe("to the lead");
-  await click(side(element, "Doer"));
+  await click(row(element));
   await expect.poll(() => mainBox(element)?.value).toBe("to the doer");
-});
-
-test("on Lead, the doer's row docks its chat under the block, its box says the doer; Doer folds the dock", async () => {
-  await browser.viewport(1440, 900);
-  const { element, close } = await open({ status: "running" });
-  onTestFinished(close);
-
-  const row = () => element.querySelector<HTMLElement>('[data-work-row="doer"]');
-  await expect.poll(row, { timeout: 10_000 }).not.toBeNull();
-  await click(row());
-  const dock = () => element.querySelector<HTMLElement>("[data-brief-pane] [data-doer-dock]");
-  await expect
-    .poll(() => dock()?.textContent ?? "", { timeout: 10_000 })
-    .toContain("Doer line 12.");
-  expect(dock()?.querySelector("textarea")?.placeholder).toBe(
-    "Message the doer, @files, /commands",
-  );
-  expect(block(element)).not.toBeNull();
-
-  await click(side(element, "Doer"));
-  await expect.poll(dock).toBeNull();
-  await expect.poll(() => main(element)).not.toBeNull();
 });
 
 test("a doer gone from the list (archived) while its chat is in the main place goes back to Lead", async () => {
@@ -210,14 +191,14 @@ test("a doer gone from the list (archived) while its chat is in the main place g
   const { element, pairNow, close } = await open({ status: "running" });
   onTestFinished(close);
 
-  await expect.poll(() => side(element, "Doer"), { timeout: 10_000 }).toBeDefined();
-  await click(side(element, "Doer"));
+  await expect.poll(() => row(element), { timeout: 10_000 }).not.toBeNull();
+  await click(row(element));
   await expect.poll(() => main(element), { timeout: 10_000 }).not.toBeNull();
   pairNow({ pair: "idle" }, {});
   await expect.poll(() => main(element), { timeout: 10_000 }).toBeNull();
   expect(element.querySelector("[data-lead-chat]")?.hasAttribute("inert")).toBe(false);
   expect(block(element)).toBeNull();
-  // the choice went back to Lead: a new doer starts there, its chat not put in the main place by itself
+  // back to Lead: a new doer starts with the lead's chat shown, its chat not put in the main place by itself
   pairNow(
     { pair: "idle" },
     {
@@ -229,9 +210,7 @@ test("a doer gone from the list (archived) while its chat is in the main place g
       },
     },
   );
-  await expect
-    .poll(() => side(element, "Lead")?.getAttribute("aria-pressed"), { timeout: 10_000 })
-    .toBe("true");
+  await expect.poll(() => block(element), { timeout: 10_000 }).not.toBeNull();
   expect(main(element)).toBeNull();
 });
 
@@ -345,19 +324,22 @@ test("a doer that closes while its chat is in the main place stays there, at res
   const { element, pairNow, close } = await open({ status: "running" });
   onTestFinished(close);
 
-  await expect.poll(() => side(element, "Doer"), { timeout: 10_000 }).toBeDefined();
-  await click(side(element, "Doer"));
+  await expect.poll(() => row(element), { timeout: 10_000 }).not.toBeNull();
+  await click(row(element));
   await expect.poll(() => main(element), { timeout: 10_000 }).not.toBeNull();
   pairNow({ pair: "idle" }, { pair: { status: "closed", at: "2026-12-22T13:00:00Z" } });
   await expect
     .poll(() => main(element)?.querySelector("header")?.textContent ?? "", { timeout: 10_000 })
     .toContain("Doer · at rest");
   expect(main(element)?.textContent).toContain("Doer line 12.");
-  expect(side(element, "Doer")?.getAttribute("aria-pressed")).toBe("true");
+  expect(main(element)?.querySelector('[data-work-row="doer"]')?.getAttribute("aria-current")).toBe(
+    "true",
+  );
+  expect(toLead(element)).not.toBeNull();
   expect(element.querySelector("[data-lead-chat]")?.hasAttribute("inert")).toBe(true);
 });
 
-test("Doer opens a closed doer's chat in the main place: its timeline is read, and a message in its box goes to it", async () => {
+test("the row opens a closed doer's chat in the main place: its timeline is read, and a message in its box goes to it", async () => {
   await browser.viewport(1440, 900);
   const { element, sends, close } = await open({ status: "closed" });
   onTestFinished(close);
@@ -366,8 +348,7 @@ test("Doer opens a closed doer's chat in the main place: its timeline is read, a
     .poll(() => block(element)?.textContent ?? "", { timeout: 10_000 })
     .toContain("at rest");
   expect(block(element)?.textContent).not.toContain("closed");
-  expect(side(element, "Doer")?.hasAttribute("disabled")).toBe(false);
-  await click(side(element, "Doer"));
+  await click(row(element));
   await expect
     .poll(() => main(element)?.textContent ?? "", { timeout: 10_000 })
     .toContain("Doer line 12.");
@@ -390,24 +371,21 @@ test("a closed doer on a linked host opens in the main place too, its timeline r
   });
   onTestFinished(close);
 
-  await expect.poll(() => side(element, "Doer"), { timeout: 10_000 }).toBeDefined();
+  await expect.poll(() => row(element), { timeout: 10_000 }).not.toBeNull();
   expect(block(element)?.textContent).toContain("at rest");
-  await click(side(element, "Doer"));
+  await click(row(element));
   await expect
     .poll(() => main(element)?.textContent ?? "", { timeout: 10_000 })
     .toContain("Doer line 12.");
   expect(follows).toContain("doer-pair srv-far");
 });
 
-test("a phone: no switch; the doer full screen says who gets the words", async () => {
+test("a phone: the doer full screen says who gets the words, ‹ Lead goes back, no lead on the strip", async () => {
   await browser.viewport(393, 852);
   const { element, close } = await open({ status: "running" });
   onTestFinished(close);
 
-  const row = () => element.querySelector<HTMLElement>('[data-work-row="doer"]');
-  await expect.poll(row, { timeout: 10_000 }).not.toBeNull();
-  const toggle = block(element)?.querySelector<HTMLElement>("[data-doer-switch]");
-  expect(toggle ? getComputedStyle(toggle).display : "none").toBe("none");
+  await expect.poll(() => row(element), { timeout: 10_000 }).not.toBeNull();
   const box = leadBox(element);
   const scroller = element.querySelector<HTMLElement>("[data-lead-chat] [data-scroller]");
   if (!box || !scroller) throw new Error("missing lead chat");
@@ -415,7 +393,7 @@ test("a phone: no switch; the doer full screen says who gets the words", async (
   await userEvent.keyboard("lead draft");
   scroller.scrollTop = -120;
   await expect.poll(() => Math.round(scroller.scrollTop)).toBe(-120);
-  await click(row());
+  await click(row(element));
   const full = () => element.querySelector<HTMLElement>("[data-doer-full]");
   await expect
     .poll(() => full()?.textContent ?? "", { timeout: 10_000 })
@@ -423,6 +401,8 @@ test("a phone: no switch; the doer full screen says who gets the words", async (
   expect(full()?.querySelector("textarea")?.placeholder).toBe(
     "Message the doer, @files, /commands",
   );
+  expect(full()?.hasAttribute("data-doer-main")).toBe(false);
+  expect(element.querySelector('[data-work-row="lead"]')).toBeNull();
   await click(full()?.querySelector<HTMLElement>("[data-back-lead]"));
   await expect.poll(full).toBeNull();
   expect(leadBox(element)).toBe(box);
@@ -446,8 +426,8 @@ test("the doer's chat in the main place is its own: its lines, links and files a
   const { element, close } = await open({ status: "running" });
   onTestFinished(close);
 
-  await expect.poll(() => side(element, "Doer"), { timeout: 10_000 }).toBeDefined();
-  await click(side(element, "Doer"));
+  await expect.poll(() => row(element), { timeout: 10_000 }).not.toBeNull();
+  await click(row(element));
   await expect.poll(() => main(element), { timeout: 10_000 }).not.toBeNull();
   // the chat's own agent: its link panel and file panel open from the doer (LinkFrom, FilesBeside), not the lead
   expect(main(element)?.querySelector("[data-chat-agent]")?.getAttribute("data-chat-agent")).toBe(
@@ -455,7 +435,7 @@ test("the doer's chat in the main place is its own: its lines, links and files a
   );
 });
 
-test("a doer with no lead's chat drawn: the block shows, with no switch", async () => {
+test("a doer with no lead's chat drawn: the block shows, with no row to open it", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await openMission("/m/mission/pair", {
     missions: [mission("pair", legs)],
@@ -466,7 +446,7 @@ test("a doer with no lead's chat drawn: the block shows, with no switch", async 
   onTestFinished(close);
 
   await expect.poll(() => block(element), { timeout: 10_000 }).not.toBeNull();
-  expect(block(element)?.querySelector("[data-doer-switch]")).toBeNull();
+  expect(element.querySelector('[data-work-row="doer"]')).toBeNull();
 });
 
 /** The answer boxes of the ask logo, in each place: over the box (the main place's or the lead's) and Blockers. */
@@ -483,8 +463,8 @@ test("an answer typed over the doer's box is kept by its ask: the lead's box and
   const { element, close } = await open({ status: "running" });
   onTestFinished(close);
 
-  await expect.poll(() => side(element, "Doer"), { timeout: 10_000 }).toBeDefined();
-  await click(side(element, "Doer"));
+  await expect.poll(() => row(element), { timeout: 10_000 }).not.toBeNull();
+  await click(row(element));
   await expect
     .poll(() => main(element)?.querySelector("[data-ask-bar]"), { timeout: 10_000 })
     .not.toBeNull();
@@ -492,7 +472,7 @@ test("an answer typed over the doer's box is kept by its ask: the lead's box and
   answerBox(main(element))?.focus();
   await userEvent.keyboard("the round one");
 
-  await click(side(element, "Lead"));
+  await click(toLead(element));
   await expect.poll(() => main(element)).toBeNull();
   expect(answerBox(element.querySelector("[aria-label='Blockers']"))?.value).toBe("the round one");
   const lead = element.querySelector("[data-lead-chat]");
