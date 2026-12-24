@@ -43,7 +43,7 @@ export const strategy = operation({
 });
 
 export function Strategy({
-  value = {},
+  value = { fallback: "same-family-first", running: "interrupt", recover: "stay" },
   change,
   row,
 }: {

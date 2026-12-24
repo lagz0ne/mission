@@ -267,13 +267,13 @@ test("a project part overridden by every mission is information only", async () 
   }
 });
 
-test("token choices start with the configured list, finish the turn and stay, and last only for the sample", async () => {
+test("token choices start with same kind first, stop at once and stay, and last only for the sample", async () => {
   const first = await open("low");
   const values = (host: HTMLElement) =>
     [...host.querySelectorAll<HTMLInputElement>("input[type=radio]:checked")].map(
       (input) => input.value,
     );
-  const defaults = ["configured", "after-turn", "stay"];
+  const defaults = ["same-family-first", "interrupt", "stay"];
 
   try {
     const { host } = first;
@@ -290,9 +290,10 @@ test("token choices start with the configured list, finish the turn and stay, an
     expect(values(host)).toEqual(defaults);
 
     for (const option of [
-      "same-family-first",
+      "configured",
       "same-family-only",
       "ask",
+      "after-turn",
       "interrupt",
       "return-after-turn",
     ]) {
