@@ -108,9 +108,6 @@ accounts.work.name value writes{}
 board.order.kept value writes{board.order}
 board.order.kept value writes{}
 board.order.set value writes{board.order}
-chats.markRun ended writes{chats.runMarks}
-chats.markRun kept writes{}
-chats.markRun picked writes{chats.runMarks}
 chats.scratch.make failed writes{}
 chats.scratch.make made writes{}
 connection.askHealth value writes{}
