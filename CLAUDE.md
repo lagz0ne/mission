@@ -5,7 +5,7 @@ Mission-based development for Paseo, as a Paseo plugin.
 ## Words
 
 - **Mission**: one piece of work. Its key is `<project>/<slug>`.
-- **Lead**: the one agent that holds a mission. It plans, does the work, checks it and reports.
+- **Lead**: the one agent that holds a mission. It plans, delegates, reviews, accepts and reports. Only registered Mission doers build, validate and fix the work.
 - **Ledger**: an append-only JSONL file for each mission. It holds streams, checks and handoff gates.
 - **Road**: the legs of a mission, each done, now, next, ask or cut. Every report shows it.
 - **Generation**: a count of the leads a mission has had. A lead keeps one session for its whole mission; Paseo compacts it inside the 400k window. The count goes up only when the human starts a parked mission again with `mission start`; the new lead reads the handoff file.

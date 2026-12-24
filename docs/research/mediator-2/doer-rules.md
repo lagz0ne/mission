@@ -1,5 +1,7 @@
 # Doer model: the lead's rules text (lead's draft, 12-21, round 3)
 
+Historical draft only. For current lead duties use [the agreed prompt](prompt-next.md).
+
 The human, 12-21 13:01: "only one main doer, and the mission lead to be talker... Mission lead is interruption free, while focus guy need more longer attention".
 The human, 12-21 13:04: "the need to do handover, share files no longer needed. Mediator can do mostly readonly work... very simple short term stuff... easy to be recovered. While focus agent is the one to make mission meeting the goal".
 The human, 12-21 13:15: "Review and refine the prompt learning from the new projects of claude desktop".

@@ -613,7 +613,7 @@ async function hookStart() {
   // word for word as home's hook (server/core/hooks.ts sessionStartHook)
   return "Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n" + (road.code === 0 ? cut(road.out) : "") + "\n\n" + memory + cut(ledger.out)
     + "\nBefore you act on a stream, run: mission ledger " + k + " --verify\nYour next report to the human starts with: mission road " + k + "\n"
-    + "\nYour mission rules (the summary can drop them):\n" + cut(rules.out) + "\n";
+    + "\nOnly a registered Mission doer builds, validates and fixes. If dispatch fails, record the blocker and ask for access. Never take over or use session subagents.\n\nYour mission rules (the summary can drop them):\n" + cut(rules.out) + "\n";
 }
 async function hookMain(argv) {
   let out = "";

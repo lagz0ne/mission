@@ -243,7 +243,7 @@ export const spawnLead = operation({
     const now = clock.currentTimeMillis();
     // of the daemon that runs the lead: the one that holds its workspace (a port of several daemons holds them all)
     const T = c.rotation && P.workspacePort ? await P.workspacePort(w).catch(() => P) : P;
-    const [usage, agents, have] = c.rotation ? await Promise.all([
+    const [reported, agents, have] = c.rotation ? await Promise.all([
       T.usage ? T.usage().catch(() => null) : null,
       T.agents("all").catch((): PortAgent[] => []),
       // an empty list is a daemon with no account on: none is picked; a read that fails or none to read: not known
@@ -253,6 +253,7 @@ export const spawnLead = operation({
     // daemon of this machine is not checked ("" gives none), nor one whose owner cannot be read
     const probed = c.rotation && P.workspaceHost ? await P.workspaceHost(w).catch(() => "") : "home";
     const limits = c.rotation ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } })] : [];
+    const usage = c.rotation && h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
     const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits, have } });
     // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback ? account.provider : c.lead).split("/")[0] ?? "");
@@ -560,7 +561,7 @@ export const hostStart = operation({
         // config's lead then, as before
         const miss: string[] = [], now = clock.currentTimeMillis();
         if (!T) miss.push("its daemon");
-        const [usage, agents, have] = T ? await Promise.all([
+        const [reported, agents, have] = T ? await Promise.all([
           T.usage ? T.usage().catch(() => { miss.push("its usage"); return null; }) : null,
           T.agents("all").catch((): PortAgent[] => { miss.push("its agents (the usage limits they stopped on)"); return []; }),
           T.providers?.().catch(() => null) ?? null,
@@ -570,6 +571,7 @@ export const hostStart = operation({
         if (T && have?.length) {
           // and the accounts the controller's heartbeats found out there (by its serverId)
           const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } })];
+          const usage = h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
           const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits, have } });
           if (account.why !== "") h.err(`mission: ${account.why}\n`);
           if (account.fallback) h.err(`mission: every account is out on host ${name}; the lead starts on the fallback ${account.provider}\n`);
@@ -1121,8 +1123,8 @@ export const cmdWorktree = operation({
   },
 });
 
-/** What a long run's lead reads first, before the page: it starts as mediator (mediator-2, the human's yes 12-21). */
-const LONG_WORDS = "Long run. Start as mediator. Repeat until stopped.\n";
+/** What a long run's lead reads first, before the page. */
+const LONG_WORDS = "Long run. Repeat until stopped.\n";
 
 /** new <project/slug> "<goal>" [--main] [--long] [--host <name>]: a mission with no handoff file yet. It works in a worktree of its own in
  *  any git project with origin/main (the setup from the config, or none), unless --main or the config sets the project

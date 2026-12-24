@@ -14,7 +14,7 @@ export interface HookCase {
 const ROAD = "mission road\n· road · 12-01 04:00 UTC\n  a leg\n";
 /** What the hold of the goal loop says (the human, 12-21; loopHold in server/core/hooks.ts), word for word: the tests
  *  of the hold and of the hooks both expect this text. key: <project>/<slug>; legs: the ready legs as it names them. */
-export const holdSays = (key: string, legs: string): string => `Go on. Ready on your road: ${legs}. No doer of ${key} runs. Review returned work or delegate the next build to one doer. Build yourself only in explicit solo mode. `
+export const holdSays = (key: string, legs: string): string => `Go on. Ready on your road: ${legs}. No doer of ${key} runs. Review returned work or assign the next build to a registered Mission doer. If no doer is available or dispatch fails, record the blocker and ask for access. Never implement it yourself or substitute a session subagent. `
   + "A turn ends only when nothing can move: a leg is ask (WAITING: human - <question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). "
   + `A leg that waits on another leg: mission leg ${key} <leg> next "<what>" --waits <leg>.`;
 export function hookCases(fx: Fx): HookCase[] {

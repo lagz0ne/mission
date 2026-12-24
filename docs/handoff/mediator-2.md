@@ -1,12 +1,14 @@
 # Mission: mediator-2
 
 Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
-Mode: mediator (2026-12-21).
+
 ### Resume on 2026-12-24
 
-At 07:02 UTC on 12-24 the human approved only `cc7a230f` through the reporter. The CLI and controller have run that revision since 07:03 UTC after one restart. Three brokers and two remote reads passed verification. The app still pinned `b3eeb692` at verification. The app team owns those pins. Check with `sh dist/mediator-2/check-home.sh`. Roll back to `b3eeb692` with `sh dist/mediator-2/goback-7.sh cc7a230f`. The human deferred the Docker trial and Create contact.
+At 07:02 UTC on 12-24 the human approved only `cc7a230f` through the reporter. The CLI and controller have run that revision since 07:03 UTC after one restart. Three brokers and two remote reads passed verification. At 07:08 UTC the app pins also matched `cc7a230f`. The app team owns those pins. Check with `sh dist/mediator-2/check-home.sh`. Roll back to `b3eeb692` with `sh dist/mediator-2/goback-7.sh cc7a230f`. The human deferred the Docker trial and Create contact.
 
-Question rules are pending review and have not been installed. Each mission numbers legs by their first ask in ledger order, including closed asks. Read `mission card <project>/<slug> <leg>` for the number and full key. Recheck the current question before presenting it or acting on a reply. Show each topic once with brief context, proof, impact, tradeoff, recommendation and what waits. Give each GenUI question separate, initially empty custom input and topic-labeled buttons. Use the full key for offered choices and free text, including in plain text. Never infer consent from a default, blank, ambiguous or stale reply. Doers tell their lead about blockers. Existing cards remain readable.
+On 12-24 the human removed solo work. Old Mode: lines are historical only. Leads plan, communicate, review and accept. Only registered Mission doers build, validate, fix and ship. If a doer is missing or dispatch fails, record the blocker and ask for access. Never take over or use session subagents. These rules are not installed.
+
+Question rules shipped in `52d52b07` and are not installed. Each mission numbers legs by their first ask in ledger order, including closed asks. Read `mission card <project>/<slug> <leg>` for the number and full key. Recheck the current question before presenting it or acting on a reply. Show each topic once with brief context, proof, impact, tradeoff, recommendation and what waits. Give each GenUI question separate, initially empty custom input and topic-labeled buttons. Use the full key for offered choices and free text, including in plain text. Never infer consent from a default, blank, ambiguous or stale reply. Doers tell their lead about blockers. Existing cards remain readable.
 
 Home launch recovery. Both cores hold the mission lock for `new` and `start`. Before dispatch they sync `<ledgerDir>/<project>/.<slug>.home-launch` with the key, workspace, generation and unique `launch` label. A retry, including a different command or host, must reconcile that attempt first. A daemon preflight refusal before creation releases the guard. A timeout, lost reply, missing listing or old file never does.
 
@@ -51,7 +53,7 @@ Start with one. Add a doer only for an independent ready leg. Use `--second "<wh
 A fourth cannot write. The first can still work from a legacy page. The other two require distinct reasons on that line. Each works on a separate branch. A stop frees its place without moving another doer. The sibling trees use -d2 and -d3 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
 
 ## Mission
-The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief. The human can explicitly choose solo work.
+The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief.
 
 ## Project chat
 
@@ -69,8 +71,8 @@ Verify with `bun test test/project-chat.test.ts test/session.test.ts test/send-m
 
 ## Done when
 (Rewritten 12-21 14:35 for the doer model. The first list, with workers per leg and claims per leg, is in git history.)
-- `mission rules <p>/<s>` prints the pair: one doer builds, the lead talks; --long starts as mediator; any mission
-  switches with a `Mode:` line on its page (test/doer.test.ts, test/session.test.ts). Shipped d2b30cf9.
+- Both finite and long missions delegate builds to registered Mission doers. Test startup and resume in test/doer-only.test.ts and test/session.test.ts.
+
 - After a compaction or a new lead, the lead finds its doer from the page (`Doer: <id>`) (rules text; test/doer.test.ts).
 - The two cores print the same rules (golden tests).
 - The loop: the Stop hook holds a lead's turn end while a leg is ready and no doer runs; WAITING: jobs passes; on smith
@@ -115,7 +117,7 @@ Verify with `bun test test/project-chat.test.ts test/session.test.ts test/send-m
 - The day count script prints before and after numbers on this page.
 
 ## Delegation and communication
-Human 2026-12-23 11:46 UTC, “Missions tend to still do too much work rather than delegation right now. Check and improve the com model”. Under the approved manager plan, the next release changes `mission rules` and the hook reminders. Both normal and long missions default to mediator. Honor an explicit human choice of solo. Existing sessions need refreshed rules.
+Human 2026-12-23 11:46 UTC, “Missions tend to still do too much work rather than delegation right now. Check and improve the com model”. The 12-24 decision supersedes the original workflow choice.
 
 Give a live doer one scope and acceptance check. Queue routine changes by owner. Interrupt for harm or invalidated work. At review check the actual change and evidence, return a failed check to its owner, and mark the leg done only after verification. The launch brief and compaction reminder carry the same boundary. Tool enforcement remains on manager-tool.
 

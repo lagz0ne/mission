@@ -90,6 +90,8 @@ export interface HostLeadPlan {
 export interface CheckRun { rc: number; out: string; notRun?: string; evidence?: { path: string; sha256: string | null } }
 
 export interface Host {
+  /** Supplement the chosen daemon's report with fresh, login-matched token windows. */
+  tokenRoom?(port: PaseoPort, rotation: Rotation, usage: PortUsage[] | null, now: number): Promise<PortUsage[] | null>;
   launchStore: LaunchStore;
   /** the text of a file, or null when it cannot be read */
   read(path: string, strict?: boolean): string | null;
@@ -306,6 +308,8 @@ export interface PaseoPort {
   agentProviderBases?(id: string): Promise<Record<string, string>>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
   providerBases?(): Promise<Record<string, string>>;
+  /** Bases and the current token fingerprints for this host only, from one config read. */
+  rotationProfiles?(ids: string[]): Promise<{ bases: Record<string, string>; keys: Map<string, string> }>;
   /** whether messages wait in an agent's queue, or its queue is held (Paseo's listAgentQueue) */
   queued?(agentId: string): Promise<boolean>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */

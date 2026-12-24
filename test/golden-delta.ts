@@ -156,7 +156,8 @@ export const mediated = (s: string): string => chatDelta(s)
     const dir = join(ROOT, "proj", p);
     return rulesLead({ p, s: sl, dir, hd: dir, id: "", ...(wt ? { wt: wt[1], br: wt[2] } : {}), ...(mail ? { mail: Number(mail) } : {}) });
   })
-  .split(OLD_LONG).join("Long run. Start as mediator. Repeat until stopped.\n")
+  .replaceAll("Open streams in the ledger now (each one is yours until you close it or log it):", "Open streams in the ledger now (check ownership and return build work to its registered Mission doer):")
+  .split(OLD_LONG).join("Long run. Repeat until stopped.\n")
   .replace(OLD_FIRST, (_, slug: string) => `Write the mission page at the top of docs/handoff/${slug}.md. Use docs/handoff/README.md for the rest.\nGet the human's yes before anyone builds.\n`);
 // First asks in the recorded worlds, including questions closed before the recorded command.
 const numbers: Record<string, number> = {
@@ -188,7 +189,7 @@ const sixed = (s: string): string => {
  *  when the golden has none; test/six.test.ts checks the age itself, and the two roads against each other. */
 export const noAge = (s: string): string => s.replace(/ · asked \d+[mhd] ago/g, "");
 /** The Stop block asks for the road alone, not the report again (leg six, the human's yes 12-08). */
-export const stopDelta = (s: string): string => s.replace(/Then send the report again: the output of (mission (?:road|board) [^ ]+) first, in a code block, then the news, then the end line\./g,
+export const stopDelta = (s: string): string => s.replace("\nYour mission rules", "\nOnly a registered Mission doer builds, validates and fixes. If dispatch fails, record the blocker and ask for access. Never take over or use session subagents.\n\nYour mission rules").replace(/Then send the report again: the output of (mission (?:road|board) [^ ]+) first, in a code block, then the news, then the end line\./g,
   (all, cmd: string, at: number, whole: string) => (/has no road|has no board|no road yet/.test(whole.slice(0, at))
     ? `Then send only the output of ${cmd}, in a code block, and the end line. Do not send the report again: the human has read the news.`
     : "Then send only the end line. Do not send the report again: the human has read the news."));

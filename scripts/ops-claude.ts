@@ -345,7 +345,7 @@ export function localClaude(executable: string, base: string, print: (message: s
         const text = strings.find(s => s.includes(head)) ?? "";
         const m = new RegExp("^([\\s\\S]*?)\\n\\n(ledger " + mission + "[\\s\\S]*?)\\nBefore you act on a stream, run: mission ledger " + mission +
           " --verify\\nYour next report to the human starts with: mission road " + mission +
-          "\\n\\nYour mission rules \\(the summary can drop them\\):\\n([\\s\\S]*?)\\n").exec(text.slice(text.indexOf(head) + head.length));
+          "\\n\\nOnly a registered Mission doer [^\\n]+\\n\\nYour mission rules \\(the summary can drop them\\):\\n([\\s\\S]*?)\\n").exec(text.slice(text.indexOf(head) + head.length));
         if (!m) throw new Error(label + " the model did not get the compaction text");
         const [, road, ledger, rules] = m;
         if (!road.includes(mission + " · road ·")) throw new Error(label + " the compaction text has no road of " + mission);

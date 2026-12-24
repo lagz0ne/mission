@@ -5,6 +5,9 @@ The ledger (`mission ledger <project>/<slug>`) holds the open work. The chat hol
 `mission start` gives this file to a new lead, and it starts from it. The lead keeps it current, rewrites it
 before it stops (replace, do not append), and ships it.
 
+Record each registered Mission doer on the Doer: line. Past workflow choices are historical only.
+Leads plan and review. If dispatch fails, record the blocker or ask for access. Leave builds, validation and fixes to Mission doers.
+
 Rules:
 - At most about 60 lines. Short sentences. Keep paths, commands, task ids and commit hashes exact.
 - Facts only. Unknown: write "unknown" and how to check it.
