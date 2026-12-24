@@ -271,3 +271,44 @@ test("one row with a refused place of another login: that login's page and More 
     await one.close();
   }
 });
+
+test("More: switched-off harnesses stay under Harnesses; Claude, then Codex, then the rest, the machine on two of a name", async () => {
+  const { book, managed } = books();
+  managed.logins = [
+    ...managed.logins.slice(0, 2),
+    login("srv_b/copilot", "copilot", "", place("srv_b", "copilot", { chats: 1 })),
+    login("srv_b/codex", "codex", "", place("srv_b", "codex", { enabled: false })),
+    login("srv_a/claude", "claude", "Claude", place("srv_a", "claude"), {
+      room: { left: 30, resetsAt: "", source: "usage", at: ago(2) },
+    }),
+    login("srv_b/claude", "claude", "Claude", place("srv_b", "claude")),
+    ...servers.flatMap(({ server }) =>
+      harnesses.map((id) =>
+        login(server + "/" + id + "-off", id, "", place(server, id, { enabled: false })),
+      ),
+    ),
+  ];
+  const one = await openAccounts({ book, managed });
+
+  try {
+    await one.atList();
+    await one.router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => one.main().textContent).toContain("Other accounts");
+
+    const others = one.rows().filter((row) => row.getAttribute("href")?.startsWith("/accounts/"));
+    const texts = others.map((row) => row.textContent ?? "");
+    expect(texts).toHaveLength(4);
+    for (const [at, start] of [
+      "ClaudeBox A",
+      "ClaudeBox B",
+      "Codex on Box B",
+      "copilot on Box B",
+    ].entries()) {
+      expect(texts[at]).toMatch(new RegExp("^" + start));
+    }
+    expect(others[0]!.textContent).toContain("Box A · 2 min ago");
+    expect(others[1]!.textContent).toContain("Box B");
+  } finally {
+    await one.close();
+  }
+});

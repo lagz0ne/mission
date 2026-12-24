@@ -19,7 +19,16 @@ const backAt = new Intl.DateTimeFormat("en-US", {
 
 // Age in place like the sample, even when the tab was left open. A reset
 // without another observation never makes the balance look freshly measured.
-export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
+export function Reading({
+  room,
+  name,
+  where,
+}: {
+  room: LoginRoom;
+  name: ReactNode;
+  /** the machine, before the age, when two rows have one name */
+  where?: string;
+}) {
   const { left, at, resetsAt, failed } = room;
   const read = Date.parse(at);
   const timestamp = useRef<HTMLSpanElement>(null);
@@ -38,6 +47,7 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
       <RowText
         key={at + left}
         name={<span className="block truncate">{name}</span>}
+        detail={where}
         detailRef={timestamp}
       />
       {/* a number and bar: a fixed column, 64 px on a phone; words: their own width, on one line */}
@@ -70,7 +80,7 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
               const now = Date.now();
               const minutes = Math.floor((now - read) / 60_000);
 
-              node.textContent = back(now) || age(now);
+              node.textContent = [where, back(now) || age(now)].filter(Boolean).join(" · ");
               number.textContent = minutes < 0 ? "Not known" : Math.round(left) + "% left";
               const old = Boolean(failed) || minutes >= 60 || Date.parse(resetsAt) <= now;
 
@@ -170,8 +180,8 @@ export const accountRows = resource({
       },
       /**
        * Each account of the management book no list row opens (the overview's essential rows), though one row can hold
-       * two logins of one e-mail: a Claude or Codex login, one in use, or one switched off. A harness with no login on
-       * a server is no account: Harnesses has it.
+       * two logins of one e-mail: a Claude or Codex login (off or not), or another that is essential. Any other one,
+       * switched off or not, is no account: Harnesses has it.
        */
       others: (managed: readonly Login[], overview: readonly Login[]) => {
         const opened = new Set(
@@ -181,9 +191,7 @@ export const accountRows = resource({
         );
         const wanted = new Set([
           ...managed.filter(rows.essential),
-          ...managed.filter(
-            (one) => one.harness in vendors || one.places.some((place) => !place.enabled),
-          ),
+          ...managed.filter((one) => one.harness in vendors),
         ]);
         return managed.filter((one) => wanted.has(one) && !opened.has(one));
       },

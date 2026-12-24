@@ -54,7 +54,13 @@ function Others({ logins }: { logins: readonly Login[] }) {
 
   const listed =
     overview.kind === "read" ? overview.logins : overview.kind === "failed" ? [] : null;
-  const rest = listed ? others(logins, listed) : [];
+  const label = (one: Login) => one.name || nameOf(one, vendors[one.harness] ?? one.harness);
+  // Claude first, then Codex, then the others, each by name
+  const rest = (listed ? others(logins, listed) : []).toSorted(
+    (a, b) =>
+      (["claude", "codex"].indexOf(a.harness) >>> 0) -
+        (["claude", "codex"].indexOf(b.harness) >>> 0) || label(a).localeCompare(label(b)),
+  );
 
   return (
     <div
@@ -71,9 +77,11 @@ function Others({ logins }: { logins: readonly Login[] }) {
           <ul className={group}>
             {rest.map((one) => {
               const vendor = vendors[one.harness] ?? one.harness;
-              const name = one.name || nameOf(one, vendor);
-              const twice = rest.filter((each) => (each.name || nameOf(each, vendor)) === name);
-              const machine = one.places.map((place) => place.serverName).join(", ");
+              const name = label(one);
+              const twice = rest.filter((each) => label(each) === name).length > 1;
+              const machine = twice
+                ? one.places.map((place) => place.serverName).join(", ")
+                : undefined;
               return (
                 <li key={one.key}>
                   <Row
@@ -84,11 +92,12 @@ function Others({ logins }: { logins: readonly Login[] }) {
                       <Reading
                         room={{ ...one.room, failed: { why: "expired", at: one.room.at } }}
                         name={name}
+                        where={machine}
                       />
                     ) : one.room.left === null && !one.room.failed ? (
-                      <RowText name={name} detail={twice.length > 1 ? machine : undefined} />
+                      <RowText name={name} detail={machine} />
                     ) : (
-                      <Reading room={one.room} name={name} />
+                      <Reading room={one.room} name={name} where={machine} />
                     )}
                   </Row>
                 </li>
