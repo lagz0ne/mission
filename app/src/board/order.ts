@@ -114,6 +114,7 @@ export const atWork = resource({
     const busy = new Set<string>();
     // A disconnected tab keeps the last snapshot of both local and linked agents.
     if (faults.get().reach?.fault === "link") return sameAtWork(busy);
+
     const here = reach.get() === "on" ? agents : [];
     const far = [...leads.get(), ...doers.get()]
       .filter((one) => !one.stale)

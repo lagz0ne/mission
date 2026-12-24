@@ -1047,10 +1047,12 @@ test("the browser link drops with a Project chat and mission running", async () 
     server.controller(daemonReach).set("on");
     agents.set(worker("r", "alpha", "reporter", "lead", "running"));
     agents.set(worker("l", "alpha", "a", "lead", "running"));
+
     const counts = () =>
       element.querySelector("[data-group-of=alpha] [data-project-counts]")?.textContent;
     await expect.poll(() => markOf(element, "alpha")).toBe("runs");
     await expect.poll(counts).toBe("2missions1running0waiting");
+
     await server.close();
     await expect.poll(() => tab.resolve(bridge.live.faults).get().reach?.fault).toBe("link");
     await expect
@@ -1070,8 +1072,10 @@ test("stale local and linked counters drop, with a lead and doer counted once wh
     const agents = server.controller(liveAgents);
     const counts = () =>
       element.querySelector("[data-group-of=alpha] [data-project-counts]")?.textContent;
+
     agents.set(worker("l", "alpha", "a", "lead", "running"));
     agents.set(worker("d", "alpha", "a", "doer", "running"));
+
     const lead = {
       agent: worker("far", "alpha", "b", "lead", "running"),
       stale: false,
@@ -1079,14 +1083,17 @@ test("stale local and linked counters drop, with a lead and doer counted once wh
       host: "Other",
     };
     const doer = { ...lead, agent: worker("far-d", "alpha", "b", "doer", "running") };
+
     server.controller(farLeads).set(lead);
     server.controller(farDoers).set(doer);
     await expect.poll(counts).toBe("2missions2running0waiting");
     await fold(element.querySelector("[data-group-of=alpha] [data-project-chat]"));
+
     server.controller(farLeads).set({ ...lead, stale: true });
     server.controller(farDoers).set({ ...doer, stale: true });
     await expect.poll(counts).toBe("2missions1running0waiting");
     await expect.poll(() => markOf(element, "alpha")).toBe("idle");
+
     reach.set("out");
     await expect.poll(() => markOf(element, "alpha")).toBe("unknown");
     await expect.poll(counts).toBe("2missions0running0waiting");
@@ -1117,11 +1124,14 @@ test("a Project chat first verified by a workspace refresh draws a running mark"
       updatedAt: "2026-12-14T05:00:00Z",
     };
     server.controller(daemonReach).set("on");
+
     spaces.set({ ...w, archiving: true });
     await expect.poll(() => markOf(element, "alpha")).toBe("idle");
     server.controller(liveAgents).set(worker("r", "alpha", "reporter", "lead", "running"));
+
     await expect.poll(() => markOf(element, "alpha")).toBe("unknown");
     spaces.set({ ...w, archiving: false });
+
     await expect.poll(() => markOf(element, "alpha")).toBe("runs");
     await expect.poll(() => runMarkOf(element, "alpha")).toBeTruthy();
   } finally {

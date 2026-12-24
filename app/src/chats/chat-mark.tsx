@@ -82,10 +82,12 @@ export const runMarker = resource({
       }
     };
     look();
+
     defer(agents.watch(look));
     defer(reach.watch(look));
     defer(routes.watch(look));
     defer(spaces.watch(look));
+
     return "following";
   },
 });
