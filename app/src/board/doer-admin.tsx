@@ -804,6 +804,8 @@ function Pick(props: {
   required?: boolean;
 }) {
   const edit = useRun(editDraft);
+  const missing =
+    props.value && props.name !== "mode" && !props.options.some((one) => one.id === props.value);
   const change = (event: React.ChangeEvent<HTMLSelectElement>) => {
     const value = event.currentTarget.value;
     edit.run({
@@ -821,6 +823,7 @@ function Pick(props: {
         className="h-9 rounded-md border bg-background px-2"
       >
         {props.first ? <option value="">{props.first}</option> : null}
+        {missing ? <option value={props.value}>{props.value}</option> : null}
         {props.options.map((one) => (
           <option key={one.id} value={one.id}>
             {one.label}

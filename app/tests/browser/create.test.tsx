@@ -233,8 +233,10 @@ async function mount(
   go: (href: string, history: ReturnType<typeof createMemoryHistory>) => void = (href, history) =>
     history.push(href),
   keys = false,
+  farModel = "m1",
 ) {
   // the daemon's calls: a message to an agent is kept (sendAgentMessage); any other call is refused, as before
+  const modelOf = (via?: string) => (via ? farModel : "m1");
   const fake = fakeLink([], false, {
     call: async (method, args, via) => {
       if (method === "listHosts") {
@@ -256,7 +258,7 @@ async function mount(
           models: [
             {
               provider: "claude",
-              id: "m1",
+              id: modelOf(via),
               label: "One",
               thinkingOptions: [{ id: "high", label: "High" }],
             },
@@ -2303,7 +2305,7 @@ test("each correction survives a refusal and a reopen and reaches the next Start
     [{ model: "m1" }, () => choose("model", "m1")],
     [{ effort: "high" }, () => choose("effort", "high")],
     [{ doer: false }, () => click(field("doer"))],
-    [{ host: "" }, () => userEvent.selectOptions(field("host"), "")],
+    [{ host: "", model: "", effort: "" }, () => userEvent.selectOptions(field("host"), "")],
   ] as const;
 
   const submit = async () => {
@@ -2368,31 +2370,128 @@ test("each correction survives a refusal and a reopen and reaches the next Start
   }
 });
 
-test("a successful request leaves the next edit in the draft", async () => {
-  const { server, tab, page, element, fake } = await mount();
-  const slug = "held-edit";
-  try {
-    await open(element);
-    await fill(form(), slug, "First");
-    await expect.poll(() => held.has(slug)).toBe(true);
+for (const path of ["Home", "far-id", "Open anyway"]) {
+  const host = path === "far-id" ? path : "";
+  test(
+    "a successful request leaves the next edit in the draft without the sent scratch chat on " +
+      path,
+    async () => {
+      const { server, tab, page, element, fake, clock } = await mount();
+      const slug = "held-edit";
+      daemonCalls.length = 0;
+      try {
+        const source = lead("source");
+        source.agent.labels = { purpose: "scratch" };
+        fake.tell({ kind: "upsert", entry: source });
+        server
+          .controller(farReach)
+          .set({ "Build Mac": { server: "far-id", listed: true, reach: "on" } });
 
-    await userEvent.fill(form()?.querySelector("textarea") ?? document.body, "Next goal");
-    await click(form()?.querySelector('input[value="main"]'));
-    held.get(slug)?.({ kind: "ran", code: 0, out: "lead", err: "" });
+        tab.controller(newDraft).set({ ...blankDraft, host, from: "lead-source" });
+        await open(element);
+        await expect.poll(() => form()?.querySelector("input[name=doer]")).toBeTruthy();
+        await fill(form(), slug, "First", !!host);
+        await expect.poll(() => held.has(slug)).toBe(true);
 
-    fake.tell({ kind: "upsert", entry: lead(slug) });
-    server.controller(missions).set(row(slug));
-    await dialogGone();
-    await open(element);
+        await userEvent.fill(form()?.querySelector("textarea") ?? document.body, "Next goal");
+        await click(form()?.querySelector('input[value="main"]'));
+        held.get(slug)?.({ kind: "ran", code: 0, out: "lead", err: "" });
 
-    expect(tab.controller(newDraft).get()).toMatchObject({ goal: "Next goal", main: true });
-    expect(form()?.querySelector("textarea")?.value).toBe("Next goal");
-    expect(picked()).toEqual(["done", "main"]);
-  } finally {
-    held.delete(slug);
-    await act(async () => page.unmount());
-    element.remove();
-    await tab.close();
-    await server.close();
-  }
-});
+        if (host) {
+          server
+            .controller(farLeads)
+            .set({ agent: lead(slug).agent, server: host, host: "Build Mac", stale: false });
+          server.controller(missions).set({ ...row(slug), host: "Build Mac" });
+        } else {
+          fake.tell({ kind: "upsert", entry: lead(slug) });
+          if (path === "Open anyway") {
+            await expect.poll(steps).toContain("board waiting");
+            await act(async () => clock.advance(90_000));
+            await expect.poll(() => button("Open anyway")).toBeTruthy();
+            await click(button("Open anyway"));
+          } else server.controller(missions).set(row(slug));
+        }
+        await expect
+          .poll(() => daemonCalls.filter((call) => call.startsWith("archiveAgent")))
+          .toEqual(['archiveAgent ["lead-source"]']);
+        await dialogGone();
+        await open(element);
+
+        expect(tab.controller(newDraft).get()).toMatchObject({
+          from: "",
+          goal: "Next goal",
+          main: true,
+        });
+        const next = new FormData(form() ?? undefined);
+        expect(next.get("from")).toBe("");
+        expect(next.get("goal")).toBe("Next goal");
+        expect(picked()).toEqual(["done", "main"]);
+      } finally {
+        held.delete(slug);
+        await act(async () => page.unmount());
+        element.remove();
+        await tab.close();
+        await server.close();
+      }
+    },
+  );
+}
+
+for (const change of [true, false]) {
+  const picks = { model: "m1", effort: "high", mode: "acceptEdits" };
+  const expected = change ? { ...picks, model: "", effort: "" } : picks;
+  test(
+    change
+      ? "changing servers drops the old model and effort before Start"
+      : "a missing catalog entry stays visible on the same server through Start",
+    async () => {
+      const { server, tab, page, element } = await mount([], undefined, false, "remote-only");
+      const slug = "held-catalog";
+      const select = (name: string) =>
+        form()?.querySelector<HTMLSelectElement>(`select[name="${name}"]`);
+      const choose = async (name: string, value: string) => {
+        await expect
+          .poll(() => select(name)?.querySelector(`option[value="${value}"]`))
+          .toBeTruthy();
+        await userEvent.selectOptions(select(name) ?? document.body, value);
+      };
+      try {
+        if (!change) tab.controller(newDraft).set({ ...blankDraft, host: "far-id", ...picks });
+        await open(element);
+
+        if (change) {
+          await choose("model", "m1");
+          await choose("effort", "high");
+          await choose("mode", "acceptEdits");
+          await choose("host", "far-id");
+        }
+
+        await expect
+          .poll(() => select("model")?.querySelector("option[value=remote-only]"))
+          .toBeTruthy();
+        expect(select("model")?.value).toBe(expected.model);
+        expect(select("effort")?.value).toBe(expected.effort);
+
+        await fill(form(), slug, "Start here", true);
+        await expect.poll(() => held.has(slug)).toBe(true);
+        expect(tab.controller(making).get()?.pick?.doer).toEqual({
+          provider: "claude",
+          ...expected,
+        });
+      } finally {
+        held.get(slug)?.({
+          kind: "ran",
+          code: 1,
+          err: "mission: unknown project: mission",
+          out: "",
+        });
+        held.delete(slug);
+
+        await act(async () => page.unmount());
+        element.remove();
+        await tab.close();
+        await server.close();
+      }
+    },
+  );
+}

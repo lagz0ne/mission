@@ -42,7 +42,11 @@ export const editDraft = operation({
   ),
   depends: { draft: newDraft.controller },
   run: ({ draft }, { input }) => {
-    draft.update((now) => ({ ...now, ...input, revision: now.revision + 1 }));
+    draft.update((now) => {
+      const switched = input.host !== undefined && input.host !== now.host;
+      const reset = switched ? { model: "", effort: "" } : {};
+      return { ...now, ...input, ...reset, revision: now.revision + 1 };
+    });
     return true;
   },
 });

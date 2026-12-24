@@ -121,6 +121,18 @@ const asked = z.object({
   doer: z.optional(doerAsk),
 });
 
+/** Later edits belong to the next Start, but the scratch chat belongs only to this one. */
+const completeDraft = operation({
+  label: "board.completeDraft",
+  depends: { making: making.controller, draft: newDraft.controller },
+  run: ({ making, draft }) => {
+    const sent = making.get();
+    draft.update((now) =>
+      !sent || sent.revision === now.revision ? blankDraft : { ...now, from: "" },
+    );
+  },
+});
+
 /** Moves the mission being made on to a step, if it is still the one being made: the last step's time is kept. */
 const stepTo = operation({
   label: "board.makeStep",
@@ -131,16 +143,15 @@ const stepTo = operation({
     failed: z.boolean(),
     said: z.optional(ran),
   }),
-  depends: { making: making.controller, draft: newDraft.controller },
-  run: ({ making, draft }, { input, clock }) => {
+  depends: { making: making.controller, completeDraft },
+  run: ({ making, completeDraft }, { input, clock }) => {
     const now = making.get();
     if (!now || now.project !== input.project || now.slug !== input.slug) return now;
 
     const at = clock.currentTimeMillis();
     const moved = now.step !== input.step;
-    const completed = () =>
-      input.step === "ready" && !input.failed && draft.get().revision === now.revision;
-    if (completed()) draft.set(blankDraft);
+    const completed = () => input.step === "ready" && !input.failed;
+    if (completed()) completeDraft.run({});
 
     making.set({
       ...now,
@@ -1115,9 +1126,9 @@ export const resumeDoer = operation({
 export const openAnyway = operation({
   label: "board.openAnyway",
   input: mission,
-  depends: { making: making.controller, open: newOpen.controller, draft: newDraft.controller, go },
-  run: ({ making, open, draft, go }, { input }) => {
-    if (!making.get() || draft.get().revision === making.get()?.revision) draft.set(blankDraft);
+  depends: { making: making.controller, open: newOpen.controller, completeDraft, go },
+  run: ({ making, open, completeDraft, go }, { input }) => {
+    completeDraft.run({});
     making.set(null);
     open.set(false);
     go(`/m/${input.project}/${input.slug}`);
