@@ -190,6 +190,25 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
         }
         if (theme === "light") continue;
 
+        // the title line: Read again and Add, 44 px on a phone
+        const read = main().querySelector<HTMLElement>('button[aria-label="Read again"]')!;
+        const add = main().querySelector<HTMLElement>('button[aria-label="Add"]')!;
+        for (const one of [read, add]) {
+          const box = one.getBoundingClientRect();
+          expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(width < 640 ? 44 : 36);
+        }
+        const book = loginsNow.book;
+        loginsNow.book = { ...book, github: ["@orchard", "@pear"] };
+        await tap(read, "left");
+        await expect.poll(() => main().textContent).toContain("@pear");
+        loginsNow.book = book;
+        await tap(read, "right");
+        await expect.poll(() => main().textContent).not.toContain("@pear");
+        await tap(add, "left");
+        await expect.poll(() => document.querySelector("[data-add-dialog]")).not.toBeNull();
+        await userEvent.keyboard("{Escape}");
+        await expect.poll(() => document.querySelector("[data-add-dialog]")).toBeNull();
+
         // a tap at each edge of a row opens what the row names
         for (const where of ["left", "right", "top", "bottom"] as const) {
           await tap(rowOf("Orders"), where);
@@ -291,7 +310,7 @@ test("Accounts draws its title in the same place while it loads and once it has 
       const { element, close } = await openMission("/accounts", { missions: [] });
       const place = () => {
         const one = element.querySelector("h1")?.getBoundingClientRect();
-        return one ? [one.left, one.top, one.width, one.height].map(Math.round) : [];
+        return one ? [one.left, one.top, one.height].map(Math.round) : [];
       };
       try {
         await expect

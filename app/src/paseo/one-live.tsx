@@ -1,13 +1,24 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
-import { useData, useResource } from "@tinkered/react";
-import { ArrowLeft, CircleDot, Folder, Laptop, Wrench, type LucideIcon } from "lucide-react";
+import { useData, useResource, useRun } from "@tinkered/react";
+import {
+  ArrowLeft,
+  CircleDot,
+  Folder,
+  Laptop,
+  Plus,
+  RotateCw,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import { Suspense, use, type ReactNode } from "react";
 
 import { board } from "@/board";
 import { groupsOf } from "@/board/order";
 import { projectList } from "@/board/project-list";
 
+import { openAdd } from "./account-add";
+import { AddAccountDialog } from "./account-add-dialog";
 import type { LoginsRead } from "./account-contract";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
@@ -17,6 +28,7 @@ import { hostRead, leadOf } from "./lead-of";
 import { Reading, ReadAccounts, vendors } from "./one-read";
 import { Row, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
+import { readProfiles } from "./profiles";
 import { models } from "./tune";
 
 const icon = "size-5 shrink-0 text-muted-foreground";
@@ -133,6 +145,49 @@ function Projects({ failed }: { failed: readonly string[] }) {
   );
 }
 
+// a title-line button: 44 px on a phone, 36 px on a desk; its margin keeps the line as high as the title
+const action =
+  "-my-2 inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 sm:-my-1 sm:size-auto sm:h-9 sm:px-2.5";
+
+/** Reads the accounts and the projects again: the page's own read, run once more. */
+function ReadAgain() {
+  const router = useRouter();
+  const busy = useRouterState({ select: (state) => state.isLoading });
+  return (
+    <button
+      type="button"
+      className={action}
+      aria-label="Read again"
+      disabled={busy}
+      onClick={() => void router.invalidate()}
+    >
+      <RotateCw aria-hidden="true" className={"size-5 sm:size-4 " + (busy ? "animate-spin" : "")} />
+      <span className="max-sm:sr-only">Read again</span>
+    </button>
+  );
+}
+
+/** Opens the add dialog of Manage accounts; it reads the sign-in places first, as that page does. */
+function Add() {
+  const open = useRun(openAdd);
+  const profiles = useRun(readProfiles);
+  return (
+    <button
+      type="button"
+      data-add-account
+      className={action}
+      aria-label="Add"
+      onClick={() => {
+        profiles.run({ input: { automatic: true } });
+        open.run({ input: { open: true } });
+      }}
+    >
+      <Plus aria-hidden="true" className="size-5 sm:size-4" />
+      <span className="max-sm:sr-only">Add</span>
+    </button>
+  );
+}
+
 export function OneLive({ book }: { book: LoginsRead | undefined }) {
   const accounts = () => {
     if (!book) return <p>Loading accounts…</p>;
@@ -146,7 +201,12 @@ export function OneLive({ book }: { book: LoginsRead | undefined }) {
 
   return (
     <Column keep>
-      <h1 className={title + " mb-4"}>Accounts</h1>
+      <div className="mb-4 flex items-center gap-1">
+        <h1 className={title + " min-w-0 flex-1"}>Accounts</h1>
+        <ReadAgain />
+        <Add />
+      </div>
+      <AddAccountDialog />
       {accounts()}
       <Projects failed={failed} />
       <nav className="mt-4 flex flex-wrap justify-center gap-2" aria-label="Account settings">
