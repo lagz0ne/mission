@@ -5,7 +5,7 @@ import { PROFILES_MS, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
 // Mission's daemon and of each online host linked to it every minute (each daemon has its own accounts), and moves a lead whose account is out to the account with the most room
 // (src/mission/accounts.ts planMoves). A move waits for the lead's running turn (Paseo's switchAgentProvider, queued): a
-// lead is never moved inside a turn. A move asked for is not asked again while the lead is still on the account it was
+// lead is moved inside a turn only when the config's rotationStrategy says so (server/interrupt.ts). A move asked for is not asked again while the lead is still on the account it was
 // asked to leave (the switch waits for the turn's end; a second ask would send its prompt twice), for 6 h at most: a
 // switch that Paseo dropped is asked again then. The lead is read again right before its move, and what was asked is
 // shared with the Codex watch (server/account-memory.ts): two keepers never move one lead twice, nor to and fro. A turn that stopped on Claude's usage limit puts its account out until
