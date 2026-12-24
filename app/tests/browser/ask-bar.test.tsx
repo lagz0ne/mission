@@ -347,7 +347,7 @@ test("permission waits colour the mission and count it once, including an older 
     element.querySelector(`[aria-label='Missions menu'] [data-lead-of='${slug}']`);
   const red = (slug: string) => row(slug)?.classList.contains("text-signal-text");
   const count = () =>
-    element.querySelector("[data-group-of=mission] [data-group-asks]")?.textContent;
+    element.querySelector("[data-group-of=mission] [data-count=waiting] > span")?.textContent;
 
   try {
     await expect.poll(() => red("home")).toBe(false);
@@ -393,14 +393,19 @@ test("a linked permission clears on answer and a disconnected host cannot keep t
 
   const red = () =>
     element.querySelector("[data-lead-of=remote]")?.classList.contains("text-signal-text");
-  const count = () => element.querySelector("[data-group-of=mission] [data-group-asks]")?.textContent;
+  // the row's waiting number: a zero stays in its place, faded (menu-groups.tsx Count)
+  const waiting = () => element.querySelector("[data-group-of=mission] [data-count=waiting]");
+  const count = () => waiting()?.querySelector("span")?.textContent;
   const fold = (folded: boolean) =>
     tab.run(foldGroup, { input: { project: "mission", folded, projects: ["mission"] } });
 
   try {
     await expect.poll(red).toBe(true);
+    await expect.poll(count).toBe("1");
     farAssignedNow([{ ...doer, waits: false }]);
     await expect.poll(red).toBe(false);
+    await expect.poll(count).toBe("0");
+    expect(waiting()?.hasAttribute("data-zero")).toBe(true);
 
     farAssignedNow([doer]);
     await expect.poll(red).toBe(true);
@@ -408,7 +413,7 @@ test("a linked permission clears on answer and a disconnected host cannot keep t
     await expect.poll(count).toBe("1");
 
     farOut();
-    await expect.poll(count).toBeUndefined();
+    await expect.poll(count).toBe("0");
     fold(false);
     await expect.poll(red).toBe(false);
   } finally {
