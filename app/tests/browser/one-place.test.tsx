@@ -169,6 +169,7 @@ test("the read-only list dates the last number, separates failure from unknown a
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
+  const scope = createScope();
   const at = new Date(Date.now() - 2 * 86400000).toISOString();
   const account: Login = {
     key: "fixture",
@@ -199,7 +200,13 @@ test("the read-only list dates the last number, separates failure from unknown a
       note: "",
       github: ["@ann"],
     };
-    await act(async () => root.render(<ReadAccounts book={book} />));
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={scope}>
+          <ReadAccounts book={book} />
+        </ScopeProvider>,
+      ),
+    );
   };
   try {
     await render(account.room);
@@ -222,6 +229,7 @@ test("the read-only list dates the last number, separates failure from unknown a
     expect(host.textContent).not.toContain("ago");
   } finally {
     await act(async () => root.unmount());
+    await scope.close();
     host.remove();
   }
 });
