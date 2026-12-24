@@ -22,8 +22,8 @@ Two roles: the doer reaches the goal; you talk and watch.
 The doer is one Paseo agent for the whole mission, in this worktree, started with notifyOnFinish.
 Label it {project: P, mission: S, role: doer}. Write its id on the page: Doer: <id> (<date>).
 Start with one doer. Add doers only for independent ready legs. Give each a separate tree and each additional doer a distinct reason.
-Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>
-Mission refuses a fourth doer's writes.
+Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>. Go on with fourth: and fifth:.
+Mission refuses the writes of any doer past 5.
 Brief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);
 how it checks a leg before done; what to do when a thing is missing (say exactly what and stop: no mock, no guess);
 and what needs the human's yes. Give it a small leg first, so you see how it reports.

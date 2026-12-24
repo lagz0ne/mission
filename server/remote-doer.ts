@@ -1,6 +1,6 @@
 import { flock } from "./core/lock.ts";
 // Home-issued doer capabilities. This store is never consulted by lead discovery or by a proxy.
-import { validBinding, exactRoster, ordered, uniqueDoers } from "../shared/doer-slots.ts";
+import { validBinding, exactRoster, MAX_DOERS, ordered, uniqueDoers } from "../shared/doer-slots.ts";
 import type { Config } from "./core/config.ts";
 import { leadOf } from "./core/who.ts";
 import { worktreeOf } from "./core/ctx.ts";
@@ -71,7 +71,7 @@ export function doerAccess(cfg: Config, snapshot: (hosts: string[]) => Promise<E
           // Home doers retain their slots between turns until archived. A closed remote
           // predecessor can be omitted only after its grant has been withdrawn (checked below).
           const live = ours.filter(a => a.labels.role === "doer" && (local(a) || a.status !== "closed"));
-          requireFact(live.includes(me) && live.length <= 3 && uniqueDoers(live).length === live.length);
+          requireFact(live.includes(me) && live.length <= MAX_DOERS && uniqueDoers(live).length === live.length);
           for (const a of live) {
             const tag = a.metadata.mission;
             const resting = local(a) && a.status === "closed";

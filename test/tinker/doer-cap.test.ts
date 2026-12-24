@@ -1,7 +1,7 @@
-// Doers under control (mission/mediator-2 doer-cap; the human, 12-23: up to three doers): one doer by default; a
-// second only with a reason on the page's Doer line; a third with its own reason. Among the doers of a mission that are not archived
+// Doers under control (mission/mediator-2 doer-cap; the human, 12-24: up to five doers): one doer by default; a
+// second only with a reason on the page's Doer line; each further one with a reason of its own. Among the doers of a mission that are not archived
 // (one at rest, closed by Paseo when its turn ended, counts), oldest first, a write of the first goes, of the second only when the Doer line says
-// "second: <its id> ... <why>", of a third with its own reason. Both cores say the same; the mission command refuses at the door.
+// "second: <its id> ... <why>", of a third to fifth with its own reason. Both cores say the same; the mission command refuses at the door.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -46,7 +46,7 @@ test("the lead rules say it, the same in both cores: one doer, a second with a r
   await live.close();
   const core = rulesLead(v);
   expect(app).toBe(core);
-  expect(core).toContain("\nStart with one doer. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>.\nmission refuses a fourth doer's writes.\n");
+  expect(core).toContain("\nStart with one doer. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>. Go on with fourth: and fifth:.\nmission refuses the writes of any doer past 5.\n");
   expect(core).toContain("\nReuse an idle doer. A closed turn can still occupy a slot. Before replacement, reconcile its work, stop it through mission_doer and record the new id on the page.\n");
 });
 
@@ -75,14 +75,23 @@ test("a second doer writes only with its id and a reason after second: on the Do
   expect(await both({ key: "proj/one", doers: [A, B], me: B.id, page: page("Doer: aaaaaaa1 (<date>); second: bbbbbbb2 (<date>) <why>.") })).toBe(no);
 });
 
-test("third doer needs an independent reason, a fourth cannot write", async () => {
-  const D = { id: "ddddddd4", created: "2099-01-01" };
-  const allowed = page("Doer: aaaaaaa1 (12-22); second: bbbbbbb2 (12-22) app; third: ccccccc3 (12-22) tests");
-  const check = (me: string, text: string) => both({ key: "proj/one", doers: [C, B, A, A, D], me, page: text });
-  expect(await check(C.id, allowed)).toBe("");
-  expect(await check(C.id, allowed.replace("tests", "<why>"))).toContain("third");
-  expect(await check(B.id, allowed.replace(" app;", ";"))).toContain("second");
-  expect(await check(D.id, allowed)).toContain("at most 3");
+test("the third to the fifth each need a reason of their own on the line; a sixth cannot write; an old line of three stays valid", async () => {
+  const all = ["aaaaaaa1", "bbbbbbb2", "ccccccc3", "ddddddd4", "eeeeeee5", "fffffff6"].map((id, i) => ({ id, created: `2026-12-2${i}` }));
+  const parts = ["Doer: aaaaaaa1 (12-22)", "second: bbbbbbb2 (12-22) app", "third: ccccccc3 (12-22) tests", "fourth: ddddddd4 (12-22) docs", "fifth: eeeeeee5 (12-22) bench"];
+  const check = (n: number, i: number, text: string) => both({ key: "proj/one", doers: [...all.slice(0, n)].reverse(), me: all[i]!.id, page: page(text) });
+  for (let n = 1; n <= 5; n++) for (let i = 0; i < n; i++) expect(await check(n, i, parts.slice(0, n).join("; "))).toBe("");
+  // without its part of the line: the line to write, with each doer before it
+  expect(await check(3, 2, parts.slice(0, 2).join("; "))).toBe("proj/one has 2 other doers. A third (ccccccc) needs a reason on the page's Doer line: Doer: aaaaaaa1 (<date>); second: bbbbbbb2 (<date>) <why>; third: ccccccc3 (<date>) <why>. Ask the lead to write it.");
+  expect(await check(5, 3, parts.slice(0, 3).join("; "))).toBe("proj/one has 3 other doers. A fourth (ddddddd) needs a reason on the page's Doer line: Doer: aaaaaaa1 (<date>); second: bbbbbbb2 (<date>) <why>; third: ccccccc3 (<date>) <why>; fourth: ddddddd4 (<date>) <why>. Ask the lead to write it.");
+  expect(await check(5, 4, parts.slice(0, 4).join("; "))).toContain("has 4 other doers. A fifth (eeeeeee)");
+  // an old line of three: its three write on, beside a fourth it does not name
+  for (const i of [0, 1, 2]) expect(await check(4, i, parts.slice(0, 3).join("; "))).toBe("");
+  // a reason that is missing, the rules' own word, or one an earlier doer has
+  const line = parts.join("; ");
+  expect(await check(5, 1, line.replace(" app;", ";"))).toContain("A second");
+  for (const why of ["", "<why>", "APP", "tests", "docs"]) expect(await check(5, 4, line.replace("bench", why))).toContain("A fifth");
+  for (const why of ["<why>", "app", "Tests"]) expect(await check(5, 3, line.replace("docs", why))).toContain("A fourth");
+  expect(await check(6, 5, line)).toBe("proj/one has 5 doers: at most 5. One more (fffffff) writes nothing here. Ask the lead to close one first.");
 });
 
 // the mission command, as cmds/mission.ts runs it for a local agent (src/mission), in this process so its exits count;
@@ -167,10 +176,26 @@ test("the plugin's core refuses the same at its gate", async () => {
   expect(() => scope(ctx("doer-one3"), m)).not.toThrow();
   expect((await mission(["note", "proj/one", "build", "found: third"], "doer-one3")).status).toBe(0);
   expect(() => scope(ctx("lead-one1"), m)).not.toThrow();
+  // the fourth and the fifth, at both gates: not without their part of the line, then with it
+  const parts = ["Doer: doer-one1 (2026-12-22); second: doer-one2 (2026-12-22) the app leg; third: doer-one3 (2026-12-22) CLI work", "fourth: doer-one4 (2026-12-22) docs", "fifth: doer-one5 (2026-12-22) bench"];
+  for (const [i, id] of (["doer-one4", "doer-one5"] as const).entries()) {
+    agent(id, doer, `2026-12-22T0${i + 4}:00:00Z`);
+    handoff(parts.slice(0, i + 1).join("; "));
+    const want = `A ${["fourth", "fifth"][i]} (doer-on) needs a reason`;
+    expect(() => scope(ctx(id), m)).toThrow(want);
+    expect((await mission(["note", "proj/one", "build", "found: no"], id)).stderr).toContain(want);
+    handoff(parts.slice(0, i + 2).join("; "));
+    expect(() => scope(ctx(id), m)).not.toThrow();
+    expect((await mission(["note", "proj/one", "build", "found: yes"], id)).stderr).toBe("");
+  }
+  agent("doer-one6", doer, "2026-12-22T06:00:00Z");
+  expect(() => scope(ctx("doer-one6"), m)).toThrow("at most 5");
+  expect((await mission(["note", "proj/one", "build", "found: sixth"], "doer-one6")).stderr).toContain("at most 5");
+  for (const id of ["doer-one4", "doer-one5", "doer-one6"]) rmSync(join(lph, "agents", "w", id + ".json"));
   agent("helper-four", { project:"proj",mission:"one",role:"helper" }, "2026-12-22T04:00:00Z");
   handoff("Doer: helper-four (12-22); second: doer-one2 (12-22) app; third: doer-one3 (12-22) CLI");
-  expect(() => gate(ctx("helper-four"),m,{cmd:"note",leg:"build"})).toThrow("at most 3");
-  expect((await mission(["note","proj/one","build","found: fourth"],"helper-four")).stderr).toContain("at most 3");
+  expect(() => gate(ctx("helper-four"),m,{cmd:"note",leg:"build"})).toThrow("at most 5");
+  expect((await mission(["note","proj/one","build","found: fourth"],"helper-four")).stderr).toContain("at most 5");
 });
 
 test("a doer at rest (Paseo says closed: its turn ended) keeps its place until it is archived, in both cores", async () => {
@@ -195,8 +220,8 @@ type AgentSlot = { id: string; createdAt: string };
 test("page-only grants need independent reasons and surviving agents are renumbered", () => {
   const [a,b,c] = ["aaaaaaa1","bbbbbbb2","ccccccc3"].map(id => ({ id, createdAt: "2026-12-22" })) as [AgentSlot,AgentSlot,AgentSlot];
   const line = "Doer: aaaaaaa1, second: bbbbbbb2 (12-22) build UI; third: ccccccc3 (12-22) ";
-  for (const why of ["", "<why>", "Build   ui"]) expect(pageIds(line + why)).toEqual([a.id,b.id,""]);
-  expect(startRefusal("p/m",[a,b],undefined,"Build UI","build ui")).toContain("distinct");
+  for (const why of ["", "<why>", "Build   ui"]) expect(pageIds(line + why)).toEqual([a.id,b.id,"","",""]);
+  expect(startRefusal("p/m",[a,b],{ third: "Build UI" },["build ui"])).toContain("distinct");
   for (const x of [a,b]) expect(survivorLine([x,c],"2026-12-22",line + "docs",[])).toContain("Doer: " + x.id + " (2026-12-22)" + (x===b ? " build UI" : "") + "; second: ccccccc3 (2026-12-22) docs");
   const record = { kind: "step", stream: "-", text: "decided: doer bbbbbbb2 start: mode auto; second: build UI: ship: ready now", slotReason: "build UI" };
   expect(priorReason(b,"",[record,{...record, kind:"note",slotReason:"wrong"}])).toBe("build UI");
@@ -215,7 +240,29 @@ test("a registered remote assignment counts once at home and cannot be managed t
   expect(mixedCap(local, far, page, local[0]!.id)).toBe("");
   expect(mixedCap(local, far, page.replace("aaaaaaa1","ccccccc3"),local[0]!.id)).toContain("at most");
   expect(mixedCap(local, [...far,local[0]!],page,local[0]!.id)).toContain("at most");
-  expect(startRefusal("p/m",local.map(x=>({...x,createdAt:x.created})),undefined,"third: docs")).toContain("reason");
-  expect(mixedCap([...local,{ id:"ddddddd4", created:"" }], far, page, "ddddddd4")).toContain("at most 3");
+  expect(startRefusal("p/m",local.map(x=>({...x,createdAt:x.created})),{ third: "third: docs" })).toContain("reason");
+  expect(mixedCap([...local,{ id:"ddddddd4", created:"" }], far, page, "ddddddd4")).toContain("at most 5");
   expect(managementRefusal(far, "stop", "cccc")).toContain("own host");
+});
+
+import { exactRoster, MAX_DOERS, ORDINALS, siblingSlot } from "../../shared/doer-slots.ts";
+test("one limit and one list of places: local and remote doers count together up to it, and any survivors get a valid line", () => {
+  expect([MAX_DOERS, ORDINALS.length + 1]).toEqual([5, 5]);
+  const whys = ["", " app", " docs", " tests", " bench", " extra"], ids = ["aaaaaaa1", "bbbbbbb2", "ccccccc3", "ddddddd4", "eeeeeee5", "fffffff6"];
+  const all = ids.map((id, i) => ({ id, created: `2026-12-2${i}`, createdAt: `2026-12-2${i}` }));
+  const line = (n: number) => all.slice(0, n).map((a, i) => `${i ? ORDINALS[i - 1] ?? "sixth" : "Doer"}: ${a.id}${whys[i]}`).join("; ");
+  for (let n = 2; n <= 5; n++) for (const far of [[1], [n - 1], all.slice(1, n).map((_, i) => i + 1)]) {
+    const local = all.slice(0, n).filter((_, i) => !far.includes(i)), remote = all.slice(0, n).filter((_, i) => far.includes(i));
+    expect(mixedCap(local, remote, line(n), ids[0]!)).toBe("");
+    expect(mixedCap(local, remote, line(n - 1), ids[0]!)).toContain("at most 5");
+  }
+  expect(mixedCap(all.slice(0, 3), all.slice(3), line(6), ids[0]!)).toContain("at most 5");
+  // any one of five stops: the line printed is one the gate takes, and the free tree goes to the next
+  for (const gone of all.slice(0, 5)) {
+    const left = all.slice(0, 5).filter((a) => a !== gone), said = survivorLine(left, "2026-12-29", line(5), []).slice("Put on the page: ".length);
+    expect(exactRoster(left, said)).toBe(true);
+    expect(said.match(/\b(?:Doer|second|third|fourth|fifth):/g)).toEqual(["Doer:", "second:", "third:", "fourth:"]);
+  }
+  const trees = new Map(all.slice(1, 5).map((a, i) => [`/d${i + 2}`, { br: `b-d${i + 2}`, id: a.id }]));
+  expect(all.slice(0, 5).map((gone) => siblingSlot(all.slice(0, 5).filter((a) => a !== gone), trees, "b"))).toEqual([1, 2, 3, 4, 5]);
 });

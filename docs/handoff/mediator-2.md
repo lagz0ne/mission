@@ -44,13 +44,15 @@ CLI output changed by the live-7b ask-shell-legs commit (the lead 12-22 16:5x: a
 The human, 13:04: no hand-offs or shared files inside a mission; the lead does mostly read-only, small recoverable work;
 the doer makes the mission meet its goal (builds, commits, ships). Text: docs/research/mediator-2/doer-rules.md.
 
-## Three doers (12-23, human approval on ask-mediator-plan)
+## Five doers (12-24, the human)
 
-Start with one. Add a doer only for an independent ready leg. Use `--second "<why>"` with one active doer or `--third "<why>"` with two. The mission_doer tool takes second or third. Stop, set and answer take id when several are active. Keep the live ids on one line in creation order.
+The human, 12-24 08:45: "let's raise the limit to 5 doers max", "for all". This replaces the limit of three of 12-23 (ask-mediator-plan). The limit is `MAX_DOERS` and the places are `ORDINALS` in `shared/doer-slots.ts`; the flags, tool fields, page labels, both cores, remote grants and doer recovery read them there.
 
-    Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>
+Start with one. Add a doer only for an independent ready leg, with the flag of the next free place: `--second`, `--third`, `--fourth` or `--fifth` `"<why>"`. The mission_doer tool takes the same names as fields. Stop, set and answer take id when several are active. Keep the live ids on one line in creation order.
 
-A fourth cannot write. The first can still work from a legacy page. The other two require distinct reasons on that line. Each works on a separate branch. A stop frees its place without moving another doer. The sibling trees use -d2 and -d3 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
+    Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>; fourth: <id> (<date>) <why>; fifth: <id> (<date>) <why>
+
+A sixth cannot write. Doers here and on other hosts count together. The first can still work from a legacy page. Each other one requires a reason on that line that no earlier one has. Each works on a separate branch. A stop frees its place without moving another doer, and prints the line for those left. The sibling trees use -d2 to -d5 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
 
 ## Mission
 The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief.

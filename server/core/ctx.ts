@@ -219,7 +219,7 @@ export function scope(c: Ctx, m: { p: string; s: string; hd?: string }): void {
   if (!c.agentId) return;
   const mine = callerMission(c);
   if (mine !== `${m.p}/${m.s}`) die(`this ledger is ${m.p}/${m.s}. Your mission is ${mine || "none"}. Do not take its work. Ask its lead: mission send ${m.p}/${m.s} "..."`);
-  // a doer here (a far one goes by its lead's token, and its record is on its host): at most 3, additional doers with reasons
+  // a doer here (a far one goes by its lead's token, and its record is on its host): at most MAX_DOERS (shared/doer-slots.ts), additional doers with reasons
   if (c.linkedMission !== undefined || agentRecord(c.cfg, c.agentId)?.labels?.role !== "doer") return;
   localCap(c, m, mine);
 }

@@ -7,7 +7,7 @@ import { launchStore } from "./core/launch-store.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import type { Config, Line, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 import { LIMIT, type Move, type Resume } from "mission-core/accounts.ts";
-import { exactRoster, ordered } from "../shared/doer-slots.ts";
+import { exactRoster, MAX_DOERS, ordered } from "../shared/doer-slots.ts";
 import { dependencies, latest } from "../shared/review.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
 import { DOER_MODES } from "./core/config.ts";
@@ -51,7 +51,7 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]) {
   const grants = doerCredentials(c.ledgerDir).assignments(key);
   const team = ours.filter(r => r.labels.role === "doer" && (r.host === "home" || r.status !== "closed"));
   const slots = ordered(team.map(r => ({ id: r.id, created: r.createdAt })));
-  if (!team.includes(a) || slots.length !== team.length || team.length > 3 ||
+  if (!team.includes(a) || slots.length !== team.length || team.length > MAX_DOERS ||
     new Set(team.map(r => r.host + "/" + r.workspaceId)).size !== team.length) return;
   const matches = (r: Seen, b: typeof grants[number]) => b.agentId === r.id && b.serverId === r.host
     && Date.parse(b.at) === Date.parse(r.createdAt);

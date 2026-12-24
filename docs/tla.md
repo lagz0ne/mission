@@ -34,13 +34,15 @@ Who may write among a mission's doers, as they start, close and get named on the
 - **oldestWrites**: the oldest doer always writes.
 - **secondNeedsName**: the second doer writes only when the page names it.
 - **thirdNeedsName**: the third doer needs both reasons and its own name.
-- **fourthNeverWrites**: a fourth doer never writes.
+- **fourthNeedsName**: the fourth doer needs the reasons before it and its own name.
+- **fifthNeedsName**: the fifth doer needs the reasons before it and its own name.
+- **sixthNeverWrites**: a sixth doer never writes.
 
-Bounds: 4 agents, 4 starts, independent page entries for second and third.
+Bounds: 6 agents, started in the order of their ids, each once; the page names the first, and for each further place its own doer or nobody, for the second and third the next one too.
 
-Leaves out: the read of the page and of Paseo's agents; doers started at the same time (doer-cap-parity has them).
+Leaves out: the read of the page and of Paseo's agents; doers started at the same time (doer-cap-parity has them); reasons that repeat (test/tinker/doer-cap.test.ts has them).
 
-Last run: 7725 states, 97901 steps, no rule broken; 4 planted bugs caught.
+Last run: 4572 states, 57133 steps, no rule broken; 6 planted bugs caught.
 
 ## mail
 

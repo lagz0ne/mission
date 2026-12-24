@@ -129,6 +129,19 @@ test("deny missing, conflicting or changed evidence", async () => {
   const w = world("srv"); w.creds.withdraw(id); await w.keeper().look(); expect(w.events).toEqual([]);
 });
 
+test("a fifth doer recovers when the page names all five, and not when it leaves one out", async () => {
+  const w = world(), before = ["11111111", "22222222", "33333333", "44444444"].map((x) => x + "-dddd-4ddd-8ddd-dddddddddddd");
+  before.forEach((other, i) => w.home.push({ ...structuredClone(w.a), id: other, createdAt: new Date(now - (600 - i) * 1000).toISOString(), status: "closed",
+    workspaceId: "w" + i, metadata: { mission: { key: "p/m", role: "doer", workspace: "w" + i, by: boss } } }));
+  const parts = ["Doer: " + before[0], "second: " + before[1] + " app", "third: " + before[2] + " docs", "fourth: " + before[3] + " bench", "fifth: " + id + " tests"];
+  w.page(parts.slice(0, 4).join("; "));
+  await w.keeper().look();
+  expect(w.events).toEqual([]);
+  w.page(parts.join("; "));
+  await w.keeper().look();
+  expect(w.events).toHaveLength(1);
+});
+
 test("a second doer retains its own tree and same-harness settings, without falling back to the lead workspace", async () => {
   const w = world(), first = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
   w.home.push({ ...structuredClone(w.a), id: first, createdAt: new Date(now - 120000).toISOString(), status: "closed" });

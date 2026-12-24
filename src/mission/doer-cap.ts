@@ -1,6 +1,6 @@
 import { doerCapSays } from "../../shared/doer-slots.ts";
 // The page's word on a mission's doers (mission/mediator-2 pair, doer-cap): the text its Doer: line is read from, and
-// how many doers may write (the human, 12-23: up to three doers). Apart from pair.ts, so the write gate in ctx.ts
+// how many doers may write (the human, 12-24: up to five doers). Apart from pair.ts, so the write gate in ctx.ts
 // can use it: pair.ts reads agents.ts, which reads ctx.ts.
 import { type Operation, operation } from "@tinkered/core";
 

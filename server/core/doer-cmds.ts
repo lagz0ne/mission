@@ -1,8 +1,8 @@
 import { pageText } from "./pair.ts";
-import { managementRefusal, doerLine, priorReason, stopLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
+import { asked, managementRefusal, doerLine, PLACE_FLAGS, PLACE_USE, priorReasons, stopLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
-// (metadata mission.role doer), at a mode inside the cap (config doerModes); up to three with --second and --third. stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
+// (metadata mission.role doer), at a mode inside the cap (config doerModes); up to MAX_DOERS, each further one with its flag (--second to --fifth). stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
 // role retired) and archives it. set changes its model, effort or mode. answer allows or denies its open permission
 // prompt (roles.md: the lead answers routine prompts; a mode change is the human's). Each writes one decided: line.
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
@@ -20,8 +20,8 @@ import { gitOut, gitWorktrees, keyOf, lock, meta, short, ws } from "./lead-cmds.
 import type { PaseoPort, PortAgent } from "./port.ts";
 import { gate, ownerOf, whoIs } from "./who.ts";
 
-export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\" | --third \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
-const FLAGS: Record<string, string[]> = { start: ["--model", "--effort", "--mode", "--second", "--third", "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
+export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
+const FLAGS: Record<string, string[]> = { start: ["--model", "--effort", "--mode", ...PLACE_FLAGS, "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
 
 /** The words of a doer command: its sub command, the mission, its one text (the brief of start, the why of stop, the
  *  verdict of answer), the next (the why of answer) and its flags. */
@@ -35,7 +35,7 @@ export function doerArgs(a: readonly string[]): { sub: string; key: string; text
     if (!x.startsWith("--")) { pos.push(x); continue; }
     if (!allowed.includes(x)) die(`unknown: ${x}`);
     const v = a[i + 1];
-    if (v === undefined || (["--second", "--third"].includes(x) && v.startsWith("--"))) die(`give a value after ${x}`);
+    if (v === undefined || (PLACE_FLAGS.includes(x) && v.startsWith("--"))) die(`give a value after ${x}`);
     f[x.slice(2)] = v;
     i++;
   }
@@ -142,9 +142,9 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   const last = lines.findLast(l => l.stream === "-" && l.kind === "step" && /^host: \S/.test(l.text));
   const host = /^host: (\S+)/.exec(last?.text)?.[1];
   if ((host && host !== "here") || c.farLeadOf?.(key)) die(farSays(key));
-  const P = await c.paseo(), live = liveDoers(await P.agents("all"), m), extra = f.third ?? f.second ?? "";
+  const P = await c.paseo(), live = liveDoers(await P.agents("all"), m), place = asked(f), extra = place?.why ?? "";
   if (reserved(c.cfg.ledgerDir,key).some(({id}) => !live.some(a => a.id === id))) die("remote doer roster unavailable");
-  const refusal = startRefusal(key, live, f.second, f.third, priorReason(live[1], pageText(m), lines));
+  const refusal = startRefusal(key, live, f, priorReasons(live, pageText(m), lines));
   if (refusal) die(refusal);
   const provider = f.model ?? c.cfg.doer ?? c.cfg.lead, thinking = f.effort ?? c.cfg.thinking;
   // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
@@ -160,7 +160,7 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   // its birth: who.ts knows it by this tag (roles.md)
   if (!await meta(c, () => P.setAgentMetadata(id, { mission: { key, project: m.p, slug: m.s, role: "doer", by: c.agentId, workspace: w } }))) c.e(`mission: could not tag ${id} as a doer of ${key}`);
   if (tree !== undefined) append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `doer worktree: ${tree.dir} on ${tree.br} for ${id}` });
-  decided(c, m, `doer ${id} start: model ${provider}, effort ${thinking}, mode ${mode}${extra ? `; ${f.third ? "third" : "second"}: ${extra}` : ""}: ${why}`, extra);
+  decided(c, m, `doer ${id} start: model ${provider}, effort ${thinking}, mode ${mode}${place && extra ? `; ${place.label}: ${extra}` : ""}: ${why}`, extra);
   c.w(`doer ${id} of ${key}: model ${provider}, effort ${thinking}, mode ${mode}${tree !== undefined ? `; its worktree: ${tree.dir} on ${tree.br} (${tree.how})` : ""}`);
   c.w(doerLine(live, id, day(c.now()), extra, pageText(m), lines));
   // Paseo's client makes no subscription for an agent it starts (only its create_agent tool subscribes the caller)
@@ -213,7 +213,7 @@ const treeKey = (w: { metadata?: Record<string, any> } | undefined): string => {
   return typeof t?.key === "string" && typeof t?.branch === "string" ? `${t.key} on ${t.branch}` : "";
 };
 
-/** The worktree of a second doer: on <mission branch>-d2 or -d3, beside the mission's worktree (roles.md Worktrees). Only one
+/** The worktree of a second to fifth doer: on <mission branch>-d2 to -d5, beside the mission's worktree (roles.md Worktrees). Only one
  *  a stop of this mission kept is taken again (the ledger names it, its workspace carries the mission's doerTree tag),
  *  and only while it is on that branch and no agent works there; else Paseo makes it, off the local mission branch (a
  *  bare name would resolve to its remote first). A branch of that name that it did not make is not taken. */

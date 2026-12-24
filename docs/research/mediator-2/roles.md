@@ -38,7 +38,7 @@ The lead cannot widen the grants by changing the doer's mode.
 - The lead and the first doer share the mission's worktree. The lead mostly reads.
 - Use `--second "<why>"` with one active doer and `--third "<why>"` with two. The additional branches normally end in `-d2` and `-d3`. After a stop, use the new Doer line printed by the command. The surviving agents keep their worktrees. A new doer fills an available tree.
 - Stop removes a sibling tree only when it is clean, merged and unoccupied. Otherwise it stays for the next doer.
-- An already placed doer on another host under a home lead needs a [separate credential](home-lead-remote-doer.md). It counts toward the same limit of three. Deployment awaits approval.
+- An already placed doer on another host under a home lead needs a [separate credential](home-lead-remote-doer.md). It counts toward the same limit of five. Deployment awaits approval.
 - A worktree is no wall for roles: same Unix user, and the ledger is outside every worktree.
 - A far mission (its lead on another host; doer-far, far-doer.md): the first doer works in the lead's workspace on that host.
   `mission doer start` runs it there from home, labelled as the lead's child (`paseo.parent-agent-id`). One doer only:

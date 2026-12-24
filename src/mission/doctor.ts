@@ -1,6 +1,8 @@
 // doctor [--fix]: each mission has one lead and one workspace; a conflict names the thing to use.
 import { type Operation, operation } from "@tinkered/core";
 
+import { lineFor, MAX_DOERS } from "../../shared/doer-slots.ts";
+
 import { keyOf, lsRows } from "./agents.ts";
 import { type Mission, split } from "./ctx.ts";
 import { caller, host, paseo } from "./deps.ts";
@@ -24,16 +26,15 @@ export const wsName = operation({
 });
 
 /** The row of a doer who.ts would not know: why, and the Doer: line that fixes it. at: its place in the doer cap's order
- *  of the mission's live doers (oldest first, then id); first, second: the ids at places 0 and 1. */
+ *  of the mission's live doers (oldest first, then id); ids: the live doers up to it. */
 export const doerFix = operation({
   label: "doctor.doerFix",
-  run: (_, { input: x }: Operation.Ctx<{ key: string; id: string; parent: string; at: number; first: string; second: string }>): AuditRow => {
+  run: (_, { input: x }: Operation.Ctx<{ key: string; id: string; parent: string; at: number; ids: readonly string[] }>): AuditRow => {
     const why = x.parent === "" ? "no parent" : `its parent ${x.parent.slice(0, 7)} is not the tagged lead of ${x.key}`;
     const handoff = `docs/handoff/${x.key.split("/")[1]}.md`;
     const use = x.at === 0 ? `start the Doer: line in ${handoff} with "Doer: ${x.id} (<date>)"`
-      : x.at === 1 ? `write the Doer: line in ${handoff}: "Doer: ${x.first} (<date>); second: ${x.id} (<date>) <why>"`
-      : x.at === 2 ? `write the Doer: line in ${handoff}: "Doer: ${x.first} (<date>); second: ${x.second} (<date>) <why>; third: ${x.id} (<date>) <why>"`
-      : `the doer cap lets 3 doers of ${x.key} write: ask the lead to close one`;
+      : x.at < MAX_DOERS ? `write the Doer: line in ${handoff}: "${lineFor(x.ids)}"`
+      : `the doer cap lets ${MAX_DOERS} doers of ${x.key} write: ask the lead to close one`;
     return { level: "warn", key: x.key, what: `doer ${x.id.slice(0, 7)} would read only: no tag, no Doer: line, and ${why}`, use };
   },
 });
@@ -201,7 +202,8 @@ export const doerRows = operation({
       if (state === "no record") { rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: who.ts finds no record of it in the Paseo homes here`, use: "check paseoHome in the mission config" }); continue; }
       const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record" && o.known[b.id] !== "far")
         .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
-      rows.push(d.doerFix.run({ input: { key: k, id: a.id, parent: l["paseo.parent-agent-id"] ?? "", at: all.findIndex((b) => b.id === a.id), first: all[0]?.id ?? "", second: all[1]?.id ?? "" } }));
+      const at = all.findIndex((b) => b.id === a.id);
+      rows.push(d.doerFix.run({ input: { key: k, id: a.id, parent: l["paseo.parent-agent-id"] ?? "", at, ids: all.slice(0, at + 1).map((b) => b.id) } }));
     }
     return rows;
   },

@@ -21,6 +21,7 @@ import { hostOf } from "../../src/mission/deps.ts";
 import { mission as missionApp } from "../../src/mission/index.ts";
 import type { Host } from "../../src/mission/types.ts";
 import { TOOLS } from "../../server/tools.ts";
+import { ORDINALS } from "../../shared/doer-slots.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "doer-cmd-")), proj = join(dir, "proj"), ledgers = join(dir, "ledgers"), ph = join(dir, "ph");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -150,7 +151,7 @@ beforeAll(() => {
 test("only its lead, through its mission tool; the words of the command first", async () => {
   expect(await app(["doer", "start", "proj/one", "brief"], "one-lead", { tool: false })).toEqual({ code: 1, out: "", err: "mission: an agent's shell cannot start a doer of proj/one: use the mission tool mission_doer.\n" });
   await said("one-help", ["doer", "start", "proj/one", "brief"], "only its lead may start a doer of proj/one; agent one-hel is not the lead or a doer of proj/one: read only. Ask its lead: mission send proj/one \"...\"");
-  const use = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\" | --third \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
+  const use = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\" | --third \"<why>\" | --fourth \"<why>\" | --fifth \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>]";
   await said("one-lead", ["doer"], use);
   await said("one-lead", ["doer", "start"], "give <project>/<slug>: mission doer start <project>/<slug>");
   await said("one-lead", ["doer", "start", "proj/one", "b", "--bogus", "x"], "unknown: --bogus");
@@ -234,20 +235,54 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
   ]);
 });
 
-test("third doer starts on d3, refuses a fourth and stops without touching d2", async () => {
-  const three = await both("one-lead", ["doer", "start", "proj/one", "docs", "--third", "docs are independent"]);
+test("a third, fourth and fifth start on trees of their own with distinct reasons; the wrong flag and a sixth are refused; a middle one stops and starts again", async () => {
+  const start = (...flags: string[]) => both("one-lead", ["doer", "start", "proj/one", "docs", ...flags]);
+  const no = (line: string, ...flags: string[]) => said("one-lead", ["doer", "start", "proj/one", "docs", ...flags], line);
+  const tree = (n: number) => join(dir, `one-br-d${n}`), day = new Date().toISOString().slice(0, 10);
+  const page = (r: { out: string }) => r.out.split("\n").find((l) => l.startsWith("Put on the page: "))?.slice("Put on the page: ".length);
+  const who = (n: number, why = "") => `one-${n}doer-aaaa (${"2026-12-22"})${why && " " + why}`;
+  await no('proj/one has two doers: start a third with --third "<why>"');
+  await no("give a distinct reason for the third doer", "--third", "The  phone app is its own LEG");
+  await no("proj/one needs three active doers before --fourth", "--fourth", "tests");
+  const three = await start("--third", "docs are independent");
   expect(three.code, three.err).toBe(0);
-  expect(three.out).toContain("one-br-d3");
-  expect(three.out).toContain("; second: one-2doer-aaaa");
-  expect(three.out).toContain("; third: one-3doer-aaaa");
+  expect(page(three)).toBe(`Doer: ${who(1)}; second: ${who(2, "the phone app is its own leg")}; third: one-3doer-aaaa (${day}) docs are independent`);
   expect(decided("one").at(-1)).toContain("; third: docs are independent");
-  const four = await both("one-lead", ["doer", "start", "proj/one", "extra", "--third", "more work"]);
-  expect(four.err).toContain("at most 3");
-  expect(four.calls).toEqual([]);
+  for (const flags of [[], ["--second", "tests"], ["--third", "tests"]]) await no('proj/one has three doers: start a fourth with --fourth "<why>"', ...flags);
+  await no("proj/one needs four active doers before --fifth", "--fifth", "tests");
+  await no("give only one of --third and --fourth", "--fourth", "tests", "--third", "tests");
+  await no("give a value after --fourth", "--fourth");
+  await no("give a value after --fifth", "--fifth", "--why");
+  await no('give the reason of the fourth: mission doer start proj/one "<brief>" --fourth "<why>"', "--fourth", "<why>");
+  for (const same of ["the phone app is its own leg", "Docs are  independent"]) await no("give a distinct reason for the fourth doer", "--fourth", same);
+  const four = await start("--fourth", "tests of the port");
+  expect(four.code, four.err).toBe(0);
+  await no('proj/one has four doers: start a fifth with --fifth "<why>"', "--fourth", "bench");
+  await no("give a distinct reason for the fifth doer", "--fifth", "tests of the port");
+  const five = await start("--fifth", "the bench");
+  expect(page(five)).toBe(`Doer: ${who(1)}; second: ${who(2, "the phone app is its own leg")}; third: ${who(3, "docs are independent")}; fourth: ${who(4, "tests of the port")}; fifth: one-5doer-aaaa (${day}) the bench`);
+  expect(decided("one").at(-1)).toContain("; fifth: the bench");
+  for (const n of [2, 3, 4, 5]) expect(git(tree(n), "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe(`one-br-d${n}`);
+  for (const flags of [[], ["--fifth", "more work"], ["--second", "more work"]])
+    await no("proj/one has 5 doers (one-1do, one-2do, one-3do, one-4do, one-5do): at most 5. Stop one first: mission doer stop proj/one --id <id>", ...flags);
+
+  // a middle one stops: only its tree goes, the line names the others in order; the next start takes the free tree
   const stop = await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-3"]);
   expect(stop.code, stop.err).toBe(0);
-  expect(existsSync(join(dir, "one-br-d3"))).toBe(false);
-  expect(existsSync(join(dir, "one-br-d2"))).toBe(true);
+  expect([2, 3, 4, 5].map((n) => existsSync(tree(n)))).toEqual([true, false, true, true]);
+  expect(page(stop)).toBe(`Doer: ${who(1)}; second: ${who(2, "the phone app is its own leg")}; third: ${who(4, "tests of the port")}; fourth: ${who(5, "the bench")}`);
+  await no("give a distinct reason for the fifth doer", "--fifth", "the bench");
+  const again = await start("--fifth", "docs again");
+  expect(again.out).toContain(`its worktree: ${tree(3)} on one-br-d3 (new, from one-br)`);
+  expect(page(again)).toEndWith(`; fourth: ${who(5, "the bench")}; fifth: one-6doer-aaaa (${day}) docs again`);
+  // a tree a stop kept (work not committed) is found again on -d4
+  for (const s of ["one", "two"]) writeFileSync(join(dir, `${s}-br-d4`, "notes.txt"), "half done\n");
+  expect((await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-4"])).out).toContain(`doer worktree kept: ${tree(4)} on one-br-d4`);
+  expect((await start("--fifth", "the port again")).out).toContain(`its worktree: ${tree(4)} on one-br-d4 (there already)`);
+  for (const s of ["one", "two"]) rmSync(join(dir, `${s}-br-d4`, "notes.txt"));
+  for (const n of [7, 6, 5]) expect((await both("one-lead", ["doer", "stop", "proj/one", "--id", `one-${n}`])).code).toBe(0);
+  expect([2, 3, 4, 5].map((n) => existsSync(tree(n)))).toEqual([true, false, false, false]);
+  for (let i = agents.length - 1; i >= 0; i--) if (/-[3-7]doer-aaaa$/.test(agents[i]!.id)) agents.splice(i, 1);
   made.one = made.two = 2;
 });
 
@@ -382,6 +417,7 @@ test("review mode answer: the doer's open prompt, allowed or denied with a reaso
   // the plugin's tool: the verdict and the why go as words
   const spec = TOOLS.find((t) => t.name === "mission_doer");
   expect(spec?.argv({ mission: "proj/one", action: "answer", answer: "deny", why: "not on main", ask: "perm-a1", id: "", model: "m" })).toEqual(["answer", "proj/one", "deny", "not on main", "--ask", "perm-a1"]);
+  for (const o of ORDINALS) expect(spec?.argv({ mission: "proj/one", action: "start", brief: "b", [o]: "its own leg" })).toEqual(["start", "proj/one", "b", `--${o}`, "its own leg"]);
 });
 
 test("a second doer's worktree: one doer at a time in it; kept while its branch is not merged; removed when it holds nothing of its own", async () => {
@@ -475,7 +511,7 @@ test("a second doer's worktree: one doer at a time in it; kept while its branch 
   expect(existsSync(join(dir, "one-wt"))).toBe(true);
   expect(lines("one").filter((l) => String(l.text).startsWith("doer worktree")).map((l) => String(l.text))).toEqual([
     `doer worktree: ${d2} on one-br-d2 for one-2doer-aaaa`,
-    `doer worktree: ${join(dir, "one-br-d3")} on one-br-d3 for one-3doer-aaaa`, `doer worktree gone: ${join(dir, "one-br-d3")}`,
+    ...[[3, 3], [4, 4], [5, 5], [3], [3, 6], [4, 7], [4], [3], [5]].map(([d, n]) => n === undefined ? `doer worktree gone: ${join(dir, `one-br-d${d}`)}` : `doer worktree: ${join(dir, `one-br-d${d}`)} on one-br-d${d} for one-${n}doer-aaaa`),
     `doer worktree: ${d2} on one-br-d2 for one-7doer-aaaa`,
     `doer worktree: ${join(dir, "one-br-d3")} on one-br-d3 for one-38doer-aaaa`, `doer worktree gone: ${join(dir, "one-br-d3")}`,
     ...["9", "10", "11", "12"].map((n) => `doer worktree: ${d2} on one-br-d2 for one-${n}doer-aaaa`), `doer worktree gone: ${d2}`, `doer worktree: ${join(dir, "one-own")} on one-br-d2 for one-0stray`,

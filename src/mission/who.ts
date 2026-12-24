@@ -21,7 +21,7 @@ export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "
  *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. */
 export interface WhoFacts { key: string; id: string; tty: boolean; record: unknown; doers: string[]; remote?: string; farDoer?: boolean; parent?: unknown; sole?: boolean; parentSole?: boolean }
 
-/** The ids the page's Doer: line names (7 or more chars each): its first, and those after "second:" and "third:". */
+/** The ids the page's Doer: line names (7 or more chars each): its first, and those after "second:" to "fifth:". */
 export const pageDoers = operation({
   label: "who.pageDoers",
   run: (_d, { input: page }: Operation.Ctx<string>): string[] => {
