@@ -67,6 +67,17 @@ export interface KeepAccounts {
 
 /** How long a look waits for the modes of the accounts; past it, a move to another harness takes the target's own mode. */
 const MODES_MS = 5000;
+// Match the host route budget. A late mode list can be omitted, but a profile identifies a login.
+const PROFILES_MS = 20_000;
+async function within<T>(read: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([read, new Promise<null>(done => {
+      timer = setTimeout(() => done(null), ms);
+      timer.unref?.();
+    })]);
+  } finally { clearTimeout(timer); }
+}
 
 /** Starts the keeper; no rotation in the config: it does nothing. look: one look now (the tests call it). */
 export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; close: () => void } {
@@ -108,24 +119,22 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     catch (e) { o.say?.(`accounts: ${name}: its probes were not kept: ${e instanceof Error ? e.message : String(e)}`); }
     const leads = agents.filter((a) => a.labels.role === "lead" && ours(a));
     const c = here(now0, have);
-    // Bound the profile and mode reads together. A rotation can also mix harnesses without a fallback.
     const ids = every(c);
+    const profiles = o.probeFile && port.rotationProfiles
+      ? await within(port.rotationProfiles(ids).catch(() => null), PROFILES_MS) : undefined;
     let resolved: Record<string, string> = {};
-    let keys: Map<string, string> | undefined;
     const metadata = async () => {
-      const profiles = o.probeFile && port.rotationProfiles ? await port.rotationProfiles(ids).catch(() => null) : undefined;
       const bases = profiles === undefined ? await port.providerBases?.().catch(() => ({})) ?? {} : profiles?.bases ?? {};
       resolved = bases;
-      keys = profiles?.keys;
       const families = new Set(ids.map((id) => providerFamily(id, bases)));
       const mixed = families.has("claude") && families.has("codex");
       const modes = c.rotation?.fallback?.length || mixed ? await port.providerModes?.(ids).catch(() => null) ?? null : null;
       return { bases, modes };
     };
-    const { bases, modes } = await Promise.race([metadata(), new Promise<null>((done) => {
-      const t: any = setTimeout(() => done(null), MODES_MS); t.unref?.();
-    })]) ?? { bases: resolved, modes: null };
-    const usage = keys && o.probeFile ? await withTokenRoom(o.probeFile, keys, reported, now()) : reported;
+    const { bases, modes } = await within(metadata(), MODES_MS) ?? { bases: resolved, modes: null };
+    const usage = profiles && o.probeFile ? await withTokenRoom(o.probeFile, profiles.keys, reported, now()) : reported;
+    // A failed read can hide a full destination. Only use confirmed room until both sources return.
+    const partial = profiles === null || (reported === null && profiles?.keys.size);
     const p = rotation({ cfg: c });
     const live = await createScope({ capsules: [p] }).ready;
     let planned: Move[], goOn: Resume[];
@@ -153,6 +162,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     } finally { await live.close(); }
     const done: Move[] = [];
     for (const m of planned) {
+      if (partial && !usage?.some(u => u.id === m.to && u.status === "available" && u.windows.some(w => w.usedPct !== null))) continue;
       const was = asked.get(m.id);
       if (was && was.from === m.from && now() - was.at < ASKED_MS) continue;
       const who = leads.find((l) => l.id === m.id);

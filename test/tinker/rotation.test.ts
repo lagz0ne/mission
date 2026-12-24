@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { portOn } from "../../server/daemon-port.ts";
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, operation } from "@tinkered/core";
@@ -565,5 +565,82 @@ test("rolling reads the app's 97% token window for the current host and login, a
     expect((await k.look()).map(m => m.id)).toEqual(["other"]);
     expect(await k.look()).toEqual([]);
     expect(switches).toEqual(["other claude queue"]);
+  } finally { k.close(); rmSync(dir, { recursive: true }); }
+});
+
+test("a legacy Claude subscription row must not mask the login shared by two token profiles", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "alias-")), probeFile = join(dir, "account-probes.json");
+  const env = { CLAUDE_CODE_OAUTH_TOKEN: "fake-shared" };
+  const key = "tok:" + createHash("sha256").update(env.CLAUDE_CODE_OAUTH_TOKEN).digest("hex").slice(0, 12);
+  const providers = { claude: { env }, "claude-b": { extends: "claude", env } };
+  const sent: string[] = [], said: string[] = [];
+  let legacy = 98;
+  const port: PaseoPort = {
+    ...portOn({
+      getDaemonConfig: async () => ({ config: { providers } }),
+      listProviderUsage: async () => ({ providers: [
+        { providerId: "claude", status: "available", windows: [{ id: "five_hour", usedPct: legacy, resetsAt: at(1) }] },
+      ] }),
+    }),
+    providers: async () => rot.accounts,
+    agents: async () => ["claude", "claude-b"].map(id => lead(id, id, "running")),
+    switchProvider: async (id, to) => { sent.push(id + ">" + to.provider); },
+  };
+  const k = keepAccounts({ cfg: { ...base, rotation: rot }, probeFile, everyMs: 0, now: () => NOW,
+    say: line => said.push(line), ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }) });
+  const write = (usedPct: number) => writeFileSync(probeFile, JSON.stringify({ probes: [
+    { key, at: at(0), failed: null, windows: [{ id: "5h", usedPct, status: "allowed", resetsAt: at(1) }] },
+  ] }));
+  try {
+    write(20);
+    await k.look();
+    const first = sent.splice(0);
+    legacy = 10;
+    write(97);
+    const moves = await k.look();
+    expect({ first, sent }).toEqual({ first: [], sent: ["claude>claude-c", "claude-b>claude-c"] });
+    for (const secret of [key, env.CLAUDE_CODE_OAUTH_TOKEN]) expect(JSON.stringify([moves, said]).includes(secret)).toBe(false);
+  } finally { k.close(); rmSync(dir, { recursive: true }); }
+});
+
+test("partial reads cannot bounce a lead between two full accounts; a slow profile still moves it to a free one", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "partial-")), probeFile = join(dir, "account-probes.json");
+  const key = "tok:" + createHash("sha256").update("fake").digest("hex").slice(0, 12);
+  const window = { id: "5h", usedPct: 97, status: "allowed", resetsAt: at(1) };
+  writeFileSync(probeFile, JSON.stringify({ probes: [{ key, at: at(0), failed: null, windows: [window] }] }));
+  let tick = 0, on = "claude-b";
+  let started!: () => void;
+  const reading = new Promise<void>(resolve => { started = resolve; });
+  const sent: string[] = [];
+  const port: PaseoPort = {
+    ...portOn({ getDaemonConfig: async () => {
+      if (tick === 1) throw new Error("config unavailable");
+      if (tick === 2) await new Promise(done => { setTimeout(done, 5100); started(); });
+      return { config: { providers: { "claude-b": { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "fake" } } } } };
+    } }),
+    agents: async () => [lead("one", on, "running")],
+    providers: async () => ["claude", "claude-b"],
+    usage: async () => {
+      if (!tick) throw new Error("usage unavailable");
+      return [used("claude", [tick === 1 ? 99 : 20, at(1)])];
+    },
+    switchProvider: async (_, to) => { sent.push(on + ">" + to.provider); on = to.provider; },
+  };
+  const k = keepAccounts({ cfg: { ...base, rotation: rot }, probeFile, everyMs: 0, now: () => NOW + tick * 60_000,
+    ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }) });
+  try {
+    await k.look();
+    tick++;
+    await k.look();
+    const partial = sent.splice(0);
+    tick++;
+    jest.useFakeTimers();
+    try {
+      const slow = k.look();
+      await reading;
+      jest.advanceTimersByTime(5101);
+      await slow;
+    } finally { jest.useRealTimers(); }
+    expect({ partial, sent }).toEqual({ partial: [], sent: ["claude-b>claude"] });
   } finally { k.close(); rmSync(dir, { recursive: true }); }
 });

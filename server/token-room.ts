@@ -35,6 +35,9 @@ const MAX_AGE = 35 * 60_000;
 
 export async function withTokenRoom(file: string, keys: Map<string, string>, usage: PortUsage[] | null, now: number): Promise<PortUsage[] | null> {
   if (!file || !keys.size) return usage;
+  // Paseo's legacy list labels every Claude subscription by source ("claude"), even
+  // when the base profile now uses a token. Keep explicit refusals and named reports.
+  if (keys.has("claude") && usage) usage = usage.filter(u => u.id !== "claude" || u.status !== "available");
   try {
     const { probes } = JSON.parse(await readFile(file, "utf8"));
     if (!Array.isArray(probes)) return usage;
