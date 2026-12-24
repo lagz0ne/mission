@@ -172,8 +172,12 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
           ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}),
           ...(r.birth ? { agentId: r.birth.agentId, idempotencyKey: r.birth.key, metadata: r.birth.metadata } : {}) };
         dispatched = true;
-        const a = await c.createAgent(request);
-        return a.id;
+        // this client does not reconnect, and a create it sent before its connection went never settles: say so at once,
+        // or the caller holds the mission until its own time limit
+        let off: (() => void) | undefined;
+        const gone = new Promise<never>((_, fail) => { if (r.birth) off = c.subscribeConnectionStatus?.((s: { status: string }) => { if (s.status === "disconnected" || s.status === "disposed") fail(new Error("the connection to the daemon went away before its answer")); }); });
+        try { return (await Promise.race([c.createAgent(request), gone]) as { id: string }).id; }
+        finally { off?.(); }
       } catch (err) {
         const message = "Failed to create agent: " + (err instanceof Error ? err.message : String(err));
         throw dispatched ? new Error(message) : err instanceof OldHost ? err : new BeforeCreate(message);

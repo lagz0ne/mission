@@ -485,6 +485,17 @@ test("the daemon port sends the doer's own id, key and tag, refuses an old host 
   expect(asked.pop()).toMatchObject({ message: { type: "creation.subscribe.request", kind: "agent", idempotencyKey: "k" }, responseType: "creation.subscribe.response" });
   const gone = portOn({ ...client, sendCorrelatedSessionRequest: async () => ({ snapshot: null, error: "Previously created agent no longer exists" }) });
   expect(await gone.creation!("k")).toMatchObject({ phase: "completed", agentId: null });
+  // the connection goes after the send: the client would never settle its call, so the port says it at once
+  let tell = (_: { status: string }): void => {}, listening = 0;
+  const cut = portOn({ ...client, createAgent: () => new Promise(() => {}), subscribeConnectionStatus: (f: typeof tell) => { listening++; tell = f; f({ status: "connected" }); return () => { listening--; }; } });
+  const lost = cut.run(run).catch((e) => e);
+  await Bun.sleep(5);
+  tell({ status: "disconnected" });
+  const said = await Promise.race([lost, Bun.sleep(1000)]);
+  expect(said).toBeInstanceOf(Error);
+  expect(said).not.toBeInstanceOf(BeforeCreate);
+  expect([said.message, listening]).toEqual(["Failed to create agent: the connection to the daemon went away before its answer", 0]);
+  asked.length = 0;
   features.entityMetadata = false;
   await expect(P.run(run)).rejects.toBeInstanceOf(OldHost);
   expect(asked).toEqual([]);
