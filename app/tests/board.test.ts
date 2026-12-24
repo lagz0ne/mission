@@ -678,9 +678,16 @@ test("the host a mission's lead runs on, as its ledger's last host step names it
   );
   writeFileSync(`${dir}/p/old.jsonl`, leg + "\n");
   // a label with a space: all of the name before its checkout
+  const other = JSON.stringify({
+    t: "2026-12-15T05:05:00Z",
+    by: "paseo-1",
+    stream: "r1",
+    kind: "step",
+    text: "host: here",
+  });
   writeFileSync(
     `${dir}/p/mac.jsonl`,
-    [step("host: Build Mac (main folder /w x there; gen 3)", "2026-12-15T05:00:00Z"), leg].join(
+    [step("host: Build Mac (main folder /w x there; gen 3)", "2026-12-15T05:00:00Z"), leg, other].join(
       "\n",
     ) + "\n",
   );
