@@ -1,13 +1,16 @@
 import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { ChevronRight, Import } from "lucide-react";
+import { useRef } from "react";
 
 import { ShutDetails } from "@/components/shut-outside";
 import { Button } from "@/components/ui/button";
 import { TopBar } from "@/shell/top-bar";
 
 import { Failed } from "./agent-menu";
+import { bridge } from "./bridge";
 import {
+  againArchived,
   findSessions,
   importSession,
   loadArchived,
@@ -29,6 +32,12 @@ const quiet = "px-6 py-3 text-sm text-muted-foreground max-sm:px-4";
 export function ArchivedScreen() {
   const shown = useData(shelf);
   const load = useRun(loadArchived);
+  const again = useRun(againArchived);
+
+  const paseoOut = useData(bridge.live.reach, (reach) => reach === "out");
+  const linkDown = useData(bridge.live.faults, (faults) => faults.reach?.fault === "link");
+  const away = paseoOut || linkDown;
+  const wasAway = useRef(false);
   return (
     <>
       <TopBar>
@@ -58,14 +67,30 @@ export function ArchivedScreen() {
             className="w-full rounded-sm border bg-transparent px-2 py-1 text-sm"
           />
         </form>
-        <Shelved shelf={shown} />
+        <span
+          hidden
+          ref={(node) => {
+            if (!node) return;
+            if (wasAway.current && !away) again.run({ input: {} });
+            wasAway.current = away;
+          }}
+        />
+        <Shelved shelf={shown} away={away} />
       </div>
     </>
   );
 }
 
 /** The list as last read: a row for each archived agent, or why there is none. */
-function Shelved({ shelf }: { shelf: Shelf }) {
+function Shelved({ shelf, away }: { shelf: Shelf; away: boolean }) {
+  if (away && !shelf.entries.length) {
+    return (
+      <p role="status" className={quiet}>
+        Paseo is out of reach. The list loads when it is back.
+      </p>
+    );
+  }
+
   if (shelf.state === "failed") {
     return (
       <p role="alert" className="px-6 py-3 text-sm text-destructive max-sm:px-4">

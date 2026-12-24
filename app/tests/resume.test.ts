@@ -104,6 +104,7 @@ test("archived agents are read and one resumes; a provider's session is found an
     ],
     more: true,
     error: "",
+    search: "",
   });
 
   await live.run(loadArchived, { input: { search: "road" } });
@@ -164,6 +165,7 @@ test("archived agents are read and one resumes; a provider's session is found an
     entries: [],
     more: false,
     error: "Paseo is down",
+    search: "",
   });
 
   expect(await live.run(resume, { input: { agent: "x2" } })).toEqual({

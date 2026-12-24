@@ -202,3 +202,68 @@ test("Import session lists a folder's sessions; a tap imports one and opens its 
   host.remove();
   await live.close();
 });
+
+test("Paseo down: the archived page says so, and reads by itself, with its search, once Paseo is back", async () => {
+  // a read asked while Paseo is down never answers, as the daemon client holds it
+  const asked: string[] = [];
+  const paseoIs = { down: true };
+  const held = Promise.withResolvers<unknown>();
+  const fake = fakeLink([], true, {
+    call: async (_, args) => {
+      asked.push(JSON.stringify(args[0]));
+      return paseoIs.down ? held.promise : archivedPage;
+    },
+  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [backend],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+
+  const root = createRootRoute();
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: "/agents/archived",
+        component: ArchivedScreen,
+      }),
+      createRoute({ getParentRoute: () => root, path: "/agents", component: () => null }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/agents/archived"] }),
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const page = createRoot(host);
+  await act(async () =>
+    page.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+
+  try {
+    // the route's read
+    void live.run(loadArchived, { input: { search: "road" } }).catch(() => undefined);
+    await expect.poll(() => asked.length).toBe(1);
+    await expect
+      .poll(() => host.querySelector("[role=status]")?.textContent)
+      .toBe("Paseo is out of reach. The list loads when it is back.");
+
+    paseoIs.down = false;
+    fake.tell({ kind: "reach", reach: "on" });
+    await expect
+      .poll(() => [...host.querySelectorAll("li")].map((one) => one.textContent))
+      .toHaveLength(2);
+    expect(host.querySelector("[role=status]")).toBeNull();
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toContain('"search":"road"');
+  } finally {
+    held.resolve(archivedPage);
+    await act(async () => page.unmount());
+    host.remove();
+    await live.close();
+  }
+});

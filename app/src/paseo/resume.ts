@@ -25,11 +25,13 @@ export type Shelf = {
   /** More archived agents than one page holds. */
   more: boolean;
   error: string;
+  /** what the last read searched for */
+  search: string;
 };
 
 export const shelf = data<Shelf>({
   label: "paseo.archived",
-  initial: { state: "idle", entries: [], more: false, error: "" },
+  initial: { state: "idle", entries: [], more: false, error: "", search: "" },
 });
 
 /** What the daemon says of its agents' history: a page of them, each with its project. */
@@ -50,7 +52,7 @@ export const loadArchived = operation({
   input: z.object({ search: z.string() }),
   depends: { readFault, call: bridge.api["daemon.call"], shelf: shelf.controller },
   run: async ({ readFault, call, shelf }, { input: { search } }) => {
-    const mine: Shelf = { ...shelf.get(), state: "loading", error: "" };
+    const mine: Shelf = { ...shelf.get(), state: "loading", error: "", search };
     shelf.set(mine);
     const answer = await call
       .run({
@@ -71,7 +73,7 @@ export const loadArchived = operation({
     if (shelf.get() !== mine) return { kind: "stale" } as const;
 
     if (answer.kind === "failed") {
-      shelf.set({ state: "failed", entries: [], more: false, error: answer.error });
+      shelf.set({ state: "failed", entries: [], more: false, error: answer.error, search });
       return answer;
     }
 
@@ -82,9 +84,17 @@ export const loadArchived = operation({
       project: project?.projectName ?? "",
       archivedAt: agent.archivedAt ?? "",
     }));
-    shelf.set({ state: "done", entries, more: read.pageInfo.hasMore, error: "" });
+    shelf.set({ state: "done", entries, more: read.pageInfo.hasMore, error: "", search });
     return { kind: "listed", count: entries.length } as const;
   },
+});
+
+/** Paseo is back: the list is read again, with its search. The read asked while it was away may never answer. */
+export const againArchived = operation({
+  label: "paseo.archived.again",
+  input: z.object({}),
+  depends: { loadArchived, shelf: shelf.controller },
+  run: ({ loadArchived, shelf }) => loadArchived.run({ input: { search: shelf.get().search } }),
 });
 
 /** Brings an archived agent back, as Paseo's Unarchive does, and opens its chat. */

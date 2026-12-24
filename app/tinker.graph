@@ -441,6 +441,7 @@ paseo.agent.rename exits{done,failed} faults{} reads{} writes{} calls{paseo.chat
 paseo.agent.resume exits{failed,resumed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.archived.get} writes{paseo.archived.set} calls{paseo.bridge.api/daemon.call} uses{} needs{await,given} tables{} tree{paseo.bridge.api/daemon.call if .filter} own{1} depth{1} reach{1} weight{1}
 paseo.agent.rewind exits{failed,rewound} faults{} reads{} writes{} calls{paseo.chat.agentCall} uses{} needs{await} tables{} tree{paseo.chat.agentCall switch(case case(?:(??)))} own{3} depth{2} reach{2} weight{4}
 paseo.agents.hold exits{value} faults{} reads{paseo.agents.get} writes{paseo.agents.held.set} calls{} uses{} needs{} tables{} tree{.map} own{0} depth{1} reach{0} weight{0}
+paseo.archived.again exits{failed,listed,stale} faults{} reads{paseo.archived.get} writes{} calls{paseo.archived.load} uses{} needs{} tables{} tree{paseo.archived.load} own{0} depth{1} reach{2} weight{3}
 paseo.archived.load exits{failed,listed,stale} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.archived.get} writes{paseo.archived.set} calls{paseo.bridge.api/daemon.call} uses{paseo.fault} needs{await,given} tables{} tree{paseo.bridge.api/daemon.call ?: if if .map(?? ?? ??)} own{3} depth{1} reach{1} weight{3}
 paseo.attachment exits{value} faults{} reads{} writes{} calls{gate.signedIn} uses{gate.password,paseo.server.link} needs{await,given,tag:?} tables{} tree{||(gate.signedIn ??) ?? || if .catch if} own{4} depth{1} reach{1} weight{6}
 paseo.changes.fold exits{failed,folded,read,refused} faults{} reads{paseo.changes.mode.get,paseo.changes.shown.get} writes{paseo.changes.shown.set} calls{paseo.changes.read} uses{} needs{await} tables{} tree{.filter ?: if paseo.changes.read} own{2} depth{2} reach{2} weight{6}
@@ -999,7 +1000,7 @@ view src/paseo/permits.tsx#TermWait reads{paseo.agents.get,paseo.live.farDoers.o
 view src/paseo/permits.tsx#TermWaitAt reads{paseo.live.workspaces.where,paseo.terminals.get} runs{}
 view src/paseo/pills.tsx#ComposerPills reads{paseo.plugins.running.get} runs{}
 view src/paseo/resume-screen.tsx#ArchivedRow reads{} runs{paseo.agent.resume}
-view src/paseo/resume-screen.tsx#ArchivedScreen reads{paseo.archived.get} runs{paseo.archived.load}
+view src/paseo/resume-screen.tsx#ArchivedScreen reads{paseo.archived.get,paseo.bridge.live/faults.get,paseo.live.reach.get} runs{paseo.archived.again,paseo.archived.load}
 view src/paseo/resume-screen.tsx#ImportSession reads{paseo.import.sessions.get} runs{paseo.import.find}
 view src/paseo/resume-screen.tsx#SessionRow reads{} runs{paseo.import}
 view src/paseo/runtime.tsx#AgentBlock reads{} runs{paseo.files.open}
@@ -1188,4 +1189,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3629}
-outside tests files{257} lines{61252}
+outside tests files{257} lines{61313}
