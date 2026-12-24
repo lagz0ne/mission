@@ -4,6 +4,10 @@ Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: p
 
 ### Resume on 2026-12-24
 
+Live now: `0d9a8de6` (up to five doers, and doer recovery), command and controller, since 10:40 UTC on 12-24 on the human's yes. `sh dist/mediator-2/check-cap.sh` passes. Before it `f7ef8229` was live from 07:41 UTC. The app keeps its own command at `f7ef8229`, which knows three doers, until mission/app moves that pin. Way back: `sh dist/mediator-2/goback-7.sh 0d9a8de6`, after each mission is at three doers or fewer: the older command refuses the writes of every doer of a larger one. A session that was open at the install keeps its older mission tool until it restarts.
+
+The first doer work (`doer-reconcile`) is on main and not installed. That yes does not cover it: its install is a new question for the human.
+
 At 07:02 UTC on 12-24 the human approved only `cc7a230f` through the reporter. The CLI and controller have run that revision since 07:03 UTC after one restart. Three brokers and two remote reads passed verification. At 07:08 UTC the app pins also matched `cc7a230f`. The app team owns those pins. Check with `sh dist/mediator-2/check-home.sh`. Roll back to `b3eeb692` with `sh dist/mediator-2/goback-7.sh cc7a230f`. The human deferred the Docker trial and Create contact.
 
 On 12-24 the human removed solo work. Old Mode: lines are historical only. Leads plan, communicate, review and accept. Only registered Mission doers build, validate, fix and ship. If a doer is missing or dispatch fails, record the blocker and ask for access. Never take over or use session subagents. These rules are not installed.
