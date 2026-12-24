@@ -1,3 +1,4 @@
+import type { LaunchStore } from "../../shared/home-launch.ts";
 // The shapes the mission tools pass around: the config, the host (disk, processes, terminal), the port to Paseo.
 // Types only: the cmd gives the values.
 
@@ -89,6 +90,7 @@ export interface HostLeadPlan {
 export interface CheckRun { rc: number; out: string; notRun?: string; evidence?: { path: string; sha256: string | null } }
 
 export interface Host {
+  launchStore: LaunchStore;
   /** the text of a file, or null when it cannot be read */
   read(path: string, strict?: boolean): string | null;
   /** the size of a file in bytes, or -1 when there is none */

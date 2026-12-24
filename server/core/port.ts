@@ -155,7 +155,7 @@ export interface PortUsage { id: string; status: string; error: string; windows:
 
 /** A call to Paseo that failed. The message is what the paseo CLI prints after "Error: ". */
 export class PaseoFail extends Error {}
-const failed = (err: unknown): PaseoFail => (err instanceof PaseoFail ? err : new PaseoFail(err instanceof Error ? err.message : String(err)));
+const failed = (err: unknown): PaseoFail => (err instanceof PaseoFail ? err : new PaseoFail(err instanceof Error ? err.message : String(err), { cause: err }));
 /** Each failure of a call comes out as a PaseoFail, so a command can tell it from a fault of its own. */
 export function guard(p: PaseoPort): PaseoPort {
   const out: Record<string, unknown> = {};

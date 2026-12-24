@@ -27,7 +27,7 @@ describe("lifecycle fixes", () => {
     expect((await run(["retire", `alpha/${a1}`])).code).toBe(0);
     expect((await run(["start", `alpha/${a1}`])).code).toBe(0);
     const spawn = loadState(STATE).calls.filter((c) => c.op === "run").at(-1);
-    expect(spawn?.labels).toEqual({ project: "alpha", mission: a1, role: "lead", gen: "3", prev: A.l1.id.slice(0, 7) });
+    expect(spawn?.labels).toEqual({ launch: expect.stringMatching(/^[0-9a-f-]{36}$/), project: "alpha", mission: a1, role: "lead", gen: "3", prev: A.l1.id.slice(0, 7) });
   });
   test("a gen stored as a JSON number counts; one that is no whole number (1e3, 2.5) does not", async () => {
     buildWorld();
@@ -43,7 +43,7 @@ describe("lifecycle fixes", () => {
   test("a first start is gen 1 with no prev, as before", async () => {
     buildWorld();
     expect((await run(["start", "gamma/solo"])).code).toBe(0);
-    expect(loadState(STATE).calls.filter((c) => c.op === "run").at(-1)?.labels).toEqual({ project: "gamma", mission: "solo", role: "lead", gen: "1" });
+    expect(loadState(STATE).calls.filter((c) => c.op === "run").at(-1)?.labels).toEqual({ launch: expect.stringMatching(/^[0-9a-f-]{36}$/), project: "gamma", mission: "solo", role: "lead", gen: "1" });
   });
   test("a retire whose archive fails writes nothing to the ledger; run again, it does", async () => {
     buildWorld();

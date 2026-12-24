@@ -1,3 +1,4 @@
+import { BeforeCreate } from "../shared/home-launch.ts";
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
 // command that needs Paseo, and only once for a call. The plugin keeps one open: the API a plugin gets from Paseo has
 // no schedules, no label change and no receipt for a message, so it cannot give what the paseo CLI gives.
@@ -141,22 +142,30 @@ export function portOn(c: any): PaseoPort {
       .map((e) => e.agent).filter((a) => !a.archivedAt).map(agentOf),
     workspaces: async (view) => (await pages((page) => c.fetchWorkspaces(view === "ls" ? { page } : { filter: { includeBackground: true }, page })))
       .filter((w) => view === "ls" || !w.archivingAt).map(workspaceOf),
-    run: (r) => as("Failed to create agent", async () => {
-      const i = r.provider.indexOf("/"), provider = i === -1 ? r.provider : r.provider.slice(0, i), model = i === -1 ? undefined : r.provider.slice(i + 1);
-      const s = (r as { session?: LeadSession }).session;
-      const w = (await c.fetchWorkspaces({ filter: { query: r.workspace }, page: { limit: 200 } })).entries.find((e: any) => e.id === r.workspace);
-      if (!w) throw new Error(`Workspace not found: ${r.workspace}`);
-      // no callerAgentId: the lead starts as the human, with no parent
-      // Read Mission's named defaults on the daemon actually starting this lead, after rotation.
-      const config = r.labels.role === "lead" && c.getDaemonConfig ? (await c.getDaemonConfig()).config : undefined;
-      if (config?.providers?.[provider]?.enabled === false) throw new Error("Lead profile disabled. Choose an enabled account.");
-      const defaults = config?.agentProfiles?.find((one: { provider: string; id: string }) => one.provider === provider && one.id === "mission-" + provider);
-      const a = await c.createAgent({ provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode, model: model ?? defaults?.model, thinkingOptionId: (!model || model === defaults?.model ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: r.prompt,
-        labels: Object.keys(r.labels).length > 0 ? r.labels : undefined,
-        // the session of a lead on Mission's daemon (src/mission/lead-cmds.ts leadSession); the core's RunRequest has none
-        ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}) });
-      return a.id;
-    }),
+    run: async (r) => {
+      let dispatched = false;
+      try {
+        const i = r.provider.indexOf("/"), provider = i === -1 ? r.provider : r.provider.slice(0, i), model = i === -1 ? undefined : r.provider.slice(i + 1);
+        const s = (r as { session?: LeadSession }).session;
+        const w = (await c.fetchWorkspaces({ filter: { query: r.workspace }, page: { limit: 200 } })).entries.find((e: any) => e.id === r.workspace);
+        if (!w) throw new Error(`Workspace not found: ${r.workspace}`);
+        // no callerAgentId: the lead starts as the human, with no parent
+        // Read Mission's named defaults on the daemon actually starting this lead, after rotation.
+        const config = r.labels.role === "lead" && c.getDaemonConfig ? (await c.getDaemonConfig()).config : undefined;
+        if (config?.providers?.[provider]?.enabled === false) throw new Error("Lead profile disabled. Choose an enabled account.");
+        const defaults = config?.agentProfiles?.find((one: { provider: string; id: string }) => one.provider === provider && one.id === "mission-" + provider);
+        const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode, model: model ?? defaults?.model, thinkingOptionId: (!model || model === defaults?.model ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: r.prompt,
+          labels: Object.keys(r.labels).length > 0 ? r.labels : undefined,
+          // the session of a lead on Mission's daemon (src/mission/lead-cmds.ts leadSession); the core's RunRequest has none
+          ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}) };
+        dispatched = true;
+        const a = await c.createAgent(request);
+        return a.id;
+      } catch (err) {
+        const message = "Failed to create agent: " + (err instanceof Error ? err.message : String(err));
+        throw dispatched ? new Error(message) : new BeforeCreate(message);
+      }
+    },
     // always a behaviour: with none and no sender, Paseo interrupts the running turn and clears its pending permissions
     // (server session.js handleSendAgentMessageRequest: send() with "interrupt", clearPendingPermissions true). "queue" waits for
     // the turn's end; a host below 0.18.2 refuses it with no sender (the client says "Update the Paseo host..."): that error

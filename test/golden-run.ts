@@ -54,5 +54,11 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
     if (v === null || typeof v !== "object") return v;
     return Object.fromEntries(Object.entries(v).map(([k, x]): [string, unknown] => [k, deep(x)]));
   };
-  expect(loadState(STATE).calls as unknown).toEqual(deep(o.fix ? gold.paseo : managerSends(gold.paseo)));
+  // Home lead creation adds one per-attempt correlation label to the legacy request.
+  const expected = o.fix ? gold.paseo : managerSends(gold.paseo);
+  expect(loadState(STATE).calls as unknown).toEqual(expected.map(call => {
+    const request = deep(call);
+    if (call.op !== "run" || call.labels?.role !== "lead" || call.labels.mission === "reporter") return request;
+    return { ...call, prompt: deep(call.prompt), labels: { ...call.labels, launch: expect.stringMatching(/^[0-9a-f-]{36}$/) } };
+  }));
 }

@@ -1,3 +1,5 @@
+import { homeLaunch } from "../../shared/home-launch.ts";
+import { launchStore } from "./launch-store.ts";
 import { noMail } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
@@ -84,7 +86,9 @@ export async function lock(c: Ctx, m: Mission): Promise<() => Promise<void>> {
 }
 /** Says where the lead of this mission is, when another open lead holds it. */
 async function taken(c: Ctx, P: PaseoPort, m: Mission, me = ""): Promise<boolean> {
-  const j = (await leadsOf(P, m)).filter((a) => a.status !== "closed" && a.id !== me);
+  const leads = await leadsOf(P, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
+  if (!launch.confirm(leads)) die(launch.message);
+  const j = leads.filter((a) => a.status !== "closed" && a.id !== me);
   if (j.length === 0) return false;
   const names = new Map((await P.workspaces("ls")).map((w) => [w.id, w.name]));
   for (const a of j) {
@@ -99,15 +103,23 @@ async function mtag(c: Ctx, P: PaseoPort, m: Mission, id: string, gen: string, p
     c.e(`mission: could not tag ${id} with ${m.p}/${m.s}`);
 }
 /** Starts a lead as the human and prints its id. */
-async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string, prompt: string): Promise<void> {
+async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string, prompt: string, chat = false): Promise<void> {
   const w = await ws(c, P, m);
   const labels: Record<string, string> = { project: m.p, mission: m.s, role: "lead", gen };
   if (prev !== "") labels.prev = prev.slice(0, 7);
   c.e(`Using workspace ${w}`);
   let id = "";
-  try { id = await P.run({ workspace: w, provider: c.cfg.lead, mode: await startMode(P, w, c.cfg.lead, c.cfg.mode), thinking: m.s === "reporter" ? c.cfg.reporterThinking : c.cfg.thinking, title: title(m), labels, prompt }); }
-  catch (err) { c.e(`Error: ${(err as Error).message}`); die(`paseo run failed for ${m.p}/${m.s}`); }
+  const mode = await startMode(P, w, c.cfg.lead, c.cfg.mode);
+  const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
+  if (!chat) labels.launch = launch.begin(w, gen);
+  try { id = await P.run({ workspace: w, provider: c.cfg.lead, mode, thinking: m.s === "reporter" ? c.cfg.reporterThinking : c.cfg.thinking, title: title(m), labels, prompt }); }
+  catch (err) {
+    c.e(`Error: ${(err as Error).message}`);
+    const uncertain = labels.launch && !launch.refused(err, labels.launch, w, gen);
+    die(`paseo run failed for ${m.p}/${m.s}${uncertain ? ". " + launch.message : ""}`);
+  }
   if (m.s === "reporter" && !validId(id)) die(`paseo run failed for ${m.p}/reporter`);
+  if (labels.launch && (!validId(id) || !launch.confirm(await P.agents("ls").catch(() => []), id))) die(launch.message);
   await mtag(c, P, m, id, gen, prev, w);
   c.w(id);
 }
@@ -476,6 +488,12 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   gate(c, m, { cmd: "retire" });
   const now = iso(c.now()), P = await c.paseo(), leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
+  const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
+  if (launch.pending()) {
+    const free = await lock(c, m);
+    try { if (!launch.confirm(leads)) die(launch.message); }
+    finally { await free(); }
+  }
   const dirty = dirtyOf(c, m, ids), f = lfile(c, m);
   const held = hasData(f) ? [...(activeClaims(readLedger(f)) ?? new Map()).keys()].join(" ") : "";
   if (held !== "") append(f, { t: now, by: actor(c), kind: "free", files: held.split(/[ \t\n]+/).filter((x) => x !== "") });
@@ -547,10 +565,12 @@ export async function cmdReporter(c: Ctx, a: string[]): Promise<void> {
   mkdirSync(dir, { recursive: true });
   const free = await flock(join(dir, ".reporter.lock"), 30, () => die(`${m.p}/reporter is busy. Try again in a minute.`));
   try {
-    const P = await c.paseo(), reuse = existingReporter(await P.agents("all"), m.p, die);
+    const P = await c.paseo(), agents = await P.agents("all"), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
+    if (!launch.confirm(agents)) die(launch.message);
+    const reuse = existingReporter(agents, m.p, die);
     mkdirSync(hand, { recursive: true });
     if (!existsSync(`${hand}/README.md`)) writeFileSync(`${hand}/README.md`, REPORTER_README + "\n");
     if (reuse) { c.w(reuse); return; }
-    await spawn(c, P, m, "1", "", projectChatPrompt(m, existsSync(`${hand}/reporter.md`), rules(m, c.cfg)));
+    await spawn(c, P, m, "1", "", projectChatPrompt(m, existsSync(`${hand}/reporter.md`), rules(m, c.cfg)), true);
   } finally { await free(); }
 }

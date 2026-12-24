@@ -1,3 +1,4 @@
+import { BeforeCreate } from "../shared/home-launch.ts";
 // One port over N Paseo daemons: the home (Mission's daemon) and each other daemon it reaches, on this machine or
 // through a host link (docs/research/hosts.md, Port). Reads give all, the home first; each change goes to the daemon that
 // holds its agent, workspace, schedule or terminal. A new workspace or worktree goes to the host a mission runs on
@@ -93,7 +94,10 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     workspaces: async (view) => once((await read(spacesAt, (p) => p.workspaces(view))).flat()),
     schedules: async () => once((await read(plansAt, allPlans)).flat()),
     // the whole request goes on: a lead on Mission's daemon carries its session in it (server/daemon-port.ts)
-    run: async (req) => { const p = await spaceAt(req.workspace); return p.run(req).then(made(agentsAt, p, (id: string) => id)); },
+    run: async (req) => {
+      const p = await spaceAt(req.workspace).catch(err => { throw new BeforeCreate(err instanceof Error ? err.message : String(err)); });
+      return p.run(req).then(made(agentsAt, p, (id: string) => id));
+    },
     send: async (id, text, how) => (await agentAt(id)).send(id, text, how),
     updateAgent: async (id, change) => (await agentAt(id)).updateAgent(id, change),
     setAgentMetadata: async (id, metadata) => (await agentAt(id)).setAgentMetadata(id, metadata),

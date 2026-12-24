@@ -60,7 +60,7 @@ describe("a lead's session on Mission's daemon", () => {
     // the first prompt points to the rules instead of carrying them twice; the rest of the run is as before
     expect(c?.prompt).not.toContain("Plan the work. Check the result.");
     expect(c?.prompt).toEndWith(POINTER);
-    expect(c?.labels).toEqual({ project: "gamma", mission: "solo", role: "lead", gen: "1" });
+    expect(c?.labels).toEqual({ launch: expect.stringMatching(UUID), project: "gamma", mission: "solo", role: "lead", gen: "1" });
     expect(r.stderr).not.toContain("mission:");
   });
   test("new: the same, with a new id for each lead and the rules of its own mission", async () => {

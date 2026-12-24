@@ -1,3 +1,4 @@
+import { launchStore } from "./core/launch-store.ts";
 // The host of the mission tools on this machine: the disk, processes and the terminal. The bin gives it to the app
 // (cmds/mission.ts), and so does the plugin for the commands it runs on the app (server/send-app.ts).
 import { spawn, spawnSync } from "node:child_process";
@@ -15,6 +16,7 @@ import { appendLines } from "./core/append.ts";
 export const disk = resource({
   label: "host.disk",
   factory: (): Host => ({
+    launchStore,
     read: (p, strict) => {
       try { return readFileSync(p, "utf8"); }
       catch (e) { if (strict && !(e instanceof Error && "code" in e && e.code === "ENOENT")) throw e; return null; }

@@ -4,6 +4,10 @@ Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: p
 Mode: mediator (2026-12-21).
 ### Resume on 2026-12-24
 
+Home launch recovery (source change, pending deployment). Both cores hold the mission lock for `new` and `start`. Before dispatch they sync `<ledgerDir>/<project>/.<slug>.home-launch` with the key, workspace, generation and unique `launch` label. A retry, including a different command or host, must reconcile that attempt first. A daemon preflight refusal before creation releases the guard. A timeout, lost reply, missing listing or old file never does.
+
+If a launch is unconfirmed, check `mission status <key>` and the home daemon's creation records. Compare the exact launch label, mission, lead role, workspace and generation. A normal retry recognizes a registered active lead. Use the normal retirement path for a lead you intend to replace. If registration cannot be established, stop retries and preserve the record. Only an operator with proof that the attempt never launched and cannot complete may move the matching record aside for audit while holding the same exclusive `.<slug>.lock` and after rechecking the record. An empty agent list alone is insufficient. The separate Project chat opener retains its own retry behavior.
+
 The human chose B on `ask-doer-paths` at 00:02 UTC on 2026-12-24. For Claude auto and explicit auto-review, leads decide each tool prompt against the brief, including outside, unresolved, symlink and unverifiable remote paths. Give a reason to allow or deny. Keep `d818bbaa` safeguards for Codex Default Permissions and ambiguous auto profiles. Native permissions, plans, questions, mode changes and irreversible actions keep their existing rules.
 
 The human chose A on `ask-live-launch`. The command and controller now use `b3eeb692`, including the duplicate launch fix in `257d15c5` and the doer placement check after remote retirement. Both app pins still used `9989e071` at verification. The app lead owns their update. One broker reported a busy port after restart and recovered automatically by 03:53 UTC. Both remote lists passed repeatedly.
