@@ -1,6 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
-import { useResource, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { createContext, use, type ReactNode } from "react";
 
 import { bridge } from "./bridge";
@@ -9,6 +9,8 @@ import { openFile } from "./files";
 import { homes } from "./homes";
 import { hostList, hostViews } from "./hosts";
 import { openSubagent, subagents } from "./subagents";
+
+const NO_WORKSPACE = "no workspace to open it in";
 
 // The links Paseo makes or opens, each to the Mission page that shows the same thing (the human, 12-16: "the current
 // mission doesn't handle all of the link meant to be opened by paseo, for example, link to open subagent view, or
@@ -336,7 +338,7 @@ export const paseoLinks = resource({
     const filePlace = (raw: string, from: string, folder: string): Place => {
       const host = hostOf(from);
       const one = agentOf(from, host);
-      if (!one?.workspaceId) return { kind: "none", note: "no workspace to open it in" };
+      if (!one?.workspaceId) return { kind: "none", note: NO_WORKSPACE };
 
       // a query string after its name ("a.ts?x") is no part of the file; a folder with a trailing slash is the same folder
       // cut before the decode: an encoded "?" (%3F) is part of the name
@@ -359,8 +361,9 @@ export const paseoLinks = resource({
     };
 
     const missionPlace = (top: string, url: URL, from: string): Place => {
-      // A terminal link with no host from a far agent belongs on that host.
-      const away = top === "terminals" && !url.searchParams.get("host") ? hostOf(from) : "";
+      // File and terminal links inherit the chat host unless they name their own.
+      const scoped = top === "terminals" || /^\/workspaces\/[^/]+\/files?\/?$/.test(url.pathname);
+      const away = scoped && !url.searchParams.get("host") ? hostOf(from) : "";
       return {
         kind: "route",
         to: url.pathname + (away ? hostAdded(url.search, away) : url.search),
@@ -562,6 +565,16 @@ export function LinkedText({ text }: { text: string }) {
 function PaseoLink({ href, children }: { href: string; children?: ReactNode }) {
   const from = use(LinkFrom);
   const folder = use(LinkFolder);
+  // The route can show a reply while its host is still reading the workspace.
+  const server = useData(homes, (all) => all[from]);
+  const workspace = useData(hostViews, (views) => {
+    if (!server) return "";
+    const view = views[server];
+    if (!view || (view.state === "loading" && !view.read)) return null;
+
+    const row = view.agents.find((one) => one.id === from);
+    return row ? row.workspaceId + "\n" + row.cwd : "";
+  });
   const place = useResource(paseoLinks).place(href, from, location.origin, folder);
   const router = useRouter();
   const open = useRun(openSubagent);
@@ -576,6 +589,7 @@ function PaseoLink({ href, children }: { href: string; children?: ReactNode }) {
         </a>
       );
     case "none":
+      if (workspace === null && place.note === NO_WORKSPACE) return <span>{children}</span>;
       return (
         <span data-link-note>
           {children} <span className="text-xs text-muted-foreground">({place.note})</span>

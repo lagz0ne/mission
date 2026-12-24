@@ -17,6 +17,8 @@ import { FilesBeside, Row } from "@/paseo/chat-screen";
 import { FileScreen } from "@/paseo/files-screen";
 import { lines } from "@/paseo/feed";
 import { closeFile, filePanel } from "@/paseo/files";
+import { homes } from "@/paseo/homes";
+import { hostViews } from "@/paseo/hosts";
 import { subagents, subagentViews } from "@/paseo/subagents";
 import { SubagentTimeline } from "@/paseo/timeline";
 
@@ -63,7 +65,7 @@ const reply =
   "See [long.ts](src/long.ts:150), [main](/srv/site/src/main.ts#L2) and [make](Makefile:12). " +
   "Also [wide](src/wide.ts), [doc](docs/a.md) and [doc line](docs/a.md:3).";
 
-async function setUp(beside = true, sub = false, full = false) {
+async function setUp(beside = true, sub = false, full = false, far = false) {
   const asked: string[] = [];
   const fake = fakeLink(
     [],
@@ -111,6 +113,7 @@ async function setUp(beside = true, sub = false, full = false) {
       ]),
     ),
   );
+  if (far) live.controller(homes).set({ a1: "far" });
   live.controller(lines).set(
     JSON.parse(
       JSON.stringify({
@@ -484,4 +487,29 @@ test("b-file-view: a long line wraps inside the panel; Wrap off scrolls it, and 
 
   await on.end();
   localStorage.removeItem("mission.file.wrap");
+});
+
+test("a reply drawn before the linked workspace arrives becomes clickable on that host", async () => {
+  const { live, host, end } = await setUp(true, false, false, true);
+  try {
+    expect(host.querySelector("[data-at] a")).toBeNull();
+    expect(host.querySelector("[data-link-note]")).toBeNull();
+    const [twin] = live.controller(agents).get();
+    if (!twin) throw new Error("missing Home agent");
+    live.controller(hostViews).set({
+      far: {
+        state: "done",
+        read: true,
+        out: false,
+        error: "",
+        workspaces: [],
+        agents: [{ ...twin, workspaceId: "far-w1" }],
+      },
+    });
+    await expect
+      .poll(() => host.querySelector("[data-at] a")?.getAttribute("href"))
+      .toBe("/workspaces/far-w1/file?path=src%2Flong.ts&host=far&line=150");
+  } finally {
+    await end();
+  }
 });

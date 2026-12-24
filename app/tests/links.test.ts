@@ -282,6 +282,12 @@ test("Mission's own pages stay in the tab, and the rest of the web is the browse
     kind: "route",
     to: "/terminals/t1?space=w3&host=other",
   });
+  for (const path of ["file?path=src%2Fa.ts", "files?path=src"]) {
+    const href = "/workspaces/w1/" + path;
+    expect(place(href, "a3")).toEqual({ kind: "route", to: href + "&host=far" });
+    expect(place(href, "a1")).toEqual({ kind: "route", to: href });
+    expect(place(href + "&host=other", "a3")).toEqual({ kind: "route", to: href + "&host=other" });
+  }
   expect(place("/terminals/t1", "a3")).toEqual({ kind: "route", to: "/terminals/t1?host=far" });
 
   expect(place("https://example.com/x")).toEqual({ kind: "web" });
