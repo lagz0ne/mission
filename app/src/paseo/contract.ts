@@ -31,6 +31,14 @@ import { farDoers, farLeads, farReach } from "./far";
 /** Paseo keeps a chat send's client id even when it batches the text with another agent's. */
 export const humanMessagePrefix = "mission-human-";
 
+/**
+ * The id a tab gives the message it sends: the prefix, then a random UUID made in the tab. The chat matches the
+ * message to its line by it, and the daemon takes a retry with the same id once. Mission's server takes no other shape.
+ */
+export const humanMessageId = z
+  .string()
+  .check(z.regex(/^mission-human-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/));
+
 /** A permission an agent waits on: a tool to allow, a plan to approve, a question to answer, a mode to enter. */
 export type Permit = Awaited<
   ReturnType<DaemonClient["fetchAgents"]>
@@ -308,6 +316,8 @@ export const paseoApi = rpc({
       agent: z.string(),
       text: z.string().check(z.minLength(1)),
       server: z.optional(z.string()),
+      /** the tab's id for the message (humanMessageId); none: the server marks a peer-looking text itself */
+      id: z.optional(humanMessageId),
     }),
     output: sent,
   },

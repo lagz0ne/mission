@@ -11,6 +11,7 @@ import {
   type FileRead,
   type HostRead,
   type HostSeen,
+  humanMessageId,
   humanMessagePrefix,
   type Label,
   labels,
@@ -73,8 +74,11 @@ export type Link = {
   watch(listener: (told: Told) => void): () => void;
   /** Follows the workspaces and their labels: all of them at each connect, then each change. The call it gives stops it. */
   watchSpaces(listener: (told: SpaceTold) => void): () => void;
-  /** A message to an agent: on this daemon, or with `server` on that host, through its route. */
-  send(agent: string, text: string, server?: string): Promise<unknown>;
+  /**
+   * A message to an agent: on this daemon, or with `server` on that host, through its route. `id`: the tab's id for it
+   * (humanMessageId), checked by the call's input.
+   */
+  send(agent: string, text: string, server?: string, id?: string): Promise<unknown>;
   /**
    * The newest items of an agent's timeline, or with `after` the items past that cursor (a reset page if it is lost),
    * or with `before` the items before it.
@@ -599,21 +603,31 @@ export const inputVia = operation({
   },
 });
 
-/** Keep a pasted peer prompt human without changing its text. Like Paseo, mint an id only if none was supplied. */
+/**
+ * Keep the human's message human without changing its text: the tab's own id (humanMessageId, made in the tab), else
+ * for a pasted peer prompt one minted here. Like Paseo, mint an id only if none was supplied. An id with the human mark
+ * in another shape is refused: the mark is the tab's, never text an agent wrote.
+ */
 export const humanSend = resource({
   label: "paseo.server.humanSend",
   depends: { peerOf },
   factory: ({ peerOf }) => {
-    const id = (text: unknown) =>
-      typeof text === "string" && peerOf.fromText(text)
+    const id = (text: unknown, given?: string) => {
+      if (given !== undefined) return { messageId: humanMessageId.parse(given) };
+      return typeof text === "string" && peerOf.fromText(text)
         ? { messageId: humanMessagePrefix + crypto.randomUUID() }
         : undefined;
+    };
 
     const positions: Readonly<Record<string, number>> = {
       sendAgentMessage: 2,
       switchAgentProvider: 1,
     };
     const withId = (raw: object, text: unknown) => {
+      const given = "messageId" in raw ? raw.messageId : undefined;
+      if (typeof given === "string" && given.startsWith(humanMessagePrefix)) {
+        humanMessageId.parse(given);
+      }
       if ("messageId" in raw || "sourceAgentId" in raw) return undefined;
       return id(text);
     };
@@ -892,8 +906,8 @@ export const daemonLinks = resource({
               // the daemon's link is gone, and its routes with it
             }
           },
-          send: async (agent: string, text: string, server?: string) =>
-            (await self.via(server)).sendAgentMessage(agent, text, humanSend.id(text)),
+          send: async (agent: string, text: string, server?: string, id?: string) =>
+            (await self.via(server)).sendAgentMessage(agent, text, humanSend.id(text, id)),
           timeline: async (
             agent: string,
             limit: number,
@@ -1145,8 +1159,8 @@ export const link = resource({
         ];
         return () => stops.forEach((stop) => stop());
       },
-      send: (agent: string, text: string, server?: string) =>
-        self.of(agent, server).send(agent, text, server),
+      send: (agent: string, text: string, server?: string, id?: string) =>
+        self.of(agent, server).send(agent, text, server, id),
       timeline: (
         agent: string,
         limit: number,
@@ -1643,7 +1657,7 @@ export const sendOf = operation({
   input: paseoApi["agent.send"].input,
   depends: { link },
   run: async ({ link }, { input }) => {
-    const error = await link.send(input.agent, input.text, input.server).then(
+    const error = await link.send(input.agent, input.text, input.server, input.id).then(
       () => undefined,
       (failed: unknown) => String(failed),
     );
