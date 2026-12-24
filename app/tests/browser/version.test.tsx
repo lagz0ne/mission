@@ -23,7 +23,8 @@ import { build, buildServer, builds, ownBuild, stampBuild } from "@/shell/build"
 import { connection } from "@/shell/connection";
 import { Frame } from "@/shell/frame";
 import { stale } from "@/shell/stale";
-import { forceUpdate, selfPage, selfUpdate, selfUpdateWithin } from "@/shell/update";
+import { leaving } from "@/shell/stale";
+import { forceUpdate, selfPage, selfUpdate, selfUpdateWithin, sendsHeld } from "@/shell/update";
 import { UpdateBanner } from "@/shell/update-banner";
 
 import "@/style.css";
@@ -152,6 +153,7 @@ async function freshPage(
   at: number,
   store: ReturnType<typeof session>,
   worker = workerOf("refreshed"),
+  held = false,
 ) {
   for (const left of document.head.querySelectorAll('meta[name="mission-build"]')) left.remove();
   const meta = document.createElement("meta");
@@ -195,6 +197,8 @@ async function freshPage(
       }),
     ],
   }).ready;
+  // a message the human sent waits or is on its way (paseo/outbox.ts)
+  if (held) tab.controller(sendsHeld).set(true);
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -282,6 +286,23 @@ test("a newer build in the page's first seconds updates by itself, once per stam
   expect(devOnBuilt.line()).toBeNull();
   expect([devOnBuilt.seen.reloads, devOnBuilt.seen.asked()]).toEqual([0, 0]);
   await devOnBuilt.close();
+});
+
+test("a self update waits while a message the human sent is waiting or on its way, then reloads as the app's own", async () => {
+  const page = await freshPage("2026.12.17-0900", "2026.12.17-1000", 0, session(), workerOf("refreshed"), true);
+  await expect.poll(() => page.seen.asked()).toBe(1);
+  await new Promise((done) => setTimeout(done, 500));
+  expect(page.seen.reloads).toBe(0);
+  expect(page.tab.controller(leaving).get()).toBe(false);
+
+  // the message went: the reload goes, said as the app's, so the page does not ask the human to stay
+  page.tab.controller(sendsHeld).set(false);
+  await expect.poll(() => page.seen.reloads).toBe(1);
+  expect(page.tab.controller(leaving).get()).toBe(true);
+  page.tab.controller(sendsHeld).set(true);
+  page.tab.controller(sendsHeld).set(false);
+  expect(page.seen.reloads).toBe(1);
+  await page.close();
 });
 
 const daemon: Daemon = {

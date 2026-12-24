@@ -7,6 +7,7 @@ import { agents, copyAgents } from "./chat";
 import { daemon } from "./daemon";
 import { farHomes } from "./far-homes";
 import { host } from "./host";
+import { protectSends } from "./outbox";
 import { approvalsKey, approve, launch, revoke, startingPlugins, sync } from "./plugins";
 import { holdSpaces } from "./spaces";
 import { approved, failures, go, installed, reach, running, seed, store } from "./state";
@@ -40,6 +41,7 @@ export const paseo = capsule({
   hooks: {
     async start({ next, run, load, config, closing }) {
       await next();
+      await load(protectSends, {role:"worker",explain:"Keep unresolved messages on a reload"});
 
       // The agents, live from Mission's server; the board, asks and chats read them.
       await load(copyAgents, { role: "worker", explain: "Keeps the agents as the server says" });

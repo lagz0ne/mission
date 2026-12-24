@@ -1,8 +1,8 @@
-import { operation, resource, tag } from "@tinkered/core";
+import { data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { ownBuild } from "./build";
-import { refresh } from "./stale";
+import { leaving, refresh } from "./stale";
 
 // Update now, from Settings: this device drops what it keeps of the app (the service worker and its cache), so the
 // next load comes from the network on the newest build. The screen reloads after.
@@ -43,6 +43,9 @@ export const selfPage = tag<Page | null>({
   default: import.meta.env.PROD ? globalThis : null,
 });
 
+/** A message the human sent is waiting or on its way (paseo/outbox.ts): a reload of the app's own waits for it. */
+export const sendsHeld = data({ label: "shell.update.sendsHeld", initial: false });
+
 /** The stamp the server serves, as the key of the update's choice. */
 const served = tag<string>({ label: "shell.update.served" });
 
@@ -77,17 +80,35 @@ export const chooseUpdate = operation({
  * takes the new page (stale.ts, refresh: an answer in 2 s at most), then the page reloads, with no click. It keeps the
  * worker, so the push subscription on it lives on (forceUpdate, which drops the worker, is only for a click). No
  * worker in charge (a first load, dev): a plain reload. A worker that fails or does not answer: a reload all the same,
- * as the stamp is kept.
+ * as the stamp is kept. A message the human sent that is waiting or on its way holds the reload until it went
+ * (sendsHeld); the reload says it is the app's (leaving), so the page does not ask the human to stay.
  */
 export const selfUpdate = resource({
   label: "shell.update.self",
   config: { served: served.required },
-  depends: { page: selfPage, choose: chooseUpdate, refresh },
-  factory: ({ page, choose, refresh }, { config }) => {
+  depends: {
+    page: selfPage,
+    choose: chooseUpdate,
+    refresh,
+    held: sendsHeld.controller,
+    leaving: leaving.controller,
+  },
+  factory: ({ page, choose, refresh, held, leaving }, { config, defer }) => {
     const chosen = choose.run({ input: config.served });
-    if (chosen.kind === "go" && page) {
-      void refresh.settle().then(() => page.location.reload());
-    }
+    if (chosen.kind !== "go" || !page) return chosen;
+
+    let stop: (() => void) | undefined;
+    defer(() => stop?.());
+    const go = () => {
+      if (held.get()) return;
+      stop?.();
+      leaving.set(true);
+      page.location.reload();
+    };
+    void refresh.settle().then(() => {
+      stop = held.watch(go);
+      go();
+    });
     return chosen;
   },
 });

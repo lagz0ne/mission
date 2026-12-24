@@ -149,7 +149,9 @@ async function open(o: {
     host.remove();
     await live.close();
   };
-  return { send, card, alert, reads, close, fake };
+  // the raw reason of a failure: in its title, not its words
+  const reason = () => host.querySelector<HTMLElement>("[role='alert'] p")?.title ?? "";
+  return { send, card, alert, reason, reads, close, fake };
 }
 
 test("the answer is lost on the link, but the message is in the chat: sent, no unconfirmed warning", async () => {
@@ -190,7 +192,7 @@ test("the same text sent before the mark is not this send: unconfirmed, after th
   try {
     await ui.send("continue");
     await expect.poll(() => ui.alert(), { timeout: 10_000 }).toContain("Could not confirm");
-    expect(ui.alert()).toContain("agent.send: link");
+    expect(ui.reason()).toContain("agent.send: link");
     // read at once, then twice more in case it lands late
     expect(ui.reads).toHaveLength(3);
   } finally {

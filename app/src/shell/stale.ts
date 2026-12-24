@@ -43,6 +43,12 @@ const workers = tag<Workers | null>({ label: "shell.stale.workers", default: nul
 /** This page has started its reload: the error page says the new version loads. */
 export const reloading = data({ label: "shell.stale.reloading", initial: false });
 
+/**
+ * The app reloads the page itself, now (a missing file here, a new build in update.ts): the page does not ask the human
+ * to stay (paseo/outbox.ts). In no capsule, so any scope reads it.
+ */
+export const leaving = data({ label: "shell.stale.leaving", initial: false });
+
 const key = "mission.reloaded";
 
 /** The worker's answers to "refresh": it kept the new page as the shell, or it did not. */
@@ -85,8 +91,16 @@ export const refresh = operation({
  */
 export const check = operation({
   label: "shell.stale.check",
-  depends: { store, tab, online, refresh, stamp: ownBuild, reloading: reloading.controller },
-  run: async ({ store, tab, online, refresh, stamp, reloading }) => {
+  depends: {
+    store,
+    tab,
+    online,
+    refresh,
+    stamp: ownBuild,
+    reloading: reloading.controller,
+    leaving: leaving.controller,
+  },
+  run: async ({ store, tab, online, refresh, stamp, reloading, leaving }) => {
     if (reloading.get()) return { kind: "reloading" } as const;
     if (!online.onLine) return { kind: "offline" } as const;
     if (store.getItem(key) === stamp) return { kind: "spent" } as const;
@@ -106,6 +120,7 @@ export const check = operation({
       return { kind: "unstored" } as const;
     }
 
+    leaving.set(true);
     tab.reload();
     return { kind: "reload" } as const;
   },

@@ -31,7 +31,7 @@ import { attach, pictures, stop, unattach, type Picture } from "./feed";
 import { homes } from "./homes";
 import { hostViews } from "./hosts";
 import { ModelPicker } from "./model-picker";
-import { drafts, outbox, type Draft } from "./outbox";
+import { drafts, justSent, type Draft } from "./outbox";
 import { post } from "./sending";
 import { running } from "./state";
 import { offer, offerCommands, offerFiles, stepOffer, unoffer } from "./suggest";
@@ -439,11 +439,8 @@ function Offered({
 function Act({ agent, busy }: { agent: string; busy: boolean }) {
   // a picture still being read holds the send: the message and its pictures go as one
   const locked = useData(drafts, (all) => !!all.get(agent)?.().reading);
-  // no stop under the finger while a message is on its way: a second tap on send must not stop the turn
-  const going = useData(outbox.where({ agent })).some(
-    (one) => one.stand === "waiting" || one.stand === "sending",
-  );
-  const held = locked || going;
+  const recent = useData(justSent, (all) => Object.hasOwn(all, agent));
+  const held = locked || recent;
   const halt = useRun(stop);
   return (
     <>

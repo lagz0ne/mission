@@ -4,8 +4,10 @@ import { z } from "zod/mini";
 import { bridge } from "./bridge";
 import { humanMessagePrefix } from "./contract";
 import { isCommand, pictures, say, turnOf, type Picture } from "./feed";
-import { drafts, outbox, type Outgoing } from "./outbox";
+import { homes } from "./homes";
+import { drafts, justSent, outbox, type Outgoing } from "./outbox";
 import { screen } from "./screen";
+import { nextProfiles } from "./tune";
 
 // Sending what the human wrote (composer.tsx): the message stands in the chat at once (outbox.ts), and goes to its
 // agent once each message sent to that agent before it went, so they arrive in the order sent. One that fails stays in
@@ -18,7 +20,7 @@ const picture = z.object({ mimeType: z.string(), data: z.string() });
 type Answer =
   | { kind: "sent" }
   | { kind: "command" }
-  | { kind: "failed"; error: string; unsent?: boolean };
+  | { kind: "failed"; error: string; unsent?: boolean; plain?: string };
 
 /**
  * Waits until the message is the next to go to its agent: each one sent before it went (the daemon took it, or its
@@ -96,7 +98,10 @@ const commanded = operation({
   },
 });
 
-/** The send failed: not sent when surely not, else unclear. A failure whose line came anyway went. */
+/**
+ * The send failed: not sent when surely not, else unclear. A failure whose line came anyway went. The message says why
+ * in plain words (`plain`), when there are some; the raw reason (`error`) goes in its title.
+ */
 const failed = operation({
   label: "paseo.chat.failed",
   input: z.object({
@@ -104,14 +109,24 @@ const failed = operation({
     id: z.string(),
     error: z.string(),
     unsent: z.optional(z.boolean()),
+    plain: z.optional(z.string()),
   }),
   depends: { outbox: outbox.controller },
-  run: ({ outbox }, { input: { error, unsent, ...key } }) => {
+  run: ({ outbox }, { input: { error, unsent, plain, ...key } }) => {
     const now = outbox.of(key).get();
     if (!now) return;
 
-    if (now.landed && !unsent) outbox.delete(key);
-    else outbox.set({ ...now, stand: unsent ? "unsent" : "unclear", error });
+    // a retry that never left the tab says nothing of an earlier try that may have gone
+    const neverSent = !!unsent && !now.priorUnclear;
+    if (now.landed && !neverSent) outbox.delete(key);
+    else {
+      outbox.set({
+        ...now,
+        stand: neverSent ? "unsent" : "unclear",
+        error: plain ?? "",
+        reason: error,
+      });
+    }
   },
 });
 
@@ -127,8 +142,31 @@ const answered = operation({
       case "command":
         return commanded.run({ input: key });
       case "failed":
-        return failed.run({ input: { ...key, error: answer.error, unsent: answer.unsent } });
+        return failed.run({
+          input: { ...key, error: answer.error, unsent: answer.unsent, plain: answer.plain },
+        });
     }
+  },
+});
+
+/** The plain words for a throw that surely sent nothing: a refused input, or a link that sent nothing. */
+const surely = new Map([
+  ["invalid", "The app could not read it."],
+  ["encode", "The app could not read it."],
+  ["unlinked", "No connection."],
+]);
+
+/** A send's throw as its answer: not sent when it surely did not leave the tab (`surely`), else unclear. */
+const failure = operation({
+  label: "paseo.chat.failure",
+  input: z.unknown(),
+  run: (_, { input }): Answer => {
+    const fault = bridge.api.fault.is(input) ? input : undefined;
+    const kind =
+      fault?.fault === "link" && fault.sent === false ? "unlinked" : (fault?.fault ?? "");
+    const plain = surely.get(kind);
+    const error = input instanceof Error ? input.message : String(input);
+    return { kind: "failed", error, unsent: plain !== undefined, plain };
   },
 });
 
@@ -140,12 +178,22 @@ const answered = operation({
 export const carry = operation({
   label: "paseo.chat.carry",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller, turnFor, turnOf, say, answered },
-  run: async ({ outbox, turnFor, turnOf, say, answered }, { input }) => {
+  depends: { outbox: outbox.controller, turnFor, turnOf, say, answered, failure },
+  run: async ({ outbox, turnFor, turnOf, say, answered, failure }, { input }) => {
     const me = await turnFor.run({ input });
     if (!me) return { kind: "gone" } as const;
 
-    const steer = me.steer ?? turnOf.run({ input: { agent: me.agent } }).steer;
+    const turn = turnOf.run({ input: { agent: me.agent } });
+    if (turn.server !== me.server) {
+      const answer = {
+        kind: "failed",
+        error: `server ${me.server ?? "home"}, now ${turn.server ?? "home"}`,
+        unsent: true,
+        plain: "Its server is not the one it was written for.",
+      } as const;
+      return answered.run({ input: { ...input, answer } });
+    }
+    const steer = me.steer ?? turn.steer;
     outbox.set({ ...me, stand: "sending", error: "", steer });
     const { text, images } = me.body();
     const answer: Answer = await say
@@ -156,20 +204,18 @@ export const carry = operation({
           images: [...images],
           composer: true,
           messageId: me.id,
+          profile: me.profile,
           steer,
           ...(me.queue ? { queue: true } : {}),
         },
       })
-      .catch((failed: unknown) => ({
-        kind: "failed",
-        error: failed instanceof Error ? failed.message : String(failed),
-        unsent:
-          bridge.api.fault.is(failed) &&
-          (failed.fault === "invalid" ||
-            failed.fault === "encode" ||
-            (failed.fault === "link" && failed.sent === false)),
-      }));
-    return answered.run({ input: { ...input, answer } });
+      .catch((failed: unknown) => failure.run({ input: failed }));
+    // a plugin's command that failed went to no agent: not sent, with the plugin's words
+    const told = (): Answer =>
+      me.command && answer.kind === "failed"
+        ? { ...answer, unsent: true, plain: answer.error }
+        : answer;
+    return answered.run({ input: { ...input, answer: told() } });
   },
 });
 
@@ -186,9 +232,34 @@ export const post = operation({
     images: z.array(picture),
     queue: z.boolean(),
   }),
-  depends: { outbox: outbox.controller, isCommand, carry, screen },
-  run: async ({ outbox, isCommand, carry, screen }, { input, clock, random }) => {
+  depends: {
+    outbox: outbox.controller,
+    isCommand,
+    carry,
+    screen,
+    homes: homes.controller,
+    next: nextProfiles.controller,
+    guard: justSent.controller,
+  },
+  run: async (
+    { outbox, isCommand, carry, screen, homes, next, guard },
+    { input, clock, random },
+  ) => {
     const id = humanMessagePrefix + random.uuid();
+    const agent = input.agent;
+    guard.update((all) => ({ ...all, [agent]: id }));
+    void clock
+      .sleep(500)
+      .then(() => {
+        const { [agent]: current, ...rest } = guard.get();
+        if (current === id) guard.set(rest);
+      })
+      .catch(() => undefined);
+    const command = isCommand.run({ input: input.text });
+    // Reserve the chosen account for this message, even behind an earlier send.
+    const { [agent]: choice, ...others } = next.get();
+    const profile = command || !Object.hasOwn(next.get(), agent) ? undefined : choice;
+    if (profile) next.set(others);
     const last = Math.max(0, ...outbox.get().map((one) => one.at));
     const body = { text: input.text, images: input.images };
     outbox.set({
@@ -197,7 +268,9 @@ export const post = operation({
       at: Math.max(clock.currentTimeMillis(), last + 1),
       stand: "waiting",
       queue: input.queue,
-      command: isCommand.run({ input: input.text }),
+      command,
+      profile,
+      server: Object.hasOwn(homes.get(), agent) ? homes.get()[agent] : undefined,
       error: "",
       landed: false,
       took: 0,
@@ -225,7 +298,13 @@ export const sendAgain = operation({
     const now = outbox.of(input).get();
     if (now?.stand !== "unsent" && now?.stand !== "unclear") return { kind: "gone" } as const;
 
-    outbox.set({ ...now, stand: "waiting", error: "" });
+    outbox.set({
+      ...now,
+      stand: "waiting",
+      error: "",
+      reason: "",
+      priorUnclear: !!now.priorUnclear || now.stand === "unclear",
+    });
     return carry.run({ input });
   },
 });
@@ -241,9 +320,10 @@ export const takeBack = operation({
       return { kind: "kept" } as const;
     }
 
+    // Remove drops its profile pick with it; Edit gives it back to the box (editBack)
     outbox.delete(input);
     const body: { text: string; images: readonly Picture[] } = now.body();
-    return { kind: "taken", text: body.text, images: body.images } as const;
+    return { kind: "taken", text: body.text, images: body.images, profile: now.profile } as const;
   },
 });
 
@@ -251,8 +331,13 @@ export const takeBack = operation({
 export const editBack = operation({
   label: "paseo.chat.editBack",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { drafts: drafts.controller, pictures: pictures.controller, takeBack },
-  run: ({ drafts, pictures, takeBack }, { input }) => {
+  depends: {
+    drafts: drafts.controller,
+    pictures: pictures.controller,
+    next: nextProfiles.controller,
+    takeBack,
+  },
+  run: ({ drafts, pictures, next, takeBack }, { input }) => {
     // the box holds words, a picture, or one being read: the human clears it first
     const draft = drafts.get().get(input.agent)?.() ?? { text: "" };
     const held = [draft.text, draft.reading, pictures.get()[input.agent]?.length];
@@ -264,6 +349,9 @@ export const editBack = operation({
     const text = taken.text;
     drafts.set(new Map([...drafts.get(), [input.agent, () => ({ text })]]));
     pictures.update((all) => ({ ...all, [input.agent]: [...taken.images] }));
+    // the profile it was to go with is the box's pick again
+    const profile = taken.profile;
+    if (profile) next.set({ ...next.get(), [input.agent]: profile });
     return { kind: "edited" } as const;
   },
 });
