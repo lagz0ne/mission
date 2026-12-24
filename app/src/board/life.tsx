@@ -1026,8 +1026,9 @@ const choices = [
 
 /** One choice of a new mission: its options, side by side. */
 function Choice({ name, label, options }: (typeof choices)[number]) {
+  const automatic = useData(newHost, (host) => host === leastBusy);
   return (
-    <fieldset className="flex flex-col gap-1.5 text-sm">
+    <fieldset className="group/choice flex flex-col gap-1.5 text-sm">
       <legend className="mb-1">{label}</legend>
       <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-sm text-foreground">
         {options.map(([value, words], at) => (
@@ -1046,6 +1047,11 @@ function Choice({ name, label, options }: (typeof choices)[number]) {
           </label>
         ))}
       </div>
+      {name === "where" && automatic ? (
+        <p className="hidden text-xs text-muted-foreground group-has-[[value=main]:checked]/choice:block">
+          Main checkout always runs at Home.
+        </p>
+      ) : null}
     </fieldset>
   );
 }
@@ -1072,7 +1078,7 @@ function DoerPart() {
       ? "The engine defaults are not read yet, so no doer starts with it. Actions can start one later."
       : host
         ? host === leastBusy
-          ? "Choose Home to start a doer with the lead. Main checkout always runs at Home."
+          ? "Choose Home to start a doer with the lead."
           : "The lead runs on another server: mission doer runs a doer at home only for now."
         : "";
 
@@ -1297,8 +1303,11 @@ export function NewMission() {
   // a create on its way: no second Start, and no reset when the dialog opens again
   const going = useData(making, (now) => now !== null && now.step !== "ready" && !now.failed);
   const check = useRun(checkLead);
-  const pick = useData(making, (now) => now?.pick);
-  const refused = useData(making, (now) => now?.step === "new" && now.failed);
+  // Keep the uncontrolled fields mounted until creation is confirmed or uncertain.
+  const pick = useData(making, (now) =>
+    now?.step === "new" && !now.failed ? undefined : now?.pick,
+  );
+  const uncertain = useData(making, (now) => Boolean(now?.pick && now.step === "new" && now.failed));
   const retry = useRun(resumeDoer);
   const pending = useData(making, (now) => now?.finish);
   const action = useData(making, (now) => {
@@ -1340,7 +1349,7 @@ export function NewMission() {
         form="new-mission"
         title="New mission"
         description="A lead will draft the mission page and ask you to review it."
-        disabled={Boolean(pick && refused)}
+        disabled={uncertain}
         action={action}
         busy={busy}
       >
@@ -1349,7 +1358,7 @@ export function NewMission() {
             id="new-mission"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!busy && !refused) {
+              if (!busy && !uncertain) {
                 check.run({ input: { project: pick.project, slug: pick.slug } });
               }
             }}
@@ -1359,6 +1368,11 @@ export function NewMission() {
             </p>
             <p className="max-h-24 overflow-auto whitespace-pre-wrap">{pick.goal}</p>
             <p role="status">{pick.name ? "Lead on " + pick.name : "Least busy server"}</p>
+            {uncertain ? (
+              <p>
+                Close and check the menu before trying again. Choose “Put it away” to start a new mission.
+              </p>
+            ) : null}
             <MakingSteps />
           </form>
         ) : pending ? (

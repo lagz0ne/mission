@@ -27,6 +27,7 @@ import {
   making,
   newDraft,
   newMission,
+  newRefused,
   pickNewHost,
   openAnyway,
   setNewOpen,
@@ -182,7 +183,16 @@ const api = board.api({
           `${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}${flags}${input.least ? " automatic" : ""}`,
         );
 
-        if (input.least && input.slug !== "boom") {
+        if (input.slug === "auto-taken") {
+          return {
+            kind: "ran",
+            code: 1,
+            err: "",
+            out: 'mission/auto-taken has a lead: abc1234 (idle) in workspace "Roadmap".\nTalk to it: mission send mission/auto-taken "...". Do not start a second lead.\n',
+          } as const;
+        }
+        if (input.slug === "boom") throw new Error("the server fell over");
+        if (input.least) {
           return {
             kind: "ran",
             code: 0,
@@ -190,7 +200,6 @@ const api = board.api({
             err: "host: Wrong server (progress only)",
           } as const;
         }
-        if (input.slug === "boom") throw new Error("the server fell over");
         const answer: Ran = { kind: "ran", code: 0, out: "lead-9\n", err: "Using workspace w1\n" };
         if (!input.slug.startsWith("held-")) return answer;
         return new Promise<Ran>((done) => held.set(input.slug, done));
@@ -318,7 +327,7 @@ const button = (name: string) =>
     (one) => one.textContent?.trim() === name,
   );
 
-const click = async (one: HTMLElement | undefined) => {
+const click = async (one: HTMLElement | null | undefined) => {
   if (!one) throw new Error("nothing to click");
   await act(async () => one.click());
 };
@@ -1392,7 +1401,9 @@ test("least busy server keeps the brief when the command reply is lost and never
     await userEvent.keyboard("Remember this goal");
 
     await click(button("Start"));
-    await expect.poll(() => dialog()?.textContent).toContain("The server did not confirm creation.");
+    await expect
+      .poll(() => dialog()?.textContent)
+      .toContain("The server did not confirm creation.");
     expect(dialog()?.textContent).toContain("Remember this goal");
 
     expect(button("Start")).toBeUndefined();
@@ -1404,6 +1415,11 @@ test("least busy server keeps the brief when the command reply is lost and never
       slug: "boom",
       goal: "Remember this goal",
     });
+
+    expect(dialog()?.textContent).toContain("Close and check the menu");
+    await click(button("Put it away"));
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+
     expect(asked.length).toBe(count + 1);
   } finally {
     await act(async () => page.unmount());
@@ -1454,6 +1470,97 @@ test("least busy server never substitutes a different lead while the board catch
 
     expect(router.state.location.pathname).toBe("/");
     expect(asked.length).toBe(count + 1);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("least busy server returns a refused mission to the filled form for a corrected Start", async () => {
+  const { server, tab, router, element, page, fake } = await mount();
+  const count = asked.length;
+  try {
+    await automatic(element);
+    const hint = () => form()?.querySelector('[name="where"]')?.closest("fieldset")?.innerText;
+    const choice = (value: string) =>
+      form()?.querySelector<HTMLInputElement>('[name="where"][value="' + value + '"]');
+    const words = "Main checkout always runs at Home.";
+
+    expect(dialog()?.innerText).not.toContain(words);
+    await click(choice("main"));
+    expect(hint()).toContain(words);
+    await click(choice("worktree"));
+    expect(hint()).not.toContain(words);
+
+    await click(choice("main"));
+    await fill(form(), "auto-taken", "Keep the brief");
+    await expect.poll(() => dialog()?.textContent).toContain("mission/auto-taken has a lead:");
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+
+    const field = (name: string) =>
+      form()?.querySelector<HTMLInputElement>('[name="' + name + '"]');
+    expect(field("slug")?.value).toBe("auto-taken");
+    expect(field("goal")?.value).toBe("Keep the brief");
+    expect(choice("main")?.checked).toBe(true);
+    expect(hint()).toContain(words);
+
+    field("slug")?.select();
+    await userEvent.keyboard("auto-corrected");
+    await click(button("Start"));
+    await expect.poll(() => dialog()?.textContent).toContain("Lead on Home");
+
+    server.controller(missions).set(row("auto-corrected"));
+    fake.tell({ kind: "upsert", entry: lead("auto-corrected") });
+    await expect.poll(() => router.state.location.pathname).toBe("/m/mission/auto-corrected");
+    expect(asked.slice(count)).toEqual([
+      'new mission/auto-taken "Keep the brief" --main automatic',
+      'new mission/auto-corrected "Keep the brief" --main automatic',
+    ]);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("only complete mission new preflight refusals for this request allow another Start", async () => {
+  const { server, tab, element, page } = await mount();
+  const check = (err: string, out = "") =>
+    tab.run(newRefused, {
+      input: {
+        project: "mission",
+        slug: "fresh",
+        result: { kind: "ran", code: 1, err, out },
+      },
+    });
+  try {
+    expect(check("mission: unknown project: mission\n")).toBe(true);
+    expect(
+      check("mission: mission/fresh is a name of mission/app (names.json). Pick another name."),
+    ).toBe(true);
+    expect(
+      check("mission: fresh is a mission of elsewhere, not mission. Use: elsewhere/fresh"),
+    ).toBe(true);
+    expect(
+      check(
+        "mission: another start of mission/fresh runs now. Wait a minute, then: mission status mission/fresh",
+      ),
+    ).toBe(true);
+
+    const held =
+      "mission/fresh has a lead on host Build Mac: abc1234. Its lead may be live there, also when that host is offline.";
+    const advice =
+      'Talk to it: mission send mission/fresh "...". Or retire it: mission retire mission/fresh. Do not start a second lead.';
+    expect(check("", held + "\n" + advice)).toBe(true);
+    expect(check("", held)).toBe(false);
+
+    expect(check("mission: unknown project: elsewhere")).toBe(false);
+    expect(check("mission: unknown project: mission", "started")).toBe(false);
+    expect(check("mission: unknown project: mission\nmore")).toBe(false);
+    expect(check("mission: could not tag the lead")).toBe(false);
   } finally {
     await act(async () => page.unmount());
     element.remove();

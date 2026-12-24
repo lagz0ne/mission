@@ -307,7 +307,7 @@ const runNew = operation({
       life.run({ input: { ...input, command: "new" } }).catch((error: unknown) => ({
         kind: "failed" as const,
         why: input.least
-          ? "The server did not confirm creation. Check the menu for this mission before starting another."
+          ? "The server did not confirm creation."
           : `mission new did not run: ${error instanceof Error ? error.message : String(error)}`,
       })),
       clock.sleep(newMs, late.signal).then(
@@ -771,6 +771,79 @@ export const checkLead = operation({
   },
 });
 
+/** Like the doer preflight, accept only complete refusals before any launch.
+ * lead.taken writes pairs to stdout. Die writes one diagnostic to stderr. */
+export const newRefused = operation({
+  label: "board.newRefused",
+  input: z.object({ project: z.string(), slug: z.string(), result: ran }),
+  run: (_, { input: { project, slug, result } }) => {
+    const key = `${project}/${slug}`;
+    const held = (line: string, advice?: string) => {
+      const local = /^(\S+) has a lead: [\w-]{1,7} \([\w-]+\) in workspace ".*"\.$/.exec(line);
+      if (local) {
+        return (
+          local[1] === key &&
+          advice === `Talk to it: mission send ${key} "...". Do not start a second lead.`
+        );
+      }
+      const far =
+        /^(\S+) has a lead on host .+: [\w-]{1,7}\. Its lead may be live there, also when that host is offline\.$/.exec(
+          line,
+        );
+      if (far) {
+        return (
+          far[1] === key &&
+          advice ===
+            `Talk to it: mission send ${key} "...". Or retire it: mission retire ${key}. Do not start a second lead.`
+        );
+      }
+
+      const parked =
+        /^(\S+) has a lead on host (.+) that a retire could not archive: [\w-]{1,7}\.$/.exec(line);
+      return (
+        parked?.[1] === key &&
+        advice ===
+          `Run mission retire ${key} when host ${parked[2]} answers: it archives it there. Do not start a second lead.`
+      );
+    };
+    const guard = (line: string) => {
+      if (
+        [
+          "mission: give the goal",
+          "mission: give the host after --host",
+          `mission: unknown project: ${project}`,
+          `mission: another start of ${key} runs now. Wait a minute, then: mission status ${key}`,
+          `mission: ${key} works in a worktree, its ledger says; --main does not move it`,
+        ].includes(line)
+      ) {
+        return true;
+      }
+      const alias =
+        /^mission: (\S+) is a name of [\w.-]+\/[\w.-]+ \(names\.json\)\. Pick another name\.$/.exec(
+          line,
+        );
+      if (alias) return alias[1] === key;
+
+      const other = /^mission: (\S+) is a mission of (\S+), not (\S+)\. Use: \2\/\1$/.exec(line);
+      if (other) return other[1] === slug && other[3] === project;
+      return /^mission: unknown flag: --.+ \(new takes --main, --long and --host\)$/.test(line);
+    };
+
+    if (result.kind === "failed") {
+      return (
+        slug === "reporter" && result.why === "The reporter name is reserved for Project chat."
+      );
+    }
+    if (result.code !== 1) return false;
+    const out = result.out.trim();
+    if (!out) return guard(result.err.trim());
+    if (result.err.trim()) return false;
+
+    const lines = out.split(/\r?\n/);
+    return lines.every((line, i) => i % 2 === 1 || held(line, lines[i + 1]));
+  },
+});
+
 /**
  * Runs `mission new`, and says what it said with the mission it made; then waits until it is ready (waitReady).
  * Anything that throws on the way fails the step it was on, with what happened, so Start comes back.
@@ -783,6 +856,7 @@ export const newMission = operation({
     agents: agents.controller,
     far: bridge.live.farLeads.where({}),
     runNew,
+    newRefused,
     checkLead,
     stepTo,
     waitReady,
@@ -790,7 +864,7 @@ export const newMission = operation({
     draft: newDraft.controller,
   },
   run: async (
-    { making, agents, far, runNew, checkLead, stepTo, waitReady, failWords, draft },
+    { making, agents, far, runNew, newRefused, checkLead, stepTo, waitReady, failWords, draft },
     { input, clock },
   ) => {
     // the scratch chat it is for stays here: mission new is asked only for the mission
@@ -822,7 +896,14 @@ export const newMission = operation({
       ...setup(),
     });
 
-    // mission new made the mission: a throw after that says it is there, and where to find it
+    const refused = (result: Ran) => {
+      if (asking.least && newRefused.run({ input: { project, slug, result } })) {
+        making.update((now) => (now ? { ...now, pick: undefined } : now));
+      }
+      stepTo.run({ input: { project, slug, step: "new", failed: true, said: result } });
+    };
+
+    // A throw after creation says the mission is there, and where to find it.
     let made = false;
     const failed = (error: unknown) => {
       const what = error instanceof Error ? error.message : String(error);
@@ -838,7 +919,7 @@ export const newMission = operation({
       const sent = draft.get();
       const told = await runNew.run({ input: asking });
       if (told.kind !== "ran" || told.code !== 0) {
-        stepTo.run({ input: { project, slug, step: "new", failed: true, said: told } });
+        refused(told);
         return { ...told, project, slug };
       }
 
