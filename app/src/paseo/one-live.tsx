@@ -15,6 +15,7 @@ import type { FarHost, FarLead } from "./far";
 import { hostRead } from "./lead-of";
 import { Reading, ReadAccounts, vendors } from "./one-read";
 import { Vendor } from "./one-service";
+import { models } from "./tune";
 
 const row = "flex min-h-12 items-center gap-3 px-4 py-2.5 text-sm";
 const icon = "size-5 shrink-0 text-muted-foreground";
@@ -140,6 +141,34 @@ export function OneLive({ book }: { book: LoginsRead | undefined }) {
 
 type Assignment = MissionUses["missions"][number]["agents"][number];
 
+/**
+ * A model by the name the New mission list gives it ("Opus 5.6"): the label of a model list read, else one made from a
+ * Claude id ("claude-opus-5-6"), else the id as it is.
+ */
+const modelName = resource({
+  label: "missions.uses.modelName",
+  factory: () => (id: string | null, listed: string | undefined) => {
+    const claude = /^claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?$/.exec(id ?? "");
+    if (listed || !claude) return listed ?? id ?? "";
+
+    const [, family = "", major, minor] = claude;
+    return family.charAt(0).toUpperCase() + family.slice(1) + " " + major + "." + minor;
+  },
+});
+
+function Model({ id }: { id: string | null }) {
+  const name = useResource(modelName);
+  const listed = useData(models, (all) =>
+    id
+      ? Object.values(all)
+          .flat()
+          .find((one) => one.id === id)?.label
+      : undefined,
+  );
+  const shown = name(id, listed);
+  return shown ? <span className={"block " + quiet}>{shown}</span> : null;
+}
+
 function Role({ agent, label, last }: { agent: Assignment; label: string; last: boolean }) {
   const vendor = vendors[agent.service] ?? agent.service;
   const name = (
@@ -147,9 +176,8 @@ function Role({ agent, label, last }: { agent: Assignment; label: string; last: 
       <span className="block font-medium">
         {label} · {vendor}
       </span>
-      <span className={quiet}>
-        {[agent.login ?? "Login not known", agent.model].filter(Boolean).join(" · ")}
-      </span>
+      <span className={"block " + quiet}>{agent.login ?? "Login not known"}</span>
+      <Model id={agent.model} />
     </>
   );
   const room = agent.room;

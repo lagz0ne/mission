@@ -1,9 +1,20 @@
+import { resource } from "@tinkered/core";
+import { useResource } from "@tinkered/react";
 import { useRef, type ReactNode } from "react";
 
-import type { LoginRoom, LoginBook } from "./account-contract";
+import type { Login, LoginRoom, LoginBook } from "./account-contract";
 import { Service } from "./one-service";
 
 export const vendors: Record<string, string> = { claude: "Claude", codex: "Codex" };
+
+// The day and time a window comes back, in the viewer's own time zone: "Dec 26, 00:00".
+const backAt = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
 
 // Age in place like the sample, even when the tab was left open. A reset
 // without another observation never makes the balance look freshly measured.
@@ -47,10 +58,15 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
                     ? Math.round(minutes / 60) + " h ago"
                     : Math.round(minutes / 1440) + " d ago";
             };
+            // out or under 10%: when it comes back, in place of the reading's age
+            const back = (now: number) => {
+              const at = Date.parse(resetsAt);
+              return left < 10 && at > now ? "Back " + backAt.format(at) : "";
+            };
             const tick = () => {
               const now = Date.now();
               const minutes = Math.floor((now - read) / 60_000);
-              node.textContent = age(now);
+              node.textContent = back(now) || age(now);
               number.textContent = minutes < 0 ? "Not known" : Math.round(left) + "% left";
               number.classList.toggle(
                 "opacity-60",
@@ -77,21 +93,59 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
 
 type Row = { key: string; content: ReactNode };
 
+/**
+ * Only the essentials (the human, 12-24: "clean clutter ... keep only essentials"): an account shows when it has a
+ * sign-in, a reading or work that uses it (a lead, a doer, a Project chat), or when it failed to sign in. The others
+ * stay under Manage accounts. Each is named by its own label, else its service and machine: "Claude on Loft".
+ */
+const accountRows = resource({
+  label: "accounts.one.rows",
+  factory: () => ({
+    essential: (one: Login) => {
+      const signedIn = one.places.some((place) => place.signInLabel || place.signedIn === true);
+      const reading = one.room.source !== "none" && one.room.left !== null;
+      const used = one.places.some((place) => place.leads > 0 || place.chats > 0);
+      const failed =
+        Boolean(one.room.failed) ||
+        one.places.some((place) => place.signedIn === false || place.check?.ok === false);
+      return signedIn || reading || used || failed;
+    },
+    nameOf: (one: Login, vendor: string) => {
+      const own =
+        one.places.find((place) => place.signInLabel)?.signInLabel ||
+        one.places.find((place) => place.profileLabel)?.profileLabel;
+      const machines = [...new Set(one.places.map((place) => place.serverName))];
+      return own || vendor + " on " + machines.join(", ");
+    },
+  }),
+});
+
 export function ReadAccounts({ book }: { book: LoginBook }) {
-  const rows = Map.groupBy(book.logins, (one) => one.harness);
-  const services = [...rows].map(([harness, logins]) => ({
-    vendor: vendors[harness] ?? harness,
-    accounts: logins
+  const { essential, nameOf } = useResource(accountRows);
+  const rows = Map.groupBy(book.logins.filter(essential), (one) => one.harness);
+  const services = [...rows].map(([harness, logins]) => {
+    const vendor = vendors[harness] ?? harness;
+    const named = logins
       .sort((a, b) => (b.room.left ?? -1) - (a.room.left ?? -1))
-      .map((one, i): Row => {
-        const name =
-          one.places.find((place) => place.signInLabel)?.signInLabel ||
-          (one.kind !== "subscription" &&
-            one.places.find((place) => place.profileLabel)?.profileLabel) ||
-          (one.kind === "token" ? "Token " : "Account ") + (i + 1);
-        return { key: one.key, content: <Reading room={one.room} name={name} /> };
+      .map((one) => ({ one, name: nameOf(one, vendor) }));
+    // two logins not proven the same keep two rows: the second of a name gets its number
+    const seen = new Map<string, number>();
+    return {
+      vendor,
+      accounts: named.map(({ one, name }): Row => {
+        const count = (seen.get(name) ?? 0) + 1;
+        seen.set(name, count);
+        const shown = count > 1 ? name + " (" + count + ")" : name;
+
+        // a sign-in that Paseo says expired or was refused asks for a new sign-in, as a failed reading does
+        const refused = !one.room.failed && one.places.some((place) => place.signedIn === false);
+        const room = refused
+          ? { ...one.room, failed: { why: "expired", at: one.room.at } }
+          : one.room;
+        return { key: one.key, content: <Reading room={room} name={shown} /> };
       }),
-  }));
+    };
+  });
   if (book.github?.length) {
     services.push({
       vendor: "GitHub",
