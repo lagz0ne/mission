@@ -50,6 +50,7 @@ export type Making = {
   revision?: number;
   deliveryFailed?: boolean;
   pick?: {
+    home?: boolean;
     project: string;
     slug: string;
     goal: string;
@@ -241,7 +242,7 @@ export const waitStep = operation({
 
 /**
  * Runs `mission new` and says what it said; a call that breaks, or no answer in newMs (past the server's cap), is a
- * failed run too, so Start comes back.
+ * failed run too, with creation unconfirmed.
  */
 const runNew = operation({
   label: "board.runNew",
@@ -254,7 +255,7 @@ const runNew = operation({
       if (!missionRun.safeParse(command).success) {
         return `mission new did not run: ${error instanceof Error ? error.message : String(error)}`;
       }
-      return "The server did not confirm creation. The mission may exist: look in the menu first. A second Start with the same name is refused if it does.";
+      return "The server did not confirm creation. The mission may exist: look in the menu first.";
     };
 
     const late = new AbortController();
@@ -265,7 +266,7 @@ const runNew = operation({
       clock.sleep(newMs, late.signal).then(
         () => ({
           kind: "failed" as const,
-          why: `The server gave no answer after ${newMs / 1000} s. mission new may have run all the same: the menu shows the mission once its lead writes its first line, which can take a minute, and a second Start says the slug is taken if it ran.`,
+          why: `The server gave no answer after ${newMs / 1000} s. mission new may have run all the same: the menu shows the mission once its lead writes its first line, which can take a minute.`,
         }),
         () => ({ kind: "failed" as const, why: "" }),
       ),
@@ -930,7 +931,7 @@ export const checkLead = operation({
 });
 
 /** Like the doer preflight, accept only complete refusals before any launch.
- * lead.taken writes pairs to stdout. Die writes one diagnostic to stderr. */
+ * lead.taken writes pairs to stdout. Worktree creation and tagging failures print two lines to stderr. */
 export const newRefused = operation({
   label: "board.newRefused",
   input: z.object({ project: z.string(), slug: z.string(), result: ran }),
@@ -964,6 +965,42 @@ export const newRefused = operation({
           `Run mission retire ${key} when host ${parked[2]} answers: it archives it there. Do not start a second lead.`
       );
     };
+    // agents.wsFind and lead.worktree run before spawnLead. Never match only the last line.
+    const workspace = (line: string) => {
+      const many = /^mission: (\S+) has ([1-9]\d*) workspaces: (.+)\. Run: mission doctor$/.exec(
+        line,
+      );
+      if (many) {
+        const rows = (many[3] ?? "").split(/(?<=\)), /);
+        return (
+          many[1] === key &&
+          rows.length > 1 &&
+          rows.length === Number(many[2]) &&
+          rows.every((row) => /^.* \([\w.-]+\)$/.test(row))
+        );
+      }
+
+      const existing =
+        /^mission: (\S+) has a workspace already: ".*" \(([\w.-]+)\) in .+\. A worktree needs a workspace of its own\. Archive that one when nothing in it is needed \(paseo workspace archive \2; for a worktree this deletes its folder\), then start again\.$/.exec(
+          line,
+        );
+      return existing?.[1] === key;
+    };
+    const worktree = (line: string) => {
+      const occupied =
+        /^mission: the worktree .+ on m-([\w.-]+) has the workspace of ([\w.-]+\/[\w.-]+)\. Retire that, or move the worktree, then start again\.$/.exec(
+          line,
+        );
+      if (occupied) return occupied[1] === slug && occupied[2] !== key;
+
+      const make = /^Error: .+\r?\nmission: could not make the worktree of (\S+)$/.exec(line);
+      const tag =
+        /^mission-meta: .+\r?\nmission: could not tag workspace [\w.-]+ of .+ with (\S+)\. Start again: it takes that worktree\.$/.exec(
+          line,
+        );
+      return make?.[1] === key || tag?.[1] === key;
+    };
+
     const guard = (line: string) => {
       if (
         [
@@ -976,6 +1013,11 @@ export const newRefused = operation({
       ) {
         return true;
       }
+      const linked =
+        /^mission: (\S+) reaches the ledger of ([\w.-]+\/[\w.-]+)\. Give its exact name: \2$/.exec(
+          line,
+        );
+      if (linked) return linked[1] === key;
       const alias =
         /^mission: (\S+) is a name of [\w.-]+\/[\w.-]+ \(names\.json\)\. Pick another name\.$/.exec(
           line,
@@ -994,9 +1036,10 @@ export const newRefused = operation({
       );
     }
     if (result.code !== 1) return false;
-    const out = result.out.trim();
-    if (!out) return guard(result.err.trim());
-    if (result.err.trim()) return false;
+    const preflight = (line: string) => guard(line) || workspace(line) || worktree(line);
+    const out = result.out.replace(/\r?\n$/, "");
+    if (!out) return preflight(result.err.replace(/\r?\n$/, ""));
+    if (result.err) return false;
 
     const lines = out.split(/\r?\n/);
     return lines.every((line, i) => i % 2 === 1 || held(line, lines[i + 1]));
@@ -1053,11 +1096,13 @@ export const newMission = operation({
     });
 
     const refused = (result: Ran) => {
-      // Even without a doer, a named host may have launched before its reply was lost.
-      if (asking.least || asking.host) {
-        const pick = newRefused.run({ input: { project, slug, result } }) ? undefined : pending;
-        making.update((now) => (now ? { ...now, pick } : now));
-      }
+      // Home can still be registering the first lead after the command releases its lock.
+      const local = !missionRun.safeParse({ ...asking, command: "new" }).success;
+      const pick =
+        local || newRefused.run({ input: { project, slug, result } })
+          ? undefined
+          : { ...pending, home: !asking.least && !asking.host };
+      making.update((now) => (now ? { ...now, pick } : now));
       stepTo.run({ input: { project, slug, step: "new", failed: true, said: result } });
     };
 

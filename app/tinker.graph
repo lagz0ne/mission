@@ -161,8 +161,8 @@ board.makeDoer exits{value} faults{decode,encode,failed,invalid,link,missing,ref
 board.makeDoerArgs exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& .filter} own{1} depth{1} reach{0} weight{1}
 board.makeStep exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{board.completeDraft} uses{} tree{|| if fn(&&) if(board.completeDraft) ?: ?: ??} own{6} depth{3} reach{1} weight{11}
 board.makeWait exits{let go,seen} faults{} reads{?,board.making.get,board.missions.where,paseo.agents.get,paseo.live.farLeads.where} writes{?,board.making.set} calls{} uses{} tree{Promise(fn(?:(.filter(&&) .map)) fn(&& ?:(.find(&&) .some(&&)) fn(?:) ?:(?:) || if .forEach) for(if) .then(&& if) .then)} own{34} depth{4} reach{0} weight{34}
-board.newMission exits{failed,ran} faults{} reads{board.making.get,board.newDraft.get,paseo.live.farLeads.where} writes{board.making.set,board.making.update} calls{board.checkLead,board.failWords,board.makeStep,board.newRefused,board.runNew,board.waitReady} uses{board.makeRoster} tree{if .map fn(|| &&) ?: fn(|| if(board.newRefused ?: .update(?:)) board.makeStep) fn(?: ?? board.failWords board.makeStep) board.runNew || if if(board.makeStep board.checkLead) board.waitReady catch} own{20} depth{5} reach{18} weight{368}
-board.newRefused exits{value} faults{} reads{} writes{} calls{} uses{} tree{fn(if(&&) if(&&) &&) fn(if if if(&&)) if(if &&) if if if .every(||)} own{22} depth{2} reach{0} weight{22}
+board.newMission exits{failed,ran} faults{} reads{board.making.get,board.newDraft.get,paseo.live.farLeads.where} writes{board.making.set,board.making.update} calls{board.checkLead,board.failWords,board.makeStep,board.newRefused,board.runNew,board.waitReady} uses{board.makeRoster} tree{if .map fn(|| &&) ?: fn(||(board.newRefused) ?:(&&) .update(?:) board.makeStep) fn(?: ?? board.failWords board.makeStep) board.runNew || if if(board.makeStep board.checkLead) board.waitReady catch} own{17} depth{5} reach{18} weight{367}
+board.newRefused exits{value} faults{} reads{} writes{} calls{} uses{} tree{fn(if(&&) if(&&) &&) fn(if(?? &&(.every))) fn(if(&&) ||) fn(if if if if(&&)) if(if &&) if fn(||) if if .every(||)} own{32} depth{3} reach{0} weight{32}
 board.openAnyway exits{value} faults{} reads{} writes{board.making.set,board.newOpen.set} calls{board.completeDraft} uses{} tree{board.completeDraft} own{0} depth{2} reach{1} weight{3}
 board.order.kept exits{value} faults{} reads{board.order.get} writes{board.order.set} calls{} uses{board.order.file} tree{?:(.then .catch) if} own{2} depth{2} reach{0} weight{2}
 board.order.moveMission exits{value} faults{?} reads{?,board.order.get} writes{} calls{?} uses{board.order.view} tree{.map ?? .filter .map ?} own{0} depth{1} reach{0} weight{0}
@@ -1039,4 +1039,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3563}
-outside tests files{233} lines{53239}
+outside tests files{233} lines{53316}

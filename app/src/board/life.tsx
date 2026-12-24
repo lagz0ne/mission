@@ -1390,7 +1390,9 @@ export function NewMission() {
     now?.finish || (now?.step === "new" && !now.failed) ? undefined : now?.pick,
   );
   const destination = () =>
-    pick?.name ? "Lead on " + pick.name : (pick?.server ?? "Least busy server");
+    pick?.name
+      ? "Lead on " + pick.name
+      : (pick?.server ?? (pick?.home ? "Home" : "Least busy server"));
   const uncertain = useData(making, (now) =>
     Boolean(now?.deliveryFailed || (now?.pick && now.step === "new" && now.failed)),
   );
@@ -1453,7 +1455,12 @@ export function NewMission() {
             <p className="font-medium">
               {pick.project}/{pick.slug}
             </p>
-            <p className="max-h-24 overflow-auto whitespace-pre-wrap">{pick.goal}</p>
+            <p
+              data-submitted-goal
+              className="max-h-24 overflow-auto whitespace-pre-wrap select-text"
+            >
+              {pick.goal}
+            </p>
             <p role="status">{destination()}</p>
             {uncertain ? (
               <p>
