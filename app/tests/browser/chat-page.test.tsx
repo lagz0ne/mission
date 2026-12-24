@@ -1,6 +1,8 @@
-import { use, useDeferredValue } from "react";
+import { Suspense, use } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vite-plus/test";
+
+import { usePainted } from "@/components/use-painted";
 
 import { chatPage } from "./chat-page";
 
@@ -15,13 +17,22 @@ test("a chat's newest rows can paint for several frames before its deferred firs
     host.remove();
   });
 
+  // as ChatRows draws them: the newest first, the earlier ones after a paint, in their own Suspense
+  function Earlier() {
+    use(history.promise);
+    return <div data-at="541">First</div>;
+  }
+
   function Rows() {
-    const ready = useDeferredValue(true, false);
-    if (ready) use(history.promise);
+    const ready = usePainted();
 
     return (
       <div data-chat-column>
-        {ready && <div data-at="541">First</div>}
+        {ready && (
+          <Suspense fallback={null}>
+            <Earlier />
+          </Suspense>
+        )}
         <div data-at="600">Newest</div>
       </div>
     );
