@@ -365,7 +365,12 @@ export const markTerminal = operation({
   },
 });
 
-type Replay = { rows: number; cols: number; parts: Uint8Array[]; length: number };
+type Replay = {
+  rows: number;
+  cols: number;
+  parts: Uint8Array[];
+  grid?: { rows: number; cols: number };
+};
 
 /**
  * A terminal drawn in a box: its screen as the daemon replays it, then live; keys go to it, and its size when the box
@@ -532,11 +537,12 @@ export const terminalKit = resource({
         const { signal } = quit;
         let pending: ReturnType<typeof setTimeout> | undefined;
         let loaded = false;
+        let painting = false;
         let previous: { rows: number; cols: number } | undefined;
         const visible = () => !document.hidden && box.clientWidth && box.clientHeight;
         const measure = () => (visible() ? fitter.proposeDimensions() : undefined);
         const resize = (intent: "claim" | "update") => {
-          if (!previous || signal.aborted || document.hidden) return;
+          if (!previous || signal.aborted) return;
           const next = measure();
           if (!next) return;
 
@@ -545,7 +551,7 @@ export const terminalKit = resource({
           }
 
           previous = next;
-          screen.resize(next.cols, next.rows);
+          if (!painting) screen.resize(next.cols, next.rows);
           void typeTerminal.run({
             input: { terminal, server, viewer, message: { type: "resize", ...next, intent } },
           });
@@ -602,35 +608,39 @@ export const terminalKit = resource({
             if (!signal.aborted) void markTerminal.run({ input: { terminal, state } });
           });
         }
+        const holdRows = () => {
+          const rowsNode = screen.element?.querySelector(".xterm-rows");
+          const old = rowsNode?.cloneNode(true);
+          if (old instanceof HTMLElement) {
+            old.style.position = "absolute";
+            old.style.zIndex = "1";
+            old.style.backgroundColor = look.backgroundColor;
+            old.style.pointerEvents = "none";
+            rowsNode?.before(old);
+          }
+          return old;
+        };
         /** Apply the replay dimensions locally, without echoing the daemon's own size back to it. */
         const paintReplay = async (replay: Replay, first: boolean) => {
-          const { rows, cols, parts, length } = replay;
-          const frame = new Uint8Array(length);
-          let at = 0;
-          for (const part of parts) {
-            frame.set(part, at);
-            at += part.length;
-          }
-
+          const { rows, cols, parts } = replay;
+          painting = true;
           // Drain earlier writes before changing the grid. xterm clears the DOM on
           // resize, so hold just the visible rows until the replacement is painted.
           await new Promise<void>((done) => {
             screen.write("", () => {
               if (signal.aborted) return done();
 
-              const rowsNode = screen.element?.querySelector(".xterm-rows");
-              const old = first ? null : rowsNode?.cloneNode(true);
-              if (old instanceof HTMLElement) {
-                old.style.position = "absolute";
-                old.style.zIndex = "1";
-                old.style.backgroundColor = look.backgroundColor;
-                old.style.pointerEvents = "none";
-                rowsNode?.before(old);
-              }
-
+              const old = first ? null : holdRows();
               if (!first) screen.reset();
               screen.resize(cols, rows);
-              screen.write(frame, () => {
+              // Keep xterm's time slicing between chunks, even with a full scrollback.
+              for (const part of parts) screen.write(part);
+              screen.write("", () => {
+                painting = false;
+                // A tap or keyboard change during replay has already resized the PTY.
+                if (!signal.aborted && previous && previous !== replay.grid) {
+                  screen.resize(previous.cols, previous.rows);
+                }
                 if (old instanceof HTMLElement && !signal.aborted) {
                   const painted = screen.onRender(() => {
                     painted.dispose();
@@ -653,40 +663,42 @@ export const terminalKit = resource({
           let first = true;
 
           const output = (seen: TermSeen) => {
-            if (seen.kind === "end") {
-              void markTerminal.run({ input: { terminal, state: seen.error ?? "exited" } });
-            }
             if (seen.kind === "begin") {
               replay = {
                 rows: seen.rows || screen.rows,
                 cols: seen.cols || screen.cols,
                 parts: [],
-                length: 0,
+                grid: previous,
               };
             }
             if (seen.kind === "data") {
               const bytes = Uint8Array.from(atob(seen.data), (one) => one.charCodeAt(0));
               if (replay) {
                 replay.parts.push(bytes);
-                replay.length += bytes.length;
               } else screen.write(bytes);
+            }
+          };
+
+          const finish = async (seen: Extract<TermSeen, { kind: "ready" | "end" }>) => {
+            if (replay && (seen.kind === "ready" || replay.parts.length)) {
+              await paintReplay(replay, first);
+              if (signal.aborted) return;
+            }
+
+            replay = undefined;
+            if (seen.kind === "end") {
+              void markTerminal.run({ input: { terminal, state: seen.error ?? "exited" } });
+            } else {
+              void markTerminal.run({ input: { terminal, state: "live" } });
+              if (first) screen.focus();
+              first = false;
             }
           };
 
           for await (const seen of stream) {
             if (signal.aborted) break;
-            output(seen);
-            if (seen.kind === "ready") {
-              if (replay) {
-                await paintReplay(replay, first);
-                replay = undefined;
-                if (signal.aborted) break;
-              }
-
-              void markTerminal.run({ input: { terminal, state: "live" } });
-              if (first) screen.focus();
-              first = false;
-            }
+            if (seen.kind === "ready" || seen.kind === "end") await finish(seen);
+            else output(seen);
           }
         };
         void document.fonts
