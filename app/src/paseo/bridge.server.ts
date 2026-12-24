@@ -11,6 +11,7 @@ import {
   type FileRead,
   type HostRead,
   type HostSeen,
+  humanMessagePrefix,
   type Label,
   labels,
   type Observed,
@@ -27,6 +28,7 @@ import { hostRefusal } from "./host-rule";
 import { farDoers, farLeads, farReach, type FarLead, type FarReach } from "./far";
 import { hostEntries, hostNames } from "./far-names.server";
 import { daemonEnv, otherDaemon, ownDaemon, textOf } from "./own.server";
+import { peerOf } from "./peer";
 import { paseoApiModule } from "./paseo-api";
 
 // The server's one link to the Paseo daemon. It mirrors the daemon's agents into the live cells the
@@ -506,6 +508,41 @@ export const inputVia = operation({
   },
 });
 
+/** Keep a pasted peer prompt human without changing its text. Like Paseo, mint an id only if none was supplied. */
+export const humanSend = resource({
+  label: "paseo.server.humanSend",
+  depends: { peerOf },
+  factory: ({ peerOf }) => {
+    const id = (text: unknown) =>
+      typeof text === "string" && peerOf.fromText(text)
+        ? { messageId: humanMessagePrefix + crypto.randomUUID() }
+        : undefined;
+
+    const positions: Readonly<Record<string, number>> = {
+      sendAgentMessage: 2,
+      switchAgentProvider: 1,
+    };
+    const withId = (raw: object, text: unknown) => {
+      if ("messageId" in raw || "sourceAgentId" in raw) return undefined;
+      return id(text);
+    };
+
+    return {
+      id,
+      args: (method: string, args: readonly unknown[]) => {
+        const at = positions[method];
+        if (!at) return args;
+        const raw = args[at] ?? {};
+        if (typeof raw !== "object") return args;
+
+        const text = at === 2 ? args[1] : "text" in raw ? raw.text : undefined;
+        const mark = withId(raw, text);
+        return mark ? [...args.slice(0, at), { ...raw, ...mark }, ...args.slice(at + 1)] : args;
+      },
+    };
+  },
+});
+
 /**
  * The daemons, through `@getpaseo/client` on the server: home, the one the config's daemon word names; other, the one
  * beside it while both run (null: none). Each connects, and again after a loss, by itself; at each connect the agents
@@ -514,6 +551,7 @@ export const inputVia = operation({
 export const daemonLinks = resource({
   label: "paseo.server.daemons",
   depends: {
+    humanSend,
     url: daemonUrl,
     own: ownDaemon,
     beside: otherDaemon,
@@ -527,7 +565,7 @@ export const daemonLinks = resource({
     timelineVia,
   },
   factory: async (
-    { url, own, beside, textOf, lib, host, paseo, hosts, followVia, inputVia, timelineVia },
+    { humanSend, url, own, beside, textOf, lib, host, paseo, hosts, followVia, inputVia, timelineVia },
     { defer, closing },
   ): Promise<{ home: Link; other: Link | null }> => {
     // Paseo resumes a session by its client id: one id for each server process, so a check or a probe that starts
@@ -763,7 +801,7 @@ export const daemonLinks = resource({
             }
           },
           send: async (agent: string, text: string, server?: string) =>
-            (await self.via(server)).sendAgentMessage(agent, text),
+            (await self.via(server)).sendAgentMessage(agent, text, humanSend.id(text)),
           timeline: async (
             agent: string,
             limit: number,
@@ -791,7 +829,7 @@ export const daemonLinks = resource({
           // A method found by name: the server checked it is one a tab may call (`calls`, `watches`).
           call: async (method: string, args: readonly unknown[], server?: string) => {
             const on = await self.via(server);
-            return Reflect.apply(Reflect.get(on, method), on, args);
+            return Reflect.apply(Reflect.get(on, method), on, humanSend.args(method, args));
           },
           observe: (
             method: string,

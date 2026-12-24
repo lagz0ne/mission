@@ -3,6 +3,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
+import { humanSend } from "@/paseo/bridge.server";
 import type { Line } from "@/paseo/feed";
 import { peerOf } from "@/paseo/peer";
 
@@ -106,4 +107,55 @@ test("the human's own text that only looks like them stays theirs", async () => 
   for (const text of mine) {
     expect({ text, peer: await read(text) }).toEqual({ text, peer: undefined });
   }
+});
+
+test("only copied peer messages get a human id, with the same text and fresh ids for distinct sends", async () => {
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  const send = scope.resolve(humanSend);
+  const reader = scope.resolve(peerOf);
+
+  for (const text of [
+    coord("Done.") + "\n\nIs that correct?",
+    managerUpdate("alpha"),
+    "Mailbox: 1 note (now)\nalpha/app, 4 min ago: Done.\nMy question?",
+    "(from the lead of alpha/app) Done.\nMy question?",
+    "Question from the reporter of alpha (own): Ready?",
+    "From the reporter of alpha (the human's word): OK",
+    '<paseo-message kind="agent-message">Hello</paseo-message>',
+  ]) {
+    expect(reader.of(said(text))?.notes.length).toBeGreaterThan(0);
+    const id = send.id(text)?.messageId;
+    expect(id).toMatch(/^mission-human-/);
+    expect(send.id(text)?.messageId).not.toBe(id);
+    if (!id) throw new Error("missing human id");
+
+    expect(reader.of({ type: "user_message", text, messageId: id })).toBeUndefined();
+    expect(
+      reader.of({ type: "user_message", text, clientMessageId: id, messageId: "u" }),
+    ).toBeUndefined();
+  }
+  expect(send.id("Hello")).toBeUndefined();
+  await scope.close();
+});
+
+test("sending keeps an existing retry id, provenance, queue, images and provider options", async () => {
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  const send = scope.resolve(humanSend);
+  const text = coord("Done.");
+  const options = { activeTurnBehavior: "queue", images: [{ id: "picture" }] };
+  const messageId = expect.stringMatching(/^mission-human-/);
+
+  const marked = send.args("sendAgentMessage", ["a", text, options]);
+  expect(marked).toEqual(["a", text, { ...options, messageId }]);
+  expect(send.args("sendAgentMessage", marked)).toBe(marked);
+  expect(send.args("sendAgentMessage", ["a", text])).toEqual(["a", text, { messageId }]);
+
+  const change = { ...options, provider: "claude", text };
+  expect(send.args("switchAgentProvider", ["a", change])).toEqual(["a", { ...change, messageId }]);
+
+  for (const opt of [{ messageId: "kept" }, { sourceAgentId: "lead" }]) {
+    const args = ["a", text, opt];
+    expect(send.args("sendAgentMessage", args)).toBe(args);
+  }
+  await scope.close();
 });

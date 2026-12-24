@@ -6,9 +6,9 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
+import { bridge } from "@/paseo/bridge";
 import { Composer } from "@/paseo/composer";
 import type { Daemon } from "@/paseo/daemon";
-import { bridge } from "@/paseo/bridge";
 import { deliver, feeds, forget, lines } from "@/paseo/feed";
 
 import { fakeLink, joined } from "./paseo-side";
@@ -34,7 +34,7 @@ const daemon: Daemon = {
  * messages in `chat`, each with its seq, all put there now.
  */
 async function open(o: {
-  chat: { text: string; seq: number }[];
+  chat: { text: string; seq: number; clientMessageId?: string }[];
   lost: boolean;
   shown?: boolean;
   unsent?: boolean;
@@ -64,11 +64,11 @@ async function open(o: {
       reads.push(Date.now());
       return JSON.parse(
         JSON.stringify({
-          entries: o.chat.map(({ text, seq }) => ({
+          entries: o.chat.map(({ text, seq, clientMessageId }) => ({
             seqStart: seq,
             seqEnd: seq,
             timestamp: new Date().toISOString(),
-            item: { type: "user_message", text, messageId: "m" + seq },
+            item: { type: "user_message", text, messageId: "m" + seq, clientMessageId },
           })),
           startCursor: null,
           endCursor: null,
@@ -215,6 +215,22 @@ test("a chat away at a find's place has no mark it can trust: the warning stays"
     await ui.send("continue");
     await expect.poll(() => ui.alert()).toContain("Delivery unconfirmed");
     expect(ui.reads).toHaveLength(0);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("a copied peer message with a human client id confirms delivery after a lost reply", async () => {
+  const text = "(from the lead of alpha/app) Ready? Is this correct?";
+  const ui = await open({
+    chat: [{ text, seq: 6, clientMessageId: "mission-human-test" }],
+    lost: true,
+  });
+  try {
+    await ui.send(text);
+    await expect.poll(() => ui.reads.length).toBeGreaterThan(0);
+    await expect.poll(() => ui.card()).toBeNull();
+    expect(ui.alert()).not.toContain("Delivery unconfirmed");
   } finally {
     await ui.close();
   }

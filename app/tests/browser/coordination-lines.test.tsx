@@ -256,3 +256,32 @@ for (const width of [390, 1400]) {
     await close();
   });
 }
+
+test("a copied coordination followed by my question stays mine, including the sent file", async () => {
+  const { host, emit, close } = await mount(390);
+  try {
+    const text = coord("Build passed.") + "\n\nWhy did this fail on my phone?";
+    await emit(7, {
+      type: "user_message",
+      text,
+      clientMessageId: "mission-human-7",
+      messageId: "u7",
+    });
+    await emit(8, {
+      type: "user_message",
+      text,
+      messageId: "u8",
+      images: [
+        { id: "img", fileName: "proof.png", mimeType: "image/png", path: "/uploads/img", size: 10 },
+      ],
+    });
+
+    await expect.poll(() => host.querySelectorAll("[data-you]").length).toBe(4);
+    expect(
+      [...host.querySelectorAll("[data-you] [data-said]")].slice(-2).map((one) => one.textContent),
+    ).toEqual([text, text]);
+    expect(host.querySelectorAll("[data-you] [data-sent-file]")).toHaveLength(1);
+  } finally {
+    await close();
+  }
+});

@@ -28,6 +28,9 @@ import { farDoers, farLeads, farReach } from "./far";
 // Paseo through Mission's server: the server holds the one daemon connection; a tab reads what it
 // mirrors and calls what it needs. No daemon client in the page for these.
 
+/** Paseo keeps a chat send's client id even when it batches the text with another agent's. */
+export const humanMessagePrefix = "mission-human-";
+
 /** A permission an agent waits on: a tool to allow, a plan to approve, a question to answer, a mode to enter. */
 export type Permit = Awaited<
   ReturnType<DaemonClient["fetchAgents"]>

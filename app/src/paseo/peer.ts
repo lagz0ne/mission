@@ -1,5 +1,6 @@
 import { operation, type Operation, resource } from "@tinkered/core";
 
+import { humanMessagePrefix } from "./contract";
 import type { Line } from "./feed";
 
 // Who sent a chat line that is not the human's own (the human, 12-22: "keep me as 'me' only"). Paseo draws every prompt
@@ -188,14 +189,30 @@ export const peerMail = operation({
 export const peerOf = resource({
   label: "paseo.peerOf",
   depends: { peerCall, peerMail, peerSent },
-  factory: ({ peerCall, peerMail, peerSent }) => ({
-    of: (item: Line["item"]): Peer | undefined => {
-      if (item.type === "tool_call") {
-        return peerCalls.has(item.name) ? { kind: callKinds[item.name] ?? item.name, ...peerCall.run({ input: item }) } : undefined;
-      }
-      if (item.type !== "user_message") return undefined;
+  factory: ({ peerCall, peerMail, peerSent }) => {
+    const fromText = (text: string) =>
+      mailHead.test(text) ? peerMail.run({ input: text }) : peerSent.run({ input: text });
+    const message = (item: Extract<Line["item"], { type: "user_message" }>) => {
+      if (item.clientMessageId?.startsWith(humanMessagePrefix)) return undefined;
+      if (item.messageId?.startsWith(humanMessagePrefix)) return undefined;
 
-      return mailHead.test(item.text) ? peerMail.run({ input: item.text }) : peerSent.run({ input: item.text });
-    },
-  }),
+      // Older sends lack the prefix. Neither coordination command attaches files.
+      if (item.images?.length && sends.some((send) => send.kind === "coordination" && send.shape.test(item.text))) {
+        return undefined;
+      }
+      return fromText(item.text);
+    };
+
+    return {
+      fromText,
+      of: (item: Line["item"]): Peer | undefined => {
+        if (item.type === "tool_call") {
+          return peerCalls.has(item.name)
+            ? { kind: callKinds[item.name] ?? item.name, ...peerCall.run({ input: item }) }
+            : undefined;
+        }
+        return item.type === "user_message" ? message(item) : undefined;
+      },
+    };
+  },
 });
