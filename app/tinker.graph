@@ -95,6 +95,7 @@ accounts.move.switch exits{value} faults{} reads{} writes{} calls{accounts.move.
 accounts.move.tick exits{ticked} faults{} reads{accounts.move.draft.get} writes{accounts.move.draft.set} calls{} uses{} needs{} tables{} tree{fn(?:(?:)) ?? .map .filter} own{5} depth{3} reach{0} weight{5}
 accounts.move.verify exits{value} faults{} reads{} writes{} calls{accounts.agents} uses{} needs{await,clock,given} tables{} tree{for(accounts.agents .some(&&) if)} own{4} depth{3} reach{1} weight{17}
 accounts.one.opens exits{apikey,subscription,token,value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{??(.find .find(.some))} own{0} depth{2} reach{0} weight{0}
+accounts.one.refused exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.flatMap(.filter .map) ??(.find .find)} own{0} depth{2} reach{0} weight{0}
 accounts.pair exits{value} faults{} reads{} writes{} calls{accounts.begin,accounts.verify} uses{accounts.sessions} needs{await,given} tables{} tree{if(accounts.begin) || if if if accounts.verify catch} own{6} depth{3} reach{5} weight{46}
 accounts.pick exits{detail,list} faults{} reads{} writes{accounts.open.set} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 accounts.place.menu exits{closed,open} faults{} reads{} writes{accounts.place.open.set} calls{} uses{} needs{} tables{} tree{?: ?:} own{2} depth{1} reach{0} weight{2}
@@ -931,6 +932,7 @@ view src/paseo/one-account.tsx#Parts reads{paseo.profiles.get} runs{}
 view src/paseo/one-account.tsx#PlacesCard reads{} runs{accounts.place.menu}
 view src/paseo/one-account.tsx#RetireRow reads{} runs{accounts.retire.open}
 view src/paseo/one-account.tsx#Rolling reads{engines.defaults.get} runs{}
+view src/paseo/one-account.tsx#RoomCard reads{accounts.overview.get} runs{}
 view src/paseo/one-account.tsx#SignInRow reads{} runs{accounts.place.menu}
 view src/paseo/one-account.tsx#WorkCard reads{} runs{accounts.move.open}
 view src/paseo/one-live.tsx#Add reads{} runs{accounts.add.open,paseo.profiles.load}
@@ -1143,4 +1145,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{249} lines{59235}
+outside tests files{249} lines{59279}

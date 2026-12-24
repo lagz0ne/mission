@@ -48,7 +48,7 @@ export function OneMore() {
 
 /** The accounts the list does not show; the list's own read comes first, so none shows twice or nowhere. */
 function Others({ logins }: { logins: readonly Login[] }) {
-  const { others, nameOf } = useResource(accountRows);
+  const { others, nameOf, refusedIn } = useResource(accountRows);
   const overview = useData(overviewBook);
   const read = useRun(readLogins);
 
@@ -80,7 +80,12 @@ function Others({ logins }: { logins: readonly Login[] }) {
                     link={{ to: "/accounts/$login", params: { login: one.key } }}
                     mark={<Vendor name={vendor} />}
                   >
-                    {one.room.left === null && !one.room.failed ? (
+                    {refusedIn(one, listed ?? []) ? (
+                      <Reading
+                        room={{ ...one.room, failed: { why: "expired", at: one.room.at } }}
+                        name={name}
+                      />
+                    ) : one.room.left === null && !one.room.failed ? (
                       <RowText name={name} detail={twice.length > 1 ? machine : undefined} />
                     ) : (
                       <Reading room={one.room} name={name} />

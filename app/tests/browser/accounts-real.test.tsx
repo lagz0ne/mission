@@ -223,3 +223,51 @@ test("two rows that open one login: each page shows its own row, and only its ow
     await one.close();
   }
 });
+
+test("one row with a refused place of another login: that login's page and More row ask for the sign-in", async () => {
+  const room = { left: 60, resetsAt: "", source: "usage", at: ago(2) } as const;
+  const row = {
+    ...login(
+      "sub:1a2b3c4d5e6f",
+      "claude",
+      "a@example.com",
+      place("home", "claude", { signInLabel: "a@example.com" }),
+      { room },
+    ),
+  };
+  row.places = [...row.places, place("home", "work", { signedIn: false })];
+  const book: LoginBook = { kind: "read", logins: [row], github: [], servers, note: "" };
+  const managed: LoginBook = {
+    ...book,
+    logins: [
+      login("sub:1a2b3c4d5e6f", "claude", "Claude", place("home", "claude", { signedIn: true })),
+      login("home/work", "claude", "Work", place("home", "work")),
+    ],
+  };
+  const one = await openAccounts({ book, managed });
+  const signIn = () =>
+    [...one.main().querySelectorAll<HTMLElement>("button[data-row]")].find(
+      (each) => each.textContent === "Sign in again",
+    );
+
+  try {
+    await one.atList();
+    await one.tap(one.rowOf("a@example.com"), "left");
+    await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe("a@example.com");
+    await expect.poll(() => one.main().textContent).toContain("60% left");
+    expect(signIn()).toBeUndefined();
+
+    await one.router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => one.main().textContent).toContain("Other accounts");
+    expect(one.rowOf("Work").textContent).toContain("Sign in again");
+
+    await one.tap(one.rowOf("Work"), "left");
+    await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe("Work");
+    await expect.poll(signIn).toBeDefined();
+    await one.tap(signIn()!, "left");
+    await expect.poll(() => document.querySelector("[data-place-sheet]")).not.toBeNull();
+    await one.shut();
+  } finally {
+    await one.close();
+  }
+});

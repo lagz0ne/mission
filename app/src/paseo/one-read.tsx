@@ -122,14 +122,35 @@ export const rowOpens = operation({
 });
 
 /**
+ * The place of a login whose sign-in failed: refused on the login itself, else refused in a list row on a place the
+ * login holds. One row can hold places of two logins of one e-mail: each login says only its own.
+ */
+export const refusedOf = operation({
+  label: "accounts.one.refused",
+  run: (_, { input: { login, rows } }: Operation.Ctx<{ login: Login; rows: readonly Login[] }>) => {
+    const refused = new Set(
+      rows.flatMap((row) =>
+        row.places
+          .filter((place) => place.signedIn === false)
+          .map((place) => place.server + "/" + place.provider),
+      ),
+    );
+    return (
+      login.places.find((place) => place.signedIn === false) ??
+      login.places.find((place) => refused.has(place.server + "/" + place.provider))
+    );
+  },
+});
+
+/**
  * Only the essentials (the human, 12-24: "clean clutter ... keep only essentials"): an account shows when it has a
  * sign-in, a reading or work that uses it (a lead, a doer, a Project chat), or when it failed to sign in. The others
  * stay under Manage accounts. Each is named by its own label, else its service and machine: "Claude on Loft".
  */
 export const accountRows = resource({
   label: "accounts.one.rows",
-  depends: { opens: rowOpens },
-  factory: ({ opens }) => {
+  depends: { opens: rowOpens, refused: refusedOf },
+  factory: ({ opens, refused }) => {
     const rows = {
       essential: (one: Login) => {
         const signedIn = one.places.some((place) => place.signInLabel || place.signedIn === true);
@@ -166,6 +187,9 @@ export const accountRows = resource({
         ]);
         return managed.filter((one) => wanted.has(one) && !opened.has(one));
       },
+      /** a login More lists whose sign-in failed, there or in a list row on a place it holds */
+      refusedIn: (login: Login, overview: readonly Login[]) =>
+        Boolean(refused.run({ input: { login, rows: overview } })),
       /** the service of a lead's provider: a profile ("claude-work") is its login's harness, else its own name */
       serviceOf: (provider: string, logins: readonly Login[]) => {
         const harness =

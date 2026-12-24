@@ -15,7 +15,7 @@ import { RetireDialog } from "./account-retire-dialog";
 import { PlaceSheet, RollingSheet, UseFor } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
 import { Column, group, link, title } from "./one-live";
-import { accountRows, Reading, rowOpens, vendors } from "./one-read";
+import { accountRows, Reading, refusedOf, rowOpens, vendors } from "./one-read";
 import { Row, RowButton, RowEnd, RowOpen, RowText, type RowLink } from "./one-row";
 import { Vendor } from "./one-service";
 import { profileList } from "./profiles";
@@ -107,8 +107,8 @@ const mark = <span aria-hidden="true" className="w-5 shrink-0" />;
  */
 const accountPage = resource({
   label: "accounts.one.page",
-  depends: { opens: rowOpens },
-  factory: ({ opens }) => ({
+  depends: { opens: rowOpens, refused: refusedOf },
+  factory: ({ opens, refused }) => ({
     keyOf: (place: LoginPlace) => place.server + "/" + place.provider,
     /** the login a row opened, by the rule More uses too */
     find: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
@@ -124,25 +124,27 @@ const accountPage = resource({
           overview.find((row) => opens.run({ input: { logins: managed, key: row.key } }) === login))
         : undefined,
     /**
-     * A sign-in that failed (Paseo says it expired or was refused, or a usage read was refused), on the login or on
-     * this page's list row only: another row that shares a place says its own.
+     * A sign-in that failed, and the login's own place a "Sign in again" opens: refused on the login, or in this page's
+     * list row (with no row of its own: any list row) on a place the login holds; or a usage read refused.
      */
-    failedAny: (login: Login, row: Login | undefined) =>
-      [login, ...(row ? [row] : [])].some(
-        (one) =>
-          one.places.some((place) => place.signedIn === false) ||
-          /^(expired|rejected|request failed: status (401|403))$/.test(one.room.failed?.why ?? ""),
-      ),
+    troubleOf: (login: Login, row: Login | undefined, overview: readonly Login[]) => {
+      const place = refused.run({ input: { login, rows: row ? [row] : overview } });
+      const refusals = [login, ...(row ? [row] : [])].map((one) => one.room.failed?.why);
+      const failed =
+        Boolean(place) ||
+        refusals.some((why) =>
+          /^(expired|rejected|request failed: status (401|403))$/.test(why ?? ""),
+        );
+
+      return { failed, place };
+    },
     /** its room as the list's row reads it; a failed sign-in asks for a new one */
     roomOf: (shown: Login, failed: boolean) =>
       failed && !shown.room.failed
         ? { ...shown.room, failed: { why: "expired", at: shown.room.at } }
         : shown.room,
-    /** the server row whose sign-in a "Sign in again" opens */
-    outOf: (login: Login) =>
-      login.places.find((one) => one.signedIn === false) ??
-      login.places.find((one) => one.enabled) ??
-      login.places[0],
+    /** the login's server row a "Sign in again" or "Check now" acts on, when none is refused */
+    outOf: (login: Login) => login.places.find((one) => one.enabled) ?? login.places[0],
     entryOf: (books: Books, place: LoginPlace) =>
       books
         .find((book) => book?.server === place.server)
@@ -222,11 +224,13 @@ function Parts({ login, row }: { login: Login; row: Login | undefined }) {
 
 /** Its room as the list shows it; "Sign in again" only when a sign-in failed; "Check now" for a token. */
 function RoomCard({ login, row }: { login: Login; row: Login | undefined }) {
-  const { failedAny, outOf, roomOf } = useResource(accountPage);
+  const { troubleOf, outOf, roomOf } = useResource(accountPage);
+  const overview = useData(overviewBook, (book) => (book.kind === "read" ? book.logins : []));
+
   const vendor = vendors[login.harness] ?? login.harness;
-  const failed = failedAny(login, row);
+  const { failed, place } = troubleOf(login, row, overview);
   const room = roomOf(row ?? login, failed);
-  const out = outOf(row ?? login);
+  const out = place ?? outOf(login);
 
   return (
     <div className={group}>
