@@ -100,10 +100,12 @@ export const projectChatState = resource({
     agents,
     reach: bridge.live.reach,
     homes,
+    faults: bridge.live.faults,
     chatStates,
     spaces: bridge.live.workspaces.where({}),
   },
-  factory: ({ chatStates }, { config }) => chatStates.of(config.project),
+  factory: ({ chatStates, faults }, { config }): ChatState =>
+    faults.get().reach?.fault === "link" ? "unknown" : chatStates.of(config.project),
 });
 
 const launches = data<Readonly<Record<string, string>>>({

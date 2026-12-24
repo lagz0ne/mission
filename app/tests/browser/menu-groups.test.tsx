@@ -22,7 +22,8 @@ import { markRun, runMarks } from "@/chats/chat-mark";
 import { MenuGroups } from "@/chats/menu-groups";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
-import { agents as liveAgents, daemonReach, type Agent } from "@/paseo/contract";
+import { agents as liveAgents, daemonReach, workspaces, type Agent } from "@/paseo/contract";
+import { farDoers, farLeads } from "@/paseo/far";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 
@@ -1037,4 +1038,93 @@ test("markRun picks as a run starts, keeps it while it runs or is not known, and
   });
   expect(marks.get()).toEqual({});
   await tab.close();
+});
+
+test("the browser link drops with a Project chat and mission running", async () => {
+  const { element, server, close, tab } = await open();
+  try {
+    const agents = server.controller(liveAgents);
+    server.controller(daemonReach).set("on");
+    agents.set(worker("r", "alpha", "reporter", "lead", "running"));
+    agents.set(worker("l", "alpha", "a", "lead", "running"));
+    const counts = () =>
+      element.querySelector("[data-group-of=alpha] [data-project-counts]")?.textContent;
+    await expect.poll(() => markOf(element, "alpha")).toBe("runs");
+    await expect.poll(counts).toBe("2missions1running0waiting");
+    await server.close();
+    await expect.poll(() => tab.resolve(bridge.live.faults).get().reach?.fault).toBe("link");
+    await expect
+      .poll(() => [markOf(element, "alpha"), counts()])
+      .toEqual(["unknown", "2missions0running0waiting"]);
+  } finally {
+    await close();
+  }
+});
+
+test("stale local and linked counters drop, with a lead and doer counted once when folded", async () => {
+  localStorage.removeItem("mission.folded");
+  const { element, server, close } = await open();
+  try {
+    const reach = server.controller(daemonReach);
+    reach.set("on");
+    const agents = server.controller(liveAgents);
+    const counts = () =>
+      element.querySelector("[data-group-of=alpha] [data-project-counts]")?.textContent;
+    agents.set(worker("l", "alpha", "a", "lead", "running"));
+    agents.set(worker("d", "alpha", "a", "doer", "running"));
+    const lead = {
+      agent: worker("far", "alpha", "b", "lead", "running"),
+      stale: false,
+      server: "srv",
+      host: "Other",
+    };
+    const doer = { ...lead, agent: worker("far-d", "alpha", "b", "doer", "running") };
+    server.controller(farLeads).set(lead);
+    server.controller(farDoers).set(doer);
+    await expect.poll(counts).toBe("2missions2running0waiting");
+    await fold(element.querySelector("[data-group-of=alpha] [data-project-chat]"));
+    server.controller(farLeads).set({ ...lead, stale: true });
+    server.controller(farDoers).set({ ...doer, stale: true });
+    await expect.poll(counts).toBe("2missions1running0waiting");
+    await expect.poll(() => markOf(element, "alpha")).toBe("idle");
+    reach.set("out");
+    await expect.poll(() => markOf(element, "alpha")).toBe("unknown");
+    await expect.poll(counts).toBe("2missions0running0waiting");
+  } finally {
+    await close();
+    localStorage.removeItem("mission.folded");
+  }
+});
+
+test("a Project chat first verified by a workspace refresh draws a running mark", async () => {
+  const { element, server, close } = await open();
+  try {
+    const spaces = server.controller(workspaces);
+    const w = {
+      id: "w1",
+      project: "alpha",
+      name: "reporter",
+      kind: "worktree",
+      dir: "/repo",
+      branch: null,
+      status: "idle",
+      dirty: false,
+      additions: 0,
+      deletions: 0,
+      pr: null,
+      labels: [],
+      mission: null,
+      updatedAt: "2026-12-14T05:00:00Z",
+    };
+    server.controller(daemonReach).set("on");
+    spaces.set({ ...w, archiving: true });
+    await expect.poll(() => markOf(element, "alpha")).toBe("idle");
+    server.controller(liveAgents).set(worker("r", "alpha", "reporter", "lead", "running"));
+    await expect.poll(() => markOf(element, "alpha")).toBe("unknown");
+    spaces.set({ ...w, archiving: false });
+    await expect.poll(() => markOf(element, "alpha")).toBe("runs");
+    await expect.poll(() => runMarkOf(element, "alpha")).toBeTruthy();
+  } finally {
+    await close();
+  }
 });

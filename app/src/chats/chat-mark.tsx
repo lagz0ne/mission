@@ -5,6 +5,7 @@ import { z } from "zod/mini";
 
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
+import { homes } from "@/paseo/homes";
 
 import { type ChatState, chatStates } from "./project-chat";
 
@@ -64,11 +65,13 @@ export const runMarker = resource({
   depends: {
     agents: agents.controller,
     reach: bridge.live.reach,
+    routes: homes.controller,
+    spaces: bridge.live.workspaces.where({}),
     chatStates,
     marks: runMarks.controller,
     markRun,
   },
-  factory: ({ agents, reach, chatStates, marks, markRun }, { defer }) => {
+  factory: ({ agents, reach, routes, spaces, chatStates, marks, markRun }, { defer }) => {
     const look = () => {
       const chats = agents
         .get()
@@ -81,6 +84,8 @@ export const runMarker = resource({
     look();
     defer(agents.watch(look));
     defer(reach.watch(look));
+    defer(routes.watch(look));
+    defer(spaces.watch(look));
     return "following";
   },
 });

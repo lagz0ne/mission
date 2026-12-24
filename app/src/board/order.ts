@@ -105,15 +105,20 @@ export const atWork = resource({
   depends: {
     agents,
     sameAtWork,
+    reach: bridge.live.reach,
+    faults: bridge.live.faults,
     leads: bridge.live.farLeads.where({}),
     doers: bridge.live.farDoers.where({}),
   },
-  factory: ({ agents, leads, doers, sameAtWork }) => {
+  factory: ({ agents, leads, doers, reach, faults, sameAtWork }) => {
     const busy = new Set<string>();
+    // A disconnected tab keeps the last snapshot of both local and linked agents.
+    if (faults.get().reach?.fault === "link") return sameAtWork(busy);
+    const here = reach.get() === "on" ? agents : [];
     const far = [...leads.get(), ...doers.get()]
       .filter((one) => !one.stale)
       .map((one) => one.agent);
-    for (const agent of [...agents, ...far]) {
+    for (const agent of [...here, ...far]) {
       if (!working.has(agent.status)) continue;
       const { role, project, mission } = agent.labels;
       if (role === "lead" || role === "doer") busy.add(`${project}/${mission}`);
