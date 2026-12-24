@@ -24,7 +24,10 @@ const second = { slug: "pair", id: "doer-two", status: "running", created: "2026
 const far = { slug: "pair", id: "doer-far", status: "closed", created: "2026-12-22T10:00:00Z" };
 
 const open = (
-  more: { legs?: ReturnType<typeof leg>[]; calls?: Record<string, () => unknown> } = {},
+  more: {
+    legs?: ReturnType<typeof leg>[];
+    calls?: Record<string, (args: readonly unknown[]) => unknown>;
+  } = {},
 ) =>
   openMission("/m/mission/pair", {
     missions: [mission("pair", more.legs ?? [leg("plan", "done"), leg("build", "now")])],
@@ -240,6 +243,39 @@ test("1400: from one doer to another on the strip, each draft its own; Esc goes 
   await expect.poll(() => main(element)).toBeNull();
   await expect.poll(() => document.activeElement).toBe(leadBox(element));
   expect(element.querySelector('[data-work-row="lead"]')).toBeNull();
+});
+
+test("1400: a waiting send stays with the far doer when the lead takes the box back", async () => {
+  await browser.viewport(1400, 900);
+  const held = Promise.withResolvers<void>();
+  const sent: unknown[][] = [];
+  const { element, close, routed, sends } = await open({
+    calls: {
+      sendAgentMessage: ([agent, text]) => {
+        sent.push([agent, text]);
+        return held.promise;
+      },
+    },
+  });
+  onTestFinished(close);
+  await ready(element);
+  await click(card(element, 1));
+  await expect.poll(() => document.activeElement).toBe(doerBox(element));
+  await userEvent.keyboard("first{Enter}second{Enter}");
+  await expect.poll(() => main(element)?.querySelectorAll("[data-outgoing]").length).toBe(2);
+  await expect.poll(() => sent).toEqual([[far.id, "first"]]);
+
+  await click(toLead(element));
+  await expect.poll(() => document.activeElement).toBe(leadBox(element));
+  expect(element.querySelector("[data-outgoing]")).toBeNull();
+  await userEvent.keyboard("for the lead{Enter}");
+  await expect.poll(() => sends).toEqual(["lead-pair home: for the lead"]);
+  held.resolve();
+  await expect.poll(() => sent).toEqual([[far.id, "first"], [far.id, "second"]]);
+  expect(routed.filter((one) => one.startsWith("sendAgentMessage "))).toEqual([
+    "sendAgentMessage srv-far",
+    "sendAgentMessage srv-far",
+  ]);
 });
 
 const listed = {
