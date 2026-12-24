@@ -745,7 +745,7 @@ view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#TermWait reads{paseo.live.workspaces.where,paseo.terminals.get} runs{}
 view src/chats/mission-chat.tsx#WaitLeg reads{board.unsent.get} runs{}
 view src/chats/mission-chat.tsx#Waits reads{board.missions.of} runs{}
-view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.providers.get,paseo.new.unprovided.get} runs{harness.rows.read,paseo.new.default,paseo.new.pick,paseo.new.providers.load,paseo.new.scratch}
+view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.providers.get,paseo.new.scratchForm.get,paseo.new.unprovided.get} runs{harness.rows.read,paseo.new.default,paseo.new.pick,paseo.new.providers.load}
 view src/chats/place-panes.tsx#PlaceFrame reads{shell.panes.get} runs{}
 view src/chats/place-panes.tsx#PlaceMenu reads{shell.menu.get} runs{shell.setMenu}
 view src/chats/project-chat.tsx#ProjectChat reads{?,chats.projectLaunches.get} runs{chats.openReporter}
@@ -1044,4 +1044,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3563}
-outside tests files{235} lines{54339}
+outside tests files{235} lines{54401}

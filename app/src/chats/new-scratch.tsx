@@ -1,7 +1,6 @@
-import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { useData, useRun } from "@tinkered/react";
+import { useController, useData, useRun, useScope } from "@tinkered/react";
 import { Plus } from "lucide-react";
-import { useRef } from "react";
+import { useId } from "react";
 
 import { CreateDialog } from "@/components/create-dialog";
 import { Button } from "@/components/ui/button";
@@ -12,6 +11,7 @@ import {
   loadProviders,
   pickProvider,
   providers,
+  scratchForm,
   startScratch,
   unprovided,
 } from "@/paseo/start-agent";
@@ -23,29 +23,36 @@ const none: readonly string[] = [];
 
 /** The + on the Scratch head and its form: a provider, what to do, Start. */
 export function NewScratch() {
-  const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
-  const starting = useRef(false);
+  const owner = useId();
+  const state = useData(scratchForm);
+  const held = useController(scratchForm);
+  const scope = useScope();
   const listed = useData(providers) ?? none;
   const refresh = useRun(readHarnesses);
   const first = useRun(defaultProvider);
   const pick = useRun(pickProvider);
   const why = useData(unprovided);
   const load = useRun(loadProviders);
-  const begin = useRun(startScratch);
-
-  const failed = begin.data?.kind === "failed" ? begin.data.error : why;
+  const failed = state.error ?? why;
+  const pending = !!state.submitted && state.error === undefined;
 
   const title = "New scratch chat";
   const sheet = "new-scratch";
 
   return (
     <Dialog
-      actionsRef={actions}
+      open={state.owner === owner}
       onOpenChange={(next) => {
-        if (!next) return;
-        if (begin.status !== "pending") begin.reset();
+        const current = held.get();
+        if (!next) {
+          if (current.owner === owner) {
+            held.set(current.error === undefined ? { submitted: current.submitted } : {});
+          }
+          return;
+        }
 
-        pick.run({ input: { form: sheet, provider: "" } });
+        held.set({ ...current, owner });
+        pick.run({ input: { form: sheet, provider: current.submitted?.().provider ?? "" } });
         // once the providers are read, the form's provider is set: the first in use
         void load.runAsync().then(() => first.run({ input: { form: sheet } }));
         refresh.run({ input: {} });
@@ -60,7 +67,7 @@ export function NewScratch() {
         title={title}
         form={sheet}
         action="Start"
-        busy={begin.status === "pending"}
+        busy={pending}
         disabled={!listed.length}
         description="Start in a separate temporary folder on Home."
       >
@@ -69,23 +76,22 @@ export function NewScratch() {
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (starting.current || !listed.length) return;
-            // Navigation can detach the dialog ref before the start resolves. Keep this form's handle.
-            const dialog = actions.current;
-            starting.current = true;
+            const current = held.get();
+            if ((current.submitted && current.error === undefined) || !listed.length) return;
 
             const form = new FormData(event.currentTarget);
             const [provider = "", prompt = ""] = ["provider", "prompt"].map((name) =>
               String(form.get(name) ?? "").trim(),
             );
-            void begin
-              .runAsync({ input: { provider, prompt } })
-              .then((answer) => {
-                if (answer.kind === "started") dialog?.close();
-              })
-              .finally(() => {
-                starting.current = false;
-              });
+
+            const input = { provider, prompt };
+            const submitted = () => input;
+            held.set({ owner, submitted });
+            void scope.run(startScratch, { input }).then(
+              (answer) =>
+                held.set(answer.kind === "started" ? {} : { ...held.get(), error: answer.error }),
+              (error: unknown) => held.set({ ...held.get(), error: String(error) }),
+            );
           }}
         >
           <ProviderField form={sheet} />
@@ -93,6 +99,7 @@ export function NewScratch() {
             First message
             <textarea
               name="prompt"
+              defaultValue={state.submitted?.().prompt}
               aria-label="What to do"
               placeholder="What should the agent do?"
               rows={4}

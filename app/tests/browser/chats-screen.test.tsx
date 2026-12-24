@@ -660,3 +660,75 @@ test.each([
     }
   },
 );
+
+test("Back to Chats while Scratch starts keeps one request and its text through a late refusal", async () => {
+  await browser.viewport(1400, 860);
+  const gate = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  const fake = fakeLink([], false, {
+    call: async (method, args) => {
+      if (method === "listAvailableProviders") {
+        return {
+          providers: [{ provider: "claude", available: true }],
+          requestId: "r1",
+          fetchedAt: "t1",
+        };
+      }
+      if (method === "createAgent") {
+        calls.push(JSON.stringify(args));
+        await gate.promise;
+        throw new Error("Refused by fake");
+      }
+      return {};
+    },
+    timeline: async () => JSON.parse('{"entries":[],"reset":false,"hasOlder":false}'),
+  });
+
+  const { element, router, close } = await open("/chats", fake.link, true);
+  const popup = () => document.querySelector<HTMLElement>("[data-create=new-scratch]");
+  const submit = () => popup()?.querySelector<HTMLButtonElement>("button[type=submit]");
+
+  const show = async () => {
+    const plus = element.querySelector<HTMLButtonElement>(
+      menuSel + " [aria-label='New scratch chat']",
+    );
+    if (!plus) throw new Error("Missing Scratch button");
+
+    await userEvent.click(plus);
+    await expect.poll(() => popup()?.querySelector("select")?.value).toBe("claude");
+
+    const field = popup()?.querySelector("textarea");
+    if (!field) throw new Error("Missing prompt");
+    return field;
+  };
+
+  try {
+    router.history.push("/chats/old");
+    await expect.poll(() => router.state.location.pathname).toBe("/chats/old");
+    await expect.poll(() => router.state.status).toBe("idle");
+
+    const field = await show();
+    await userEvent.fill(field, "Do the first thing");
+    field.form?.requestSubmit();
+    await expect.poll(() => calls.length).toBe(1);
+
+    router.history.back();
+    await expect.poll(() => field.isConnected).toBe(false);
+
+    const again = await show();
+    expect(submit()?.disabled).toBe(true);
+    expect(again.value).toBe("Do the first thing");
+
+    again.form?.requestSubmit();
+    gate.resolve();
+    await expect
+      .poll(() => popup()?.querySelector("[role=alert]")?.textContent)
+      .toContain("Refused by fake");
+    expect(again.value).toBe("Do the first thing");
+    expect(submit()?.disabled).toBe(false);
+    expect(calls).toHaveLength(1);
+  } finally {
+    gate.resolve();
+    await close();
+  }
+});

@@ -213,6 +213,14 @@ export const start = operation({
   },
 });
 
+// Back from /chats/$agent to /chats remounts the form. A submitted prompt and its lock
+// belong to the tab. Only the form opened by the human should show.
+export const scratchForm = data<{
+  owner?: string;
+  submitted?: () => { provider: string; prompt: string };
+  error?: string;
+}>({ label: "paseo.new.scratchForm", initial: {} });
+
 /**
  * Starts a scratch chat (the human, 12-16: "no-man's land ... in a space where the write doesn't matter"; "the category
  * will be scratch"): the server makes it a new empty folder (src/chats/scratch.server.ts), and it starts there with the
