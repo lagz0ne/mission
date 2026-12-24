@@ -382,16 +382,23 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
           onKeyDownCapture={(event) => {
             // the list over the box takes the keys that move in it and choose from it
             const chosen = event.currentTarget.querySelector("[data-hint][aria-selected=true]");
-            if (!(chosen instanceof HTMLButtonElement) || event.shiftKey) return;
+            if (event.shiftKey || event.nativeEvent.isComposing) return;
+            // A failed @ search can show an error without a selectable hint.
+            if (event.key === "Escape" && event.currentTarget.querySelector("[role=listbox]")) {
+              event.preventDefault();
+              event.stopPropagation();
+              hide.run();
+              return;
+            }
+            if (!(chosen instanceof HTMLButtonElement)) return;
 
             const act = new Map<string, () => void>([
               ["Enter", () => chosen.click()],
               ["Tab", () => chosen.click()],
               ["ArrowDown", () => move.run({ input: 1 })],
               ["ArrowUp", () => move.run({ input: -1 })],
-              ["Escape", () => hide.run()],
             ]).get(event.key);
-            if (!act || event.nativeEvent.isComposing) return;
+            if (!act) return;
 
             event.preventDefault();
             event.stopPropagation();

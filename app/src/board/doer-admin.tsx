@@ -41,7 +41,7 @@ import { doerOf } from "@/paseo/doer-of";
 import { enginesDefaults, readEngines } from "@/paseo/engines";
 import { homes } from "@/paseo/homes";
 import { loadModels, models } from "@/paseo/tune";
-import { setBrief, setChat } from "@/shell/state";
+import { setChat } from "@/shell/state";
 
 import { askFoot, footAsked } from "./admin";
 import { briefMax, type DoerCommand, type Ran } from "./contract";
@@ -201,7 +201,6 @@ function DoerHeld(props: {
 }) {
   const { doer } = props;
   const show = useRun(showDoer);
-  const fold = useRun(setBrief);
   const toChat = useRun(setChat);
   const set = (change: Omit<DoerAsk, "command">) =>
     props.onRun({ command: "set", id: doer.id, ...change });
@@ -211,7 +210,7 @@ function DoerHeld(props: {
       {/* the chat shows this same doer (DoerOf): the newest not archived */}
       <DropdownMenuItem
         onClick={() => {
-          // as its row: docked in the brief when the chat has room beside it, else full screen
+          // as its row: in the lead's chat place, beside the brief when wide, else full screen
           const pane = document.querySelector("[data-chat-pane]");
           const narrow =
             pane instanceof HTMLElement && getComputedStyle(pane).position === "relative";
@@ -219,12 +218,11 @@ function DoerHeld(props: {
             input: {
               key: `${props.project}/${props.slug}`,
               id: doer.id,
-              how: narrow ? "full" : "dock",
+              how: narrow ? "full" : "main",
             },
           });
           // a phone with the brief up: the full-screen doer lies in the chat pane, so that pane comes back
           if (narrow) toChat.run({ input: true });
-          else fold.run({ input: true });
         }}
       >
         Open the doer's chat

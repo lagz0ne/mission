@@ -15,14 +15,21 @@ export type Work = { agent: string; since: string | null };
 /**
  * One band over the composer for every chat. It uses the chat column's bottom padding so jobs
  * arriving or ending do not move a reader. An open answer follows the band in normal flow.
+ * `start` comes first, before the turn's timer (a doer's way back to its lead).
  */
-export function Working({ agent, since, children }: Work & { children?: ReactNode }) {
+export function Working({
+  agent,
+  since,
+  start,
+  children,
+}: Work & { start?: ReactNode; children?: ReactNode }) {
   return (
     <div
       data-work-line
       data-chat-items
       className="relative mx-auto -mt-10 flex h-10 w-full max-w-[30rem] shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain bg-background px-3 text-xs text-muted-foreground tabular-nums not-has-[:is(button,a,[data-working],[data-work-stale])]:hidden sm:-mt-8 sm:h-8 sm:pointer-coarse:-mt-10 sm:pointer-coarse:h-10 sm:px-6 md:max-w-3xl"
     >
+      {start}
       {since === null ? null : <Strip since={since} />}
       {children}
       <SubagentList agent={agent} />

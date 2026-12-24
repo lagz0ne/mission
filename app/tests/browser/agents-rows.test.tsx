@@ -7,8 +7,8 @@ import { click, leg, memoryStore, mission, openMission, type DoerGiven } from ".
 
 // pair-phone (the human, 12-22 04:3x and 05:5x, via mediator-2): one mission screen for every mission. Over the lead's
 // box, the agents at work, one row each: the lead when it is not at rest, then the doer, "Doer · leg · state · its leg's
-// last word · age ›"; a solo mission at rest shows none. A doer row opens the doer: wide, in the brief, docked under its
-// blockers; on a phone, full screen with "‹ Lead" back. A warning icon when the doer waits on the human. No Lead | Doer
+// last word · age ›"; a solo mission at rest shows none. A doer row opens the doer in the lead's chat place: wide,
+// beside the brief (doer-place.test.tsx); on a phone, full screen with "‹ Lead" back. A warning icon when the doer waits on the human. No Lead | Doer
 // toggle and no side-by-side chats are left.
 
 const said = "Said at some length to fill the chat, and then some more of it. ";
@@ -98,7 +98,7 @@ test("a pair shows one doer row over the lead's box, with its leg, state, last w
   expect(count(element, "[data-chat-pane] [data-scroller]")).toBe(1);
 });
 
-test("wide, the doer row opens the brief with the doer docked: its chat and its own box", async () => {
+test("wide, the doer row shows the doer in the lead's chat place, beside the brief: its chat and its own box", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await open("running", { status: "running", leg: "build" });
   onTestFinished(close);
@@ -109,9 +109,11 @@ test("wide, the doer row opens the brief with the doer docked: its chat and its 
   expect(count(element, "[data-at-work] [data-work-row]")).toBe(1);
   await click(row(element, "doer"));
   await expect
-    .poll(() => text(element, "[data-brief-pane] [data-doer-dock]"), { timeout: 10_000 })
+    .poll(() => text(element, "[data-chat-pane] [data-doer-main]"), { timeout: 10_000 })
     .toContain("Doer line 12.");
-  expect(count(element, "[data-brief-pane] [data-doer-dock] [data-composer] textarea")).toBe(1);
+  expect(count(element, "[data-chat-pane] [data-doer-main] [data-composer] textarea")).toBe(1);
+  // nothing opens in the brief, which stays beside it as it was
+  expect(count(element, "[data-brief-pane] [data-chat-agent]")).toBe(0);
   expect(element.querySelector("[data-brief-pane]")?.hasAttribute("data-folded")).toBe(false);
 });
 
@@ -166,27 +168,31 @@ test("the status signals an error and retains its user icon", async () => {
   expect(text(element, "[data-work-row=doer] .text-signal-text")).toBe("error");
 });
 
-test("the doer open as the mission narrows goes full screen, the lead's chat under it out of reach; widened, docked again", async () => {
+test("the doer open as the mission narrows goes full screen, the lead's chat under it out of reach; widened, in the main place again", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await open("idle", { status: "running", leg: "build" });
   onTestFinished(close);
 
   await expect.poll(() => row(element, "doer"), { timeout: 10_000 }).not.toBeNull();
   await click(row(element, "doer"));
-  await expect.poll(() => count(element, "[data-doer-dock]"), { timeout: 10_000 }).toBe(1);
+  await expect.poll(() => count(element, "[data-doer-main]"), { timeout: 10_000 }).toBe(1);
 
   await browser.viewport(393, 852);
   await expect
-    .poll(() => seen(element.querySelector("[data-doer-full]")), { timeout: 10_000 })
+    .poll(() => seen(element.querySelector("[data-doer-full]:not([data-doer-main])")), {
+      timeout: 10_000,
+    })
     .toBe(true);
-  expect(count(element, "[data-doer-dock]")).toBe(0);
+  // full screen as on a phone: ‹ Lead, no lead on the strip
+  expect(count(element, "[data-doer-full] [data-back-lead]")).toBe(1);
+  expect(count(element, '[data-work-row="lead"]')).toBe(0);
   // the lead's chat under it: drawn, but out of reach of the keys
   expect(element.querySelector("[data-chat-pane] [inert] [data-composer] textarea")).not.toBeNull();
 
   await browser.viewport(1440, 900);
-  await expect.poll(() => count(element, "[data-doer-dock]"), { timeout: 10_000 }).toBe(1);
-  expect(count(element, "[data-doer-full]")).toBe(0);
-  expect(count(element, "[data-chat-pane] [inert]")).toBe(0);
+  await expect.poll(() => count(element, "[data-doer-main]"), { timeout: 10_000 }).toBe(1);
+  expect(count(element, "[data-doer-full] [data-back-lead]")).toBe(0);
+  expect(count(element, '[data-doer-main] [data-work-row="lead"]')).toBe(1);
 });
 
 test("with no ask, the doer shares the lead's working line", async () => {
@@ -209,7 +215,10 @@ test("with no ask, the doer shares the lead's working line", async () => {
   expect(doer && band ? doer.top >= band.top && doer.bottom <= band.bottom : false).toBe(true);
 });
 
-for (const [leg, start] of [["build", "build · at work"], ["fence", "at work"]] as const) {
+for (const [leg, start] of [
+  ["build", "build · at work"],
+  ["fence", "at work"],
+] as const) {
   test(`Doer stays in the accessible name while the card starts with ${start}`, async () => {
     await browser.viewport(390, 844);
     const { element, close } = await open("idle", "running", [held(leg)]);
@@ -331,11 +340,11 @@ const doerChat = (after: object[]) =>
     item: one.item,
   }));
 
-const withDoerChat = (after: object[]) =>
+const withDoerChat = (after: object[], status = "running") =>
   openMission("/m/mission/pair", {
     missions: [{ ...mission("pair", legs), open: holding }],
     leads: { pair: "idle" },
-    doers: { pair: { status: "running" } },
+    doers: { pair: { status } },
     timelines: { "lead-pair": chatOf("Lead"), "doer-pair": doerChat(after) },
     store: memoryStore(),
     fill: true,
@@ -360,21 +369,72 @@ test("the doer's line is words a person reads: a finished job, a tool as the cha
     .toMatch(/^Doer 1 · build · at work · a job finished · \d+[smhd]/);
   await ended.close();
 
-  // a tool last: its name and its subject, as the chat's step line draws it
-  const bash = {
+  // a tool last (not a command): its name and its subject, as the chat's step line draws it
+  const read = {
     type: "tool_call",
     callId: "call-1",
-    name: "Bash",
-    status: "running",
+    name: "Read",
+    status: "completed",
     error: null,
-    detail: { type: "shell", command: "bun test test/text.test.ts" },
+    detail: { type: "read", filePath: "src/text.ts" },
   };
-  const tool = await withDoerChat([bash]);
+  const tool = await withDoerChat([read]);
   onTestFinished(tool.close);
   await expect
     .poll(() => row(tool.element, "doer")?.textContent, { timeout: 10_000 })
-    .toMatch(/^Doer 1 · build · at work · Bash bun test test\/text\.test\.ts · /);
+    .toMatch(/^Doer 1 · build · at work · Read src\/text\.ts · /);
 });
+
+// the human (12-24): "Thẻ doer: ẩn lệnh, chỉ ghi là đang chạy lệnh" (the doer's card hides the command and says only
+// that it runs one). A shell command, by its detail and whatever the tool's name: no command, no tool name
+const command = "cd '/home/someone/secret-repo' && bun test";
+
+const shellCalls = [
+  {
+    type: "tool_call",
+    callId: "c1",
+    name: "Bash",
+    status: "running",
+    error: null,
+    detail: { type: "shell", command },
+  },
+  {
+    type: "tool_call",
+    callId: "c2",
+    name: "shell",
+    status: "completed",
+    error: null,
+    detail: { type: "shell", command },
+  },
+];
+
+/** Every word and label on the card and the brief's Doer block: its text, its titles, its aria labels. */
+const cardWords = (element: HTMLElement) =>
+  [...element.querySelectorAll("[data-work-row=doer], [data-doer-block]")]
+    .flatMap((one) => [one, ...one.querySelectorAll("*")])
+    .flatMap((one) => [one.textContent, one.getAttribute("title"), one.getAttribute("aria-label")])
+    .join(" ");
+
+for (const [call, name] of shellCalls.map((one) => [one, one.name] as const)) {
+  test(`a ${name} command shows as "running a command" at work and "ran a command" at rest, never its text`, async () => {
+    await browser.viewport(1440, 900);
+    const working = await withDoerChat([call]);
+    onTestFinished(working.close);
+    await expect
+      .poll(() => row(working.element, "doer")?.textContent, { timeout: 10_000 })
+      .toMatch(/^Doer 1 · build · at work · running a command · /);
+    expect(text(working.element, "[data-doer-block]")).toContain("· running a command");
+    expect(cardWords(working.element)).not.toMatch(/secret-repo|bun test|Bash|shell/);
+    await working.close();
+
+    const resting = await withDoerChat([call], "idle");
+    onTestFinished(resting.close);
+    await expect
+      .poll(() => row(resting.element, "doer")?.textContent, { timeout: 10_000 })
+      .toMatch(/^Doer 1 · build · at rest · ran a command · /);
+    expect(cardWords(resting.element)).not.toMatch(/secret-repo|bun test|Bash|shell|running/);
+  });
+}
 
 test("after the doer's plain line, an item with no words, or a message to it, is skipped: the plain line stays", async () => {
   await browser.viewport(1440, 900);
@@ -402,7 +462,47 @@ test("after the doer's plain line, an item with no words, or a message to it, is
   );
 });
 
-test("wide, on a first visit the brief is folded (slice 3): the doer row opens it, with the doer docked", async () => {
+// the live app (the human, 12-24: "bug, trên app render không đúng này"): a Codex reply starts with "---", and the row
+// showed "---" as the doer's line. The line is the first block with words a person reads; a reply with none says nothing
+test("a reply that starts with a rule shows its first words, not the rule", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await withDoerChat([
+    {
+      type: "assistant_message",
+      text: "---\n\n**Checked** the build: `bun test` is green.\n\nMore after.",
+    },
+  ]);
+  onTestFinished(close);
+  await expect
+    .poll(() => row(element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer 1 · build · at work · Checked the build: bun test is green\. · /);
+});
+
+test("a reply that is only a ui block, or one still open, says nothing: the line before it stays", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await withDoerChat([
+    { type: "assistant_message", text: '```ui\n{"type":"card","title":"Road"}\n```' },
+    { type: "assistant_message", text: "<!-- note -->\n\n[road]: https://example.com\n\n* * *" },
+    { type: "assistant_message", text: '```app\n{"open": "still' },
+  ]);
+  onTestFinished(close);
+  await expect
+    .poll(() => row(element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer 1 · build · at work · Doer line 12\. /);
+});
+
+test("a reply that starts with a table shows its head's words, not its rule", async () => {
+  await browser.viewport(1440, 900);
+  const { element, close } = await withDoerChat([
+    { type: "assistant_message", text: "| Path | Result |\n| --- | --- |\n| a.ts | OK |" },
+  ]);
+  onTestFinished(close);
+  await expect
+    .poll(() => row(element, "doer")?.textContent, { timeout: 10_000 })
+    .toMatch(/^Doer 1 · build · at work · Path Result · /);
+});
+
+test("wide, on a first visit the brief is folded (slice 3): the doer row shows the doer and leaves the brief folded", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await openMission("/m/mission/pair", {
     missions: [{ ...mission("pair", legs), open: holding }],
@@ -419,7 +519,7 @@ test("wide, on a first visit the brief is folded (slice 3): the doer row opens i
   expect(element.querySelector("[data-brief-pane]")?.hasAttribute("data-folded")).toBe(true);
   await click(row(element, "doer"));
   await expect
-    .poll(() => text(element, "[data-brief-pane] [data-doer-dock]"), { timeout: 10_000 })
+    .poll(() => text(element, "[data-doer-main]"), { timeout: 10_000 })
     .toContain("Doer line 12.");
-  expect(element.querySelector("[data-brief-pane]")?.hasAttribute("data-folded")).toBe(false);
+  expect(element.querySelector("[data-brief-pane]")?.hasAttribute("data-folded")).toBe(true);
 });
