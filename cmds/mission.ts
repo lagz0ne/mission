@@ -25,7 +25,7 @@ import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config, Host } from "../src/mission/types.ts";
 import { spoolOf, type TeleConfig, telemetry } from "../src/telemetry/index.ts";
-import { disk } from "../server/disk.ts";
+import { disk, quit } from "../server/disk.ts";
 import { daemonPids, procFs, providerCalls } from "../server/provider-call.ts";
 import { type Opener, paseoLink } from "./link.ts";
 import { spoolDisk } from "./spool.ts";
@@ -167,7 +167,7 @@ if (bad === "" && process.argv[2] === "daemon") {
   await live.close();
   // status keeps the daemon's code (an init script's); a start whose daemon failed starts no controller
   const after = controller && (op === "status" || (op === "start" && code === 0)) ? await controller(op, at, process.stdout.write.bind(process.stdout), process.stderr.write.bind(process.stderr), undefined, force) : 0;
-  process.exit(op === "status" ? code : code || before || after);
+  await quit(op === "status" ? code : code || before || after);
 }
 
 // mission mcp: the mission tools as an MCP server on stdio (cmds/mcp.ts); each tool runs this program once
@@ -189,7 +189,7 @@ if (bad === "" && process.argv[2] === "lead-mcp" && process.argv.length <= 4) {
 // mission sender: a token on another host that only sends, for a plain process there (server/host-sender.ts)
 if (bad === "" && process.argv[2] === "sender") {
   const { senderCmd, senderTerm } = await import("../server/host-sender.ts");
-  process.exit(await senderCmd(process.argv.slice(3), { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", say: process.stdout.write.bind(process.stdout), err: process.stderr.write.bind(process.stderr), term: senderTerm(cfg, env) }));
+  await quit(await senderCmd(process.argv.slice(3), { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", say: process.stdout.write.bind(process.stdout), err: process.stderr.write.bind(process.stderr), term: senderTerm(cfg, env) }));
 }
 
 // the sender: this same program with MISSION_SHIP=1, started apart from the command; it ships the spool and ends
@@ -233,7 +233,7 @@ let portArgv = argv;
 if (bad === "" && argv[0] === "doctor") {
   const where = { configFile: file, projects, own: daemonWord === "own", paseoHome: cfg.paseoHome, server: daemonServer, node: daemonNode, pin: PIN, nodeMin: NODE_MIN, remote: Boolean(env.PASEO_HOST) };
   const missing = missingDeps(where, machineProbe(env));
-  if (missing.length > 0) { process.stdout.write(`${depLines(missing).join("\n")}\n`); process.exit(2); }
+  if (missing.length > 0) { process.stdout.write(`${depLines(missing).join("\n")}\n`); await quit(2); }
 }
 if (bad !== "") process.stderr.write(`mission: ${bad}\n`);
 else {
@@ -316,4 +316,4 @@ else {
     for (const line of await readinessAt({ ...cfg, socket: "" }, env)) process.stdout.write(line + "\n");
   }
 }
-process.exit(code);
+await quit(code);
