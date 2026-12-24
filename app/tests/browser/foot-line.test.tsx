@@ -40,6 +40,7 @@ const box = (one: Element) => one.getBoundingClientRect();
 test("an ask and finished sub-agents over the composer: one line, neither over the other", async () => {
   await browser.viewport(414, 896);
   const { element, close } = await openMission("/m/mission/app", {
+    fill: true,
     missions: [mission("app", [leg("plan", "done"), leg("ask-proof", "ask", "Proof?")])],
     leads: { app: "idle" },
     subagents: [done("d1", 11), done("d2", 12), done("d3", 13), done("d4", 14)],
