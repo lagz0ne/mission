@@ -30,7 +30,8 @@ const home = (load: number, down = false): HostLoad => ({ name: "home", home: tr
 const hostb = (load: number, down = false): HostLoad => ({ name: "hostb", home: false, down, cpus: 8, load, agents: 0 });
 
 /** home and host B as remote-start.test.ts has them, with the loads a test sets, and the config's place. */
-async function world(place?: "home", lead?: string) {
+type Fault = "lost" | "empty" | "bogus" | "wrong" | "revoke" | "park" | "archived" | "before";
+async function world(place?: "home", lead?: string, fault?: Fault) {
   let loads: HostLoad[] = [];
   let reads = 0;
   const dir = mkdtempSync(join(tmpdir(), "remote-start-")), proj = join(dir, "proj"), led = join(dir, "led");
@@ -63,8 +64,46 @@ async function world(place?: "home", lead?: string) {
   };
   const term: TermOpen = open;
   const hostTerm: HostTerm = (serverId) => open(serverId, "", "");
-  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ hostLoads: async (p: string) => { reads++; return p === "gamma" ? loads : []; }, allLoads: async () => { reads++; return loads; }, ...hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read, term, hostTerm) }) });
-  const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: { ...fakePort(bState, NOW), providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
+  const archives: string[] = [];
+  let revoked = 0;
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => {
+    const base = hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read, term, hostTerm);
+    return { ...base, hostLoads: async (p: string) => { reads++; return p === "gamma" ? loads : []; }, allLoads: async () => { reads++; return loads; },
+      hostLead: async opts => {
+        if (fault === "before") throw Error("host unavailable before launch");
+        const plan = await base.hostLead!(opts);
+        const revoke = plan.revoke;
+        plan.revoke = async () => {
+          revoked++;
+          if (fault === "revoke") throw Error("cannot revoke");
+          await revoke();
+        };
+        return plan;
+      },
+      park: (key, far) => {
+        if (fault === "park") throw Error("cannot park");
+        base.park!(key, far);
+      },
+    };
+  } });
+  const remote = fakePort(bState, NOW);
+  const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: {
+    ...remote, providerBases: async () => ({ review: "codex" }),
+    run: async req => {
+      if (fault === "wrong") writeFileSync(bState, JSON.stringify({ ...loadState(bState), ignoreId: true }));
+      const id = await remote.run(req);
+      if (!fault || fault === "wrong") return id;
+      if (fault === "lost") writeFileSync(bState, JSON.stringify({ ...loadState(bState), fail: { read: "offline" } }));
+      if (fault === "empty") return "";
+      if (fault === "bogus") return "unrelated-id";
+      throw Error("lost reply");
+    },
+    archiveAgent: async id => {
+      archives.push(id);
+      if (fault && fault !== "archived") throw Error("still offline");
+      return remote.archiveAgent(id);
+    },
+  }, strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
   const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
   const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile, ...(place ? { place } : {}), ...(lead ? { lead } : {}) }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   // a scope for each command, as the command line has (paseoLink keeps its reads for one command)
@@ -83,7 +122,58 @@ async function world(place?: "home", lead?: string) {
   const runs = (state: string): number => loadState(state).calls.filter((c) => c.op === "run").length;
   // the leads at home end their turn, so a retire may go on
   const idle = (): void => { const s = loadState(homeState); for (const a of s.agents) a.status = "idle"; writeFileSync(homeState, JSON.stringify(s)); };
-  return { run, ledger, runs, homeState, bState, git, proj, idle, setLoads: (x: HostLoad[]) => { loads = x; }, reads: () => reads, end: () => rmSync(dir, { recursive: true, force: true }) };
+  return { run, ledger, runs, archives, revoked: () => revoked, homeState, bState, git, proj, idle, setLoads: (x: HostLoad[]) => { loads = x; }, reads: () => reads, end: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+for (const cmd of ["new", "start"]) {
+  const args = cmd === "new" ? ["new", "gamma/fresh", "a goal"] : ["start", "gamma/far"];
+  for (const fault of ["lost", "empty", "bogus", "wrong", "revoke", "park", "archived"] as const) {
+    test(`single launch: ${cmd} never starts at home after remote run (${fault})`, async () => {
+      const w = await world(undefined, undefined, fault);
+      try {
+        w.setLoads([home(40), hostb(0.1)]);
+        const r = await w.run(...args);
+        expect(w.runs(w.bState)).toBe(1);
+        expect(w.runs(w.homeState)).toBe(0);
+        expect(r.code, r.out).toBe(1);
+        const remote = loadState(w.bState);
+        expect(w.revoked()).toBe(1);
+        expect(w.archives).toEqual([remote.agents[0]!.id]);
+        expect(loadState(w.homeState).calls.some(c => c.op === "archive")).toBe(false);
+        if (fault === "archived") {
+          expect(remote.agents[0]!.archivedAt).toBeTruthy();
+          const retry = await w.run(...args, "--host", "here");
+          expect(retry.code, retry.out).toBe(0);
+          expect(w.runs(w.homeState)).toBe(1);
+          return;
+        }
+        if (fault === "park") expect(r.out).toContain("could not record");
+        if (fault === "revoke") expect(r.out).toContain("could not revoke");
+        // No agent read can rescue this retry. It must see the saved remote reservation.
+        writeFileSync(w.bState, JSON.stringify({ ...remote, fail: { read: "offline" } }));
+        w.setLoads([home(0)]);
+        const retry = await w.run(...args, "--host", "here");
+        expect(retry.code, retry.out).toBe(1);
+        expect(retry.out).toContain("host hostb");
+        expect(w.runs(w.homeState)).toBe(0);
+        expect(w.runs(w.bState)).toBe(1);
+      } finally { w.end(); }
+    }, 30000);
+  }
+
+  test(`single launch: ${cmd} falls back only for an automatic prelaunch failure`, async () => {
+    const w = await world(undefined, undefined, "before");
+    try {
+      w.setLoads([home(40), hostb(0.1)]);
+      expect((await w.run(...args, "--host", "hostb")).code).toBe(1);
+      expect(w.runs(w.homeState)).toBe(0);
+      const auto = await w.run(...args);
+      expect(auto.code, auto.out).toBe(0);
+      expect(w.runs(w.homeState)).toBe(1);
+      expect(w.runs(w.bState)).toBe(0);
+      expect(w.archives).toEqual([]);
+    } finally { w.end(); }
+  }, 30000);
 }
 
 test("a Codex profile on the destination host works for pinned and automatic placement", async () => {

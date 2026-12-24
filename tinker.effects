@@ -145,6 +145,7 @@ lead.nextGen value writes{}
 lead.noHandoff value writes{}
 lead.one value writes{}
 lead.placeHost value writes{}
+lead.placedLaunch value writes{}
 lead.session value writes{}
 lead.spawn value writes{}
 lead.startFresh value writes{}
