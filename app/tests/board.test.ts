@@ -6,6 +6,9 @@ import {
   readFileSync,
   rmSync,
   writeFileSync,
+  renameSync,
+  utimesSync,
+  chmodSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -676,6 +679,165 @@ test("the live board follows the ledgers: a leg that changes, a ledger that goes
   await tab.close();
   await server.close();
   rmSync(dir, { recursive: true });
+});
+
+/** One leg line of a scratch ledger, in `state`. */
+const legLine = (state: string) =>
+  `${JSON.stringify({ t: "2026-12-02T00:00:00Z", by: "paseo-1", kind: "leg", leg: "a", state, text: "x" })}\n`;
+
+/** A followed folder with two missions and the folders that are no project, and each read of it that starts. */
+async function counted() {
+  const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
+  for (const one of ["p", "old", "profiles/codex", "evidence/app", "_reporter"]) {
+    mkdirSync(`${dir}/${one}`, { recursive: true });
+  }
+  writeFileSync(`${dir}/p/one.jsonl`, legLine("now"));
+  writeFileSync(`${dir}/old/was.jsonl`, legLine("now"));
+
+  const { server, tab } = await following(dir);
+  await shows(tab, ["old/was now", "p/one now"]);
+  const follow = server.resolve(ledgers.follow);
+  const reads: string[] = [];
+  const { all, one } = follow;
+  follow.all = () => (reads.push("all"), all());
+  follow.one = (project, slug) => (reads.push(`${project}/${slug}`), one(project, slug));
+
+  return {
+    dir,
+    reads,
+    /** One change: that it starts a read, and what the board then shows. */
+    makes: async (change: () => void, want: string[]) => {
+      reads.length = 0;
+      change();
+      await expect.poll(() => reads, { timeout: 3000 }).not.toEqual([]);
+      await shows(tab, want);
+    },
+    close: async () => {
+      await tab.close();
+      await server.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+test("a file the board does not read starts no read: profiles, evidence, state files, locks", async () => {
+  const { dir, reads, close } = await counted();
+
+  try {
+    // the files that change all the time, some by temp file and rename, some new folders deep in one
+    for (let i = 0; i < 3; i++) {
+      for (const name of [
+        "profiles/codex/log.jsonl",
+        "evidence/app/shot.txt",
+        "evidence/note.md",
+        "_reporter/state.jsonl",
+        "p/one.jsonl.road.lock",
+        "p/.one.lock",
+        "account-logins.json",
+        ".account-probes.json",
+        "terminals.jsonl",
+      ]) {
+        writeFileSync(`${dir}/${name}`, String(i));
+      }
+      writeFileSync(`${dir}/.lead-mcp.json.1`, String(i));
+      renameSync(`${dir}/.lead-mcp.json.1`, `${dir}/.lead-mcp.json`);
+      mkdirSync(`${dir}/profiles/codex/s${i}/deep`, { recursive: true });
+      await new Promise((done) => setTimeout(done, 200));
+    }
+    expect(reads).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+test("a ledger that changes, comes, is written by rename, is renamed or goes: a read each, and the board shows it", async () => {
+  const { dir, makes, close } = await counted();
+
+  try {
+    await makes(
+      () => appendFileSync(`${dir}/p/one.jsonl`, legLine("done")),
+      ["old/was now", "p/one done"],
+    );
+
+    // a new mission; a ledger written by temp file and rename; one renamed; one removed
+    await makes(
+      () => writeFileSync(`${dir}/p/two.jsonl`, legLine("now")),
+      ["old/was now", "p/one done", "p/two now"],
+    );
+
+    await makes(() => {
+      writeFileSync(`${dir}/p/two.jsonl.tmp`, legLine("ask"));
+      renameSync(`${dir}/p/two.jsonl.tmp`, `${dir}/p/two.jsonl`);
+    }, ["old/was now", "p/one done", "p/two ask"]);
+    await makes(
+      () => renameSync(`${dir}/p/two.jsonl`, `${dir}/p/three.jsonl`),
+      ["old/was now", "p/one done", "p/three ask"],
+    );
+
+    await makes(() => rmSync(`${dir}/p/three.jsonl`), ["old/was now", "p/one done"]);
+  } finally {
+    await close();
+  }
+});
+
+test("a project that comes, is renamed, goes or is moved in: a read each, and its ledgers are followed", async () => {
+  const { dir, makes, close } = await counted();
+
+  try {
+    // a new project: its folder first, its first ledger later, then a line in it
+    await makes(() => mkdirSync(`${dir}/new`), ["old/was now", "p/one now"]);
+    await makes(
+      () => writeFileSync(`${dir}/new/first.jsonl`, legLine("now")),
+      ["new/first now", "old/was now", "p/one now"],
+    );
+    await makes(
+      () => appendFileSync(`${dir}/new/first.jsonl`, legLine("done")),
+      ["new/first done", "old/was now", "p/one now"],
+    );
+
+    // a project renamed, a line in it under its new name, then a project removed
+    await makes(
+      () => renameSync(`${dir}/old`, `${dir}/fresh`),
+      ["fresh/was now", "new/first done", "p/one now"],
+    );
+    await makes(
+      () => appendFileSync(`${dir}/fresh/was.jsonl`, legLine("done")),
+      ["fresh/was done", "new/first done", "p/one now"],
+    );
+
+    await makes(() => rmSync(`${dir}/new`, { recursive: true }), ["fresh/was done", "p/one now"]);
+
+    // a project moved in whole, with its ledger, by one rename
+    mkdirSync(`${dir}/evidence/in`);
+    writeFileSync(`${dir}/evidence/in/kept.jsonl`, legLine("now"));
+    await makes(
+      () => renameSync(`${dir}/evidence/in`, `${dir}/in`),
+      ["fresh/was done", "in/kept now", "p/one now"],
+    );
+  } finally {
+    await close();
+  }
+});
+
+test("a change of the ledger folder itself, which the watch gives no name: a read each, and none throws", async () => {
+  const { dir, reads, makes, close } = await counted();
+
+  try {
+    const board = ["old/was now", "p/one now"];
+    await makes(() => utimesSync(dir, new Date(), new Date()), board);
+    expect(reads).toEqual(["all"]);
+
+    await makes(() => chmodSync(dir, 0o755), board);
+    expect(reads).toEqual(["all"]);
+
+    // the watch still works after them
+    await makes(
+      () => appendFileSync(`${dir}/p/one.jsonl`, legLine("done")),
+      ["old/was now", "p/one done"],
+    );
+  } finally {
+    await close();
+  }
 });
 
 test("how a mission runs, as its ledger says (new-new): a long run, the main checkout; nothing for one from before", async () => {
