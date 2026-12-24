@@ -12,6 +12,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser/context";
 import { z } from "zod/mini";
 
 import { board } from "@/board";
@@ -359,7 +360,9 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   // A lead that sleeps is still the lead: its menu says why it sleeps, and has no Start a lead, so no second one starts.
   await click(button(lead("sleepy"), "Actions"));
   await expect.poll(() => menuItem("Stop")).toBeDefined();
-  expect(document.querySelector("[role='menu']:not([data-closed])")?.textContent).toContain("Its lead sleeps");
+  expect(document.querySelector("[role='menu']:not([data-closed])")?.textContent).toContain(
+    "Its lead sleeps",
+  );
   expect(menuItem("Start a lead")).toBeUndefined();
   await act(async () =>
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
@@ -414,7 +417,8 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
 
   // A new mission: its project, slug and goal; one the command refuses says why, then one it makes opens.
   await click(element.querySelector<HTMLElement>('[aria-label="New mission"]'));
-  const form = () => document.querySelector<HTMLFormElement>('[data-create=new-mission] form#new-mission');
+  const form = () =>
+    document.querySelector<HTMLFormElement>("[data-create=new-mission] form#new-mission");
   await expect.poll(() => form()).not.toBeNull();
   const fill = async (slug: string) => {
     const box = form();
@@ -436,12 +440,12 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   const choice = serverChoice();
   if (!choice) throw new Error("no choice picker");
   expect(choice.value).toBe("");
-  choice.value = "srv-far";
+  await userEvent.selectOptions(choice, "srv-far");
   await fill("taken");
-  choice.value = "";
   await expect.poll(() => form()?.textContent).toContain("mission/taken has a lead");
   // the step that failed says so, and Start is there again
   expect(form()?.querySelector('[data-step="new"]')?.getAttribute("data-state")).toBe("failed");
+  await userEvent.selectOptions(choice, "");
   await fill("fresh");
   // made: the dialog shuts and the app goes to its chat (bug b-create)
   await expect.poll(() => went.at(-1)).toBe("/m/mission/fresh");
