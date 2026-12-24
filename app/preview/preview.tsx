@@ -8,10 +8,14 @@ import { OnePlace } from "@/paseo/one-place";
 
 // One static document. No router, app boot data, daemon or login links.
 const state = new URLSearchParams(location.search).get("state") ?? "good";
-if (location.pathname !== "/accounts")
+
+if (location.pathname !== "/accounts") {
   history.replaceState(null, "", "/accounts" + location.search);
+}
+
 const example = Object.hasOwn(examples, state) ? examples[state] : examples.good;
 const app = document.getElementById("app");
+
 if (app && example) {
   createRoot(app).render(
     <ScopeProvider scope={createScope()}>

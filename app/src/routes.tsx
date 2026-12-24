@@ -455,10 +455,15 @@ const accounts = createRoute({
   getParentRoute: () => root,
   path: "/accounts",
   loader: ({ context }) => {
+    if (onePlace) {
+      void import("@/paseo/account-logins")
+        .then(({ readLogins }) => context.scope.run(readLogins, { input: {} }))
+        .catch(() => undefined);
+      return;
+    }
     void import("@/paseo/profiles")
       .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
       .catch(() => undefined);
-    if (onePlace) return;
     void Promise.all([import("@/paseo/engines"), import("@/paseo/harness")])
       .then(([{ readEngines }, { readHarnesses }]) =>
         Promise.all([

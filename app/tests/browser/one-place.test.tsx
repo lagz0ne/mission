@@ -11,8 +11,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
+import type { Login } from "@/paseo/account-contract";
 import { examples } from "@/paseo/one-fixtures";
 import { OnePlace } from "@/paseo/one-place";
+import { ReadAccounts } from "@/paseo/one-read";
 import { Rail } from "@/shell/rail";
 
 async function open(state: string) {
@@ -126,5 +128,66 @@ test("one question at a time, with named buttons, cancel and undo", async () => 
     expect(row.getAttribute("aria-expanded")).toBe("false");
   } finally {
     await close();
+  }
+});
+
+test("the read-only list dates the last number, separates failure from unknown and has no actions", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const at = new Date(Date.now() - 2 * 86400000).toISOString();
+  const account: Login = {
+    key: "fixture",
+    name: "",
+    harness: "claude",
+    kind: "token",
+    status: "notchecked",
+    places: [
+      {
+        provider: "hidden",
+        profileLabel: "Studio",
+        server: "test",
+        serverName: "Test",
+        signedIn: null,
+        enabled: true,
+        leads: 1,
+        chats: 0,
+      },
+    ],
+    room: { source: "probe", left: 63, at, resetsAt: "" },
+  };
+
+  const render = async (room: Login["room"]) => {
+    const book = {
+      kind: "read" as const,
+      logins: [{ ...account, room }],
+      servers: [],
+      note: "",
+      github: ["@ann"],
+    };
+    await act(async () => root.render(<ReadAccounts book={book} />));
+  };
+  try {
+    await render(account.room);
+    expect(host.textContent).toContain("2 d ago");
+    expect(host.textContent).toContain("63% left");
+    expect(host.textContent).toContain("Studio");
+    expect(host.textContent).toContain("Configured");
+
+    expect(host.querySelector("button, a, input")).toBeNull();
+    expect(host.textContent).not.toMatch(/Move|Remove|Add|Check now|hidden|Sample|Works/);
+    await render({ ...account.room, failed: { at, why: "request failed: status 401" } });
+    expect(host.textContent).toContain("Sign in again");
+    expect(host.textContent).toContain("63% left");
+
+    await render({ ...account.room, at: "undated" });
+    expect(host.textContent).toContain("Not known");
+    expect(host.textContent).not.toContain("%");
+    await render({ ...account.room, left: null });
+    expect(host.textContent).toContain("Not known");
+    expect(host.textContent).not.toContain("ago");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
   }
 });
