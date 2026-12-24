@@ -25,8 +25,9 @@ import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config, Host } from "../src/mission/types.ts";
 import { spoolOf, type TeleConfig, telemetry } from "../src/telemetry/index.ts";
-import { disk, quit } from "../server/disk.ts";
+import { disk } from "../server/disk.ts";
 import { daemonPids, procFs, providerCalls } from "../server/provider-call.ts";
+import { quit } from "../server/quit.ts";
 import { type Opener, paseoLink } from "./link.ts";
 import { spoolDisk } from "./spool.ts";
 
