@@ -1,4 +1,4 @@
-import { data, remoteData, rpc } from "@tinkered/core";
+import { resource, data, remoteData, rpc } from "@tinkered/core";
 import { z } from "zod/mini";
 
 /** The states of a leg on the road, in the ledger's words. */
@@ -111,7 +111,13 @@ export const missions = data({
 });
 
 /** The live board: `missions`, served to each tab that reads it. */
-export const boardLive = remoteData({ missions });
+export const firstStarts = data({
+  label: "board.firstStarts",
+  mode: "keyed",
+  key: (one: { project: string; slug: string }) => ({ project: one.project, slug: one.slug }),
+});
+
+export const boardLive = remoteData({ missions, firstStarts });
 
 /** A note on a leg: when, and what. */
 export const note = z.object({ at: z.string(), text: z.string() });
@@ -241,9 +247,40 @@ export const goalMax = 400;
 export const runCapSeconds = 900;
 
 /** What a command came to: it ran, with its exit code and what it said; or it could not run, or ran out of time. */
+const completed = z.object({
+  kind: z.literal("ran"),
+  code: z.number(),
+  out: z.string(),
+  err: z.string(),
+});
+
+const failure = z.object({ kind: z.literal("failed"), why: z.string() });
+
+const notice = z.object({
+  lead: z.string(),
+  messageId: z.string(),
+  id: z.string(),
+  sent: z.boolean(),
+});
+
+export type Notice = z.infer<typeof notice>;
+
+export const firstWords = resource({
+  label: "board.firstWords",
+  factory: () => ({
+    brief: (key: string, goal: string) =>
+      `The goal of ${key}: "${goal}". Your lead writes the mission page first, at the top of docs/handoff/${key.split("/")[1]}.md. Do not change files until your lead sends you the first leg.`,
+    tell: (id: string) =>
+      `The human started a doer for this mission: ${id}. Work as mediator: write Mode and Doer on the page, and send the doer its first leg when the page is ready.`,
+  }),
+});
+
 export const ran = z.union([
-  z.object({ kind: z.literal("ran"), code: z.number(), out: z.string(), err: z.string() }),
-  z.object({ kind: z.literal("failed"), why: z.string() }),
+  z.extend(completed, {
+    notice: z.optional(notice),
+    first: z.optional(z.union([completed, failure])),
+  }),
+  failure,
 ]);
 
 export type Ran = z.infer<typeof ran>;
@@ -276,6 +313,16 @@ export const missionRun = z.object({
   long: z.optional(z.boolean()),
   main: z.optional(z.boolean()),
   least: z.optional(z.boolean()),
+  doer: z.optional(
+    z.union([
+      z.literal(false),
+      z.object({
+        model: z.optional(choiceWord),
+        effort: z.optional(choiceWord),
+        mode: z.optional(choiceWord),
+      }),
+    ]),
+  ),
   host: z.optional(z.string().check(z.regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/))),
 });
 

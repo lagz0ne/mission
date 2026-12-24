@@ -12,10 +12,15 @@ import type { z } from "zod/mini";
 
 import { board } from "@/board";
 import { boardApi, doerRun } from "@/board/contract";
+import { firstStarts } from "@/board/contract";
 import { type Cli, missionLife } from "@/board/lifecycle.server";
 import { making } from "@/board/new-draft";
 import { awaitingDoer, doerCommand, newMission } from "@/board/new-mission";
 import { bridge } from "@/paseo/bridge";
+import { agents, type Agent } from "@/paseo/contract";
+import { farLeads } from "@/paseo/far";
+
+import { listen, wsClient, wsServer } from "./support/ws";
 
 type DoerInput = z.infer<typeof doerRun>;
 
@@ -24,7 +29,7 @@ type DoerInput = z.infer<typeof doerRun>;
 const fake = new URL("./fixtures/fake-mission.ts", import.meta.url).pathname;
 
 /** A server with the lifecycle on `cli`, and a tab joined to it by the memory transport. */
-async function joined(cli: Partial<Cli>) {
+async function joined(cli: Partial<Cli>, socket = false) {
   const env = {
     ...process.env,
     PASEO_AGENT_ID: "a1",
@@ -49,6 +54,7 @@ async function joined(cli: Partial<Cli>) {
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       life,
+      board.live({ serve: true }),
       board.api({
         implement: {
           // the board's other calls: not asked here
@@ -86,18 +92,24 @@ async function joined(cli: Partial<Cli>) {
           "doer.run": life.doer,
         },
       }),
-      memory.server({ services: [board.api] }),
+      socket
+        ? wsServer.server({ path: "/rpc", services: [board.api] })
+        : memory.server({ services: [board.api] }),
     ],
   }).ready;
+  const http = socket ? listen(server, [wsServer.server]) : undefined;
+
   const tab = await createScope({
     capsules: [
-      memory.client({ peer: server }),
-      board.api({ remote: memory.client }),
+      exits({ file: process.env.TINKER_EXITS }),
+      ...(http
+        ? [wsClient.client({ url: http.url + "/rpc" }), board.api({ remote: wsClient.client })]
+        : [memory.client({ peer: server }), board.api({ remote: memory.client })]),
       bridge.live({ serve: true }),
       board.live({ serve: true }),
     ],
   }).ready;
-  return { server, tab };
+  return { server, tab, http };
 }
 
 const call = { project: "mission", slug: "app", goal: "" };
@@ -585,6 +597,139 @@ exit 1
       "--why",
       "by the human, in the app",
     ]);
+  } finally {
+    await tab.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+for (const target of ["Home", "named", "least"]) {
+  test(
+    "close the tab during new: the server still starts one doer and tells its lead on " + target,
+    async () => {
+      const dir = mkdtempSync(tmpdir() + "/close-new-");
+      const bin = dir + "/fake";
+      await Bun.write(
+        bin,
+        `#!/bin/sh
+echo "$1 $2" >> "$HOME/calls"
+if [ "$1" = new ]; then
+ while [ ! -f "$HOME/release" ]; do sleep .02; done
+ echo lead-one
+else
+ echo 'doer d1 of mission/app: started'
+fi
+`,
+      );
+      chmodSync(bin, 0o755);
+
+      const messages: unknown[] = [];
+      const { server, tab, http } = await joined(
+        {
+          argv: [bin],
+          env: { HOME: dir, APP_FAR_DOER: "1", APP_LEAST_BUSY: "1" },
+          tell: async (args, host) => {
+            messages.push({ args, host });
+            return true;
+          },
+        },
+        true,
+      );
+      const key = { project: "mission", slug: "app" };
+      const input = {
+        ...call,
+        command: "new" as const,
+        goal: "Make it",
+        doer: { mode: "auto" },
+        ...(target === "named" ? { host: "build" } : { least: target === "least" }),
+      };
+
+      try {
+        const reply = Promise.resolve(tab.run(board.api["mission.run"], { input })).catch(
+          () => undefined,
+        );
+        await expect.poll(() => Bun.file(dir + "/calls").exists()).toBe(true);
+        expect(server.controller(firstStarts).of(key).get()).toBeDefined();
+        await http?.bun.stop(true);
+
+        const close = tab.close();
+        const agent: Agent = JSON.parse(
+          JSON.stringify({
+            id: "lead-one",
+            labels: { role: "lead", project: "mission", mission: "app" },
+            status: "running",
+          }),
+        );
+        if (target === "Home") server.controller(agents).set(agent);
+        else {
+          server
+            .controller(farLeads)
+            .set({ agent, server: "build-id", host: "build", stale: false });
+        }
+        expect(server.controller(firstStarts).of(key).get()).toBeTruthy();
+
+        expect(
+          await server.run(board.api["doer.run"], {
+            input: { command: "start", ...key, brief: "Other" },
+          }),
+        ).toMatchObject({ kind: "failed" });
+        await Bun.write(dir + "/release", "ok");
+        await reply;
+        await close;
+
+        await expect
+          .poll(() => messages)
+          .toEqual([
+            {
+              args: [
+                "lead-one",
+                expect.stringContaining("for this mission: d1."),
+                { activeTurnBehavior: "queue", messageId: expect.any(String) },
+              ],
+              host: target === "Home" ? undefined : "build-id",
+            },
+          ]);
+        expect(await Bun.file(dir + "/calls").text()).toBe("new mission/app\ndoer start\n");
+        await expect.poll(() => server.controller(firstStarts).of(key).get()).toBeUndefined();
+      } finally {
+        await Bun.write(dir + "/release", "ok");
+        await http?.bun.stop(true);
+        await server.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+}
+
+test("only opted-in successful creation starts a server doer", async () => {
+  const dir = mkdtempSync(tmpdir() + "/legacy-new-");
+  const bin = dir + "/fake";
+  await Bun.write(
+    bin,
+    `#!/bin/sh
+echo "$1" >> "$HOME/calls"
+if [ "$3" = refused ]; then exit 1; fi
+echo lead-one
+`,
+  );
+  chmodSync(bin, 0o755);
+
+  const { server, tab } = await joined({ argv: [bin], env: { HOME: dir } });
+  try {
+    const input = { ...call, command: "new" as const, goal: "old tab" };
+    const made = await tab.run(board.api["mission.run"], { input });
+    expect(made).not.toHaveProperty("first");
+    await tab.run(board.api["doer.run"], {
+      input: { project: "mission", slug: "app", command: "start", brief: "from the old tab" },
+    });
+
+    const refused = await tab.run(board.api["mission.run"], {
+      input: { ...input, goal: "refused", doer: {} },
+    });
+    expect(refused).toMatchObject({ kind: "ran", code: 1 });
+    expect(refused).not.toHaveProperty("first");
+    expect(await Bun.file(dir + "/calls").text()).toBe("new\ndoer\nnew\n");
   } finally {
     await tab.close();
     await server.close();

@@ -4,7 +4,10 @@ import { readLedger } from "@repo/src/mission/ledger.ts";
 import { capsule, operation, type Operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { boardApi, type Ran } from "./contract";
+import { agents } from "@/paseo/contract";
+import { farLeads } from "@/paseo/far";
+
+import { boardApi, firstStarts, firstWords, type Ran } from "./contract";
 import { hostOf } from "./ledgers.server";
 import { configOf, env } from "./page.server";
 
@@ -18,6 +21,7 @@ import { configOf, env } from "./page.server";
  * however much it says (a net), and the environment it gets.
  */
 export type Cli = {
+  tell?: (args: unknown[], server?: string) => Promise<boolean>;
   argv: readonly string[];
   itemSeconds: number;
   capSeconds: number;
@@ -282,16 +286,18 @@ const remoteMission = operation({
  * (a worktree's setup) runs on, and one that goes quiet for the item time is stopped (goesOn). It ran (any exit code,
  * with what it said), or it could not run, or it was stopped, with the line it said last.
  */
-export const runMission = operation({
-  label: "lifecycle.run",
+const runLead = operation({
+  label: "lifecycle.lead",
   input: boardApi["mission.run"].input,
   depends: { programOf, runArgv, reporters, cli, remoteMission },
   run: async ({ programOf, runArgv, reporters, cli, remoteMission }, { input }): Promise<Ran> => {
+    const farDisabled = () =>
+      input.command === "new" && (input.host || input.least) && cli.env.APP_FAR_DOER !== "1";
     const refusal = () => {
       if (input.least && cli.env.APP_LEAST_BUSY !== "1") {
         return "Least busy server is off. Choose Home or a named server.";
       }
-      if (input.command === "new" && (input.host || input.least) && cli.env.APP_FAR_DOER !== "1") {
+      if (farDisabled()) {
         return "This server cannot start a doer. Choose Home.";
       }
       if ((input.command === "reporter") !== (input.slug === "reporter")) {
@@ -300,10 +306,12 @@ export const runMission = operation({
       if (input.command === "worktree" && remoteMission.run({ input })) {
         return "The lead runs on another server. A worktree here would be on Home.";
       }
+
       return "";
     };
     const why = refusal();
     if (why) return { kind: "failed", why };
+
     if (input.command === "reporter") return reporters.open(input.project);
 
     const flags = (
@@ -318,6 +326,7 @@ export const runMission = operation({
     const pin = () => (input.least ? [] : ["--host", input.host || "here"]);
     const words = input.command === "new" ? [input.goal, ...flags, ...pin()] : [];
     const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
+
     return runArgv.run({ input: { argv, command: input.command } });
   },
 });
@@ -330,8 +339,8 @@ export const doerWhy = "by the human, in the app";
  * its brief and --why; stop with its why as its text; set with --why; each with the flags given (--model, --effort,
  * --mode, --id). The command line checks the rest (the doer cap, a far lead, a second doer).
  */
-export const runDoer = operation({
-  label: "lifecycle.doer",
+const commandDoer = operation({
+  label: "lifecycle.commandDoer",
   input: boardApi["doer.run"].input,
   depends: { programOf, runArgv, remoteMission, cli },
   run: async ({ programOf, runArgv, remoteMission, cli }, { input }): Promise<Ran> => {
@@ -363,6 +372,110 @@ export const runDoer = operation({
       ...said,
     ];
     return runArgv.run({ input: { argv, command: `doer ${input.command}` } });
+  },
+});
+
+// The tab can go away between the two commands. Keep ownership on this server until both have ended.
+const busy = { kind: "failed", why: "New mission is setting up the doer." } as const;
+
+export const runDoer = operation({
+  label: "lifecycle.doer",
+  input: boardApi["doer.run"].input,
+  depends: { commandDoer, starts: firstStarts.controller },
+  run: ({ commandDoer, starts }, { input }) => {
+    const { project, slug } = input;
+    if (input.command === "start" && starts.of({ project, slug }).get()) return busy;
+    return commandDoer.run({ input });
+  },
+});
+
+const firstNotice = operation({
+  label: "lifecycle.firstNotice",
+  input: z.object({ project: z.string(), slug: z.string(), lead: z.string(), id: z.string() }),
+  depends: { firstWords, cli, local: agents.where({}), remote: farLeads.where({}) },
+  run: async ({ firstWords, cli, local, remote }, { input, random, clock }) => {
+    const { lead, id, project, slug } = input;
+    const note = { lead, id, messageId: random.uuid(), sent: false };
+    const matches = (labels: Readonly<Record<string, string>>) =>
+      labels.role === "lead" && labels.project === project && labels.mission === slug;
+    const target = () => {
+      const home = local.get().find((a) => a.id === lead);
+      const away = remote.get().find((a) => a.agent.id === lead);
+      const ambiguous = () => away && (home || away.stale);
+      if (ambiguous()) return;
+
+      const a = home ?? away?.agent;
+
+      if (!a || a.status === "closed") return;
+      const labels = a.labels;
+      if (matches(labels)) return { server: away?.server };
+      return undefined;
+    };
+
+    const ready = Promise.withResolvers<void>();
+    const look = () => {
+      if (target()) ready.resolve();
+    };
+    const stops = [local.watch(look), remote.watch(look)];
+    const late = new AbortController();
+
+    try {
+      look();
+      await Promise.race([ready.promise, clock.sleep(10000, late.signal)]);
+      const to = target();
+      if (!to || !cli.tell) return note;
+
+      const args = [
+        lead,
+        firstWords.tell(id),
+        { activeTurnBehavior: "queue", messageId: note.messageId },
+      ];
+      const sent = await cli.tell(args, to.server).catch(() => false);
+      return { ...note, sent };
+    } finally {
+      late.abort();
+      stops.forEach((stop) => stop());
+    }
+  },
+});
+
+// Remove this adapter when mission new owns the first assignment. Legacy tabs omit doer and own it themselves.
+export const runMission = operation({
+  label: "lifecycle.run",
+  input: boardApi["mission.run"].input,
+  depends: { firstWords, runLead, commandDoer, firstNotice, starts: firstStarts.controller },
+  run: async (
+    { firstWords, runLead, commandDoer, firstNotice, starts },
+    { input },
+  ): Promise<Ran> => {
+    if (input.command !== "new" || input.doer === undefined) return runLead.run({ input });
+    const { project, slug, goal } = input;
+    const key = { project, slug };
+    if (starts.of(key).get()) return busy;
+
+    starts.set(key);
+    try {
+      const made = await runLead.run({ input });
+      if (made.kind !== "ran" || made.code !== 0) return made;
+      const name = project + "/" + slug;
+      const brief = firstWords.brief(name, goal);
+
+      const first = await commandDoer
+        .run({ input: { command: "start", project, slug, brief, ...input.doer } })
+        .catch(() => ({ kind: "failed" as const, why: "Doer start unconfirmed." }));
+      const notify = async () => {
+        if (first.kind !== "ran" || first.code !== 0) return;
+        const receipt = /^doer (\S+) of (\S+): /m.exec(first.out);
+        const id = receipt?.[1];
+        if (!id || receipt?.[2] !== name) return;
+
+        const lead = made.out.trim().split(/\s+/).at(-1) ?? "";
+        return firstNotice.run({ input: { ...key, lead, id } });
+      };
+      return { ...made, first, notice: await notify() };
+    } finally {
+      starts.delete(key);
+    }
   },
 });
 

@@ -3,6 +3,7 @@ import { act } from "react";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
+import { firstStarts } from "@/board/contract";
 import { making } from "@/board/new-draft";
 import { farDoers, farLeads } from "@/paseo/far";
 
@@ -702,4 +703,37 @@ test("a lost start can be cleared after two minutes without sending another star
   await click(actions(element));
   await expect.poll(items).toContain("Start a doer");
   expect(doerRan).toHaveLength(1);
+});
+
+test("a reload between the lead and doer leaves manual setup available", async () => {
+  const before = await open();
+  await act(async () =>
+    before.tab.controller(making).set({
+      project: "mission",
+      slug: "pair",
+      since: 0,
+      step: "doer",
+      took: [],
+      failed: false,
+      said: null,
+      slow: false,
+    }),
+  );
+  await before.close();
+  const after = await open();
+
+  onTestFinished(after.close);
+  const key = { project: "mission", slug: "pair" };
+  after.server.controller(firstStarts).set(key);
+
+  await expect.poll(() => actions(after.element)).toBeDefined();
+  await click(actions(after.element));
+  await expect.poll(items).toContain("New mission is setting up the doer.");
+  expect(items()).not.toContain("Start a doer");
+
+  after.server.controller(firstStarts).delete(key);
+  await expect.poll(items).toContain("Start a doer");
+
+  expect(menu().querySelector("[data-doer-items]")?.textContent).toContain("No doer");
+  expect(after.doerRan).toEqual([]);
 });

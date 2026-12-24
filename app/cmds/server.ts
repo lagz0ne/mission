@@ -111,6 +111,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         : telemetry.server(sends);
     return { capsules: [on], route: on.route };
   };
+
   const sink = telemetryOf();
 
   const socket = ws.server({
@@ -156,13 +157,21 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     ledgers: { ...defaults, ...env }.APP_LEDGER_DIR,
     host: hostOf({ backend: disk }),
   });
+
   // A mission's lifecycle (new, start, retire, worktree): the server runs the command line the human runs
   // (APP_MISSION_BIN, else `mission` where the user has it). Each line it says is an item done: it is stopped when it
   // goes quiet for 120 s (a worktree's setup can take long, and says its line when done), or after runCapSeconds.
+  async function tell(args: unknown[], server?: string): Promise<boolean> {
+    const scope = await app.ready;
+    const result = await scope.run(daemonSide.call, {
+      input: { method: "sendAgentMessage", args, server },
+    });
+    return result.kind === "done";
+  }
   const life = missionLife({
     env,
     host: hostOf({ backend: disk }),
-    cli: { argv: [], itemSeconds: 120, capSeconds: runCapSeconds, env },
+    cli: { tell, argv: [], itemSeconds: 120, capSeconds: runCapSeconds, env },
   });
   // Paseo: the server holds the one link to the daemon (`PASEO_URL`, or Mission's own when the config file says
   // "daemon": "own"); tabs get what they need.
@@ -170,6 +179,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   // Live server only: APP_TOKEN_PROBES=1 checks enabled token logins every 30 min (account-probe.server.ts); "Probe now" is
   // accounts.probe.
   const probes = accountProbes();
+
   const pushed = pushServer({ env });
   // The missions menu's order: the same on every device, kept in a file of the user's config (APP_STATE_DIR).
   const ordered = orderServer({ env });
@@ -179,6 +189,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     dir: { ...defaults, ...env }.APP_LEDGER_DIR,
     host: hostOf({ backend: disk }),
   });
+
   const app = createScope({
     signal,
     capsules: [

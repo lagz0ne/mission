@@ -7,7 +7,15 @@ import type { Agent, Called } from "@/paseo/contract";
 import { leadOf } from "@/paseo/lead-of";
 import { go } from "@/paseo/state";
 
-import { missionRun, doerRun, ran, runCapSeconds, type Ran } from "./contract";
+import {
+  type Notice,
+  firstWords,
+  missionRun,
+  doerRun,
+  ran,
+  runCapSeconds,
+  type Ran,
+} from "./contract";
 import { handOver } from "./hand-over";
 import { board } from "./index";
 import { making, newDraft, completeDraft } from "./new-draft";
@@ -46,6 +54,8 @@ export const newMs = (runCapSeconds + 30) * 1000;
  */
 export type Making = {
   finish?: Finish;
+  first?: Ran;
+  notice?: Notice;
   /** Clear only the draft that Start sent. Later edits belong to the next Start. */
   revision?: number;
   deliveryFailed?: boolean;
@@ -245,9 +255,13 @@ export const waitStep = operation({
 const runNew = operation({
   label: "board.runNew",
   input: asked,
-  depends: { life: board.api["mission.run"] },
-  run: async ({ life }, { input, clock }): Promise<Ran> => {
-    const command = { ...input, command: "new" as const };
+  depends: { life: board.api["mission.run"], doerArgs },
+  run: async ({ life, doerArgs }, { input, clock }): Promise<Ran> => {
+    const command = {
+      ...input,
+      command: "new" as const,
+      doer: doerArgs.run({ input: input.doer || {} }),
+    };
     const why = (error: unknown) => {
       if (input.least || input.host) return "The server did not confirm creation.";
       if (!missionRun.safeParse(command).success) {
@@ -276,6 +290,8 @@ const runNew = operation({
 
 /** An unfinished first assignment belongs to one lead and one create, even across dialog closes. */
 type Finish = {
+  first?: Ran;
+  notice?: Notice;
   project: string;
   slug: string;
   lead: string;
@@ -533,8 +549,11 @@ export const doerCommand = operation({
 /** A start is acknowledged by its CLI receipt or by a new assignment on the lead’s server while the reply is in flight. */
 const assignment = operation({
   label: "board.makeAssignment",
-  depends: { run: doerCommand, doerArgs, roster, doerRefused },
-  run: async ({ run, doerArgs, roster, doerRefused }, { input, clock }: Operation.Ctx<Finish>) => {
+  depends: { firstWords, run: doerCommand, doerArgs, roster, doerRefused },
+  run: async (
+    { firstWords, run, doerArgs, roster, doerRefused },
+    { input, clock }: Operation.Ctx<Finish>,
+  ) => {
     const { project, slug, known, goal, doer } = input;
     const unknown = {
       why: "The mission is made. The doer start is unconfirmed. Check again without starting another.",
@@ -547,7 +566,7 @@ const assignment = operation({
     }
 
     const key = `${project}/${slug}`;
-    const brief = `The goal of ${key}: "${goal}". Your lead writes the mission page first, at the top of docs/handoff/${slug}.md. Do not change files until your lead sends you the first leg.`;
+    const brief = firstWords.brief(key, goal);
     const receiptOf = (
       result: Ran,
     ): { id: string } | { why: string; retry: boolean } | undefined => {
@@ -566,19 +585,30 @@ const assignment = operation({
       return undefined;
     };
     const late = new AbortController();
-    const command: Promise<Ran> = run
-      .run({
-        input: {
-          server: input.server,
-          lead: input.lead,
-          request: { command: "start", project, slug, brief, ...doerArgs.run({ input: doer }) },
-        },
-      })
-      .catch((error: unknown) => ({
-        kind: "failed",
-        why: error instanceof Error ? error.message : String(error),
-      }));
 
+    const launch = (): Promise<Ran> =>
+      input.first
+        ? Promise.resolve(input.first)
+        : run
+            .run({
+              input: {
+                server: input.server,
+                lead: input.lead,
+                request: {
+                  command: "start",
+                  project,
+                  slug,
+                  brief,
+                  ...doerArgs.run({ input: doer }),
+                },
+              },
+            })
+            .catch((error: unknown) => ({
+              kind: "failed",
+              why: error instanceof Error ? error.message : String(error),
+            }));
+
+    const command = launch();
     // Register after dispatch, then read once to cover synchronous updates. A delayed CLI reply has no send side effect.
     const visible = Promise.withResolvers<{ id: string }>();
     const look = () => {
@@ -587,6 +617,7 @@ const assignment = operation({
       if (ids.size === 1 && id) visible.resolve({ id });
     };
     const stop = roster.watch(look);
+
     look();
     try {
       const timeout = clock.sleep(slowMs, late.signal).then(
@@ -620,11 +651,12 @@ const startDoer = operation({
     making: making.controller,
     roster,
     assignment,
+    firstWords,
     tell: bridge.api["daemon.call"],
     stepTo,
   },
   run: async (
-    { making, roster, assignment, tell, stepTo },
+    { making, roster, assignment, firstWords, tell, stepTo },
     { input: finish }: Operation.Ctx<Finish>,
   ) => {
     const { project, slug } = finish;
@@ -648,39 +680,64 @@ const startDoer = operation({
     }
 
     const result = finish.id ? { id: finish.id } : await assignment.run({ input: finish });
-    if ("why" in result) return fail(result.why, { ...finish, check: !result.retry });
+    if ("why" in result) {
+      return fail(result.why, { ...finish, first: undefined, check: !result.retry });
+    }
     const { id } = result;
-    const text = `The human started a doer for this mission: ${id}. Work as mediator: write Mode and Doer on the page, and send the doer its first leg when the page is ready.`;
-    if (!roster.safe(finish, id)) {
+    const notify = async () => {
+      const text = firstWords.tell(id);
+      const note = finish.notice;
+      const changed = () => note && (note.lead !== finish.lead || note.id !== id);
+      if (changed()) {
+        return fail("The lead or doer changed. Check the mission before sending anything.", {
+          ...finish,
+          check: true,
+        });
+      }
+
+      if (!roster.safe(finish, id)) {
+        return fail(
+          "The original doer is no longer the only active assignment. No message was sent.",
+          { ...finish, id },
+        );
+      }
+
+      if (note?.sent) return true;
+      const unconfirmed = () => note && !finish.id;
+      if (unconfirmed()) {
+        return fail("The doer started, but the server could not confirm its message to the lead.", {
+          ...finish,
+          id,
+        });
+      }
+      const told: Called = roster.original(finish)
+        ? await tell
+            .run({
+              input: {
+                server: finish.server,
+                method: "sendAgentMessage",
+                args: [
+                  finish.lead,
+                  text,
+                  { activeTurnBehavior: "queue", messageId: finish.messageId },
+                ],
+              },
+            })
+            .catch((error: unknown) => ({
+              kind: "failed",
+              error: error instanceof Error ? error.message : String(error),
+            }))
+        : { kind: "failed", error: "the original lead is unavailable" };
+
+      if (told.kind === "done") return true;
+
       return fail(
-        "The original doer is no longer the only active assignment. No message was sent.",
+        `The doer ${id} started, but the app could not tell its lead (${told.error}). Tell it: ${text}`,
         { ...finish, id },
       );
-    }
+    };
 
-    const told: Called = roster.original(finish)
-      ? await tell
-          .run({
-            input: {
-              server: finish.server,
-              method: "sendAgentMessage",
-              args: [
-                finish.lead,
-                text,
-                { activeTurnBehavior: "queue", messageId: finish.messageId },
-              ],
-            },
-          })
-          .catch((error: unknown) => ({
-            kind: "failed",
-            error: error instanceof Error ? error.message : String(error),
-          }))
-      : { kind: "failed", error: "the original lead is unavailable" };
-    if (told.kind === "done") return true;
-    return fail(
-      `The doer ${id} started, but the app could not tell its lead (${told.error}). Tell it: ${text}`,
-      { ...finish, id },
-    );
+    return notify();
   },
 });
 
@@ -714,17 +771,15 @@ const waitReady = operation({
     { input, random },
   ) => {
     const { project, slug, known, doer } = input;
-    // Open anyway keeps the original scratch behavior. A failed Doer step must leave the source intact.
-    const complete = async () => {
-      if (!input.from) return;
-      await handOver.run({ input: { project, slug, from: input.from, host: input.host } });
-    };
     const wait = (step: "lead" | "board") => {
       stepTo.run({ input: { project, slug, step, failed: false } });
       return waitStep.run({ input: { project, slug, step, known, host: input.host } });
     };
     const prepare = (lead: Pick<Agent, "id" | "workspaceId" | "createdAt">): Finish => {
+      const first = making.get()?.first;
+      const notice = making.get()?.notice;
       return {
+        first,
         project,
         slug,
         goal: input.goal,
@@ -734,12 +789,14 @@ const waitReady = operation({
         server: input.host,
         workspace: lead.workspaceId,
         created: lead.createdAt,
-        known: [...new Set([...known, ...roster.known()])],
-        messageId: random.uuid(),
+        known: first ? known : [...new Set([...known, ...roster.known()])],
+        notice,
+        messageId: notice?.messageId ?? random.uuid(),
       };
     };
 
-    let finish = making.get()?.finish;
+    const saved = () => making.get()?.finish;
+    let finish = saved();
     if (!finish) {
       const out = await wait("lead");
       if (out.kind === "let go" || !out.lead) return;
@@ -750,14 +807,41 @@ const waitReady = operation({
     if (!(await startDoer.run({ input: finish }))) return;
 
     const listed = await wait("board");
-    if (listed.kind === "let go") return complete();
+    const deliver = async (finish: Finish) => {
+      if (input.from) {
+        const sent = await handOver
+          .run({
+            input: { project, slug, from: input.from, host: input.host, expected: finish.lead },
+          })
+          .catch(() => undefined);
+        if (sent?.kind !== "handed" && listed.kind === "seen") {
+          const now = making.get();
+          if (!now || now.project !== project || now.slug !== slug) return false;
+          making.set({
+            ...now,
+            finish: undefined,
+            deliveryFailed: true,
+            pick: { ...finish, home: true },
+          });
+          const why =
+            "Could not confirm delivery of the scratch chat. Check the mission before sending again.";
+
+          stepTo.run({
+            input: { project, slug, step: "board", failed: true, said: { kind: "failed", why } },
+          });
+          return false;
+        }
+      }
+      return true;
+    };
+    if (!(await deliver(finish))) return;
+    if (listed.kind === "let go") return;
 
     stepTo.run({ input: { project, slug, step: "ready", failed: false } });
     if (open.get()) {
       open.set(false);
       go(`/m/${project}/${slug}`);
     }
-    return complete();
   },
 });
 
@@ -868,8 +952,10 @@ export const checkLead = operation({
         server,
         workspace: lead.workspaceId,
         created: lead.createdAt,
-        known: [...new Set([...pick.known, ...d.roster.known()])],
-        messageId: random.uuid(),
+        first: now.first,
+        known: now.first ? pick.known : [...new Set([...pick.known, ...d.roster.known()])],
+        notice: now.notice,
+        messageId: now.notice?.messageId ?? random.uuid(),
       };
       d.stepTo.run({ input: { ...input, step: "doer", failed: false } });
       return d.startDoer.run({ input: finish });
@@ -1066,7 +1152,11 @@ export const newMission = operation({
     const { from, doer: picks, ...asking } = input;
     const doer = picks || {};
     const { project, slug } = asking;
-    const pendingSetup = () => making.get()?.pick || making.get()?.finish;
+    const pendingSetup = () => {
+      const now = making.get();
+      return now && (now.pick || now.finish || (!now.failed && now.step !== "ready"));
+    };
+
     if (pendingSetup()) {
       return { project, slug, kind: "failed" as const, why: "Check the existing request first." };
     }
@@ -1113,13 +1203,14 @@ export const newMission = operation({
     };
 
     try {
-      const told = await runNew.run({ input: asking });
+      const told = await runNew.run({ input: { ...asking, doer } });
       if (told.kind !== "ran" || told.code !== 0) {
         refused(told);
         return { ...told, project, slug };
       }
 
       made = true;
+      making.update((now) => now && { ...now, first: told.first, notice: told.notice });
       if (checking()) {
         stepTo.run({ input: { project, slug, step: "lead", failed: false } });
         await checkLead.run({ input: { project, slug } });

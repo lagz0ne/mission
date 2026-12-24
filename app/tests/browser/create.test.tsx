@@ -202,13 +202,22 @@ const api = board.api({
       input: boardApi["mission.run"].input,
       run: async (_, { input }) => {
         lastTarget = input.host;
-        const flags = `${input.long ? " --long" : ""}${input.main ? " --main" : ""}`;
+        const flags = () => `${input.long ? " --long" : ""}${input.main ? " --main" : ""}`;
         asked.push(
-          `${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}${flags}${input.least ? " automatic" : ""}`,
+          `${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}${flags()}${input.least ? " automatic" : ""}`,
         );
 
         if (input.slug.startsWith("held-")) {
           return new Promise<Ran>((done) => held.set(input.slug, done));
+        }
+        if (input.slug === "preassigned") {
+          return {
+            kind: "ran",
+            code: 0,
+            out: "lead",
+            err: "",
+            first: { kind: "ran", code: 0, out: "doer d1 of mission/preassigned: ok", err: "" },
+          } as const;
         }
         if (input.slug === "auto-taken") {
           return {
@@ -219,6 +228,7 @@ const api = board.api({
           } as const;
         }
         if (input.slug === "boom") throw new Error("the server fell over");
+
         if (input.least) {
           return {
             kind: "ran",
@@ -2641,4 +2651,194 @@ for (const change of [true, false]) {
       }
     },
   );
+}
+
+test("Home scratch stays with its original lead during the board wait", async () => {
+  const slug = "home-swap";
+  daemonCalls.length = doerAsked.length = 0;
+  const { server, tab, element, page, fake } = await mount();
+  try {
+    await open(element);
+    const source = lead("source");
+    source.agent.labels = { purpose: "scratch" };
+    fake.tell({ kind: "upsert", entry: source });
+
+    const result = tab.run(newMission, {
+      input: { project: "mission", slug, from: "lead-source", goal: "Keep source" },
+    });
+    await expect.poll(steps).toContain("lead waiting");
+    fake.tell({ kind: "upsert", entry: lead(slug) });
+    await expect.poll(steps).toContain("board waiting");
+
+    fake.tell({ kind: "remove", id: "lead-" + slug });
+    const replacement = lead(slug);
+    replacement.agent.id = "replacement";
+    fake.tell({ kind: "upsert", entry: replacement });
+
+    await expect
+      .poll(() =>
+        tab
+          .controller(agents)
+          .get()
+          .map((a) => a.id),
+      )
+      .toContain("replacement");
+    server.controller(missions).set(row(slug));
+    await result;
+    expect(daemonCalls.join(" ")).not.toMatch(/replacement|archiveAgent/);
+
+    expect(dialog()?.textContent).toContain("Could not confirm delivery");
+    expect(doerAsked).toHaveLength(1);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("overlapping Home submissions ask for one lead and one doer", async () => {
+  const slug = "overlap";
+  asked.length = doerAsked.length = daemonCalls.length = 0;
+  const { server, tab, element, page, fake } = await mount();
+  try {
+    await open(element);
+    await expect.poll(() => doerPart()?.querySelector('[name="mode"]')).toBeTruthy();
+    const box = form();
+    const goal = box?.querySelector<HTMLTextAreaElement>('[name="goal"]');
+
+    if (!box || !goal) throw Error("no fields");
+    await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
+    await userEvent.fill(goal, "Start once");
+    await act(async () => {
+      box.requestSubmit();
+      box.requestSubmit();
+    });
+
+    await expect.poll(steps).toContain("lead waiting");
+    server.controller(missions).set(row(slug));
+    fake.tell({ kind: "upsert", entry: lead(slug) });
+    await dialogGone();
+
+    expect([asked.length, doerAsked.length, daemonCalls.length]).toEqual([1, 1, 1]);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("server assignment is notified once without another start", async () => {
+  asked.length = doerAsked.length = daemonCalls.length = 0;
+  const { server, tab, element, page, fake } = await mount();
+  try {
+    await open(element);
+    const slug = "preassigned";
+    const result = tab.run(newMission, { input: { project: "mission", slug, goal: "Test" } });
+    await expect.poll(steps).toContain("lead waiting");
+
+    server.controller(missions).set(row(slug));
+    fake.tell({ kind: "upsert", entry: lead(slug) });
+    await result;
+    expect(doerAsked).toHaveLength(0);
+
+    expect(daemonCalls).toHaveLength(1);
+    expect(daemonCalls[0]).toContain("for this mission: d1.");
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+for (const refused of [true, false]) {
+  test("first assignment result from server " + (refused ? "refused" : "unknown"), async () => {
+    asked.length = doerAsked.length = daemonCalls.length = 0;
+    const { server, tab, element, page, fake, clock } = await mount();
+    const slug = "held-first";
+    try {
+      await open(element);
+      await fill(form(), slug, "Do this once");
+      await expect.poll(() => held.has(slug)).toBe(true);
+      const first: Ran = refused
+        ? { kind: "ran", code: 1, out: "", err: refusal(slug) }
+        : { kind: "failed", why: "lost" };
+
+      held.get(slug)?.({ kind: "ran", code: 0, out: "lead", err: "", first });
+      await expect.poll(steps).toContain("lead waiting");
+      fake.tell({ kind: "upsert", entry: lead(slug) });
+      if (!refused) await expect.poll(steps).toContain("doer waiting");
+
+      await act(async () => clock.advance(6000));
+      await expect.poll(steps).toContain("doer failed");
+      await closeDialog();
+      await open(element);
+
+      expect(doerAsked).toHaveLength(0);
+      if (refused) {
+        expect(button("Open the mission")).toBeTruthy();
+        await click(button("Retry doer"));
+        await expect.poll(() => doerAsked.length).toBe(1);
+        server.controller(missions).set(row(slug));
+
+        await dialogGone();
+      } else {
+        await click(button("Check doer"));
+        await expect.poll(steps).toContain("doer failed");
+        expect(doerAsked).toHaveLength(0);
+      }
+      expect(asked).toHaveLength(1);
+    } finally {
+      held.delete(slug);
+      await act(async () => page.unmount());
+      element.remove();
+      await tab.close();
+
+      await server.close();
+    }
+  });
+}
+
+for (const sent of [true, false]) {
+  test("the server owns the notice, with one id on manual retry: " + sent, async () => {
+    asked.length = doerAsked.length = daemonCalls.length = 0;
+    const { server, tab, element, page, fake } = await mount();
+    const slug = "held-notice";
+    try {
+      await open(element);
+      await fill(form(), slug, "Start once");
+      await expect.poll(() => held.has(slug)).toBe(true);
+      held.get(slug)?.({
+        kind: "ran",
+        code: 0,
+        out: "lead-" + slug,
+        err: "",
+        first: { kind: "ran", code: 0, out: "doer d1 of mission/" + slug + ": ok", err: "" },
+        notice: { id: "d1", lead: "lead-" + slug, messageId: "same-notice", sent },
+      });
+
+      await expect.poll(steps).toContain("lead waiting");
+      server.controller(missions).set(row(slug));
+      fake.tell({ kind: "upsert", entry: lead(slug) });
+      if (!sent) {
+        await expect.poll(steps).toContain("doer failed");
+        expect(daemonCalls).toHaveLength(0);
+        await click(button("Retry notification"));
+      }
+
+      await dialogGone();
+      expect(daemonCalls).toHaveLength(sent ? 0 : 1);
+      if (!sent) expect(daemonCalls[0]).toContain("same-notice");
+      expect(doerAsked).toHaveLength(0);
+    } finally {
+      held.delete(slug);
+      await act(async () => page.unmount());
+      element.remove();
+      await tab.close();
+
+      await server.close();
+    }
+  });
 }

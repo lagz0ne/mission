@@ -45,6 +45,7 @@ import { setChat } from "@/shell/state";
 
 import { askFoot, footAsked } from "./admin";
 import { briefMax, type DoerCommand, type Ran } from "./contract";
+import { board } from "./index";
 import { editDraft, making, type Draft } from "./new-draft";
 import { awaitingDoer, clearDoerWait } from "./new-mission";
 
@@ -114,6 +115,7 @@ export function DoerItems(props: {
 }) {
   const waiting = useData(awaitingDoer, (all) => all[props.project + "/" + props.slug]);
   // Closing New mission leaves its assignment running. Actions must not race that start.
+  const starting = useData(board.live.firstStarts.of({ project: props.project, slug: props.slug }));
   const setup = useData(making, (now) => {
     if (now?.project !== props.project || now.slug !== props.slug) return "";
     if (now.finish?.check) return "Doer start unconfirmed. Check in New mission.";
@@ -121,11 +123,13 @@ export function DoerItems(props: {
     return "New mission is setting up the doer.";
   });
   const hold = () => {
+    if (starting) return "New mission is setting up the doer.";
     if (!waiting) return setup;
     return waiting.expired
       ? "No doer seen. Check the server, then try again"
       : "Waiting for confirmation from the doer’s server. No second start will be sent.";
   };
+
   const release = waiting?.expired ? waiting.since : undefined;
 
   return (
