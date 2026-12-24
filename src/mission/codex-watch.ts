@@ -6,11 +6,17 @@ import { bornDoer } from "../../shared/doer-slots.ts";
 // (the account, the switch point, the accounts per host, the model) is in the word, none here.
 //
 // At the switch point (switchAt, the used % of the week): the config's lead, when it is on Codex, takes the word's
-// "config" keys (a Claude lead) once; and the Codex leads (any state but closed) and the running or starting Codex agents of each
-// daemon move to that host's Claude account ("to"), queued after a running turn. On reset nothing moves back, as the box
-// timer did: a new week only watches again.
+// "config" keys (a Claude lead) once; and the Codex leads (any state but closed), and the Codex agents a usage limit
+// stopped, move to an account of that host's list ("to"). On reset nothing moves back, as the box timer did: a new week
+// only watches again.
+//
+// No move is blind (the human, 12-24: "probe, and plan the move, not just blindly to the next"; the box timer had sent
+// eight agents to an empty account). Each look first proves the accounts of the list (proveTargets), then gives each agent
+// one that is proved and has a free place (assignTargets). None proved: the agent stays. A running turn is not queued
+// behind: its agent is planned at the look after the turn ends, from that look's proofs.
 import { type Operation, operation } from "@tinkered/core";
 
+import { type AccountRoom, LIMIT } from "./accounts.ts";
 import { compactFamily } from "./compact.ts";
 import type { PortAgent } from "./types.ts";
 
@@ -27,8 +33,8 @@ export interface CodexWatchWord {
   thinking: string | null;
   /** an agent's mode now -> its mode on Claude; "*": any other; none: Paseo's default */
   modes: Record<string, string>;
-  /** a daemon's name ("home": Mission's own) -> the Claude account its agents move to; a daemon not named is left */
-  to: Record<string, string>;
+  /** a daemon's name ("home": Mission's own) -> the Claude accounts its agents may move to; a daemon not named is left */
+  to: Record<string, string[]>;
   /** the provider ids that are Codex beside "codex" and a profile whose extends chain leads to it */
   from: string[];
   /** the keys the config file takes when its lead is on Codex (a Claude lead, its thinking, mode, rotation); none: left */
@@ -98,20 +104,73 @@ export const isCodex = operation({
     input.from.includes(input.provider.split("/")[0] ?? "") || d.compactFamily.run({ input: { provider: input.provider, bases: input.bases } }) === "codex",
 });
 
+/** An agent a usage limit stopped longer ago than this is old work: nobody waits for it, and a move would start it. */
+export const STOPPED_MS = 86_400_000;
+
 /** The agents of one daemon to move: on Codex, not closed (its mission ended or is parked, a pending one too), and a
- *  lead, running or starting, or pending (asked before);
- *  not one pending already (asked once, as the box timer). confirmed: the pending ones now on the new account. */
+ *  lead, running or starting, stopped on a usage limit within STOPPED_MS, or pending (asked before). A heartbeat chat
+ *  (server/heartbeat.ts) stays: it is there to test its own account. confirmed: the pending ones now on
+ *  one of the new accounts. */
 export const codexSwitches = operation({
   label: "codex-watch.switches",
   depends: { isCodex },
-  run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; provider: string; from: string[] }>):
+  run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; to: string[]; from: string[]; now: number }>):
     { targets: PortAgent[]; confirmed: string[] } => {
     const codex = (a: PortAgent): boolean => a.provider !== undefined && d.isCodex.run({ input: { provider: a.provider, bases: input.bases, from: input.from } });
     // The rotation keeper alone checks doer assignments, host grants and permission caps.
-    const targets = input.agents.filter((a) => a.labels.role !== "doer" && !bornDoer(a.metadata?.mission)
-      && codex(a) && a.status !== "closed" && (a.labels.role === "lead" || a.status === "running" || a.status === "initializing" || a.id in input.pending));
-    const confirmed = input.agents.filter((a) => a.id in input.pending && (a.provider ?? "").split("/")[0] === input.provider).map((a) => a.id);
+    const stopped = (a: PortAgent): boolean => LIMIT.test(a.lastError ?? "") && input.now - Date.parse(a.updatedAt ?? "") < STOPPED_MS;
+    const targets = input.agents.filter((a) => a.labels.role !== "doer" && a.labels.role !== "heartbeat" && !bornDoer(a.metadata?.mission)
+      && codex(a) && a.status !== "closed" && (a.labels.role === "lead" || a.status === "running" || a.status === "initializing" || stopped(a) || a.id in input.pending));
+    const confirmed = input.agents.filter((a) => a.id in input.pending && input.to.includes((a.provider ?? "").split("/")[0] ?? "")).map((a) => a.id);
     return { targets, confirmed };
+  },
+});
+
+/** The % of an account's window one agent is given: an account takes no more agents than its room holds. */
+export const PLACE_PCT = 10;
+/** A heartbeat that answered longer ago than this proves nothing (one beats every 4 minutes: server/heartbeat.ts). */
+export const BEAT_FRESH_MS = 600_000;
+
+/** What the probes prove of one account: "room" (its use is read, and there is some left), "works" (it answered a
+ *  heartbeat, its use is not known), "out", or "unproved" (nothing fresh says it can be used). places: how many more
+ *  agents it can take now. */
+export interface Proof { id: string; state: "room" | "works" | "out" | "unproved"; places: number; why: string }
+
+/**
+ * The accounts agents may move to, proved. rooms: how each stands (accounts.ts roomsAt). beats: the last heartbeat of
+ * each. busy: how many agents run on each now; they use its room too. An account whose use is not known takes one agent
+ * at a time.
+ */
+export const proveTargets = operation({
+  label: "codex-watch.prove",
+  depends: {},
+  run: (_d, { input }: Operation.Ctx<{ rooms: AccountRoom[]; beats: { id: string; ok: boolean | null; at: number }[]; busy: Record<string, number>; switchAt: number; now: number }>): Proof[] =>
+    input.rooms.map((r): Proof => {
+      const { id } = r, busy = input.busy[id] ?? 0;
+      // a failed heartbeat has no reset of its own: its time out moves with each beat, and says nothing
+      if (r.out) return { id, state: "out", places: 0, why: r.why + (r.back && !r.why.includes("heartbeat failed") ? ` until ${r.back}` : "") };
+      if (r.room !== null) {
+        const places = Math.floor((r.room - (100 - input.switchAt)) / PLACE_PCT) - busy;
+        return { id, state: "room", places: Math.max(0, places), why: places > 0 ? "has room" : "no free place" };
+      }
+      const beat = input.beats.find((b) => b.id === id && b.ok === true && input.now - b.at < BEAT_FRESH_MS);
+      if (!beat) return { id, state: "unproved", places: 0, why: "no fresh probe" };
+      return { id, state: "works", places: busy > 0 ? 0 : 1, why: busy > 0 ? "works, one agent at a time" : "works, its room is not known" };
+    }),
+});
+
+/** Which account each agent goes to (null: none has a free place, it stays): the account with the most free places
+ *  first, one whose use is read before one that only answers. Each agent takes a place, so they spread out. */
+export const assignTargets = operation({
+  label: "codex-watch.assign",
+  depends: {},
+  run: (_d, { input }: Operation.Ctx<{ agents: string[]; proofs: Proof[] }>): Record<string, string | null> => {
+    const free = input.proofs.map((p, i) => ({ id: p.id, i, places: p.places, known: p.state === "room" ? 0 : 1 }));
+    return Object.fromEntries(input.agents.map((agent) => {
+      const best = free.filter((p) => p.places > 0).sort((a, b) => a.known - b.known || b.places - a.places || a.i - b.i)[0];
+      if (best) best.places--;
+      return [agent, best?.id ?? null];
+    }));
   },
 });
 

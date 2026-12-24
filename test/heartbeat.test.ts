@@ -91,6 +91,22 @@ test("no rotation: no beat; a port with no heartbeat: no chat", async () => {
   expect((await beat(base, bare)).said).toEqual([]);
 });
 
+test("an account the Codex watch may move work to is beaten too, on its own host, also with no rotation", async () => {
+  const { port, did } = world([]);
+  const k = keepHeartbeats({ cfg: { ...base, rotation: undefined }, owner: "me", now: () => AT, everyMs: 0, also: () => ({ smith: ["claude-t"] }),
+    ports: async () => ({ ports: [{ name: "smith", id: "srv-s", port }], close: async () => {} }) });
+  await k.beat();
+  k.close();
+  expect(did).toEqual(["start claude-t claude-haiku-5-5 - /tmp true"]);
+  // neither a rotation nor a watch: no route is opened
+  let opened = 0;
+  const none = keepHeartbeats({ cfg: { ...base, rotation: undefined }, owner: "me", now: () => AT, everyMs: 0, also: () => ({}),
+    ports: async () => { opened++; return { ports: [], close: async () => {} }; } });
+  await none.beat();
+  none.close();
+  expect(opened).toBe(0);
+});
+
 test("a heartbeat that does not start, or a beat that is not sent, is said", async () => {
   const chats = [chat("claude-t", "idle")];
   const port = { usage: async () => [], providers: async () => null, providerBases: async () => ({ "claude-t": "claude" }), agents: async () => chats,

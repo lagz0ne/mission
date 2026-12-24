@@ -542,6 +542,7 @@ test("rolling reads the app's 97% token window for the current host and login, a
     const port: PaseoPort = {
       ...portOn({
         getDaemonConfig: async () => ({ config: { providers } }),
+        listAgentQueue: async () => ({ held: false, items: [] }),
         switchAgentProvider: async (id: string, to: { provider: string; activeTurnBehavior: string }) => {
           switches.push([id, to.provider, to.activeTurnBehavior].join(" "));
         },
@@ -578,6 +579,7 @@ test("a legacy Claude subscription row must not mask the login shared by two tok
   const port: PaseoPort = {
     ...portOn({
       getDaemonConfig: async () => ({ config: { providers } }),
+      listAgentQueue: async () => ({ held: false, items: [] }),
       listProviderUsage: async () => ({ providers: [
         { providerId: "claude", status: "available", windows: [{ id: "five_hour", usedPct: legacy, resetsAt: at(1) }] },
       ] }),
@@ -613,7 +615,7 @@ test("partial reads cannot bounce a lead between two full accounts; a slow profi
   const reading = new Promise<void>(resolve => { started = resolve; });
   const sent: string[] = [];
   const port: PaseoPort = {
-    ...portOn({ getDaemonConfig: async () => {
+    ...portOn({ listAgentQueue: async () => ({ held: false, items: [] }), getDaemonConfig: async () => {
       if (tick === 1) throw new Error("config unavailable");
       if (tick === 2) await new Promise(done => { setTimeout(done, 5100); started(); });
       return { config: { providers: { "claude-b": { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "fake" } } } } };

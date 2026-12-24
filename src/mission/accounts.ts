@@ -127,14 +127,11 @@ export const heartbeatOuts = operation({
  *  back if it is out ("" for an account that waits on a human). */
 export interface AccountRoom { id: string; out: boolean; room: number | null; back: string; why: string }
 
-/** How each account of the rotation stands now, in the config's order. */
-export const accountRooms = operation({
-  label: "account.rooms",
-  depends: { cfg },
-  run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; ids?: string[] }>): AccountRoom[] => {
-    const rot = d.cfg.rotation;
-    if (!rot) return [];
-
+/** How each of ids stands now, in their order; out: a live window is at switchAt % or more. */
+export const roomsAt = operation({
+  label: "account.rooms-at",
+  depends: {},
+  run: (_d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; ids: string[]; switchAt: number }>): AccountRoom[] => {
     const room = (id: string): AccountRoom => {
       const said = input.usage?.find((u) => u.id === id);
       if (!said) return { id, out: false, room: null, back: "", why: "" };
@@ -145,14 +142,13 @@ export const accountRooms = operation({
       const live = said.windows.filter((w) => !Number.isFinite(Date.parse(w.resetsAt)) || Date.parse(w.resetsAt) > input.now);
       // a window whose reset has passed is known empty; a live one with no used % is not known
       const known = said.windows.flatMap((w) => (!live.includes(w) ? [0] : w.usedPct === null ? [] : [w.usedPct]));
-      const full = live.filter((w) => (w.usedPct ?? 0) >= rot.switchAt);
+      const full = live.filter((w) => (w.usedPct ?? 0) >= input.switchAt);
       const back = full.map((w) => w.resetsAt).filter((t) => Number.isFinite(Date.parse(t))).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? "";
       return { id, out: full.length > 0, room: known.length === 0 ? null : 100 - Math.max(...known), back, why: full.length > 0 ? `${full.map((w) => w.id).join(", ")} full` : "" };
     };
     // a turn that stopped on the usage limit: out until its reset, also when the daemon says nothing of the account
     // have: the accounts the daemon has (a host has only some of them); none said: all
-    // ids: other accounts to judge the same way (the fallback); none: the rotation's
-    return (input.ids ?? rot.accounts).filter((id) => !input.have || input.have.includes(id)).map((id) => {
+    return input.ids.filter((id) => !input.have || input.have.includes(id)).map((id) => {
       const r = room(id);
       const mine = (input.limits ?? []).filter((l) => l.id === id && l.until > input.now);
       const hit = Math.max(0, ...mine.map((l) => l.until));
@@ -161,6 +157,17 @@ export const accountRooms = operation({
       const said = mine.find((l) => l.until === hit)?.why || "usage limit";
       return { id, out: true, room: 0, back, why: r.out && r.why ? `${r.why}, ${said}` : said };
     });
+  },
+});
+
+/** How each account of the rotation stands now, in the config's order. ids: other accounts to judge the same way (the
+ *  fallback); none: the rotation's. */
+export const accountRooms = operation({
+  label: "account.rooms",
+  depends: { roomsAt, cfg },
+  run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; ids?: string[] }>): AccountRoom[] => {
+    const rot = d.cfg.rotation;
+    return rot ? d.roomsAt.run({ input: { ...input, ids: input.ids ?? rot.accounts, switchAt: rot.switchAt } }) : [];
   },
 });
 

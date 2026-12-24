@@ -316,6 +316,10 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
       const q = await c.listAgentQueue(id);
       return q.held === true || (Array.isArray(q.items) && q.items.length > 0);
     }),
+    switching: (id) => as("Failed to list the agent queue", async () => {
+      const q = await c.listAgentQueue(id);
+      return Array.isArray(q.items) && q.items.some((i: any) => i?.providerSwitch != null);
+    }),
     // a queued item's id is its messageId (withdraw and promote take it); a delivered one is a user_message in the timeline.
     // Not found proves nothing: the caller keeps holding.
     // The queue and the timeline are read independently: either one proves it; a miss in one that read is not proof.

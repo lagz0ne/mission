@@ -143,7 +143,7 @@ export function probeOf(v: unknown): { probe?: { beatMs: number; dir: string; ch
 /** "codexWatch": { "account": <the Codex account, as Paseo's usage reports label it>, "plan": <its plan; "" any>,
  *  "switchAt": <used % of the week, more than 0, 100 at most>, "model": <the Claude model the agents move to>, "thinking":
  *  <its thinking; none: Paseo's>, "modes": { <mode now>: <mode on Claude>, "*": <any other> }, "to": { "home" or <host
- *  name>: <its Claude account> }, "from": [<provider ids that are Codex beside codex and its profiles>], "config": { <the
+ *  name>: [<the Claude accounts its agents may move to>] (or one name) }, "from": [<provider ids that are Codex beside codex and its profiles>], "config": { <the
  *  keys the config takes when its lead is on Codex> }, "dry": <true: says what it would do, changes nothing> }. No
  *  account, model, "home" in "to", or a switchAt in range: no watch (server/codex-watch.ts). */
 export function codexWatchOf(v: unknown): { codexWatch?: CodexWatchWord } {
@@ -155,7 +155,12 @@ export function codexWatchOf(v: unknown): { codexWatch?: CodexWatchWord } {
     for (const [n, s] of Object.entries(x && typeof x === "object" && !Array.isArray(x) ? x : {})) if (typeof s === "string" && s !== "") out[n] = s;
     return out;
   };
-  const at = Number(Reflect.get(v, "switchAt")), to = names("to"), keys: unknown = Reflect.get(v, "config"), from: unknown = Reflect.get(v, "from");
+  const strings = (x: unknown): string[] => (Array.isArray(x) ? x : [x]).filter((s): s is string => typeof s === "string" && s !== "");
+  const lists = (k: string): Record<string, string[]> => {
+    const x: unknown = Reflect.get(v, k);
+    return Object.fromEntries(Object.entries(x && typeof x === "object" && !Array.isArray(x) ? x : {}).map(([n, s]) => [n, strings(s)] as const).filter(([, s]) => s.length > 0));
+  };
+  const at = Number(Reflect.get(v, "switchAt")), to = lists("to"), keys: unknown = Reflect.get(v, "config"), from: unknown = Reflect.get(v, "from");
   // home moves first (the config, then its agents): a word with no home in "to" would wait for it for ever
   if (!text("account") || !text("model") || !to.home || !(at > 0 && at <= 100)) return {};
   return { codexWatch: {
@@ -165,6 +170,10 @@ export function codexWatchOf(v: unknown): { codexWatch?: CodexWatchWord } {
     dry: Reflect.get(v, "dry") === true,
   } };
 }
+
+/** The accounts the Codex watch may move work to, by the host's name: probed and beaten beside the rotation's. None in a
+ *  dry run: it changes nothing, and a heartbeat starts a chat. */
+export const watchedAccounts = (word: CodexWatchWord | undefined): Record<string, string[]> => (word && !word.dry ? word.to : {});
 
 /** "compact", as read: a window for each harness that is on, the labels left out, and whether every agent counts */
 export type CompactWord = { claude?: Window; codex?: Window; skipLabels: string[]; everyone?: boolean };
