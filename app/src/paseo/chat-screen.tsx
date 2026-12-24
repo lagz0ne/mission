@@ -422,13 +422,14 @@ const reading = resource({
 /** A failed timeline can also be a server error while the connection is healthy. */
 function ChatFailure({ feed }: { feed: Feed }) {
   const here = useData(bridge.live.reach);
+  const linkDown = useData(bridge.live.faults, (faults) => faults.reach?.fault === "link");
   const server = useData(homes, (routes) => routes[feed.agent]);
   const far = useData(bridge.live.farReach, (hosts) =>
     Object.values(hosts).find((one) => one.server === server)?.reach,
   );
   const lost = useData(hostViews, (hosts) => server && hosts[server]?.out);
 
-  if (here === "out" || far === "out" || (far !== "on" && lost)) {
+  if (linkDown || here === "out" || far === "out" || (far !== "on" && lost)) {
     return (
       <Alert>
         <AlertDescription>
