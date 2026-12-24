@@ -304,19 +304,27 @@ const spaceFile = createRoute({
   },
 });
 
-/** The pending title matches the destination, including the phone layout. */
-function LoadingPlace({
-  name,
-}: {
-  name: "Terminals" | "Accounts" | "Harnesses" | "Chats" | "Mission";
-}) {
+/**
+ * The pending title matches the destination, including the phone layout. Accounts draws its big title where its page
+ * draws it (one-live.tsx Column): no jump.
+ */
+function LoadingPlace({ name }: { name: "Terminals" | "Accounts" | "Harnesses" | "Chats" }) {
+  const big = name === "Accounts";
   return (
-    <>
-      <h1 className="border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only">{name}</h1>
-      <p role="status" className="px-4 py-5 text-sm text-muted-foreground sm:px-6">
+    <div className={big ? "mx-auto w-full max-w-xl px-4 pt-3 sm:px-6 sm:pt-6" : "contents"}>
+      <h1
+        className={
+          big
+            ? "mb-4 text-xl font-semibold tracking-tight"
+            : "border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only"
+        }
+      >
+        {name}
+      </h1>
+      <p role="status" className={big ? "" : "px-4 py-5 text-sm text-muted-foreground sm:px-6"}>
         Loading {name.toLowerCase()}…
       </p>
-    </>
+    </div>
   );
 }
 
@@ -513,9 +521,6 @@ const accountIndex = createRoute({
     return context.scope.run(readLogins, { input: { overview: true } });
   },
   component: onePlace ? () => <Overview book={accountIndex.useLoaderData()} /> : () => null,
-  pendingMs: 0,
-  pendingMinMs: 0,
-  pendingComponent: () => <LoadingPlace name="Accounts" />,
 });
 
 const accountsLogin = createRoute({
@@ -543,18 +548,15 @@ const accountMission = createRoute({
   beforeLoad: () => {
     if (!onePlace) throw redirect({ to: "/accounts", replace: true });
   },
-  loader: async ({ context, params }) => {
-    const { readUses } = await import("@/paseo/mission-uses");
-    return context.scope.run(readUses, {
-      input: { project: params.project, mission: params.slug },
-    });
-  },
+  // not awaited: the page draws its title at once and its rows when the read comes (one-live.tsx OneMission)
+  loader: ({ context, params }) => ({
+    usage: import("@/paseo/mission-uses").then(({ readUses }) =>
+      context.scope.run(readUses, { input: { project: params.project, mission: params.slug } }),
+    ),
+  }),
   component: () => (
-    <Assignments {...accountMission.useParams()} usage={accountMission.useLoaderData()} />
+    <Assignments {...accountMission.useParams()} {...accountMission.useLoaderData()} />
   ),
-  pendingMs: 0,
-  pendingMinMs: 0,
-  pendingComponent: () => <LoadingPlace name="Mission" />,
 });
 
 // the one in the address: HarnessesScreen reads $id and draws it beside the menu

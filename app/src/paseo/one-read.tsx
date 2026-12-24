@@ -3,6 +3,7 @@ import { useResource } from "@tinkered/react";
 import { useRef, type ReactNode } from "react";
 
 import type { Login, LoginRoom, LoginBook } from "./account-contract";
+import { Row, RowEnd, RowText, type RowLink } from "./one-row";
 import { Service } from "./one-service";
 
 export const vendors: Record<string, string> = { claude: "Claude", codex: "Codex" };
@@ -34,14 +35,11 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
 
   return (
     <>
-      <span className="min-w-0 flex-1 wrap-anywhere">
-        {name}
-        <span ref={timestamp} key={at + left} className="block text-xs text-muted-foreground" />
-      </span>
-      <span className="shrink-0 text-right text-muted-foreground tabular-nums">
+      <RowText key={at + left} name={name} detailRef={timestamp} />
+      <RowEnd>
         <span
           key={at + left}
-          className={color()}
+          className={"block " + color()}
           ref={(number) => {
             const node = timestamp.current;
             if (!node || left === null || !Number.isFinite(read)) return;
@@ -68,10 +66,10 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
               const minutes = Math.floor((now - read) / 60_000);
               node.textContent = back(now) || age(now);
               number.textContent = minutes < 0 ? "Not known" : Math.round(left) + "% left";
-              number.classList.toggle(
-                "opacity-60",
-                Boolean(failed) || minutes >= 60 || Date.parse(resetsAt) <= now,
-              );
+              const old = Boolean(failed) || minutes >= 60 || Date.parse(resetsAt) <= now;
+              // the number and its bar fade together; a "Sign in again" under them stays bright
+              number.classList.toggle("opacity-60", old);
+              number.nextElementSibling?.classList.toggle("opacity-60", old);
             };
 
             tick();
@@ -85,13 +83,25 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
         >
           {problem ? "" : "Not known"}
         </span>
+        {left !== null && !problem && (
+          // the room left as a thin bar under its number
+          <span data-bar className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
+            <span
+              className={"block h-full rounded-full bg-current " + color()}
+              style={{ width: Math.max(0, Math.min(100, left)) + "%" }}
+            />
+          </span>
+        )}
         {problem && <span className="block text-signal-text">{problem}</span>}
-      </span>
+      </RowEnd>
     </>
   );
 }
 
-type Row = { key: string; content: ReactNode };
+type Line = { key: string; link?: RowLink; content: ReactNode };
+
+/** The room of a service icon in front of a row: its name lines up under the service's name. */
+const indent = <span aria-hidden="true" className="w-5 shrink-0" />;
 
 /**
  * Only the essentials (the human, 12-24: "clean clutter ... keep only essentials"): an account shows when it has a
@@ -132,7 +142,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
     const seen = new Map<string, number>();
     return {
       vendor,
-      accounts: named.map(({ one, name }): Row => {
+      accounts: named.map(({ one, name }): Line => {
         const count = (seen.get(name) ?? 0) + 1;
         seen.set(name, count);
         const shown = count > 1 ? name + " (" + count + ")" : name;
@@ -142,19 +152,25 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
         const room = refused
           ? { ...one.room, failed: { why: "expired", at: one.room.at } }
           : one.room;
-        return { key: one.key, content: <Reading room={room} name={shown} /> };
+        // the whole row opens the account; one that asks for a sign-in opens it with its sign-in shown
+        return {
+          key: one.key,
+          link: { to: "/accounts/$login", params: { login: one.key } },
+          content: <Reading room={room} name={shown} />,
+        };
       }),
     };
   });
   if (book.github?.length) {
     services.push({
       vendor: "GitHub",
-      accounts: book.github.map((name) => ({
+      // no page behind a GitHub account yet: its row is not a target
+      accounts: book.github.map((name): Line => ({
         key: name,
         content: (
           <>
-            <span className="min-w-0 flex-1 wrap-anywhere">{name}</span>
-            <span className="text-muted-foreground">Configured</span>
+            <RowText name={name} />
+            <RowEnd>Configured</RowEnd>
           </>
         ),
       })),
@@ -167,22 +183,16 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
       {services.length > 0 && (
         <div className="divide-y overflow-hidden rounded-xl border bg-card">
           {services.map(({ vendor, accounts }) => (
-            <section key={vendor} className="py-3">
-              <h2 className="px-4">
+            <section key={vendor}>
+              <h2 className="px-4 pt-3 pb-1">
                 <Service name={vendor} />
               </h2>
-              <ul>
-                {accounts.map(({ key, content }) => (
-                  <li
-                    key={key}
-                    className={
-                      "flex items-center justify-between gap-2 pl-12 pr-4 " +
-                      (accounts.length === 1
-                        ? "mt-0.5 text-xs text-muted-foreground"
-                        : "min-h-14 text-sm")
-                    }
-                  >
-                    {content}
+              <ul className="divide-y">
+                {accounts.map(({ key, link, content }) => (
+                  <li key={key}>
+                    <Row link={link} mark={indent}>
+                      {content}
+                    </Row>
                   </li>
                 ))}
               </ul>

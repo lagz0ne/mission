@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
 import { useData, useResource } from "@tinkered/react";
 import { ArrowLeft, CircleDot, Folder, Laptop, Wrench, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Suspense, use, type ReactNode } from "react";
 
 import { board } from "@/board";
 import { groupsOf } from "@/board/order";
@@ -10,14 +10,15 @@ import { projectList } from "@/board/project-list";
 
 import type { LoginsRead } from "./account-contract";
 import { bridge } from "./bridge";
+import { agents } from "./chat";
 import type { MissionUses } from "./contract";
 import type { FarHost, FarLead } from "./far";
-import { hostRead } from "./lead-of";
+import { hostRead, leadOf } from "./lead-of";
 import { Reading, ReadAccounts, vendors } from "./one-read";
+import { Row, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
 import { models } from "./tune";
 
-const row = "flex min-h-12 items-center gap-3 px-4 py-2.5 text-sm";
 const icon = "size-5 shrink-0 text-muted-foreground";
 const group = "divide-y overflow-hidden rounded-xl border bg-card";
 const title = "text-xl font-semibold tracking-tight";
@@ -68,12 +69,15 @@ function Projects({ failed }: { failed: readonly string[] }) {
   const projects = useData(projectList);
   const lastPlace = useResource(lastHost);
 
+  const leads = useResource(leadOf);
+  const here = useData(agents);
+  const reach = useData(bridge.live.reach);
   const rows = useData(board.live.missions.where({}));
   const hosts = useData(bridge.live.farReach);
-  const leads = useData(bridge.live.farLeads.where({}));
   const doers = useData(bridge.live.farDoers.where({}));
 
-  const roster = { hosts, far: [...leads, ...doers], failed };
+  const farLeads = useData(bridge.live.farLeads.where({}));
+  const roster = { hosts, far: [...farLeads, ...doers], failed };
   const ledger = new Map([...rows].map((one) => [one.project + "/" + one.slug, one.host]));
 
   const names = new Map(all.map((one) => [one.project, one.missions]));
@@ -88,19 +92,23 @@ function Projects({ failed }: { failed: readonly string[] }) {
             {project}
           </h3>
           {missions.map((slug) => {
-            const last = lastPlace(roster, project, slug, ledger.get(project + "/" + slug));
+            const host = ledger.get(project + "/" + slug);
+            const last = lastPlace(roster, project, slug, host);
+            // the service its lead uses, from the agents the tab holds; none known: no icon
+            const lead = leads.agentOf(
+              leads.of({ project, slug, agents: here, far: farLeads, reach, host, hosts }),
+            );
+            const vendor = lead ? (vendors[lead.provider] ?? lead.provider) : "";
             return (
-              <Link
-                key={slug}
-                to="/accounts/$project/$slug"
-                preload={false}
-                params={{ project, slug }}
-                className={row + " hover:bg-muted/60"}
-              >
-                <CircleDot className={icon} />
-                <span className="min-w-0 flex-1 wrap-anywhere">{slug}</span>
-                {last && <span className={quiet}>Last known</span>}
-              </Link>
+              <Row key={slug} link={{ to: "/accounts/$project/$slug", params: { project, slug } }}>
+                <RowText name={slug} detail={last ? "Last known" : undefined} />
+                {vendor && (
+                  <span className="flex shrink-0 items-center" title={vendor}>
+                    <Vendor name={vendor} />
+                    <span className="sr-only">{vendor}</span>
+                  </span>
+                )}
+              </Row>
             );
           })}
         </section>
@@ -182,12 +190,11 @@ function Role({ agent, label, last }: { agent: Assignment; label: string; last: 
   );
   const room = agent.room;
   return (
-    <div className={row}>
-      <Vendor name={vendor} />
+    <Row mark={<Vendor name={vendor} />}>
       {last || !room ? (
         <>
-          <span className="min-w-0 flex-1 wrap-anywhere">{name}</span>
-          <span className={quiet}>{last ? "Last known" : "Not known"}</span>
+          <RowText name={name} />
+          <RowEnd className="text-xs">{last ? "Last known" : "Not known"}</RowEnd>
         </>
       ) : (
         <Reading
@@ -200,7 +207,7 @@ function Role({ agent, label, last }: { agent: Assignment; label: string; last: 
           }}
         />
       )}
-    </div>
+    </Row>
   );
 }
 
@@ -216,17 +223,14 @@ function Item({
   value?: string;
 }) {
   return (
-    <div className={row}>
-      <Mark className={icon} />
-      <span className="min-w-0 flex-1 wrap-anywhere">
-        {name}
-        {detail && <span className={"block " + quiet}>{detail}</span>}
-      </span>
-      {value && <span className={quiet}>{value}</span>}
-    </div>
+    <Row mark={<Mark className={icon} />}>
+      <RowText name={name} detail={detail} />
+      <RowEnd className="text-xs">{value}</RowEnd>
+    </Row>
   );
 }
 
+/** A mission's page: its title at once, where Accounts draws its own; its rows when the read of its uses comes. */
 export function OneMission({
   project,
   slug,
@@ -234,8 +238,35 @@ export function OneMission({
 }: {
   project: string;
   slug: string;
-  usage: MissionUses;
+  usage: Promise<MissionUses>;
 }) {
+  return (
+    <Column>
+      <div className="mb-4 flex items-center gap-2">
+        <Link to="/accounts" className={link} aria-label="Back to accounts">
+          <ArrowLeft className="size-5" />
+        </Link>
+        <h1 className={title + " min-w-0 wrap-anywhere"}>
+          {project} / {slug}
+        </h1>
+      </div>
+      <Suspense fallback={<p role="status">Loading mission…</p>}>
+        <MissionRows project={project} slug={slug} read={usage} />
+      </Suspense>
+    </Column>
+  );
+}
+
+function MissionRows({
+  project,
+  slug,
+  read,
+}: {
+  project: string;
+  slug: string;
+  read: Promise<MissionUses>;
+}) {
+  const usage = use(read);
   const lastPlace = useResource(lastHost);
   const mission = useData(board.live.missions.of({ project, slug }));
   const hosts = useData(bridge.live.farReach);
@@ -287,15 +318,7 @@ export function OneMission({
   const tools = usage.tools.filter((one) => !one.account);
 
   return (
-    <Column>
-      <div className="mb-4 flex items-center gap-2">
-        <Link to="/accounts" className={link} aria-label="Back to accounts">
-          <ArrowLeft className="size-5" />
-        </Link>
-        <h1 className={title + " min-w-0 wrap-anywhere"}>
-          {project} / {slug}
-        </h1>
-      </div>
+    <>
       <div className={group}>
         {roles("lead", "Lead")}
         {roles("doer", "Doer")}
@@ -316,14 +339,10 @@ export function OneMission({
               ? "Cloudflare"
               : name;
           return (
-            <div key={name} className={row}>
-              <Vendor name={service} />
-              <span className="min-w-0 flex-1 wrap-anywhere">
-                {service}
-                <span className={"block " + quiet}>{account}</span>
-              </span>
-              <span className={quiet}>Required</span>
-            </div>
+            <Row key={name} mark={<Vendor name={service} />}>
+              <RowText name={service} detail={account} />
+              <RowEnd className="text-xs">Required</RowEnd>
+            </Row>
           );
         })}
         {tools.length > 0 && (
@@ -336,6 +355,6 @@ export function OneMission({
         )}
       </div>
       {usage.error && <p className={"mt-3 " + quiet}>{usage.error}</p>}
-    </Column>
+    </>
   );
 }
