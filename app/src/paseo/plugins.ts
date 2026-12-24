@@ -1,4 +1,4 @@
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { daemon } from "./daemon";
@@ -13,6 +13,16 @@ export const startingPlugins = data<boolean>({ label: "paseo.plugins.starting", 
 
 const ids = z.array(z.string());
 
+/** Read the current approvals at each step, including changes made by another tab. */
+const approvals = resource({
+  label: "paseo.plugins.approvals",
+  depends: { store },
+  factory: ({ store }) => () => {
+    const parsed = ids.safeParse(JSON.parse(store.getItem(approvalsKey) ?? '["genui"]'));
+    return parsed.success ? parsed.data : [];
+  },
+});
+
 const bundles = z.array(
   z.object({ id: z.string(), clientBundle: z.string(), clientBundleHash: z.string() }),
 );
@@ -20,10 +30,16 @@ const bundles = z.array(
 /** Starts these plugins' client code; a plugin that runs already with this bundle stays as it is. */
 export const launch = operation({
   label: "paseo.plugins.launch",
-  input: bundles,
-  depends: { host, failures: failures.controller },
-  run: async ({ host, failures }, { input }) => {
-    const started = await Promise.all(input.map((bundle) => host.start(bundle)));
+  input: z.union([bundles, z.object({ candidates: bundles })]),
+  depends: { host, approvals, failures: failures.controller },
+  run: async ({ host, approvals, failures }, { input }) => {
+    // Loading the runtime may have taken long enough for another tab to revoke approval.
+    const permitted = approvals();
+    const ready = Array.isArray(input)
+      ? input
+      : input.candidates.filter((one) => permitted.includes(one.id));
+
+    const started = await Promise.all(ready.map((bundle) => host.start(bundle)));
     failures.update((all) => ({
       ...Object.fromEntries(
         Object.entries(all).filter(([plugin]) => !started.some((one) => one.plugin === plugin)),
@@ -41,19 +57,18 @@ export const launch = operation({
  * Reads the daemon's plugins, then starts the client code of those this device lets run. The plugin runtime loads
  * only when one of them has client code.
  */
-export const sync = operation({
-  label: "paseo.plugins.sync",
+const refresh = operation({
+  label: "paseo.plugins.refresh",
   depends: {
     daemon,
-    store,
+    approvals,
     launch,
     installed: installed.controller,
     approved: approved.controller,
     reach: reach.controller,
   },
-  run: async ({ daemon, store, launch, installed, approved, reach }) => {
-    const parsed = ids.safeParse(JSON.parse(store.getItem(approvalsKey) ?? '["genui"]'));
-    approved.set(parsed.success ? parsed.data : []);
+  run: async ({ daemon, approvals, launch, installed, approved, reach }) => {
+    approved.set(approvals());
 
     const answer = await Promise.all([daemon.catalog(), daemon.plugins()]).catch((error: unknown) =>
       String(error),
@@ -76,7 +91,8 @@ export const sync = operation({
     );
 
     // The user can turn a plugin off while the catalog is in flight.
-    const allowed = approved.get();
+    const allowed = approvals();
+    approved.set(allowed);
     const ready = catalog.flatMap((entry) =>
       allowed.includes(entry.id) && entry.clientBundle && entry.clientBundleHash
         ? [
@@ -89,9 +105,39 @@ export const sync = operation({
         : [],
     );
 
-    const launched = ready.length ? await launch.run({ input: ready }) : undefined;
+    const launched = ready.length ? await launch.run({ input: { candidates: ready } }) : undefined;
     return { kind: "synced", plugins: list.length, running: launched?.running ?? 0 } as const;
   },
+});
+
+/** Reconnect, startup and Settings share a read. An approval changed mid-start gets its own turn. */
+const reader = resource({
+  label: "paseo.plugins.reader",
+  depends: { refresh, store },
+  factory: ({ refresh, store }) => {
+    let pending: ReturnType<typeof refresh.run> | undefined;
+    let key: string | null;
+    const read = async (): Promise<Awaited<ReturnType<typeof refresh.run>>> => {
+      const current = store.getItem(approvalsKey);
+      if (pending) {
+        if (key === current) return pending;
+        await pending;
+        return read();
+      }
+      key = current;
+      pending = refresh.run().finally(() => {
+        pending = undefined;
+      });
+      return pending;
+    };
+    return read;
+  },
+});
+
+export const sync = operation({
+  label: "paseo.plugins.sync",
+  depends: { reader },
+  run: ({ reader }) => reader(),
 });
 
 /** The human lets a plugin's client code run in Mission on this device, as Paseo's execution approval. */
