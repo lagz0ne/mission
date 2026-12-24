@@ -1,6 +1,8 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
+import { farDoers, farLeads } from "@/paseo/far";
+
 import {
   click,
   leg,
@@ -570,7 +572,7 @@ for (const width of [390, 1400]) {
 }
 
 test("an unconfirmed remote doer start leaves Actions watching the roster instead of offering Start again", async () => {
-  const { element, close, doerRan } = await open(undefined, {
+  const { element, close, doerRan, server } = await open(undefined, {
     host: "far",
     farLeads: { pair: "idle" },
     refuses: "reply lost",
@@ -588,6 +590,19 @@ test("an unconfirmed remote doer start leaves Actions watching the roster instea
     .poll(() => menu().querySelector("[data-doer-off]")?.textContent)
     .toContain("Waiting for confirmation");
   expect(named(menu(), "Start a doer")).toBeUndefined();
+  expect(doerRan).toHaveLength(1);
+
+  const far = server.resolve(farLeads.where({})).get()[0];
+  if (!far) throw new Error("missing lead");
+  const labels = { ...far.agent.labels, role: "doer", "paseo.parent-agent-id": far.agent.id };
+  const agent = { ...far.agent, labels, id: "remote-doer" };
+
+  server.controller(farDoers).set({ ...far, agent });
+  await expect.poll(items).toContain("End the doer");
+
+  // The lead ends the confirmed doer elsewhere. A fresh start should be available.
+  server.controller(farDoers).delete({ id: agent.id });
+  await expect.poll(items).toContain("Start a doer");
   expect(doerRan).toHaveLength(1);
 });
 

@@ -4,7 +4,7 @@ import { hostList } from "./hosts";
 
 /** The empty option always names home. Unavailable links stay visible with their status. */
 export function ServerField({
-  initial = "",
+  initial,
   onPick,
   automatic,
 }: {
@@ -13,19 +13,22 @@ export function ServerField({
   onPick?: (server: string) => void;
 }) {
   const servers = useData(hostList);
+  const missing =
+    initial && initial !== automatic && !servers.hosts.some((one) => one.serverId === initial);
   return (
     <label className="flex flex-col gap-1.5 text-sm">
       Paseo server
-      <select
-        name="host"
-        defaultValue={initial}
-        onChange={(event) => onPick?.(event.currentTarget.value)}
-      >
+      <select name="host" value={initial} onChange={(event) => onPick?.(event.currentTarget.value)}>
         <option value="">
           Home
           {servers.self && servers.self.trim().toLowerCase() !== "home" ? " · " + servers.self : ""}
         </option>
         {automatic ? <option value={automatic}>Least busy server</option> : null}
+        {missing ? (
+          <option value={initial} disabled>
+            Unavailable · {initial}
+          </option>
+        ) : null}
         {servers.hosts.map((one) => (
           <option
             key={one.registrationId ?? one.serverId}

@@ -484,34 +484,81 @@ const doerRefused = operation({
 });
 
 /** An unconfirmed remote start stays check-only across dialog and menu closes. */
-export const awaitingDoer = data<Readonly<Record<string, string>>>({
+type PendingDoer = { server: string; lead?: string; known: string[] };
+
+export const awaitingDoer = data<Readonly<Record<string, PendingDoer | undefined>>>({
   label: "board.awaitingDoer",
   initial: {},
 });
 
+// A reply may be lost even when the lead receives its doer. Remember that confirmation
+// past an archive elsewhere, without treating an empty roster on reconnect as a refusal.
+const remoteStarts = resource({
+  label: "board.remoteStarts",
+  depends: {
+    waiting: awaitingDoer.controller,
+    doers: bridge.live.farDoers.where({}),
+  },
+  factory: ({ waiting, doers }, { defer }) => {
+    const confirm = () => {
+      for (const { agent, server, stale } of doers.get()) {
+        const key = agent.labels.project + "/" + agent.labels.mission;
+        const held = waiting.get()[key];
+        if (!held || stale || held.server !== server || held.known.includes(agent.id)) continue;
+        if (!held.lead || agent.labels["paseo.parent-agent-id"] !== held.lead) continue;
+
+        waiting.update((now) => ({ ...now, [key]: undefined }));
+      }
+    };
+    defer(doers.watch(confirm));
+    return (key: string, server: string, lead?: string) => {
+      const known = [...doers.get()].map((one) => one.agent.id);
+      waiting.update((now) => ({ ...now, [key]: { server, lead, known } }));
+    };
+  },
+});
+
 export const doerCommand = operation({
   label: "board.doerCommand",
-  input: z.object({ request: doerRun, server: z.optional(z.string()) }),
-  depends: { run: board.api["doer.run"], waiting: awaitingDoer.controller, doerRefused },
-  run: async ({ run, waiting, doerRefused }, { input: { request, server } }): Promise<Ran> => {
+  input: z.object({
+    request: doerRun,
+    server: z.optional(z.string()),
+    lead: z.optional(z.string()),
+  }),
+  depends: {
+    run: board.api["doer.run"],
+    waiting: awaitingDoer.controller,
+    doerRefused,
+    remoteStarts,
+  },
+  run: async (
+    { run, waiting, doerRefused, remoteStarts },
+    { input: { request, server, lead } },
+  ): Promise<Ran> => {
     const key = request.project + "/" + request.slug;
     const starting = server && request.command === "start";
     if (starting && waiting.get()[key]) {
       return { kind: "failed", why: "Waiting for the original doer. No second start was sent." };
     }
-    if (starting) waiting.update((now) => ({ ...now, [key]: server }));
+    if (starting) remoteStarts(key, server, lead);
+    const held = waiting.get()[key];
 
     const result = await run.run({ input: request }).catch((error: unknown) => ({
       kind: "failed" as const,
       why: error instanceof Error ? error.message : String(error),
     }));
+    const clear = () => {
+      if (held && waiting.get()[key] === held) {
+        waiting.update((now) => ({ ...now, [key]: undefined }));
+      }
+    };
     const confirmed = () => {
       if (!server || result.kind !== "ran" || result.code !== 0) return false;
       if (request.command === "stop") return true;
       return starting && /^doer \S+ of (\S+): /m.exec(result.out)?.[1] === key;
     };
     if (confirmed() || (starting && doerRefused.run({ input: { key, result } }))) {
-      waiting.update((now) => ({ ...now, [key]: "" }));
+      clear();
     }
     return result;
   },
@@ -557,6 +604,7 @@ const assignment = operation({
       .run({
         input: {
           server: input.server,
+          lead: input.lead,
           request: { command: "start", project, slug, brief, ...doerArgs.run({ input: doer }) },
         },
       })

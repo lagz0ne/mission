@@ -32,7 +32,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { enginesDefaults, readEngines } from "@/paseo/engines";
 import { stop } from "@/paseo/feed";
-import { loadHosts } from "@/paseo/hosts";
+import { hostList, loadHosts } from "@/paseo/hosts";
 import { leadOf, type LeadAt } from "@/paseo/lead-of";
 import { ServerField } from "@/paseo/server-field";
 
@@ -843,7 +843,9 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   // shows in its said box, as with run, and keeps the brief
   const askDoer = (ask: DoerAsk) =>
     doerRun
-      .runAsync({ input: { request: { project, slug, ...ask }, server: target.server } })
+      .runAsync({
+        input: { request: { project, slug, ...ask }, server: target.server, lead: target.lead },
+      })
       .catch((error: unknown) => ({ kind: "failed", why: String(error) }) as const);
 
   const working = lead?.status === "running";
@@ -1334,6 +1336,15 @@ export function NewMission() {
   const pickHost = useRun(pickNewHost);
   const selected = useData(newHost);
   const automatic = useData(projectList, (list) => (list.least ? leastBusy : undefined));
+  const unavailable = useData(
+    hostList,
+    ({ hosts }) =>
+      selected !== "" &&
+      selected !== automatic &&
+      !hosts.some(
+        (one) => one.serverId === selected && one.status === "online" && one.enabled !== false,
+      ),
+  );
   // the slug typed before the dialog folded or shut (newDraft)
   const draftFrom = useData(newFrom);
   const typedSlug = useData(newDraft, (now) => (now.from === draftFrom ? now.slug : ""));
@@ -1361,6 +1372,7 @@ export function NewMission() {
   const busy =
     going || check.status === "pending" || life.status === "pending" || retry.status === "pending";
 
+  const disabled = () => uncertain || (!pick && !pending && unavailable);
   return (
     <Dialog
       open={open}
@@ -1391,7 +1403,7 @@ export function NewMission() {
         form="new-mission"
         title="New mission"
         description="A lead will draft the mission page and ask you to review it."
-        disabled={uncertain}
+        disabled={disabled()}
         action={action}
         busy={busy}
       >
@@ -1443,6 +1455,8 @@ export function NewMission() {
                 event.preventDefault();
                 if (busy) return;
                 const form = new FormData(event.currentTarget);
+                // A disabled option disappears from FormData. Only an explicit Home can send an empty host.
+                if (form.get("host") !== selected) return;
                 const [project = "", slug = "", goal = ""] = ["project", "slug", "goal"].map(
                   (name) => {
                     const field = form.get(name);

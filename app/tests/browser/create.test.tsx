@@ -22,6 +22,7 @@ import { boardApi, missions, type Mission, type Ran } from "@/board/contract";
 import { NewMission } from "@/board/life";
 import { newFor, pickNewFor } from "@/board/new-for";
 import {
+  awaitingDoer,
   failWords,
   keepNewDraft,
   making,
@@ -38,6 +39,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import type { Daemon } from "@/paseo/daemon";
 import { farDoers, farLeads, farReach } from "@/paseo/far";
+import { loadHosts } from "@/paseo/hosts";
 import { shell } from "@/shell";
 
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
@@ -113,6 +115,8 @@ function refusal(slug: string) {
 }
 
 let enableLeast = true;
+let buildStatus = "online";
+let lastTarget: string | undefined;
 
 const api = board.api({
   implement: {
@@ -190,6 +194,7 @@ const api = board.api({
       label: "test.create.run",
       input: boardApi["mission.run"].input,
       run: async (_, { input }) => {
+        lastTarget = input.host;
         const flags = `${input.long ? " --long" : ""}${input.main ? " --main" : ""}`;
         asked.push(
           `${input.command} ${input.project}/${input.slug} ${JSON.stringify(input.goal)}${flags}${input.least ? " automatic" : ""}`,
@@ -235,7 +240,12 @@ async function mount(
         return {
           self: { label: "home" },
           hosts: [
-            { registrationId: "build", serverId: "far-id", label: "Build Mac", status: "online" },
+            {
+              registrationId: "build",
+              serverId: "far-id",
+              label: "Build Mac",
+              status: buildStatus,
+            },
           ],
         };
       }
@@ -1787,6 +1797,8 @@ for (const [slug, width] of [
         server.controller(farDoers).set({ ...far, agent, server: "wrong" });
 
         await expect.poll(() => roster.get()[0]?.server).toBe("wrong");
+        const waiting = () => tab.controller(awaitingDoer).get()["mission/" + slug];
+        expect(waiting()).toBeDefined();
         await click(button("Check doer"));
 
         await expect.poll(() => button("Check doer")?.disabled).toBe(false);
@@ -1794,6 +1806,7 @@ for (const [slug, width] of [
         server.controller(farDoers).set({ ...far, agent });
 
         await expect.poll(() => roster.get()[0]?.server).toBe("far-id");
+        await expect.poll(waiting).toBeUndefined();
         await click(button("Check doer"));
       }
       await expect.poll(() => router.state.location.pathname).toBe("/m/mission/" + slug);
@@ -1811,3 +1824,46 @@ for (const [slug, width] of [
     }
   });
 }
+
+test("a named server going offline before Start never turns the request into Home", async () => {
+  const { element, page, server, tab } = await mount();
+  enableLeast = false;
+  const before = asked.length;
+  try {
+    await open(element);
+    const host = () => form()?.querySelector<HTMLSelectElement>("select[name=host]");
+    await expect.poll(() => host()?.options.length).toBe(2);
+    await userEvent.selectOptions(host() ?? document.body, "far-id");
+    await expect.poll(() => doerPart()?.querySelector("[name=doer]")).not.toBeNull();
+
+    buildStatus = "offline";
+    await act(async () => {
+      await tab.run(loadHosts, { input: {} });
+    });
+    await expect.poll(() => host()?.options[1]?.disabled).toBe(true);
+    expect(host()?.value).toBe("far-id");
+    await fill(form(), "auto-taken", "Build on the Mac", true);
+
+    expect(asked.slice(before)).toEqual([]);
+    expect(button("Start")?.disabled).toBe(true);
+    buildStatus = "online";
+    await act(async () => {
+      await tab.run(loadHosts, { input: {} });
+    });
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+    expect(host()?.value).toBe("far-id");
+    await click(button("Start"));
+    await expect
+      .poll(() => asked.slice(before))
+      .toEqual(['new mission/auto-taken "Build on the Mac"']);
+    expect(lastTarget).toBe("far-id");
+  } finally {
+    enableLeast = true;
+    buildStatus = "online";
+
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
