@@ -285,6 +285,21 @@ test("1400: Esc with find open in the doer's chat stays there", async () => {
   await expect.poll(find).toBeNull();
 });
 
+test("1400: find open in the lead's chat under the doer's does not take Esc from it", async () => {
+  await browser.viewport(1400, 900);
+  const { element, close } = await open();
+  onTestFinished(close);
+  await ready(element);
+  leadBox(element)?.focus();
+  await userEvent.keyboard("{Control>}f{/Control}");
+  await expect.poll(() => element.querySelector("[data-lead-chat] [data-find]")).not.toBeNull();
+
+  await click(card(element, 2));
+  await expect.poll(() => document.activeElement, { timeout: 10_000 }).toBe(doerBox(element));
+  await esc();
+  await expect.poll(() => main(element)).toBeNull();
+});
+
 test("1400: Esc with a menu open is the menu's; with nothing open it goes back", async () => {
   const element = await openFirst();
   const menu = document.createElement("div");

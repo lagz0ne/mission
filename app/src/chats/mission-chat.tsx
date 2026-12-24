@@ -744,13 +744,15 @@ function BackToLead({ project, slug }: Key) {
 
 /**
  * What takes Esc first, so it does not go back to the lead (DoerScreen): pressed in an open menu, picker or dialog, the
- * find bar, the @ or / list over the box, an open ask, a terminal (escIn); or while one of them shows (escOpen).
+ * find bar, the @ or / list over the box, an open ask, a terminal (escIn); or while a menu or dialog shows on the page
+ * (escOpen), or find, the list, an ask or the settings picker shows in the doer's chat (escHere).
  */
 const escIn =
   "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], details[open], [data-find], [data-hint], [data-ask-panel], .xterm";
 
-const escOpen =
-  "[role=dialog], [role=alertdialog], [role=menu], [data-find], [data-hint], [data-ask-panel], details[data-controls][open]";
+const escOpen = "[role=dialog], [role=alertdialog], [role=menu]";
+
+const escHere = "[data-find], [data-hint], [data-ask-panel], details[data-controls][open]";
 
 /** The doer's chat over the lead's (DoerOver); main: in the main place, wide. */
 function DoerScreen({
@@ -798,11 +800,12 @@ function DoerScreen({
         if (!node || !main) return;
 
         // wide, Esc goes back to the lead too, when nothing else takes it: pressed in or while what takes it first
-        // shows (escIn, escOpen), read before the page's own keys run (capture), as they may shut it on this same key
+        // shows (escIn, escOpen, escHere), read before the page's own keys run (capture), as they may shut it on this same key
         let taken = false;
         const before = (event: KeyboardEvent) => {
           const target = event.target instanceof Element ? event.target : null;
-          const open = [...document.querySelectorAll(escOpen)].some((one) => one.checkVisibility());
+          const shown = [...document.querySelectorAll(escOpen), ...node.querySelectorAll(escHere)];
+          const open = shown.some((one) => one.checkVisibility());
           taken = Boolean(target?.closest(escIn)) || open;
         };
         // Esc alone: not held, not in a word being composed, not taken by a field, a menu or a dialog, no other key
@@ -859,7 +862,7 @@ function DoerScreen({
       </header>
       {/* a newer doer that takes over gets a chat of its own: no scroll place or open line of the old one. In
           the main place the lead's asks and the agents at work stay over the doer's box, where they are over the
-          lead's, so nothing moves; the lead first among them goes back */}
+          lead's, so nothing moves; Lead first on the strip goes back */}
       <ChatBody
         key={doer.id}
         agent={doer.id}
