@@ -421,6 +421,19 @@ test("an agent on the target that stopped on the limit puts that account out, wh
   expect(t.moves().map((m) => m.to.provider)).toEqual(["claude", "claude", "claude", "claude"]);
 });
 
+test("a sign-in refused a moment ago puts the account out, over an older reading; an old refusal does not", async () => {
+  const refused = (ago: number) => agent("refused", { provider: "claude-longterm", status: "error", lastError: "Failed to authenticate. API Error: 401 OAuth access token is invalid.", updatedAt: at(-ago) });
+  const now = twoAccounts([used("claude-longterm", 0), used("claude", 50)]);
+  now.h.agents.push(refused(60_000));
+  await now.w.look();
+  expect(now.moves().every((m) => m.to.provider === "claude")).toBe(true);
+  expect(now.moves()).toHaveLength(4);
+  const old = twoAccounts([used("claude-longterm", 0), used("claude", 50)]);
+  old.h.agents.push(refused(3_600_000));
+  await old.w.look();
+  expect(old.moves().some((m) => m.to.provider === "claude-longterm")).toBe(true);
+});
+
 test("no account is proved (none read, a stale heartbeat, a read that fails): nobody moves, the config stays, and it says so", async () => {
   for (const t of [
     twoAccounts([]),

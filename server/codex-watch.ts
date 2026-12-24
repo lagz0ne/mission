@@ -31,6 +31,8 @@ const assign = operation({ label: "codex-watch.keeper.assign", depends: { assign
 const watcher = capsule({ label: "codex-watch", exports: { week, step, switches, after, limits, rooms, prove, assign } });
 
 export const WATCH_MS = 60_000;
+/** a turn that ended because the account's sign-in was refused */
+const REFUSED = /failed to authenticate|API Error: 40[13]|invalid api key/i;
 /** how often the accounts' use is read (a fresh read of every account): the looks between take the last read */
 export const REPORTS_MS = 600_000;
 /** how long one call to a daemon (its reports, agents, accounts, a move) may take before the look gives up on it */
@@ -127,7 +129,11 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
     const beats = (o.probes?.(key) ?? []).filter((b) => b.by === "heartbeat");
     const failed = beats.filter((b) => b.ok === false && b.at + PROBE_OUT_MS > at).map((b) => ({ id: b.id, until: b.at + PROBE_OUT_MS, why: `heartbeat failed: ${b.why}` }));
     const found = live.run(p.limits, { input: { agents, now: at } });
-    const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed], ids, switchAt } });
+    // a sign-in refused a moment ago: a reading can be older than that (the app's are up to 35 minutes). It lasts as a
+    // failed heartbeat does, so an old error does not keep an account out after a new sign-in
+    const refused = agents.filter((a) => a.status === "error" && REFUSED.test(a.lastError ?? "") && Date.parse(a.updatedAt ?? "") + PROBE_OUT_MS > at)
+      .map((a) => ({ id: (a.provider ?? "").split("/")[0] ?? "", until: Date.parse(a.updatedAt ?? "") + PROBE_OUT_MS, why: "sign-in refused" }));
+    const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed, ...refused], ids, switchAt } });
     const busy: Record<string, number> = {};
     for (const a of agents) {
       const id = (a.provider ?? "").split("/")[0] ?? "";
