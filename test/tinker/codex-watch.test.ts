@@ -739,6 +739,22 @@ test("the config changes only when the account it will name is proved; the agent
   }
 });
 
+test("a limit the watch saw first, also in a dry run, is still said by the rotation", async () => {
+  const t = keepers({ lead: { provider: "claude", lastError: "You've hit your session limit · resets 1pm (UTC)", updatedAt: at(-60_000) }, rotationAt: 95, word: { dry: true } });
+  await t.watch("error");
+  await t.rotation("error");
+  await t.rotation("error");
+  expect(t.said.filter((l) => /claude on home hit its usage limit: out until 2026-12-22T13:00/.test(l))).toHaveLength(1);
+});
+
+test("an old stopped agent that was only renamed today stays: its last message is what counts", async () => {
+  const t = twoAccounts([used("claude", 5)], { config: CLAUDE_LEAD });
+  const stopped = (id: string, last: number) => agent(id, { status: "error", lastError: LIMIT_TEXT, updatedAt: at(-60_000), lastUserMessageAt: at(-last) });
+  t.h.agents.splice(0, t.h.agents.length, stopped("renamed", 2 * DAY), stopped("today", 3_600_000));
+  await t.w.look();
+  expect(t.moves().map((m) => m.id)).toEqual(["today"]);
+});
+
 test("a queue that does not read: nothing is sent, and the next look tries again", async () => {
   const t = twoAccounts([used("claude", 5)], { config: CLAUDE_LEAD });
   t.h.agents.splice(0, t.h.agents.length, agent("lead", CODEX_LEAD));

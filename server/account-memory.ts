@@ -23,7 +23,7 @@ type Moved = Pick<PortAgent, "id" | "provider" | "status" | "lastError" | "updat
 export interface AccountMemory {
   /** Keeps the limits just found of these accounts of a host until their reset; gives those that still hold, also the
    *  ones found at an earlier look or by the other keeper (the agent moved away and its error went). fresh: an account
-   *  not known to be out until now. */
+   *  out whose limit no fresh was told yet, also one the other keeper saw first. */
   limits(host: string, found: Limit[], ids: string[], fresh?: (l: Limit) => void): Limit[];
   /** What the other keeper did with an agent. why: this keeper leaves it where it is; "": it may move it. not: the
    *  accounts the other took it off, where it does not go back. */
@@ -47,6 +47,8 @@ const minute = (at: number): string => new Date(at).toISOString().slice(0, 16) +
 
 export function accountMemory(now: () => number = Date.now): AccountMemory {
   const outs = new Map<string, Map<string, number>>();
+  // the outs a fresh was told
+  const known = new Set<string>();
   // every move of an agent asked within ASKED_MS, by both keepers, the oldest first
   const asks = new Map<string, Ask[]>();
   const told = new Map<string, { by: Keeper; at: number }>();
@@ -74,11 +76,12 @@ export function accountMemory(now: () => number = Date.now): AccountMemory {
       outs.set(host, have);
       for (const l of found) {
         if (!ids.includes(l.id) || l.until <= now() || l.until <= (have.get(l.id) ?? 0)) continue;
-        if (!have.has(l.id)) fresh?.(l);
         have.set(l.id, l.until);
       }
-      for (const [id, until] of have) if (until <= now()) have.delete(id);
-      return [...have].filter(([id]) => ids.includes(id)).map(([id, until]) => ({ id, until }));
+      for (const [id, until] of have) if (until <= now()) { have.delete(id); known.delete(keyOf(host, id)); }
+      const live = [...have].filter(([id]) => ids.includes(id)).map(([id, until]) => ({ id, until }));
+      if (fresh) for (const l of live) if (!known.has(keyOf(host, l.id))) { known.add(keyOf(host, l.id)); fresh(l); }
+      return live;
     },
     held,
     move: async (by, host, port, planned, to, send, idle = false) => {

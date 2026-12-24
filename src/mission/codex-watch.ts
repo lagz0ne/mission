@@ -105,7 +105,8 @@ export const isCodex = operation({
     input.from.includes(input.provider.split("/")[0] ?? "") || d.compactFamily.run({ input: { provider: input.provider, bases: input.bases } }) === "codex",
 });
 
-/** An agent a usage limit stopped longer ago than this is old work: nobody waits for it, and a move would start it. */
+/** An agent a usage limit stopped longer ago than this is old work: nobody waits for it, and a move would start it. Its
+ *  last message counts too: a new title or label is an update, and no work. */
 export const STOPPED_MS = 86_400_000;
 
 /** The agents of one daemon to move: on Codex, not closed (its mission ended or is parked, a pending one too), and a
@@ -119,7 +120,8 @@ export const codexSwitches = operation({
     { targets: PortAgent[]; confirmed: string[] } => {
     const codex = (a: PortAgent): boolean => a.provider !== undefined && d.isCodex.run({ input: { provider: a.provider, bases: input.bases, from: input.from } });
     // The rotation keeper alone checks doer assignments, host grants and permission caps.
-    const stopped = (a: PortAgent): boolean => LIMIT.test(a.lastError ?? "") && input.now - Date.parse(a.updatedAt ?? "") < STOPPED_MS;
+    const late = (t: string | undefined): boolean => input.now - Date.parse(t ?? "") < STOPPED_MS;
+    const stopped = (a: PortAgent): boolean => LIMIT.test(a.lastError ?? "") && late(a.updatedAt) && late(a.lastUserMessageAt ?? a.updatedAt);
     const targets = input.agents.filter((a) => a.labels.role !== "doer" && a.labels.role !== "heartbeat" && !bornDoer(a.metadata?.mission)
       && codex(a) && a.status !== "closed" && (a.labels.role === "lead" || a.status === "running" || a.status === "initializing" || stopped(a) || a.id in input.pending));
     const confirmed = input.agents.filter((a) => a.id in input.pending && input.to.includes((a.provider ?? "").split("/")[0] ?? "")).map((a) => a.id);

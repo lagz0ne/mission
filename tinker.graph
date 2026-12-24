@@ -67,7 +67,7 @@ codex-watch.config exits{refuse,same,write} faults{} reads{} writes{} calls{code
 codex-watch.is-codex exits{value} faults{} reads{} writes{} calls{compact.family} uses{} tree{||(?? compact.family)} own{1} depth{0} reach{1} weight{1}
 codex-watch.prove exits{value} faults{} reads{} writes{} calls{} uses{} tree{.map(?? if(&& ?:) if(?:) .find(&&) if ?: ?:)} own{18} depth{3} reach{0} weight{18}
 codex-watch.step exits{value} faults{} reads{} writes{} calls{} uses{} tree{&& ?:(??) ||} own{3} depth{1} reach{0} weight{3}
-codex-watch.switches exits{value} faults{} reads{} writes{} calls{codex-watch.is-codex} uses{} tree{fn(&&(codex-watch.is-codex)) fn(&&(?? ??)) .filter(&& ||) .filter(&&(??(??))) .map} own{5} depth{1} reach{2} weight{8}
+codex-watch.switches exits{value} faults{} reads{} writes{} calls{codex-watch.is-codex} uses{} tree{fn(&&(codex-watch.is-codex)) fn(??) fn(&&(?? ??)) .filter(&& ||) .filter(&&(??(??))) .map} own{5} depth{1} reach{2} weight{8}
 codex-watch.week exits{none,week} faults{} reads{} writes{} calls{} uses{} tree{.filter(&& || &&) .flatMap .filter(&&) || if} own{6} depth{1} reach{0} weight{6}
 compact.candidates exits{value} faults{} reads{?} writes{?} calls{compact.context,compact.family} uses{} tree{if fn(.some(?:)) .filter(||(|| &&) if ?:(compact.family) ?: compact.context &&)} own{14} depth{3} reach{2} weight{20}
 compact.context exits{value} faults{} reads{} writes{} calls{compact.family} uses{} tree{if compact.family ?? ?:(??)} own{2} depth{1} reach{1} weight{2}
@@ -258,7 +258,7 @@ outside app files{577} lines{116516}
 outside bin files{5} lines{397}
 outside client files{3} lines{160}
 outside scripts files{55} lines{6646}
-outside server files{91} lines{11878}
+outside server files{91} lines{11880}
 outside shared files{14} lines{1043}
-outside test files{171} lines{25339}
+outside test files{171} lines{25353}
 outside tla files{11} lines{366}
