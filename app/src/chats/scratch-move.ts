@@ -2,8 +2,7 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { newFrom } from "@/board/new-for";
-import { setNewOpen } from "@/board/new-mission";
+import { freshNew, setNewOpen } from "@/board/new-mission";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { go } from "@/paseo/state";
@@ -36,15 +35,25 @@ export const moveToProject = operation({
 
     // what the scratch chat runs with; a setting it does not have is left to the provider
     const setup = Object.fromEntries(
-      Object.entries({ modeId: source.mode, model: source.model, thinkingOptionId: source.thinking }).filter(
-        ([, value]) => value,
-      ),
+      Object.entries({
+        modeId: source.mode,
+        model: source.model,
+        thinkingOptionId: source.thinking,
+      }).filter(([, value]) => value),
     );
     const prompt = `This chat moved here from a scratch chat. Its conversation is attached; what it wrote is in ${source.cwd}: copy what you need into this folder, then go on from where it left off.`;
     const answer = await call.run({
       input: {
         method: "createAgent",
-        args: [{ ...setup, provider: source.provider, cwd, initialPrompt: prompt, attachments: [attachment] }],
+        args: [
+          {
+            ...setup,
+            provider: source.provider,
+            cwd,
+            initialPrompt: prompt,
+            attachments: [attachment],
+          },
+        ],
       },
     });
     if (answer.kind === "failed") return answer;
@@ -60,10 +69,10 @@ export const moveToProject = operation({
 export const moveToMission = operation({
   label: "chats.scratch.moveToMission",
   input: z.object({ agent: z.string() }),
-  depends: { from: newFrom.controller, open: setNewOpen },
-  run: async ({ from, open }, { input: { agent } }) => {
-    await open.run({ input: true });
-    from.set(agent);
+  depends: { freshNew, open: setNewOpen },
+  run: ({ freshNew, open }, { input: { agent } }) => {
+    freshNew.run({ input: { from: agent } });
+    open.run({ input: true });
     return { kind: "opened", agent } as const;
   },
 });

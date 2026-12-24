@@ -34,6 +34,7 @@ import {
   setNewOpen,
   waitStep,
 } from "@/board/new-mission";
+import { moveToMission } from "@/chats/scratch-move";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
@@ -41,6 +42,7 @@ import type { Daemon } from "@/paseo/daemon";
 import { farDoers, farLeads, farReach } from "@/paseo/far";
 import { loadHosts } from "@/paseo/hosts";
 import { shell } from "@/shell";
+import { Desk } from "@/shell/keys";
 
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
@@ -234,6 +236,7 @@ async function mount(
   more: ReturnType<typeof preset>[] = [],
   go: (href: string, history: ReturnType<typeof createMemoryHistory>) => void = (href, history) =>
     history.push(href),
+  keys = false,
 ) {
   // the daemon's calls: a message to an agent is kept (sendAgentMessage); any other call is refused, as before
   const fake = fakeLink([], false, {
@@ -327,7 +330,15 @@ async function mount(
     presets: [preset(backend.daemon, async () => daemon), ...more],
   }).ready;
 
-  const root = createRootRoute({ component: NewMission });
+  const root = createRootRoute({
+    component: keys
+      ? () => (
+          <Desk>
+            <NewMission />
+          </Desk>
+        )
+      : NewMission,
+  });
   const router = createRouter({
     routeTree: root.addChildren([
       createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
@@ -1963,9 +1974,9 @@ test("every submitted field survives reopening before a refusal and a second Sta
     document.addEventListener("submit", record, true);
 
     try {
-      tab.controller(newFrom).set("scratch-a");
-      await tab.run(pickNewFor, { input: "zeta" });
       await open(element);
+      tab.controller(newFrom).set("scratch-a");
+      tab.run(pickNewFor, { input: "zeta" });
       if (host) await choose("host", host);
 
       await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
@@ -2031,34 +2042,41 @@ for (const path of ["another project", "Put it away"]) {
       const source = lead("source");
       source.agent.labels = { purpose: "scratch" };
       fake.tell({ kind: "upsert", entry: source });
-      tab.controller(newFrom).set("lead-source");
-      await tab.run(pickNewFor, { input: "zeta" });
+
       await open(element);
+      tab.controller(newFrom).set("lead-source");
+      tab.run(pickNewFor, { input: "zeta" });
       await expect.poll(() => form()?.querySelector("select")?.value).toBe("zeta");
+
       await click(form()?.querySelector('input[value="main"]'));
-      await userEvent.fill(field("slug") ?? document.body, slug);
+      await browser.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
       await userEvent.fill(field("goal") ?? document.body, "Private chat");
       await click(button("Start"));
+
       await expect.poll(() => held.has(slug)).toBe(true);
       held.get(slug)?.({ kind: "ran", code: 1, out: "", err: "mission: unknown project: zeta" });
       await expect.poll(() => tab.controller(making).get()?.failed).toBe(true);
+
       if (path === "another project") {
         await closeDialog();
-        await tab.run(pickNewFor, { input: "mission" });
+        tab.run(pickNewFor, { input: "mission" });
         await open(element);
       } else {
         await click(button("Put it away"));
       }
       await expect.poll(() => button("Start")?.disabled).toBe(false);
+
       const box = form();
       if (!box) throw new Error("Missing new mission form");
       const before = Object.fromEntries(new FormData(box));
       await userEvent.selectOptions(field("project") ?? document.body, "mission");
+
       await fill(form(), "public", "A different goal");
       await expect.poll(steps).toContain("lead waiting");
       fake.tell({ kind: "upsert", entry: lead("public") });
       server.controller(missions).set(row("public"));
       await expect.poll(() => router.state.location.pathname).toBe("/m/mission/public");
+
       await dialogGone();
       expect(asked.at(-1)).toBe('new mission/public "A different goal"');
       expect(daemonCalls).toEqual([]);
@@ -2072,3 +2090,140 @@ for (const path of ["another project", "Put it away"]) {
     }
   });
 }
+
+test("only the same dialog restores a submission, every fresh entry isolates all fields", async () => {
+  const { tab, server, element, page } = await mount([], undefined, true);
+  const saved = {
+    from: "scratch-old",
+    where: "main",
+    project: "zeta",
+    slug: "private",
+    goal: "Private goal",
+    host: "far-id",
+    runs: "long",
+    doer: "on",
+    provider: "claude",
+    model: "m1",
+    effort: "high",
+    mode: "acceptEdits",
+  };
+  const blank = {
+    from: "",
+    where: "worktree",
+    project: "mission",
+    slug: "",
+    goal: "",
+    host: "",
+    runs: "done",
+    doer: "on",
+    provider: "claude",
+    model: "",
+    effort: "",
+    mode: "",
+  };
+
+  const fields = () => {
+    const box = form();
+    return box ? Object.fromEntries(new FormData(box)) : {};
+  };
+
+  const plus = async (project: string) => {
+    tab.run(pickNewFor, { input: project });
+    await open(element);
+  };
+  const paths = [
+    ["reopen", () => open(element), saved],
+    ["another +", () => plus("other"), { ...blank, project: "other" }],
+    ["same project +", () => plus("zeta"), { ...blank, project: "zeta" }],
+    [
+      "Put it away",
+      async () => {
+        await open(element);
+        await expect.poll(() => button("Put it away")).toBeTruthy();
+        await click(button("Put it away"));
+      },
+      blank,
+    ],
+    ["success", () => open(element), blank],
+    [
+      "scratch",
+      () => tab.run(moveToMission, { input: { agent: "scratch-new" } }),
+      { ...blank, from: "scratch-new" },
+    ],
+    ["c", () => userEvent.keyboard("c"), blank],
+  ] as const;
+
+  try {
+    await open(element);
+    await expect.poll(() => form()?.querySelector("option[value=far-id]")).toBeTruthy();
+    await userEvent.selectOptions(
+      form()?.querySelector("select[name=host]") ?? document.body,
+      "far-id",
+    );
+
+    await expect.poll(() => form()?.querySelector("option[value=m1]")).toBeTruthy();
+    await closeDialog();
+
+    for (const [name, enter, expected] of paths) {
+      const { project, slug, from, goal, host, provider, model, effort, mode } = saved;
+      tab.controller(newDraft).set({ from, slug, goal });
+      tab.controller(making).set({
+        project,
+        slug,
+        step: name === "success" ? "ready" : "new",
+        failed: name !== "success",
+        since: 0,
+        took: [],
+        said: null,
+        slow: false,
+        doer: true,
+        submitted: {
+          goal,
+          from,
+          host,
+          main: true,
+          long: true,
+          doer: { provider, model, effort, mode },
+        },
+      });
+
+      await enter();
+      await expect.poll(() => fields().from, { message: name }).toBe(expected.from);
+      expect(fields().where, name).toBe(expected.where);
+      await expect.poll(fields, { message: name }).toEqual(expected);
+      await closeDialog();
+    }
+
+    const { project, slug, goal, host, from } = saved;
+    const locked = {
+      project,
+      slug,
+      step: "new" as const,
+      failed: true,
+      since: 0,
+      took: [],
+      said: null,
+      slow: false,
+      doer: false,
+      submitted: { goal, host, from, main: true },
+      pick: { project, slug, goal, from, known: [], server: host },
+    };
+    tab.controller(making).set(locked);
+
+    for (const [name, enter] of paths) {
+      if (!["another +", "scratch", "c"].includes(name)) continue;
+      await enter();
+      await expect.poll(() => button("Check lead")?.disabled).toBe(true);
+
+      expect(button("Start")).toBeUndefined();
+      expect(tab.controller(newFrom).get()).toBe(from);
+      expect(tab.controller(making).get()).toEqual(locked);
+      await closeDialog();
+    }
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});

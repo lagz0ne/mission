@@ -5,13 +5,13 @@ import { z } from "zod/mini";
 // new-new: "per project should instead have a + button, and that one will trigger the new mission for the
 // corresponding project"). "" when the dialog was opened from its own button: the dialog picks as before.
 
-/** The project the dialog opens with; "" for none. */
-export const newFor = data({ label: "board.newFor", initial: "" });
+/** A project for +, null for a fresh keyboard start, "" when the dialog opens from its own button. */
+export const newFor = data<string | null>({ label: "board.newFor", initial: "" });
 
 /** Picks the project the New mission dialog opens with, or none (""). */
 export const pickNewFor = operation({
   label: "board.pickNewFor",
-  input: z.string(),
+  input: z.nullable(z.string()),
   depends: { newFor: newFor.controller },
   run: ({ newFor }, { input }) => {
     newFor.set(input);

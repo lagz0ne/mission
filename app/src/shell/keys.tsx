@@ -4,6 +4,7 @@ import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { lazy, Suspense, type ReactNode } from "react";
 
+import { pickNewFor } from "@/board/new-for";
 import { pagesOf } from "@/chats/pages";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 
@@ -134,6 +135,7 @@ function Keys() {
   const brief = useRun(setBrief);
   const help = useRun(setKeySheet);
   const flip = useRun(flipPalette);
+  const pick = useRun(pickNewFor);
 
   const at = pages.findIndex((one) => one.project === here.project && one.slug === here.slug);
   const [above, below] = at < 0 ? [] : [pages[at - 1], pages[at + 1]];
@@ -156,7 +158,12 @@ function Keys() {
     },
     previous: () => above && void navigate({ to: "/m/$project/$slug", params: above }),
     next: () => below && void navigate({ to: "/m/$project/$slug", params: below }),
-    create: () => document.querySelector<HTMLElement>("button[aria-label='New mission']")?.click(),
+    create: () => {
+      const trigger = document.querySelector<HTMLElement>("button[aria-label='New mission']");
+      if (!trigger) return;
+      pick.run({ input: null });
+      trigger.click();
+    },
     settings: () => void navigate({ to: "/settings" }),
     help: () => help.run({ input: true }),
   };

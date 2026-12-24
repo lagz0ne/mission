@@ -998,7 +998,7 @@ const NewProject = lazy(() => import("./new-project").then((m) => ({ default: m.
 function ProjectField() {
   const lines = useData(order({ project: "all" }));
   const list = useData(projectList);
-  const picked = useData(newFor);
+  const picked = useData(newFor, (project) => project ?? "");
   const withMissions = (lines.split("\n")[1] ?? "").split(" ");
   // the + of a project picks one the menu lists: it is there before the board reaches this tab
   const projects = [...new Set([...withMissions, ...list.names, picked])]

@@ -47,6 +47,7 @@ export const newMs = (runCapSeconds + 30) * 1000;
 export type Making = {
   finish?: Finish;
   submitted?: {
+    goal: string;
     host: string;
     long?: boolean;
     main?: boolean;
@@ -130,9 +131,15 @@ const mission = z.object({ project: z.string(), slug: z.string() });
 /** Remount the uncontrolled form when the human discards a submission. */
 export const newForm = data({ label: "board.newForm", initial: 0 });
 
-export const letGo = operation({
-  label: "board.letGo",
-  input: mission,
+// Only reopening the same submitted project/slug restores its choices. Fresh entries discard
+// the whole form, including scratch ownership, unless an unresolved Start still owns the dialog.
+export const freshNew = operation({
+  label: "board.freshNew",
+  input: z.object({
+    project: z.optional(z.string()),
+    from: z.optional(z.string()),
+    discard: z.optional(mission),
+  }),
   depends: {
     making: making.controller,
     draft: newDraft.controller,
@@ -143,69 +150,76 @@ export const letGo = operation({
   },
   run: ({ making, draft, from, host, form, project }, { input }) => {
     const now = making.get();
-    if (now?.failed && now.project === input.project && now.slug === input.slug) {
-      making.set(null);
-      draft.set({ from: "", slug: "", goal: null });
-      project.set("");
-      from.set("");
-      host.set("");
-      form.update((key) => key + 1);
-    }
+    const refused = () => now?.failed && !now.pick && !now.finish;
+    const canLeave = () => {
+      if (input.discard) {
+        return (
+          now?.failed && now.project === input.discard.project && now.slug === input.discard.slug
+        );
+      }
+      return !now || now.step === "ready" || refused();
+    };
+    if (!canLeave()) return false;
+
+    making.set(null);
+    draft.set({ from: "", slug: "", goal: null });
+    project.set(input.project ?? "");
+
+    from.set(input.from ?? "");
+    host.set("");
+    form.update((key) => key + 1);
+    return true;
+  },
+});
+
+export const letGo = operation({
+  label: "board.letGo",
+  input: mission,
+  depends: { freshNew },
+  run: ({ freshNew }, { input }) => {
+    freshNew.run({ input: { discard: input } });
     return input;
   },
 });
 
-/**
- * Opens or shuts the New mission dialog, as the dialog asks; it opens blank, unless a new mission is on its way or
- * failed (put away, it goes). A failure after the mission was ready stays too: what happened is kept and shown. Shut,
- * the project a + on a project's head picked goes (newFor).
- */
 export const setNewOpen = operation({
   label: "board.setNewOpen",
   input: z.boolean(),
   depends: {
-    letGo,
+    freshNew,
+    draft: newDraft.controller,
     open: newOpen.controller,
     making: making.controller,
     newFor: newFor.controller,
     newFrom: newFrom.controller,
     host: newHost.controller,
   },
-  run: ({ open, making, newFor, newFrom, host, letGo }, { input }) => {
+  run: ({ open, making, newFor, newFrom, host, freshNew, draft }, { input }) => {
     open.set(input);
-    const now = making.get();
-    const restore = () => {
-      if (!input || !now?.submitted || now.step === "ready") return "";
-      const project = newFor.get();
-      // Another project's + can leave a refused form, never a pending or uncertain start.
-      if (project && project !== now.project && now.failed && !now.pick && !now.finish) {
-        letGo.run({ input: { project: now.project, slug: now.slug } });
-        newFor.set(project);
-        return "";
-      }
-      newFor.set(now.project);
-      if (now.submitted.from) newFrom.set(now.submitted.from);
-      return now.submitted.host;
-    };
-
-    host.set(restore());
     if (!input) {
       newFor.set("");
       newFrom.set("");
+      host.set("");
+      return false;
     }
 
-    if (input && now?.step === "ready" && !now.failed) {
-      making.set(null);
-      newFrom.set("");
+    const now = making.get();
+    const project = newFor.get();
+    const fresh = () => project !== "" || (now?.step === "ready" && !now.failed);
+    if (fresh() && freshNew.run({ input: { project: project ?? "" } })) return true;
+
+    if (now?.submitted) {
+      const from = now.submitted.from ?? "";
+      draft.set({ from, slug: now.slug, goal: now.submitted.goal });
+      newFor.set(now.project);
+      newFrom.set(from);
+      host.set(now.submitted.host);
     }
-    return input;
+    return true;
   },
 });
 
-/**
- * The dialog's Doer, on: its fields as the form has them: provider, and model, effort and mode as picked (none or "":
- * the command line's default).
- */
+/** The Doer's provider, model, effort and mode as submitted. */
 const doerAsk = z.record(z.string(), z.string());
 
 /** The Doer's picks as mission doer start takes them: the model as provider/model; each default left out. */
@@ -1161,7 +1175,14 @@ export const newMission = operation({
     const host = asking.least ? leastBusy : asking.host;
     const setup = () => ({
       doer: doer !== undefined,
-      submitted: { host: host ?? "", long: asking.long, main: asking.main, from, doer },
+      submitted: {
+        goal: asking.goal,
+        host: host ?? "",
+        long: asking.long,
+        main: asking.main,
+        from,
+        doer,
+      },
       pick: checking() ? pending : undefined,
     });
     making.set({
@@ -1247,11 +1268,11 @@ export const resumeDoer = operation({
 export const openAnyway = operation({
   label: "board.openAnyway",
   input: mission,
-  depends: { making: making.controller, open: newOpen.controller, newFor: newFor.controller, go },
-  run: ({ making, open, newFor, go }, { input }) => {
+  depends: { making: making.controller, open: newOpen.controller, freshNew, go },
+  run: ({ making, open, freshNew, go }, { input }) => {
     making.set(null);
     open.set(false);
-    newFor.set("");
+    freshNew.run({ input: {} });
     go(`/m/${input.project}/${input.slug}`);
     return input;
   },
