@@ -1,6 +1,8 @@
 import { capsule, data, operation, remoteData, resource, rpc } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { bridge } from "@/paseo/bridge";
+import { agents } from "@/paseo/chat";
 import { activeDays, older } from "@/shell/state";
 
 import { answerSays, unsent } from "./answered";
@@ -37,6 +39,44 @@ export const orderApi = rpc({ "order.set": { input: menuOrder, output: menuOrder
 
 /** The menu's order: the live cell and the call that sets it (`menus.live`, `menus.api`). */
 export const menus = capsule({ label: "menus", exports: { live: orderLive, api: orderApi } });
+
+/** Keep the same membership object across unrelated agent updates, so the menu stays still. */
+const sameWaits = resource({
+  label: "board.order.sameWaits",
+  factory: () => {
+    let last: ReadonlySet<string> = new Set();
+    return (next: ReadonlySet<string>) => {
+      if (next.size !== last.size || [...next].some((key) => !last.has(key))) last = next;
+      return last;
+    };
+  },
+});
+
+/** All assigned doers can be waiting, even when the newest is busy. Read the same live lists as Asks. */
+export const permissionWaits = resource({
+  label: "board.order.permissionWaits",
+  config: {},
+  depends: {
+    agents,
+    sameWaits,
+    leads: bridge.live.farLeads.where({}),
+    doers: bridge.live.farDoers.where({}),
+  },
+  factory: ({ agents, leads, doers, sameWaits }) => {
+    const waiting = new Set<string>();
+    // A linked daemon can also be listed locally. Prefer the local copy, as doerOf does.
+    const far = [...leads.get(), ...doers.get()]
+      .map((one) => one.agent)
+      .filter((agent) => agent.asks?.length && !agents.some((here) => here.id === agent.id));
+
+    for (const agent of [...agents, ...far]) {
+      if (!agent.asks?.length || agent.status === "closed") continue;
+      const { role, project, mission } = agent.labels;
+      if (role === "lead" || role === "doer") waiting.add(`${project}/${mission}`);
+    }
+    return sameWaits(waiting);
+  },
+});
 
 /** One project's missions in the menu, by slug; asks: those that wait on the human (a folded head counts them). */
 export type Group = { project: string; missions: string[]; asks: string[] };

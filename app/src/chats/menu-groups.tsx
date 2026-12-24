@@ -7,7 +7,7 @@ import { Plus } from "lucide-react";
 import { Fragment, useId, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { pickNewFor } from "@/board/new-for";
-import { type Group, moveMission, moveProject } from "@/board/order";
+import { type Group, moveMission, moveProject, permissionWaits } from "@/board/order";
 import { Tip } from "@/components/tip";
 import { selectedRow } from "@/shell/selected";
 import { foldGroup, folded } from "@/shell/state";
@@ -323,7 +323,10 @@ function ProjectGroup({
   const shut = useData(folded, (all) => all.includes(group.project));
   // its missions that wait on you, from the group the menu already has: no read of every mission here, which drew
   // every group again on each change (rows left and came back as a tab reloaded offline turned ready, menu-back test)
-  const asks = group.asks.filter((slug) => group.missions.includes(slug)).length;
+  const waiting = useData(permissionWaits({}));
+  const asks = group.missions.filter(
+    (slug) => group.asks.includes(slug) || waiting.has(`${group.project}/${slug}`),
+  ).length;
   const id = useId();
 
   return (

@@ -28,9 +28,10 @@ export const answerSays = resource({
       !open.includes(`${ask.project}/${ask.slug} ${ask.leg} ${ask.since}`),
     /**
      * A mission's state as the menu shows it (red means it waits on the human): `ask` while one of its asks is open;
-     * every ask answered, `now`. A mission whose state is ask with no ask leg to read keeps it.
+     * every ask answered, `now` unless an agent still waits on a permission. A mission whose state is ask with no ask leg to read keeps it.
      */
-    stateOf: (mission: Mission, open: readonly string[]): Mission["state"] => {
+    stateOf: (mission: Mission, open: readonly string[], permission = false): Mission["state"] => {
+      if (permission) return "ask";
       const asks = mission.legs.filter((leg) => leg.state === "ask");
       // the same rule as shown, on each ask leg
       const answered = asks.filter(

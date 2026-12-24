@@ -15,6 +15,7 @@ import { selectedRow } from "@/shell/selected";
 import { answerSays, unsent } from "./answered";
 import type { Leg, Mission } from "./contract";
 import { board } from "./index";
+import { permissionWaits } from "./order";
 import { LegIcon } from "./road";
 
 /** How long ago, short: 12m, 3h, 2d. Read when the row draws; nothing ticks. */
@@ -460,12 +461,13 @@ type RowProps = { project: string; slug: string; grouped?: boolean };
  */
 export const MissionRow = memo(function MissionRow({ project, slug, grouped = false }: RowProps) {
   const mission = useData(board.live.missions.of({ project, slug }));
-  // red means it waits on the human: a mission whose asks are all answered is not red (b-answered)
+  // red means it waits on the human: answered road asks are quiet, but a pending permission still counts
   const says = useResource(answerSays);
   const unsentAsks = useData(unsent);
+  const permission = useData(permissionWaits({})).has(`${project}/${slug}`);
   if (!mission) return null;
 
-  const state = says.stateOf(mission, unsentAsks);
+  const state = says.stateOf(mission, unsentAsks, permission);
   const quiet = state !== "ask" && state !== "now";
   const cells = (
     <>

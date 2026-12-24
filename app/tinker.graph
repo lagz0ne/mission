@@ -684,7 +684,7 @@ view src/board/life.tsx#StopAsk reads{board.stopAsked.get,paseo.agents.get,paseo
 view src/board/life.tsx#Worktree reads{} runs{board.api/mission.run}
 view src/board/mission-row.tsx#Key reads{board.missions.of,paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{}
 view src/board/mission-row.tsx#Marks reads{board.missions.of} runs{}
-view src/board/mission-row.tsx#MissionRow reads{board.missions.of,board.unsent.get} runs{}
+view src/board/mission-row.tsx#MissionRow reads{?,board.missions.of,board.unsent.get} runs{}
 view src/board/new-project.tsx#NewProject reads{board.projects.get} runs{board.project.make}
 view src/board/row-menu.tsx#MoveItems reads{?} runs{board.order.moveMission}
 view src/board/row-menu.tsx#RowMenu reads{board.missions.of,paseo.agents.get,paseo.chat.finds.of,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{chats.showDoer,paseo.chat.find.toggle,shell.setChat}
@@ -703,7 +703,7 @@ view src/chats/brief-more.tsx#WorktreeRow reads{?} runs{}
 view src/chats/chats-screen.tsx#ChatList reads{?} runs{}
 view src/chats/chats-screen.tsx#ScratchGroup reads{?} runs{}
 view src/chats/menu-groups.tsx#NewIn reads{} runs{board.pickNewFor}
-view src/chats/menu-groups.tsx#ProjectGroup reads{shell.folded.get} runs{board.order.moveProject}
+view src/chats/menu-groups.tsx#ProjectGroup reads{?,shell.folded.get} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
 view src/chats/menu-groups.tsx#ProjectName reads{} runs{shell.foldGroup}
 view src/chats/mission-chat.tsx#AskBar reads{board.missions.of,chat.openQuestion.get} runs{}
@@ -1024,4 +1024,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3540}
-outside tests files{227} lines{50727}
+outside tests files{227} lines{50796}

@@ -1,7 +1,9 @@
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
 
+import { agents } from "@/paseo/contract";
 import { pictures } from "@/paseo/feed";
+import { foldGroup } from "@/shell/state";
 
 import { answeredAt, click, leg, mission, openMission } from "./mission-screen";
 
@@ -299,5 +301,78 @@ test("an answer to a linked lead leaves composer attachments out of the answer a
     expect(pane.querySelector("[data-composer] [data-picture]")).not.toBeNull();
   } finally {
     await screen.close();
+  }
+});
+
+test("permission waits colour the mission and count it once, including an older doer and linked agents", async () => {
+  const older = {
+    slug: "pair",
+    id: "old",
+    status: "running",
+    created: "2026-12-10T00:00:00Z",
+    waits: true,
+  };
+  const newer = { ...older, id: "new", created: "2026-12-11T00:00:00Z", waits: false };
+  const { element, tab, server, assignedNow, close } = await openMission("/m/mission/home", {
+    missions: [
+      mission("home", [leg("tone", "ask", "Done?", { answered: answeredAt })]),
+      mission("pair", []),
+      mission("far", [leg("build", "now")]),
+      mission("remote", []),
+      mission("both", [leg("review", "ask")]),
+    ],
+    leads: { home: "idle", pair: "running", both: "idle" },
+    assigned: [older, newer, { ...older, slug: "both", id: "also" }],
+    farLeads: { far: "idle", remote: "idle" },
+    farAsks: {
+      far: [
+        {
+          id: "ask",
+          provider: "claude",
+          kind: "tool",
+          name: "Edit",
+          title: "Review edit",
+          detail: { type: "edit" },
+        },
+      ],
+    },
+    // The far copy of the local doer is behind. Its old permission cannot keep the row red.
+    farAssigned: [
+      { ...older, slug: "remote", id: "remote-old" },
+      { ...newer, waits: true },
+    ],
+  });
+
+  const row = (slug: string) =>
+    element.querySelector(`[aria-label='Missions menu'] [data-lead-of='${slug}']`);
+  const red = (slug: string) => row(slug)?.classList.contains("text-signal-text");
+  const count = () =>
+    element.querySelector("[data-group-of=mission] [data-group-asks]")?.textContent;
+
+  try {
+    await expect.poll(() => red("home")).toBe(false);
+    for (const slug of ["pair", "far", "remote", "both"]) {
+      await expect.poll(() => red(slug)).toBe(true);
+      expect(row(slug)?.textContent).toContain("waits on you");
+    }
+
+    const lead = server.resolve(agents.of({ id: "lead-home" })).get();
+    const doer = server.resolve(agents.of({ id: "old" })).get();
+    if (!lead || !doer) throw new Error("missing test pair");
+    server.controller(agents).set({ ...lead, asks: doer.asks });
+    await expect.poll(() => red("home")).toBe(true);
+
+    await tab.run(foldGroup, {
+      input: { project: "mission", folded: true, projects: ["mission"] },
+    });
+    await expect.poll(count).toBe("5");
+    assignedNow([newer]);
+    await expect.poll(count).toBe("3");
+    await expect.poll(() => red("home")).toBe(false);
+  } finally {
+    await tab.run(foldGroup, {
+      input: { project: "mission", folded: false, projects: ["mission"] },
+    });
+    await close();
   }
 });
