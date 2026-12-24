@@ -87,9 +87,16 @@ const fake = (): PaseoPort => ({
 });
 
 /** The mission command as cmds/mission.ts runs it, in this process so its exits count. */
-const app = async (argv: string[], id: string, extra: { merged?: boolean; tool?: boolean; tty?: boolean; remote?: boolean; far?: boolean } = {}): Promise<{ code: number; out: string; err: string }> => {
+const app = async (argv: string[], id: string, extra: { registration?: Host["farLeadOf"]; locked?: () => void; merged?: boolean; tool?: boolean; tty?: boolean; remote?: boolean; far?: boolean } = {}): Promise<{ code: number; out: string; err: string }> => {
   const said = { out: "", err: "" };
-  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; }, ...(extra.far ? { farLeadOf: (k: string) => (k === "proj/one" ? { agentId: "far-lead", serverId: "srv", name: "far" } : null) } : {}) }) });
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk,
+    flock: async (...args) => {
+      const release = await disk.flock(...args);
+      if (release !== "busy") extra.locked?.();
+      return release;
+    },
+    farLeadOf: extra.registration,
+    out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; }, ...(extra.far ? { farLeadOf: (k: string) => (k === "proj/one" ? { agentId: "far-lead", serverId: "srv", name: "far" } : null) } : {}) }) });
   const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: extra.merged ? manyPort(fake(), [{name:"far",serverId:"srv",strict:true,port:{ ...fake(), agents:async () => ["withdrawn","surviving"].map(id=>ag(id,{project:"proj",mission:"one",role:"doer"})) }}]).port : fake(), close: async () => {} }) }) });
   const a = missionApp({ cfg: { ...cfg(), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
@@ -497,7 +504,7 @@ test("a doer at rest (Paseo says closed: its turn ended) is still there until it
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "proj/one has no live doer");
 });
 
-test("a far mission (doer-far): the mission command starts its doer on the lead's host, in its workspace there, as a child of that lead, on its provider; one doer; set and stop find it", async () => {
+test("doer host: a far mission (doer-far): the mission command starts its doer on the lead's host, in its workspace there, as a child of that lead, on its provider; one doer; set and stop find it", async () => {
   const day = new Date().toISOString().slice(0, 10);
   // the far lead as its host lists it: on that host's account, in the workspace hostStart made there
   const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1", workspaceId: "ws-far" };
@@ -516,8 +523,24 @@ test("a far mission (doer-far): the mission command starts its doer on the lead'
     hosts.delete("far");
     expect(await app1(["doer", "start", "proj/one", "build it"], { remote: true })).toEqual({ code: 1, out: "", err: gone("far") });
     hosts.add("far");
+    const registration = { agentId: lead.id, serverId: "far", name: "far" };
+    let live = true;
+    const before = log.length;
+    const stale = await app(["doer", "start", "proj/one", "build it"], lead.id, {
+      remote: true, registration: () => live ? registration : null, locked: () => { live = false; },
+    });
+    expect(stale.err).toBe(gone("far"));
+    expect(log.slice(before)).toEqual([]);
     made.one = 20;
-    const at = log.length, s = await app1(["doer", "start", "proj/one", "build it"], { remote: true });
+    // Remote callers supply the binding directly. The first lookup under lock
+    // succeeds, but the registration is gone by dispatch.
+    let reads = 0;
+    const withdrawn = await app(["doer", "start", "proj/one", "build it"], lead.id, {
+      remote: true, registration: () => ++reads === 1 ? registration : null,
+    });
+    expect(withdrawn.err).toBe(gone("far"));
+    expect(log.slice(before)).toEqual([]);
+    const at = log.length, s = await app(["doer", "start", "proj/one", "build it"], lead.id, { remote: true, registration: () => registration });
     expect(s).toEqual({ code: 0, err: "", out: `doer one-21doer-aaaa of proj/one: model claude/claude-far-1, effort high, mode auto\nPut on the page: Doer: one-21doer-aaaa (${day})\nHear each turn end: subscribe with Paseo's subscribe_agent (agentId one-21doer-aaaa).\n` });
     expect(log.slice(at)).toEqual([
       'run ws-far claude/claude-far-1 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} ' + DOER_ROLE + 'build it',
@@ -653,5 +676,69 @@ test("the CLI never manages a withdrawn doer still visible on a connected host",
       expect(r.err).toContain("manage a remote doer on its own host");
     }
     if (mirrored) agents.splice(agents.indexOf(duplicate),1);
+  }
+});
+
+for (const path of ["app", "plugin"]) {
+  test(`doer host: ${path} rejects an obsolete home workspace after revocation until explicit return`, async () => {
+    const slug = "stranded-" + path, key = "proj/" + slug;
+    const file = join(ledgers, "proj", slug + ".jsonl");
+    const note = { t: "2026-12-22T00:00:00Z", by: "human", stream: "-", kind: "step", text: "host: far (worktree /remote there; gen 2)" };
+    const lead = { ...ag(slug + "-lead", { project: "proj", mission: slug, role: "lead" }), workspaceId: "remote-stranded" };
+    const from = agents.length, space = spaces.length;
+    agents.push(lead);
+    onHost.set(lead.id, "srv");
+    spaces.push({ id: "old-here", name: "m: " + key, dir: proj, createdAt: note.t, metadata: { mission: { key, project: "proj", slug } }, background: false });
+    const run = () => (path === "app" ? app : core)(["doer", "start", key, "build it", "--why", "by the human, in the app"], "", { tty: true });
+    // Failed archive leaves the remote lead visible but without a registration.
+    writeFileSync(file, JSON.stringify(note) + "\n" + JSON.stringify({ ...note, stream: "other", text: "host: here" }) + "\n");
+    const before = log.length;
+    try {
+      const result = await run();
+      expect(log.slice(before)).toEqual([]);
+      expect(result.code).toBe(1);
+      expect(result.err).toContain(path === "app" ? "host far does not list a workspace of " + key : "the lead of " + key + " runs on another host");
+      lead.status = "archived";
+      appendFileSync(file, JSON.stringify({ ...note, text: "host: here" }) + "\n");
+      const home = await run();
+      expect(home.code, home.err).toBe(0);
+      expect(log[before]).toStartWith("run old-here ");
+    } finally {
+      rmSync(file, { force: true });
+      spaces.splice(space);
+      onHost.delete(lead.id);
+      agents.splice(from);
+    }
+  });
+}
+
+test("doer host: recheck registration after locking, even if the selected far lead and workspace still answer", async () => {
+  const key = "proj/changed", file = join(ledgers, "proj", "changed.jsonl");
+  const binding = { agentId: "old-lead", serverId: "srv", name: "far" };
+  const from = agents.length, space = spaces.length;
+  agents.push({ ...ag(binding.agentId, { project: "proj", mission: "changed", role: "lead" }), workspaceId: "remote-changed" });
+  onHost.set(binding.agentId, binding.serverId);
+  spaces.push({ id: "remote-changed", name: "m: " + key, dir: "/remote", createdAt: "", metadata: { "mission.host": "srv", "mission.onHost": key }, background: false });
+  try {
+    for (const [prior, next] of [
+      [binding, null], [binding, { ...binding, agentId: "replacement" }],
+      [binding, { ...binding, serverId: "other" }], [null, binding],
+    ] as const) {
+      let locked = false;
+      const before = log.length;
+      const result = await app(["doer", "start", key, "build it"], "", {
+        tty: true, registration: () => locked ? next : prior,
+        locked: () => { locked = true; },
+      });
+      expect(locked).toBe(true);
+      expect(log.slice(before)).toEqual([]);
+      expect(result.code).toBe(1);
+      expect(result.err).toContain("host far");
+    }
+  } finally {
+    rmSync(file, { force: true });
+    agents.splice(from);
+    spaces.splice(space);
+    onHost.delete(binding.agentId);
   }
 });

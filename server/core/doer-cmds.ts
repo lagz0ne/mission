@@ -136,8 +136,13 @@ export async function cmdDoer(c: Ctx, a: string[]): Promise<void> {
 async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, string>, why: string, firstMode: string): Promise<void> {
   const key = `${m.p}/${m.s}`;
   if (brief.trim() === "") die(`give the brief: mission doer start ${key} "<brief>"`);
-  const P = await c.paseo(), live = liveDoers(await P.agents("all"), m), extra = f.third ?? f.second ?? "";
+  // The plugin starts only at home. Match ctx.hostNote under the start lock,
+  // including an explicit return home after an earlier remote placement.
   const lines = readLedger(lfile(c, m));
+  const last = lines.findLast(l => l.stream === "-" && l.kind === "step" && /^host: \S/.test(l.text));
+  const host = /^host: (\S+)/.exec(last?.text)?.[1];
+  if ((host && host !== "here") || c.farLeadOf?.(key)) die(farSays(key));
+  const P = await c.paseo(), live = liveDoers(await P.agents("all"), m), extra = f.third ?? f.second ?? "";
   if (reserved(c.cfg.ledgerDir,key).some(({id}) => !live.some(a => a.id === id))) die("remote doer roster unavailable");
   const refusal = startRefusal(key, live, f.second, f.third, priorReason(live[1], pageText(m), lines));
   if (refusal) die(refusal);
@@ -148,6 +153,7 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   const tree = slot > 1 ? await secondTree(c, P, m, live, request, slot) : undefined, w = tree?.id ?? await ws(c, P, m);
   if (live.some(a => a.workspaceId === w)) die(`a doer already works in workspace ${w}`);
   const mode = tree?.mode ?? await doerMode(P, w, request, die);
+  if (c.farLeadOf?.(key)) die(farSays(key));
   let id = "";
   try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels: { project: m.p, mission: m.s, role: "doer" }, prompt: DOER_ROLE + brief }); }
   catch (err) { c.e(`Error: ${err instanceof Error ? err.message : String(err)}`); die(`paseo run failed for the doer of ${key}`); }
