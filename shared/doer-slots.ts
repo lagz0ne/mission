@@ -140,3 +140,8 @@ export function stopLine(live: readonly Agent[], remote: Entry[], day: string, p
   }
   return survivorLine(live, day, page, ledger);
 }
+
+// Mutable labels must not route a tagged doer into a less restricted account switch.
+export function bornDoer(tag: unknown) {
+  return typeof tag === "object" && tag !== null && "role" in tag && tag.role === "doer";
+}

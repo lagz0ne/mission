@@ -362,7 +362,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, shownProbes, withBeats, withRead }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts")]);
   const ports = async () => {
     const d = await daemon();
-    const rows = await paseoHosts(d.c).catch(() => [] as PaseoHost[]);
+    let listed = true;
+    const rows = await paseoHosts(d.c).catch(() => { listed = false; return [] as PaseoHost[]; });
     // a route that does not open is said by the keeper, by host
     // a route has 20 s to open: a slow one is said by the keeper (and closed when it does open), the others go on, so
     // the heartbeat of a host that answers is not held past its cache
@@ -381,6 +382,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     )));
     const linked = far.flatMap((l) => ("port" in l ? [l] : []));
     return {
+      // Missing host inventory must not look like a single-daemon doer roster.
+      listed,
       ports: [{ name: "home", id: "home", port: portOn(d.c, true) }, ...far.map((l) => ("port" in l ? { name: l.name, id: l.id, port: l.port } : l))],
       close: async () => { await Promise.all(linked.map((l) => l.close().catch(() => {}))); await d.close(); },
     };

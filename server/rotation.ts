@@ -1,3 +1,5 @@
+import { bornDoer } from "../shared/doer-slots.ts";
+import { candidate, recover, safePlan } from "./doer-heal.ts";
 import { PROFILES_MS, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
 // Mission's daemon and of each online host linked to it every minute (each daemon has its own accounts), and moves a lead whose account is out to the account with the most room
@@ -51,7 +53,7 @@ export interface KeepAccounts {
   /** the ports for one look: Mission's daemon and each online host linked to it, by name; close closes them all */
   /** a host whose route did not open has error in place of port: the keeper says it, and the others go on */
   /** id: what the host is, kept across looks (its serverId; none: its name): the limits the keeper saw are kept by it */
-  ports: () => Promise<{ ports: ({ name: string; id?: string; port: PaseoPort } | { name: string; error: string })[]; close: () => Promise<void> }>;
+  ports: () => Promise<{ listed?: boolean; ports: ({ name: string; id?: string; port: PaseoPort } | { name: string; error: string })[]; close: () => Promise<void> }>;
   /** a lead this controller holds (its mission has a ledger here); none: every lead. A lead of another controller on a
    *  linked host is not moved. */
   ours?: (lead: PortAgent) => boolean;
@@ -99,13 +101,15 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     return [...have].map(([id, until]) => ({ id, until }));
   };
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
-  const lookAt = async (now0: Config, name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
+  const lookAt = async (routes: Awaited<ReturnType<KeepAccounts["ports"]>>["ports"], now0: Config, name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
     if (!port.switchProvider) { o.say?.(`accounts: ${name} gives no switch: no rotation there`); return []; }
+    const policy = (c: Config) => JSON.stringify([c.ledgerDir, c.projects, c.rotation, c.doerModes]);
+    const approved = policy(now0);
     const [reported, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
     // the probes only report: one that is not kept is said, and the rotation goes on
     try { if (reported) o.probes?.(key, probesOf(name, reported, every(now0), have, now())); }
     catch (e) { o.say?.(`accounts: ${name}: its probes were not kept: ${e instanceof Error ? e.message : String(e)}`); }
-    const leads = agents.filter((a) => a.labels.role === "lead" && ours(a));
+    const leads = agents.filter((a) => a.labels.role === "lead" && !bornDoer(a.metadata?.mission) && ours(a));
     const c = here(now0, have);
     const ids = every(c);
     const profiles = o.probeFile && port.rotationProfiles
@@ -125,13 +129,14 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const partial = profiles === null || (reported === null && profiles?.keys.size);
     const p = rotation({ cfg: c });
     const live = await createScope({ capsules: [p] }).ready;
-    let planned: Move[], goOn: Resume[];
+    let planned: Move[], goOn: Resume[], known: Limit[];
     try {
       // a heartbeat that failed puts its account out too, for PROBE_OUT_MS from that beat (its next beats may say otherwise)
       const failed = (o.outs?.(key) ?? [])
         .filter((f) => every(c).includes(f.id) && f.at + PROBE_OUT_MS > now())
         .map((f) => ({ id: f.id, until: f.at + PROBE_OUT_MS, why: `heartbeat failed: ${f.why}` }));
       const out = [...outOn(name, key, await live.run(p.limits, { input: { agents, now: now() } }), every(c)), ...failed];
+      known = out;
       if (o.waits) {
         // a fallback with room: no lead waits
         const rooms = await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c) } });
@@ -171,6 +176,45 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} goes on: ${r.account} is back`);
       } catch (e) { o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} was not told to go on: ${e instanceof Error ? e.message : String(e)}`); }
     }
+    // Doers need more evidence than a lead. Use the same planners and host limits,
+    // but keep their pending switches, resume messages and retries independent.
+    const doers = agents.filter(a => candidate(a) && ours(a) && ids.includes(a.provider!));
+    if (!routes.length || !doers.length || !have || !usage || profiles === null) return done;
+    const check = await createScope({ capsules: [p] }).ready;
+    try {
+      const propose = async (rows: PortAgent[], reports: PortUsage[], limits: Limit[], families: Record<string,string>, listed: Record<string,string[]> | null) => {
+        const input = { leads: rows, usage: reports, now: now(), limits, bases: families, modes: listed };
+        return [...await check.run(p.moves, { input }), ...await check.run(p.resumes, { input })];
+      };
+      const proposals = await propose(doers, usage, known, bases, modes);
+      for (const proposal of proposals) {
+        const a = doers.find(r => r.id === proposal.id)!;
+        const current = () => {
+          const fresh = typeof o.cfg === "function" ? o.cfg() : o.cfg;
+          return policy(fresh) === approved;
+        };
+        try {
+          const result = await recover(c, routes, key, port, a, proposal, async rows => {
+            const [available, reports, auth, listed] = await Promise.all([
+              port.providers!(), port.usage!(),
+              profiles && port.rotationProfiles ? within(port.rotationProfiles(ids), PROFILES_MS)
+                : port.providerBases?.().then(bases => ({ bases, keys: new Map<string,string>() })),
+              "to" in proposal && port.providerModes ? within(port.providerModes(ids), MODES_MS) : {},
+            ]);
+            if (!available || !reports || !auth || !listed || !ids.every(id => available.includes(id))) return;
+            const readings = o.probeFile ? await withTokenRoom(o.probeFile, auth.keys, reports, now()) : reports;
+            if (!readings || JSON.stringify(auth.bases) !== JSON.stringify(bases) ||
+              (profiles && ids.some(id => profiles.keys.get(id) !== auth.keys.get(id)))) return;
+            const latest = await check.run(p.limits, { input: { agents: rows, now: now() } });
+            const beats = (o.outs?.(key) ?? []).map(f => ({ id: f.id, until: f.at + PROBE_OUT_MS }));
+            const [fresh] = await propose([a], readings, [...known, ...latest, ...beats], auth.bases, listed);
+            if (fresh && safePlan(a, fresh, c, auth.bases, listed, readings)) return fresh;
+          }, current);
+          if (result && "to" in result) done.push(result);
+          if (result) o.say?.("accounts: recovered doer " + a.id.slice(0,7) + " on " + name);
+        } catch { o.say?.("accounts: doer " + a.id.slice(0,7) + " on " + name + " waits for verified recovery"); }
+      }
+    } finally { await check.close(); }
     return done;
   };
   // each daemon in turn; one that fails says why, and the others go on
@@ -179,13 +223,13 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     // rotation turned off: no account waits any more
     if (c && !c.rotation) o.waits?.({});
     if (!c?.rotation) return [];
-    const { ports, close } = await o.ports();
+    const { ports, close, listed } = await o.ports();
     try {
       const done: Move[] = [];
       const waits: Record<string, number | "unknown"> = {};
       for (const one of ports) {
         if ("error" in one) { o.say?.(`accounts: ${one.name}: ${one.error}`); continue; }
-        try { done.push(...await lookAt(c, one.name, one.id ?? one.name, one.port, waits)); }
+        try { done.push(...await lookAt(listed === false ? [] : ports, c, one.name, one.id ?? one.name, one.port, waits)); }
         catch (e) { o.say?.(`accounts: ${one.name}: ${e instanceof Error ? e.message : String(e)}`); }
       }
       o.waits?.(waits);
