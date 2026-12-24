@@ -181,7 +181,7 @@ function born(a: PortAgent) {
 
 export async function recover(c: Config, routes: Route[], host: string, port: PaseoPort, original: PortAgent,
   proposal: Plan, refresh: (rows: Seen[]) => Promise<Plan | undefined>, current: () => boolean,
-  now: () => number, againMs: number) {
+  now: () => number, againMs: number, waits?: (why: string) => void) {
   if (!candidate(original) || !host || !routes.some(r => "port" in r && r.id === "home") ||
     routes.some(r => !("port" in r) || !r.id) || new Set(routes.map(r => "id" in r && r.id)).size !== routes.length) return;
   const key = keyOf(original), base = c.ledgerDir + "/" + key, id = original.id;
@@ -212,8 +212,14 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
     const prior = JSON.parse(receipt);
     if (prior.version !== 1 || !prior.event) return blocked();
     // Each resume is itself a message, so a turn that fails at once looks like a new episode. The receipt's time
-    // holds the next resume back, over a restart too. A move to another account does not wait.
-    if (!("to" in proposal) && Math.abs(now() - Date.parse(prior.at)) < againMs) return true;
+    // holds the next resume back, over a restart too. A move waits as long after another move: when both accounts fail
+    // at once, with no reset time, the doer went to and fro at each look. It does not wait after a resume.
+    const early = Math.abs(now() - Date.parse(prior.at)) < againMs;
+    if (!("to" in proposal) && early) return true;
+    if ("to" in proposal && early && prior.target && prior.event !== event) {
+      waits?.(`it moved to ${prior.target} at ${prior.at.slice(0, 16)}Z: no second move before ${new Date(Date.parse(prior.at) + againMs).toISOString().slice(0, 16)}Z`);
+      return true;
+    }
     return prior.event === event;
   };
   if (sent() || !current()) return;

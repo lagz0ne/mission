@@ -184,6 +184,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       if (await observeRecovery(c, key, port, a, line => o.say?.(line))) continue;
       if (candidate(a) && ours(a) && ids.includes(a.provider!)) doers.push(a);
     }
+    for (const a of agents) if (a.labels.role === "doer" && !doers.includes(a)) left.delete(key + "\n" + a.id);
     if (!routes.length || !doers.length || !have || !usage || profiles === null) return done;
     const check = await createScope({ capsules: [p] }).ready;
     try {
@@ -214,7 +215,11 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             const beats = (o.outs?.(key) ?? []).map(f => ({ id: f.id, until: f.at + PROBE_OUT_MS }));
             const [fresh] = await propose([a], readings, [...known, ...latest, ...beats], auth.bases, listed);
             if (fresh && safePlan(a, fresh, c, auth.bases, listed, readings)) return fresh;
-          }, current, now, TOLD_MS);
+          }, current, now, TOLD_MS, (why) => {
+            if (left.get(key + "\n" + a.id) === why) return;
+            left.set(key + "\n" + a.id, why);
+            o.say?.("accounts: doer " + a.id.slice(0,7) + " on " + name + " waits: " + why);
+          });
           if (result && "to" in result) done.push(result);
           if (result) o.say?.("accounts: recovered doer " + a.id.slice(0,7) + " on " + name);
         } catch {

@@ -218,7 +218,7 @@ for (const host of ["home", "srv"]) test("unknown acceptance survives restart, e
   await w.keeper().look();
   expect(w.logs.join(" ")).toContain("confirmed");
   // A later turn, back on the original account, is a distinct exhaustion event.
-  w.a.provider = "claude"; w.a.mode = "auto"; w.a.lastUserMessageAt = new Date(now + 10000).toISOString();
+  w.a.provider = "claude"; w.a.mode = "auto"; w.a.lastUserMessageAt = new Date(now + 10000).toISOString(); w.clock.now += 600e3;
   await w.keeper().look();
   expect(attempts).toBe(2);
 });
@@ -282,7 +282,7 @@ test("a receipt is tied to the turn, independent of changing token counts or upd
   w.a.updatedAt = new Date(now).toISOString();
   await w.keeper().look();
   expect(w.events).toHaveLength(1);
-  w.a.activeTurnId = "later";
+  w.a.activeTurnId = "later"; w.clock.now += 600e3;
   await w.keeper().look();
   expect(w.events).toHaveLength(2);
 });
@@ -466,6 +466,32 @@ test("a resume soon after a switch waits as well, and a switch soon after a resu
   w.a.lastUserMessageAt = new Date(w.clock.now).toISOString();
   await w.keeper().look();
   expect(w.events).toHaveLength(2);
+});
+
+for (const host of ["home", "srv"]) test("two accounts that fail at once move a doer once in ten minutes, over a restart too, and it is said once " + host, async () => {
+  const w = world(host), port = host === "home" ? w.local : w.linked, went: string[] = [];
+  const swap = port.switchProvider!;
+  port.usage = async () => ["claude", "other"].map((account) => ({ id: account, status: "available", error: "", windows: [{ id: "5h", usedPct: 10, resetsAt: "" }] }));
+  // a switch lands at once, and its first turn fails on the limit, with no reset time
+  const fail = () => Object.assign(w.a, { status: "error", busy: false, lastError: "You've hit your usage limit", updatedAt: new Date(w.clock.now).toISOString(), lastUserMessageAt: new Date(w.clock.now).toISOString() });
+  port.switchProvider = async (to, opts, text, event) => { await swap(to, opts, text, event); went.push(opts.provider); Object.assign(w.a, { provider: opts.provider, mode: opts.mode }); };
+  fail();
+  let keeper = w.keeper(accountMemory(() => w.clock.now));
+  for (let i = 0; i < 9; i++) {
+    await keeper.look();
+    w.clock.now += 60_000;
+    fail();
+    if (i % 3 === 1) keeper = w.keeper(accountMemory(() => w.clock.now));
+  }
+  expect(went).toEqual(["other"]);
+  expect(w.logs.filter((l) => /doer aaaaaaa on .* waits: it moved to other at 2026-12-24T08:00Z: no second move before 2026-12-24T08:10Z/.test(l)).length).toBeGreaterThan(0);
+  const last = w.logs.length;
+  await keeper.look();
+  expect(w.logs.length).toBe(last);
+  w.clock.now += 60_000;
+  fail();
+  await keeper.look();
+  expect(went).toEqual(["other", "claude"]);
 });
 
 test("a stopped Codex doer is moved once, by its recovery: the Codex watch leaves it, whoever looks first", async () => {
