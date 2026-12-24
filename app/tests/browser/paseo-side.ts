@@ -304,16 +304,16 @@ const addSaid = operation({
   },
 });
 
+export const assignmentsNow: {
+  answer: (input: { project: string; mission?: string }) => import("@/paseo/contract").MissionUses;
+} = {
+  answer: ({ project }) => ({ project, error: "Off", unreachable: [], missions: [], tools: [] }),
+};
+
 const noAssignments = operation({
   label: "test.side.assignments",
   input: paseoApi["missions.uses"].input,
-  run: (_, { input }) => ({
-    project: input.project,
-    error: "Off",
-    unreachable: [],
-    missions: [],
-    tools: [],
-  }),
+  run: (_, { input }) => assignmentsNow.answer(input),
 });
 
 export function serverSide(fake: Link) {

@@ -38,19 +38,27 @@ const assignments = operation({
         one.places.some((p) => p.server === server && p.provider === provider),
       );
       const name = () =>
-        login?.places.find((one) => one.signInLabel)?.signInLabel || login?.name || null;
+        login?.places.find((one) => one.signInLabel)?.signInLabel ||
+        (login?.kind !== "subscription" && login?.name) ||
+        null;
       const room = login?.room;
 
       const balance = () =>
         room && room.source !== "none"
-          ? { left: room.left, at: room.at, failed: Boolean(room.failed) }
+          ? { left: room.left, at: room.at, failed: Boolean(room.failed), resetsAt: room.resetsAt }
           : null;
-      agents.forEach((agent) => {
+      // Closed generations can remain unarchived.
+      const active = agents.filter(
+        (agent) => agent.status !== "closed" && selected(agent.labels ?? {}),
+      );
+      active.forEach((agent) => {
         const labels = agent.labels ?? {};
         const { role, mission: slug } = labels;
-        if (!slug || !selected(labels) || (role !== "lead" && role !== "doer")) return;
+        if (!slug || (role !== "lead" && role !== "doer")) return;
 
+        // A linked daemon can also mirror a local agent.
         const list = groups.get(slug) ?? [];
+        if (list.some((one) => one.id === agent.id && one.role === role)) return;
         list.push({
           role,
           id: agent.id,
@@ -82,7 +90,7 @@ export const missionUses = operation({
     const empty = { project: input.project, missions: [], unreachable: [], tools: [] };
     if (env.APP_ONE_PLACE !== "1") return { ...empty, error: "Off" };
     try {
-      const scan = await accountScan.run();
+      const scan = await accountScan.run({ input: {} });
       const { raw } = configOf.run();
       const tools = workToolsOf(raw?.workTools).workTools?.[input.project] ?? [];
       const missions = assignments.run({ input: { scan, ...input } });

@@ -18,9 +18,13 @@ import { Frame } from "@/shell/frame";
 import { onePlace } from "@/shell/one-place";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
-const AccountsScreen = onePlace
-  ? lazyRouteComponent(() => import("@/paseo/one-live"), "OneLive")
-  : lazyRouteComponent(() => import("@/paseo/profiles-screen"), "AccountsScreen");
+const Overview = lazyRouteComponent(() => import("@/paseo/one-live"), "OneLive");
+const Assignments = lazyRouteComponent(() => import("@/paseo/one-live"), "OneMission");
+
+const AccountsScreen = lazyRouteComponent(
+  () => import("@/paseo/profiles-screen"),
+  "AccountsScreen",
+);
 
 const HarnessesScreen = lazyRouteComponent(
   () => import("@/paseo/profiles-screen"),
@@ -301,7 +305,11 @@ const spaceFile = createRoute({
 });
 
 /** The pending title matches the destination, including the phone layout. */
-function LoadingPlace({ name }: { name: "Terminals" | "Accounts" | "Harnesses" | "Chats" }) {
+function LoadingPlace({
+  name,
+}: {
+  name: "Terminals" | "Accounts" | "Harnesses" | "Chats" | "Mission";
+}) {
   return (
     <>
       <h1 className="border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only">{name}</h1>
@@ -449,69 +457,104 @@ const hostChat = createRoute({
   component: () => <HostChat {...hostChat.useParams()} />,
 });
 
-// Accounts and Harnesses (the human, 12-22): each a menu beside the one in the address, as Chats. They read the
-// profiles, the defaults and the harnesses as Engines did.
-const accounts = createRoute({
+// Only the management routes start these reads. The overview and mission detail use their own loaders.
+const accountPlaces = createRoute({
   getParentRoute: () => root,
+  id: "accountPlaces",
+  beforeLoad: ({ context }) => ({
+    loadSetup: () => {
+      void import("@/paseo/profiles")
+        .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
+        .catch(() => undefined);
+      void Promise.all([import("@/paseo/engines"), import("@/paseo/harness")])
+        .then(([{ readEngines }, { readHarnesses }]) =>
+          Promise.all([
+            context.scope.run(readEngines, { input: { automatic: true } }),
+            context.scope.run(readHarnesses, { input: {} }),
+          ]),
+        )
+        .catch(() => undefined);
+    },
+  }),
+});
+
+const harnesses = createRoute({
+  getParentRoute: () => accountPlaces,
+  path: "/harnesses",
+  loader: ({ context }) => context.loadSetup(),
+  component: HarnessesScreen,
+  pendingMs: 0,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Harnesses" />,
+});
+
+const accounts = createRoute({
+  getParentRoute: () => accountPlaces,
   path: "/accounts",
   loader: ({ context }) => {
-    if (onePlace) {
-      void import("@/paseo/account-logins")
-        .then(({ readLogins }) => context.scope.run(readLogins, { input: {} }))
-        .catch(() => undefined);
-      return;
-    }
-    void import("@/paseo/profiles")
-      .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
-      .catch(() => undefined);
-    void Promise.all([import("@/paseo/engines"), import("@/paseo/harness")])
-      .then(([{ readEngines }, { readHarnesses }]) =>
-        Promise.all([
-          context.scope.run(readEngines, { input: { automatic: true } }),
-          context.scope.run(readHarnesses, { input: {} }),
-        ]),
-      )
-      .catch(() => undefined);
+    if (!onePlace) context.loadSetup();
   },
-  component: AccountsScreen,
+  component: onePlace ? Outlet : AccountsScreen,
   pendingMs: 0,
   pendingMinMs: 0,
   pendingComponent: () => <LoadingPlace name="Accounts" />,
 });
 
-// the one in the address: AccountsScreen reads $login and draws it beside the menu
+const accountIndex = createRoute({
+  getParentRoute: () => accounts,
+  path: "/",
+  loader: async ({ context }) => {
+    if (!onePlace) return;
+    const [{ readLogins }, { readProjects }] = await Promise.all([
+      import("@/paseo/account-logins"),
+      import("@/board/project-list"),
+    ]);
+    void context.scope.run(readProjects, { input: {} }).catch(() => undefined);
+    return context.scope.run(readLogins, { input: { overview: true } });
+  },
+  component: onePlace ? () => <Overview book={accountIndex.useLoaderData()} /> : () => null,
+  pendingMs: 0,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Accounts" />,
+});
+
 const accountsLogin = createRoute({
   getParentRoute: () => accounts,
   path: "$login",
-  beforeLoad: () => {
-    if (onePlace) throw redirect({ to: "/accounts", replace: true });
+  loader: ({ context }) => {
+    if (onePlace) context.loadSetup();
   },
-  component: () => null,
+  component: onePlace ? AccountsScreen : () => null,
 });
 
-const harnesses = createRoute({
-  getParentRoute: () => root,
-  path: "/harnesses",
+const manageAccounts = createRoute({
+  getParentRoute: () => accounts,
+  path: "manage",
   beforeLoad: () => {
-    if (onePlace) throw redirect({ to: "/accounts", replace: true });
+    if (!onePlace) throw redirect({ to: "/accounts", replace: true });
   },
-  loader: ({ context }) => {
-    void import("@/paseo/profiles")
-      .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
-      .catch(() => undefined);
-    void Promise.all([import("@/paseo/engines"), import("@/paseo/harness")])
-      .then(([{ readEngines }, { readHarnesses }]) =>
-        Promise.all([
-          context.scope.run(readEngines, { input: { automatic: true } }),
-          context.scope.run(readHarnesses, { input: {} }),
-        ]),
-      )
-      .catch(() => undefined);
+  loader: ({ context }) => context.loadSetup(),
+  component: AccountsScreen,
+});
+
+const accountMission = createRoute({
+  getParentRoute: () => accounts,
+  path: "$project/$slug",
+  beforeLoad: () => {
+    if (!onePlace) throw redirect({ to: "/accounts", replace: true });
   },
-  component: HarnessesScreen,
+  loader: async ({ context, params }) => {
+    const { readUses } = await import("@/paseo/mission-uses");
+    return context.scope.run(readUses, {
+      input: { project: params.project, mission: params.slug },
+    });
+  },
+  component: () => (
+    <Assignments {...accountMission.useParams()} usage={accountMission.useLoaderData()} />
+  ),
   pendingMs: 0,
   pendingMinMs: 0,
-  pendingComponent: () => <LoadingPlace name="Harnesses" />,
+  pendingComponent: () => <LoadingPlace name="Mission" />,
 });
 
 // the one in the address: HarnessesScreen reads $id and draws it beside the menu
@@ -589,8 +632,10 @@ export const routeTree = root.addChildren([
   chats,
   chatsChat,
   engines,
-  accounts.addChildren([accountsLogin]),
-  harnesses.addChildren([harnessesOne]),
+  accountPlaces.addChildren([
+    accounts.addChildren([accountIndex, accountsLogin, manageAccounts, accountMission]),
+    harnesses.addChildren([harnessesOne]),
+  ]),
   settings,
   pluginSettings,
   pluginScreen,

@@ -38,7 +38,7 @@ export type MissionUses = {
       login: string | null;
       model: string | null;
       running: boolean;
-      room: { left: number | null; at: string; failed: boolean } | null;
+      room: { left: number | null; at: string; failed: boolean; resetsAt?: string } | null;
     }[];
   }[];
   tools: { name: string; account?: string }[];
@@ -423,7 +423,10 @@ export const paseoApi = rpc({
   },
   "engines.read": { input: z.object({}), output: z.custom<EnginesRead>() },
   "engines.set": { input: enginesChange, output: z.custom<EnginesSaved>() },
-  "accounts.book": { input: z.object({}), output: z.custom<LoginsRead>() },
+  "accounts.book": {
+    input: z.object({ management: z.optional(z.boolean()) }),
+    output: z.custom<LoginsRead>(),
+  },
   "accounts.probe": { input: probeAsk, output: z.custom<ProbeAnswer>() },
   "accounts.add": { input: accountAdd, output: z.custom<AccountAdded>() },
   "accounts.work": { input: workAsk, output: z.custom<WorkRead>() },

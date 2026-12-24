@@ -240,6 +240,7 @@ lifecycle.run ran writes{}
 lifecycle.watch value writes{}
 missions.uses value writes{}
 missions.uses.agents value writes{}
+missions.uses.read value writes{}
 missions.uses.unavailable value writes{}
 page.addProject added writes{}
 page.addProject failed writes{}

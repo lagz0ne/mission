@@ -8,19 +8,18 @@ node node_modules/.bin/vp preview --config preview/vite.config.ts --host 127.0.0
 ```
 
 Open <http://127.0.0.1:4173/accounts>. Serve only `dist/one-place/` at a site root
-with an HTML fallback to `index.html`. Choose All good, One low or One dead.
+with an HTML fallback to `index.html`. Choose a sample state at the top.
 All names, missions and balances in the static build come from
 `src/paseo/one-fixtures.ts`. The client has no app transport or login links.
 
-The regular app keeps both original pages unless its server starts with
-`APP_ONE_PLACE=1`. The option reads the existing login and profile reports.
-It skips the account identity cache write and app's scheduled token checks.
-The option groups accounts by service and sorts by remaining room. It
-prefers the sign-in label in the matching usage report, then the profile
-label. An unnamed token gets a number within its service. The sample includes two services
-for which the app has no inventory yet.
+## Regular app
 
-Open an account for the mission count and actions. Tapping a destination
-starts a local example. Cancel goes back before a choice. Undo remains
-available on the source row until the example reloads. No credentials,
-account changes or settings are submitted.
+The default still opens the original Accounts and Harnesses screens.
+With `APP_ONE_PLACE=1`, Accounts lists recorded usage by service, then
+projects and their missions. Open a mission for its assignments and
+required tools. Follow Manage accounts or Harnesses for the original
+controls. The overview and mission detail never run a token check.
+The production schedule has its own switch, `APP_TOKEN_PROBES=1`.
+
+The production builds exclude this preview, the example data and the
+simulated actions. Run `bun run check:tests` after building both to verify.

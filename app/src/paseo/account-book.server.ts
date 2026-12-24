@@ -424,6 +424,7 @@ export const loginOf = operation({
       input: {
         server: string;
         home: boolean;
+        management?: boolean;
         entry: AccountEntry;
         set: Provider | undefined;
         agent: string | undefined;
@@ -437,9 +438,10 @@ export const loginOf = operation({
     const env = set?.env ?? {};
     const kept = await keptEnv.run({ input: { home, base: entry.base, env } });
     const secret = secretOf.run({ input: { ...kept, ...env } });
+    const local = home && !input.management && app.APP_ONE_PLACE === "1";
     const subscription = async () => {
       const sub = await subscriptionOf.run({ input: { server, entry, agent, saved, whole } });
-      if (!home || app.APP_ONE_PLACE !== "1") return sub;
+      if (!local) return sub;
       const folder = entry.base === "claude" ? env.CLAUDE_CONFIG_DIR : env.CODEX_HOME;
       const email = await localEmail.run({
         input: { base: entry.base, custom: entry.id !== entry.base, folder },
@@ -528,7 +530,7 @@ export const serverLogins = operation({
       input,
       clock,
     }: {
-      input: { server?: string; name: string; saved: Record<string, string> };
+      input: { server?: string; name: string; management?: boolean; saved: Record<string, string> };
       clock: { currentTimeMillis: () => number };
     },
   ) => {
@@ -555,6 +557,7 @@ export const serverLogins = operation({
           input: {
             server: book.server,
             home: input.server === undefined,
+            management: input.management,
             entry,
             set: config.providers?.[entry.id],
             agent: agent?.id,
@@ -565,7 +568,7 @@ export const serverLogins = operation({
 
         // the room is judged when its usage report came back, so a window that reset meanwhile is not counted
         const now = clock.currentTimeMillis();
-        const measured = env.APP_ONE_PLACE === "1";
+        const measured = env.APP_ONE_PLACE === "1" && !input.management;
         const identity = () => {
           if (!measured) return {};
           const profile =
@@ -608,7 +611,7 @@ export const serverLogins = operation({
 
 type Placed = Awaited<ReturnType<typeof serverLogins.run>>[number];
 
-type Target = { server: string | undefined; id: string; name: string };
+type Target = { management?: boolean; server: string | undefined; id: string; name: string };
 
 /** The servers to read: this daemon, then each host it links to that is on and online. */
 export const targetsOf = operation({
@@ -654,7 +657,7 @@ export const timedLogins = operation({
     const { server, name, saved } = target;
     const got = await Promise.race([
       serverLogins
-        .run({ input: server === undefined ? { name, saved } : { server, name, saved } })
+        .run({ input: { server, name, saved, management: target.management } })
         .catch((failed: unknown) => (failed instanceof Error ? failed.message : String(failed))),
       late,
     ]);
@@ -889,6 +892,7 @@ export const seenWrite = operation({
  */
 export const accountScan = operation({
   label: "paseo.accounts.scan",
+  input: paseoApi["accounts.book"].input,
   depends: {
     link,
     targetsOf,
@@ -924,7 +928,7 @@ export const accountScan = operation({
       githubLogins,
       env,
     },
-    { clock },
+    { clock, input },
   ) => {
     const path = seenFile.run();
     const before = await seenRead.run({ input: path });
@@ -938,7 +942,9 @@ export const accountScan = operation({
     const directory = await link.call("listHosts", []).catch(() => null);
     const targets = targetsOf.run({ input: directory });
     const read = await Promise.all(
-      targets.map((target) => timedLogins.run({ input: { ...target, saved } })),
+      targets.map((target) =>
+        timedLogins.run({ input: { ...target, saved, management: input.management } }),
+      ),
     );
     const placed = read.flatMap((one) => one.placed);
 
@@ -951,8 +957,8 @@ export const accountScan = operation({
         ? [{ server, provider, key: one.key, ...when }]
         : [];
     });
-    const measured = env.APP_ONE_PLACE === "1";
-    const note = measured ? "" : await seenWrite.run({ input: { path, now } });
+    const measured = env.APP_ONE_PLACE === "1" && !input.management;
+    const note = env.APP_ONE_PLACE === "1" ? "" : await seenWrite.run({ input: { path, now } });
 
     // each token login's last probe (account-probe.server.ts), as its room
     const probed = await probesRead.run({ input: probesFile.run() });
@@ -991,5 +997,6 @@ export const accountBook = operation({
   label: "paseo.accounts.book",
   input: paseoApi["accounts.book"].input,
   depends: { accountScan },
-  run: async ({ accountScan }): Promise<LoginBook> => (await accountScan.run()).book,
+  run: async ({ accountScan }, { input }): Promise<LoginBook> =>
+    (await accountScan.run({ input })).book,
 });

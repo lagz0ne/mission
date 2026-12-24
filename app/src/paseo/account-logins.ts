@@ -110,14 +110,14 @@ const loginTurns = resource({
 /** Reads every server's logins through the server; an older read that ends late never undoes a newer one. */
 export const readLogins = operation({
   label: "accounts.logins.read",
-  input: z.object({}),
+  input: z.object({ overview: z.optional(z.boolean()) }),
   depends: { read: bridge.api["accounts.book"], keepLogins, turns: loginTurns },
-  run: async ({ read, keepLogins, turns }) => {
-    const mine = turns.next();
+  run: async ({ read, keepLogins, turns }, { input }) => {
+    const mine = input.overview ? undefined : turns.next();
     const answer = await read
-      .run({ input: {} })
+      .run({ input: input.overview ? {} : { management: true } })
       .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
-    if (turns.newest(mine)) keepLogins.run({ input: answer });
+    if (mine !== undefined && turns.newest(mine)) keepLogins.run({ input: answer });
     return answer;
   },
 });

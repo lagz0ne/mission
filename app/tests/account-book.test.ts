@@ -23,6 +23,7 @@ import { accountBook, seenWrite } from "@/paseo/account-book.server";
 import type { Login, LoginBook } from "@/paseo/account-contract";
 import { loginBook, readLogins } from "@/paseo/account-logins";
 import { link, paseoServer } from "@/paseo/bridge.server";
+import { readUses } from "@/paseo/mission-uses";
 import { missionUses } from "@/paseo/mission-uses.server";
 import { daemonEnv, fsModule } from "@/paseo/own.server";
 import { readProfiles } from "@/paseo/profiles";
@@ -519,6 +520,14 @@ test("a tab reads the logins through the server, and says so when the connection
     const failed = { kind: "failed", error: "Connection lost. Refresh to try again." };
     expect(await lost.run(readLogins, { input: {} })).toEqual(failed);
     expect(lost.resolve(loginBook)).toEqual(failed);
+    const input = { project: "market", mission: "orders" };
+    expect(await lost.run(readUses, { input })).toEqual({
+      project: "market",
+      missions: [],
+      tools: [],
+      unreachable: [],
+      error: "Couldn’t read this mission.",
+    });
   } finally {
     await live.close();
     await lost.close();
@@ -934,6 +943,35 @@ test("a login read that ends after a newer one is not kept: the newest read wins
   }
 });
 
+test("opening the overview can neither cancel nor replace an in-flight management read", async () => {
+  const first = () => exits({ file: process.env.TINKER_EXITS });
+  const live = await joined(fakeLink([]).link, { first, capsules: [] });
+  const setup: LoginBook = { kind: "read", logins: [], servers: [], note: "setup" };
+  const overview: LoginBook = { ...setup, note: "overview" };
+  const waiting = Promise.withResolvers<void>();
+
+  try {
+    loginsNow.reads = 0;
+    loginsNow.book = setup;
+    loginsNow.wait = () => waiting.promise;
+    const pending = live.run(readLogins, { input: {} });
+    while (loginsNow.reads === 0) await new Promise((tick) => setTimeout(tick, 5));
+
+    loginsNow.wait = async () => undefined;
+    loginsNow.book = overview;
+    expect(await live.run(readLogins, { input: { overview: true } })).toEqual(overview);
+
+    waiting.resolve();
+    await pending;
+    expect(live.resolve(loginBook)).toEqual(setup);
+  } finally {
+    waiting.resolve();
+    loginsNow.wait = async () => undefined;
+    loginsNow.reads = 0;
+    await live.close();
+  }
+});
+
 test("one refresh reads the logins once: a profile read reads them, a fresh one reads them alone", async () => {
   const first = () => exits({ file: process.env.TINKER_EXITS });
   const answers: Record<string, unknown> = {
@@ -1109,10 +1147,15 @@ test("mission uses only its labelled agents, a project groups missions across ho
 
       home.agents.push(
         { id: "lead", provider: "claude", labels },
+        { id: "old", provider: "kept", labels, status: "closed" },
         { id: "other", provider: "kept", labels: { ...labels, mission: "stock" } },
         { id: "chat", provider: "claude" },
       );
-      host.agents = [{ id: "lead", provider: "claude", labels: { ...labels, role: "doer" } }];
+      // A linked daemon can mirror the home lead. Count that lead once.
+      host.agents = [
+        { id: "lead", provider: "claude", labels: { ...labels, role: "doer" } },
+        { id: "lead", provider: "claude", labels },
+      ];
       return { home, host };
     },
     [online("host"), { ...online("away", "Away"), status: "offline" }],
@@ -1173,6 +1216,43 @@ test("mission inventory is off by default and makes no call", async () => {
     const got = await made.scope.run(missionUses, { input: { project: "market" } });
     expect(got.error).toBeTruthy();
     expect(made.calls).toEqual([]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a profile label alone is neither a login nor an assignment, but remains available for setup", async () => {
+  const made = await side(
+    (root) => {
+      const world = sample(root, "unknown");
+      if (!world.home) throw Error("missing home");
+      world.home.agents.push({
+        id: "new",
+        provider: "empty",
+        labels: { project: "Market", mission: "Orders", role: "lead" },
+      });
+      return world;
+    },
+    [],
+    true,
+  );
+  try {
+    const read = await made.scope.run(accountBook, { input: {} });
+    expect(read.logins.some((row) => row.places.some((place) => place.provider === "empty"))).toBe(
+      false,
+    );
+
+    const setup = await made.scope.run(accountBook, { input: { management: true } });
+    expect(setup.logins.some((row) => row.places.some((place) => place.provider === "empty"))).toBe(
+      true,
+    );
+
+    const uses = await made.scope.run(missionUses, {
+      input: { project: "Market", mission: "Orders" },
+    });
+    expect(uses.missions[0]?.agents[0]?.login).toBeNull();
+    expect(uses.missions[0]?.agents[0]?.room).toBeNull();
+    expect(readdirSync(made.root)).not.toContain("account-logins.json");
   } finally {
     await made.close();
   }

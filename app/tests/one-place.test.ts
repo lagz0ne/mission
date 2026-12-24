@@ -6,9 +6,9 @@ import { examples } from "@/paseo/one-fixtures";
 import { plan, type Input } from "@/paseo/one-missions";
 import { onePlace } from "@/shell/one-place";
 
-test("off by default, with just three standalone examples", () => {
+test("off by default, including the empty token in the standalone examples", () => {
   expect(onePlace).toBe(false);
-  expect(Object.keys(examples)).toEqual(["good", "low", "dead"]);
+  expect(Object.keys(examples)).toEqual(["good", "low", "empty", "dead"]);
 });
 
 test("one destination for two missions, cancellation before and undo after the tap", async () => {

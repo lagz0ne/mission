@@ -24,7 +24,7 @@ import type { Link } from "@/paseo/bridge.server";
 import { agents, workspaces } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { farLeads, farReach } from "@/paseo/far";
-import { missionChat } from "@/routes";
+import { missionChat, routeTree } from "@/routes";
 import { shell } from "@/shell";
 import { briefKey } from "@/shell/state";
 import { terms } from "@/terms/contract";
@@ -547,11 +547,17 @@ export async function openMission(
     component: () => <MissionChat {...screen.useParams()} />,
   });
   const router = createRouter({
-    routeTree: root.addChildren([
-      createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
-      createRoute({ getParentRoute: () => root, path: "/asks", component: () => <AsksScreen /> }),
-      screen,
-    ]),
+    routeTree: path.startsWith("/accounts")
+      ? routeTree
+      : root.addChildren([
+          createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
+          createRoute({
+            getParentRoute: () => root,
+            path: "/asks",
+            component: () => <AsksScreen />,
+          }),
+          screen,
+        ]),
     history: createMemoryHistory({ initialEntries: [path] }),
     context: { scope: starting },
     ...intentOf(given.intent === true),

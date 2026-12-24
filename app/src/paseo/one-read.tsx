@@ -1,14 +1,14 @@
 import { useRef, type ReactNode } from "react";
 
-import type { Login, LoginBook } from "./account-contract";
+import type { LoginRoom, LoginBook } from "./account-contract";
 import { Service } from "./one-service";
 
-const vendors: Record<string, string> = { claude: "Claude", codex: "Codex" };
+export const vendors: Record<string, string> = { claude: "Claude", codex: "Codex" };
 
 // Age in place like the sample, even when the tab was left open. A reset
 // without another observation never makes the balance look freshly measured.
-function Reading({ login, name }: { login: Login; name: string }) {
-  const { left, at, resetsAt, failed } = login.room;
+export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
+  const { left, at, resetsAt, failed } = room;
   const read = Date.parse(at);
   const timestamp = useRef<HTMLSpanElement>(null);
   const issue = () => {
@@ -23,7 +23,7 @@ function Reading({ login, name }: { login: Login; name: string }) {
 
   return (
     <>
-      <span className="min-w-0 wrap-anywhere">
+      <span className="min-w-0 flex-1 wrap-anywhere">
         {name}
         <span ref={timestamp} key={at + left} className="block text-xs text-muted-foreground" />
       </span>
@@ -54,7 +54,7 @@ function Reading({ login, name }: { login: Login; name: string }) {
               number.textContent = minutes < 0 ? "Not known" : Math.round(left) + "% left";
               number.classList.toggle(
                 "opacity-60",
-                Boolean(failed) || minutes > 60 || Date.parse(resetsAt) <= now,
+                Boolean(failed) || minutes >= 60 || Date.parse(resetsAt) <= now,
               );
             };
 
@@ -86,9 +86,10 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
       .map((one, i): Row => {
         const name =
           one.places.find((place) => place.signInLabel)?.signInLabel ||
-          one.places.find((place) => place.profileLabel)?.profileLabel ||
+          (one.kind !== "subscription" &&
+            one.places.find((place) => place.profileLabel)?.profileLabel) ||
           (one.kind === "token" ? "Token " : "Account ") + (i + 1);
-        return { key: one.key, content: <Reading login={one} name={name} /> };
+        return { key: one.key, content: <Reading room={one.room} name={name} /> };
       }),
   }));
   if (book.github?.length) {
@@ -98,7 +99,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
         key: name,
         content: (
           <>
-            <span className="min-w-0 wrap-anywhere">{name}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere">{name}</span>
             <span className="text-muted-foreground">Configured</span>
           </>
         ),
@@ -108,41 +109,38 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
 
   const partial = book.servers.some((server) => server.note);
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-xl px-4 pb-8 sm:px-6 sm:pt-6">
-        <h1 className="mt-3 mb-4 text-xl font-semibold tracking-tight">Accounts</h1>
-        {services.length > 0 && (
-          <div className="divide-y overflow-hidden rounded-xl border bg-card">
-            {services.map(({ vendor, accounts }) => (
-              <section key={vendor} className="py-3">
-                <h2 className="px-4">
-                  <Service name={vendor} />
-                </h2>
-                <ul>
-                  {accounts.map(({ key, content }) => (
-                    <li
-                      key={key}
-                      className={
-                        "flex items-center justify-between gap-2 pl-12 pr-4 " +
-                        (accounts.length === 1
-                          ? "mt-0.5 text-xs text-muted-foreground"
-                          : "min-h-14 text-sm")
-                      }
-                    >
-                      {content}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-        )}
-        {partial ? (
-          <p className="mt-3 text-sm">Couldn’t read all accounts.</p>
-        ) : (
-          !services.length && <p>No accounts.</p>
-        )}
-      </div>
-    </div>
+    <>
+      {services.length > 0 && (
+        <div className="divide-y overflow-hidden rounded-xl border bg-card">
+          {services.map(({ vendor, accounts }) => (
+            <section key={vendor} className="py-3">
+              <h2 className="px-4">
+                <Service name={vendor} />
+              </h2>
+              <ul>
+                {accounts.map(({ key, content }) => (
+                  <li
+                    key={key}
+                    className={
+                      "flex items-center justify-between gap-2 pl-12 pr-4 " +
+                      (accounts.length === 1
+                        ? "mt-0.5 text-xs text-muted-foreground"
+                        : "min-h-14 text-sm")
+                    }
+                  >
+                    {content}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+      {partial ? (
+        <p className="mt-3 text-sm">Couldn’t read all accounts.</p>
+      ) : (
+        !services.length && <p>No accounts.</p>
+      )}
+    </>
   );
 }

@@ -244,7 +244,7 @@ export type LoginPlace = {
   leads: number;
   /** other agents on it */
   chats: number;
-  /** Only the preview receives the login and profile display labels. */
+  /** Only the one-place option receives the login and profile display labels. */
   signInLabel?: string;
   profileLabel?: string;
   /** its last check by the controller (a usage read or a heartbeat chat), when it has made one */
