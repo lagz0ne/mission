@@ -12,6 +12,7 @@ export type RowLink =
   | { to: "/hosts/$server/a/$agent"; params: { server: string; agent: string } };
 
 const box = "flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left text-sm";
+
 const tap =
   box +
   " outline-none hover:bg-muted/60 active:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-primary";

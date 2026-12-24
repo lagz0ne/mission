@@ -1,0 +1,202 @@
+import { Outlet } from "@tanstack/react-router";
+import { expect } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser/context";
+
+import type { Login, LoginBook } from "@/paseo/account-contract";
+import type { MissionUses } from "@/paseo/contract";
+
+/** A login of the fake book, read `age` minutes ago; `failed`: Paseo says its sign-in expired. */
+export function fakeLogin(
+  vendor: string,
+  name: string,
+  left: number | null,
+  age: number,
+  failed = false,
+): Login {
+  return {
+    key: vendor + "-" + name.split("@")[0],
+    name,
+    harness: vendor,
+    status: "notchecked",
+    kind: "subscription",
+    places: [
+      {
+        server: "home",
+        serverName: "Loft",
+        provider: vendor,
+        signInLabel: name,
+        enabled: true,
+        signedIn: failed ? false : null,
+        leads: 1,
+        chats: 0,
+      },
+    ],
+    room: {
+      source: left === null ? "none" : "usage",
+      left,
+      at: new Date(Date.now() - age * 60_000).toISOString(),
+      resetsAt: "",
+    },
+  };
+}
+
+/** The book of the Accounts tests: Claude three times (one ready to take work, one signed out), Codex, GitHub. */
+export function fakeBook(): LoginBook {
+  const work = fakeLogin("claude", "work@example.com", 83, 2880);
+  const old = fakeLogin("claude", "old@example.com", null, 0, true);
+  return {
+    kind: "read",
+    logins: [
+      fakeLogin("claude", "ann@example.com", 12, 8),
+      { ...work, status: "ready", places: [{ ...work.places[0]!, provider: "claude-work" }] },
+      { ...old, places: [{ ...old.places[0]!, provider: "claude-old" }] },
+      fakeLogin("codex", "ann@example.com", 40, 1),
+    ],
+    github: ["@orchard"],
+    servers: [{ server: "home", name: "Loft", note: "" }],
+    note: "",
+  };
+}
+
+const slugs = [
+  "Orders",
+  "Stock",
+  "Receipts",
+  "Offers",
+  "Prices",
+  "Stores",
+  "Returns",
+  "Refunds",
+  "Coupons",
+  "Reviews",
+  "Search",
+  "Labels",
+];
+
+/**
+ * Accounts in the app's frame (the Rail, the phone's bottom bar), with fakes only: a book (or a management book
+ * that differs, as the real server's does), a mission per slug, and no probe. Its helpers tap rows as a person does.
+ */
+export async function openAccounts(
+  given: { book?: LoginBook; managed?: LoginBook; from?: string } = {},
+) {
+  document.documentElement.dataset.onePlace = "1";
+
+  const { routeTree } = await import("@/routes");
+  const { Rail, PhonePlaces } = await import("@/shell/rail");
+  const frame = routeTree.options.component;
+  routeTree.update({
+    component: () => (
+      <div data-frame className="group/frame flex h-dvh flex-col bg-background text-foreground">
+        <div className="flex min-h-0 flex-1">
+          <Rail />
+          <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+            <Outlet />
+          </main>
+        </div>
+        <PhonePlaces />
+      </div>
+    ),
+  });
+
+  const { openMission, mission } = await import("./mission-screen");
+  const { loginsNow, probeNow, assignmentsNow } = await import("./paseo-side");
+  const probed = { count: 0 };
+  const before = probeNow.answer;
+  probeNow.answer = () => {
+    probed.count++;
+    return { kind: "refused", why: "unexpected" };
+  };
+
+  loginsNow.book = given.book ?? fakeBook();
+  if (given.managed) loginsNow.managed = given.managed;
+
+  const uses: MissionUses = {
+    project: "mission",
+    missions: [],
+    tools: [{ name: "Bun" }],
+    unreachable: [],
+    error: "",
+  };
+  assignmentsNow.answer = ({ project }) => ({ ...uses, project });
+
+  const { element, close, router } = await openMission(given.from ?? "/accounts", {
+    fill: true,
+    leads: { Orders: "running" },
+    missions: slugs.map((slug) => mission(slug, [])),
+  });
+
+  const main = () => {
+    const one = element.querySelector("main");
+    if (!one) throw Error("missing place");
+    return one;
+  };
+  const rows = () => [...main().querySelectorAll<HTMLElement>("[data-row]")];
+  const rowOf = (text: string) => {
+    const found = rows().find((one) => one.textContent?.includes(text));
+    if (!found) throw Error("no row " + text);
+    return found;
+  };
+  const at = () => router.state.location.pathname;
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+
+  return {
+    element,
+    router,
+    loginsNow,
+    probed,
+    main,
+    rows,
+    rowOf,
+    at,
+    dialog,
+    scroller: () => {
+      const box = main().querySelector("h1")?.closest<HTMLElement>(".overflow-y-auto");
+      if (!box) throw Error("no scroller");
+      return box;
+    },
+    /** the list, read, with all its missions */
+    atList: async () => {
+      await expect.poll(at).toBe("/accounts");
+      await expect.poll(() => main().textContent).toContain("Labels");
+    },
+    /** one account's page, by its key, read */
+    atAccount: async (login: string, name: string) => {
+      await router.navigate({ to: "/accounts/$login", params: { login } });
+      await expect.poll(() => main().querySelector("h1")?.textContent).toBe(name);
+    },
+    /** a real tap at a place in the row, 8 px in from a side, 2 px in from the top or bottom */
+    tap: async (one: HTMLElement, where: "left" | "right" | "top" | "bottom") => {
+      one.scrollIntoView({ block: "center" });
+      const box = one.getBoundingClientRect();
+      const position = {
+        left: { x: 8, y: box.height / 2 },
+        right: { x: box.width - 8, y: box.height / 2 },
+        top: { x: box.width / 2, y: 2 },
+        bottom: { x: box.width / 2, y: box.height - 2 },
+      }[where];
+      await page.elementLocator(one).click({ position });
+    },
+    /** Escape shuts the dialog or sheet open */
+    shut: async () => {
+      await userEvent.keyboard("{Escape}");
+      await expect.poll(dialog).toBeNull();
+    },
+    close: async () => {
+      await close();
+      routeTree.update({ component: frame });
+
+      probeNow.answer = before;
+      delete loginsNow.managed;
+      delete document.documentElement.dataset.onePlace;
+      document.documentElement.classList.remove("dark");
+    },
+  };
+}
+
+export type Accounts = Awaited<ReturnType<typeof openAccounts>>;
+
+export const sizes = [
+  [390, 844],
+  [1400, 900],
+] as const;

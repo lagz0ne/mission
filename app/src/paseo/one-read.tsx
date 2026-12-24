@@ -64,9 +64,11 @@ export function Reading({ room, name }: { room: LoginRoom; name: ReactNode }) {
             const tick = () => {
               const now = Date.now();
               const minutes = Math.floor((now - read) / 60_000);
+
               node.textContent = back(now) || age(now);
               number.textContent = minutes < 0 ? "Not known" : Math.round(left) + "% left";
               const old = Boolean(failed) || minutes >= 60 || Date.parse(resetsAt) <= now;
+
               // the number and its bar fade together; a "Sign in again" under them stays bright
               number.classList.toggle("opacity-60", old);
               number.nextElementSibling?.classList.toggle("opacity-60", old);
@@ -110,24 +112,41 @@ const indent = <span aria-hidden="true" className="w-5 shrink-0" />;
  */
 export const accountRows = resource({
   label: "accounts.one.rows",
-  factory: () => ({
-    essential: (one: Login) => {
-      const signedIn = one.places.some((place) => place.signInLabel || place.signedIn === true);
-      const reading = one.room.source !== "none" && one.room.left !== null;
-      const used = one.places.some((place) => place.leads > 0 || place.chats > 0);
-      const failed =
-        Boolean(one.room.failed) ||
-        one.places.some((place) => place.signedIn === false || place.check?.ok === false);
-      return signedIn || reading || used || failed;
-    },
-    nameOf: (one: Login, vendor: string) => {
-      const own =
-        one.places.find((place) => place.signInLabel)?.signInLabel ||
-        one.places.find((place) => place.profileLabel)?.profileLabel;
-      const machines = [...new Set(one.places.map((place) => place.serverName))];
-      return own || vendor + " on " + machines.join(", ");
-    },
-  }),
+  factory: () => {
+    const rows = {
+      essential: (one: Login) => {
+        const signedIn = one.places.some((place) => place.signInLabel || place.signedIn === true);
+        const reading = one.room.source !== "none" && one.room.left !== null;
+        const used = one.places.some((place) => place.leads > 0 || place.chats > 0);
+        const failed =
+          Boolean(one.room.failed) ||
+          one.places.some((place) => place.signedIn === false || place.check?.ok === false);
+        return signedIn || reading || used || failed;
+      },
+      nameOf: (one: Login, vendor: string) => {
+        const own =
+          one.places.find((place) => place.signInLabel)?.signInLabel ||
+          one.places.find((place) => place.profileLabel)?.profileLabel;
+        const machines = [...new Set(one.places.map((place) => place.serverName))];
+        return own || vendor + " on " + machines.join(", ");
+      },
+      /**
+       * Each login of the management book with no row in the list (the overview's essential ones), matched by place
+       * (server and profile): each account shows in exactly one of the two, the list or More.
+       */
+      others: (managed: readonly Login[], overview: readonly Login[]) => {
+        const listed = new Set(
+          overview
+            .filter(rows.essential)
+            .flatMap((one) => one.places.map((place) => place.server + "/" + place.provider)),
+        );
+        return managed.filter(
+          (one) => !one.places.some((place) => listed.has(place.server + "/" + place.provider)),
+        );
+      },
+    };
+    return rows;
+  },
 });
 
 export function ReadAccounts({ book }: { book: LoginBook }) {

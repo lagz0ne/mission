@@ -248,6 +248,8 @@ export const enginesSaid = operation({
  */
 export const loginsNow: {
   book: LoginBook;
+  /** the book a management read gets (accounts.book with management: true), when it differs: the real server's does */
+  managed?: LoginBook;
   /** each read asked of the test server */
   reads: number;
   /** a read waits on this before it answers, with the book as it was when asked */
@@ -261,9 +263,9 @@ export const loginsNow: {
 const loginsSaid = operation({
   label: "test.side.logins",
   input: paseoApi["accounts.book"].input,
-  run: async (): Promise<LoginBook> => {
+  run: async (_, { input }): Promise<LoginBook> => {
     loginsNow.reads++;
-    const book = loginsNow.book;
+    const book = (input.management && loginsNow.managed) || loginsNow.book;
     await loginsNow.wait();
     return book;
   },

@@ -1,0 +1,234 @@
+import { type AnyRoute } from "@tanstack/react-router";
+import { expect, test } from "vite-plus/test";
+import { page } from "vite-plus/test/browser/context";
+
+import type { Login, LoginBook, LoginPlace } from "@/paseo/account-contract";
+
+import { openAccounts, type Accounts } from "./accounts-place";
+
+import "@/style.css";
+
+// The list reads the overview book; one account's page and More read the management book. The real server gives two
+// books that differ (a review of fc39a399): the overview names a home account <server>/<profile> and leaves out some
+// accounts, the management book names it sub:<hash>. Each test here fakes two such books.
+
+const at = "2026-12-21T12:00:00.000Z";
+const none = { left: null, resetsAt: "", source: "none", at } as const;
+
+function place(server: string, provider: string, more: Partial<LoginPlace> = {}): LoginPlace {
+  return {
+    server,
+    serverName: server === "home" ? "Home" : "Box A",
+    provider,
+    enabled: true,
+    signedIn: null,
+    leads: 0,
+    chats: 0,
+    ...more,
+  };
+}
+
+function login(key: string, name: string, places: LoginPlace[]): Login {
+  return {
+    key,
+    name,
+    harness: "claude",
+    kind: "subscription",
+    status: "notchecked",
+    room: none,
+    places,
+  };
+}
+
+const servers = [
+  { server: "home", name: "Home", note: "" },
+  { server: "srv_a", name: "Box A", note: "" },
+];
+
+/** the overview: the home account by its place, signed in or out */
+function overview(signedIn: boolean | null = null): LoginBook {
+  return {
+    kind: "read",
+    logins: [
+      login("home/claude", "ann@example.com", [
+        place("home", "claude", { signedIn, chats: 1, signInLabel: "ann@example.com" }),
+      ]),
+    ],
+    github: [],
+    servers,
+    note: "",
+  };
+}
+
+/** the management book: the home account by its hash, and two accounts on Box A the overview leaves out */
+function management(work: Partial<LoginPlace> = {}): LoginBook {
+  return {
+    kind: "read",
+    logins: [
+      {
+        ...login("sub:e5841e736e85", "Claude", [
+          place("home", "claude", { signedIn: true, chats: 1 }),
+        ]),
+        status: "ready",
+        room: { left: 90, resetsAt: "", source: "usage", at },
+      },
+      login("srv_a/claude", "Claude on A", [place("srv_a", "claude")]),
+      login("srv_a/work", "Work", [place("srv_a", "work", { leads: 1, chats: 1, ...work })]),
+    ],
+    github: [],
+    servers,
+    note: "",
+  };
+}
+
+/** the keys of a page's account rows */
+function accountLinks(one: Accounts) {
+  return [...one.main().querySelectorAll<HTMLAnchorElement>("a[data-row]")]
+    .map((row) => row.getAttribute("href") ?? "")
+    .filter((href) => /^\/accounts\/[^/]+$/.test(href) && href !== "/accounts/manage")
+    .map((href) => decodeURIComponent(href.slice("/accounts/".length)));
+}
+
+/** the name each account row opens a page of */
+async function namesOf(one: Accounts, keys: string[]) {
+  const names: string[] = [];
+  for (const login of keys) {
+    await one.router.navigate({ to: "/accounts/$login", params: { login } });
+    await expect.poll(() => one.main().querySelector("[data-one-account]")).not.toBeNull();
+    await expect.poll(() => one.main().textContent).not.toContain("Loading");
+    names.push(one.main().querySelector("h1")?.textContent ?? "");
+  }
+
+  return names;
+}
+
+test("each login of the management book has exactly one row, in the list or in More", async () => {
+  const one = await openAccounts({ book: overview(), managed: management() });
+
+  try {
+    await page.viewport(1400, 900);
+    await one.atList();
+    const listed = accountLinks(one);
+
+    await one.router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => one.main().textContent).toContain("Other accounts");
+    const more = accountLinks(one);
+
+    const names = await namesOf(one, [...listed, ...more]);
+    expect(names.toSorted()).toEqual(["Claude", "Claude on A", "Work"]);
+  } finally {
+    await one.close();
+  }
+});
+
+test("More names each other account by its own name", async () => {
+  const one = await openAccounts({ book: overview(), managed: management() });
+
+  try {
+    await one.atList();
+    await one.router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => one.main().textContent).toContain("Other accounts");
+
+    const rows = one.rows().map((row) => row.textContent ?? "");
+    expect(rows.filter((text) => text.includes("Claude on A"))).toHaveLength(1);
+    expect(rows.filter((text) => text.includes("Work"))).toHaveLength(1);
+    expect(one.main().textContent).not.toContain("ann@example.com");
+  } finally {
+    await one.close();
+  }
+});
+
+test("the list's row of a home account opens its page, though the two books key it apart", async () => {
+  const one = await openAccounts({ book: overview(), managed: management() });
+
+  try {
+    await one.atList();
+    await one.tap(one.rowOf("ann@example.com"), "left");
+    await expect.poll(one.at).toBe("/accounts/home%2Fclaude");
+    await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe("Claude");
+    expect(one.main().textContent).not.toContain("No such account.");
+  } finally {
+    await one.close();
+  }
+});
+
+test("a sign-in the list calls failed shows Sign in again on the account's page", async () => {
+  const one = await openAccounts({ book: overview(false), managed: management() });
+
+  try {
+    await one.atList();
+    expect(one.rowOf("ann@example.com").textContent).toContain("Sign in again");
+
+    await one.tap(one.rowOf("ann@example.com"), "left");
+    await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe("Claude");
+    const rows = [...one.main().querySelectorAll<HTMLElement>("button[data-row]")];
+    expect(rows.some((row) => row.textContent === "Sign in again")).toBe(true);
+  } finally {
+    await one.close();
+  }
+});
+
+test("a server row says Signed out and why a check failed", async () => {
+  const check = { ok: false, why: "refused", at: 0, by: "heartbeat" } as const;
+  const one = await openAccounts({
+    book: overview(),
+    managed: management({ signedIn: false, check }),
+  });
+
+  try {
+    await one.atAccount("srv_a/work", "Work");
+    const row = one.main().querySelector<HTMLElement>('[data-place="srv_a"]');
+    await expect.poll(() => row?.textContent).toContain("Signed out");
+    expect(row?.textContent).toContain("Check failed: refused");
+  } finally {
+    await one.close();
+  }
+});
+
+/** the Accounts list's route, to hold its read */
+function listRoute(root: AnyRoute) {
+  const all = (route: AnyRoute): AnyRoute[] => [
+    route,
+    ...((route.children as AnyRoute[] | undefined) ?? []).flatMap(all),
+  ];
+
+  const list = all(root).find(
+    (one) =>
+      "path" in one.options &&
+      one.options.path === "/" &&
+      one.options.getParentRoute?.().options.path === "/accounts",
+  );
+  if (!list) throw Error("no Accounts list");
+  return list;
+}
+
+for (const from of ["/accounts/manage", "/harnesses"] as const) {
+  test(
+    "a move to Accounts from " + from + " shows the Accounts loading place while its read is held",
+    async () => {
+      const { routeTree } = await import("@/routes");
+      const list = listRoute(routeTree);
+      const loader = list.options.loader;
+      const held = Promise.withResolvers<void>();
+      Object.assign(list.options, { loader: () => held.promise.then(() => undefined) });
+
+      const one = await openAccounts({ from: "/accounts/manage" });
+
+      try {
+        await expect.poll(one.at).toBe("/accounts/manage");
+        await one.router.navigate({ to: from });
+        await expect.poll(one.at).toBe(from);
+        void one.router.navigate({ to: "/accounts" });
+        await expect
+          .poll(() => one.main().querySelector("[role=status]")?.textContent, { timeout: 1000 })
+          .toBe("Loading accounts…");
+
+        held.resolve();
+        await one.atList();
+      } finally {
+        Object.assign(list.options, { loader });
+        await one.close();
+      }
+    },
+  );
+}

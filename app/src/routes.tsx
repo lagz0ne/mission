@@ -18,12 +18,19 @@ import { Frame } from "@/shell/frame";
 import { onePlace } from "@/shell/one-place";
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
-// Accounts, a mission in it, one account, More and Harnesses: one file, loaded from one place.
-const accountsFile = () => import("@/paseo/profiles-screen");
-const Overview = lazyRouteComponent(accountsFile, "OneLive");
-const Assignments = lazyRouteComponent(accountsFile, "OneMission");
-const AccountsScreen = lazyRouteComponent(accountsFile, "AccountsScreen");
-const HarnessesScreen = lazyRouteComponent(accountsFile, "HarnessesScreen");
+// Accounts, a mission in it, one account, More and Harnesses: one file.
+const Overview = lazyRouteComponent(() => import("@/paseo/profiles-screen"), "OneLive");
+const Assignments = lazyRouteComponent(() => import("@/paseo/profiles-screen"), "OneMission");
+
+const AccountsScreen = lazyRouteComponent(
+  () => import("@/paseo/profiles-screen"),
+  "AccountsScreen",
+);
+
+const HarnessesScreen = lazyRouteComponent(
+  () => import("@/paseo/profiles-screen"),
+  "HarnessesScreen",
+);
 
 const SettingsScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.SettingsScreen })),
@@ -515,6 +522,9 @@ const accountIndex = createRoute({
     return context.scope.run(readLogins, { input: { overview: true } });
   },
   component: onePlace ? () => <Overview book={accountIndex.useLoaderData()} /> : () => null,
+  pendingMs: 0,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Accounts" />,
 });
 
 const accountsLogin = createRoute({

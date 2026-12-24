@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 
 import { accountsKit, openRolling } from "./account-book";
 import type { Login } from "./account-contract";
-import { loginBook } from "./account-logins";
+import { loginBook, overviewBook, readLogins } from "./account-logins";
 import { RollingSheet } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
 import { harnessRows } from "./harness";
@@ -17,16 +17,13 @@ import { profileList } from "./profiles";
 const head = "mt-5 mb-3 text-base font-semibold";
 
 /**
- * What only Manage accounts and Harnesses had, behind the last row of Accounts: the accounts no work uses, where new
- * leads go, and the harnesses. /accounts/manage and /harnesses still open.
+ * What only Manage accounts and Harnesses had, behind the last row of Accounts: where new leads go, the other
+ * accounts (each one the list does not show), and the harnesses. /accounts/manage and /harnesses still open.
  */
 export function OneMore() {
   const kit = useResource(accountsKit);
-  const { essential, nameOf } = useResource(accountRows);
   const book = useData(loginBook);
-  const harnesses = useData(harnessRows);
   const logins = book.kind === "read" ? book.logins : [];
-  const idle = logins.filter((one) => !essential(one));
   return (
     <div ref={kit.shows} data-more className="contents">
       <Column>
@@ -41,48 +38,76 @@ export function OneMore() {
         <div className={group}>
           <NewLeads logins={logins} />
         </div>
-        {idle.length ? (
-          <>
-            <h2 className={head}>Not in use</h2>
-            <ul className={group}>
-              {idle.map((one) => {
-                const vendor = vendors[one.harness] ?? one.harness;
-                return (
-                  <li key={one.key}>
-                    <Row
-                      link={{ to: "/accounts/$login", params: { login: one.key } }}
-                      mark={<Vendor name={vendor} />}
-                    >
-                      <Reading room={one.room} name={nameOf(one, vendor)} />
-                    </Row>
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        ) : null}
-        {harnesses.kind === "read" && harnesses.harnesses.length ? (
-          <>
-            <h2 className={head}>Harnesses</h2>
-            <ul className={group}>
-              {harnesses.harnesses.map((one) => (
-                <li key={one.id}>
-                  <Row link={{ to: "/harnesses/$id", params: { id: one.id } }}>
-                    <RowText name={one.label} />
-                    <RowEnd className="text-xs">
-                      {one.pins.length} model{one.pins.length === 1 ? "" : "s"}
-                    </RowEnd>
-                  </Row>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : harnesses.kind === "failed" ? (
-          <p className="mt-5">Couldn’t read harnesses.</p>
-        ) : null}
+        <Others logins={logins} />
+        <Harnesses />
       </Column>
       <RollingSheet />
     </div>
+  );
+}
+
+/** The accounts the list does not show; the list's own read comes first, so none shows twice or nowhere. */
+function Others({ logins }: { logins: readonly Login[] }) {
+  const { others, nameOf } = useResource(accountRows);
+  const overview = useData(overviewBook);
+  const read = useRun(readLogins);
+
+  const listed = overview.kind === "read" ? overview.logins : null;
+  const rest = listed ? others(logins, listed) : [];
+
+  return (
+    <div
+      className="contents"
+      ref={(box) => {
+        if (box && overview.kind === "loading") read.run({ input: { overview: true } });
+      }}
+    >
+      {rest.length ? (
+        <>
+          <h2 className={head}>Other accounts</h2>
+          <ul className={group}>
+            {rest.map((one) => {
+              const vendor = vendors[one.harness] ?? one.harness;
+              return (
+                <li key={one.key}>
+                  <Row
+                    link={{ to: "/accounts/$login", params: { login: one.key } }}
+                    mark={<Vendor name={vendor} />}
+                  >
+                    <Reading room={one.room} name={one.name || nameOf(one, vendor)} />
+                  </Row>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** Each harness, a row to its page; a read that failed says so. */
+function Harnesses() {
+  const harnesses = useData(harnessRows);
+  if (harnesses.kind === "failed") return <p className="mt-5">Couldn’t read harnesses.</p>;
+  if (harnesses.kind !== "read" || !harnesses.harnesses.length) return null;
+
+  return (
+    <>
+      <h2 className={head}>Harnesses</h2>
+      <ul className={group}>
+        {harnesses.harnesses.map((one) => (
+          <li key={one.id}>
+            <Row link={{ to: "/harnesses/$id", params: { id: one.id } }}>
+              <RowText name={one.label} />
+              <RowEnd className="text-xs">
+                {one.pins.length} model{one.pins.length === 1 ? "" : "s"}
+              </RowEnd>
+            </Row>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -93,11 +118,13 @@ function NewLeads({ logins }: { logins: readonly Login[] }) {
   const home = useData(profileList, (list) => list.book?.server ?? "");
   const profiles = useData(profileList, (list) => list.profiles);
   if (got.kind === "loading") return null;
+
   const name = (id: string) =>
     logins.find((login) => login.places.some((one) => one.server === home && one.provider === id))
       ?.name ??
     profiles.find((one) => one.id === id)?.label ??
     id;
+
   return (
     <RowButton onClick={() => sheet.run({ input: { open: true } })}>
       {got.kind === "failed" ? (
