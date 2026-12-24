@@ -349,6 +349,10 @@ paseo.own.json value writes{}
 paseo.own.other value writes{}
 paseo.own.text value writes{}
 paseo.own.words value writes{}
+paseo.peer.mail value writes{}
+paseo.peer.send value writes{}
+paseo.peer.sent value writes{}
+paseo.peer.wrapped value writes{}
 paseo.plugins.approve synced writes{paseo.plugins.approved,paseo.plugins.failures,paseo.plugins.installed,paseo.reach}
 paseo.plugins.approve synced writes{paseo.plugins.approved,paseo.plugins.installed,paseo.reach}
 paseo.plugins.approve unreachable writes{paseo.plugins.approved,paseo.reach}
