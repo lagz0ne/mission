@@ -158,7 +158,7 @@ type Controls = { model: string; thinkingOptionId: string; currentModeId: string
  * A tab with the composers of a1 and a2 and a button outside them, on a daemon that answers a set after `slow` ms
  * (refusing with `refuse` when it is set) and then tells the agent's new controls, as Paseo's does.
  */
-async function opened(slow = 2000) {
+async function opened(slow = 2000, modelReply?: Promise<void>) {
   const calls: string[] = [];
   const said: Record<string, Controls> = {
     a1: { model: "m1", thinkingOptionId: "high", currentModeId: "default", fast: false },
@@ -186,7 +186,8 @@ async function opened(slow = 2000) {
   };
   // a set: after `slow` ms, refused or kept, then the agent's new controls told
   const answer = async (method: string, args: readonly unknown[]) => {
-    await new Promise((done) => setTimeout(done, slow));
+    if (method === "setAgentModel" && modelReply) await modelReply;
+    else await new Promise((done) => setTimeout(done, slow));
     if (state.refuse) throw new Error(state.refuse);
 
     const id = String(args[0]);
@@ -392,7 +393,9 @@ test("thinking, a mode and a feature show at once on a tap; a refusal puts the o
 
 test("a pick made while another is on its way ends on the newer one: a Thinking tap over a model picked with thinking", async () => {
   await page.viewport(390, 844);
-  const t = await opened(600);
+  const reply = Promise.withResolvers<void>();
+  const t = await opened(600, reply.promise);
+
   await tap(t.summary("a1"));
   await expect.poll(() => words(t.summary("a1"))).toBe("Model One High");
   const sheet = t.sheet("a1");
@@ -401,10 +404,15 @@ test("a pick made while another is on its way ends on the newer one: a Thinking 
   // Model One Low (the model, then thinking Low), then High on the Thinking track while the first is on its way
   await tap(sheet.querySelector('button[aria-label="Model"]'));
   await expect.poll(picker).not.toBeNull();
-  await tap(picker()?.querySelector('[role="radio"][aria-label="Model One Low"]'));
-  await expect.poll(picker).toBeNull();
-  await tap(sheet.querySelector('[role="radio"][aria-label="High"]'));
-  expect(words(t.summary("a1"))).toBe("Model One High");
+  try {
+    await tap(picker()?.querySelector('[role="radio"][aria-label="Model One Low"]'));
+    await expect.poll(picker).toBeNull();
+    await expect.poll(() => t.calls.some((one) => one.startsWith("setAgentModel "))).toBe(true);
+    await tap(sheet.querySelector('[role="radio"][aria-label="High"]'));
+    expect(words(t.summary("a1"))).toBe("Model One High");
+  } finally {
+    reply.resolve();
+  }
 
   // the daemon ends on High: the older pick's Low is not sent after it
   await expect.poll(() => quiet(t.summary("a1")), { timeout: 8000 }).toBe(false);

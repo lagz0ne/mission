@@ -73,13 +73,14 @@ async function setUp(
   listed: { id: string; name: string; title?: string }[] = [{ id: "t1", name: "Terminal 1" }],
   dead: string[] = [],
   width = 640,
+  listAnswer = Promise.resolve(),
 ) {
   const calls: string[] = [];
   const follows: string[] = [];
   const typed: string[] = [];
   const screens = new Map<string, (seen: TermSeen) => void>();
   const terms = [...listed];
-  const gate = { held: Promise.resolve() };
+  const gate = { held: listAnswer };
 
   const fake = fakeLink(
     JSON.parse(JSON.stringify(entries)),
@@ -359,6 +360,8 @@ test("the terminal ends at or above the key bar: with no quiet line, with one, a
         [],
         [],
         [{ id: "t1", name: "Terminal 1", title }],
+        [],
+        width,
       );
       host.style.width = "100%";
       try {
@@ -855,6 +858,47 @@ for (const width of [390, 1400]) {
     }
   });
 }
+
+test("a quiet line arriving before the first replay keeps the last row above the keys", async () => {
+  const list = Promise.withResolvers<void>();
+  const { host, typed, screens, close } = await setUp(
+    "/terminals/t1?space=w1",
+    ["quiet"],
+    [],
+    [{ id: "t1", name: "Terminal 1", title: "bun test" }],
+    [],
+    960,
+    list.promise,
+  );
+  try {
+    await expect.poll(() => screens.has("t1")).toBe(true);
+    const size = (at: number) => JSON.parse(typed[at]?.slice(3) ?? "{}");
+    const { rows, cols } = size(0);
+    list.resolve();
+
+    await expect.poll(() => typed.length).toBe(2);
+    const fit = size(1);
+    expect(fit.rows).toBeLessThan(rows);
+
+    // The daemon already captured the original grid before the new height reached it.
+    const send = screens.get("t1");
+    send?.({ kind: "begin", rows, cols });
+    send?.({ kind: "data", data: btoa("\x1b[999;1Hlast") });
+    send?.({ kind: "ready" });
+
+    const last = () => host.querySelector(".xterm-rows > div:last-child");
+    await expect.poll(() => last()?.textContent).toContain("last");
+
+    expect(host.querySelectorAll(".xterm-rows > div")).toHaveLength(fit.rows);
+    const keys = host.querySelector("[aria-label=Keys]")?.getBoundingClientRect();
+    if (!keys) throw new Error("missing keys");
+    expect(last()?.getBoundingClientRect().bottom).toBeLessThanOrEqual(keys.top);
+    expect(typed).toHaveLength(2);
+  } finally {
+    list.resolve();
+    await close();
+  }
+});
 
 test("a keyboard resize during replay keeps the new height and the final prompt", async () => {
   const { host, screens, typed, close } = await setUp(

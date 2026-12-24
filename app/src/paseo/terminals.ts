@@ -668,7 +668,8 @@ export const terminalKit = resource({
                 rows: seen.rows || screen.rows,
                 cols: seen.cols || screen.cols,
                 parts: [],
-                grid: previous,
+                // The opening replay can be in flight when the header or keyboard changes the fit.
+                grid: first ? grid : previous,
               };
             }
             if (seen.kind === "data") {

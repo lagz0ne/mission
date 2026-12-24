@@ -81,6 +81,11 @@ html:has([data-panes], [data-chat-scroll]),
   display: none;
 }
 
+/* With no visible mission below a folded project, the head already draws the closing line. */
+[data-group-of]:has(> ul[data-folded]):not(:has(> ul [aria-current="page"])) {
+  border-bottom-width: 0;
+}
+
 /* Highlight just the control under the pointer or keyboard, never a whole fold.
    An inset outline stays visible inside the clipped steps and scrolling list. */
 .work-row {

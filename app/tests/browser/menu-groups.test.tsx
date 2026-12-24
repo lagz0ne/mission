@@ -431,6 +431,12 @@ async function fold(one: Element | null, keyboard = false) {
   await expect.poll(item).toBeNull();
 }
 
+function closingLine(element: Element, project: string) {
+  const group = element.querySelector(`[data-group-of='${project}']`);
+  if (!group) throw new Error("no project group");
+  return getComputedStyle(group).borderBottomWidth;
+}
+
 test("a project's context menu folds by mouse and keyboard, keeps counts and the open mission", async () => {
   localStorage.removeItem("mission.folded");
   const first = await open();
@@ -462,6 +468,7 @@ test("a project's context menu folds by mouse and keyboard, keeps counts and the
     .toBe("false");
   expect(shown(first.element, "gamma")).toEqual([]);
   expect(count(first.element, "gamma")).toBe("1");
+  expect(closingLine(first.element, "gamma")).toBe("0px");
 
   // The keyboard menu folds alpha too, but the open mission (b) still shows
   await fold(toggle(first.element, "alpha"), true);
@@ -470,6 +477,7 @@ test("a project's context menu folds by mouse and keyboard, keeps counts and the
     .toBe("false");
   expect(shown(first.element, "alpha")).toEqual(["b"]);
   expect(count(first.element, "alpha")).toBe("2");
+  expect(closingLine(first.element, "alpha")).toBe("1px");
 
   // Alt+Shift+↓ on the focused head still moves the project
   toggle(first.element, "alpha")?.focus();
