@@ -117,10 +117,10 @@ export const swipe = resource({
     };
 
     // A reversal stays with the same pane, but cannot count the old distance.
-    const distance = (move: Touch, dx: number, toward: number) => {
-      if (move.axis !== "x") return null;
+    const distance = (dx: number, toward: number) => {
+      if (touch?.axis !== "x") return null;
       if (Math.sign(dx) === toward && toward !== 0) return dx;
-      return move.pane ? 0 : null;
+      return touch.pane ? 0 : null;
     };
 
     return {
@@ -203,7 +203,7 @@ export const swipe = resource({
         const dy = finger.clientY - touch.y;
         const sideways = Math.abs(dx) > Math.abs(dy) * 1.5;
         touch.axis ??= Math.hypot(dx, dy) < 10 ? null : sideways ? "x" : "y";
-        const shift = distance(touch, dx, toward);
+        const shift = distance(dx, toward);
         if (shift === null) return false;
 
         touch.dx = shift;
