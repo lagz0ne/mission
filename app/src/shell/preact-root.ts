@@ -1,4 +1,5 @@
 import { options } from "preact";
+import { createRoot as preactRoot } from "preact/compat/client";
 
 /**
  * `react-dom/client` when the page runs on Preact (vite.config.ts `onPreact`): Preact's own, with one change in when
@@ -7,6 +8,33 @@ import { options } from "preact";
  * frame after the rest: the missions menu after the chat. Here they run once the render is done, before the paint.
  * A draw that should paint first waits for its frame itself (usePainted).
  */
-options.requestAnimationFrame = (run) => queueMicrotask(run);
+const due: (() => void)[] = [];
+let queued = false;
+const flush = () => {
+  queued = false;
+  for (const run of due.splice(0)) run();
+};
 
-export { createRoot, hydrateRoot } from "preact/compat/client";
+options.requestAnimationFrame = (run) => {
+  due.push(run);
+  if (queued) return;
+  queued = true;
+  queueMicrotask(flush);
+};
+
+/**
+ * Preact's root, whose unmount also runs the cleanups of what it took down before it returns, as React's does: code
+ * that closes the scope right after (a test's end, a hot swap) must not see them run later on a closed scope.
+ */
+export function createRoot(container: Element | DocumentFragment) {
+  const root = preactRoot(container);
+  return {
+    render: root.render,
+    unmount: () => {
+      root.unmount();
+      flush();
+    },
+  };
+}
+
+export { hydrateRoot } from "preact/compat/client";
