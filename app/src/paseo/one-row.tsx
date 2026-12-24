@@ -7,7 +7,9 @@ export type RowLink =
   | { to: "/accounts/$login"; params: { login: string } }
   | { to: "/accounts/$project/$slug"; params: { project: string; slug: string } }
   | { to: "/harnesses/$id"; params: { id: string } }
-  | { to: "/accounts/manage" };
+  | { to: "/accounts/manage" }
+  | { to: "/agents/$agent"; params: { agent: string } }
+  | { to: "/hosts/$server/a/$agent"; params: { server: string; agent: string } };
 
 const box = "flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left text-sm";
 const tap =
@@ -80,5 +82,50 @@ export function RowEnd({ children, className = "" }: { children: ReactNode; clas
     >
       {children}
     </span>
+  );
+}
+
+const chevron = "size-4 shrink-0 text-muted-foreground";
+
+/** A row that does something here (a sign-in, a dialog): a button, the whole row its target, with a chevron. */
+export function RowButton({
+  mark,
+  children,
+  onClick,
+  disabled = false,
+}: {
+  mark?: ReactNode;
+  children: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      data-row
+      className={tap + " disabled:opacity-50"}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {mark}
+      {children}
+      <ChevronRight aria-hidden="true" className={chevron} />
+    </button>
+  );
+}
+
+/** A row that opens in place: what exists today for it, under the row, after a tap. */
+export function RowOpen({ head, children }: { head: ReactNode; children: ReactNode }) {
+  return (
+    <details className="group/open">
+      <summary
+        data-row
+        className={tap + " cursor-pointer list-none [&::-webkit-details-marker]:hidden"}
+      >
+        {head}
+        <ChevronRight aria-hidden="true" className={chevron + " group-open/open:rotate-90"} />
+      </summary>
+      <div className="px-4 pb-3 text-sm">{children}</div>
+    </details>
   );
 }

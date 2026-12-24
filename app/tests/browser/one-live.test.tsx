@@ -178,8 +178,9 @@ test("the live account page reads the ledger and assignments, with no actions or
     await expect.poll(() => element.querySelector("[data-more]")).not.toBeNull();
     const more = element.querySelector("main")?.textContent ?? "";
     expect(more).toContain("New leads go to");
-    expect(more).toContain("Not in use");
-    expect(more).toContain("Harnesses");
+    expect(more).not.toContain("None.");
+    // this fixture has no harness read: More says so, and draws no empty section
+    expect(more).toContain("Couldn’t read harnesses.");
     await shot("more", 1280);
 
     // the old link still opens Harnesses

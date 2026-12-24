@@ -1,15 +1,18 @@
 import { Link } from "@tanstack/react-router";
-import { useData, useResource } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { ArrowLeft } from "lucide-react";
 
-import { accountsKit } from "./account-book";
+import { accountsKit, openRolling } from "./account-book";
+import type { Login } from "./account-contract";
 import { loginBook } from "./account-logins";
-import { RollingLine, RollingSheet } from "./accounts-tab";
+import { RollingSheet } from "./accounts-tab";
+import { enginesDefaults } from "./engines";
 import { harnessRows } from "./harness";
 import { Column, group, link, title } from "./one-live";
 import { accountRows, Reading, vendors } from "./one-read";
-import { Row, RowEnd, RowText } from "./one-row";
+import { Row, RowButton, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
+import { profileList } from "./profiles";
 
 const head = "mt-5 mb-3 text-base font-semibold";
 
@@ -33,12 +36,14 @@ export function OneMore() {
           </Link>
           <h1 className={title + " min-w-0"}>More</h1>
         </div>
-        <ul className={group}>
-          <RollingLine logins={logins} />
-        </ul>
-        <h2 className={head}>Not in use</h2>
-        {book.kind === "read" ? (
-          idle.length ? (
+        {book.kind === "loading" ? <p role="status">Loading…</p> : null}
+        {book.kind === "failed" ? <p>Couldn’t read accounts.</p> : null}
+        <div className={group}>
+          <NewLeads logins={logins} />
+        </div>
+        {idle.length ? (
+          <>
+            <h2 className={head}>Not in use</h2>
             <ul className={group}>
               {idle.map((one) => {
                 const vendor = vendors[one.harness] ?? one.harness;
@@ -54,33 +59,60 @@ export function OneMore() {
                 );
               })}
             </ul>
-          ) : (
-            <p>None.</p>
-          )
-        ) : (
-          <p role="status">{book.kind === "failed" ? "Couldn’t read accounts." : "Loading…"}</p>
-        )}
-        <h2 className={head}>Harnesses</h2>
-        {harnesses.kind === "read" ? (
-          <ul className={group}>
-            {harnesses.harnesses.map((one) => (
-              <li key={one.id}>
-                <Row link={{ to: "/harnesses/$id", params: { id: one.id } }}>
-                  <RowText name={one.label} />
-                  <RowEnd className="text-xs">
-                    {one.pins.length} model{one.pins.length === 1 ? "" : "s"}
-                  </RowEnd>
-                </Row>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p role="status">
-            {harnesses.kind === "failed" ? "Couldn’t read harnesses." : "Loading…"}
-          </p>
-        )}
+          </>
+        ) : null}
+        {harnesses.kind === "read" && harnesses.harnesses.length ? (
+          <>
+            <h2 className={head}>Harnesses</h2>
+            <ul className={group}>
+              {harnesses.harnesses.map((one) => (
+                <li key={one.id}>
+                  <Row link={{ to: "/harnesses/$id", params: { id: one.id } }}>
+                    <RowText name={one.label} />
+                    <RowEnd className="text-xs">
+                      {one.pins.length} model{one.pins.length === 1 ? "" : "s"}
+                    </RowEnd>
+                  </Row>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : harnesses.kind === "failed" ? (
+          <p className="mt-5">Couldn’t read harnesses.</p>
+        ) : null}
       </Column>
       <RollingSheet />
     </div>
+  );
+}
+
+/** Where new leads go, as one row: a tap opens the rolling and the new-lead defaults. */
+function NewLeads({ logins }: { logins: readonly Login[] }) {
+  const got = useData(enginesDefaults);
+  const sheet = useRun(openRolling);
+  const home = useData(profileList, (list) => list.book?.server ?? "");
+  const profiles = useData(profileList, (list) => list.profiles);
+  if (got.kind === "loading") return null;
+  const name = (id: string) =>
+    logins.find((login) => login.places.some((one) => one.server === home && one.provider === id))
+      ?.name ??
+    profiles.find((one) => one.id === id)?.label ??
+    id;
+  return (
+    <RowButton onClick={() => sheet.run({ input: { open: true } })}>
+      {got.kind === "failed" ? (
+        <RowText name="New leads" detail="Couldn’t read where they go." />
+      ) : (
+        <>
+          <RowText
+            name="New leads go to"
+            detail={name(got.rotation?.next.account ?? got.lead.provider)}
+          />
+          <RowEnd className="text-xs">
+            {got.rotation ? "Rolling " + got.rotation.rooms.length : "Rolling off"}
+          </RowEnd>
+        </>
+      )}
+    </RowButton>
   );
 }

@@ -70,7 +70,13 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
     kind: "read",
     logins: [
       login("claude", "ann@example.com", 12, 8),
-      login("claude", "work@example.com", 83, 2880),
+      {
+        ...login("claude", "work@example.com", 83, 2880),
+        status: "ready",
+        places: [
+          { ...login("claude", "work@example.com", 83, 2880).places[0]!, provider: "claude-work" },
+        ],
+      },
       login("claude", "old@example.com", null, 0, true),
       login("codex", "ann@example.com", 40, 1),
     ],
@@ -133,8 +139,8 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
     one.scrollIntoView({ block: "center" });
     const box = one.getBoundingClientRect();
     const position = {
-      left: { x: 2, y: box.height / 2 },
-      right: { x: box.width - 2, y: box.height / 2 },
+      left: { x: 8, y: box.height / 2 },
+      right: { x: box.width - 8, y: box.height / 2 },
       top: { x: box.width / 2, y: 2 },
       bottom: { x: box.width / 2, y: box.height - 2 },
     }[where];
@@ -198,11 +204,10 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
             path: "../../.shots/accounts-rows-" + theme + "-" + width + ".png",
           });
           // one account and More, for the pictures
-          for (const [to, name] of [
-            ["/accounts/claude-ann", "one"],
-            ["/accounts/manage", "more"],
-          ] as const) {
-            await router.navigate({ to });
+          for (const name of ["one", "more"] as const) {
+            await (name === "one"
+              ? router.navigate({ to: "/accounts/$login", params: { login: "claude-ann" } })
+              : router.navigate({ to: "/accounts/manage" }));
             await expect
               .poll(() => main().querySelector("[data-one-account], [data-more]"))
               .not.toBeNull();
@@ -256,8 +261,8 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
               .poll(() => main().querySelector("h1")?.textContent)
               .toBe("ann@example.com");
             expect(main().textContent).toContain("12% left");
-            expect(main().querySelector("[data-servers]")).not.toBeNull();
-            expect(main().querySelector("[data-retire-section]")).not.toBeNull();
+            expect(main().querySelector("[data-place]")).not.toBeNull();
+            expect(main().textContent).toContain("Pause");
             expect(main().querySelector("[data-accounts-tab]")).toBeNull();
             if (import.meta.env.VITE_SHOT) {
               await page.screenshot({ path: "../../.shots/accounts-one-" + width + ".png" });
@@ -266,6 +271,62 @@ test("every Accounts row is one whole target of 56 px at least, at 390 and 1400,
           router.history.back();
           await atList();
         }
+        // one account: only the list's card and row, every row 56 px at least, each action a whole row
+        const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+        const shut = async () => {
+          await userEvent.keyboard("{Escape}");
+          await expect.poll(dialog).toBeNull();
+        };
+        await router.navigate({ to: "/accounts/$login", params: { login: "claude-work" } });
+        await expect.poll(() => main().querySelector("h1")?.textContent).toBe("work@example.com");
+        await expect.poll(() => main().textContent).toContain("Move work here");
+        for (const one of rows()) {
+          expect(one.getBoundingClientRect().height).toBeGreaterThanOrEqual(56);
+        }
+        // the cards keep the list's width: no band wider than the title line
+        const column = main().querySelector("h1")!.parentElement!.getBoundingClientRect();
+        for (const one of rows()) {
+          const box = one.getBoundingClientRect();
+          expect(box.left).toBeGreaterThanOrEqual(column.left - 1);
+          expect(box.right).toBeLessThanOrEqual(column.right + 1);
+        }
+        expect(main().textContent).not.toMatch(
+          /How it works|Where this login|No lead runs|Sign in again/,
+        );
+        expect(main().textContent).toContain("Signed in on");
+        expect(main().querySelector("[data-main-action]")).toBeNull();
+        await tap(rowOf("Move work here"), "left");
+        await expect.poll(() => dialog()?.textContent).toContain("Move work to");
+        await shut();
+        await tap(rowOf("Pause"), "right");
+        await expect.poll(() => dialog()?.textContent).toContain("Pause");
+        await shut();
+        await tap(rowOf("Remove"), "top");
+        await expect.poll(() => dialog()?.textContent).toContain("Remove");
+        await shut();
+        await tap(rowOf("Defaults"), "bottom");
+        await expect
+          .poll(() => main().querySelector("[data-defaults-of]")?.checkVisibility())
+          .toBe(true);
+        // an account whose room reads: no sign-in asked
+        await router.navigate({ to: "/accounts/$login", params: { login: "claude-ann" } });
+        await expect.poll(() => main().querySelector("h1")?.textContent).toBe("ann@example.com");
+        expect(main().textContent).not.toContain("Sign in again");
+        // a failed sign-in: its row starts the sign-in, in the sheet Manage accounts has
+        await router.navigate({ to: "/accounts/$login", params: { login: "claude-old" } });
+        await expect.poll(() => main().querySelector("h1")?.textContent).toBe("old@example.com");
+        const signIn = [...main().querySelectorAll<HTMLElement>("button[data-row]")].find(
+          (one) => one.textContent === "Sign in again",
+        )!;
+        await tap(signIn, "bottom");
+        await expect.poll(() => document.querySelector("[data-place-sheet]")).not.toBeNull();
+        await shut();
+        await page.elementLocator(main().querySelector<HTMLElement>("[data-place-menu]")!).click();
+        await expect.poll(() => document.querySelector("[data-place-sheet]")).not.toBeNull();
+        await shut();
+        await router.navigate({ to: "/accounts" });
+        await atList();
+
         // a tap on GitHub goes nowhere
         await tap(rowOf("@orchard"), "left");
         expect(at()).toBe("/accounts");

@@ -925,11 +925,14 @@ view src/paseo/new-agent.tsx#NewAgent reads{paseo.new.models.get,paseo.new.provi
 view src/paseo/new-agent.tsx#Picked reads{paseo.chat.models.get,paseo.new.models.get} runs{}
 view src/paseo/new-agent.tsx#ProviderField reads{harness.rows.get,paseo.new.models.get,paseo.new.picked.get,paseo.new.providers.get} runs{paseo.new.model.clear,paseo.new.pick}
 view src/paseo/one-account.tsx#OneAccount reads{accounts.logins.get} runs{}
-view src/paseo/one-account.tsx#Parts reads{accounts.fixes.get} runs{}
+view src/paseo/one-account.tsx#Parts reads{paseo.profiles.get} runs{accounts.move.open,accounts.place.menu,accounts.probe.tab}
+view src/paseo/one-account.tsx#RetireRow reads{} runs{accounts.retire.open}
+view src/paseo/one-account.tsx#Rolling reads{engines.defaults.get} runs{}
 view src/paseo/one-live.tsx#Add reads{} runs{accounts.add.open,paseo.profiles.load}
 view src/paseo/one-live.tsx#MissionRows reads{board.missions.of,paseo.live.farDoers.where,paseo.live.farLeads.where,paseo.live.farReach.get} runs{}
 view src/paseo/one-live.tsx#Model reads{paseo.chat.models.get} runs{}
 view src/paseo/one-live.tsx#Projects reads{?,board.missions.where,board.projects.get,paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{}
+view src/paseo/one-more.tsx#NewLeads reads{engines.defaults.get,paseo.profiles.get} runs{accounts.rolling.sheet}
 view src/paseo/one-more.tsx#OneMore reads{accounts.logins.get,harness.rows.get} runs{}
 view src/paseo/one-move.tsx#Move reads{} runs{accounts.preview.selection}
 view src/paseo/one-place.tsx#OnePlace reads{} runs{accounts.preview.missions,accounts.preview.strategy}
@@ -1133,4 +1136,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{246} lines{58605}
+outside tests files{246} lines{58661}

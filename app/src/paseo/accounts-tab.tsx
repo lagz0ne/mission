@@ -866,7 +866,7 @@ function PlaceRow({
 }
 
 /** On a phone, the actions of the server row that is open, in a sheet from the bottom. */
-function PlaceSheet({ login, names }: { login: Login; names: Record<string, string> }) {
+export function PlaceSheet({ login, names }: { login: Login; names: Record<string, string> }) {
   const open = useData(placeOpen);
   const menu = useRun(openPlace);
   const place = open?.sheet
@@ -1189,7 +1189,7 @@ export function Settings({ login }: { login: Login }) {
 }
 
 /** In the rolling or not, by its profiles on this server (more than one: each is named). */
-function UseFor({ login }: { login: Login }) {
+export function UseFor({ login }: { login: Login }) {
   const home = useData(profileList, (list) => list.book?.server ?? "");
   const got = useData(enginesDefaults);
   const local = login.places.filter((one) => one.server === home).map((one) => one.provider);
