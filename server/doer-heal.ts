@@ -139,27 +139,37 @@ const finish = (marker: string, accepted: boolean) => {
 
 // Observe even when the new provider has plenty of room and the planner is idle.
 // An unrelated queue item or a later turn cannot prove that a switch failed.
-export async function observeRecovery(c: Config, host: string, a: PortAgent, say: (s: string) => void) {
+// Confirmation reads the agent again from its owning daemon under the mission lock;
+// the caller's listing may be stale. A resume is confirmed only by its message id.
+export async function observeRecovery(c: Config, host: string, port: PaseoPort, a: PortAgent, say: (s: string) => void) {
   if (!MISSION.test(keyOf(a)) || !born(a)) return false;
   const marker = receiptPath(c,a), pending = marker + ".tmp";
   const info = "accounts: doer " + a.id.slice(0,7) + " of " + keyOf(a) + " on " + host;
+  let why = "recovery unconfirmed. Check the original daemon's provider and queue against " + pending + " before any retry.";
   try {
     const text = launchStore.read(pending);
     if (text === null) return false;
     const record = JSON.parse(text);
-    if (record.version === 1 && record.binding === binding(a, host) && record.target &&
-      record.target === a.provider && record.mode === a.mode && a.status !== "archived") {
+    if (record.version === 1 && record.binding === binding(a, host) && typeof record.event === "string" && record.event) {
+      const resume = record.target === null;
+      if (resume) why = "resume unconfirmed: message " + record.event.slice(0,12) + " is not in the daemon's queue or timeline"
+        + (port.messageSeen ? "" : " (this daemon cannot show it)") + "; holding without a resend. Intent: " + pending;
       const release = await flock(c.ledgerDir + "/" + a.labels.project + "/." + a.labels.mission + ".lock", 0, blocked);
       try {
-        if (launchStore.read(pending) === text) {
+        if (launchStore.read(pending) !== text) return true;
+        const rows = (await port.agents("all")).filter(r => r.id === a.id), fresh = rows.length === 1 ? rows[0]! : undefined;
+        const ok = !!fresh && born(fresh) && fresh.status !== "archived" && binding(fresh, host) === record.binding && (resume
+          ? !!port.messageSeen && await port.messageSeen(a.id, record.event) === true
+          : !!record.target && fresh.provider === record.target && fresh.mode === record.mode);
+        if (ok) {
           finish(marker, true);
-          say(info + " switch confirmed by provider and mode");
+          say(info + (resume ? " resume confirmed by message id" : " switch confirmed by provider and mode"));
+          return true;
         }
       } finally { await release(); }
-      return true;
     }
-  } catch { /* malformed or legacy intent, or a concurrent keeper still dispatching */ }
-  say(info + " recovery unconfirmed. Check the original daemon's provider and queue against " + pending + " before any retry.");
+  } catch { /* malformed or legacy intent, an unreadable daemon, or a concurrent keeper still dispatching */ }
+  say(info + " " + why);
   return true;
 }
 

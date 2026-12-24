@@ -313,6 +313,8 @@ export interface PaseoPort {
   rotationProfiles?(ids: string[]): Promise<{ bases: Record<string, string>; keys: Map<string, string> }>;
   /** whether messages wait in an agent's queue, or its queue is held (Paseo's listAgentQueue) */
   queued?(agentId: string): Promise<boolean>;
+  /** whether a message with this id is in the agent's queue or the tail of its timeline (a resume's evidence) */
+  messageSeen?(agentId: string, messageId: string): Promise<boolean>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */

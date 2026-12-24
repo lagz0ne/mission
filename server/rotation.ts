@@ -181,7 +181,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const doers: PortAgent[] = [];
     for (const a of agents) {
       if (a.labels.role !== "doer" || !bornDoer(a.metadata?.mission)) continue;
-      if (await observeRecovery(c, key, a, line => o.say?.(line))) continue;
+      if (await observeRecovery(c, key, port, a, line => o.say?.(line))) continue;
       if (candidate(a) && ours(a) && ids.includes(a.provider!)) doers.push(a);
     }
     if (!routes.length || !doers.length || !have || !usage || profiles === null) return done;
@@ -218,7 +218,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
           if (result && "to" in result) done.push(result);
           if (result) o.say?.("accounts: recovered doer " + a.id.slice(0,7) + " on " + name);
         } catch {
-          if (!await observeRecovery(c, key, a, line => o.say?.(line)))
+          if (!await observeRecovery(c, key, port, a, line => o.say?.(line)))
             o.say?.("accounts: doer " + a.id.slice(0,7) + " on " + name + " waits for verified recovery");
         }
       }

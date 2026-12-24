@@ -281,3 +281,66 @@ test("a provisional legacy receipt stays visible and prevents replay", async () 
   expect(w.events).toEqual([]);
   expect(w.logs.some(s => s.includes("unconfirmed"))).toBe(true);
 });
+
+for (const host of ["home", "srv"]) test("a switch is confirmed only by a fresh read on its owning daemon, not the caller's snapshot " + host, async () => {
+  const w = world(host), port = host === "home" ? w.local : w.linked, rows = host === "home" ? w.home : w.far;
+  let attempts = 0;
+  port.switchProvider = async () => { attempts++; throw new Error("timeout"); };
+  await w.keeper().look();
+  expect(attempts).toBe(1);
+  // The listing the keeper starts from claims the target, but the daemon itself still holds the original provider.
+  let reads = 0;
+  port.agents = async () => {
+    const r = structuredClone(rows);
+    if (reads++ === 0) { const d = r.find(x => x.id === id)!; d.provider = "other"; d.mode = "auto-review"; }
+    return r;
+  };
+  await w.keeper().look();
+  expect(readdirSync(join(w.dir, "p")).some(n => n.endsWith(".tmp"))).toBe(true);
+  expect(w.logs.some(s => s.includes("switch confirmed"))).toBe(false);
+  expect(w.logs.at(-1)).toContain("unconfirmed");
+  expect(attempts).toBe(1);
+  // Once the owning daemon reports the target, it confirms.
+  port.agents = async () => structuredClone(rows);
+  w.a.provider = "other"; w.a.mode = "auto-review";
+  await w.keeper().look();
+  expect(w.logs.some(s => s.includes("switch confirmed"))).toBe(true);
+  expect(attempts).toBe(1);
+});
+
+for (const host of ["home", "srv"]) test("a resume with a lost reply is confirmed by its message id on the daemon, never repeated " + host, async () => {
+  const w = world(host), port = host === "home" ? w.local : w.linked;
+  w.f.full = false; w.f.target = 100;
+  Object.assign(w.a, { status: "error", busy: false, lastError: "usage limit reached|" + (now / 1000 - 5) });
+  const seen = new Set<string>(), ids: string[] = [];
+  port.send = async (_to: string, _text: string, how: any) => { ids.push(how.messageId); throw new Error("timeout"); };
+  (port as any).messageSeen = async (_id: string, m: string) => seen.has(m);
+  await w.keeper().look();
+  expect(ids).toHaveLength(1);
+  // Not in the queue or timeline: hold, say so, never resend.
+  await w.keeper().look();
+  await w.keeper().look();
+  expect(ids).toHaveLength(1);
+  expect(w.logs.at(-1)).toMatch(/resume unconfirmed.*holding/);
+  // The daemon shows the message later: confirmed once, the receipt is final.
+  seen.add(ids[0]!);
+  await w.keeper().look();
+  expect(w.logs.some(s => s.includes("resume confirmed"))).toBe(true);
+  expect(readdirSync(join(w.dir, "p")).some(n => n.endsWith(".tmp"))).toBe(false);
+  await w.keeper().look();
+  expect(ids).toHaveLength(1);
+});
+
+test("the daemon port finds a resume by message id in the queue or the timeline, nothing else", async () => {
+  const { portOn } = await import("../server/daemon-port.ts");
+  const items: any[] = [], entries: any[] = [];
+  const p = portOn({ listAgentQueue: async () => ({ held: false, items }), fetchAgentTimeline: async () => ({ entries }) });
+  expect(await p.messageSeen!(id, "m1")).toBe(false);
+  items.push({ id: "m1" });
+  expect(await p.messageSeen!(id, "m1")).toBe(true);
+  items.length = 0;
+  entries.push({ item: { type: "assistant_message", messageId: "m1" } }, { item: { type: "user_message", messageId: "m2" } });
+  expect(await p.messageSeen!(id, "m1")).toBe(false);
+  entries.push({ item: { type: "user_message", messageId: "m1" } });
+  expect(await p.messageSeen!(id, "m1")).toBe(true);
+});

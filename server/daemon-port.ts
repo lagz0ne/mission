@@ -292,6 +292,14 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
       const q = await c.listAgentQueue(id);
       return q.held === true || (Array.isArray(q.items) && q.items.length > 0);
     }),
+    // a queued item's id is its messageId (withdraw and promote take it); a delivered one is a user_message in the timeline.
+    // Not found proves nothing: the caller keeps holding.
+    messageSeen: (id, messageId) => as("Failed to look for the message", async () => {
+      const q = await c.listAgentQueue(id);
+      if (Array.isArray(q.items) && q.items.some((i: any) => i?.id === messageId)) return true;
+      const t = await c.fetchAgentTimeline(id, { direction: "tail", limit: 200, projection: "projected" });
+      return (t.entries ?? []).some((e: any) => e.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId));
+    }),
     // the tail of an agent's timeline, each item's kind and time (idle compaction: when the model last answered)
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () =>
       ((await c.fetchAgentTimeline(id, { direction: "tail", limit, projection: "projected" })).entries ?? [])
