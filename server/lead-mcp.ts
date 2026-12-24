@@ -1,3 +1,4 @@
+import { roomFile } from "./token-room.ts";
 import { doerAccess } from "./remote-doer.ts";
 // The mission tools over HTTP for leads on other machines (docs/research/hosts.md, Ledger and Trust): MCP's Streamable
 // HTTP transport with JSON answers (no stream from the server), on this machine's loopback only; a lead on another
@@ -380,7 +381,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     )));
     const linked = far.flatMap((l) => ("port" in l ? [l] : []));
     return {
-      ports: [{ name: "home", id: "home", port: portOn(d.c) }, ...far.map((l) => ("port" in l ? { name: l.name, id: l.id, port: l.port } : l))],
+      ports: [{ name: "home", id: "home", port: portOn(d.c, true) }, ...far.map((l) => ("port" in l ? { name: l.name, id: l.id, port: l.port } : l))],
       close: async () => { await Promise.all(linked.map((l) => l.close().catch(() => {}))); await d.close(); },
     };
   };
@@ -405,6 +406,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     renameSync(tmp, probeFile);
   };
   const accounts = keepAccounts({
+    probeFile: roomFile(process.env),
     waits(snapshot) {
       const data = JSON.stringify(snapshot);
       if (statSync(waitFile, { throwIfNoEntry: false })?.isFile() && readFileSync(waitFile, "utf8") === data) return;

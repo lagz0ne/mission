@@ -16,7 +16,7 @@ export function controllerEnv(env: Record<string, string | undefined>): Record<s
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined || v.includes("\n")) continue;
     // no PASEO_HOME: the config picks the daemon (a lead's shell carries the home of the daemon it runs on)
-    if (/^(PATH|HOME|USER|LANG|LC_\w+|TZ|XDG_\w+|MISSION_(CONFIG|LEDGER_DIR|DAEMON\w*|CACHE_DIR|TELEMETRY|SELF))$/.test(k)) out[k] = v;
+    if (/^(PATH|HOME|USER|APP_STATE_DIR|LANG|LC_\w+|TZ|XDG_\w+|MISSION_(CONFIG|LEDGER_DIR|DAEMON\w*|CACHE_DIR|TELEMETRY|SELF))$/.test(k)) out[k] = v;
   }
   return out;
 }

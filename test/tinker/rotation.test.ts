@@ -1,5 +1,10 @@
 // The account a new lead runs on (src/mission/accounts.ts): the one with the most room; out ones are skipped until their
 // window resets; no rotation in the config: the lead as before.
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { portOn } from "../../server/daemon-port.ts";
 import { expect, test } from "bun:test";
 
 import { exits } from "@tinkered/cli/test";
@@ -520,4 +525,45 @@ test("a host with none of the rolling accounts: a fallback it has; none: the lea
   await live.close();
   expect(on).toEqual({ provider: "codex", why: "", fallback: true });
   expect(none).toEqual({ provider: base.lead, why: "" });
+});
+
+test("known room ranks ahead of an earlier unknown login", async () => {
+  expect((await picked(rot, [used("claude-b", [94, at(1)])])).provider).toBe("claude-b/claude-opus-5-5");
+});
+
+test("rolling reads the app's 97% token window for the current host and login, and queues one move", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rolling-")), probeFile = join(dir, "account-probes.json");
+  const key = "tok:" + createHash("sha256").update("fake-b").digest("hex").slice(0, 12);
+  const window = { id: "5h", usedPct: 97, status: "allowed", resetsAt: at(1) };
+  const probe = { key, at: at(-0.25), windows: [window], failed: null };
+  const switches: string[] = [];
+  const linked = (name: string, token: string) => {
+    const providers = { "claude-b": { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: token } } };
+    const port: PaseoPort = {
+      ...portOn({
+        getDaemonConfig: async () => ({ config: { providers } }),
+        switchAgentProvider: async (id: string, to: { provider: string; activeTurnBehavior: string }) => {
+          switches.push([id, to.provider, to.activeTurnBehavior].join(" "));
+        },
+      }),
+      usage: async () => [used("claude", [20, at(1)])],
+      providers: async () => rot.accounts,
+      agents: async () => [lead(name, "claude-b", "running")],
+    };
+    return { name, id: name, port };
+  };
+  const ports = [linked("home", "different"), linked("other", "fake-b")];
+  const options = { cfg: { ...base, rotation: rot }, probeFile, ports: async () => ({ ports, close: async () => {} }), now: () => NOW, everyMs: 0 };
+  const k = keepAccounts(options);
+  try {
+    for (const invalid of [{ ...probe, at: at(-2) }, { ...probe, at: at(1) }, { ...probe, failed: { why: "miss", at: at(0) } },
+      { ...probe, windows: [{ ...window, resetsAt: at(-0.1) }] }, { ...probe, windows: [{ ...window, usedPct: 94 }] }]) {
+      writeFileSync(probeFile, JSON.stringify({ probes: [invalid] }));
+      expect(await k.look()).toEqual([]);
+    }
+    writeFileSync(probeFile, JSON.stringify({ probes: [probe] }));
+    expect((await k.look()).map(m => m.id)).toEqual(["other"]);
+    expect(await k.look()).toEqual([]);
+    expect(switches).toEqual(["other claude queue"]);
+  } finally { k.close(); rmSync(dir, { recursive: true }); }
 });

@@ -1,3 +1,4 @@
+import { tokenKeys } from "./token-room.ts";
 import { BeforeCreate } from "../shared/home-launch.ts";
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
 // command that needs Paseo, and only once for a call. The plugin keeps one open: the API a plugin gets from Paseo has
@@ -125,7 +126,12 @@ export async function daemonClient(cfg: Config, env: Record<string, string | und
 }
 
 /** The port over one client of a daemon: a client of the daemon itself, or one routed to a host through it (hostPort). */
-export function portOn(c: any): PaseoPort {
+export function portOn(c: any, localProfiles = false): PaseoPort {
+  const profiles = async (ids: string[]) => {
+    const providers = c.getDaemonConfig ? (await c.getDaemonConfig()).config?.providers ?? {} : {};
+    const bases = Object.fromEntries(Object.entries(providers).flatMap(([id, p]: [string, any]) => (typeof p?.extends === "string" ? [[id, p.extends]] : [])));
+    return { bases, keys: await tokenKeys(providers, ids, localProfiles) };
+  };
   const visible = terminalVisibility((id) => c.fetchWorkspace(id, { timeout: 3000 }), Date.now);
   /** every page of a list */
   const pages = async (fetch: (page: object) => Promise<any>): Promise<any[]> => {
@@ -277,10 +283,8 @@ export function portOn(c: any): PaseoPort {
     providers: () => as("Failed to list providers", async () =>
       ((await c.getProvidersSnapshot({})).entries ?? []).filter((e: any) => e.enabled !== false).map((e: any) => String(e.provider))),
     // each provider's base in the daemon's config ("extends"): a profile account of claude is claude (idle compaction)
-    providerBases: () => as("Failed to read the daemon config", async () => {
-      const providers = c.getDaemonConfig ? (await c.getDaemonConfig()).config?.providers ?? {} : {};
-      return Object.fromEntries(Object.entries(providers).flatMap(([id, p]: [string, any]) => (typeof p?.extends === "string" ? [[id, p.extends]] : [])));
-    }),
+    providerBases: () => as("Failed to read the daemon config", async () => (await profiles([])).bases),
+    rotationProfiles: profiles,
     // whether messages wait in the agent's queue, or the queue is held (idle compaction sends nothing then)
     queued: (id) => as("Failed to list the agent queue", async () => {
       const q = await c.listAgentQueue(id);
