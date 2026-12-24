@@ -54,7 +54,8 @@ export const find = operation({
   input: z.object({ agent: z.string(), query: z.string().check(z.minLength(1)) }),
   depends: { call: agentCall, finds: finds.controller },
   run: async ({ call, finds }, { input: { agent, query } }) => {
-    finds.set({ agent, query, hits: [], at: -1, state: "searching", error: "" });
+    const mine: Found = { agent, query, hits: [], at: -1, state: "searching", error: "" };
+    finds.set(mine);
     const hits: number[] = [];
     let cursor: number | null | undefined;
     for (let page = 0; page < pages && cursor !== null; page += 1) {
@@ -65,6 +66,9 @@ export const find = operation({
           args: [{ agentId: agent, query, ...(cursor === undefined ? {} : { cursor }) }],
         },
       });
+      // a newer search, or the bar closed while the daemon read: this answer is old
+      if (finds.of({ agent }).get() !== mine) return { kind: "stale" } as const;
+
       if (answer.kind === "failed") {
         finds.set({ agent, query, hits: [], at: -1, state: "failed", error: answer.error });
         return answer;
@@ -169,6 +173,8 @@ export const marks = resource({
 
       // A find's answer: its match's items in the chat, then, once they have drawn, the mark; no match clears it.
       go: (chat: Jumps, answer: { kind: string; seq?: number }, query: string, agent: string) => {
+        if (answer.kind === "stale") return;
+
         drop(agent);
         const seq = answer.seq;
         if (answer.kind !== "found" || seq === undefined) return;

@@ -423,7 +423,7 @@ paseo.chat.encodePicture exits{value} faults{} reads{} writes{} calls{} uses{} n
 paseo.chat.failed exits{value} faults{} reads{paseo.chat.outbox.of} writes{paseo.chat.outbox.delete,paseo.chat.outbox.set} calls{} uses{} needs{} tables{} tree{if && && if else(?: ??)} own{7} depth{2} reach{0} weight{7}
 paseo.chat.failure exits{failed} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: && ?:(??) ?:} own{4} depth{1} reach{0} weight{4}
 paseo.chat.feature exits{done,failed} faults{} reads{} writes{} calls{paseo.chat.agentCall} uses{} needs{} tables{} tree{paseo.chat.agentCall} own{0} depth{1} reach{2} weight{1}
-paseo.chat.find exits{failed,found,none} faults{} reads{} writes{paseo.chat.finds.set} calls{paseo.chat.agentCall} uses{} needs{await} tables{} tree{&& for(paseo.chat.agentCall ?: if .map) ?:} own{7} depth{2} reach{2} weight{11}
+paseo.chat.find exits{failed,found,none,stale} faults{} reads{paseo.chat.finds.of} writes{paseo.chat.finds.set} calls{paseo.chat.agentCall} uses{} needs{await} tables{} tree{&& for(paseo.chat.agentCall ?: if if .map) ?:} own{9} depth{2} reach{2} weight{13}
 paseo.chat.find.step exits{found,none} faults{} reads{paseo.chat.finds.get} writes{paseo.chat.finds.set} calls{} uses{} needs{} tables{} tree{.find if ??} own{1} depth{1} reach{0} weight{1}
 paseo.chat.find.toggle exits{closed,opened} faults{} reads{paseo.chat.finds.get} writes{paseo.chat.finds.delete,paseo.chat.finds.set} calls{} uses{} needs{} tables{} tree{.some if} own{1} depth{1} reach{0} weight{1}
 paseo.chat.fitPicture exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&&} own{1} depth{0} reach{0} weight{1}
@@ -1145,4 +1145,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{249} lines{59317}
+outside tests files{250} lines{59378}
