@@ -26,6 +26,7 @@ import { making } from "@/board/new-draft";
 import { groupsOf } from "@/board/order";
 import { LegIcon } from "@/board/road";
 import { chatChip } from "@/components/chat-chip";
+import { numberBox } from "@/components/number-box";
 import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { bridge } from "@/paseo/bridge";
@@ -882,7 +883,10 @@ function DoerRow({
         <span className="relative flex h-4 w-4.5 shrink-0 items-start">
           <span
             data-doer-slot={slot}
-            className="absolute -right-0.5 -bottom-0.5 z-10 grid size-2.5 place-items-center rounded-[2px] border border-current/55 bg-card text-[8px] leading-none font-medium text-muted-foreground"
+            className={cn(
+              numberBox,
+              "absolute -right-0.5 -bottom-0.5 z-10 size-2.5 bg-card text-[8px] text-muted-foreground",
+            )}
           >
             {slot}
           </span>
