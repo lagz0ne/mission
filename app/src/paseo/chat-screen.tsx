@@ -33,7 +33,7 @@ import { agentsGlide, agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { Composer } from "./composer";
-import { feeds, follow, keyedRuns, shown, stepsOf, type Block, type Line } from "./feed";
+import { feeds, follow, keyedRuns, shown, stepsOf, type Block, type Feed, type Line } from "./feed";
 import { filePanel, fileHold } from "./files";
 import { find, finds, marks, step, toggleFind } from "./find";
 import { FilePanelHere, LinkedText, LinkFrom } from "./links";
@@ -417,6 +417,32 @@ const reading = resource({
   },
 });
 
+/** A chat without rows is only known to be empty after a successful read. */
+function ChatStart({ feed }: { feed: Feed | undefined }) {
+  if (!feed) return <Spinner className="mx-auto" />;
+  if (feed.state === "out") {
+    return (
+      <Alert>
+        <AlertDescription>
+          This chat can’t load right now. It will load when the connection is back.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  return (
+    <>
+      <Older agent={feed.agent} />
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>No messages yet</EmptyTitle>
+          <EmptyDescription>Write the first one below.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </>
+  );
+}
+
 /** A chat's lines, newest at the bottom, and the composer; `dock` lies over the composer (a mission's asks). */
 export function ChatBody({
   agent,
@@ -464,25 +490,17 @@ export function ChatBody({
             data-chat-column
             className="mx-auto flex w-full max-w-[30rem] shrink-0 grow flex-col justify-end gap-3 px-6 pt-4 pb-11 sm:pb-9 sm:pointer-coarse:pb-11 max-sm:gap-2.5 max-sm:px-3 max-sm:pt-3 md:max-w-3xl"
           >
-            {feed?.state === "out" ? (
-              <Alert>
-                <AlertDescription>{feed.error}</AlertDescription>
-              </Alert>
-            ) : null}
             {ids ? (
-              <ChatRows key={agent} agent={agent} ids={ids} away={away} />
-            ) : feed ? (
               <>
-                <Older agent={agent} />
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyTitle>No messages yet</EmptyTitle>
-                    <EmptyDescription>Write the first one below.</EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
+                {feed?.state === "out" ? (
+                  <Alert>
+                    <AlertDescription>{feed.error}</AlertDescription>
+                  </Alert>
+                ) : null}
+                <ChatRows key={agent} agent={agent} ids={ids} away={away} />
               </>
             ) : (
-              <Spinner className="mx-auto" />
+              <ChatStart feed={feed} />
             )}
             <Permits agent={agent} />
             <Newest agent={agent} away={away} />
