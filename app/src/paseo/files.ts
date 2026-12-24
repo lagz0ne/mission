@@ -45,20 +45,23 @@ const listed = z.object({
 });
 
 // A broken browser link rejects the RPC before the daemon can return a failed answer.
-const readFault = (error: unknown) => {
-  if (!bridge.api.fault.is(error)) throw error;
-  return {
-    kind: "failed",
-    error: error.fault === "link" ? "Paseo is out of reach" : error.message,
-  } as const;
-};
+const readFault = resource({
+  label: "paseo.files.fault",
+  factory: () => (error: unknown) => {
+    if (!bridge.api.fault.is(error)) throw error;
+    return {
+      kind: "failed",
+      error: error.fault === "link" ? "Paseo is out of reach" : error.message,
+    } as const;
+  },
+});
 
 /** Reads a folder: its folders first, then its files, each by name. */
 export const readFolder = operation({
   label: "paseo.files.folder",
   input: z.object({ host: z.string(), dir: z.string(), path: z.string() }),
-  depends: { call: bridge.api["daemon.call"], folders: folders.controller },
-  run: async ({ call, folders }, { input: { host, dir, path } }) => {
+  depends: { readFault, call: bridge.api["daemon.call"], folders: folders.controller },
+  run: async ({ readFault, call, folders }, { input: { host, dir, path } }) => {
     // read before, its entries stay while it reads again: Back shows the list at once, nothing grows
     const kept = folders.of({ host, dir, path }).get()?.entries ?? [];
     folders.set({ host, dir, path, state: "reading", entries: kept, error: "" });
@@ -101,8 +104,8 @@ export const readFolder = operation({
 export const readShown = operation({
   label: "paseo.files.read",
   input: z.object({ host: z.string(), dir: z.string(), path: z.string() }),
-  depends: { read: bridge.api["file.read"], shown: shownFiles.controller },
-  run: async ({ read, shown }, { input: { host, dir, path } }) => {
+  depends: { readFault, read: bridge.api["file.read"], shown: shownFiles.controller },
+  run: async ({ readFault, read, shown }, { input: { host, dir, path } }) => {
     const previous = shown.of({ host, dir, path }).get();
     if (!host) shown.delete({ host, dir, path });
 

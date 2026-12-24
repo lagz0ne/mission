@@ -5,7 +5,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
-import { createScope, operation } from "@tinkered/core";
+import { createScope, operation, type Random } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider, useData } from "@tinkered/react";
 import { act, type ReactNode } from "react";
@@ -18,8 +18,11 @@ import { missions, type Mission } from "@/board/contract";
 import { MissionRow } from "@/board/mission-row";
 import { newDraft } from "@/board/new-draft";
 import { groupsOf, menuOrder, menus, order } from "@/board/order";
+import { markRun, runMarks } from "@/chats/chat-mark";
 import { MenuGroups } from "@/chats/menu-groups";
 import { paseo } from "@/paseo";
+import { bridge } from "@/paseo/bridge";
+import { agents as liveAgents, daemonReach, type Agent } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 
@@ -80,11 +83,17 @@ function Shown({ row }: { row: (project: string, slug: string) => ReactNode }) {
   );
 }
 
+/** Each daemon call the tab makes: drawing the menu makes none. */
+const invoked: string[] = [];
+
 /** No daemon behind the real rows: they read no agents. */
 const daemon: Daemon = {
   catalog: async () => [],
   plugins: async () => [],
-  invoke: async () => undefined,
+  invoke: async (plugin, method) => {
+    invoked.push(`${plugin} ${method}`);
+    return undefined;
+  },
   subscribe: () => () => {
     throw new Error("no subscriptions in this test");
   },
@@ -98,12 +107,23 @@ const daemon: Daemon = {
  */
 const sides = (row: typeof standIn) => {
   if (row === standIn) {
+    const backend = paseo({ store: localStorage, go: () => undefined });
     return {
-      server: [menus.live({ serve: true }), menus.api({ implement: { "order.set": set } })],
-      services: [menus.live, menus.api],
+      // Paseo's live cells with nothing in them (no daemon): the Project chat's dot reads them
+      server: [
+        menus.live({ serve: true }),
+        menus.api({ implement: { "order.set": set } }),
+        bridge.live({ serve: true }),
+      ],
+      services: [menus.live, menus.api, bridge.live],
       serverPresets: [],
-      tab: [menus.live({ read: memory.client }), menus.api({ remote: memory.client })],
-      tabPresets: [],
+      tab: [
+        menus.live({ read: memory.client }),
+        menus.api({ remote: memory.client }),
+        bridge.live({ read: memory.client }),
+        backend,
+      ],
+      tabPresets: [preset(backend.daemon, async () => daemon)],
     };
   }
   const paseoSide = serverSide(fakeLink([]).link);
@@ -123,13 +143,14 @@ const set = operation({
   input: menuOrder,
   depends: { kept: order.controller },
   run: ({ kept }, { input }) => {
+    invoked.push("order.set");
     kept.set(input);
     return input;
   },
 });
 
 /** A server with alpha's two missions and gamma's one, its order in memory, and the menu drawn in a tab. */
-const open = async (more: Mission[] = [], row = standIn) => {
+const open = async (more: Mission[] = [], row = standIn, random?: Random.Handle) => {
   const side = sides(row);
   const server = await createScope({
     capsules: [
@@ -150,6 +171,7 @@ const open = async (more: Mission[] = [], row = standIn) => {
   }
 
   const tab = await createScope({
+    ...(random ? { random } : {}),
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server }),
@@ -179,7 +201,7 @@ const open = async (more: Mission[] = [], row = standIn) => {
     await tab.close();
     await server.close();
   };
-  return { element, write, close };
+  return { element, write, close, server, tab };
 };
 
 /** What a class gives, as the browser computes it. */
@@ -240,7 +262,13 @@ test("the menu in groups by project: a key or a drag moves a mission in its proj
   // by name at first: the projects, and in each its missions; a + in place of the count (new-new)
   await expect.poll(projects, { timeout: 5000 }).toEqual(["alpha", "gamma"]);
   expect(items("alpha")).toEqual(["a", "b"]);
-  expect(at("[data-group-of='alpha'] [data-project-head]").textContent).toBe("alpha");
+  // its name, then the line of its counts (no mission count beside the name)
+  expect(at("[data-group-of='alpha'] [data-project-head] a > span > span").textContent).toBe(
+    "alpha",
+  );
+  expect(at("[data-group-of='alpha'] [data-project-counts]").textContent).toBe(
+    "2missions0running0waiting",
+  );
 
   // the + picks its project, then opens the New mission dialog by its own button
   const plus = at(
@@ -449,7 +477,8 @@ test("a project's context menu folds by mouse and keyboard, keeps counts and the
       .filter((one) => one.checkVisibility())
       .map((one) => one.getAttribute("data-mission")?.split("/")[1]);
   const count = (element: Element, project: string) =>
-    element.querySelector(`[data-group-of='${project}'] [data-group-count]`)?.textContent ?? null;
+    element.querySelector(`[data-group-of='${project}'] [data-count='missions'] span`)
+      ?.textContent ?? null;
 
   await expect.poll(() => toggle(first.element, "gamma"), { timeout: 5000 }).not.toBeNull();
   expect(toggle(first.element, "gamma")?.tagName).toBe("A");
@@ -459,9 +488,10 @@ test("a project's context menu folds by mouse and keyboard, keeps counts and the
     first.element.querySelector("[data-group-of='gamma'] ul")?.id,
   );
   expect(shown(first.element, "gamma")).toEqual(["z"]);
-  expect(count(first.element, "gamma")).toBeNull();
+  // open or folded, its count is in the line under its name, once
+  expect(count(first.element, "gamma")).toBe("1");
 
-  // the menu folds gamma: its line hidden, its count shown
+  // the menu folds gamma: its line hidden, its count still shown
   await fold(toggle(first.element, "gamma"));
   await expect
     .poll(() => toggle(first.element, "gamma")?.getAttribute("aria-expanded"))
@@ -528,25 +558,32 @@ test("a folded group hides the missions that wait on you, and its head counts th
   await expect
     .poll(() => element.querySelector("[data-mission='alpha/c']")?.getAttribute("data-state"))
     .toBe("ask");
-  // open, the head is its name alone
-  expect(head("alpha")?.getAttribute("aria-label")).toBe("Project chat for alpha");
+  const waits = (project: string) =>
+    element.querySelectorAll(`[data-group-of='${project}'] [data-count='waiting']`);
+  // open, the head says its name first, then its chat and counts
+  expect(head("alpha")?.getAttribute("aria-label")).toBe(
+    "Project chat for alpha, Project chat state not known, 4 missions, 1 waits on you",
+  );
+  expect(waits("alpha")[0]?.textContent).toBe("1waiting");
 
-  // Folded, only the open mission stays. The head counts hidden asks.
+  // Folded, only the open mission stays. The head still counts the asks, once: no second count beside the name
   await fold(head("alpha"));
   await expect.poll(() => shown("alpha")).toEqual(["b"]);
-  const asks = element.querySelector("[data-group-of='alpha'] [data-group-asks]");
-  expect(asks?.textContent).toBe("1");
-  expect(getComputedStyle(asks ?? document.body).color).toBe(computed("text-signal-text").color);
+  expect(waits("alpha")).toHaveLength(1);
+  expect(waits("alpha")[0]?.textContent).toBe("1waiting");
+  expect(
+    element.querySelectorAll("[data-group-of='alpha'] [data-project-head] [data-count]"),
+  ).toHaveLength(3);
   expect(head("alpha")?.getAttribute("aria-label")).toBe(
-    "Project chat for alpha, 4 missions, 1 waits on you",
+    "Project chat for alpha, Project chat state not known, 4 missions, 1 waits on you",
   );
 
-  // one with none that asks: no red count; one mission, said so
+  // one with none that asks: its waiting zero is faded and not said; one mission, said so
   await fold(head("gamma"));
-  await expect
-    .poll(() => head("gamma")?.getAttribute("aria-label"))
-    .toBe("Project chat for gamma, 1 mission");
-  expect(element.querySelector("[data-group-of='gamma'] [data-group-asks]")).toBeNull();
+  expect(head("gamma")?.getAttribute("aria-label")).toBe(
+    "Project chat for gamma, Project chat state not known, 1 mission",
+  );
+  expect(waits("gamma")[0]?.hasAttribute("data-zero")).toBe(true);
   expect(localStorage.getItem("mission.folded")).toBe(JSON.stringify(["alpha", "gamma"]));
   await close();
 });
@@ -579,19 +616,19 @@ const contrastOf = (one: number[], two: number[]) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-test("a folded head's red count reads AA on the head's band, at rest and focused, on the page and the wide menu, light and dark", async () => {
+test("a head's waiting count reads AA on the head's band, at rest and focused, on the page and the wide menu, light and dark", async () => {
   localStorage.removeItem("mission.folded");
   const { element, close } = await open([{ ...mission("alpha", "c"), state: "ask" }]);
   const toggle = () =>
     element.querySelector<HTMLElement>("[data-group-of='alpha'] [data-project-chat]");
   await expect.poll(toggle, { timeout: 5000 }).not.toBeNull();
   await fold(toggle());
-  await expect
-    .poll(() => element.querySelector("[data-group-of='alpha'] [data-group-asks]"))
-    .not.toBeNull();
+  const waiting = () =>
+    element.querySelector("[data-group-of='alpha'] [data-count='waiting']:not([data-zero])");
+  await expect.poll(waiting).not.toBeNull();
   const head =
     element.querySelector("[data-group-of='alpha'] [data-project-head]") ?? document.body;
-  const count = element.querySelector("[data-group-of='alpha'] [data-group-asks]") ?? document.body;
+  const count = waiting() ?? document.body;
 
   /** The lowest contrast of the count on the head's band over each ground, in the current look and focus. */
   const lowest = () =>
@@ -718,4 +755,286 @@ test("in a folded group, Alt+Shift+↑/↓ does nothing while a mission retires"
   await new Promise((done) => setTimeout(done, 100));
   expect(items()).toEqual(["a", "b", "c"]);
   await close();
+});
+
+/** An agent as the server lists it: a lead or a doer of a mission, or a project's chat (its reporter, verified). */
+const worker = (
+  id: string,
+  project: string,
+  mission: string,
+  role: string,
+  status: string,
+): Agent => ({
+  id,
+  title: `m: ${project}/${mission}`,
+  status,
+  provider: "claude",
+  project,
+  workspaceId: "w1",
+  cwd: "/repo",
+  model: null,
+  createdAt: "2026-12-14T05:00:00Z",
+  updatedAt: "2026-12-14T06:00:00Z",
+  attention: false,
+  labels: { role, project, mission },
+  asks: [],
+  ...(mission === "reporter" ? { reporter: "verified" as const } : {}),
+});
+
+test("a head's counts and its Project chat's mark follow the state by themselves; a mission at work counts once; drawing sends nothing", async () => {
+  localStorage.removeItem("mission.folded");
+  invoked.length = 0;
+  const { element, write, server, close } = await open();
+  const agents = server.controller(liveAgents);
+  const reach = server.controller(daemonReach);
+  const counts = (project: string) =>
+    element.querySelector(`[data-group-of='${project}'] [data-project-counts]`)?.textContent;
+  const mark = (project: string) =>
+    element
+      .querySelector(`[data-group-of='${project}'] [data-chat-dot]`)
+      ?.getAttribute("data-chat-dot");
+  const name = (project: string) =>
+    element
+      .querySelector(`[data-group-of='${project}'] [data-project-chat]`)
+      ?.getAttribute("aria-label");
+  await expect.poll(() => counts("alpha"), { timeout: 5000 }).toBe("2missions0running0waiting");
+
+  // Paseo not read yet: the mark is not known, said so after the name
+  expect(mark("alpha")).toBe("unknown");
+  expect(name("alpha")).toBe("Project chat for alpha, Project chat state not known, 2 missions");
+
+  // in reach, no Project chat: idle; a mission whose lead and doer both run counts once
+  reach.set("on");
+  agents.set(worker("l-a", "alpha", "a", "lead", "running"));
+  agents.set(worker("d-a", "alpha", "a", "doer", "running"));
+  await expect.poll(() => counts("alpha")).toBe("2missions1running0waiting");
+  expect(mark("alpha")).toBe("idle");
+  expect(name("alpha")).toBe("Project chat for alpha, Project chat is idle, 2 missions, 1 running");
+
+  // a lead starting counts as at work; gamma's doer alone does too; a mission that waits on you counts in waiting
+  agents.set(worker("l-b", "alpha", "b", "lead", "initializing"));
+  agents.set(worker("d-z", "gamma", "z", "doer", "running"));
+  write.set({ ...mission("alpha", "b"), state: "ask" });
+  await expect.poll(() => counts("alpha")).toBe("2missions2running1waiting");
+  await expect.poll(() => counts("gamma")).toBe("1mission1running0waiting");
+
+  // the Project chat runs, then rests; then Paseo goes out of reach: not known again
+  agents.set(worker("r-alpha", "alpha", "reporter", "lead", "running"));
+  await expect.poll(() => mark("alpha")).toBe("runs");
+  expect(name("alpha")).toBe(
+    "Project chat for alpha, Project chat runs, 2 missions, 2 running, 1 waits on you",
+  );
+  expect(mark("gamma")).toBe("idle");
+  agents.set(worker("r-alpha", "alpha", "reporter", "lead", "idle"));
+  await expect.poll(() => mark("alpha")).toBe("idle");
+  reach.set("out");
+  await expect.poll(() => mark("alpha")).toBe("unknown");
+
+  // all at rest: running back to a faded zero, in its place
+  agents.set(worker("l-a", "alpha", "a", "lead", "idle"));
+  agents.set(worker("d-a", "alpha", "a", "doer", "closed"));
+  agents.set(worker("l-b", "alpha", "b", "lead", "idle"));
+  await expect.poll(() => counts("alpha")).toBe("2missions0running1waiting");
+  expect(
+    element
+      .querySelector("[data-group-of='alpha'] [data-count='running']")
+      ?.hasAttribute("data-zero"),
+  ).toBe(true);
+
+  // the menu never called the daemon nor set the order while it drew all that
+  expect(invoked).toEqual([]);
+  await close();
+});
+
+/** Where a head's parts are, as one string: its mark's box, its name, its counts, its + and its height. */
+function placesOf(element: Element, project: string) {
+  const at = (selector: string) =>
+    element.querySelector(`[data-group-of='${project}'] ${selector}`)?.getBoundingClientRect();
+  return JSON.stringify([
+    at("[data-chat-dot]")?.width,
+    at("[data-chat-dot]")?.height,
+    at("[data-chat-dot]")?.left,
+    at("[data-project-chat] span span")?.left,
+    at("[data-project-counts]")?.left,
+    at(`button[aria-label='New mission in ${project}']`)?.left,
+    at("[data-project-head]")?.height,
+  ]);
+}
+
+/** The mark a head shows now. */
+const markOf = (element: Element, project: string) =>
+  element
+    .querySelector(`[data-group-of='${project}'] [data-chat-dot]`)
+    ?.getAttribute("data-chat-dot");
+
+/** A random that gives these, in turn, round and round: a test picks the marks. */
+const picks = (...values: number[]): Random.Handle => {
+  let at = 0;
+  return {
+    next: () => values[at++ % values.length] ?? 0,
+    uuid: () => crypto.randomUUID(),
+  };
+};
+
+/** The running mark a head shows now, by kind. */
+const runMarkOf = (element: Element, project: string) =>
+  element
+    .querySelector(`[data-group-of='${project}'] [data-chat-dot]`)
+    ?.getAttribute("data-run-mark") ?? null;
+
+/**
+ * At one width: not known, idle, then each of the three running marks (a run each), a head's parts stay where they
+ * were, the mark's drawing 18 px in the middle of its 20 px place, inside it; the head is 65 px tall.
+ */
+async function placesStay(width: number, project: string) {
+  await emulate(width, width < 640);
+  const { element, server, close } = await open(
+    [mission(project, "x")],
+    standIn,
+    picks(0, 0.4, 0.8),
+  );
+  const agents = server.controller(liveAgents);
+  const head = () => element.querySelector(`[data-group-of='${project}'] [data-project-head]`);
+  const box = () =>
+    element
+      .querySelector(`[data-group-of='${project}'] [data-chat-dot]`)
+      ?.getBoundingClientRect() ?? new DOMRect();
+  await expect.poll(() => markOf(element, project), { timeout: 5000 }).toBe("unknown");
+  await Promise.all(document.getAnimations().map((one) => one.finished));
+
+  const first = placesOf(element, project);
+  expect(head()?.getBoundingClientRect().height).toBe(65);
+  expect([box().width, box().height]).toEqual([20, 20]);
+
+  server.controller(daemonReach).set("on");
+  await expect.poll(() => markOf(element, project)).toBe("idle");
+  expect(placesOf(element, project)).toBe(first);
+
+  for (const kind of ["orbit", "ripple", "loop"]) {
+    agents.set(worker(`r-${project}`, project, "reporter", "lead", "running"));
+    await expect.poll(() => runMarkOf(element, project)).toBe(kind);
+    expect(placesOf(element, project)).toBe(first);
+    const drawn = element
+      .querySelector(`[data-group-of='${project}'] [data-chat-dot] svg`)
+      ?.getBoundingClientRect();
+    expect([drawn?.width, drawn?.left === undefined ? 0 : drawn.left - box().left]).toEqual([
+      18, 1,
+    ]);
+
+    agents.set(worker(`r-${project}`, project, "reporter", "lead", "idle"));
+    await expect.poll(() => markOf(element, project)).toBe("idle");
+  }
+  await close();
+}
+
+test("a head's mark has one place in every state: the name, the counts and the + never move", async () => {
+  localStorage.removeItem("mission.folded");
+  await placesStay(390, "alpha");
+  await placesStay(1400, "alpha");
+
+  // a long name is cut short before its mark, on a phone and wide
+  await placesStay(390, "a-very-long-project-name-that-cannot-fit");
+  await placesStay(1400, "a-very-long-project-name-that-cannot-fit-even-in-the-wide-menu-column");
+  await emulate(414, false);
+});
+
+/** Whether any part of a head's mark moves now. */
+const moving = (element: Element, project: string) =>
+  [...element.querySelectorAll(`[data-group-of='${project}'] [data-chat-dot] .run-move`)].some(
+    (one) => one.getAnimations().some((each) => each.playState === "running"),
+  );
+
+test("a run keeps its mark at random over a redraw, a refresh, a fold and a moment not known; each project its own; a new run picks again", async () => {
+  localStorage.removeItem("mission.folded");
+  const { element, server, close } = await open([], standIn, picks(0.1, 0.5, 0.9));
+  const agents = server.controller(liveAgents);
+  server.controller(daemonReach).set("on");
+  await expect.poll(() => markOf(element, "alpha"), { timeout: 5000 }).toBe("idle");
+  expect(moving(element, "alpha")).toBe(false);
+
+  // two Project chats start: each its own mark, and only a running one moves
+  agents.set(worker("r-alpha", "alpha", "reporter", "lead", "running"));
+  await expect.poll(() => runMarkOf(element, "alpha")).toBe("orbit");
+  agents.set(worker("r-gamma", "gamma", "reporter", "lead", "running"));
+  await expect.poll(() => runMarkOf(element, "gamma")).toBe("ripple");
+  expect(moving(element, "alpha")).toBe(true);
+  expect(
+    element
+      .querySelector("[data-group-of='alpha'] [data-project-chat]")
+      ?.getAttribute("aria-label"),
+  ).toContain("Project chat runs");
+
+  // a status refresh, a fold, other agents changing, and a reconnect: the same marks
+  agents.set({
+    ...worker("r-alpha", "alpha", "reporter", "lead", "running"),
+    updatedAt: "2026-12-14T07:00:00Z",
+  });
+  agents.set(worker("l-a", "alpha", "a", "lead", "running"));
+  await fold(element.querySelector("[data-group-of='alpha'] [data-project-chat]"));
+  server.controller(daemonReach).set("out");
+  await expect.poll(() => markOf(element, "alpha")).toBe("unknown");
+  server.controller(daemonReach).set("on");
+  await expect.poll(() => runMarkOf(element, "alpha")).toBe("orbit");
+  expect(runMarkOf(element, "gamma")).toBe("ripple");
+
+  // alpha rests, then runs again: a new pick
+  agents.set(worker("r-alpha", "alpha", "reporter", "lead", "idle"));
+  await expect.poll(() => markOf(element, "alpha")).toBe("idle");
+  expect(moving(element, "alpha")).toBe(false);
+  agents.set(worker("r-alpha", "alpha", "reporter", "lead", "running"));
+  await expect.poll(() => runMarkOf(element, "alpha")).toBe("loop");
+  await close();
+  localStorage.removeItem("mission.folded");
+});
+
+test("a phone that reduces motion sees each running mark still", async () => {
+  localStorage.removeItem("mission.folded");
+  await cdp().send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+  });
+
+  const { element, server, close } = await open([], standIn, picks(0, 0.4, 0.8));
+  const agents = server.controller(liveAgents);
+  server.controller(daemonReach).set("on");
+
+  // each of the three runs in turn, drawn and still
+  for (const kind of ["orbit", "ripple", "loop"]) {
+    agents.set(worker("r-alpha", "alpha", "reporter", "lead", "running"));
+    await expect.poll(() => runMarkOf(element, "alpha"), { timeout: 5000 }).toBe(kind);
+    expect(moving(element, "alpha")).toBe(false);
+    agents.set(worker("r-alpha", "alpha", "reporter", "lead", "idle"));
+    await expect.poll(() => markOf(element, "alpha")).toBe("idle");
+  }
+  await close();
+  await cdp().send("Emulation.setEmulatedMedia", { features: [] });
+});
+
+test("markRun picks as a run starts, keeps it while it runs or is not known, and ends it as it rests", async () => {
+  const tab = await createScope({ random: picks(0.5), capsules: [exits({ store: localStorage })] })
+    .ready;
+  const marks = tab.controller(runMarks);
+
+  // at rest, nothing to end; a run starts: a pick
+
+  expect(tab.run(markRun, { input: { project: "p", state: "idle" } })).toEqual({
+    kind: "kept",
+  });
+  expect(tab.run(markRun, { input: { project: "p", state: "runs" } })).toEqual({
+    kind: "picked",
+    mark: "ripple",
+  });
+
+  // not known for a moment, or running on: the same pick
+  expect(tab.run(markRun, { input: { project: "p", state: "unknown" } })).toEqual({
+    kind: "kept",
+  });
+  expect(tab.run(markRun, { input: { project: "p", state: "runs" } })).toEqual({
+    kind: "kept",
+  });
+  expect(marks.get()).toEqual({ p: "ripple" });
+  expect(tab.run(markRun, { input: { project: "p", state: "idle" } })).toEqual({
+    kind: "ended",
+  });
+  expect(marks.get()).toEqual({});
+  await tab.close();
 });

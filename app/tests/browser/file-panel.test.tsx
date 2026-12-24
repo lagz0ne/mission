@@ -14,9 +14,9 @@ import { userEvent } from "vite-plus/test/browser/context";
 
 import { agents } from "@/paseo/chat";
 import { FilesBeside, Row } from "@/paseo/chat-screen";
-import { FileScreen } from "@/paseo/files-screen";
 import { lines } from "@/paseo/feed";
 import { closeFile, filePanel } from "@/paseo/files";
+import { FileScreen } from "@/paseo/files-screen";
 import { homes } from "@/paseo/homes";
 import { hostViews } from "@/paseo/hosts";
 import { subagents, subagentViews } from "@/paseo/subagents";
@@ -494,8 +494,10 @@ test("a reply drawn before the linked workspace arrives becomes clickable on tha
   try {
     expect(host.querySelector("[data-at] a")).toBeNull();
     expect(host.querySelector("[data-link-note]")).toBeNull();
+
     const [twin] = live.controller(agents).get();
     if (!twin) throw new Error("missing Home agent");
+
     live.controller(hostViews).set({
       far: {
         state: "done",
@@ -506,6 +508,7 @@ test("a reply drawn before the linked workspace arrives becomes clickable on tha
         agents: [{ ...twin, workspaceId: "far-w1" }],
       },
     });
+
     await expect
       .poll(() => host.querySelector("[data-at] a")?.getAttribute("href"))
       .toBe("/workspaces/far-w1/file?path=src%2Flong.ts&host=far&line=150");

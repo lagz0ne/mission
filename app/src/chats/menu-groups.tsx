@@ -3,15 +3,20 @@ import autoAnimate from "@formkit/auto-animate";
 import { Link } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
+import { cn } from "cn";
 import { Plus } from "lucide-react";
 import { Fragment, useId, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { freshNew } from "@/board/new-draft";
-import { type Group, moveMission, moveProject, permissionWaits } from "@/board/order";
+import { atWork, type Group, moveMission, moveProject, permissionWaits } from "@/board/order";
+import { numberBox } from "@/components/number-box";
 import { Tip } from "@/components/tip";
 import { menuRowTall } from "@/shell/menu-row";
 import { selectedRow } from "@/shell/selected";
 import { foldGroup, folded } from "@/shell/state";
+
+import { ChatMark, chatSaid } from "./chat-mark";
+import { projectChatState } from "./project-chat";
 
 // The missions menu in groups by project, each mission at a place that stays (the human, 12-14: "Categorized the menu
 // mission by project, static position and can change position"). As Slack's sidebar sections: a project's name over
@@ -195,6 +200,54 @@ function NewIn({ project }: { project: string }) {
   );
 }
 
+/** One count of the line under a project's name: its number in a small box, then its word. */
+function Count({
+  n,
+  word,
+  kind,
+  quiet,
+}: {
+  n: number;
+  word: string;
+  kind: string;
+  quiet: boolean;
+}) {
+  return (
+    <span
+      data-count={kind}
+      data-zero={n === 0 ? "" : undefined}
+      className={cn("inline-flex shrink-0 items-center gap-1", quiet && "opacity-50")}
+    >
+      <span className={cn(numberBox, "h-3.5 min-w-3.5 px-[3px] text-[10px]")}>{n}</span>
+      {word}
+    </span>
+  );
+}
+
+/**
+ * The line under a project's name: its missions, how many are at work, how many wait on you. Small and muted, each
+ * number in its box (numberBox); a zero of running or waiting stays in its place at half strength, so nothing moves as a
+ * number changes. Waiting stays muted, as the approved picture has it: the mission's own name is red.
+ */
+function Counts({ missions, running, asks }: { missions: number; running: number; asks: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-project-counts
+      className="flex min-w-0 items-center gap-3 overflow-hidden font-sans text-xs font-normal whitespace-nowrap text-muted-foreground"
+    >
+      <Count
+        n={missions}
+        kind="missions"
+        word={missions === 1 ? "mission" : "missions"}
+        quiet={false}
+      />
+      <Count n={running} kind="running" word="running" quiet={running === 0} />
+      <Count n={asks} kind="waiting" word="waiting" quiet={asks === 0} />
+    </span>
+  );
+}
+
 /** Only a fresh pointer press or Enter may activate the link after a hold or drag. */
 function ProjectName({
   project,
@@ -202,6 +255,7 @@ function ProjectName({
   lines,
   shut,
   count,
+  running,
   asks,
   open,
 }: {
@@ -210,16 +264,27 @@ function ProjectName({
   lines: string;
   shut: boolean;
   count: number;
+  running: number;
   asks: number;
   open: (project: string) => void;
 }) {
   const fold = useRun(foldGroup);
+  // the Project chat's state from what the tab holds: drawing it never opens a chat, sends or asks the server
+  const chat = useData(projectChatState({ project }));
   const link = useRef<HTMLAnchorElement>(null);
   const head = () => link.current?.closest("h3");
   const arm = () => head()?.removeAttribute("data-block-chat");
   const flip = () => fold.run({ input: { project, folded: !shut, projects: [...projects] } });
-  const foldedName = () =>
-    `${project}, ${count} ${count === 1 ? "mission" : "missions"}${asks > 0 ? `, ${asks} ${asks === 1 ? "waits" : "wait"} on you` : ""}`;
+  // its name first, then its chat's state and its counts; a zero of running or waiting is not said, as it is faded
+  const said = [
+    `Project chat for ${project}`,
+    chatSaid[chat],
+    `${count} ${count === 1 ? "mission" : "missions"}`,
+    running > 0 ? `${running} running` : "",
+    asks > 0 ? `${asks} ${asks === 1 ? "waits" : "wait"} on you` : "",
+  ]
+    .filter((one) => one !== "")
+    .join(", ");
 
   return (
     <ContextMenu.Root
@@ -237,9 +302,9 @@ function ProjectName({
           data-project-chat={project}
           aria-expanded={!shut}
           aria-controls={lines}
-          aria-label={`Project chat for ${shut ? foldedName() : project}`}
+          aria-label={said}
           aria-keyshortcuts="Shift+F10"
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm px-4 text-left no-underline outline-none [-webkit-touch-callout:none] focus-visible:inset-ring-1 focus-visible:inset-ring-primary active:cursor-grabbing"
+          className="flex min-w-0 flex-1 cursor-pointer flex-col justify-center gap-1.5 rounded-sm px-4 text-left no-underline outline-none [-webkit-touch-callout:none] focus-visible:inset-ring-1 focus-visible:inset-ring-primary active:cursor-grabbing"
           onPointerDown={arm}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
@@ -270,18 +335,12 @@ function ProjectName({
             open(project);
           }}
         >
-          <span className="min-w-0 truncate">{project}</span>
-          {shut ? (
-            <span data-group-count className="shrink-0 font-normal text-primary/60 tabular-nums">
-              {count}
-            </span>
-          ) : null}
-          {/* folded, how many of its missions wait on you, in the red as text */}
-          {shut && asks > 0 ? (
-            <span data-group-asks className="shrink-0 text-signal-text tabular-nums">
-              {asks}
-            </span>
-          ) : null}
+          {/* its name and its chat's dot; under them its counts, open or folded (so a folded head says them once) */}
+          <span className="flex min-w-0 items-center gap-[7px]">
+            <span className="min-w-0 truncate">{project}</span>
+            <ChatMark project={project} state={chat} />
+          </span>
+          <Counts missions={count} running={running} asks={asks} />
         </Link>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
@@ -331,6 +390,9 @@ function ProjectGroup({
   const asks = group.missions.filter(
     (slug) => group.asks.includes(slug) || waiting.has(`${group.project}/${slug}`),
   ).length;
+  // its missions whose lead or a doer is at work, each once (atWork), from the live lists the tab holds
+  const busy = useData(atWork({}));
+  const running = group.missions.filter((slug) => busy.has(`${group.project}/${slug}`)).length;
   const id = useId();
 
   return (
@@ -386,6 +448,7 @@ function ProjectGroup({
           lines={id}
           shut={shut}
           count={group.missions.length}
+          running={running}
           asks={asks}
         />
         <NewIn project={group.project} />

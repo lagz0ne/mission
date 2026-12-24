@@ -310,18 +310,24 @@ test("a browser link lost during refresh leaves the remote file and folder visib
     await live.run(readHost, { input: { server: "srv-h1" } });
     await expect.poll(() => names(element)).toContain("README.md");
     await opens(element, "README.md");
+
     const heading = () => element.querySelector("[data-file-doc] h1")?.textContent;
     await expect.poll(heading).toBe("Site");
+
     await server.close();
     const folder = { host: "srv-h1", dir: "/box/site", path: "" };
     const input = { ...folder, path: "README.md" };
+
     const file = await live.run(readShown, { input });
     const list = await live.run(readFolder, { input: folder });
+
     expect(file).toBe("failed");
     expect(list.kind).toBe("failed");
+
     const kept = live.resolve(folders.of(folder)).get();
     expect(kept?.state).toBe("failed");
     expect(kept?.entries.map((one) => one.name)).toContain("README.md");
+
     expect(heading()).toBe("Site");
     await expect.poll(() => element.textContent).toContain("Stale");
   } finally {
