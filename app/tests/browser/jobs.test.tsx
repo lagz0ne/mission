@@ -108,16 +108,34 @@ const listedAs = (status: string) =>
 
 const working = listedAs("running");
 
-async function mount(items: object[], subagents: object[] = [], listed: object[] = []) {
+async function mount(
+  items: object[],
+  subagents: object[] = [],
+  listed: object[] = [],
+  failWait = false,
+) {
   const fake = daemon(items, subagents, listed);
   const backend = paseo({ store: localStorage, go: () => undefined });
   const clock = makeTestClock({ now: Date.parse("2026-12-16T10:05:00Z") });
+  const naps: (string | undefined)[] = [];
   const live = await joined(fake.link, {
     first: () => exits({ store: localStorage }),
     // the agents a1 is listed among (whether it works) come through the app's own Paseo side
     capsules: [backend],
     presets: [preset(backend.daemon, async () => plugins)],
-    clock,
+    clock: failWait
+      ? {
+          ...clock,
+          sleep: async () => {
+            throw new Error("clock failed");
+          },
+        }
+      : clock,
+    observe: {
+      export: (span) => {
+        if (span.name === "paseo.jobs.nap") naps.push(span.status);
+      },
+    },
   });
 
   const host = document.createElement("div");
@@ -139,7 +157,7 @@ async function mount(items: object[], subagents: object[] = [], listed: object[]
     await close();
     await live.close();
   };
-  return { fake, live, clock, host, close, end };
+  return { fake, live, clock, host, close, end, naps };
 }
 
 const rows = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>("[data-job]")];
@@ -596,4 +614,26 @@ test("an agent back from gone with no jobs is read once: then, idle with none, i
   expect(rows(host)).toHaveLength(0);
 
   await end();
+});
+
+test("leaving a chat cancels both pending job waits without reporting a failure", async () => {
+  const { host, close, live, naps } = await mount([item("j1")], [], [working]);
+  try {
+    await expect.poll(() => rows(host).length).toBe(1);
+    await close();
+
+    await expect.poll(() => naps.length).toBe(2);
+    expect(naps).toEqual(["ok", "ok"]);
+  } finally {
+    await live.close();
+  }
+});
+
+test("a broken clock still reports a failed job wait", async () => {
+  const { end, naps } = await mount([], [], [working], true);
+  try {
+    await expect.poll(() => naps).toContain("failed");
+  } finally {
+    await end();
+  }
 });

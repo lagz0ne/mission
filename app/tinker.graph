@@ -455,7 +455,7 @@ paseo.import.find exits{failed,found} faults{decode,encode,failed,invalid,link,m
 paseo.jobs.due exits{value} faults{} reads{paseo.agents.get,paseo.jobs.where} writes{} calls{} uses{paseo.jobs.reads} tree{.find if ||(??)} own{2} depth{1} reach{0} weight{2}
 paseo.jobs.list.read exits{failed,listed} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
 paseo.jobs.load exits{failed,read,stale} faults{} reads{} writes{} calls{paseo.chat.agentCall,paseo.jobs.list.read,paseo.jobs.put} uses{paseo.jobs.reads} tree{paseo.chat.agentCall if ?:(paseo.jobs.list.read) paseo.jobs.put ?: ?:} own{4} depth{2} reach{5} weight{16}
-paseo.jobs.nap exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+paseo.jobs.nap exits{value} faults{} reads{} writes{} calls{} uses{} tree{.catch(|| if)} own{3} depth{2} reach{0} weight{3}
 paseo.jobs.of exits{monitor,other,shell} faults{} reads{} writes{} calls{} uses{} tree{|| ?:} own{2} depth{1} reach{0} weight{2}
 paseo.jobs.put exits{value} faults{} reads{paseo.jobs.where} writes{paseo.jobs.delete,paseo.jobs.set} calls{paseo.jobs.of} uses{} tree{.map for(if) for(paseo.jobs.of)} own{4} depth{2} reach{1} weight{8}
 paseo.jobs.stop exits{failed,stopped,unstoppable} faults{} reads{paseo.jobs.of} writes{} calls{paseo.chat.agentCall,paseo.jobs.load} uses{} tree{|| if paseo.chat.agentCall if paseo.jobs.load} own{3} depth{2} reach{6} weight{19}
@@ -1024,4 +1024,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3563}
-outside tests files{228} lines{50889}
+outside tests files{228} lines{50926}

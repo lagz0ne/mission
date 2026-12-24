@@ -227,7 +227,10 @@ const jobsDue = operation({
 /** A wait on the scope's clock, cut short when the list lets go. */
 const nap = operation({
   label: "paseo.jobs.nap",
-  run: (_, { input: ms, clock, signal }: Operation.Ctx<number>) => clock.sleep(ms, signal),
+  run: (_, { input: ms, clock, signal }: Operation.Ctx<number>) =>
+    clock.sleep(ms, signal).catch((error: unknown) => {
+      if (!signal.aborted || error !== signal.reason) throw error;
+    }),
 });
 
 const agentId = tag<string>({ label: "paseo.jobs.agent" });
@@ -265,7 +268,7 @@ export const pollJobs = resource({
               return out.status === "success" && out.value.kind !== "failed";
             }),
             nap.run({ input: deadline, signal }).then(() => {
-              if (!done) numbers.end(agent, false, 0);
+              if (!done && !signal.aborted) numbers.end(agent, false, 0);
               return false;
             }),
           ]);
@@ -274,7 +277,7 @@ export const pollJobs = resource({
           // no read now: a turn that starts later is read in 5 s, not after a long wait left by a failed read
           wait = every;
         }
-        await nap.run({ input: wait, signal });
+        if (!signal.aborted) await nap.run({ input: wait, signal });
       }
     };
     void loop().catch(() => undefined);
