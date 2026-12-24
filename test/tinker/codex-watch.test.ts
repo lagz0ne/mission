@@ -585,6 +585,33 @@ test("the daemon's queue: an item with a provider switch is a switch, a message 
   expect(await on({ held: false, items: [{ id: "1" }, { id: "2", providerSwitch: { provider: "claude" } }] })).toBe(true);
 });
 
+test("the watch does not send a lead back to an account the rotation saw run out, once its error is gone", async () => {
+  let clock = NOW;
+  const memory = accountMemory(() => clock);
+  // a long-term token: no usage read, a heartbeat that answered just before the limit
+  const t = twoAccounts([used("codex-mission", 0)], { config: CLAUDE_LEAD, memory, word: { to: { home: ["claude"] } }, probes: [beat("claude", true, 0)] });
+  t.h.port.providers = async () => ["codex-mission", "claude"];
+  t.h.agents.splice(0, t.h.agents.length, agent("lead", { ...CODEX_LEAD, provider: "claude", model: "claude-opus-5-5", status: "error", lastError: "You've hit your session limit · resets 1pm (UTC)", updatedAt: at(-60_000) }));
+  const k = beside(t.h, memory, () => clock);
+  expect((await k.look()).map((m) => m.to)).toEqual(["codex-mission"]);
+  const moved = t.h.agents[0];
+  if (moved) { moved.status = "idle"; delete moved.lastError; moved.provider = "codex-mission"; }
+  clock += 60_000; t.box.now = clock;
+  await t.w.look();
+  expect(t.moves().map((m) => m.to.provider)).toEqual(["codex-mission"]);
+  expect(t.box.said.some((l) => /probe: claude out, .*until 2026-12-22T13:00/.test(l))).toBe(true);
+});
+
+test("the watch remembers a limit it saw itself, also of an account the rotation does not have", async () => {
+  const t = twoAccounts([used("claude-longterm", 0), used("claude", 50)], { config: CLAUDE_LEAD });
+  t.h.agents.splice(0, t.h.agents.length, agent("other", { provider: "claude-longterm", status: "error", lastError: "You've hit your session limit · resets 1pm (UTC)", updatedAt: at(-60_000) }));
+  await t.w.look();
+  t.h.agents.splice(0, t.h.agents.length, agent("lead", CODEX_LEAD));
+  t.box.now = NOW + 60_000;
+  await t.w.look();
+  expect(t.moves().map((m) => m.to.provider)).toEqual(["claude"]);
+});
+
 test("a dry run names each move, who waits for its turn, and who stays", async () => {
   const t = twoAccounts([used("claude", 78)], { word: { dry: true } });
   t.h.agents.push(agent("runs-now", { status: "running" }));

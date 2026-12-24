@@ -8,7 +8,7 @@ import { PROFILES_MS, within, withTokenRoom } from "./token-room.ts";
 // asked to leave (the switch waits for the turn's end; a second ask would send its prompt twice), for 6 h at most: a
 // switch that Paseo dropped is asked again then. The lead is read again right before its move, and what was asked is
 // shared with the Codex watch (server/account-memory.ts): two keepers never move one lead twice. A turn that stopped on Claude's usage limit puts its account out until
-// the reset its text says (kept here: the lead moves away and its error goes); when that reset passes, a lead that still
+// the reset its text says (kept in the memory: the lead moves away and its error goes); when that reset passes, a lead that still
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most.
 import { providerFamily } from "../shared/provider-mode.ts";
 import { capsule, createScope, operation } from "@tinkered/core";
@@ -93,20 +93,11 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   const memory = o.memory ?? accountMemory(now);
   // when a lead was last asked to move (it is not told to go on just after)
   const asked = new Map<string, number>();
-  // per host: the accounts a turn found out, until their reset (ms); told: when a lead was last told to go on
-  const outs = new Map<string, Map<string, number>>();
+  // told: when a lead was last told to go on
   const told = new Map<string, number>();
-  const outOn = (name: string, key: string, found: Limit[], accounts: string[]): Limit[] => {
-    const have = outs.get(key) ?? new Map<string, number>();
-    outs.set(key, have);
-    for (const l of found) {
-      if (!accounts.includes(l.id) || l.until <= now() || l.until <= (have.get(l.id) ?? 0)) continue;
-      if (!have.has(l.id)) o.say?.(`accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`);
-      have.set(l.id, l.until);
-    }
-    for (const [id, until] of have) if (until <= now()) have.delete(id);
-    return [...have].map(([id, until]) => ({ id, until }));
-  };
+  // the accounts a turn found out, until their reset, as the memory keeps them
+  const outOn = (name: string, key: string, found: Limit[], accounts: string[]): Limit[] =>
+    memory.limits(key, found, accounts, (l) => o.say?.(`accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`));
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
   const lookAt = async (routes: Awaited<ReturnType<KeepAccounts["ports"]>>["ports"], now0: Config, name: string, key: string, port: PaseoPort, waits: Record<string, number | "unknown">): Promise<Move[]> => {
     const swap = port.switchProvider;

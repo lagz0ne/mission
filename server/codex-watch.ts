@@ -132,7 +132,8 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
     const usage = profiles === null ? null : profiles ? await withTokenRoom(file, profiles.keys, reported, at) : reported;
     const beats = (o.probes?.(key) ?? []).filter((b) => b.by === "heartbeat");
     const failed = beats.filter((b) => b.ok === false && b.at + PROBE_OUT_MS > at).map((b) => ({ id: b.id, until: b.at + PROBE_OUT_MS, why: `heartbeat failed: ${b.why}` }));
-    const found = live.run(p.limits, { input: { agents, now: at } });
+    // kept until the reset, with those the rotation saw: the agent that hit one moves away and its error goes
+    const found = memory.limits(key, live.run(p.limits, { input: { agents, now: at } }), ids);
     // a sign-in refused a moment ago: a reading can be older than that (the app's are up to 35 minutes). It lasts as a
     // failed heartbeat does, so an old error does not keep an account out after a new sign-in
     const refused = agents.filter((a) => a.status === "error" && REFUSED.test(a.lastError ?? "") && Date.parse(a.updatedAt ?? "") + PROBE_OUT_MS > at)
