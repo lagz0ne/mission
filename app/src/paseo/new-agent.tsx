@@ -171,6 +171,7 @@ export function ProviderField({ form }: { form: string }) {
  */
 export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
   const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
+  const starting = useRef(false);
   const sheet = `new-${place}`;
   const listed = useData(providers) ?? none;
   const refresh = useRun(readHarnesses);
@@ -213,7 +214,10 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (begin.status === "pending" || !listed.length) return;
+            if (starting.current || !listed.length) return;
+            // Navigation can detach the dialog ref before the start resolves. Keep this form's handle.
+            const dialog = actions.current;
+            starting.current = true;
 
             const form = new FormData(event.currentTarget);
             const [provider = "", cwd = "", prompt = "", purpose = "", model, thinking] = [
@@ -231,7 +235,10 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
             void begin
               .runAsync({ input: { provider, cwd, prompt, ...chat, ...own } })
               .then((answer) => {
-                if (answer.kind === "started") actions.current?.close();
+                if (answer.kind === "started") dialog?.close();
+              })
+              .finally(() => {
+                starting.current = false;
               });
           }}
         >

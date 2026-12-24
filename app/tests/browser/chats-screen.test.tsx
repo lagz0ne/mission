@@ -86,7 +86,7 @@ const daemon: Daemon = {
 };
 
 /** A tab on `path`, the Rail beside the screen as the app's Frame has it, the chats' two routes. */
-const open = async (path: string, daemonLink = link.link) => {
+const open = async (path: string, daemonLink = link.link, navigate = false) => {
   const paseoSide = serverSide(daemonLink);
   const server = await createScope({
     capsules: [
@@ -97,7 +97,8 @@ const open = async (path: string, daemonLink = link.link) => {
     presets: paseoSide.presets,
   }).ready;
 
-  const backend = paseo({ store: localStorage, go: () => undefined });
+  const history = createMemoryHistory({ initialEntries: [path] });
+  const backend = paseo({ store: localStorage, go: navigate ? history.push : () => undefined });
   const tab = await createScope({
     capsules: [
       exits({ store: localStorage }),
@@ -130,6 +131,10 @@ const open = async (path: string, daemonLink = link.link) => {
   const one = createRoute({
     getParentRoute: () => root,
     path: "/chats/$agent",
+    loader: () => Promise.resolve(),
+    pendingMs: 0,
+    pendingMinMs: 0,
+    pendingComponent: () => null,
     component: () => <ChatsScreen {...one.useParams()} />,
   });
   const router = createRouter({
@@ -139,7 +144,7 @@ const open = async (path: string, daemonLink = link.link) => {
       createRoute({ getParentRoute: () => root, path: "/asks", component: () => null }),
       one,
     ]),
-    history: createMemoryHistory({ initialEntries: [path] }),
+    history,
   });
   const element = document.createElement("div");
   document.body.append(element);
@@ -515,3 +520,143 @@ test("a standalone chat copies each message, including a reply without a fork id
     await close();
   }
 });
+
+// The route keeps the Chats menu when switching from one open chat to another. Its pending
+// boundary can detach dialog refs while the new agent mounts.
+test.each([
+  [1400, "Scratch", "mouse"],
+  [1400, "Scratch", "keyboard"],
+  [1400, "Scratch", "double"],
+  [1400, "New chat", "mouse"],
+  [390, "Scratch", "mouse"],
+] as const)(
+  "%i %s starts once and stays closed after navigation by %s",
+  async (width, kind, method) => {
+    await browser.viewport(width, 860);
+    const prompt = "Check this example";
+    const created: string[] = [];
+    const gate = Promise.withResolvers<void>();
+    const timestamp = "2026-12-15T02:00:00Z";
+
+    const fake = fakeLink([], false, {
+      call: async (name, args) => {
+        if (name === "listAvailableProviders") {
+          return {
+            providers: [{ provider: "claude", available: true }],
+            fetchedAt: "t1",
+            requestId: "r1",
+          };
+        }
+        if (name === "createAgent") {
+          created.push(JSON.stringify(args));
+          await gate.promise;
+        }
+        return { id: "s9" };
+      },
+      timeline: async (agent) =>
+        JSON.parse(
+          JSON.stringify({
+            entries: [
+              {
+                seqStart: 1,
+                timestamp,
+                item: {
+                  type: "user_message",
+                  text: agent === "s9" ? prompt : "Earlier chat",
+                  messageId: "u1",
+                },
+              },
+            ],
+            endCursor: { epoch: "e", seq: 1 },
+            reset: false,
+            hasOlder: false,
+          }),
+        ),
+    });
+    const { element, router, close } = await open(
+      width === 390 ? "/chats" : "/chats/old",
+      fake.link,
+      true,
+    );
+    const title = kind === "Scratch" ? "New scratch chat" : "New chat";
+    const forms = () => document.querySelectorAll<HTMLElement>("[data-create]");
+    const rows = () => element.querySelectorAll("[data-chat='s9']").length;
+    try {
+      const plus = () =>
+        element.querySelectorAll<HTMLButtonElement>(menuSel + " [aria-label='" + title + "']");
+      await expect.poll(() => plus().length).toBe(1);
+      const press = async (button: HTMLButtonElement) => {
+        if (method !== "keyboard") return userEvent.click(button);
+        button.focus();
+        await userEvent.keyboard("{Enter}");
+      };
+      await press(plus().item(0));
+
+      expect(forms()).toHaveLength(1);
+      const popup = forms().item(0);
+      const form = popup.querySelectorAll("form").item(0);
+      await expect.poll(() => form.querySelector("select")?.value).toBe("claude");
+
+      if (kind === "New chat") {
+        await userEvent.fill(
+          form.querySelectorAll<HTMLInputElement>("[name=cwd]").item(0),
+          "/repo",
+        );
+      }
+      await userEvent.fill(form.querySelectorAll("textarea").item(0), prompt);
+      await Promise.all(popup.getAnimations().map((animation) => animation.finished));
+      const reopened: string[] = [];
+      popup.addEventListener("animationstart", (event) => {
+        if (event.target === popup && popup.hasAttribute("data-open")) {
+          reopened.push(event.animationName);
+        }
+      });
+
+      if (method === "double") {
+        form.requestSubmit();
+        form.requestSubmit();
+      } else await press(popup.querySelectorAll<HTMLButtonElement>("button[type=submit]").item(0));
+
+      await expect.poll(() => created.length).toBeGreaterThan(0);
+      expect(rows()).toBe(0);
+      const publish = (labels: Record<string, string>, project: string) =>
+        fake.tell({
+          kind: "upsert",
+          entry: JSON.parse(JSON.stringify(row("s9", "Example", labels, project, timestamp))),
+        });
+      if (method === "keyboard") gate.resolve();
+
+      publish({}, "");
+      await expect.poll(rows).toBe(1);
+      publish(kind === "Scratch" ? { purpose: "scratch" } : {}, "example");
+      await expect
+        .poll(() => groupsIn(element))
+        .toEqual(
+          kind === "Scratch"
+            ? [["Scratch", ["s9"]]]
+            : [
+                ["Scratch", []],
+                ["example", ["s9"]],
+              ],
+        );
+
+      gate.resolve();
+      await expect.poll(() => router.state.location.pathname).toBe("/chats/s9");
+      await expect.poll(() => forms().length).toBe(0);
+      await expect.poll(() => element.querySelector("[data-said]")?.textContent).toBe(prompt);
+
+      expect(reopened).toEqual([]);
+      expect(element.querySelectorAll("[data-said]")).toHaveLength(1);
+      expect(plus()).toHaveLength(1);
+      expect(rows()).toBe(1);
+
+      expect(created).toHaveLength(1);
+
+      expect(created[0]).toContain(prompt);
+      expect(fake.sent).toHaveLength(0);
+    } finally {
+      gate.resolve();
+      await close();
+    }
+  },
+);

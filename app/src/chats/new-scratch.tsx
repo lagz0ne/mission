@@ -24,6 +24,7 @@ const none: readonly string[] = [];
 /** The + on the Scratch head and its form: a provider, what to do, Start. */
 export function NewScratch() {
   const actions = useRef<DialogPrimitive.Root.Actions | null>(null);
+  const starting = useRef(false);
   const listed = useData(providers) ?? none;
   const refresh = useRun(readHarnesses);
   const first = useRun(defaultProvider);
@@ -68,14 +69,23 @@ export function NewScratch() {
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (begin.status === "pending" || !listed.length) return;
+            if (starting.current || !listed.length) return;
+            // Navigation can detach the dialog ref before the start resolves. Keep this form's handle.
+            const dialog = actions.current;
+            starting.current = true;
+
             const form = new FormData(event.currentTarget);
             const [provider = "", prompt = ""] = ["provider", "prompt"].map((name) =>
               String(form.get(name) ?? "").trim(),
             );
-            void begin.runAsync({ input: { provider, prompt } }).then((answer) => {
-              if (answer.kind === "started") actions.current?.close();
-            });
+            void begin
+              .runAsync({ input: { provider, prompt } })
+              .then((answer) => {
+                if (answer.kind === "started") dialog?.close();
+              })
+              .finally(() => {
+                starting.current = false;
+              });
           }}
         >
           <ProviderField form={sheet} />
