@@ -7,7 +7,7 @@ import { pongRounds } from "@/shell/wake";
 import { bridge } from "./bridge";
 import type { TimelineItem } from "./daemon";
 import type { Line } from "./feed";
-import { agentCall } from "./homes";
+import { agentCall, homes } from "./homes";
 
 // A lead's sub-agents, as Paseo's own track has them (agent.provider_subagents): the daemon lists them, then tells
 // each change. Each names the Agent call that launched it, so the chat draws a card under that call, counts the ones
@@ -623,6 +623,7 @@ export const watchSubagents = resource({
   config: { agent: leadId.required },
   depends: {
     observe: bridge.api["daemon.observe"],
+    homes: homes.controller,
     rounds: linkRounds.controller,
     pongs: pongRounds.controller,
     load: loadSubagents,
@@ -631,7 +632,7 @@ export const watchSubagents = resource({
     release: releasePanel,
   },
   factory: (
-    { observe, rounds, pongs, load, take, refresh, release },
+    { observe, homes, rounds, pongs, load, take, refresh, release },
     { config: { agent }, defer },
   ) => {
     const left = new AbortController();
@@ -709,11 +710,18 @@ export const watchSubagents = resource({
         }
       },
 
-      // The daemon's changes until the watch ends or fails; once in, the list again for what came before it.
+      // The daemon's changes until the watch ends or fails; once in, the list again for what came before it. A lead on a
+      // linked host is watched on that host (its home, as agentCall reads it; bugee xr2 item 9).
       listen: async () => {
         const mine = new AbortController();
+        const now = homes.get();
+        const server = Object.hasOwn(now, agent) ? now[agent] : undefined;
         const seen = await observe.run({
-          input: { method: "observeEvents", args: [["agent.provider_subagents.update"]] },
+          input: {
+            method: "observeEvents",
+            args: [["agent.provider_subagents.update"]],
+            ...(server ? { server } : {}),
+          },
           signal: AbortSignal.any([left.signal, mine.signal]),
         });
         try {

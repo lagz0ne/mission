@@ -95,8 +95,13 @@ export type Link = {
   permit(agent: string, request: string, answer: PermitAnswer, server?: string): Promise<unknown>;
   /** Any call of the daemon's client, by its method name; with `server`, of that host's, through its route. */
   call(method: string, args: readonly unknown[], server?: string): Promise<unknown>;
-  /** Any watch of the daemon's client, by its method name; the call it gives stops it. */
-  observe(method: string, args: readonly unknown[], listener: (seen: Observed) => void): () => void;
+  /** A watch by name, routed through a linked host when given. The returned call releases it. */
+  observe(
+    method: string,
+    args: readonly unknown[],
+    listener: (seen: Observed) => void,
+    server?: string,
+  ): () => void;
   /** Explicit links and implicit local links share a terminal owner. */
   localId?: () => string | undefined;
   /**
@@ -427,6 +432,92 @@ export const followVia = operation({
   },
 });
 
+/** What a watch of the daemon's client is told, as the link's observer says it on the wire. */
+type Observer = {
+  snapshot: (value: unknown) => void;
+  update: (message: Update) => void;
+  binary: (payload: Uint8Array) => void;
+  error: (error: unknown) => void;
+};
+
+/** A daemon's client, as a watch by name needs it: its watches (found by name), whether its link holds. */
+type WatchClient = Pick<DaemonClient, "subscribeConnectionStatus">;
+
+/**
+ * A watch of the daemon's client by its method name, on the daemon that has it: this one, or with `server` a host's,
+ * through its route (`via`). A route that cannot open, or that drops, ends the watch with an error: the tab's watch
+ * opens it again (watchSubagents), as a far chat's follow does (timelineVia; bugee xr2 item 9). Gives the call that lets
+ * it go, also before the route opens.
+ */
+export const observeVia = operation({
+  label: "paseo.server.observe.via",
+  run: (
+    _,
+    {
+      input: { via, method, args, observer, server },
+    }: Operation.Ctx<{
+      via: (server?: string) => Promise<WatchClient>;
+      method: string;
+      args: readonly unknown[];
+      observer: Observer;
+      server?: string;
+    }>,
+  ) => {
+    const held: { gone: boolean; ended: boolean; stops: (() => void)[] } = {
+      gone: false,
+      ended: false,
+      stops: [],
+    };
+    // the one way a watch ends: once, with why; nothing after it ends, or after it is let go
+    const live = () => !held.gone && !held.ended;
+    const finish = (error: unknown) => {
+      if (!live()) return;
+      held.ended = true;
+      observer.error(error);
+    };
+    const end = (why: string) => finish(new Error(`Host ${server ?? ""} out of reach: ${why}`));
+    // what the daemon's watch says, only while it is live
+    const guarded: Observer = {
+      snapshot: (value) => void (live() && observer.snapshot(value)),
+      update: (message) => void (live() && observer.update(message)),
+      binary: (payload) => void (live() && observer.binary(payload)),
+      error: finish,
+    };
+    const open = (on: WatchClient) => {
+      if (held.gone) return;
+
+      const owned: Owned = Reflect.apply(Reflect.get(on, method), on, args);
+      owned.ready.catch(finish);
+      held.stops.push(() => void owned.release().catch(() => undefined));
+      owned.subscribe(guarded);
+      if (server === undefined) return;
+
+      // the status watch tells the state now, then each change: a drop ends this watch
+      held.stops.push(
+        on.subscribeConnectionStatus((state) => {
+          if (state.status === "disconnected") end("its route dropped");
+        }),
+      );
+    };
+
+    // a route that cannot open ends it with why; a watch that throws as it opens (a method an older host lacks) too
+    void via(server).then(
+      (on) => {
+        try {
+          open(on);
+        } catch (error) {
+          finish(error);
+        }
+      },
+      (failed: unknown) => end(failed instanceof Error ? failed.message : String(failed)),
+    );
+    return () => {
+      held.gone = true;
+      for (const stop of held.stops.splice(0)) stop();
+    };
+  },
+});
+
 /** A daemon's client, as an agent's timeline follow needs it: the stream of one agent, whether its link holds. */
 type TimelineClient = Pick<DaemonClient, "subscribeAgentTimeline" | "subscribeConnectionStatus">;
 
@@ -563,9 +654,10 @@ export const daemonLinks = resource({
     followVia,
     inputVia,
     timelineVia,
+    observeVia,
   },
   factory: async (
-    { humanSend, url, own, beside, textOf, lib, host, paseo, hosts, followVia, inputVia, timelineVia },
+    { humanSend, url, own, beside, textOf, lib, host, paseo, hosts, followVia, inputVia, timelineVia, observeVia },
     { defer, closing },
   ): Promise<{ home: Link; other: Link | null }> => {
     // Paseo resumes a session by its client id: one id for each server process, so a check or a probe that starts
@@ -835,7 +927,14 @@ export const daemonLinks = resource({
             method: string,
             args: readonly unknown[],
             listener: (seen: Observed) => void,
+            server?: string,
           ) => {
+            if (server !== undefined) {
+              return observeVia.run({
+                input: { via: self.via, method, args, observer: self.observer(listener), server },
+              });
+            }
+
             const owned: Owned = Reflect.apply(Reflect.get(client, method), client, args);
             const observer = self.observer(listener);
             owned.ready.catch(observer.error);
@@ -1075,8 +1174,15 @@ export const link = resource({
         if (to === other) self.listed(answer);
         return answer;
       },
-      observe: (method: string, args: readonly unknown[], listener: (seen: Observed) => void) =>
-        self.at(args).observe(method, args, listener),
+      observe: (
+        method: string,
+        args: readonly unknown[],
+        listener: (seen: Observed) => void,
+        server?: string,
+      ) =>
+        server === undefined
+          ? self.at(args).observe(method, args, listener)
+          : home.observe(method, args, listener, server),
       localId: () => home.localId?.(),
       // a host's through home
       term: (
@@ -2146,13 +2252,13 @@ export const observeOf = operation({
   label: "paseo.server.observe",
   input: paseoApi["daemon.observe"].input,
   depends: { link, channel },
-  run: async ({ link, channel }, { input: { method, args } }) => {
+  run: async ({ link, channel }, { input: { method, args, server } }) => {
     if (!watches.has(method)) {
       channel.send({ kind: "error", error: `Mission does not pass ${method} to Paseo` });
       return;
     }
 
-    const stop = link.observe(method, args, (seen) => channel.send(seen));
+    const stop = link.observe(method, args, (seen) => channel.send(seen), server);
     if (!channel.closed.aborted) {
       await new Promise((done) => channel.closed.addEventListener("abort", done, { once: true }));
     }
