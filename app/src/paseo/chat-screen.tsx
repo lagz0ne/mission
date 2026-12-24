@@ -745,25 +745,28 @@ function ChatRows({ agent, ids, away }: { agent: string; ids: string; away: bool
   const runs = ids.split(" ");
   const all = ready || finding || away || runs.length <= 24;
 
-  const line = (run: string) => {
-    if (!run.startsWith("~")) return <Row key={run} agent={agent} id={run} />;
-
-    // A run keeps its key as steps join it at either end, so an open run stays open.
-    const [key = "", list = ""] = run.slice(1).split(":");
-    return <Steps key={`~${key}`} agent={agent} ids={list} />;
-  };
-
-  // The earlier rows wait in their own Suspense: a wait there never hides the newest rows (Preact has no deferred
-  // render that keeps them).
+  // Each row waits in its own Suspense: a wait in one never hides another (Preact has no deferred render that keeps
+  // them). All rows are one list, so a row keeps its line, and an open run stays open, as new lines come under it.
   return (
     <>
       {all ? (
         <Suspense fallback={null}>
           <Older agent={agent} />
-          {runs.slice(0, -16).map(line)}
         </Suspense>
       ) : null}
-      {runs.slice(-16).map(line)}
+      {(all ? runs : runs.slice(-16)).map((run) => {
+        // A run keeps its key as steps join it at either end, so an open run stays open.
+        const [key = "", list = ""] = run.startsWith("~") ? run.split(":") : [run];
+        return (
+          <Suspense key={key} fallback={null}>
+            {run.startsWith("~") ? (
+              <Steps agent={agent} ids={list} />
+            ) : (
+              <Row agent={agent} id={run} />
+            )}
+          </Suspense>
+        );
+      })}
     </>
   );
 }
