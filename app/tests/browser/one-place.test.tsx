@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
-import { ScopeProvider, useResource } from "@tinkered/react";
+import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
@@ -18,13 +18,13 @@ import { Rail } from "@/shell/rail";
 async function open(state: string) {
   const scope = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
   function Screen() {
-    const snapshot = useResource(examples)[state];
+    const snapshot = examples[state];
     if (!snapshot) throw Error("missing example");
 
     return (
       <>
         <Rail />
-        <OnePlace snapshot={snapshot} demo />
+        <OnePlace snapshot={snapshot} />
       </>
     );
   }
@@ -55,41 +55,41 @@ async function open(state: string) {
   };
 }
 
-test("the default rail keeps both destinations, and an installed tool alone never counts", async () => {
-  const { host, close } = await open("empty");
+test("the default rail keeps both destinations, the sample is a single list", async () => {
+  const { host, close } = await open("good");
   try {
     expect(host.querySelector("a[href='/harnesses']")).not.toBeNull();
     expect(host.querySelector("a[href='/accounts']")).not.toBeNull();
-    expect(host.textContent).toContain("No accounts yet");
-    expect(host.textContent).not.toMatch(/Empty tool|All good/);
+    expect(host.querySelectorAll("details[name=account]")).toHaveLength(6);
+    expect(host.textContent).toContain("Sample. Nothing changes.");
+    expect(host.textContent).not.toMatch(/Draft|All good|Who uses what|Machines|Rehearsal/);
+    expect(host.querySelector("details[open]")).toBeNull();
+    const summaries = host.querySelectorAll("details > summary");
+    expect(summaries[0]?.textContent).toContain("work@example.com");
+    expect(summaries[1]?.textContent).toContain("ann@example.com");
+    expect(summaries[2]?.textContent).toContain("Codex");
+    expect(summaries[3]?.textContent).toContain("GitHub");
   } finally {
     await close();
   }
 });
 
-test("a signed-in account without a number cannot produce All good", async () => {
-  const { host, close } = await open("unknown");
+test("a dead account opens in place and one choice covers both missions", async () => {
+  const { host, close } = await open("dead");
   try {
-    expect(host.textContent).toContain("Room not known");
-    expect(host.textContent).not.toMatch(/All good|Not checked/);
-  } finally {
-    await close();
-  }
-});
-
-test("a role edit rehearses without a save or a server", async () => {
-  const { host, close } = await open("good");
-  try {
-    expect(host.textContent).toContain("All good. 3 AI accounts");
-    expect(host.textContent).toContain("Draft");
-    const edit = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "Edit");
-    await act(async () => edit?.click());
-
-    const dialog = () => document.querySelector("[role=dialog]");
-    await expect.poll(() => dialog()?.textContent).toContain("Rehearsal");
-    await act(async () => dialog()?.querySelector("form")?.requestSubmit());
-    await expect.poll(() => dialog()?.textContent).toContain("No settings saved");
-    expect(dialog()?.textContent).not.toMatch(/Saved\.|successfully|applied/i);
+    const row = host.querySelectorAll("details")[1];
+    await act(async () => row?.querySelector("summary")?.click());
+    expect(row?.textContent).toContain("Token expired");
+    expect(row?.textContent).toContain("Sign in again");
+    expect(row?.querySelectorAll("li")).toHaveLength(2);
+    await act(async () => row?.querySelector("button")?.click());
+    await expect.poll(() => row?.querySelectorAll("select").length).toBe(1);
+    await act(async () => row?.querySelector("form")?.requestSubmit());
+    await expect
+      .poll(() => row?.textContent)
+      .toContain("Would move 2 missions to Claude, work@example.com");
+    expect(row?.textContent).toContain("after their turn");
+    expect(host.querySelector("a[href^='/accounts/']")).toBeNull();
   } finally {
     await close();
   }

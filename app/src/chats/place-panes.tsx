@@ -9,7 +9,8 @@ import { menu, panes, setMenu } from "@/shell/state";
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
 
-export const placeRow = "flex min-w-0 items-center border-b hover:bg-muted/60 " + selectedRow;
+export const placeRow =
+  "flex min-w-0 items-center border-b hover:bg-muted/60 " + selectedRow;
 
 /** The places with a menu and a detail, each with the word for one of its items. */
 const nouns = {
@@ -166,7 +167,6 @@ export function PlacePanes({
   list,
   children,
   hint,
-  overview,
 }: {
   title: PaneTitle;
   action: ReactNode;
@@ -174,7 +174,6 @@ export function PlacePanes({
   children?: ReactNode;
   /** what the empty side says wide, when no item is picked */
   hint?: ReactNode;
-  overview?: ReactNode;
 }) {
   const noun = nouns[title];
   return (
@@ -186,16 +185,12 @@ export function PlacePanes({
         <PlaceStrip>{children}</PlaceStrip>
       ) : (
         <div className="flex min-w-0 flex-1 flex-col max-sm:hidden">
-          {overview ?? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>{title}</EmptyTitle>
-                <EmptyDescription>
-                  {hint ?? `Pick ${noun} from the menu, or start a new one.`}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )}
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>{title}</EmptyTitle>
+              <EmptyDescription>{hint ?? `Pick ${noun} from the menu, or start a new one.`}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         </div>
       )}
     </PlaceFrame>

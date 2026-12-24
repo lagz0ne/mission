@@ -1,44 +1,24 @@
 import { useData } from "@tinkered/react";
 
 import { loginBook } from "./account-logins";
-import { enginesDefaults } from "./engines";
-import { harnessRows, harnessError } from "./harness";
-import { OnePlace, ReadState } from "./one-place";
+import type { Account } from "./one-fixtures";
+import { OnePlace } from "./one-place";
 import { profileList } from "./profiles";
 
-// Only subscribe to the route's existing reads. The fixture client has no import of this adapter.
+const vendors: Record<string, string> = { claude: "Claude", codex: "Codex" };
+
+// Existing reads only. The sample build has no import of this adapter.
 export function OneLive() {
   const book = useData(loginBook);
   const profiles = useData(profileList);
-  const engines = useData(enginesDefaults);
-  const tools = useData(harnessRows);
-  const stale = useData(harnessError);
+  if (book.kind === "loading" || profiles.state === "loading")
+    return <p className="p-5">Loading accounts…</p>;
+  if (book.kind === "failed" || profiles.state === "failed" || book.servers.every((m) => m.note))
+    return <p className="p-5">Couldn’t read accounts.</p>;
 
-  if (book.kind === "failed" || profiles.state === "failed") return <ReadState failed />;
-  if (
-    book.kind === "loading" ||
-    profiles.state === "loading" ||
-    engines.kind === "loading" ||
-    tools.kind === "loading"
-  ) {
-    return <ReadState />;
-  }
-
-  if (book.servers.every((m) => m.note)) return <ReadState failed />;
-
-  const inventory = () => {
-    const machines = [...book.servers];
-    for (const host of tools.kind === "read" ? tools.offline : []) {
-      const found = machines.findIndex((one) => one.server === host.server);
-      const away = { ...host, note: "Unreachable" };
-      if (found < 0) machines.push(away);
-      else machines[found] = away;
-    }
-    return machines;
-  };
-
-  const logins = book.logins.map((login) => {
-    let room = login.room;
+  const unnamed = new Map<string, number>();
+  const accounts: Account[] = book.logins.flatMap((login) => {
+    let left = login.room.left;
     const places = login.places.map((place) => {
       const evidence = () => {
         const home = place.server === profiles.book?.server;
@@ -48,25 +28,15 @@ export function OneLive() {
           profiles.hosts
             .find((h) => h.serverId === place.server)
             ?.accounts.find((a) => a.id === place.provider);
-        return { usage, profile };
+        return { profile, usage };
       };
-
-      const { usage, profile } = evidence();
+      const { profile, usage } = evidence();
       const available = usage && !usage.note && Boolean(usage.plan || usage.windows.length);
-      // Provider-specific usage is safe even without an open agent. Do not infer another profile's identity.
-      if (available && room.left === null) {
-        const window = usage.windows
-          .filter((w) => w.usedPct !== null && !(Date.parse(w.resetsAt) <= Date.now()))
-          .sort((a, b) => (b.usedPct ?? 0) - (a.usedPct ?? 0))[0];
-        if (window?.usedPct != null) {
-          room = {
-            ...room,
-            left: Math.max(0, 100 - window.usedPct),
-            at: "",
-            source: "usage",
-            resetsAt: window.resetsAt,
-          };
-        }
+      if (available && left === null) {
+        const used = usage.windows.flatMap((w) =>
+          w.usedPct === null || Date.parse(w.resetsAt) <= Date.now() ? [] : [w.usedPct],
+        );
+        if (used.length) left = Math.max(0, 100 - Math.max(...used));
       }
       const signed = () =>
         place.signedIn ??
@@ -75,24 +45,46 @@ export function OneLive() {
           : profile?.signedIn === "yes" || available
             ? true
             : null);
-      return { ...place, signedIn: signed() };
+      return { ...place, signed: signed() };
     });
-    return { ...login, places, room };
+    const proven = () =>
+      login.kind !== "subscription" ||
+      login.room.source === "usage" ||
+      places.some((p) => p.signed || p.leads + p.chats || p.check?.ok);
+    if (!proven()) return [];
+    const rejected = login.room.failed?.why === "request failed: status 401";
+    const signIn = rejected || places.some((p) => p.signed === false);
+    const issue = () => {
+      if (rejected) return "Token rejected";
+      if (signIn) return "Signed out";
+      if (login.room.failed || places.some((p) => p.check?.ok === false)) return "Check failed";
+      if (places.every((p) => !p.enabled)) return "Off";
+      if (places.some((p) => p.signed === null)) return "Sign-in unknown";
+    };
+    const identify = () => {
+      const named =
+        places.find((p) => p.signInLabel)?.signInLabel ??
+        places.find((p) => p.profileLabel && p.profileLabel.toLowerCase() !== login.harness)
+          ?.profileLabel;
+      if (named) return named;
+      const kind = login.kind === "token" ? "Token" : login.kind === "apikey" ? "Key" : "Account";
+      const key = login.harness + "/" + kind;
+      const number = (unnamed.get(key) ?? 0) + 1;
+      unnamed.set(key, number);
+      return kind + " " + number;
+    };
+    return [
+      {
+        key: login.key,
+        name: identify(),
+        vendor: vendors[login.harness] ?? login.harness,
+        work: places.flatMap((p) => p.work ?? []),
+        left,
+        signIn,
+        issue: issue(),
+      },
+    ];
   });
-
-  const extra = () => ({
-    tools: tools.kind === "read" ? tools.harnesses.map((h) => h.label) : [],
-    settings: engines.kind === "read" ? engines : undefined,
-    partial:
-      Boolean(stale) || tools.kind === "failed" || engines.kind === "failed" || !profiles.book,
-  });
-  return (
-    <OnePlace
-      snapshot={{
-        logins,
-        machines: inventory(),
-        ...extra(),
-      }}
-    />
-  );
+  const tools = [...new Set(profiles.profiles.map((p) => vendors[p.base] ?? p.base))];
+  return <OnePlace snapshot={{ accounts, tools }} />;
 }

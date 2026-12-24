@@ -458,6 +458,7 @@ const accounts = createRoute({
     void import("@/paseo/profiles")
       .then(({ readProfiles }) => context.scope.run(readProfiles, { input: { automatic: true } }))
       .catch(() => undefined);
+    if (onePlace) return;
     void Promise.all([import("@/paseo/engines"), import("@/paseo/harness")])
       .then(([{ readEngines }, { readHarnesses }]) =>
         Promise.all([
@@ -477,6 +478,9 @@ const accounts = createRoute({
 const accountsLogin = createRoute({
   getParentRoute: () => accounts,
   path: "$login",
+  beforeLoad: () => {
+    if (onePlace) throw redirect({ to: "/accounts", replace: true });
+  },
   component: () => null,
 });
 
