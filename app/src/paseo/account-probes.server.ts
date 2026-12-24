@@ -23,6 +23,7 @@ const probeKept = z.object({
   key: z.string().check(z.regex(/^tok:[0-9a-f]{12}$/)),
   at: z.string(),
   windows: z.array(windowKept),
+  pendingAt: z.optional(z.string()),
   failed: z.nullable(z.object({ why: z.string(), at: z.string() })),
 });
 
@@ -107,7 +108,10 @@ export const probeNext = operation({
         before: Probe[];
         key: string;
         at: string;
-        outcome: { kind: "read"; windows: ProbeWindow[] } | { kind: "failed"; why: string };
+        outcome:
+          | { kind: "read"; windows: ProbeWindow[] }
+          | { kind: "failed"; why: string }
+          | { kind: "pending" };
       };
     },
   ): Probe[] => {
@@ -115,12 +119,18 @@ export const probeNext = operation({
     const was = before.find((one) => one.key === key) ?? { key, at: "", windows: [], failed: null };
     if (probeLate.run({ input: { was, at, good: outcome.kind === "read" } })) return before;
 
+    // Record dispatch separately so it cannot refresh or invalidate the last good windows.
+    if (outcome.kind === "pending") {
+      return [...before.filter((one) => one.key !== key), { ...was, pendingAt: at }];
+    }
+
     // a good read clears only a failure older than itself
-    const newer = was.failed && was.failed.at > at ? was.failed : null;
+    const newerFailure = () => (was.failed && was.failed.at > at ? was.failed : null);
     const next: Probe =
       outcome.kind === "read"
-        ? { key, at, windows: outcome.windows, failed: newer }
-        : { ...was, failed: { why: outcome.why, at } };
+        ? { key, at, windows: outcome.windows, failed: newerFailure() }
+        : { key, at: was.at, windows: was.windows, failed: { why: outcome.why, at } };
+    if (was.pendingAt && was.pendingAt > at) next.pendingAt = was.pendingAt;
     return [...before.filter((one) => one.key !== key), next];
   },
 });
@@ -158,7 +168,10 @@ export const probeKeep = operation({
         path: string;
         key: string;
         at: string;
-        outcome: { kind: "read"; windows: ProbeWindow[] } | { kind: "failed"; why: string };
+        outcome:
+          | { kind: "read"; windows: ProbeWindow[] }
+          | { kind: "failed"; why: string }
+          | { kind: "pending" };
       };
       random: { uuid: () => string };
     },

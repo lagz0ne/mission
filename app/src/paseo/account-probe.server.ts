@@ -334,7 +334,7 @@ export const probeExecute = operation({
       input: read,
       clock,
     }: {
-      input: { key: string; token: string };
+      input: { key: string; token: string; scheduled?: boolean };
       clock: { currentTimeMillis: () => number };
     },
   ): Promise<ProbeAnswer> => {
@@ -347,9 +347,15 @@ export const probeExecute = operation({
     probesLive.tried.set(read.key, attempt);
     const at = new Date(started).toISOString();
     const probe = async (): Promise<ProbeAnswer> => {
+      const path = probesFile.run();
+      const error = await probeKeep.run({
+        input: { path, key: read.key, at, outcome: { kind: "pending" } },
+      });
+      if (read.scheduled && (!path || error)) {
+        return { kind: "refused", why: "Could not save the scheduled attempt" };
+      }
       const outcome = await probeRequest.run({ input: read.token });
       if (outcome.kind === "failed") attempt.why = outcome.why;
-      const path = probesFile.run();
       await probeKeep.run({ input: { path, key: read.key, at, outcome } });
       if (outcome.kind === "failed") return { kind: "refused", why: outcome.why };
 
@@ -401,7 +407,10 @@ const probeReady = operation({
     { probesLive },
     { input: { key, one, now } }: { input: { key: string; one?: Probe; now: number } },
   ) => {
-    const kept = one?.failed ?? { at: one?.at ?? "", why: "" };
+    if (one?.pendingAt && now - Date.parse(one.pendingAt) < PROBE_EVERY) return false;
+
+    const savedAttempt = () => one?.failed ?? { at: one?.at ?? "", why: "" };
+    const kept = savedAttempt();
     const saved = Date.parse(kept.at) || 0;
 
     const tried = probesLive.tried.get(key);
@@ -469,11 +478,14 @@ export const probesDue = operation({
  */
 export const probeRound = operation({
   label: "paseo.accounts.probe.round",
-  depends: { probesDue, probeExecute },
-  run: async ({ probesDue, probeExecute }) => {
+  depends: { probesDue, probeExecute, probeReady },
+  run: async ({ probesDue, probeExecute, probeReady }, { clock }) => {
     const said: { server: string; provider: string; answer: ProbeAnswer }[] = [];
     for (const { server, provider, key, token } of await probesDue.run()) {
-      said.push({ server, provider, answer: await probeExecute.run({ input: { key, token } }) });
+      // A manual request can finish while a previous login in this round is still waiting.
+      if (!probeReady.run({ input: { key, now: clock.currentTimeMillis() } })) continue;
+      const answer = await probeExecute.run({ input: { key, token, scheduled: true } });
+      said.push({ server, provider, answer });
     }
     return said;
   },

@@ -748,3 +748,80 @@ test("the probes file keeps the newest outcome of each kind: late ones never und
     await made.close();
   }
 });
+
+test("a restart after dispatch keeps the scheduled wait even if the answer was lost", async () => {
+  const made = await side();
+  let release = () => {};
+  made.holds["tok-test-a"] = new Promise<void>((done) => {
+    release = done;
+  });
+  const first = made.scope.run(probeRound, {});
+  try {
+    await expect.poll(() => made.sent.length).toBe(1);
+    // A fresh server has only the file as it stood when the old one sent the request.
+    delete made.holds["tok-test-a"];
+    made.clock.advance(5 * 60_000);
+    const restarted = await createScope({
+      clock: made.clock,
+      capsules: [
+        exits({ file: process.env.TINKER_EXITS }),
+        paseoServer({ url: "ws://test/ws", env: { APP_STATE_DIR: made.root + "/state" } }),
+      ],
+      presets: made.presets,
+    }).ready;
+    try {
+      const round = await restarted.run(probeRound, {});
+      expect(round.some((one) => one.provider === "tokA")).toBe(false);
+      expect(made.sent.filter((one) => one.token === "tok-test-a").length).toBe(1);
+      made.clock.advance(PROBE_EVERY - 5 * 60_000);
+      expect((await restarted.run(probesDue, {})).map((one) => one.provider)).toEqual(["tokA"]);
+    } finally {
+      await restarted.close();
+    }
+  } finally {
+    release();
+    await first;
+    await made.close();
+  }
+});
+
+test("a queued scheduled probe respects a manual refusal received during the round", async () => {
+  const made = await side();
+  let release = () => {};
+  made.holds["tok-test-a"] = new Promise<void>((done) => {
+    release = done;
+  });
+
+  made.replies["tok-test-b"] = { status: 401, headers: {} };
+  const round = made.scope.run(probeRound, {});
+  try {
+    await expect.poll(() => made.sent.length).toBe(1);
+    expect((await made.probe("home", "tokB")).kind).toBe("refused");
+
+    release();
+    await round;
+    expect(made.sent.filter((one) => one.token === "tok-test-b").length).toBe(1);
+  } finally {
+    release();
+    await round;
+    await made.close();
+  }
+});
+
+test("an automatic request needs a durable attempt, a manual one can still run", async () => {
+  const made = await side();
+  try {
+    writeFileSync(made.root + "/state", "not a folder");
+    const round = await made.scope.run(probeRound, {});
+    expect(round[0]?.answer).toEqual({
+      kind: "refused",
+      why: "Could not save the scheduled attempt",
+    });
+    expect(made.sent.length).toBe(0);
+
+    expect((await made.probe("home", "tokA")).kind).toBe("probed");
+    expect(made.sent.length).toBe(1);
+  } finally {
+    await made.close();
+  }
+});
