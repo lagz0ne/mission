@@ -29,7 +29,7 @@ export const MARK = ".mission-daemon";
 /** home: the daemon's PASEO_HOME; server: the folder @getpaseo/server is installed in; node: the Node to run it with;
  *  notOurs: homes that are another daemon's (the live one), which this never touches; from: the live daemon's home,
  *  whose config start carries over (only read). */
-export interface DaemonWhere { home: string; server: string; node: string; notOurs: string[]; from?: string; unit?: string }
+export interface DaemonWhere { home: string; server: string; node: string; notOurs: string[]; from?: string; unit?: string; dropEnv?: unknown }
 
 export const USAGE_DAEMON = "usage: mission daemon start | stop [--force] | status";
 
@@ -94,7 +94,8 @@ const CARRIED = ".carried-config";
 const STARTED = ".config-started";
 /** The marks of a caller's session (a Paseo agent, a Claude Code session) and Mission's own settings, by name: anything
  *  else stays, so the logins and provider settings of the shell reach the agents (CLAUDE_CODE_OAUTH_TOKEN,
- *  CLAUDE_CODE_USE_BEDROCK, ANTHROPIC_API_KEY ...). The live daemon has none of these (its environment, 12-14). */
+ *  CLAUDE_CODE_USE_BEDROCK, ANTHROPIC_API_KEY ...) unless daemonDropEnv opts out at start. */
+const LOGIN_ENV = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 const MARKS = /^(PASEO_|MISSION_|CLAUDE_AGENT_SDK_|CLAUDE_CODE_(SESSION_|MESSAGING_|CHILD_|SUBAGENT_))|^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|AI_AGENT|TASK_ACTOR|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_EXECPATH|CLAUDE_CODE_AUTO_COMPACT_WINDOW|CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS|CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING|CLAUDE_CODE_EXPERIMENTAL_CODE_MODE|CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH|CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS)$/;
 
 /** unspawned: the program did not run at all (not found, not executable): the spawn's error, as Node or bun words it. */
@@ -113,6 +114,14 @@ const words = resource({
   label: "daemon.words",
   factory: () => ({
     isObj: (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v),
+    // Reject typos even when the caller has no such login. The input might itself be a secret.
+    dropNames: (value: unknown): string[] => {
+      if (value === undefined) return [];
+      if (!Array.isArray(value) || !value.every(name => LOGIN_ENV.includes(name))) {
+        throw new Refused(`daemonDropEnv must be a list of login names from ${LOGIN_ENV.join(", ")}`);
+      }
+      return value;
+    },
     // a thrown fs error: its code (ENOENT, ...) and its message, read without a cast
     code: (e: unknown): string | undefined => (e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : undefined),
     msg: (e: unknown): string => (e instanceof Error ? e.message : String(e)),
@@ -350,6 +359,7 @@ const cmd = operation({
     const op = argv[0] ?? "", force = op === "stop" && argv[1] === "--force";
     if (!["start", "stop", "status"].includes(op) || argv.length > (force ? 2 : 1)) { io.err(`${USAGE_DAEMON}\n`); return 2; }
     try {
+      const drop = op === "start" ? d.words.dropNames(where.dropEnv) : [];
       // a relative path would mean one folder from here and another from there: the config names them in full
       for (const [k, p] of [["daemonHome", where.home], ["daemonServer", where.server]]) if (!isAbsolute(p)) throw new Refused(`${k} must be a full path, not "${p}"`);
       const home = resolve(where.home), server = resolve(where.server);
@@ -370,6 +380,7 @@ const cmd = operation({
       let have = "";
       try { have = String(JSON.parse(readFileSync(sp, "utf8")).version ?? ""); } catch { /* read below as no version */ }
       const env = d.childEnv.run({ input: input.env });
+      for (const name of drop) delete env[name];
       const v = await run(where.node, ["--version"], server, env);
       if (v.code !== 0) throw new Refused(`no Node at "${where.node}" (Paseo needs Node >= ${NODE_MIN.join(".")}; set daemonNode in the config)`);
       if (!d.nodeOk.run({ input: v.stdout })) throw new Refused(`Node ${v.stdout.trim()} is too old: Paseo needs >= ${NODE_MIN.join(".")}`);
