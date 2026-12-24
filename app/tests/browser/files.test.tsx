@@ -15,6 +15,7 @@ import { userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
+import { readFolder, readShown } from "@/paseo/files";
 import { FileScreen, FilesScreen } from "@/paseo/files-screen";
 import { readHost } from "@/paseo/hosts";
 
@@ -69,13 +70,14 @@ const text = (value: string) => new TextEncoder().encode(value);
 const setUp = async (start: string) => {
   const asked: string[] = [];
   // a list held: its read waits till the test lets it go
-  const held = { list: Promise.resolve() };
+  const held = { down: false, list: Promise.resolve() };
   const fake = fakeLink(
     [],
     false,
     {
       call: async (method, args, server) => {
         asked.push(`${method} ${JSON.stringify(args)}${server ? ` on ${server}` : ""}`);
+        if (held.down) throw new Error("host offline");
         const [, path] = args;
         if (path === "gone") throw new Error("ENOENT: no such folder");
         if (path === "odd") return { entries: "none" };
@@ -85,6 +87,7 @@ const setUp = async (start: string) => {
       },
       file: async (dir, path, most, server) => {
         asked.push(`file ${dir} ${path} ${most}${server ? ` on ${server}` : ""}`);
+        if (held.down) throw new Error("host offline");
         const files: Record<
           string,
           { kind: string; mime: string; size: number; bytes: Uint8Array }
@@ -268,19 +271,34 @@ test("a folder or a file not read says why", async () => {
 });
 
 test("a workspace on another host: its folder and its files are read there, through the daemon's route", async () => {
-  const { asked, live, element, close } = await setUp("/workspaces/rw1/files?host=srv-h1");
+  const { asked, live, element, close, held } = await setUp("/workspaces/rw1/files?host=srv-h1");
 
   // the route reads the host (src/routes.tsx); here the test does
   expect((await live.run(readHost, { input: { server: "srv-h1" } })).kind).toBe("read");
   await expect.poll(() => names(element)).toEqual(["src", "big.log", "logo.png", "README.md"]);
   expect(asked).toContain('listDirectory ["/box/site","."] on srv-h1');
   expect(element.textContent).toContain("Box");
+  const folder = { host: "srv-h1", dir: "/box/site", path: "" };
+  held.down = true;
+  await live.run(readFolder, { input: folder });
+  await expect.poll(() => element.textContent).toContain("Stale");
+  expect(names(element)).toContain("README.md");
+  held.down = false;
+  await live.run(readFolder, { input: folder });
 
   await opens(element, "README.md");
   // b-file-view: a Markdown file shows rendered
   await expect.poll(() => element.querySelector("[data-file-doc] h1")?.textContent).toBe("Site");
   expect(element.querySelector("[data-file-lines]")?.textContent).toBe("# SiteHello");
   expect(asked).toContain("file /box/site README.md 262144 on srv-h1");
+  const input = { ...folder, path: "README.md" };
+  held.down = true;
+  await live.run(readShown, { input });
+  await expect.poll(() => element.textContent).toContain("Stale");
+  expect(element.querySelector("[data-file-doc] h1")?.textContent).toBe("Site");
+  held.down = false;
+  await live.run(readShown, { input });
+  await expect.poll(() => element.textContent).not.toContain("Stale");
 
   await close();
 });
