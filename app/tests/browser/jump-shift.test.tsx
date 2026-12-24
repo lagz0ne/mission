@@ -14,6 +14,7 @@ import { SubagentList } from "@/paseo/subagent-list";
 
 import "@/style.css";
 
+import { chatPage } from "./chat-page";
 import { fakeLink, joined } from "./paseo-side";
 
 // b-jump-shift (sweep run 11, phone: CLS 0.625 in one frame). A jump in a long chat scrolls a row far away to the
@@ -144,6 +145,7 @@ async function mount(row: string) {
   );
 
   await expect.poll(() => host.textContent).toContain("Line 200.");
+  await chatPage(host);
   const scroller = host.querySelector<HTMLElement>("[data-scroller]");
   const line = host.querySelector<HTMLElement>(`[data-at='${row}']`);
   const under = line?.nextElementSibling;

@@ -110,12 +110,13 @@ test.each([
     requestAnimationFrame(each);
 
     const slug = "system";
+    const spaces = Promise.withResolvers<void>();
     const { element, router, told, close } = await openMission(`/m/mission/${slug}`, {
       missions: [mission(slug, legs), mission("other", legs)],
       spaces: withSpace ? [space(slug)] : [],
       first: true,
       // the socket's answer on the workspaces comes after the brief's first frames, as over a phone's link
-      spacesLate: 300,
+      spacesReply: spaces.promise,
       fill: true,
     });
     onTestFinished(close);
@@ -124,7 +125,10 @@ test.each([
     await expect.poll(sections, { timeout: 10_000 }).toEqual(settled);
     // the late answer came, and lands while the brief is watched
     await expect.poll(() => told.late, { timeout: 10_000 }).toBeGreaterThan(0);
-    await new Promise((done) => setTimeout(done, 400));
+    await frames();
+    expect(told.came).toBe(0);
+    spaces.resolve();
+    await expect.poll(() => told.came).toBeGreaterThan(0);
     // the worktree's row, read with the page
     await expect
       .poll(() => element.querySelector("[aria-label='Where it works']")?.textContent ?? "", {

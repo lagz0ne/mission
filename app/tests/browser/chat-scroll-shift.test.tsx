@@ -16,6 +16,7 @@ import type { Daemon } from "@/paseo/daemon";
 
 import "@/style.css";
 
+import { chatPage } from "./chat-page";
 import { fakeLink, joined } from "./paseo-side";
 
 // b-chat-scroll-shift (sweep run 16, a lead's long chat scrolled as the sweep does: layout shift 0.456 on a phone,
@@ -207,10 +208,7 @@ async function scrollUpAndDown(width: number, height: number, scale: number) {
   const scroller = host.querySelector<HTMLElement>("[data-scroller]");
   if (!scroller) throw new Error("no chat");
 
-  // Let the deferred history paint separately. Chromium counts the first scroll as a shift
-  // if it shares a paint with the prepend, even when each row moves exactly 1200 px.
-  await expect.poll(() => scroller.querySelector('[data-at="541"]')).not.toBeNull();
-  await settle();
+  await chatPage(scroller, 541);
 
   // each step: where the scroller is, the page's size and scale (a page that changed size moves every row)
   const steps: Step[] = [];
@@ -346,9 +344,7 @@ test("a scroll and a row that grows under the view in the same frame: the reader
   const scroller = host.querySelector<HTMLElement>("[data-scroller]");
   if (!scroller) throw new Error("no chat");
 
-  // Line 600 appears in the fast first paint. Wait for the deferred page before moving its anchor.
-  await expect.poll(() => scroller.querySelector('[data-at="541"]')).not.toBeNull();
-  await settle();
+  await chatPage(scroller, 541);
 
   // Center a short prompt so the growing reply below it is not itself the scroll anchor.
   // A fixed pixel offset can land in the middle of that reply as the action bars change height.

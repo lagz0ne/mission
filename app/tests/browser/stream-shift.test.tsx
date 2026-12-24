@@ -7,8 +7,10 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
 import { ChatBody } from "@/paseo/chat-screen";
+import { firstItems } from "@/paseo/contract";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 
+import { chatPage } from "./chat-page";
 import { fakeLink, joined } from "./paseo-side";
 
 // While an agent runs, its tool calls and its reply stream in (the human, 12-14: "When the tool call growing, the
@@ -134,6 +136,7 @@ function streaming() {
 async function mount(
   side: Pick<ReturnType<typeof streaming>, "fake" | "listeners">,
   newest = "Line 40",
+  first = 1,
 ) {
   const backend = paseo({ store: localStorage, go: () => undefined });
   const live = await joined(side.fake.link, {
@@ -176,7 +179,7 @@ async function mount(
     throw new Error("no chat");
   }
 
-  await frames();
+  await chatPage(scroller, first);
   const close = async () => {
     await act(async () => root.unmount());
     host.remove();
@@ -435,7 +438,7 @@ test("scrolling up through a long chat, older pages coming in, moves nothing the
   // the live sweep (12-14): about 30 shifts and a total of 1.3 to 3.5 on a scroll up, when an older page came in.
   // The browser's own scroll anchoring is left as it is (Chrome has it): the chat's hold must be the only anchor.
   const side = history(400);
-  const chat = await mount(side, "Line 400");
+  const chat = await mount(side, "Line 400", 401 - firstItems);
   const style = document.createElement("style");
   style.textContent = skips;
   document.head.append(style);

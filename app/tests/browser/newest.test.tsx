@@ -9,6 +9,7 @@ import { paseo } from "@/paseo";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
 
+import { chatPage } from "./chat-page";
 import { fakeLink, joined } from "./paseo-side";
 
 // Back to the newest (the human, 12-13: "scroll to bottom", "on enter, need to reveal the latest message"): scrolled up
@@ -81,6 +82,7 @@ test("scrolled up a screen, a button goes down to the newest; a message sent goe
     ),
   );
   await expect.poll(() => host.textContent).toContain("Line 60");
+  await chatPage(host);
   const scroller = host.querySelector<HTMLElement>("[data-scroller]");
   const back = host.querySelector<HTMLButtonElement>("[aria-label='Go to the newest']");
   if (!scroller || !back) throw new Error("no scroller or button");

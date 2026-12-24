@@ -155,10 +155,10 @@ function button(host: Element, label: string) {
 type Controls = { model: string; thinkingOptionId: string; currentModeId: string; fast: boolean };
 
 /**
- * A tab with the composers of a1 and a2 and a button outside them, on a daemon that answers a set after `slow` ms
+ * A tab with the composers of a1 and a2 and a button outside them, on a daemon that can hold its replies
  * (refusing with `refuse` when it is set) and then tells the agent's new controls, as Paseo's does.
  */
-async function opened(slow = 2000, modelReply?: Promise<void>) {
+async function opened() {
   const calls: string[] = [];
   const said: Record<string, Controls> = {
     a1: { model: "m1", thinkingOptionId: "high", currentModeId: "default", fast: false },
@@ -184,10 +184,16 @@ async function opened(slow = 2000, modelReply?: Promise<void>) {
     setAgentMode: (now, args) => Object.assign(now, { currentModeId: String(args[1]) }),
     setAgentFeature: (now, args) => Object.assign(now, { fast: args[2] === true }),
   };
-  // a set: after `slow` ms, refused or kept, then the agent's new controls told
+  // Keep sets pending until the test has made the next tap or checked the optimistic state.
+  let reply: PromiseWithResolvers<void> | undefined;
+  const hold = () => {
+    reply = Promise.withResolvers<void>();
+    return reply.resolve;
+  };
+
+  // A set is refused or kept, then the agent's new controls are told.
   const answer = async (method: string, args: readonly unknown[]) => {
-    if (method === "setAgentModel" && modelReply) await modelReply;
-    else await new Promise((done) => setTimeout(done, slow));
+    await reply?.promise;
     if (state.refuse) throw new Error(state.refuse);
 
     const id = String(args[0]);
@@ -265,12 +271,13 @@ async function opened(slow = 2000, modelReply?: Promise<void>) {
     if (closed) return;
 
     closed = true;
+    reply?.resolve();
     await act(async () => root.unmount());
     host.remove();
     await live.close();
   };
   opens.push(close);
-  return { calls, state, said, host, chat, summary, sheet, close, fake, entryOf };
+  return { calls, state, said, hold, host, chat, summary, sheet, close, fake, entryOf };
 }
 
 for (const [view, width, height] of [
@@ -280,6 +287,7 @@ for (const [view, width, height] of [
   test(`${view}: a tap on a model shows it at once, quiet until the daemon takes it; a second pick wins; an update on the way does not flash the old one; a send goes after the pick`, async () => {
     await page.viewport(width, height);
     const t = await opened();
+    const release = t.hold();
     const chip = () => t.summary("a1")?.textContent;
     const pending = () => t.summary("a1")?.hasAttribute("data-pending");
     await expect.poll(chip).toBe("m1");
@@ -299,6 +307,7 @@ for (const [view, width, height] of [
       "Model Two",
     );
 
+    await expect.poll(() => t.calls.some((one) => one.startsWith("setAgentModel "))).toBe(true);
     // the daemon says the old model while the pick is on its way: no flash of it
     t.fake.tell({ kind: "upsert", entry: t.entryOf("a1") });
     await new Promise((done) => setTimeout(done, 300));
@@ -325,6 +334,8 @@ for (const [view, width, height] of [
     if (!box) throw new Error("no box");
     await userEvent.fill(box, "go on");
     await tap(t.chat("a1").querySelector('button[aria-label="Send"]'));
+    expect(t.fake.sent).toHaveLength(0);
+    release();
     await expect
       .poll(() => t.calls.filter((one) => !one.startsWith("get") && !one.startsWith("list")), {
         timeout: 15_000,
@@ -348,7 +359,8 @@ for (const [view, width, height] of [
 
 test("thinking, a mode and a feature show at once on a tap; a refusal puts the old one back and says why", async () => {
   await page.viewport(390, 844);
-  const t = await opened(600);
+  const t = await opened();
+  const accept = t.hold();
   await tap(t.summary("a1"));
   await expect.poll(() => words(t.summary("a1"))).toBe("Model One High");
   const sheet = t.sheet("a1");
@@ -365,6 +377,7 @@ test("thinking, a mode and a feature show at once on a tap; a refusal puts the o
   await tap(fast());
   expect(fast()?.checked).toBe(true);
   expect(quiet(sheet.querySelector("[data-settings-row]"))).toBe(true);
+  accept();
   await expect.poll(() => quiet(t.summary("a1")), { timeout: 8000 }).toBe(false);
   expect(t.said.a1).toEqual({
     model: "m1",
@@ -375,14 +388,18 @@ test("thinking, a mode and a feature show at once on a tap; a refusal puts the o
 
   // refused: each goes back to what the agent runs, and says why where the human looks
   t.state.refuse = "the agent moved to another provider";
+  const refuseMode = t.hold();
   await tap(button(sheet, "Default"));
   expect(button(sheet, "Default").getAttribute("aria-pressed")).toBe("true");
+  refuseMode();
   await expect.poll(() => button(sheet, "Plan").getAttribute("aria-pressed")).toBe("true");
   expect(sheet.textContent).toContain("Not changed: the agent moved to another provider");
+  const refuseModel = t.hold();
   await tap(sheet.querySelector('button[aria-label="Model"]'));
   await expect.poll(picker).not.toBeNull();
   await tap(button(picker() ?? document.body, "Model Two"));
   expect(words(t.summary("a1"))).toBe("Model Two");
+  refuseModel();
   await expect.poll(() => words(t.summary("a1"))).toBe("Model One Low");
   await expect
     .poll(() => sheet.querySelector('button[aria-label="Model"]')?.nextElementSibling?.textContent)
@@ -393,8 +410,8 @@ test("thinking, a mode and a feature show at once on a tap; a refusal puts the o
 
 test("a pick made while another is on its way ends on the newer one: a Thinking tap over a model picked with thinking", async () => {
   await page.viewport(390, 844);
-  const reply = Promise.withResolvers<void>();
-  const t = await opened(600, reply.promise);
+  const t = await opened();
+  const release = t.hold();
 
   await tap(t.summary("a1"));
   await expect.poll(() => words(t.summary("a1"))).toBe("Model One High");
@@ -411,7 +428,7 @@ test("a pick made while another is on its way ends on the newer one: a Thinking 
     await tap(sheet.querySelector('[role="radio"][aria-label="High"]'));
     expect(words(t.summary("a1"))).toBe("Model One High");
   } finally {
-    reply.resolve();
+    release();
   }
 
   // the daemon ends on High: the older pick's Low is not sent after it
@@ -430,7 +447,7 @@ for (const [view, width, height] of [
 ] as const) {
   test(`${view}: a tap outside shuts the settings and presses nothing under it; a tap inside, or in the model picker over it, does not; each chat's panel sets its own agent`, async () => {
     await page.viewport(width, height);
-    const t = await opened(50);
+    const t = await opened();
     const open = (id: string) =>
       t.chat(id).querySelector<HTMLDetailsElement>("[data-controls]")?.open ?? false;
     await tap(t.summary("a1"));
@@ -480,7 +497,7 @@ for (const [view, width, height] of [
 
 test("the other popups made of details shut on a tap outside, and press nothing under it", async () => {
   await page.viewport(820, 1180);
-  const t = await opened(50);
+  const t = await opened();
   const others = t.host.querySelector("[data-others]");
   if (!others) throw new Error("no others");
 

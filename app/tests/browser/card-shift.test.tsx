@@ -11,6 +11,7 @@ import type { Daemon } from "@/paseo/daemon";
 
 import "@/style.css";
 
+import { chatPage } from "./chat-page";
 import { fakeLink, joined } from "./paseo-side";
 
 // b-card-shift (sweep run 8, phone: CLS 0.127 as a sub-agent card opened). The chat is reversed, so a line that grows
@@ -104,6 +105,7 @@ test("a sub-agent card tapped over the middle of the view, scrolled up, opens in
   );
 
   await expect.poll(() => host.textContent).toContain("Line 40");
+  await chatPage(host);
   const scroller = host.querySelector<HTMLElement>("[data-scroller]");
   const card = host.querySelector("[data-subagent=toolu_s1]");
   const line = card?.querySelector("summary");

@@ -11,6 +11,7 @@ import type { Daemon } from "@/paseo/daemon";
 
 import "@/style.css";
 
+import { chatPage } from "./chat-page";
 import { fakeLink, joined } from "./paseo-side";
 
 // b-find-hold-52 (the sweep's subagent-find on a desktop: 52 px). Scrolled up, the line in the middle of the view was
@@ -99,6 +100,7 @@ async function mount() {
     await live.close();
   });
   await expect.poll(() => host.textContent).toContain("Line 40.");
+  await chatPage(host);
   const scroller = host.querySelector("[data-scroller]");
   if (!(scroller instanceof HTMLElement)) throw new Error("no chat");
 

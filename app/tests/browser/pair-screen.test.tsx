@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser";
 
+import { chatPage } from "./chat-page";
 import { click, leg, memoryStore, mission, openMission } from "./mission-screen";
 
 // A pair mission on the one mission screen (pair-phone, the human, 12-22; it takes pair.4's side by side and Lead | Doer
@@ -52,6 +53,7 @@ test("a doer that comes leaves the lead's chat as it was: the same chat, scrolle
     .toContain("Lead line 40.");
   expect(count(element, "[data-work-row='doer']")).toBe(0);
   const scroller = one(element, "[data-chat-pane] [data-scroller]");
+  await chatPage(scroller);
   scroller.scrollTop = -600;
   await expect.poll(() => scroller.scrollTop).toBeLessThan(-500);
   const kept = scroller.scrollTop;
@@ -86,6 +88,7 @@ test("removing the open doer closes the dock until the replacement is selected",
     .poll(() => text(element, "[data-doer-dock]"), { timeout: 10_000 })
     .toContain("Doer line 40.");
   const old = one(element, "[data-doer-dock] [data-scroller]");
+  await chatPage(old);
   old.scrollTop = -600;
   await expect.poll(() => old.scrollTop).toBeLessThan(-500);
 
@@ -109,6 +112,7 @@ test("removing the open doer closes the dock until the replacement is selected",
     "doer2-pair",
   );
   const now = one(element, "[data-doer-dock] [data-scroller]");
+  await chatPage(now);
   expect(now).not.toBe(old);
   expect(Math.abs(now.scrollTop)).toBeLessThan(2);
 });

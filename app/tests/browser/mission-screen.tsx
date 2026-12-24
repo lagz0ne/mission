@@ -254,12 +254,12 @@ export async function openMission(
     subagents?: object[];
     /** The workspaces, as the daemon lists them. */
     spaces?: Parameters<typeof fakeLink>[3];
-    /** How long the tab waits for each answer on the workspaces, in ms, as a tab over a slow link (none: at once). */
-    spacesLate?: number;
+    /** Hold the workspace answers until the test releases them. */
+    spacesReply?: Promise<void>;
     /** The server refuses the tab's read of the workspaces, as one that cannot answer it: a fault. */
     spacesRefused?: boolean;
-    /** How long the tab waits for each answer on the linked hosts' reach (farReach), in ms (none: at once). */
-    farLate?: number;
+    /** Hold the linked hosts' reach until the test releases it. */
+    farReply?: Promise<void>;
     /**
      * Where the tab keeps its own state (the menu's fold, the theme, the plugins' approvals): none given, the page's localStorage. The test
      * files a worker runs one after another share that one, and a menu an earlier file left shut folds this one's on a
@@ -721,9 +721,9 @@ async function linkOf<Server extends Scope.Handle>(
   server: Server,
   given: {
     spaces?: readonly object[];
-    spacesLate?: number;
+    spacesReply?: Promise<void>;
     spacesRefused?: boolean;
-    farLate?: number;
+    farReply?: Promise<void>;
     first?: boolean;
     farLeads?: Record<string, string>;
   },
@@ -764,16 +764,18 @@ async function linkOf<Server extends Scope.Handle>(
 /** The link's slow part, if any: the workspaces (late or refused), else the linked hosts' reach (late), else none. */
 function slowOf<Peer extends object>(
   server: Peer,
-  given: { spacesLate?: number; spacesRefused?: boolean; farLate?: number },
+  given: { spacesReply?: Promise<void>; spacesRefused?: boolean; farReply?: Promise<void> },
 ) {
-  if (given.spacesLate || given.spacesRefused) {
+  if (given.spacesReply || given.spacesRefused) {
     return late(server, {
-      ms: given.spacesLate ?? 0,
+      reply: given.spacesReply ?? Promise.resolve(),
       refused: given.spacesRefused === true,
       on: /workspace/i,
     });
   }
-  if (given.farLate) return late(server, { ms: given.farLate, refused: false, on: /farReach/i });
+  if (given.farReply) {
+    return late(server, { reply: given.farReply, refused: false, on: /farReach/i });
+  }
   return { peer: server, told: { late: 0, refused: 0, came: 0 } };
 }
 
@@ -784,13 +786,13 @@ const bound = (target: object, key: string | symbol) => {
 };
 
 /**
- * The server as a tab over a slow link sees it: each answer on the workspaces (their stream and its state) comes `ms`
- * late, or none comes (`refused`); the rest at once. The memory wire runs a stream in a session of the peer, its
+ * Each matching answer waits for `reply`, or none comes (`refused`). The rest arrive at once.
+ * The memory wire runs a stream in a session of the peer, its
  * answers given to `push`. `told` counts each, so a test sees that it matched: a wire that changed would match none.
  */
 function late<Peer extends object>(
   server: Peer,
-  { ms, refused, on }: { ms: number; refused: boolean; on: RegExp },
+  { reply, refused, on }: { reply: Promise<void>; refused: boolean; on: RegExp },
 ) {
   // late: answers held back; came: those given to the tab since; refused: reads not served
   const told = { late: 0, refused: 0, came: 0 };
@@ -812,10 +814,10 @@ function late<Peer extends object>(
         ...Object(input),
         push: (answer: unknown) => {
           told.late += 1;
-          setTimeout(() => {
+          void reply.then(() => {
             told.came += 1;
             push(answer);
-          }, ms);
+          });
           return true;
         },
       },

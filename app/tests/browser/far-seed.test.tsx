@@ -22,12 +22,13 @@ test("from the page's first data, a far mission whose host is on says its lead b
     characterData: true,
     attributes: true,
   });
+  const reach = Promise.withResolvers<void>();
   const screen = await openMission("/m/mission/moved", {
     missions: [{ ...mission("moved", [leg("build", "now")]), host: "far" }],
     farLeads: {},
     first: true,
     // the socket's farReach comes late, as on a slow phone: only the page's first data can say the host is on
-    farLate: 3_000,
+    farReply: reach.promise,
   });
 
   const word = () =>
@@ -40,5 +41,7 @@ test("from the page's first data, a far mission whose host is on says its lead b
   expect(screen.told.came).toBe(0);
   look.disconnect();
   expect(drawn.filter((one) => one !== "none")).toEqual([]);
+  reach.resolve();
+  await expect.poll(() => screen.told.came).toBeGreaterThan(0);
   await screen.close();
 });

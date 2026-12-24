@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser";
 
+import { chatPage } from "./chat-page";
 import { leg, mission, openMission } from "./mission-screen";
 
 // b-jobs-shift (the live sweep's desktop chat-scroll step, since the Jobs group shipped): a reader scrolled up in a
@@ -48,6 +49,7 @@ test("scrolled up in a mission's chat with an ask, the lead's jobs coming and go
   const scroller = element.querySelector<HTMLElement>("[data-chat-pane] [data-scroller]");
   if (!scroller) throw new Error("no chat");
   await expect.poll(() => scroller.textContent).toContain("Line 60.");
+  await chatPage(scroller);
 
   // the reader scrolls up the chat, and reads
   scroller.scrollTop = -1200;
