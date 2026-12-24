@@ -13,8 +13,10 @@ export * from "preact/compat";
 // Preact's commit hook (options._commit, "__c" in its build): one call a commit, on the whole page.
 const watchers = new Set();
 const commitBefore = options.__c;
+
 options.__c = (root, queue) => {
   if (commitBefore) commitBefore(root, queue);
+
   for (const watch of watchers) watch();
 };
 

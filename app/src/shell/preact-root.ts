@@ -16,12 +16,14 @@ const flush = () => {
   for (const run of due.splice(0)) run();
 };
 
-options.requestAnimationFrame = (run) => {
+const soon = (run: () => void) => {
   due.push(run);
   if (queued) return;
   queued = true;
   queueMicrotask(flush);
 };
+
+options.requestAnimationFrame = soon;
 
 /**
  * Preact's root, whose unmount also runs the cleanups of what it took down before it returns, as React's does: code
@@ -37,5 +39,3 @@ export function createRoot(container: Element | DocumentFragment) {
     },
   };
 }
-
-export { hydrateRoot } from "preact/compat/client";
