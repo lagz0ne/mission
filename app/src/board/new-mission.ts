@@ -391,8 +391,34 @@ const assignment = operation({
     const key = `${project}/${slug}`;
     const brief = `The goal of ${key}: "${goal}". Your lead writes the mission page first, at the top of docs/handoff/${slug}.md. Do not change files until your lead sends you the first leg.`;
     // A nonzero exit can follow creation. Only explicit preflight refusals allow another attempt.
-    const preflight =
-      /^mission: (?:the doer cap is full|mode \S+ is above the doer cap|cannot check the doer mode for )/m;
+    // startRefusal (shared/doer-slots.ts) without --second or --third. Match the entire
+    // diagnostic, including both occurrences of the mission key and the reported count.
+    const slotRefusal = (reason: string) => {
+      if (reason === 'two doers: start a third with --third "<why>"') return true;
+
+      const one =
+        /^a doer \([\w-]{1,7}\): stop it first: mission doer stop (\S+), or start a second with --second "<why>"$/.exec(
+          reason,
+        );
+      if (one) return one[1] === key;
+      const full =
+        /^(\d+) doers \(([\w-]{1,7}(?:, [\w-]{1,7}){2,})\): at most 3\. Stop one first: mission doer stop (\S+) --id <id>$/.exec(
+          reason,
+        );
+      return full?.[3] === key && full[1] === String(full[2]?.split(", ").length);
+    };
+    const preflight = (err: string) => {
+      const line = err.trim();
+      if (/^mission: cannot check the doer mode for \S+$/.test(line)) return true;
+      const mode =
+        /^mission: mode (\S+) is above the doer cap \([^()\r\n]*\): it is the human's\. Add an ask leg: mission leg (\S+) ask-mode ask "doer mode \1: <why>"$/.exec(
+          line,
+        );
+      if (mode) return mode[2] === key;
+
+      const refusal = /^mission: (\S+) has (.+)$/.exec(line);
+      return refusal?.[1] === key && slotRefusal(refusal[2] ?? "");
+    };
     const receiptOf = (
       result: Ran,
     ): { id: string } | { why: string; retry: boolean } | undefined => {
@@ -401,7 +427,7 @@ const assignment = operation({
       const id = receipt?.[1];
       if (result.code === 0 && id && receipt[2] === key && !known.includes(id)) return { id };
 
-      const refused = () => result.code !== 0 && !result.out.trim() && preflight.test(result.err);
+      const refused = () => result.code !== 0 && !result.out.trim() && preflight(result.err);
       if (refused()) {
         return {
           why: `${result.err.trim()}\nThe mission is made: Actions can start a doer.`,

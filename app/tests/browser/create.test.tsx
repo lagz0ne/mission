@@ -1,3 +1,4 @@
+import { startRefusal } from "@repo/shared/doer-slots.ts";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -97,6 +98,16 @@ const row = (slug: string): Mission => ({
   focus: { leg: "", text: "", more: 0 },
 });
 
+// Generate real first-doer refusals from the CLI. Extra text is not a confirmed preflight failure.
+function refusal(slug: string) {
+  const count = slug === "retry-start" ? 1 : slug === "retry-start-two" ? 2 : 3;
+  const live = ["ab01234", "cd56789", "ef01234"]
+    .slice(0, count)
+    .map((id) => ({ id, createdAt: "" }));
+  const extra = slug === "nodoer-unknown" ? " (outcome unknown)" : "";
+  return `mission: ${startRefusal("mission/" + slug, live)}${extra}\n`;
+}
+
 const api = board.api({
   implement: {
     "board.read": operation({
@@ -146,9 +157,9 @@ const api = board.api({
 
         if (
           input.slug.startsWith("nodoer-") ||
-          (input.slug === "retry-start" && doerAsked.length === 1)
+          (input.slug.startsWith("retry-start") && doerAsked.length === 1)
         ) {
-          return { kind: "ran", code: 1, out: "", err: "mission: the doer cap is full\n" } as const;
+          return { kind: "ran", code: 1, out: "", err: refusal(input.slug) } as const;
         }
         return {
           kind: "ran",
@@ -832,7 +843,8 @@ test("a doer that does not start: the mission stays; its words show, with Open t
   fake.tell({ kind: "upsert", entry: lead("nodoer-x") });
   await expect.poll(steps).toEqual(["new done", "lead done", "doer failed", "board later"]);
   const said = dialog()?.querySelector("[data-said]")?.textContent ?? "";
-  expect(said).toContain("mission: the doer cap is full");
+  expect(said).toContain(refusal("nodoer-x").trim());
+  expect(button("Retry doer")).toBeTruthy();
   expect(said).toContain("The mission is made: Actions can start a doer.");
 
   await click(button("Open the mission"));
@@ -959,7 +971,7 @@ test("a doer that started but whose lead could not be told: its id and the words
   await server.close();
 });
 
-for (const slug of ["retry-tell", "retry-start"]) {
+for (const slug of ["retry-tell", "retry-start", "retry-start-two"]) {
   test(`a partial create resumes only its unfinished step after reopening: ${slug}`, async () => {
     asked.length = 0;
     doerAsked.length = 0;
@@ -1075,6 +1087,30 @@ for (const slug of ["late-reply", "empty-reply"]) {
     }
   });
 }
+
+test("a similar CLI error stays unconfirmed and cannot start a second doer", async () => {
+  const slug = "nodoer-unknown";
+  doerAsked.length = 0;
+  const { server, tab, element, page, fake, clock } = await mount();
+  try {
+    await open(element);
+    await expect.poll(() => doerPart()?.querySelector('[name="doer"]')).toBeTruthy();
+    await fill(form(), slug, "Original goal", true);
+    fake.tell({ kind: "upsert", entry: lead(slug) });
+    await expect.poll(() => doerAsked.length).toBe(1);
+
+    await act(async () => clock.advance(6000));
+    await expect.poll(() => button("Check doer")).toBeTruthy();
+    expect(dialog()?.textContent).toContain("doer start is unconfirmed");
+    expect(button("Retry doer")).toBeUndefined();
+    expect(doerAsked).toHaveLength(1);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
 
 test("uncertain delivery only checks, never repeats creation, and never redirects to another lead", async () => {
   const slug = "unknown-start";
