@@ -5,7 +5,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { activeDays, older } from "@/shell/state";
 
-import { answerSays, unsent } from "./answered";
+import { answerSays, type Unsent, unsent } from "./answered";
 import { type Mission } from "./contract";
 import { board } from "./index";
 
@@ -137,7 +137,7 @@ export const ordered = resource({
   depends: { says: answerSays },
   factory: ({ says }) => ({
     /** open: the asks this tab has not sent yet (unsent); answered on the leg, they still wait on the human. */
-    groups: (all: readonly Mission[], kept: MenuOrder, open: readonly string[] = []): Group[] =>
+    groups: (all: readonly Mission[], kept: MenuOrder, open: readonly Unsent[] = []): Group[] =>
       [
         ...new Set(
           all.filter((one) => !one.retired && one.slug !== "reporter").map((one) => one.project),
@@ -180,7 +180,7 @@ export const menuOf = resource({
       kept: MenuOrder,
       days: number,
       wide: boolean,
-      open: readonly string[] = [],
+      open: readonly Unsent[] = [],
     ) => {
       const missions = rows.filter((one) => one.slug !== "reporter");
       const newest =

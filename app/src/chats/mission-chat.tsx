@@ -22,6 +22,7 @@ import { AskText } from "@/board/ask-view";
 import { Answer, AnsweredMark, AskLeg, type AskOf } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
 import { AdminFailed, NewMission } from "@/board/life";
+import { asksOf } from "@/board/list";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
 import { making } from "@/board/new-draft";
 import { groupsOf } from "@/board/order";
@@ -134,7 +135,9 @@ function WaitLeg({ project, slug, leg }: Key & { leg: Leg }) {
  */
 function Waits({ project, slug, lead }: Key & { lead: string }) {
   const mission = useData(board.live.missions.of({ project, slug }));
-  const asks = (mission?.legs ?? []).filter((leg) => leg.state === "ask");
+  const asksIn = useResource(asksOf);
+  const open = useData(unsent);
+  const asks = mission ? asksIn(mission, open) : [];
   if (asks.length === 0) return null;
 
   return (
@@ -394,7 +397,9 @@ function AskBar({
   children,
 }: Key & { lead: string; work: Work; start?: ReactNode; children?: ReactNode }) {
   const mission = useData(board.live.missions.of({ project, slug }));
-  const asks = (mission?.legs ?? []).filter((leg) => leg.state === "ask");
+  const asksIn = useResource(asksOf);
+  const open = useData(unsent);
+  const asks = mission ? asksIn(mission, open) : [];
   const prefix = useId();
   const active = useData(openQuestion);
   const panels = asks.map(({ leg, since, answered, text }) => ({
@@ -1359,14 +1364,15 @@ function BriefStrip({ project, slug, lead }: Key & { lead: string }) {
   const unfold = useRun(setBrief);
   const mission = useData(board.live.missions.of({ project, slug }));
   const says = useResource(answerSays);
+  const asksIn = useResource(asksOf);
   const unsentAsks = useData(unsent);
   if (open || !lead || !mission) return null;
 
   const total = mission.legs.filter((leg) => leg.state !== "cut").length;
   const done = mission.legs.filter((leg) => leg.state === "done").length;
   // an answered ask leaves the red count (it stays in the bar and on Asks, b-answered)
-  const asks = mission.legs.filter(
-    (leg) => leg.state === "ask" && !says.shown({ project, slug, ...leg }, unsentAsks),
+  const asks = asksIn(mission, unsentAsks).filter(
+    (leg) => !says.shown({ project, slug, ...leg }, unsentAsks),
   ).length;
   return (
     <Tip label="Open the brief" keys="brief" side="left">

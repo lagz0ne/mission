@@ -146,10 +146,11 @@ accounts.verify exits{value} faults{} reads{} writes{} calls{paseo.profiles.plac
 accounts.work exits{failed,read,refused} faults{} reads{} writes{} calls{accounts.inventory,accounts.work.from,accounts.work.name} uses{} needs{await} tables{} tree{accounts.inventory if .find if accounts.work.from fn(??(.find)) .filter(||(.some)) .map(accounts.work.name) catch} own{4} depth{3} reach{6} weight{45}
 accounts.work.from exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter(&&)} own{1} depth{1} reach{0} weight{1}
 accounts.work.name exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:(|| ||)} own{3} depth{1} reach{0} weight{3}
-board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{board.unsent.update} calls{board.api/ask.answer,paseo.chat.say} uses{board.answerSays} needs{await} tables{} tree{board.api/ask.answer if if(.update(.filter)) .update(.filter) paseo.chat.say if .update(.filter)} own{3} depth{4} reach{13} weight{73}
+board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{board.unsent.update} calls{board.answer.hold,board.api/ask.answer,paseo.chat.say} uses{board.askKey} needs{await,given} tables{} tree{board.answer.hold board.api/ask.answer && if || if(.update(.filter)) paseo.chat.say if(.update(.map(?:))) .update(.filter)} own{9} depth{4} reach{14} weight{79}
 board.answer.draft exits{value} faults{} reads{} writes{board.answerDrafts.update} calls{} uses{} needs{} tables{} tree{.update(.filter ?:)} own{2} depth{2} reach{0} weight{2}
-board.answer.fromDraft exits{failed,noted,refused,sent} faults{} reads{} writes{board.answerDrafts.update,board.answerSending.update} calls{board.answer.keep} uses{} needs{await} tables{} tree{.update board.answer.keep .finally(.update(.filter)) && if .update(?:(.filter))} own{4} depth{4} reach{15} weight{78}
-board.answer.keep exits{failed,noted,refused,sent} faults{} reads{} writes{board.kept.set} calls{board.answer} uses{} needs{await} tables{} tree{board.answer if} own{1} depth{4} reach{14} weight{74}
+board.answer.fromDraft exits{failed,noted,refused,sent} faults{} reads{} writes{board.answerDrafts.update,board.answerSending.update} calls{board.answer.keep} uses{} needs{await} tables{} tree{.update board.answer.keep .finally(.update(.filter)) && if .update(?:(.filter))} own{4} depth{4} reach{16} weight{84}
+board.answer.hold exits{value} faults{} reads{?,board.unsent.get} writes{board.unsent.update} calls{} uses{board.askKey} needs{given,tag:?} tables{} tree{.find .flatMap(.filter) .find ?? .update(.filter)} own{0} depth{2} reach{0} weight{0}
+board.answer.keep exits{failed,noted,refused,sent} faults{} reads{} writes{board.kept.set} calls{board.answer} uses{} needs{await} tables{} tree{board.answer if} own{1} depth{4} reach{15} weight{80}
 board.askFoot exits{value} faults{} reads{} writes{board.footAsked.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 board.askRetire exits{value} faults{} reads{} writes{board.retireAsked.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 board.askStop exits{value} faults{} reads{} writes{board.stopAsked.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -700,7 +701,7 @@ view src/board/asks-screen.tsx#AnswerTo reads{board.answerDrafts.get,board.answe
 view src/board/asks-screen.tsx#AnsweredMark reads{board.unsent.get} runs{}
 view src/board/asks-screen.tsx#Ask reads{board.unsent.get} runs{}
 view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
-view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{}
+view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,board.unsent.get,paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{}
 view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
 view src/board/doer-admin.tsx#DoerAsks reads{board.footAsked.get} runs{board.askFoot}
 view src/board/doer-admin.tsx#DoerFields reads{board.doerStartModel.get,paseo.chat.homes.get,paseo.chat.models.get} runs{board.pickDoerStartModel,engines.defaults.read,paseo.chat.models.load}
@@ -755,7 +756,7 @@ view src/chats/menu-groups.tsx#NewIn reads{} runs{board.freshNew}
 view src/chats/menu-groups.tsx#ProjectGroup reads{?,shell.folded.get} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
 view src/chats/menu-groups.tsx#ProjectName reads{?} runs{shell.foldGroup}
-view src/chats/mission-chat.tsx#AskBar reads{board.missions.of,chat.openQuestion.get} runs{}
+view src/chats/mission-chat.tsx#AskBar reads{board.missions.of,board.unsent.get,chat.openQuestion.get} runs{}
 view src/chats/mission-chat.tsx#AskLine reads{board.unsent.get} runs{}
 view src/chats/mission-chat.tsx#BackToLead reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.briefOpen.get,shell.chat.get} runs{}
@@ -774,7 +775,7 @@ view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#TermWait reads{paseo.live.workspaces.where,paseo.terminals.get} runs{}
 view src/chats/mission-chat.tsx#WaitLeg reads{board.unsent.get} runs{}
-view src/chats/mission-chat.tsx#Waits reads{board.missions.of} runs{}
+view src/chats/mission-chat.tsx#Waits reads{board.missions.of,board.unsent.get} runs{}
 view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.providers.get,paseo.new.scratchForm.get,paseo.new.unprovided.get} runs{harness.rows.read,paseo.new.default,paseo.new.pick,paseo.new.providers.load}
 view src/chats/place-panes.tsx#PlaceFrame reads{shell.panes.get} runs{}
 view src/chats/place-panes.tsx#PlaceMenu reads{shell.menu.get} runs{shell.setMenu}
@@ -1146,4 +1147,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{190}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3608}
-outside tests files{251} lines{59897}
+outside tests files{251} lines{59941}

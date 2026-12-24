@@ -3,10 +3,34 @@ import { z } from "zod/mini";
 
 import { say } from "@/paseo/feed";
 
-import { answerSays, unsent } from "./answered";
+import { type AskOf, unsent } from "./answered";
 import { board } from "./index";
+import { askKey } from "./list";
 
 // The human's answer to an ask: kept on the leg first, so it lasts; then told to the lead, if one runs.
+
+const missions = board.live.missions.where({});
+
+/**
+ * Holds an ask open in this tab, as its leg asked, with no error; says whether an earlier send held it. Before the note
+ * goes: the ledger then says answered, and may move the leg.
+ */
+const holdAsk = operation({
+  label: "board.answer.hold",
+  depends: { unsent: unsent.controller, keyOf: askKey, missions },
+  run: ({ unsent, keyOf, missions }, { input }: { input: AskOf }) => {
+    const key = keyOf(input);
+    const before = unsent.get().find((one) => one.key === key);
+    const now = missions
+      .get()
+      .flatMap((one) => one.legs.filter((leg) => keyOf({ ...one, ...leg }) === key))
+      .find((leg) => leg.state === "ask");
+
+    const held = { key, asked: now ?? before?.asked };
+    unsent.update((all) => [...all.filter((one) => one.key !== key), held]);
+    return !!before;
+  },
+});
 
 /**
  * Keeps the answer on its leg as `mission note` would, then sends it to the mission's lead (`agent`,
@@ -26,30 +50,34 @@ export const answer = operation({
     note: board.api["ask.answer"],
     say,
     unsent: unsent.controller,
-    says: answerSays,
+    keyOf: askKey,
+    hold: holdAsk,
   },
-  run: async ({ note, say, unsent, says }, { input }) => {
+  run: async ({ note, say, unsent, keyOf, hold }, { input }) => {
     const { agent, since: _since, ...ask } = input;
+    // answered once it reached where it goes: the leg for the next lead, or the lead; until then this tab keeps it
+    // open, and a send that failed keeps its box and why
+    const key = keyOf(input);
+    const again = hold.run({ input });
     const kept = await note.run({ input: ask });
-    if (kept.kind === "refused") return kept;
+    // refused, it is as it was: open here only when an earlier send failed
+    if (kept.kind === "refused" && again) return kept;
 
-    // answered once it reached where it goes: the leg for the next lead, or the lead; until the lead has it, this tab
-    // keeps it open (the ledger already says answered), and a send that failed keeps its box
-    const key = says.key(input);
-    if (agent === "") {
-      unsent.update((all) => all.filter((one) => one !== key));
+    if (kept.kind === "refused" || agent === "") {
+      unsent.update((all) => all.filter((one) => one.key !== key));
       return kept;
     }
-
-    unsent.update((all) => [...all.filter((one) => one !== key), key]);
 
     // the words the lead reads: the leg it answers, and that the ledger has it already
     const text = `Answer to ask ${input.leg} (on the leg as a human: note): ${input.text.trim()}`;
     // Pictures beside the chat draft belong to that draft, even when this answer goes to the same lead.
     const sent = await say.run({ input: { agent, text, images: [] } });
-    if (sent.kind === "failed") return sent;
+    if (sent.kind === "failed") {
+      unsent.update((all) => all.map((one) => (one.key === key ? { ...one, failed: sent } : one)));
+      return sent;
+    }
 
-    unsent.update((all) => all.filter((one) => one !== key));
+    unsent.update((all) => all.filter((one) => one.key !== key));
     return { kind: "sent" } as const;
   },
 });

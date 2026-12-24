@@ -188,6 +188,54 @@ test("answered, then a send of it fails: it waits on you again, red in the menu"
   await close();
 });
 
+test("an answer moves the leg back to its doer, then its send fails: the ask stays in each place, says why, and goes once it is sent", async () => {
+  const given = {
+    missions: [
+      mission("app", [leg("logo", "ask", "Which logo?"), leg("build", "now")]),
+      mission("calm", [leg("tone", "now")]),
+    ],
+    leads: { app: "idle", calm: "idle" },
+    brief: "first" as const,
+    answerMoves: "Make the logo",
+  };
+  const { element, router, write, answers, close } = await openMission("/m/mission/app", given);
+  const row = () => element.querySelector("[aria-label='Missions menu'] [data-lead-of='app']");
+  const blocker = () => element.querySelector("section[aria-label='Blockers'] [data-ask='logo']");
+  const send = async (within: ParentNode, text: string) => {
+    const box = one<HTMLTextAreaElement>(within, "textarea");
+    box.value = text;
+    await act(async () => box.form?.requestSubmit());
+  };
+  await expect.poll(blocker, { timeout: 10_000 }).not.toBeNull();
+
+  // a text that ends "unsent" fails, as a lead out of reach; the leg is with its doer by then
+  await send(one(element, "section[aria-label='Blockers']"), "The round one, unsent");
+  const state = () => write.get().find((m) => m.slug === "app")?.legs[0]?.state;
+  await expect.poll(state).toBe("now");
+  await expect.poll(() => blocker()?.textContent).toContain("On the leg; not sent");
+  expect(blocker()?.textContent).toContain("Which logo?");
+  expect(one<HTMLTextAreaElement>(blocker() ?? element, "textarea").value).toBe(
+    "The round one, unsent",
+  );
+  // over the composer and in the menu it waits on the human too
+  expect(element.querySelector("[data-ask-bar] [data-ask='logo'] button")?.textContent).toBe(
+    "logo waits on you · Answer",
+  );
+  expect(row()?.className).toContain("text-signal-text");
+
+  // on Asks, a screen opened after the send failed: the same ask, and why
+  await act(async () => router.navigate({ to: "/asks" }));
+  const ask = () => element.querySelector("[data-ask='mission/app logo']");
+  await expect.poll(() => ask()?.textContent).toContain("On the leg; not sent");
+
+  // the second try goes: the ask leaves
+  await send(ask() ?? element, "The round one");
+  await expect.poll(ask).toBeNull();
+  expect(answers).toEqual(["logo: The round one, unsent", "logo: The round one"]);
+
+  await close();
+});
+
 test("no ask: no bar over the composer", async () => {
   const { element, close } = await openMission("/m/mission/calm", {
     missions: [mission("calm", [leg("build", "now")])],

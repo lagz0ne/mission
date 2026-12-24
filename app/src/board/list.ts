@@ -1,11 +1,34 @@
 import { resource, tag } from "@tinkered/core";
 
+import { type AskOf, type Unsent, unsent } from "./answered";
+import type { Mission } from "./contract";
 import { board } from "./index";
 
 // What the Missions list reads: the keys of the missions in their bands, as one string. A row reads
 // its own mission, so a change to one mission draws that row again and not the list.
 
 const all = board.live.missions.where({});
+
+/** An ask's key in unsent, as the menu's rule reads it too (answerSays). */
+export const askKey = resource({
+  label: "board.askKey",
+  factory: () => (ask: AskOf) => `${ask.project}/${ask.slug} ${ask.leg} ${ask.since}`,
+});
+
+/**
+ * A mission's asks, in road order: its legs in state ask, and each one this tab still holds (unsent) whose answer moved
+ * the leg back to its doer ("now"), as it asked. An ask's key starts with its mission and its leg.
+ */
+export const asksOf = resource({
+  label: "board.asksOf",
+  factory: () => (mission: Mission, open: readonly Unsent[]) =>
+    mission.legs.flatMap((leg) => {
+      if (leg.state === "ask") return leg;
+
+      const ask = `${mission.project}/${mission.slug} ${leg.leg} `;
+      return (leg.state === "now" && open.find((one) => one.key.startsWith(ask))?.asked) || [];
+    }),
+});
 
 /** The band a mission sits in: what waits on the human, what moves, and what is quiet. */
 const bandOf = { ask: "asks", now: "moving", next: "quiet", done: "quiet", cut: "quiet" } as const;
@@ -23,8 +46,8 @@ const shown = tag<string>({ label: "board.shown" });
 export const order = resource({
   label: "board.order",
   config: { project: shown.required },
-  depends: { rows: all, state: board.live.status(all) },
-  factory: ({ rows, state }, { config }) => {
+  depends: { rows: all, state: board.live.status(all), open: unsent, asks: asksOf },
+  factory: ({ rows, state, open, asks }, { config }) => {
     const now = state.get()?.status;
     if (now === "fault") return "fault";
     if (now !== "ready") return "loading";
@@ -35,7 +58,8 @@ export const order = resource({
     const projects = [...new Set(sorted.map((one) => one.project))].sort();
     const lines = bands.flatMap((band) =>
       sorted
-        .filter((one) => bandOf[one.state] === band)
+        // an ask this tab could not send still waits here, though its leg moved on
+        .filter((one) => (asks(one, open).length > 0 ? "asks" : bandOf[one.state]) === band)
         .filter((one) => config.project === "all" || one.project === config.project)
         .map((one) => `${band} ${one.project} ${one.slug}`),
     );

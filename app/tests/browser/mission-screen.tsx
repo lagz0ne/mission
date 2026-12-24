@@ -244,6 +244,8 @@ export async function openMission(
     answerHold?: { held: Promise<void> };
     /** An answer to an ask is refused with these words (ask.answer); none: it is noted. */
     answerRefuses?: string;
+    /** An answer moves its leg back to its doer ("now", its task), as the ledger does for a leg a doer holds. */
+    answerMoves?: string;
     /** The modes the leads' provider takes, as the daemon lists them (availableModes); none given: not said. */
     leadModes?: { id: string; label: string }[];
     /** The provider the leads run on (a profile: "claude-work"); none given: the lead's own. */
@@ -429,7 +431,11 @@ export async function openMission(
             write.set({
               ...one,
               legs: one.legs.map((l) =>
-                l.leg === input.leg && l.state === "ask" ? { ...l, answered: answeredAt } : l,
+                l.leg !== input.leg || l.state !== "ask"
+                  ? l
+                  : given.answerMoves
+                    ? leg(l.leg, "now", given.answerMoves, { since: answeredAt })
+                    : { ...l, answered: answeredAt },
               ),
             });
           }

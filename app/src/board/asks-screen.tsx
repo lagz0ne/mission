@@ -13,12 +13,12 @@ import { leadOf } from "@/paseo/lead-of";
 import { Permits } from "@/paseo/permits";
 import { TopBar } from "@/shell/top-bar";
 
-import { answerSays, unsent } from "./answered";
 import { answerAndKeep, keptAnswers } from "./answer-kept";
+import { answerSays, unsent } from "./answered";
 import { AnswerSaid, AskText } from "./ask-view";
 import { answerMax, type Leg } from "./contract";
 import { board } from "./index";
-import { order } from "./list";
+import { askKey, asksOf, order } from "./list";
 import { Age } from "./mission-row";
 import { LegIcon } from "./road";
 
@@ -136,7 +136,11 @@ export function Answer(props: { ask: AskOf; agent: string }) {
 /** Answer's body, for one ask: the run it sends, what it kept, and the box. */
 function AnswerTo({ ask, agent }: { ask: AskOf; agent: string }) {
   const says = useResource(answerSays);
-  const done = says.shown(ask, useData(unsent));
+  const open = useData(unsent);
+  const done = says.shown(ask, open);
+  const keyOf = useResource(askKey);
+  // what the last send came to when it failed, from whichever box it went
+  const [failed] = open.flatMap((one) => (one.key === keyOf(ask) && one.failed) || []);
   const { answered: _at, ...to } = ask;
   const send = useRun(answerFromDraft);
   const type = useRun(draftAnswer);
@@ -162,7 +166,7 @@ function AnswerTo({ ask, agent }: { ask: AskOf; agent: string }) {
         onType={(text) => type.run({ input: { key, text } })}
         placeholder={done ? "Answer again" : agent ? "Answer" : "Answer, for its next lead"}
         pending={sending || send.status === "pending"}
-        done={send.data}
+        done={failed ?? send.data}
         onSend={(typed) => send.run({ input: { ...to, text: typed.trim(), agent, typed } })}
       />
     </>
@@ -316,10 +320,12 @@ const MissionAsks = memo(function MissionAsks({
     leads.same,
   );
   const lead = pick.kind === "one" ? pick.lead.agent.id : "";
+  const asks = useResource(asksOf);
+  const open = useData(unsent);
 
-  return (mission?.legs ?? [])
-    .filter((leg) => leg.state === "ask")
-    .map((leg) => <Ask key={leg.leg} project={project} slug={slug} leg={leg} lead={lead} />);
+  return (mission ? asks(mission, open) : []).map((leg) => (
+    <Ask key={leg.leg} project={project} slug={slug} leg={leg} lead={lead} />
+  ));
 });
 
 /** An agent that waits on a permission: its name, to its chat, and each permission with its answers. */
