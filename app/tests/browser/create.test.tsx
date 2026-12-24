@@ -2020,3 +2020,55 @@ test("every submitted field survives reopening before a refusal and a second Sta
     }
   }
 });
+
+for (const path of ["another project", "Put it away"]) {
+  test(path + " never hands a refused mission's scratch chat to the next lead", async () => {
+    const { server, tab, element, page, fake, router } = await mount();
+    const slug = "held-private";
+    daemonCalls.length = 0;
+    const field = (name: string) => form()?.querySelector<HTMLElement>(`[name="${name}"]`);
+    try {
+      const source = lead("source");
+      source.agent.labels = { purpose: "scratch" };
+      fake.tell({ kind: "upsert", entry: source });
+      tab.controller(newFrom).set("lead-source");
+      await tab.run(pickNewFor, { input: "zeta" });
+      await open(element);
+      await expect.poll(() => form()?.querySelector("select")?.value).toBe("zeta");
+      await click(form()?.querySelector('input[value="main"]'));
+      await userEvent.fill(field("slug") ?? document.body, slug);
+      await userEvent.fill(field("goal") ?? document.body, "Private chat");
+      await click(button("Start"));
+      await expect.poll(() => held.has(slug)).toBe(true);
+      held.get(slug)?.({ kind: "ran", code: 1, out: "", err: "mission: unknown project: zeta" });
+      await expect.poll(() => tab.controller(making).get()?.failed).toBe(true);
+      if (path === "another project") {
+        await closeDialog();
+        await tab.run(pickNewFor, { input: "mission" });
+        await open(element);
+      } else {
+        await click(button("Put it away"));
+      }
+      await expect.poll(() => button("Start")?.disabled).toBe(false);
+      const box = form();
+      if (!box) throw new Error("Missing new mission form");
+      const before = Object.fromEntries(new FormData(box));
+      await userEvent.selectOptions(field("project") ?? document.body, "mission");
+      await fill(form(), "public", "A different goal");
+      await expect.poll(steps).toContain("lead waiting");
+      fake.tell({ kind: "upsert", entry: lead("public") });
+      server.controller(missions).set(row("public"));
+      await expect.poll(() => router.state.location.pathname).toBe("/m/mission/public");
+      await dialogGone();
+      expect(asked.at(-1)).toBe('new mission/public "A different goal"');
+      expect(daemonCalls).toEqual([]);
+      expect(before).toMatchObject({ from: "", slug: "", goal: "", where: "worktree" });
+    } finally {
+      held.delete(slug);
+      await act(async () => page.unmount());
+      element.remove();
+      await tab.close();
+      await server.close();
+    }
+  });
+}

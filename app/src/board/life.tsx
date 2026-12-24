@@ -60,6 +60,7 @@ import {
   makeSteps,
   keepNewDraft,
   newDraft,
+  newForm,
   checkLead,
   doerCommand,
   leastBusy,
@@ -1369,6 +1370,7 @@ export function NewMission() {
   const open = useData(newOpen);
   const set = useRun(setNewOpen);
   const pickHost = useRun(pickNewHost);
+  const formKey = useData(newForm);
   const selected = useData(newHost);
   const automatic = useData(projectList, (list) => (list.least ? leastBusy : undefined));
   const unavailable = useData(
@@ -1484,6 +1486,7 @@ export function NewMission() {
               <NewProject />
             </Suspense>
             <form
+              key={formKey}
               id="new-mission"
               className="flex flex-col gap-4"
               onSubmit={(event) => {

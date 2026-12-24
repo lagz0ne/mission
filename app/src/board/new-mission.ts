@@ -125,6 +125,36 @@ export const pickNewHost = operation({
   },
 });
 
+const mission = z.object({ project: z.string(), slug: z.string() });
+
+/** Remount the uncontrolled form when the human discards a submission. */
+export const newForm = data({ label: "board.newForm", initial: 0 });
+
+export const letGo = operation({
+  label: "board.letGo",
+  input: mission,
+  depends: {
+    making: making.controller,
+    draft: newDraft.controller,
+    from: newFrom.controller,
+    host: newHost.controller,
+    form: newForm.controller,
+    project: newFor.controller,
+  },
+  run: ({ making, draft, from, host, form, project }, { input }) => {
+    const now = making.get();
+    if (now?.failed && now.project === input.project && now.slug === input.slug) {
+      making.set(null);
+      draft.set({ from: "", slug: "", goal: null });
+      project.set("");
+      from.set("");
+      host.set("");
+      form.update((key) => key + 1);
+    }
+    return input;
+  },
+});
+
 /**
  * Opens or shuts the New mission dialog, as the dialog asks; it opens blank, unless a new mission is on its way or
  * failed (put away, it goes). A failure after the mission was ready stays too: what happened is kept and shown. Shut,
@@ -134,18 +164,26 @@ export const setNewOpen = operation({
   label: "board.setNewOpen",
   input: z.boolean(),
   depends: {
+    letGo,
     open: newOpen.controller,
     making: making.controller,
     newFor: newFor.controller,
     newFrom: newFrom.controller,
     host: newHost.controller,
   },
-  run: ({ open, making, newFor, newFrom, host }, { input }) => {
+  run: ({ open, making, newFor, newFrom, host, letGo }, { input }) => {
     open.set(input);
     const now = making.get();
     const restore = () => {
       if (!input || !now?.submitted || now.step === "ready") return "";
-      if (!newFor.get()) newFor.set(now.project);
+      const project = newFor.get();
+      // Another project's + can leave a refused form, never a pending or uncertain start.
+      if (project && project !== now.project && now.failed && !now.pick && !now.finish) {
+        letGo.run({ input: { project: now.project, slug: now.slug } });
+        newFor.set(project);
+        return "";
+      }
+      newFor.set(now.project);
       if (now.submitted.from) newFrom.set(now.submitted.from);
       return now.submitted.host;
     };
@@ -156,12 +194,13 @@ export const setNewOpen = operation({
       newFrom.set("");
     }
 
-    if (input && now?.step === "ready" && !now.failed) making.set(null);
+    if (input && now?.step === "ready" && !now.failed) {
+      making.set(null);
+      newFrom.set("");
+    }
     return input;
   },
 });
-
-const mission = z.object({ project: z.string(), slug: z.string() });
 
 /**
  * The dialog's Doer, on: its fields as the form has them: provider, and model, effort and mode as picked (none or "":
@@ -1214,18 +1253,6 @@ export const openAnyway = operation({
     open.set(false);
     newFor.set("");
     go(`/m/${input.project}/${input.slug}`);
-    return input;
-  },
-});
-
-/** Puts away the mission being made, as it is: a failure the human has read. The create, if it goes on, is let go. */
-export const letGo = operation({
-  label: "board.letGo",
-  input: mission,
-  depends: { making: making.controller },
-  run: ({ making }, { input }) => {
-    const now = making.get();
-    if (now && now.project === input.project && now.slug === input.slug) making.set(null);
     return input;
   },
 });
