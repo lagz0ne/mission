@@ -3,6 +3,7 @@ import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
+import { tokenOff } from "@/paseo/account-add.server";
 import type { HarnessRead, HarnessSaved } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
@@ -110,7 +111,12 @@ const patchInto = (one: Daemon, patch: Record<string, Provider>) => {
 };
 
 /** This server and box online, lab offline; each call goes to its own daemon. */
-async function servers(home = daemon(), box = daemon({ used: ["claude"] }), signed = true) {
+async function servers(
+  home = daemon(),
+  box = daemon({ used: ["claude"] }),
+  signed = true,
+  usage = () => Promise.resolve(),
+) {
   const calls: { method: string; server?: string; args: readonly unknown[] }[] = [];
   const hosts = {
     hosts: [
@@ -119,13 +125,16 @@ async function servers(home = daemon(), box = daemon({ used: ["claude"] }), sign
     ],
   };
   const reads: Record<string, (one: Daemon) => unknown> = {
-    getLastServerInfoMessage: () => ({ serverId: "home" }),
+    getLastServerInfoMessage: (one) => ({ serverId: one === home ? "home" : "srv_box" }),
     listHosts: () => hosts,
     getProvidersSnapshot: snapshotOf,
     getDaemonConfig: (one) => ({ config: { providers: structuredClone(one.memory) } }),
-    listProviderUsage: (one) => ({
-      providers: (one.used ?? []).map((providerId) => ({ providerId, status: "available" })),
-    }),
+    listProviderUsage: async (one) => {
+      if (one === home) await usage();
+      return {
+        providers: (one.used ?? []).map((providerId) => ({ providerId, status: "available" })),
+      };
+    },
     fetchAgents: (one) => ({
       entries: (one.leads ?? []).map((provider, at) => ({
         agent: { id: "lead" + at, provider, labels: { role: "lead" } },
@@ -680,6 +689,47 @@ test("a lead blocks a turn off only where its provider is on that harness: a pro
       why: "Gemini has leads on box: move them first",
     });
   } finally {
+    await scope.close();
+  }
+});
+
+test("a token taken off a server while a compact save waits for another server stays off, and the compact is kept", async () => {
+  const box = daemon({ used: ["claude"] });
+  const env = { ...box.memory.work?.env, CLAUDE_CODE_OAUTH_TOKEN: "tok-1" };
+  box.memory.work = { ...box.memory.work, env };
+  box.disk = structuredClone(box.memory);
+  const asked = Promise.withResolvers<void>();
+  const slow = Promise.withResolvers<void>();
+  const { scope } = await servers(daemon(), box, true, () => {
+    asked.resolve();
+    return slow.promise;
+  });
+
+  try {
+    const place = { server: "srv_box", at: "srv_box", name: "box", id: "work" };
+    const set = structuredClone(box.memory.work);
+    const compact = {
+      kind: "compact",
+      harness: "claude",
+      off: false,
+      window: 300_000,
+      pct: 70,
+    } as const;
+    const saving = scope.run(harnessSet, { input: compact });
+    await asked.promise;
+    const off = await scope.run(tokenOff, {
+      input: { place: { ...place, set }, secret: "tok-1" },
+    });
+    slow.resolve();
+
+    expect(off).toEqual({ kind: "off" });
+    expect(states(await saving)).toEqual(["set", "set", "offline"]);
+    expect(onDisk(box, "work").env).toMatchObject({
+      CLAUDE_CODE_OAUTH_TOKEN: "",
+      CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "70",
+    });
+  } finally {
+    slow.resolve();
     await scope.close();
   }
 });

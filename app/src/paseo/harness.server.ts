@@ -14,6 +14,7 @@ import {
 } from "./account-contract";
 import { accountLogin, leadInventory } from "./accounts.server";
 import { link } from "./bridge.server";
+import { configTurn } from "./config-turn.server";
 import { paseoApi } from "./contract";
 import { settingsSaid, signedIn, snapshotSaid } from "./profile-cli.server";
 import { hostsSaid } from "./profiles.server";
@@ -688,20 +689,27 @@ const keptOf = operation({
 /** One server's write: the patch, then a read back. */
 const writeServer = operation({
   label: "harness.write",
-  depends: { link, patchOf, keptOf },
+  depends: { link, turn: configTurn, patchOf, keptOf },
   run: async (
-    { link, patchOf, keptOf },
+    { link, turn, patchOf, keptOf },
     { input: { change, seen } }: { input: { change: HarnessChange; seen: Seen } },
   ): Promise<HarnessSaid> => {
     const { server, name, read } = seen;
     if (!read) return { server, name, state: "offline", why: "" };
 
     const at = seen.home ? undefined : server;
-    const patch = patchOf.run({ input: { change, read } });
+    const configOf = async () =>
+      settingsSaid.parse(await link.call("getDaemonConfig", [], at)).config;
     try {
-      await link.call("patchDaemonConfig", [{ providers: patch }], at);
-      // the daemon says nothing of what it kept: read it back
-      const after = settingsSaid.parse(await link.call("getDaemonConfig", [], at)).config;
+      const { patch, after } = await turn.run(at, async () => {
+        // the first read waited for every server: the config can be another one now
+        const patch = patchOf.run({
+          input: { change, read: { ...read, config: await configOf() } },
+        });
+        await link.call("patchDaemonConfig", [{ providers: patch }], at);
+        // the daemon says nothing of what it kept: read it back
+        return { patch, after: await configOf() };
+      });
       return keptOf.run({ input: { patch, config: after } })
         ? { server, name, state: "set", why: "" }
         : { server, name, state: "failed", why: "Paseo did not keep the change" };

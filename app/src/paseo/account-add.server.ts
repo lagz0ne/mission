@@ -16,6 +16,7 @@ import {
 import type { AccountAdd, AccountAdded, AccountAddedOn } from "./account-contract";
 import { liveAgents, type Provider, type Settings } from "./accounts.server";
 import { link } from "./bridge.server";
+import { configTurn } from "./config-turn.server";
 import { paseoApi, type ProfileTokenSaved } from "./contract";
 import { fsModule, jsonOf, textOf } from "./own.server";
 import { settingsSaid } from "./profile-cli.server";
@@ -247,9 +248,9 @@ export const folderOff = operation({
  */
 export const tokenOff = operation({
   label: "accounts.add.move",
-  depends: { link, routeOk, offPatch, folderOff },
+  depends: { link, turn: configTurn, routeOk, offPatch, folderOff },
   run: async (
-    { link, routeOk, offPatch, folderOff },
+    { link, turn, routeOk, offPatch, folderOff },
     { input: { place, secret } }: { input: { place: TokenPlace; secret: string } },
   ): Promise<{ kind: "off" } | { kind: "failed"; error: string }> => {
     try {
@@ -259,16 +260,18 @@ export const tokenOff = operation({
 
       if (await folderOff.run({ input: { place, secret } })) return { kind: "off" };
 
-      const said = settingsSaid.parse(await link.call("getDaemonConfig", [], place.at));
-      const set = said.config.providers?.[place.id];
-      // the profile left, or got a newer token since the guard read it: nothing of the old one to take off
-      const old = place.set.env?.CLAUDE_CODE_OAUTH_TOKEN;
-      if (!set || set.env?.CLAUDE_CODE_OAUTH_TOKEN !== old) return { kind: "off" };
+      await turn.run(place.at, async () => {
+        const said = settingsSaid.parse(await link.call("getDaemonConfig", [], place.at));
+        const set = said.config.providers?.[place.id];
+        // the profile left, or got a newer token since the guard read it: nothing of the old one to take off
+        const old = place.set.env?.CLAUDE_CODE_OAUTH_TOKEN;
+        if (!set || set.env?.CLAUDE_CODE_OAUTH_TOKEN !== old) return;
 
-      const patch = offPatch.run({ input: { ...place, set } });
-      if (patch) {
-        await link.call("patchDaemonConfig", [{ providers: { [place.id]: patch } }], place.at);
-      }
+        const patch = offPatch.run({ input: { ...place, set } });
+        if (patch) {
+          await link.call("patchDaemonConfig", [{ providers: { [place.id]: patch } }], place.at);
+        }
+      });
       return { kind: "off" };
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
