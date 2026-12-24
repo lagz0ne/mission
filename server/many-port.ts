@@ -99,7 +99,7 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
       return p.run(req).then(made(agentsAt, p, (id: string) => id));
     },
     // the daemon that holds the workspace it was sent to; none named, or none that lists it: the home
-    creation: async (key, workspace) => { const p = workspace ? await spaceAt(workspace) : home; if (!p.creation) throw new Error("this daemon does not say what became of a creation"); return p.creation(key, workspace); },
+    creation: async (key, workspace) => { const p = workspace ? await spaceAt(workspace) : home; return p.creation ? p.creation(key, workspace) : null; },
     send: async (id, text, how) => (await agentAt(id)).send(id, text, how),
     updateAgent: async (id, change) => (await agentAt(id)).updateAgent(id, change),
     setAgentMetadata: async (id, metadata) => (await agentAt(id)).setAgentMetadata(id, metadata),

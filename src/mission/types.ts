@@ -319,8 +319,8 @@ export interface PaseoPort {
   queued?(agentId: string): Promise<boolean>;
   /** whether a message with this id is in the agent's queue or the tail of its timeline (a resume's evidence) */
   messageSeen?(agentId: string, messageId: string, since?: string): Promise<boolean>;
-  /** what the daemon says of the agent creation with this key; null: it knows none (yet). workspace: where it was sent: a
-   *  port of several daemons asks the one that holds it */
+  /** what the daemon says of the agent creation with this key; null: it knows none (yet), or surely keeps none (an
+   *  older Paseo). It throws when it cannot be read. workspace: where it was sent: a port of several daemons asks the one that holds it */
   creation?(key: string, workspace?: string): Promise<Creation | null>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;

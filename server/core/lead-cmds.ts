@@ -112,7 +112,8 @@ async function taken(c: Ctx, P: PaseoPort, m: Mission, me = ""): Promise<boolean
   if (far.length > 0) return true;
   // before the leads are read: a launch that is known now may have its lead in that list
   const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
-  if ((await launch.settle(P)) !== "free") die(launch.message);
+  const at = await launch.settle(P);
+  if (at !== "free") die(launch.refusal(at));
   const j = (await leadsOf(P, m)).filter((a) => a.status !== "closed" && a.id !== me);
   if (j.length === 0) return false;
   const names = new Map((await P.workspaces("ls")).map((w) => [w.id, w.name]));
@@ -567,7 +568,8 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   const asked = first(c, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m), mine = asked.there() || launch.pending() ? await lock(c, m) : null;
   try {
   // before the leads are read: a launch that is known now may have its lead in that list
-  if ((await launch.settle(P)) !== "free") { if (a.includes(RISK)) await release(c, P, m); else die(`${launch.message}. Or retire it with that risk: mission retire ${m.p}/${m.s} ${RISK}`); }
+  const at = await launch.settle(P);
+  if (at !== "free") { if (a.includes(RISK)) await release(c, P, m); else die(launch.refusal(at, true)); }
   const leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
   const dirty = dirtyOf(c, m, ids), f = lfile(c, m);
@@ -649,7 +651,8 @@ export async function cmdReporter(c: Ctx, a: string[]): Promise<void> {
   const free = await flock(join(dir, ".reporter.lock"), 30, () => die(`${m.p}/reporter is busy. Try again in a minute.`));
   try {
     const P = await c.paseo(), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
-    if ((await launch.settle(P)) !== "free") die(launch.message);
+    const at = await launch.settle(P, "all");
+    if (at !== "free") die(launch.refusal(at));
     const reuse = existingReporter(await P.agents("all"), m.p, die);
     mkdirSync(hand, { recursive: true });
     if (!existsSync(`${hand}/README.md`)) writeFileSync(`${hand}/README.md`, REPORTER_README + "\n");

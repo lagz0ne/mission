@@ -192,6 +192,9 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     send: (id, text, how) => as("Failed to send message", async () => (await c.sendAgentMessage(id, text, { sourceAgentId: how.from || undefined, activeTurnBehavior: how.interrupt ? "interrupt" : how.steer ? "steer" : "queue", ...(how.messageId ? { messageId: how.messageId } : {}) })) ?? {}),
     // a read: with no subscription the daemon only says what it has on disk of this creation
     creation: (key) => as("Failed to read the creation", async () => {
+      // an older daemon surely keeps no record of one
+      const info = c.getLastServerInfoMessage?.();
+      if (info && info.features?.creationLifecycle !== true) return null;
       const r = await c.sendCorrelatedSessionRequest({ message: { type: "creation.subscribe.request", kind: "agent", idempotencyKey: key, subscribe: false }, responseType: "creation.subscribe.response", timeout: 15_000 });
       // it was made, and its agent was removed since: nothing is being made any more
       if (r.error && /no longer exists/i.test(r.error)) return { phase: "completed", agentId: null, error: String(r.error), failedStage: null, outcomeUnknown: false };

@@ -164,7 +164,8 @@ export const taken = operation({
     const P = await d.paseo.get().open();
     // before the leads are read: a launch that is known now may have its lead in that list
     const launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m);
-    if ((await launch.settle(P)) !== "free") throw new Die(launch.message);
+    const at = await launch.settle(P);
+    if (at !== "free") throw new Die(launch.refusal(at));
     const j = (await d.leadsOf.run({ input: m })).filter((a) => a.status !== "closed" && a.id !== me);
     if (j.length === 0) return false;
     const names = new Map((await P.workspaces("ls")).map((w) => [w.id, w.name]));
@@ -1433,8 +1434,9 @@ export const cmdRetire = operation({
     const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), mine = asked.there() || launch.pending() ? await d.lock.run({ input: m }) : null;
     try {
     // before the leads are read, and before an archive makes one invisible: a late registration may be in that list
-    if ((await launch.settle(P)) !== "free") {
-      if (!a.includes(RISK)) throw new Die(`${launch.message}. Or retire it with that risk: mission retire ${m.p}/${m.s} ${RISK}`);
+    const at = await launch.settle(P);
+    if (at !== "free") {
+      if (!a.includes(RISK)) throw new Die(launch.refusal(at, true));
       await d.releaseLaunch.run({ input: m });
     }
     const leads = await d.leadsOf.run({ input: m }), ids = leads.map((l) => l.id);
@@ -1584,7 +1586,8 @@ export const cmdReporter = operation({
     try {
       const P = await d.paseo.get().open();
       const launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m);
-      if ((await launch.settle(P)) !== "free") throw new Die(launch.message);
+      const at = await launch.settle(P, "all");
+      if (at !== "free") throw new Die(launch.refusal(at));
       const reuse = existingReporter(await P.agents("all"), m.p, message => { throw new Die(message); });
       h.mkdir(hand);
       if (!h.exists(`${hand}/README.md`)) h.write(`${hand}/README.md`, REPORTER_README + "\n");

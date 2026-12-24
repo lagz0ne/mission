@@ -649,6 +649,52 @@ for (const core of ["run", "plugin"] as const) {
     } finally { w.end(); }
   }, 30000);
 
+  for (const said of ["completed", "nothing"]) test(`home launch: ${core} counts a lead listed only in the background, when the daemon says ${said}`, async () => {
+    const w = await world("home", "claude");
+    try {
+      w.delay("lost");
+      expect((await on(w, core, "start", "gamma/pin")).code).toBe(1);
+      w.delay();
+      if (said === "completed") w.creations[w.launch()] = { ...madeNone, phase: "completed", failedStage: null, error: null };
+      const st = loadState(w.homeState + ".delayed"), lead = st.agents[0]!;
+      lead.background = true;
+      writeFileSync(w.homeState, JSON.stringify(st));
+      utimesSync(waits(w), 1, 1);
+      const risk = "--accept-late-risk";
+      for (const argv of [["start", "gamma/pin"], launchArgs("new"), ["retire", "gamma/pin"], ["retire", "gamma/pin", risk], ["lead", "release", "gamma/pin", risk]]) {
+        const r = await on(w, core, ...argv);
+        expect(r.code, r.out).toBe(1);
+        expect(r.out).toContain(`${lead.id.slice(0, 7)}, among Paseo's background agents`);
+        expect(existsSync(waits(w))).toBe(true);
+      }
+      expect(w.runs(w.homeState)).toBe(1);
+      // the way out it names: once that lead is archived, a launch the daemon is done with is free
+      lead.archivedAt = "2026-12-22T11:00:00Z";
+      writeFileSync(w.homeState, JSON.stringify(st));
+      const r = await on(w, core, ...(said === "completed" ? ["start", "gamma/pin"] : ["lead", "release", "gamma/pin", risk]));
+      expect(r.code, r.out).toBe(0);
+    } finally { w.end(); }
+  }, 30000);
+
+  test(`lead release: ${core} refuses while the daemon cannot be asked, and says so`, async () => {
+    const w = await world("home", "claude");
+    try {
+      w.refuse("dispatched");
+      expect((await on(w, core, "start", "gamma/pin")).code).toBe(1);
+      utimesSync(waits(w), 1, 1);
+      w.onAsk(() => { throw Error("the line is down"); });
+      for (const argv of [["lead", "release", "gamma/pin"], ["retire", "gamma/pin"]]) {
+        const no = await on(w, core, ...argv, "--accept-late-risk");
+        expect(no.code, no.out).toBe(1);
+        expect(no.out).toContain("its daemon could not be asked what became of it (the line is down)");
+        expect(existsSync(waits(w))).toBe(true);
+      }
+      expect(w.ledger("pin")).not.toContain("decided:");
+      w.onAsk(() => {});
+      expect((await on(w, core, "lead", "release", "gamma/pin", "--accept-late-risk")).code).toBe(0);
+    } finally { w.end(); }
+  }, 30000);
+
   test(`lead release: ${core} gives up a launch that stays unknown on the human's word alone, with the risk named`, async () => {
     const w = await world("home", "claude");
     try {
@@ -722,4 +768,14 @@ test("a lead's launch goes with its key only to a daemon that keeps it, and an o
     expect(await p.run({ workspace: "w1", provider: "claude", title: "t", labels: { role: "lead" }, prompt: "p", once: "key-1" })).toBe("a1");
     expect(sent.idempotencyKey).toBe(creationLifecycle ? "key-1" : undefined);
   }
+});
+
+test("a daemon that surely has no creation record says none, and one that fails to answer is a failure", async () => {
+  let asked = 0;
+  const client = (features: Record<string, boolean>) => portOn({ getLastServerInfoMessage: () => ({ features }), sendCorrelatedSessionRequest: async () => { asked++; throw Error("no answer in 15 s"); } });
+  expect(await client({}).creation!("k")).toBeNull();
+  expect(asked).toBe(0);
+  await expect(client({ creationLifecycle: true }).creation!("k")).rejects.toThrow("no answer in 15 s");
+  const bare = { agents: async () => [], workspaces: async () => [] } as unknown as Parameters<typeof manyPort>[0];
+  expect(await manyPort(bare, []).port.creation!("k")).toBeNull();
 });

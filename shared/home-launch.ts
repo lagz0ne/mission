@@ -39,9 +39,12 @@ interface Registration {
   labels: Record<string, string>;
 }
 
+type View = "ls" | "all";
+/** What became of a launch (settle says what each word means). */
+type Settled = "free" | "runs" | "unknown" | { unread: string } | { there: string };
 /** What settling a launch asks of Paseo. creation: what the daemon that holds the workspace says of a creation by its key. */
 interface Daemon {
-  agents(view: "ls"): Promise<Registration[]>;
+  agents(view: View): Promise<Registration[]>;
   creation?(key: string, workspace?: string): Promise<Creation | null>;
 }
 interface Sent { launch: string; workspace: string; gen: string }
@@ -59,39 +62,54 @@ export function homeLaunch(store: LaunchStore, dir: string, m: { p: string; s: s
   };
   // A matching generation alone could be an older closed lead. The random
   // launch label survives a lost reply, including on daemons choosing the id.
-  const confirm = (agents: Registration[], id?: string): boolean => {
+  const mine = (agents: Registration[]): Registration[] => {
     const text = store.read(file);
-    if (text === null) return id === undefined;
-    const matches = agents.filter(a => {
+    return agents.filter(a => {
       const l = a.labels;
       return a.id && l.project === m.p && l.mission === m.s && l.role === "lead" &&
         l.launch && l.gen && a.workspaceId && record(l.launch, a.workspaceId, l.gen) === text;
     });
+  };
+  const confirm = (agents: Registration[], id?: string): boolean => {
+    if (!pending()) return id === undefined;
+    const matches = mine(agents);
     if (matches.length !== 1 || (id !== undefined && matches[0]?.id !== id)) return false;
     store.remove(file);
     return true;
   };
   /** The daemon's own record of the creation (its key is the launch label). none: surely no agent was made; over: it is
-   *  done, so an agent of it is listed, or archived; runs: it still works on it; unknown: it has no such record, or none
-   *  could be read. */
-  const asked = async (P: Daemon): Promise<"none" | "over" | "runs" | "unknown"> => {
-    const x = sent(), said = x === null ? null : await P.creation?.(x.launch, x.workspace).catch(() => null);
+   *  done, so an agent of it is listed, or archived; runs: it still works on it; unknown: it has no such record, or surely
+   *  keeps none (an older Paseo); unread: it could not be asked, so it may still make the lead. */
+  const asked = async (P: Daemon): Promise<"none" | "over" | "runs" | "unknown" | { unread: string }> => {
+    const x = sent();
+    let said: Creation | null | undefined;
+    try { said = x && await P.creation?.(x.launch, x.workspace); }
+    catch (e) { return { unread: e instanceof Error ? e.message : String(e) }; }
     if (!said) return "unknown";
     if (noneMade(said)) return "none";
     if (said.phase !== "completed" && said.phase !== "failed") return "runs";
     return said.outcomeUnknown ? "unknown" : "over";
   };
-  /** Finds out what became of a launch, under the mission lock. free: nothing of it is unknown now. Read the leads after it. */
-  const settle = async (P: Daemon): Promise<"free" | "runs" | "unknown"> => {
-    if (!pending() || confirm(await P.agents("ls"))) return "free";
+  /** Finds out what became of a launch, under the mission lock. free: nothing of it is unknown now. Read the leads after it,
+   *  in the same view. there: its lead is not in that view, only among the background agents. */
+  const settle = async (P: Daemon, view: View = "ls"): Promise<Settled> => {
+    if (!pending() || confirm(await P.agents(view))) return "free";
     const said = await asked(P);
-    if (said === "runs" || said === "unknown") return said;
     // listed after the daemon's word: an agent it made is in this list, or it is archived
-    if (!confirm(await P.agents("ls"))) store.remove(file);
+    const lead = mine(await P.agents("all"))[0];
+    if (lead) return confirm(await P.agents(view)) ? "free" : { there: lead.id };
+    if (said !== "none" && said !== "over") return said;
+    store.remove(file);
     return "free";
   };
+  const inBack = (id: string): string => `its lead is there: ${id.slice(0, 7)}, among Paseo's background agents. Archive it in Paseo, then try again`;
   return {
     pending, confirm, settle,
+    /** why a start, or a retire (retire), may not go on */
+    refusal(at: Settled, retire = false): string {
+      if (typeof at === "object" && "there" in at) return `Home launch of ${key}: ${inBack(at.there)}. Do not start another lead.`;
+      return retire ? `${this.message}. Or retire it with that risk: mission retire ${key} ${RISK}` : this.message;
+    },
     message: `Home launch of ${key} is unconfirmed: its lead may still appear. Check mission status ${key}. Do not start another lead. If registration appears, retry to reconcile. If it stays so, the human frees it: mission lead release ${key} ${RISK} (${LEAD_RISK})`,
     /** The launch about to be sent, on disk before the call: its label, and the key the daemon keeps the creation by. */
     begin(workspace: string, gen: string): string {
@@ -114,6 +132,7 @@ export function homeLaunch(store: LaunchStore, dir: string, m: { p: string; s: s
       const at = await settle(P);
       if (at === "free") return { no: "", note: "", said: `the lead launch of ${key} is not unknown any more: nothing was risked. See: mission status ${key}` };
       if (at === "runs") return no("its daemon is still making the lead");
+      if (typeof at === "object") return no("there" in at ? inBack(at.there) : `its daemon could not be asked what became of it (${at.unread}). Try again when it answers`);
       if (!(now - (store.time(file) ?? now) >= RELEASE_MS)) return no(`it is less than ${RELEASE_MS / 1000} s old`);
       store.remove(file);
       return { no: "", note: `decided: lead launch release: launch ${label}, with the risk that its lead still appears: by the human`, said: `released the lead launch of ${key}. ${LEAD_RISK}` };
