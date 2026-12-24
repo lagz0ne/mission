@@ -181,7 +181,7 @@ board.setNewOpen exits{value} faults{} reads{board.making.get} writes{board.maki
 board.startFromMenu exits{ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{board.adminFailed.set} calls{board.api/mission.run} uses{} tree{board.api/mission.run ?:(?:) if} own{4} depth{2} reach{1} weight{4}
 board.stopFromMenu exits{asked} faults{} reads{} writes{board.adminFailed.set} calls{paseo.chat.stop} uses{} tree{paseo.chat.stop if} own{1} depth{1} reach{3} weight{2}
 board.waitReady exits{value} faults{} reads{board.making.get,board.newOpen.get} writes{board.newOpen.set} calls{board.handOver,board.makeDoer,board.makeStep,board.makeWait} uses{board.makeRoster} tree{fn(if board.handOver) fn(board.makeStep board.makeWait) fn(|| if) if(if) if(board.makeStep board.makeDoer if) if board.makeStep if} own{13} depth{5} reach{11} weight{223}
-chats.doerLine.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{chats.doerLines.get} writes{chats.doerLines.set} calls{paseo.bridge.api/agent.timeline} uses{chats.plainLine} tree{?? ?? if paseo.bridge.api/agent.timeline .catch if ?: .map(if(?? ?: ?:) if if .find ?:) .findLast} own{17} depth{3} reach{1} weight{17}
+chats.doerLine.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{chats.doerLines.get} writes{chats.doerLines.set} calls{paseo.bridge.api/agent.timeline} uses{chats.plainLine} tree{?? ?? if paseo.bridge.api/agent.timeline .catch if ?: .map(if(?? ?: ?:) if if if .filter .map) .findLast} own{17} depth{3} reach{1} weight{17}
 chats.markRun exits{ended,kept,picked} faults{} reads{chats.runMarks.get} writes{chats.runMarks.set} calls{} uses{} tree{&& if(.filter) || if ??} own{4} depth{2} reach{0} weight{4}
 chats.openReporter exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{?,chats.projectLaunches.get} writes{?,chats.projectLaunches.update} calls{board.api/mission.run} uses{chats.reporters} tree{if && if fn(.update) if(board.api/mission.run .catch(?:) if if(||)) fn(&& if) .then .catch} own{15} depth{3} reach{1} weight{16}
 chats.scratch.make exits{failed,made} faults{} reads{} writes{} calls{} uses{module:node:fs/promises} tree{||(?:) ||(?:) if} own{5} depth{1} reach{0} weight{5}
@@ -1040,4 +1040,4 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 outside . files{1} lines{182}
 outside scripts files{17} lines{3563}
-outside tests files{236} lines{54488}
+outside tests files{235} lines{54427}

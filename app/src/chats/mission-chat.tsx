@@ -1192,16 +1192,21 @@ const readDoerLine = operation({
         // Paseo's own call for a background job's end (its provider's task notification): no tool the doer ran
         if (item.name === "task_notification") return { words: "a job finished" };
 
+        const detail: object = Object(item.detail);
+        // a shell command, by its detail whatever the tool's name (Bash, Codex's shell): only that one ran, never its
+        // text nor the tool's name (the human, 12-24: "Thẻ doer: ẩn lệnh, chỉ ghi là đang chạy lệnh")
+        const shell = [Reflect.get(detail, "type") === "shell", Reflect.has(detail, "command")];
+        if (shell.includes(true)) return { command: true };
+
         // only the field the line draws (Subject's: permits.tsx), not a tool's whole output: the line stays small while
         // the tab keeps it
-        const detail: object = Object(item.detail);
-        const field = ["command", "filePath", "url", "query", "pattern"].find(
-          (one) => typeof Reflect.get(detail, one) === "string",
-        );
+        const field = ["filePath", "url", "query", "pattern"]
+          .filter((one) => typeof Reflect.get(detail, one) === "string")
+          .slice(0, 1);
 
         return {
           tool: String(item.name),
-          detail: field ? { [field]: Reflect.get(detail, field) } : {},
+          detail: Object.fromEntries(field.map((one) => [one, Reflect.get(detail, one)])),
         };
       })
       .findLast((one) => one !== undefined);
@@ -1230,6 +1235,13 @@ function DoerLine({ doer, server, up }: { doer: Agent; server?: string; up?: str
     <span ref={shown} data-doer-line className="min-w-0 flex-1 truncate">
       {line === undefined ? null : "words" in line ? (
         ` · ${line.words}`
+      ) : "command" in line ? (
+        // at work it runs one; at rest it ran one, so the card never says that something runs when nothing does
+        doer.status === "running" ? (
+          " · running a command"
+        ) : (
+          " · ran a command"
+        )
       ) : (
         <>
           {` · ${line.tool} `}
@@ -1240,8 +1252,11 @@ function DoerLine({ doer, server, up }: { doer: Agent; server?: string; up?: str
   );
 }
 
-/** A doer's line: words a person reads, or a tool call to draw as the chat's step line draws it (its name, Subject). */
-type Said = { words: string } | { tool: string; detail: object };
+/**
+ * A doer's line: words a person reads, a shell command (that one ran: no text kept), or another tool call to draw as
+ * the chat's step line draws it (its name, Subject).
+ */
+type Said = { words: string } | { command: true } | { tool: string; detail: object };
 
 /** Where an item keeps the doer's words: its reply's text, an error's message; other items have none to show. */
 const wordField: Record<string, string> = { assistant_message: "text", error: "message" };

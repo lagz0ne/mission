@@ -340,11 +340,11 @@ const doerChat = (after: object[]) =>
     item: one.item,
   }));
 
-const withDoerChat = (after: object[]) =>
+const withDoerChat = (after: object[], status = "running") =>
   openMission("/m/mission/pair", {
     missions: [{ ...mission("pair", legs), open: holding }],
     leads: { pair: "idle" },
-    doers: { pair: { status: "running" } },
+    doers: { pair: { status } },
     timelines: { "lead-pair": chatOf("Lead"), "doer-pair": doerChat(after) },
     store: memoryStore(),
     fill: true,
@@ -369,21 +369,72 @@ test("the doer's line is words a person reads: a finished job, a tool as the cha
     .toMatch(/^Doer 1 · build · at work · a job finished · \d+[smhd]/);
   await ended.close();
 
-  // a tool last: its name and its subject, as the chat's step line draws it
-  const bash = {
+  // a tool last (not a command): its name and its subject, as the chat's step line draws it
+  const read = {
     type: "tool_call",
     callId: "call-1",
-    name: "Bash",
-    status: "running",
+    name: "Read",
+    status: "completed",
     error: null,
-    detail: { type: "shell", command: "bun test test/text.test.ts" },
+    detail: { type: "read", filePath: "src/text.ts" },
   };
-  const tool = await withDoerChat([bash]);
+  const tool = await withDoerChat([read]);
   onTestFinished(tool.close);
   await expect
     .poll(() => row(tool.element, "doer")?.textContent, { timeout: 10_000 })
-    .toMatch(/^Doer 1 · build · at work · Bash bun test test\/text\.test\.ts · /);
+    .toMatch(/^Doer 1 · build · at work · Read src\/text\.ts · /);
 });
+
+// the human (12-24): "Thẻ doer: ẩn lệnh, chỉ ghi là đang chạy lệnh" (the doer's card hides the command and says only
+// that it runs one). A shell command, by its detail and whatever the tool's name: no command, no tool name
+const command = "cd '/home/someone/secret-repo' && bun test";
+
+const shellCalls = [
+  {
+    type: "tool_call",
+    callId: "c1",
+    name: "Bash",
+    status: "running",
+    error: null,
+    detail: { type: "shell", command },
+  },
+  {
+    type: "tool_call",
+    callId: "c2",
+    name: "shell",
+    status: "completed",
+    error: null,
+    detail: { type: "shell", command },
+  },
+];
+
+/** Every word and label on the card and the brief's Doer block: its text, its titles, its aria labels. */
+const cardWords = (element: HTMLElement) =>
+  [...element.querySelectorAll("[data-work-row=doer], [data-doer-block]")]
+    .flatMap((one) => [one, ...one.querySelectorAll("*")])
+    .flatMap((one) => [one.textContent, one.getAttribute("title"), one.getAttribute("aria-label")])
+    .join(" ");
+
+for (const [call, name] of shellCalls.map((one) => [one, one.name] as const)) {
+  test(`a ${name} command shows as "running a command" at work and "ran a command" at rest, never its text`, async () => {
+    await browser.viewport(1440, 900);
+    const working = await withDoerChat([call]);
+    onTestFinished(working.close);
+    await expect
+      .poll(() => row(working.element, "doer")?.textContent, { timeout: 10_000 })
+      .toMatch(/^Doer 1 · build · at work · running a command · /);
+    expect(text(working.element, "[data-doer-block]")).toContain("· running a command");
+    expect(cardWords(working.element)).not.toMatch(/secret-repo|bun test|Bash|shell/);
+    await working.close();
+
+    const resting = await withDoerChat([call], "idle");
+    onTestFinished(resting.close);
+    await expect
+      .poll(() => row(resting.element, "doer")?.textContent, { timeout: 10_000 })
+      .toMatch(/^Doer 1 · build · at rest · ran a command · /);
+    expect(cardWords(resting.element)).not.toMatch(/secret-repo|bun test|Bash|shell|running/);
+  });
+}
 
 test("after the doer's plain line, an item with no words, or a message to it, is skipped: the plain line stays", async () => {
   await browser.viewport(1440, 900);
@@ -416,7 +467,10 @@ test("after the doer's plain line, an item with no words, or a message to it, is
 test("a reply that starts with a rule shows its first words, not the rule", async () => {
   await browser.viewport(1440, 900);
   const { element, close } = await withDoerChat([
-    { type: "assistant_message", text: "---\n\n**Checked** the build: `bun test` is green.\n\nMore after." },
+    {
+      type: "assistant_message",
+      text: "---\n\n**Checked** the build: `bun test` is green.\n\nMore after.",
+    },
   ]);
   onTestFinished(close);
   await expect
