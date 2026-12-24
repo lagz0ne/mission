@@ -247,8 +247,6 @@ export type LoginPlace = {
   /** Only the preview receives the login and profile display labels. */
   signInLabel?: string;
   profileLabel?: string;
-  /** Preview only. Agents of one mission share a destination, even on different machines. */
-  work?: { mission: string; running: boolean }[];
   /** its last check by the controller (a usage read or a heartbeat chat), when it has made one */
   check?: AccountCheck;
   /** "none": Paseo on that server gives no usage report of this harness at all, so its room cannot read there */
@@ -276,6 +274,8 @@ export type Login = {
 export type LoginBook = {
   kind: "read";
   logins: Login[];
+  /** Local gh login names only, on the read-only page. */
+  github?: string[];
   servers: { server: string; name: string; note: string }[];
   /** why the logins seen could not be kept for next time ("" when kept); the book still shows */
   note: string;

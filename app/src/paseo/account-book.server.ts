@@ -18,6 +18,7 @@ import { probeRoom, probesFile, probesRead } from "./account-probes.server";
 import { accountInventory, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
 import { type AccountCheck, paseoApi } from "./contract";
+import { displayIdentity, githubLogins, localEmail } from "./one-identity.server";
 import { daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
 import { accountChecks } from "./profiles.server";
 
@@ -53,11 +54,15 @@ const reportSaid = z.object({
   successfulAt: z.optional(z.string()),
   report: z.object({
     status: z.string(),
+    observedAt: z.optional(z.string()),
     windows: z.optional(z.array(windowSaid)),
     problem: z.optional(z.object({ kind: z.string() })),
   }),
   lastSuccessful: z.optional(
-    z.object({ fetchedAt: z.string(), report: z.object({ windows: z.array(windowSaid) }) }),
+    z.object({
+      fetchedAt: z.string(),
+      report: z.object({ observedAt: z.optional(z.string()), windows: z.array(windowSaid) }),
+    }),
   ),
 });
 
@@ -90,7 +95,7 @@ export const roomOf = operation({
   depends: { usedOf },
   run: (
     { usedOf },
-    { input }: { input: { report: Report | undefined; now: number } },
+    { input }: { input: { report: Report | undefined; now: number; measured?: boolean } },
   ): LoginRoom => {
     const { report, now } = input;
     const none = {
@@ -101,27 +106,50 @@ export const roomOf = operation({
     } as const;
     if (!report) return none;
 
-    const read =
-      report.report.status === "available"
-        ? { windows: report.report.windows ?? [], at: report.successfulAt ?? report.fetchedAt }
-        : report.lastSuccessful
-          ? { windows: report.lastSuccessful.report.windows, at: report.lastSuccessful.fetchedAt }
-          : null;
-    if (!read) return none;
+    // Preserve the last successful observation and its age even when the latest read failed.
+    const failure = () => {
+      if (!input.measured) return {};
+      const problem = report.report.problem?.kind;
+      if (problem === "expired" || problem === "rejected" || report.report.status === "error") {
+        return { failed: { at: report.fetchedAt, why: problem ?? "error" } };
+      }
+      return {};
+    };
+    const failed = failure();
+    const observation = () => {
+      if (report.report.status === "available") {
+        const observed = input.measured ? report.report.observedAt : undefined;
+        return {
+          windows: report.report.windows ?? [],
+          at: observed ?? report.successfulAt ?? report.fetchedAt,
+        };
+      }
+      const last = report.lastSuccessful;
+      if (!last) return null;
+      const at = () =>
+        input.measured ? (last.report.observedAt ?? last.fetchedAt) : last.fetchedAt;
+      return { windows: last.report.windows, at: at() };
+    };
+    const read = observation();
+    if (!read) return { ...none, ...failed };
 
-    // a window whose reset has passed is empty, as the rolling keeper counts it
+    // The original page estimates current room after a reset. The list shows the reading at its own time.
+    const when = input.measured ? Date.parse(read.at) : now;
+    const skip = (pct: number, live: boolean) => input.measured && (!live || pct < 0 || pct > 100);
     const used = read.windows.flatMap((one) => {
       const pct = usedOf.run({ input: one });
       if (pct === null) return [];
-      const live = !one.resetsAt || Date.parse(one.resetsAt) > now;
+      const live = !one.resetsAt || Date.parse(one.resetsAt) > when;
+      if (skip(pct, live)) return [];
       return [{ pct: live ? pct : 0, resetsAt: live ? (one.resetsAt ?? "") : "" }];
     });
     const most = used.reduce<{ pct: number; resetsAt: string } | null>(
       (top, one) => (top === null || one.pct > top.pct ? one : top),
       null,
     );
-    if (!most) return { left: null, resetsAt: "", source: "usage", at: read.at };
+    if (!most) return { ...failed, left: null, resetsAt: "", source: "usage", at: read.at };
     return {
+      ...failed,
       left: Math.max(0, Math.min(100, 100 - most.pct)),
       resetsAt: most.resetsAt,
       source: "usage",
@@ -387,9 +415,9 @@ export const subscriptionOf = operation({
  */
 export const loginOf = operation({
   label: "paseo.accounts.book.who",
-  depends: { keptEnv, secretOf, subscriptionOf, printOf },
+  depends: { keptEnv, secretOf, subscriptionOf, printOf, localEmail, app: daemonEnv },
   run: async (
-    { keptEnv, secretOf, subscriptionOf, printOf },
+    { keptEnv, secretOf, subscriptionOf, printOf, localEmail, app },
     {
       input,
     }: {
@@ -409,9 +437,29 @@ export const loginOf = operation({
     const env = set?.env ?? {};
     const kept = await keptEnv.run({ input: { home, base: entry.base, env } });
     const secret = secretOf.run({ input: { ...kept, ...env } });
-    if (secret.kind === "none") {
-      return subscriptionOf.run({ input: { server, entry, agent, saved, whole } });
-    }
+    const subscription = async () => {
+      const sub = await subscriptionOf.run({ input: { server, entry, agent, saved, whole } });
+      if (!home || app.APP_ONE_PLACE !== "1") return sub;
+      const folder = entry.base === "claude" ? env.CLAUDE_CONFIG_DIR : env.CODEX_HOME;
+      const email = await localEmail.run({
+        input: { base: entry.base, custom: entry.id !== entry.base, folder },
+      });
+      if (!email) return sub;
+
+      const matches = (one: Report) =>
+        one.sourceId === entry.base &&
+        one.account?.label?.trim().toLowerCase() === email.toLowerCase();
+      const current = (one: Report) => matches(one) || (!one.account?.label && agent);
+      if (sub.report && current(sub.report)) return { ...sub, email };
+
+      // Never borrow a previous sign-in's usage after a profile changes hands.
+      const list = await whole();
+      const report = list
+        ?.filter(matches)
+        .sort((a, b) => Date.parse(b.fetchedAt) - Date.parse(a.fetchedAt))[0];
+      return { ...sub, key: server + "/" + entry.id, report, email, signedIn: null };
+    };
+    if (secret.kind === "none") return subscription();
 
     const prefix = secret.kind === "token" ? "tok" : "key";
     return {
@@ -465,9 +513,17 @@ export const seenTick = resource({
 /** Each profile of one server (this daemon's when no server is given), as a place of the login it signs in as. */
 export const serverLogins = operation({
   label: "paseo.accounts.book.server",
-  depends: { accountInventory, loginOf, roomOf, seenTick, wholeReports, env: daemonEnv },
+  depends: {
+    accountInventory,
+    loginOf,
+    roomOf,
+    seenTick,
+    wholeReports,
+    displayIdentity,
+    env: daemonEnv,
+  },
   run: async (
-    { accountInventory, loginOf, roomOf, seenTick, wholeReports, env },
+    { accountInventory, loginOf, roomOf, seenTick, wholeReports, displayIdentity, env },
     {
       input,
       clock,
@@ -509,6 +565,16 @@ export const serverLogins = operation({
 
         // the room is judged when its usage report came back, so a window that reset meanwhile is not counted
         const now = clock.currentTimeMillis();
+        const measured = env.APP_ONE_PLACE === "1";
+        const identity = () => {
+          if (!measured) return {};
+          const profile =
+            config.providers?.[entry.id]?.label?.trim() ||
+            (entry.label !== entry.id ? entry.label : "");
+          const label = () => ("email" in who ? who.email : who.report?.account?.label);
+          return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
+        };
+
         const place: LoginPlace = {
           server: book.server,
           serverName: input.name,
@@ -516,24 +582,11 @@ export const serverLogins = operation({
           enabled: entry.enabled,
           signedIn: who.signedIn,
           leads: entry.leads.length,
-          ...(env.APP_ONE_PLACE === "1"
-            ? {
-                signInLabel: who.report?.account?.label?.trim(),
-                profileLabel:
-                  config.providers?.[entry.id]?.label?.trim() ||
-                  (entry.label !== entry.id ? entry.label : ""),
-                work: on.map((agent) => {
-                  const { project, mission } = agent.labels ?? {};
-                  return {
-                    mission: project && mission ? project + "/" + mission : "",
-                    running: ["running", "starting", "initializing"].includes(agent.status ?? ""),
-                  };
-                }),
-              }
-            : {}),
+          ...identity(),
           chats: on.filter((one) => one.labels?.role !== "lead").length,
           ...(who.usage === "none" ? { usage: "none" as const } : {}),
         };
+        const name = () => (measured ? place.signInLabel || place.profileLabel || "" : entry.label);
         return {
           key: who.key,
           kind: who.kind,
@@ -542,8 +595,8 @@ export const serverLogins = operation({
           seenAt,
           seenSeq: seq,
           harness: entry.base,
-          name: entry.label,
-          room: roomOf.run({ input: { report: who.report, now } }),
+          name: name(),
+          room: roomOf.run({ input: { report: who.report, now, measured } }),
           place,
         };
       }),
@@ -621,25 +674,46 @@ export const mergeLogins = operation({
     { statusOf },
     {
       input,
-    }: { input: { placed: Placed[]; switchAt: number; probes?: Record<string, LoginRoom> } },
+    }: {
+      input: {
+        placed: Placed[];
+        switchAt: number;
+        probes?: Record<string, LoginRoom>;
+        measured?: boolean;
+      };
+    },
   ): Login[] => {
     const groups = new Map<string, { first: Placed; all: Placed[] }>();
+    const identities = new Map<string, string>();
+    if (input.measured) {
+      for (const one of input.placed) {
+        const name = one.place.signInLabel;
+        if (name) identities.set(one.key, JSON.stringify([one.harness, name.toLowerCase()]));
+      }
+    }
     for (const one of input.placed) {
-      const group = groups.get(one.key);
+      const identity = identities.get(one.key) ?? one.key;
+      const group = groups.get(identity);
       if (group) group.all.push(one);
-      else groups.set(one.key, { first: one, all: [one] });
+      else groups.set(identity, { first: one, all: [one] });
     }
 
-    return [...groups].map(([key, { first, all }]) => {
+    return [...groups.values()].map(({ first, all }) => {
+      const key = first.key;
       const probed = first.kind === "token" ? input.probes?.[key] : undefined;
       const room =
         probed ??
         all
           .map((one) => one.room)
-          .filter((one) => one.source !== "none")
-          .sort((a, b) => b.at.localeCompare(a.at))
+          .filter((one) => one.source !== "none" || one.failed)
+          .sort((a, b) =>
+            input.measured
+              ? (Date.parse(b.failed?.at ?? b.at) || 0) - (Date.parse(a.failed?.at ?? a.at) || 0)
+              : b.at.localeCompare(a.at),
+          )
           .at(0) ??
         first.room;
+
       const places = all.map((one) => one.place);
       const { kind, named } = first;
       return {
@@ -828,6 +902,7 @@ export const accountBook = operation({
     probeRoom,
     accountChecks,
     withChecks,
+    githubLogins,
     env: daemonEnv,
   },
   run: async (
@@ -845,6 +920,7 @@ export const accountBook = operation({
       probeRoom,
       accountChecks,
       withChecks,
+      githubLogins,
       env,
     },
     { clock },
@@ -873,22 +949,35 @@ export const accountBook = operation({
         ? [{ server, provider, key: one.key, ...when }]
         : [];
     });
-    const note = env.APP_ONE_PLACE === "1" ? "" : await seenWrite.run({ input: { path, now } });
+    const measured = env.APP_ONE_PLACE === "1";
+    const note = measured ? "" : await seenWrite.run({ input: { path, now } });
 
     // each token login's last probe (account-probe.server.ts), as its room
     const probed = await probesRead.run({ input: probesFile.run() });
     const at = clock.currentTimeMillis();
     const probes = Object.fromEntries(
-      probed.map((probe) => [probe.key, probeRoom.run({ input: { probe, now: at } })]),
+      probed.map((probe) => [probe.key, probeRoom.run({ input: { probe, now: at, measured } })]),
     );
 
-    const merged = mergeLogins.run({ input: { placed, switchAt: switchAtOf.run(), probes } });
+    const merged = mergeLogins.run({
+      input: { placed, switchAt: switchAtOf.run(), probes, measured },
+    });
     const home = targets.find((one) => one.server === undefined)?.id ?? "";
     const checks = await accountChecks.run().catch(() => ({}));
     const logins = withChecks.run({ input: { logins: merged, home, checks } });
     return {
       kind: "read",
-      logins,
+      logins: measured
+        ? logins.filter(
+            (one) =>
+              one.kind !== "subscription" ||
+              one.room.source === "usage" ||
+              one.places.some(
+                (place) => place.signInLabel || place.signedIn !== null || place.check?.ok,
+              ),
+          )
+        : logins,
+      ...(measured ? { github: await githubLogins.run() } : {}),
       servers: read.map((one) => ({ server: one.server, name: one.name, note: one.note })),
       note,
     };
