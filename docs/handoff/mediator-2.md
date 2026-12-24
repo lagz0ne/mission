@@ -6,9 +6,9 @@ Mode: mediator (2026-12-21).
 
 The human chose B on `ask-doer-paths` at 00:02 UTC on 2026-12-24. For Claude auto and explicit auto-review, leads decide each tool prompt against the brief, including outside, unresolved, symlink and unverifiable remote paths. Give a reason to allow or deny. Keep `d818bbaa` safeguards for Codex Default Permissions and ambiguous auto profiles. Native permissions, plans, questions, mode changes and irreversible actions keep their existing rules.
 
-The live command and controller remain on `4d54bddb`. The lead owns `live-9`. Wait for independent review of `hold-doer-auto` and release approval before installation. The socket protocol changed from 5 to 6. Check the pinned app clients and controller together during staging and rollback.
+Live-9 is installed. The command and controller use `9989e071`. Both remote daemons reconnected. App pins remain `43362e31` and `4d54bddb` for ordinary commands and Project chat respectively. Both read the road with the version 6 test socket present. Existing sessions and remote shims were left in place. Check the deployment with `sh dist/mediator-2/check9.sh`. Rollback for this release is `sh dist/mediator-2/goback-7.sh 9989e071`.
 
-Accepted on main, pending installation. `4650903c` removes file tracking from agent instructions and tool lists while preserving human CLI commands and historical ledgers. `14bbad82` names the original handoff file for all three doer slots after a rename.
+Included in live-9. `4650903c` removes file tracking from agent instructions and tool lists while preserving human CLI commands and historical ledgers. `14bbad82` names the original handoff file for all three doer slots after a rename.
 
 Accepted manager review in `0159182b` with the retry fix in `1f00ab3b`. After a rejected push, the current owner can retry the same SHA or rebase and register a new SHA. A changed SHA requires fresh passing proof. See docs/research/mediator-2/manager-tool.md for the limits of correction capture and cut handling.
 
