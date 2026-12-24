@@ -95,9 +95,9 @@ test("each numbered card shows its own chat in the lead's place, its card curren
     expect(element.querySelectorAll("[data-doer-main] [data-work-row=doer]")).toHaveLength(3);
     expect(card(element, slot)?.getAttribute("aria-current")).toBe("true");
     expect(element.querySelectorAll("[data-doer-main] [aria-current]")).toHaveLength(1);
+    // The pane mounts before the feed starts on the next frame. Wait before switching it away.
+    await expect.poll(() => follows).toContain(one.id + (one === old ? " srv-far" : " home"));
   }
-  expect(follows).toContain(old.id + " srv-far");
-  expect(follows).toContain(gym.id + " home");
 
   await browser.viewport(390, 844);
   await expect

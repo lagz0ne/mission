@@ -235,7 +235,7 @@ test("1400: from one doer to another on the strip, each draft its own; Esc goes 
   expect(doerBox(element)?.value).toBe("");
   await click(card(element, 1));
   await expect.poll(() => shownAgent(element)).toBe(far.id);
-  expect(follows).toContain(`${far.id} srv-far`);
+  await expect.poll(() => follows).toContain(`${far.id} srv-far`);
   await click(card(element, 2));
   await expect.poll(() => doerBox(element)?.value).toBe("to one");
 
