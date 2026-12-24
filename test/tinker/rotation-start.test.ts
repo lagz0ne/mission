@@ -8,6 +8,8 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
+import { daemonPort } from "../../server/daemon-port.ts";
+import { tokenKeys } from "../../server/token-room.ts";
 import { disk } from "../../server/disk.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -38,6 +40,26 @@ async function start(rotation: object | null, usage: PortUsage[], slug: string, 
     writeFileSync(join(ROOT, "account-probes.json"), JSON.stringify({ probes: [
       { key: "tok:new", at: at(0), windows: [{ id: "5h", usedPct: 97, resetsAt: at(1) }] },
     ] }));
+  }
+  if (slug === "kept" || slug === "listed") {
+    const login = { CLAUDE_CODE_OAUTH_TOKEN: "fixture" };
+    const providers = { claude: { env: { CLAUDE_CONFIG_DIR: ROOT, ...(slug === "listed" ? login : {}) } } };
+    writeFileSync(join(ROOT, "settings.json"), JSON.stringify({ env: login }));
+    const key = (await tokenKeys(providers, ["claude"], true)).get("claude");
+    writeFileSync(join(ROOT, "account-probes.json"), JSON.stringify({ probes: [
+      { key, at: at(0), failed: null, windows: [{ id: "5h", usedPct: 97, resetsAt: at(1) }] },
+    ] }));
+    const connect = async () => ({
+      getDaemonConfig: async () => ({ config: { providers } }),
+      getProvidersSnapshot: async () => ({ entries: [{ provider: "claude" }, { provider: "claude-b" }] }),
+    });
+    const local = await daemonPort(worldConfig(env), {}, 5000, connect);
+    port.rotationProfiles = local.port.rotationProfiles;
+    port.providers = local.port.providers;
+    if (slug === "kept") {
+      const far = await daemonPort(worldConfig(env), { PASEO_HOST: "other" }, 5000, connect);
+      expect((await far.port.rotationProfiles!(["claude"])).keys.size).toBe(0);
+    }
   }
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
   const app = mission({ cfg: { ...worldConfig(env), cacheDir: `${ROOT}/cache` }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -102,4 +124,18 @@ test("no rotation in the config: the lead starts on the config's lead, whatever 
   const r = await start(null, [used("claude", 100, at(1))], "rot3");
   expect(r.code).toBe(0);
   expect(r.provider).toBe("claude/claude-opus-5-5");
+});
+
+test("a single Home daemon skips a full folder login and an account only installed elsewhere", async () => {
+  const before = process.env.APP_STATE_DIR;
+  try {
+    process.env.APP_STATE_DIR = ROOT;
+    const order = { ...rotation, accounts: ["claude", "absent", "claude-b"] };
+    const kept = await start(order, [], "kept");
+    const listed = await start(order, [], "listed");
+    expect([kept.provider, listed.provider].map(p => p.split("/")[0])).toEqual(["claude-b", "claude-b"]);
+  } finally {
+    if (before === undefined) delete process.env.APP_STATE_DIR;
+    else process.env.APP_STATE_DIR = before;
+  }
 });

@@ -42,3 +42,17 @@ test("the local profile folder is never opened for a linked host, and a replaced
     expect(await check()).toEqual([]);
   } finally { rmSync(dir, { recursive: true }); }
 });
+
+test("a hung profile read returns the original usage at the start budget", async () => {
+  const { jest } = await import("bun:test");
+  const { startRoom } = await import("../server/token-room.ts");
+  const { portOn } = await import("../server/daemon-port.ts");
+  jest.useFakeTimers();
+  try {
+    const port = portOn({ getDaemonConfig: () => new Promise(() => {}) });
+    const usage = [{ id: "claude", status: "available", error: "", windows: [] }];
+    const pending = startRoom(port, { accounts: ["claude"], switchAt: 95 }, usage, Date.now());
+    jest.advanceTimersByTime(20_000);
+    expect(await pending).toBe(usage);
+  } finally { jest.useRealTimers(); }
+});

@@ -86,10 +86,10 @@ const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w
 export const clientIdOf = (): string => `mission-${process.pid}-${crypto.randomUUID().slice(0, 8)}`;
 
 /** connectMs: how long the first connect may take (the second daemon of bothDaemons waits less). */
-export async function daemonPort(cfg: Config, env: Record<string, string | undefined> = process.env, connectMs = 5000): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
-  const c = await daemonClient(cfg, env, connectMs);
+export async function daemonPort(cfg: Config, env: Record<string, string | undefined> = process.env, connectMs = 5000, connect = daemonClient): Promise<{ port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
+  const c = await connect(cfg, env, connectMs);
   // the client does not connect again by itself: who keeps the port asks "alive" and makes a new one
-  return { port: portOn(c), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
+  return { port: portOn(c, !env.PASEO_HOST), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
 }
 
 /** A host that Mission's daemon is connected to (Settings > Hosts), through a client of that daemon: closing the link
