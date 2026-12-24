@@ -8,8 +8,10 @@ import { capsule, createScope, operation } from "@tinkered/core";
 
 import { codexWatchOf } from "../../server/core/config.ts";
 import { type CodexWatchPort, keepCodexWatch } from "../../server/codex-watch.ts";
-import { type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type UsageReport, type WatchState } from "../../src/mission/codex-watch.ts";
-import type { PortAgent } from "../../src/mission/types.ts";
+import type { AccountRoom } from "../../src/mission/accounts.ts";
+import { assignTargets, type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type Proof, proveTargets, type UsageReport, type WatchState } from "../../src/mission/codex-watch.ts";
+import type { PortAgent, PortUsage } from "../../src/mission/types.ts";
+import type { Probe } from "../../server/probe.ts";
 
 const NOW = Date.parse("2026-12-22T09:00:00Z");
 const at = (ms: number): string => new Date(NOW + ms).toISOString();
@@ -17,7 +19,7 @@ const DAY = 86_400_000;
 
 const WORD: CodexWatchWord = {
   account: "acct-a", plan: "pro", switchAt: 95, model: "claude-opus-5-5", thinking: "medium",
-  modes: { "auto-review": "auto", "*": "default" }, to: { home: "claude-longterm", smith: "claude-longterm", vibea: "claude" },
+  modes: { "auto-review": "auto", "*": "default" }, to: { home: ["claude-longterm"], smith: ["claude-longterm"], vibea: ["claude"] },
   from: ["codex", "codex-mission"],
   config: { lead: "claude/claude-opus-5-5", thinking: "medium", mode: "auto", rotation: { accounts: ["claude-longterm"], switchAt: 95 } },
   dry: false,
@@ -29,18 +31,23 @@ const report = (usedPct: number | null, o: Partial<UsageReport> = {}, resetsAt =
 const agent = (id: string, o: Partial<PortAgent> = {}): PortAgent => ({ id, title: null, status: "idle", labels: {}, metadata: {}, workspaceId: "w", cwd: "/w",
   createdAt: at(-DAY), background: false, provider: "codex/gpt-6.3-astra", ...o });
 
-/** a daemon: four Codex leads (each status), a running Codex worker, an idle Codex chat, a Claude lead */
+/** an account's usage as the daemon reads it: one window, used that much */
+const used = (id: string, usedPct: number): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "weekly", usedPct, resetsAt: at(DAY) }] });
+
+/** a daemon: four Codex leads (each status), a Codex worker a usage limit stopped, an idle Codex chat, a Claude lead; its
+ *  Claude accounts are read, and empty of use */
 function daemon(name: string, providers = ["claude", "claude-longterm"]) {
   const moves: { id: string; to: { provider: string; model: string | null; mode: string | null; thinking: string | null }; text: string }[] = [];
   const agents: PortAgent[] = [
-    ...["idle", "closed", "running", "error"].map((status) => agent(name + "-lead-" + status, { provider: "codex-mission/gpt-6.3-astra", labels: { role: "lead" }, mode: "auto-review", status })),
-    agent(name + "-worker", { status: "running" }),
+    ...["idle", "closed", "paused", "error"].map((s) => agent(name + "-lead-" + s, { provider: "codex-mission/gpt-6.3-astra", labels: { role: "lead" }, mode: "auto-review", status: s === "paused" ? "idle" : s })),
+    agent(name + "-worker", { status: "error", lastError: "You've hit your usage limit" }),
     agent(name + "-chat"),
     agent(name + "-claude", { provider: "claude/claude-opus-5-5", labels: { role: "lead" } }),
   ];
   const port: CodexWatchPort = {
     agents: async () => agents,
     providers: async () => providers,
+    usage: async () => providers.map((id) => used(id, 0)),
     providerBases: async () => ({ "codex-mission": "codex", "claude-longterm": "claude" }),
     switchProvider: async (id, to, text) => {
       moves.push({ id, to, text });
@@ -55,7 +62,7 @@ type Host = ReturnType<typeof daemon>;
 const CONFIG = JSON.stringify({ lead: "codex/gpt-6.3-astra", mode: "auto-review", hosts: { smith: {} } });
 
 /** the watch over home, smith and vibea, its config file and state in memory */
-function watch(o: { word?: CodexWatchWord | undefined; hosts?: Host[]; config?: string; reports?: () => Promise<UsageReport[]>; callMs?: number } = {}) {
+function watch(o: { word?: CodexWatchWord | undefined; hosts?: Host[]; config?: string; reports?: () => Promise<UsageReport[]>; callMs?: number; probes?: (host: string) => Probe[] } = {}) {
   const hosts = o.hosts ?? [daemon("home"), daemon("smith"), daemon("vibea", ["claude"])];
   const box = { pct: 50 as number | null, reports: null as UsageReport[] | null, now: NOW, config: o.config ?? CONFIG, writes: 0, kept: [] as string[], state: null as WatchState | null, said: [] as string[], offline: [] as string[], race: "", reads: 0 };
   const w = keepCodexWatch({
@@ -72,6 +79,7 @@ function watch(o: { word?: CodexWatchWord | undefined; hosts?: Host[]; config?: 
     now: () => box.now,
     everyMs: 0,
     ...(o.callMs ? { callMs: o.callMs } : {}),
+    ...(o.probes ? { probes: o.probes } : {}),
   });
   const moves = () => hosts.flatMap((h) => h.moves);
   return { w, box, hosts, moves };
@@ -87,13 +95,13 @@ test("below switchAt: nothing moves, the config stays, nothing is said each look
   expect(t.box.said).toEqual([]);
 });
 
-test("at switchAt: the config lead goes to Claude once, the Codex leads and running agents move on each host, a second look moves nothing", async () => {
+test("at switchAt: the config lead goes to Claude once, the Codex leads and stopped agents move on each host, a second look moves nothing", async () => {
   const t = watch();
   t.box.pct = 95;
   await t.w.look();
-  // the three live leads and the running worker on each of the three daemons; not the closed lead, not the idle chat, not
+  // the three live leads and the stopped worker on each of the three daemons; not the closed lead, not the idle chat, not
   // the Claude lead
-  expect(t.moves().map((m) => m.id).sort()).toEqual(["home", "smith", "vibea"].flatMap((h) => ["-lead-error", "-lead-idle", "-lead-running", "-worker"].map((s) => h + s)).sort());
+  expect(t.moves().map((m) => m.id).sort()).toEqual(["home", "smith", "vibea"].flatMap((h) => ["-lead-error", "-lead-idle", "-lead-paused", "-worker"].map((s) => h + s)).sort());
   expect(t.hosts[0]?.moves.every((m) => m.to.provider === "claude-longterm" && m.to.model === "claude-opus-5-5" && m.to.thinking === "medium")).toBe(true);
   expect(t.hosts[2]?.moves.every((m) => m.to.provider === "claude")).toBe(true);
   // the mode as the word maps it: auto-review is auto, any other the "*"
@@ -167,11 +175,11 @@ test("a read with no week in it is not kept: the next look reads again", async (
   expect(t.moves()).toHaveLength(12);
 });
 
-test("a new Codex lead or running agent later in the same week moves too", async () => {
+test("a new Codex lead or stopped agent later in the same week moves too", async () => {
   const t = watch();
   t.box.pct = 97;
   await t.w.look();
-  t.hosts[1]?.agents.push(agent("smith-late", { status: "running" }));
+  t.hosts[1]?.agents.push(agent("smith-late", { status: "error", lastError: "usage limit reached" }));
   t.box.pct = 20;
   await t.w.look();
   expect(t.moves().map((m) => m.id)).toContain("smith-late");
@@ -215,14 +223,14 @@ test("past RETRY_MS, an agent whose queue still holds the move is not asked agai
   const h = daemon("home");
   const asked: string[] = [];
   h.port.switchProvider = async (id) => { asked.push(id); };
-  h.port.queued = async (id) => id === "home-lead-running";
+  h.port.queued = async (id) => id === "home-lead-paused";
   const t = watch({ hosts: [h] });
   t.box.pct = 99;
   await t.w.look();
   t.box.now = NOW + 6 * 3_600_000 + 1;
   await t.w.look();
   expect(asked).toHaveLength(7);
-  expect(asked.slice(4)).not.toContain("home-lead-running");
+  expect(asked.slice(4)).not.toContain("home-lead-paused");
 });
 
 test("a move asked and not seen done is asked again only after RETRY_MS; a cut-off move waits too", async () => {
@@ -378,6 +386,111 @@ test("the config: a lead not on Codex is left; one with a rotation already is re
   expect(none.box.said).toEqual([]);
 });
 
+// probe first, then plan (the human, 12-24): the box timer had sent eight agents to an account with no tokens
+const beat = (id: string, ok: boolean | null, ago = 60_000, why = ""): Probe => ({ id, host: "home", by: "heartbeat", ok, why, at: NOW - ago });
+/** one daemon whose accounts' usage is as given (null: the read fails), its word naming both accounts */
+function twoAccounts(usage: PortUsage[] | null, o: { probes?: Probe[]; config?: string; word?: Partial<CodexWatchWord> } = {}) {
+  const h = daemon("home");
+  h.port.usage = async () => { if (!usage) throw new Error("usage down"); return usage; };
+  const t = watch({ hosts: [h], config: o.config, probes: () => o.probes ?? [], word: { ...WORD, to: { home: ["claude-longterm", "claude"] }, ...o.word } });
+  t.box.pct = 99;
+  return { ...t, h };
+}
+const CLAUDE_LEAD = JSON.stringify({ lead: "claude/claude-opus-5-5" });
+
+test("the first account is out of tokens: the work goes to the next one that is proved, never to the empty one", async () => {
+  for (const t of [
+    // its usage says so
+    twoAccounts([used("claude-longterm", 100), used("claude", 20)]),
+    // its heartbeat failed on the limit (a long-term token reads no usage)
+    twoAccounts([used("claude", 20)], { probes: [beat("claude-longterm", false, 60_000, "You've hit your weekly limit · resets Dec 26, 12am (UTC)")] }),
+    // it is refused
+    twoAccounts([{ id: "claude-longterm", status: "error", error: "403", windows: [] }, used("claude", 20)]),
+  ]) {
+    await t.w.look();
+    expect(t.moves()).toHaveLength(4);
+    expect(t.moves().every((m) => m.to.provider === "claude")).toBe(true);
+    expect(t.box.said.some((l) => /probe: claude-longterm out, .*; claude has room/.test(l))).toBe(true);
+  }
+});
+
+test("an agent on the target that stopped on the limit puts that account out, whatever its usage says", async () => {
+  const t = twoAccounts([used("claude-longterm", 10), used("claude", 20)]);
+  t.h.agents.push(agent("other", { provider: "claude-longterm", status: "error", lastError: "You've hit your weekly limit · resets Dec 26, 12am (UTC)", updatedAt: at(-60_000) }));
+  await t.w.look();
+  expect(t.moves().map((m) => m.to.provider)).toEqual(["claude", "claude", "claude", "claude"]);
+});
+
+test("no account is proved (none read, a stale heartbeat, a read that fails): nobody moves, the config stays, and it says so", async () => {
+  for (const t of [
+    twoAccounts([]),
+    twoAccounts([], { probes: [beat("claude", true, 660_000)] }),
+    twoAccounts([], { probes: [beat("claude", null)] }),
+    twoAccounts(null),
+    twoAccounts([used("claude-longterm", 96), used("claude", 88)]),
+  ]) {
+    await t.w.look();
+    expect(t.moves()).toEqual([]);
+    expect(t.box.config).toBe(CONFIG);
+    expect(t.box.state?.pending ?? {}).toEqual({});
+    expect(t.box.said.some((l) => /no account is proved/.test(l))).toBe(true);
+  }
+});
+
+test("an account back with room takes the agents that stayed, at a later look", async () => {
+  const usage = [used("claude", 100)];
+  const t = twoAccounts(usage, { config: CLAUDE_LEAD });
+  await t.w.look();
+  expect(t.moves()).toEqual([]);
+  expect(t.box.said.some((l) => /on Codex still: /.test(l))).toBe(true);
+  usage[0] = used("claude", 5);
+  await t.w.look();
+  expect(t.moves()).toHaveLength(4);
+});
+
+test("the agents spread over the free places, the leads first; those past the last place stay", async () => {
+  // 95 - 72 = 23: two places; 95 - 84 = 11: one place
+  const t = twoAccounts([used("claude-longterm", 84), used("claude", 72)], { config: CLAUDE_LEAD });
+  await t.w.look();
+  expect(t.moves().map((m) => m.to.provider).sort()).toEqual(["claude", "claude", "claude-longterm"]);
+  expect(t.moves().map((m) => m.id)).not.toContain("home-worker");
+  expect(t.box.said.some((l) => /on Codex still: home-wor/.test(l))).toBe(true);
+});
+
+test("an account that only answers its heartbeat takes one agent at a time", async () => {
+  const t = twoAccounts([], { probes: [beat("claude", true)], config: CLAUDE_LEAD });
+  await t.w.look();
+  expect(t.moves()).toHaveLength(1);
+  // that agent works there now: no second one beside it
+  const moved = t.h.agents.find((a) => a.id === t.moves()[0]?.id);
+  if (moved) moved.status = "running";
+  await t.w.look();
+  expect(t.moves()).toHaveLength(1);
+});
+
+test("a running turn is not queued behind: its agent moves at the look after it ends, by that look's proofs", async () => {
+  const usage = [used("claude-longterm", 0), used("claude", 50)];
+  const t = twoAccounts(usage, { config: CLAUDE_LEAD });
+  t.h.agents.splice(0, t.h.agents.length, agent("busy", { status: "running", labels: { role: "lead" } }));
+  await t.w.look();
+  expect(t.moves()).toEqual([]);
+  expect(t.box.state?.pending).toEqual({});
+  // the account that was best is empty when the turn ends
+  usage[0] = used("claude-longterm", 100);
+  const busy = t.h.agents[0];
+  if (busy) busy.status = "idle";
+  await t.w.look();
+  expect(t.moves().map((m) => [m.id, m.to.provider])).toEqual([["busy", "claude"]]);
+});
+
+test("a dry run names each move, who waits for its turn, and who stays", async () => {
+  const t = twoAccounts([used("claude", 78)], { word: { dry: true } });
+  t.h.agents.push(agent("runs-now", { status: "running" }));
+  await t.w.look();
+  expect(t.moves()).toEqual([]);
+  expect(t.box.said.some((l) => /would move 1 Codex agents: home-lea to claude; planned when the turn ends: runs-now; stays, no account is proved: /.test(l))).toBe(true);
+});
+
 test("the config word: account, switchAt, model and to are needed; the rest has its plain defaults", () => {
   expect(codexWatchOf(undefined)).toEqual({});
   expect(codexWatchOf({ account: "a", switchAt: 95, model: "m" })).toEqual({});
@@ -385,17 +498,21 @@ test("the config word: account, switchAt, model and to are needed; the rest has 
   // home moves first: a word with no home would wait for it for ever
   expect(codexWatchOf({ account: "a", switchAt: 95, model: "m", to: { smith: "claude" } })).toEqual({});
   expect(codexWatchOf({ account: "a", switchAt: 95, model: "m", to: { home: "claude", bad: 3 } })).toEqual({
-    codexWatch: { account: "a", plan: "", switchAt: 95, model: "m", thinking: null, modes: {}, to: { home: "claude" }, from: [], dry: false },
+    codexWatch: { account: "a", plan: "", switchAt: 95, model: "m", thinking: null, modes: {}, to: { home: ["claude"] }, from: [], dry: false },
   });
   expect(codexWatchOf({ ...WORD })).toEqual({ codexWatch: WORD });
+  // a list of accounts to pick from; what is no name is left out, and an empty list is no host
+  expect(codexWatchOf({ ...WORD, to: { home: ["a", 3, "", "b"], smith: [] } }).codexWatch?.to).toEqual({ home: ["a", "b"] });
 });
 
 // the operations, each exit seen
 const week = operation({ label: "test.codex.week", depends: { codexWeek }, run: ({ codexWeek }, { input }: { input: { reports: UsageReport[]; now: number; word: CodexWatchWord } }) => codexWeek.run({ input }) });
 const step = operation({ label: "test.codex.step", depends: { codexWeekStep }, run: ({ codexWeekStep }, { input }: { input: { previous: WatchState | null; resetsAt: string; usedPct: number; switchAt: number } }) => codexWeekStep.run({ input }) });
-const plan = operation({ label: "test.codex.plan", depends: { codexSwitches }, run: ({ codexSwitches }, { input }: { input: { agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; provider: string; from: string[] } }) => codexSwitches.run({ input }) });
+const plan = operation({ label: "test.codex.plan", depends: { codexSwitches }, run: ({ codexSwitches }, { input }: { input: { agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; to: string[]; from: string[] } }) => codexSwitches.run({ input }) });
 const after = operation({ label: "test.codex.config", depends: { codexConfigAfter }, run: ({ codexConfigAfter }, { input }: { input: { text: string; word: CodexWatchWord; bases: Record<string, string> } }) => codexConfigAfter.run({ input }) });
-const probe = capsule({ label: "codex-probe", exports: { week, step, plan, after } });
+const prove = operation({ label: "test.codex.prove", depends: { proveTargets }, run: ({ proveTargets }, { input }: { input: { rooms: AccountRoom[]; beats: Probe[]; busy: Record<string, number>; switchAt: number; now: number } }) => proveTargets.run({ input }) });
+const assign = operation({ label: "test.codex.assign", depends: { assignTargets }, run: ({ assignTargets }, { input }: { input: { agents: string[]; proofs: Proof[] } }) => assignTargets.run({ input }) });
+const probe = capsule({ label: "codex-probe", exports: { week, step, plan, after, prove, assign } });
 async function inScope<T>(f: (live: Awaited<ReturnType<typeof open>>, p: ReturnType<typeof probe>) => T): Promise<T> {
   const p = probe({});
   const live = await open(p);
@@ -427,7 +544,7 @@ test("the moves: Codex by the word's list or a base chain; leads in any state bu
     const agents = [agent("lead", { labels: { role: "lead" } }), agent("starting", { status: "initializing" }), agent("idle"), agent("held", { provider: "work/gpt" }),
       agent("doer", { status: "running", labels: { role: "doer" } }), agent("relabeled", { status: "running", metadata: { mission: { role: "doer" } } }),
       agent("chain", { provider: "deep/gpt", status: "running" }), agent("done", { provider: "claude-longterm/claude-opus-5-5" }), agent("claude", { provider: "claude", status: "running" })];
-    const r = live.run(p.plan, { input: { agents, bases: { deep: "codex" }, pending: { held: 1, done: 2 }, provider: "claude-longterm", from: ["codex", "work"] } });
+    const r = live.run(p.plan, { input: { agents, bases: { deep: "codex" }, pending: { held: 1, done: 2 }, to: ["claude-longterm"], from: ["codex", "work"] } });
     expect(r.targets.map((a) => a.id)).toEqual(["lead", "starting", "held", "chain"]);
     expect(r.confirmed).toEqual(["done"]);
   });
@@ -441,5 +558,29 @@ test("the config after: only a Codex lead is rewritten, with the word's keys; a 
     expect(run(JSON.stringify({ lead: "codex/gpt" }), { ...WORD, config: undefined }).kind).toBe("same");
     expect(run(JSON.stringify({ lead: "codex/gpt", rotation: {} })).kind).toBe("refuse");
     expect(run("{").kind).toBe("refuse");
+  });
+});
+
+test("the proof: room is read, an answer to a heartbeat is one place, out is none, and nothing fresh is unproved; who runs there takes a place", async () => {
+  await inScope((live, p) => {
+    const room = (id: string, o: Partial<AccountRoom> = {}): AccountRoom => ({ id, out: false, room: null, back: "", why: "", ...o });
+    const rooms = [room("free", { room: 40 }), room("taken", { room: 40 }), room("beats"), room("beats-busy"), room("old"), room("full", { out: true, room: 0, back: at(DAY), why: "weekly full" }), room("refused", { out: true, back: at(1), why: "heartbeat failed: 403" })];
+    const beats = [beat("beats", true), beat("beats-busy", true), beat("old", true, 600_000)];
+    expect(live.run(p.prove, { input: { rooms, beats, busy: { taken: 5, "beats-busy": 1 }, switchAt: 95, now: NOW } })).toEqual([
+      { id: "free", state: "room", places: 3, why: "has room" },
+      { id: "taken", state: "room", places: 0, why: "no free place" },
+      { id: "beats", state: "works", places: 1, why: "works, its room is not known" },
+      { id: "beats-busy", state: "works", places: 0, why: "works, one agent at a time" },
+      { id: "old", state: "unproved", places: 0, why: "no fresh probe" },
+      { id: "full", state: "out", places: 0, why: `weekly full until ${at(DAY)}` },
+      { id: "refused", state: "out", places: 0, why: "heartbeat failed: 403" },
+    ]);
+  });
+});
+
+test("the plan: the most free places first, a read account before one that only answers, and null when no place is left", async () => {
+  await inScope((live, p) => {
+    const proofs: Proof[] = [{ id: "works", state: "works", places: 1, why: "" }, { id: "one", state: "room", places: 1, why: "" }, { id: "two", state: "room", places: 2, why: "" }, { id: "out", state: "out", places: 0, why: "" }];
+    expect(live.run(p.assign, { input: { agents: ["a", "b", "c", "d", "e"], proofs } })).toEqual({ a: "two", b: "one", c: "two", d: "works", e: null });
   });
 });

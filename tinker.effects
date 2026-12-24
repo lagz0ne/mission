@@ -6,6 +6,7 @@ account.moves value writes{}
 account.pick value writes{}
 account.resumes value writes{}
 account.rooms value writes{}
+account.rooms-at value writes{}
 account.wait value writes{}
 account.wall value writes{}
 account.zone-time value writes{}
@@ -61,10 +62,12 @@ cmd.term value writes{}
 cmd.terms value writes{}
 cmd.who value writes{}
 cmd.worktree value writes{}
+codex-watch.assign value writes{}
 codex-watch.config refuse writes{}
 codex-watch.config same writes{}
 codex-watch.config write writes{}
 codex-watch.is-codex value writes{}
+codex-watch.prove value writes{}
 codex-watch.step value writes{}
 codex-watch.switches value writes{}
 codex-watch.week none writes{}

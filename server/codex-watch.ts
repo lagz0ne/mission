@@ -1,23 +1,34 @@
 // The Codex usage watch (src/mission/codex-watch.ts): beside the rotation and compaction keepers in the lead MCP, it reads
 // the weekly use of one Codex account (Paseo's usage reports, read fresh every 10 minutes, looked at each minute), and at the word's switch point it
-// moves the Codex work to Claude: the config's Codex lead once, then the Codex leads and the running Codex agents of
-// Mission's daemon and each online host linked to it, after their running turn. It replaces the box timer (slice 2 of the
+// moves the Codex work to Claude: the config's Codex lead once, then the Codex leads, and the Codex agents a usage limit
+// stopped, of Mission's daemon and each online host linked to it. Each look proves the accounts first and plans from
+// that: an agent moves only to an account just proved, and never waits in a queue behind its running turn. It replaces the box timer (slice 2 of the
 // box jobs, the human 12-21). Each line is said once: a line said at the last look is not said again. Nothing runs
 // without "codexWatch" in the config; with "dry": true it says what it would do and changes nothing.
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type UsageReport, type WatchState } from "mission-core/codex-watch.ts";
-import type { PaseoPort, PortAgent } from "mission-core/types.ts";
+import { type AccountRoom, type Limit, PROBE_OUT_MS, roomsAt, turnLimits } from "mission-core/accounts.ts";
+import { assignTargets, type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type Proof, proveTargets, type UsageReport, type WatchState } from "mission-core/codex-watch.ts";
+import type { PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
+
+import type { Probe } from "./probe.ts";
+import { withTokenRoom } from "./token-room.ts";
 
 type WeekIn = { reports: UsageReport[]; now: number; word: CodexWatchWord };
 type StepIn = { previous: WatchState | null; resetsAt: string; usedPct: number; switchAt: number };
-type SwitchIn = { agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; provider: string; from: string[] };
+type SwitchIn = { agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; to: string[]; from: string[] };
+type RoomsIn = { usage: PortUsage[] | null; now: number; limits: Limit[]; ids: string[]; switchAt: number };
+type ProveIn = { rooms: AccountRoom[]; beats: Probe[]; busy: Record<string, number>; switchAt: number; now: number };
 type ConfigIn = { text: string; word: CodexWatchWord; bases: Record<string, string> };
 const week = operation({ label: "codex-watch.keeper.week", depends: { codexWeek }, run: ({ codexWeek }, { input }: { input: WeekIn }) => codexWeek.run({ input }) });
 const step = operation({ label: "codex-watch.keeper.step", depends: { codexWeekStep }, run: ({ codexWeekStep }, { input }: { input: StepIn }) => codexWeekStep.run({ input }) });
 const switches = operation({ label: "codex-watch.keeper.switches", depends: { codexSwitches }, run: ({ codexSwitches }, { input }: { input: SwitchIn }) => codexSwitches.run({ input }) });
 const after = operation({ label: "codex-watch.keeper.config", depends: { codexConfigAfter }, run: ({ codexConfigAfter }, { input }: { input: ConfigIn }) => codexConfigAfter.run({ input }) });
-const watcher = capsule({ label: "codex-watch", exports: { week, step, switches, after } });
+const limits = operation({ label: "codex-watch.keeper.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input }) });
+const rooms = operation({ label: "codex-watch.keeper.rooms", depends: { roomsAt }, run: ({ roomsAt }, { input }: { input: RoomsIn }) => roomsAt.run({ input }) });
+const prove = operation({ label: "codex-watch.keeper.prove", depends: { proveTargets }, run: ({ proveTargets }, { input }: { input: ProveIn }) => proveTargets.run({ input }) });
+const assign = operation({ label: "codex-watch.keeper.assign", depends: { assignTargets }, run: ({ assignTargets }, { input }: { input: { agents: string[]; proofs: Proof[] } }) => assignTargets.run({ input }) });
+const watcher = capsule({ label: "codex-watch", exports: { week, step, switches, after, limits, rooms, prove, assign } });
 
 export const WATCH_MS = 60_000;
 /** how often the accounts' use is read (a fresh read of every account): the looks between take the last read */
@@ -35,8 +46,8 @@ export const CLOSE_MS = 10_000;
 /** the first prompt of a moved agent on Claude: the box timer's words */
 export const HANDOFF = "Weekly Codex limit handoff. Retain the same role and mission. Continue only work left unfinished by the preceding turn, respecting all approval and pause requirements. If idle or finished, reply READY only and wait.";
 
-/** What the watch needs of a daemon: its agents, its accounts on, its providers' bases, its queues, and a move. */
-export type CodexWatchPort = Pick<PaseoPort, "agents" | "providers" | "providerBases" | "queued" | "switchProvider">;
+/** What the watch needs of a daemon: its agents, its accounts on, its providers' bases and usage, its queues, and a move. */
+export type CodexWatchPort = Pick<PaseoPort, "agents" | "providers" | "providerBases" | "queued" | "switchProvider" | "usage" | "rotationProfiles">;
 
 export interface KeepCodexWatch {
   /** the word, read at each look ("codexWatch" in the config); none: the watch does nothing */
@@ -45,6 +56,10 @@ export interface KeepCodexWatch {
   reports: () => Promise<UsageReport[]>;
   /** Mission's daemon ("home") first, then each online host linked to it, as the other keepers have them */
   ports: () => Promise<{ ports: ({ name: string; id?: string; port: CodexWatchPort } | { name: string; error: string })[]; close: () => Promise<void> }>;
+  /** a host's last probes, by its id (server/probe.ts): the heartbeats prove an account that reads no usage, or put it out */
+  probes?: (host: string) => Probe[];
+  /** the app's readings of the token accounts (server/token-room.ts) */
+  probeFile?: string;
   /** the config file: read, write (whole), and keep a copy of it under a name before the write */
   config: { read: () => string; write: (text: string) => void; keep: (name: string, text: string) => void };
   /** what lasts across looks and restarts */
@@ -78,6 +93,8 @@ export function usageReportsOf(reports: unknown): UsageReport[] {
   });
 }
 
+const openWatch = (p: ReturnType<typeof watcher>) => createScope({ capsules: [p] }).ready;
+
 /** Starts the watch; look: one look now (the tests call it). close: no more looks, once the look in flight has ended, or
  *  waitMs passed. */
 export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; close: (waitMs?: number) => Promise<void> } {
@@ -97,9 +114,30 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
     read = { at, reports: await within(o.reports(), callMs, "the usage read") };
     return read.reports;
   };
+  // the accounts of one daemon, proved now: its usage read, the token accounts' readings, the heartbeats, and the turns
+  // that stopped on a limit. A read that fails proves nothing: its accounts are unproved, not free
+  const proofsOf = async (live: Awaited<ReturnType<typeof openWatch>>, p: ReturnType<typeof watcher>, key: string, port: CodexWatchPort, ids: string[], agents: PortAgent[], switchAt: number): Promise<Proof[]> => {
+    const file = o.probeFile ?? "", at = now();
+    const [reported, profiles] = await Promise.all([
+      port.usage ? within(port.usage(), callMs, "the usage of its accounts").catch(() => null) : null,
+      file && port.rotationProfiles ? within(port.rotationProfiles(ids), callMs, "its profiles").catch(() => null) : undefined,
+    ]);
+    // the profiles say which sign-in a name is: without them a reading may be another sign-in's
+    const usage = profiles === null ? null : profiles ? await withTokenRoom(file, profiles.keys, reported, at) : reported;
+    const beats = (o.probes?.(key) ?? []).filter((b) => b.by === "heartbeat");
+    const failed = beats.filter((b) => b.ok === false && b.at + PROBE_OUT_MS > at).map((b) => ({ id: b.id, until: b.at + PROBE_OUT_MS, why: `heartbeat failed: ${b.why}` }));
+    const found = live.run(p.limits, { input: { agents, now: at } });
+    const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed], ids, switchAt } });
+    const busy: Record<string, number> = {};
+    for (const a of agents) {
+      const id = (a.provider ?? "").split("/")[0] ?? "";
+      if (a.labels.role !== "heartbeat" && (a.status === "running" || a.status === "initializing")) busy[id] = (busy[id] ?? 0) + 1;
+    }
+    return live.run(p.prove, { input: { rooms: list, beats, busy, switchAt, now: at } });
+  };
   const lookWith = async (word: CodexWatchWord, tell: (line: string) => void): Promise<void> => {
     const p = watcher({});
-    const live = await createScope({ capsules: [p] }).ready;
+    const live = await openWatch(p);
     const dry = word.dry ? " (dry run)" : "";
     try {
       const w = live.run(p.week, { input: { reports: await reportsNow(), now: now(), word } });
@@ -118,16 +156,33 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
       const verdict = word.dry ? (s.triggered ? "switch" : "watch") : "the Codex work moves to Claude";
       if (word.dry || !state.changed) tell(`codex watch${dry}: Codex weekly ${w.usedPct}% of ${word.switchAt}% (resets ${w.resetsAt}): ${verdict}`);
       // one daemon: its Claude account on, then (home, once a week) the config, then its agents
-      const host = async (name: string, port: CodexWatchPort, provider: string): Promise<void> => {
+      const host = async (name: string, key: string, port: CodexWatchPort, list: string[]): Promise<void> => {
         // a failed read of the bases fails the look: read as none, a Codex profile lead would look like Claude, and the
         // config would be left for the whole week
         const [on, agents, bases] = await within(Promise.all([port.providers ? port.providers() : Promise.resolve<string[]>([]), port.agents("all"), port.providerBases ? port.providerBases() : Promise.resolve({})]), callMs, "the read of its agents and accounts");
-        if (!on.includes(provider)) throw new Error(`its account ${provider} is off or missing`);
-        const plan = live.run(p.switches, { input: { agents, bases, pending: state.pending, provider, from: word.from } });
+        const ids = list.filter((id) => on.includes(id));
+        if (ids.length === 0) throw new Error(`its account ${list.join(", ")} is off or missing`);
+        const plan = live.run(p.switches, { input: { agents, bases, pending: state.pending, to: list, from: word.from } });
+        const proofs = await proofsOf(live, p, key, port, ids, agents, word.switchAt);
+        tell(`codex watch${dry}: ${name}: probe: ${proofs.map((x) => `${x.id} ${x.state === "room" || x.state === "works" ? "" : x.state + ", "}${x.why}`).join("; ")}`);
+        // asked already: not again until RETRY_MS has passed, the agent is still on Codex, and nothing waits in its queue
+        const asked = async (id: string): Promise<boolean> => {
+          if (!(id in state.pending)) return false;
+          if (now() - (state.pending[id] ?? 0) < RETRY_MS) return true;
+          return port.queued ? within(port.queued(id), callMs, "the read of its queue") : false;
+        };
+        // a running turn goes on; its agent is planned when it ends. The leads first; what was asked keeps its place
+        const sent: PortAgent[] = [], ready: PortAgent[] = [], runs: PortAgent[] = [];
+        for (const a of plan.targets) (await asked(a.id) ? sent : a.status === "running" || a.status === "initializing" ? runs : ready).push(a);
+        ready.sort((a, b) => Number(b.labels.role === "lead") - Number(a.labels.role === "lead"));
+        const goes = live.run(p.assign, { input: { agents: [...sent, ...ready].map((a) => a.id), proofs } });
+        const moves = ready.flatMap((a) => (goes[a.id] ? [{ a, to: goes[a.id] ?? "" }] : [])), stays = ready.filter((a) => !goes[a.id]);
+        const short = (l: PortAgent[]): string => l.map((a) => a.id.slice(0, 8)).join(" ");
         const was = !state.changed && name === "home" ? o.config.read() : "";
         const first = was ? live.run(p.after, { input: { text: was, word, bases } }) : null;
         if (word.dry) {
-          tell(`codex watch (dry run): ${name}: ${s.triggered ? "would move" : "at the switch point would move"} ${plan.targets.length} Codex agents to ${provider}${plan.targets.length ? ": " + plan.targets.map((a) => a.id.slice(0, 8)).join(" ") : ""}`);
+          tell(`codex watch (dry run): ${name}: ${s.triggered ? "would move" : "at the switch point would move"} ${moves.length} Codex agents${moves.length ? ": " + moves.map((m) => `${m.a.id.slice(0, 8)} to ${m.to}`).join(", ") : ""}`
+            + `${runs.length ? `; planned when the turn ends: ${short(runs)}` : ""}${stays.length ? `; stays, no account is proved: ${short(stays)}` : ""}`);
           if (first) tell(`codex watch (dry run): the config: ${first.kind === "write" ? "its Codex lead would take the word's config keys" : first.kind === "refuse" ? "refused: " + first.why : "left (its lead is not on Codex)"}`);
           return;
         }
@@ -135,6 +190,8 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
           if (!first) throw new Error("waits for home to move first");
           if (first.kind === "refuse") throw new Error(first.why);
           if (first.kind === "write") {
+            // new leads start on the config's account: not one that is empty, or that nothing proves
+            if (!proofs.some((x) => x.places > 0)) throw new Error("the config's Codex lead stays: no account is proved to have room");
             const text = o.config.read();
             // a person or a tool wrote it meanwhile: not over their change (the next look reads it again)
             if (text !== was) throw new Error("the config file changed during the look");
@@ -148,18 +205,11 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
         for (const id of plan.confirmed) {
           state.pending = Object.fromEntries(Object.entries(state.pending).filter(([k]) => k !== id));
           save();
-          tell(`codex watch: ${name}: agent ${id.slice(0, 8)} is on ${provider} now (confirmed)`);
+          tell(`codex watch: ${name}: agent ${id.slice(0, 8)} is on its new account now (confirmed)`);
         }
-        // asked already: not again until RETRY_MS has passed, the agent is still on Codex, and nothing waits in its queue
-        // (a move waits behind the running turn: a lead held on a question overnight is not asked twice)
-        const asked = async (id: string): Promise<boolean> => {
-          if (!(id in state.pending)) return false;
-          if (now() - (state.pending[id] ?? 0) < RETRY_MS) return true;
-          return port.queued ? within(port.queued(id), callMs, "the read of its queue") : false;
-        };
+        if (stays.length) tell(`codex watch: ${name}: no account is proved to have a free place; on Codex still: ${short(stays)}`);
         if (!port.switchProvider) throw new Error("this daemon cannot move an agent");
-        for (const a of plan.targets) {
-          if (await asked(a.id)) continue;
+        for (const { a, to: provider } of moves) {
           // pending before the call: a move that fails or is cut off may still be queued on the daemon (the link gives
           // no clear refusal), so it is asked again only after RETRY_MS, never at the next look
           state.pending = { ...state.pending, [a.id]: now() };
@@ -180,9 +230,9 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
       try {
         for (const one of ports) {
           if ("error" in one) { tell(`codex watch: ${one.name}: ${one.error}`); continue; }
-          const provider = word.to[one.name];
-          if (!provider) continue;
-          try { await host(one.name, one.port, provider); } catch (e) { tell(`codex watch${dry}: ${one.name}: ${err(e)}`); }
+          const list = word.to[one.name];
+          if (!list) continue;
+          try { await host(one.name, one.id ?? one.name, one.port, list); } catch (e) { tell(`codex watch${dry}: ${one.name}: ${err(e)}`); }
         }
       } finally { await close().catch(() => {}); }
     } finally { await live.close(); }

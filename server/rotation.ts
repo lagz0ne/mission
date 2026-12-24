@@ -62,6 +62,8 @@ export interface KeepAccounts {
   /** the accounts a host's heartbeat found out (server/heartbeat.ts), by the host's id: out for rolling as a limit is */
   outs?: (host: string) => { id: string; at: number; why: string }[];
   probes?: (host: string, list: Probe[]) => void;
+  /** more accounts to probe on a host, by its name (the Codex watch's); the rotation itself never uses them */
+  also?: (host: string) => string[];
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -107,7 +109,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const approved = policy(now0);
     const [reported, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
     // the probes only report: one that is not kept is said, and the rotation goes on
-    try { if (reported) o.probes?.(key, probesOf(name, reported, every(now0), have, now())); }
+    try { if (reported) o.probes?.(key, probesOf(name, reported, [...every(now0), ...(o.also?.(name) ?? [])], have, now())); }
     catch (e) { o.say?.(`accounts: ${name}: its probes were not kept: ${e instanceof Error ? e.message : String(e)}`); }
     const leads = agents.filter((a) => a.labels.role === "lead" && !bornDoer(a.metadata?.mission) && ours(a));
     const c = here(now0, have);

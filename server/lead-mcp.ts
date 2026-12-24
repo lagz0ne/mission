@@ -376,7 +376,10 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     writeFileSync(tmp, JSON.stringify(file), { mode: 0o600 });
     renameSync(tmp, probeFile);
   };
+  // the accounts the Codex watch may move work to: probed as the rotation's are, so no move is blind
+  const also = (host: string): string[] => { try { return loadConfig(process.env, configFile).codexWatch?.to[host] ?? []; } catch { return []; } };
   const accounts = keepAccounts({
+    also,
     probeFile: roomFile(process.env),
     waits(snapshot) {
       const data = JSON.stringify(snapshot);
@@ -399,6 +402,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // the heartbeat (server/heartbeat.ts): a background chat for each rotation account that reads no usage (a long-term
   // token), one short prompt each beat; a write of its probes that fails is said, and it beats on
   const beats = keepHeartbeats({
+    also,
     owner: controllerId(resolve(ledgerDir, ".controller-id")),
     cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
     ports,
@@ -445,6 +449,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
       try { return usageReportsOf((await d.c.listUsageReports({ forceRefresh: true })).reports); } finally { await d.close(); }
     },
     ports,
+    probes: (host) => shownProbes(probed[host] ?? { read: null, beats: [] }),
+    probeFile: roomFile(process.env),
     config: { read: () => readFileSync(configFile, "utf8"), write: (text) => put(configFile, text), keep: (name, text) => put(resolve(ledgerDir, ".codex-watch-" + name + ".json"), text) },
     state: {
       read: () => {
