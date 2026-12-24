@@ -1626,6 +1626,7 @@ export const say = operation({
     text: z.string().check(z.minLength(1)),
     queue: z.optional(z.boolean()),
     composer: z.optional(z.boolean()),
+    expectedServer: z.optional(z.string()),
     ...attachmentFields,
   }),
   depends: {
@@ -1636,13 +1637,24 @@ export const say = operation({
     parseSlash,
     next: nextProfiles.controller,
     waits: pickWaits,
+    turnOf,
   },
   run: async (
-    { delivered, running, agents, switchAndSend, parseSlash, next, waits },
+    { delivered, running, agents, switchAndSend, parseSlash, next, waits, turnOf },
     { input },
   ) => {
     // a model or a mode picked a moment ago: the message goes once the daemon has it (b-model-touch)
     await waits.wait(input.agent);
+
+    // A route can change during the wait. An empty server means home, an omitted one is a direct call.
+    const moved = () =>
+      input.expectedServer !== undefined &&
+      (turnOf.run({ input: { agent: input.agent } }).server ?? "") !== input.expectedServer;
+    if (moved()) {
+      const plain = "Its server is not the one it was written for.";
+      return { kind: "failed", unsent: true, error: plain, plain } as const;
+    }
+
     const { name, args } = parseSlash.run({ input: input.text });
     const command = Object.values(running)
       .flatMap((one) =>

@@ -224,6 +224,9 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
         const queue = submitter?.getAttribute("name") === "queue";
         if (typeof value !== "string" || !submit(value, queue)) return;
 
+        // Consume the submitted value before a second click can read the same draft.
+        const field = form.elements.namedItem("text");
+        if (field instanceof HTMLTextAreaElement) field.value = "";
         shown(form);
       }}
     >
