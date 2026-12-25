@@ -99,7 +99,11 @@ function PluginIcon({ name, icon, size = 24, color = "currentColor" }: IconProps
 
 /** One Lucide icon by name: each icon is its own small file, fetched the first time a plugin draws it. */
 function LucideIcon({ name, size, color }: { name: string; size: number; color: string }) {
-  const kebab = name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+  // "GitBranch" is git-branch, "Maximize2" is maximize-2
+  const kebab = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replace(/([a-z]{2})(\d)/gi, "$1-$2")
+    .toLowerCase();
   const known = iconNames.find((one) => one === kebab);
   return known ? <DynamicIcon name={known} size={size} color={color} strokeWidth={1.75} /> : <></>;
 }
