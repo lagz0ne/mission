@@ -183,7 +183,12 @@ export const reports: { name: string; world: World; argv: string[] }[] = [
     },
     argv: ["road", "acme/site", "--all"],
   },
-  { name: "a board with every list", world: { ledgers: team, agents }, argv: ["board", "acme"] },
+  {
+    name: "a board with every list",
+    // the card is older than the mission's last ledger line, and the board says so
+    world: { ledgers: team, agents, cards: { "acme/a-mission-with-a-very-long-name.ship": 85 } },
+    argv: ["board", "acme"],
+  },
   {
     name: "a board of all projects",
     world: { ledgers: team, agents: agents.slice(0, 1) },

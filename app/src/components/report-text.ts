@@ -73,8 +73,23 @@ export const reportHead = /^.* · (?:road|board) · /;
 /** A part of a line that may be missing. */
 const some = z._default(z.string(), "");
 
+/** A longer line is not read: it shows as text. The printer's own go up to about 900 signs today. */
+const longest = 4_000;
+
+/**
+ * A line's parts by its form; undefined when it has another one. A chat holds any text, so a form reads a line in one
+ * pass: no two parts of it can share the same spaces, or a line made for it would hang the tab.
+ */
+const partsOf = operation({
+  label: "report.parts",
+  input: z.object({ form: z.instanceof(RegExp), line: z.string() }),
+  run: (_, { input: { form, line } }) =>
+    line.length > longest ? undefined : form.exec(line)?.groups,
+});
+
 /** The first line of a road: `<project>/<slug> · road · <when>`, a renamed one as `<its name> (<project>/<slug>)`. */
-const roadHead = /^(?:(?<shown>\S+\/\S+) \()?(?<key>\S+\/\S+?)\)? · road · (?<when>.+)$/;
+const roadHead = /^(?:(?<shown>[^\s/]+\/\S+) \()?(?<key>[^\s/]+\/[^\s)]+)\)? · road · (?<when>.+)$/;
+
 const roadHeadParts = z.object({ shown: some, key: z.string(), when: z.string() });
 
 /** The second: the bar, the round of a long run, how many of how many legs are done, then the rest as said. */
@@ -89,21 +104,20 @@ const tallyParts = z.object({
 });
 
 /** A leg: its mark (two columns), its name, its text; on a branch, after the rail. */
-const legLine = /^ {2}(?:│ )?(?<mark>✔☺|✔\?|✔ |▶ |○ |\? |◎ ) (?<name>\S+)(?:\s+(?<said>.*?))?\s*$/;
+const legLine = /^ {2}(?:│ )?(?<mark>✔☺|✔\?|✔ |▶ |○ |\? |◎ ) (?<name>\S+)(?<said>[^]*)$/;
 const legParts = z.object({ mark: z.string(), name: z.string(), said: some });
 
-/** A leg's text, then what the printer puts after it: a parent's tally (`· 1 of 3`), what it waits on, and now. */
-const saidLine =
-  /^(?:◀ (?!now$))?(?<text>.*?)(?: · (?<tally>\d+ of \d+))?(?: · ⊘ (?<waits>waits on .*?))?\s*(?<now>◀ now)?$/;
-
-const saidParts = z.object({ text: some, tally: some, waits: some, now: some });
+/** What stands before a leg's text when it is now, and what it waits on, after it. */
+const [nowMark, waitsMark] = ["◀ now", " · ⊘ waits on "];
 
 /** What the drawing says without words: a branch's fork and merge, and what the marks mean. */
 const silent =
   /^ {2}(?:├─╮|├─╯|✔ = a run passed · ✔\? = done, no run proves it · ✔☺ = the human's word)$/;
 
 /** A stream under a leg; its check as the road says it. */
-const stepLine = /^· (\S+)\s+(.*?)\s*\[(no check|todo|\w+ \w+|\w+, not run)\]$/;
+const stepLine = /^· (?<stream>\S+)\s(?<last>.*)\[(?<tag>no check|todo|\w+ \w+|\w+, not run)\]$/;
+
+const stepParts = z.object({ stream: z.string(), last: z.string(), tag: z.string() });
 
 /** What a leg holds, its wrapped lines joined. */
 const holdsLine = /^(?:blocks|shapes): \S+ \(\w+\)(?:, \S+ \(\w+\))*$/;
@@ -119,21 +133,39 @@ const marks = new Map<string, { state: LegState | "end"; proof?: string }>([
   ["◎ ", { state: "end" }],
 ]);
 
+/** A leg's text, without what the printer puts after it: a parent's tally (`· 1 of 3`), what it waits on, and now. */
+const readSaid = operation({
+  label: "report.road.said",
+  input: z.string(),
+  run: (_, { input }): Pick<RoadLeg, "text" | "tally" | "waits" | "now"> => {
+    const now = input.trim().endsWith(nowMark);
+    const all = now ? input.trim().slice(0, -nowMark.length).trim() : input.trim();
+    const [before = "", ...waits] = all.split(waitsMark);
+    const [legs = "", tally = ""] = / · (\d+ of \d+)$/.exec(before) ?? [];
+    return {
+      text: before.slice(0, before.length - legs.length).replace(/^◀ /, ""),
+      tally,
+      waits: waits.length > 0 ? "waits on " + waits.join(waitsMark) : "",
+      now,
+    };
+  },
+});
+
 /** A leg's own line. */
 const readLeg = operation({
   label: "report.road.leg",
   input: z.string(),
-  run: (_, { input }): RoadLeg | null => {
-    const { data: leg } = legParts.safeParse(legLine.exec(input)?.groups);
+  depends: { partsOf, readSaid },
+  run: ({ partsOf, readSaid }, { input }): RoadLeg | null => {
+    const parts = partsOf.run({ input: { form: legLine, line: input } });
+    const { data: leg } = legParts.safeParse(parts);
     if (!leg) return null;
 
-    const { now, ...said } = saidParts.parse(saidLine.exec(leg.said)?.groups);
     return {
       name: leg.name,
       state: "next",
       ...marks.get(leg.mark),
-      ...said,
-      now: now !== "",
+      ...readSaid.run({ input: leg.said }),
       asked: "",
       holds: "",
       steps: [],
@@ -147,19 +179,26 @@ const readLeg = operation({
 const readUnder = operation({
   label: "report.road.under",
   input: z.object({ lines: z.array(z.string()), ask: z.boolean() }),
-  run: (_, { input }): Pick<RoadLeg, "asked" | "holds" | "steps" | "loose"> => {
-    const said = input.lines.map((one) => one.replace(/^ {2}│/, "").trim());
-    const steps = said.flatMap((one) => {
-      const [, stream, last = "", tag = ""] = stepLine.exec(one) ?? [];
-      return stream ? [{ stream, last, tag }] : [];
-    });
+  depends: { partsOf },
+  run: ({ partsOf }, { input }): Pick<RoadLeg, "asked" | "holds" | "steps" | "loose"> => {
+    const steps: Step[] = [];
+    const words: string[] = [];
+    for (const line of input.lines) {
+      const said = line.replace(/^ {2}│/, "").trim();
+      const parts = partsOf.run({ input: { form: stepLine, line: said } });
+      const { data: step } = stepParts.safeParse(parts);
+      if (step) steps.push({ ...step, last: step.last.trim() });
+      else words.push(said);
+    }
 
-    const words = said.filter((one) => !stepLine.test(one));
-    const from = words.findIndex((_, at) => holdsLine.test(words.slice(at).join(" ")));
-    const rest = from < 0 ? words : words.slice(0, from);
+    // what it holds stands last, from the last line that starts so
+    const from = words.findLastIndex((one) => /^(?:blocks|shapes): /.test(one));
+    const holds = from < 0 ? "" : words.slice(from).join(" ");
+    const held = holdsLine.test(holds);
+    const rest = held ? words.slice(0, from) : words;
     return {
       steps,
-      holds: from < 0 ? "" : words.slice(from).join(" "),
+      holds: held ? holds : "",
       asked: input.ask ? rest.join(" ") : "",
       loose: input.ask ? [] : rest,
     };
@@ -200,13 +239,15 @@ const readLegs = operation({
 const readRoad = operation({
   label: "report.road",
   input: z.string(),
-  depends: { readLegs },
-  run: ({ readLegs }, { input }): Road | null => {
+  depends: { partsOf, readLegs },
+  run: ({ partsOf, readLegs }, { input }): Road | null => {
     const [first = "", second = "", ...lines] = input.split("\n");
-    const { data: head } = roadHeadParts.safeParse(roadHead.exec(first)?.groups);
+    const parts = partsOf.run({ input: { form: roadHead, line: first } });
+    const { data: head } = roadHeadParts.safeParse(parts);
     if (!head) return null;
 
-    const { data: count = null } = tallyParts.safeParse(tally.exec(second)?.groups);
+    const counted = partsOf.run({ input: { form: tally, line: second } });
+    const { data: count = null } = tallyParts.safeParse(counted);
     return {
       ...head,
       count,
@@ -228,7 +269,7 @@ const columns = /^ {2}MISSION +LEAD +DOER +GEN +CTX +ROAD +PROVEN +LAST LINE$/;
 
 /** One mission: its name, lead, doer (its id and how it is), generation, contexts, road, proven of done, last line. */
 const boardRow =
-  /^ {2}(?<name>\S+) +(?<lead>\S+) +(?:-|(?<doer>\S+ \S+)) +(?<gen>\S+) +(?<leadRoom>\d+k!?)\/(?:-|(?<doerRoom>\d+k!?)) +(?<road>.*?) +(?<proven>\d+)\/(?<done>\d+) +(?:-|(?<last>\d+ (?:min|h)))$/;
+  /^ {2}(?<name>\S+) +(?<lead>\S+) +(?:-|(?<doer>\S+ \S+)) +(?<gen>\S+) +(?<leadRoom>\d+k!?)\/(?:-|(?<doerRoom>\d+k!?)) (?<road>.*) (?<proven>\d+)\/(?<done>\d+) +(?:-|(?<last>\d+ (?:min|h)))$/;
 
 const boardRowParts = z.object({
   name: z.string(),
@@ -261,7 +302,9 @@ const titles = [
   /^PROVEN = /,
 ];
 
-const waitsLine = /^ {2}(?<at>\S+ \S+) · (?<since>-|\d+ (?:min|h)) · (?<card>.*?): (?<text>.*)$/;
+/** What waits on the human. What it says of its card can hold a `: ` of its own, in brackets. */
+const waitsLine =
+  /^ {2}(?<at>\S+ \S+) · (?<since>-|\d+ (?:min|h)) · (?<card>card \(.*?\)|.*?): (?<text>.*)$/;
 
 const waitsParts = z.object({
   at: z.string(),
@@ -274,11 +317,14 @@ const waitsParts = z.object({
 const readRow = operation({
   label: "report.board.row",
   input: z.string(),
-  run: (_, { input }): BoardRow | null => {
-    const { data: read } = boardRowParts.safeParse(boardRow.exec(input)?.groups);
+  depends: { partsOf },
+  run: ({ partsOf }, { input }): BoardRow | null => {
+    const parts = partsOf.run({ input: { form: boardRow, line: input } });
+    const { data: read } = boardRowParts.safeParse(parts);
     if (!read) return null;
 
-    const { road, done, ...row } = read;
+    const { done, ...row } = read;
+    const road = read.road.trim();
     if (road === "no road") return { ...row, road: null };
 
     const { legs, cut, now } = barParts.parse(bar.exec(road)?.groups);
@@ -290,7 +336,8 @@ const readRow = operation({
 const readParts = operation({
   label: "report.board.parts",
   input: z.array(z.string()),
-  run: (_, { input }): BoardPart[] => {
+  depends: { partsOf },
+  run: ({ partsOf }, { input }): BoardPart[] => {
     const parts: BoardPart[] = [];
     for (const line of input.filter((one) => one.trim() !== "")) {
       const part = parts.at(-1);
@@ -300,7 +347,8 @@ const readParts = operation({
         continue;
       }
 
-      const { data: waits } = waitsParts.safeParse(waitsLine.exec(line)?.groups);
+      const asked = partsOf.run({ input: { form: waitsLine, line } });
+      const { data: waits } = waitsParts.safeParse(asked);
       if (waits && part.title.startsWith("Waits on you")) part.waits.push(waits);
       else part.lines.push(line.trim());
     }
@@ -308,19 +356,21 @@ const readParts = operation({
   },
 });
 
-/** A board's text, or null when its first line is none. */
+/** A board's text, or null when its first line is none, or its columns are not today's: an old one stands in line as
+ *  code, and would lose that drawn. */
 const readBoard = operation({
   label: "report.board",
   input: z.string(),
-  depends: { readRow, readParts },
-  run: ({ readRow, readParts }, { input }): Board | null => {
-    const [first = "", ...lines] = input.split("\n");
-    const { data: head } = boardHeadParts.safeParse(boardHead.exec(first)?.groups);
-    if (!head) return null;
+  depends: { partsOf, readRow, readParts },
+  run: ({ partsOf, readRow, readParts }, { input }): Board | null => {
+    const [first = "", second = "", ...lines] = input.split("\n");
+    const parts = partsOf.run({ input: { form: boardHead, line: first } });
+    const { data: head } = boardHeadParts.safeParse(parts);
+    if (!head || !columns.test(second)) return null;
 
     // the missions stand up to the first empty line, or up to a list when a chat dropped that line
     const end = lines.findIndex((one) => !one.startsWith("  "));
-    const table = (end < 0 ? lines : lines.slice(0, end)).filter((one) => !columns.test(one));
+    const table = end < 0 ? lines : lines.slice(0, end);
     const read = table.map((line) => ({ line, row: readRow.run({ input: line }) }));
     return {
       ...head,

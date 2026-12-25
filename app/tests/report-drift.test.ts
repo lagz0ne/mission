@@ -106,9 +106,70 @@ test("the made-up missions print every form: a round, a branch, an ask's shapes,
     /^Answered by you/m,
     /^Sent, no ledger line/m,
     /^Checks that passed before/m,
+    /· card \(.*: .*\): Ship it\?/,
   ]) {
     expect(text).toMatch(form);
   }
+});
+
+test("what waits on the human: what the board says of its card is not in the question", async () => {
+  const every = reports.find((one) => one.name === "a board with every list");
+  const text = await printed(every?.world ?? { ledgers: {} }, "board", "acme");
+  const { read } = await drawn(text);
+
+  expect(read.board(text)?.parts[0]?.waits).toEqual([
+    {
+      at: "acme/a-mission-with-a-very-long-name ship",
+      since: "90 min",
+      card: "card (ledger lines after it: check with mission card)",
+      text: "Ship it? Pick: yes",
+    },
+  ]);
+});
+
+/** A road, or a board, with this line in it. */
+const roadWith = (line: string) =>
+  `acme/site · road · now\n█  1 of 1 legs done\n  ▶  build  Build it\n${line}`;
+
+const boardWith = (line: string) =>
+  `acme · board · now · 1 live leads\n  MISSION LEAD DOER GEN CTX ROAD PROVEN LAST LINE\n${line}\n\nWaits on you: nothing\n${line}`;
+
+test("a line made to be slow to read is read at once: a long one is text, a short one too", async () => {
+  const { read } = await drawn("");
+  const slow = (signs: number) => {
+    const [gap, many] = [" ".repeat(signs), Math.floor(signs / 2)];
+    return [
+      `    · x${gap}y`,
+      `    · x${gap}[`,
+      `  ▶  x${gap}y\r`,
+      "  ▶  x " + " · ⊘ waits on ".repeat(signs / 14) + "\r",
+      "    " + "blocks: ".repeat(signs / 8),
+      `  acme/site aaaaaaa - 1 1k/- ${gap}1/1 x`,
+      "  a b · 1 h · " + "card (".repeat(signs / 6),
+      "/".repeat(many) + " ".repeat(many) + "x",
+    ];
+  };
+
+  const began = performance.now();
+  for (const line of slow(5_000)) {
+    expect(read.road(roadWith(line))?.legs[0]?.name).toBe("build");
+    expect(read.board(boardWith(line))?.rows).toEqual([]);
+  }
+  // under the limit there can be many of them
+  const many = slow(3_900).flatMap((line) => Array.from({ length: 50 }, () => line));
+  read.road(roadWith(many.join("\n")));
+  read.board(boardWith(many.join("\n")));
+
+  const names = "/".repeat(20_000);
+  const [road, board] = [read.road(names + " · road · now"), read.board(names + " · board · now")];
+  expect(performance.now() - began).toBeLessThan(2_000);
+  expect([road, board]).toEqual([null, null]);
+
+  // a line too long to read shows as it was said
+  const long = "word ".repeat(900).trim();
+  const text = roadWith(`    · ${long} [todo]`);
+  expect(read.road(text)?.legs[0]).toMatchObject({ steps: [], loose: [`· ${long} [todo]`] });
+  expect(read.board(boardWith("  " + long))?.loose).toEqual([long]);
 });
 
 test("words with a line break in them, and lines of a form that is not known, still show", async () => {

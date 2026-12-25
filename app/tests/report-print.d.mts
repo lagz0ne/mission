@@ -14,6 +14,8 @@ export type World = {
   /** names.json, and .account-waits.json */
   names?: Record<string, { key: string; show: boolean }>;
   waits?: Record<string, number | string>;
+  /** the decision cards, `<project>/<slug>.<leg>`: how many minutes ago each was written */
+  cards?: Record<string, number>;
 };
 
 /** Runs `mission <argv>` over a made-up world, and gives what it printed. */
