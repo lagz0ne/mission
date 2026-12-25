@@ -21,6 +21,8 @@ export function farLines(key: string, far: FarLead | null, parked: readonly FarL
 /** Is this a workspace on another host (its "mission.host", as a start there writes it)? No lookup here takes it: its path
  *  can be a path of this machine too, and its worktree holds the work of the lead there. */
 export const farSpace = (w: { metadata?: Record<string, unknown> | null }): boolean => { const host = w.metadata?.["mission.host"]; return typeof host === "string" && host !== ""; };
+/** The mission of a workspace on another host (its "mission.onHost"); "" when it names none, or is of this machine. */
+export const farKey = (w: { metadata?: Record<string, unknown> | null }): string => { const key = w.metadata?.["mission.onHost"]; return farSpace(w) && typeof key === "string" ? key : ""; };
 
 /** The ledger line that says the lead is on this machine. */
 export const HERE = "host: here";

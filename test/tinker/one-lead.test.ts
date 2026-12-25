@@ -13,6 +13,7 @@ import { makeTestClock } from "@tinkered/core/testing";
 
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { loadConfig } from "../../server/core/config.ts";
+import { audit } from "../../server/core/doctor.ts";
 import { tryFlock } from "../../server/core/lock.ts";
 import type { PaseoPort } from "../../server/core/port.ts";
 import { disk } from "../../server/disk.ts";
@@ -468,4 +469,26 @@ test("who: a lead on B that a retire could not archive is parked by both its nam
   w.k.bDown = false;
   expect((await w.run("retire", KEY)).code).toBe(0);
   expect((await w.run("who", `@paseo-${id7}@hostb`)).out).toContain("no lead on another host has this name now");
+}));
+
+// doctor: the workspace of a lead on a host names its mission in mission.onHost. The tag of this machine is not missing
+// there, and its worktree holds the work of the lead there: no tag by --fix, no advice to archive it
+const writes = (w: World): unknown[] => ["ws-meta", "ws-title", "agent-meta", "ws-archive"].flatMap((op) => w.calls(w.bState, op));
+test("doctor: a lead on B and its workspace there are ok, and --fix writes nothing", inWorld(async (w) => {
+  await w.startB();
+  const before = writes(w), ok = { code: 0, out: "mission doctor: ok, each mission has one lead and one workspace\n" };
+  expect(await w.run("doctor")).toEqual(ok);
+  expect(await w.run("doctor", "--fix")).toEqual({ code: 0, out: `${ok.out}after the fix:\n${ok.out}` });
+  expect(await audit(fakePort(w.bState, NOW), true)).toEqual([]);
+  expect(writes(w)).toEqual(before);
+  expect(loadState(w.bState).workspaces[0]?.metadata).toEqual(FAR_WS);
+}));
+
+test("doctor: the workspace that a retired lead left on B is no workspace to archive", inWorld(async (w) => {
+  await w.startB();
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  // another mission has a lead on B, so B is in the reads
+  expect((await w.run("start", "gamma/other", "--host", "hostb")).code).toBe(0);
+  expect((await w.run("doctor")).out).toBe("mission doctor: ok, each mission has one lead and one workspace\n");
+  expect(await audit(fakePort(w.bState, NOW), false)).toEqual([]);
 }));
