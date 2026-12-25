@@ -392,6 +392,37 @@ for (const width of [390, 1280]) {
   );
 }
 
+test("a lead on a linked host: a button in the card sends to that host, and the panel shuts", async () => {
+  const [genui] = genuis.slice(-1);
+  if (!genui) throw new Error("no plugin");
+  const sent: unknown[][] = [];
+  const { chip, panel, routed } = await open({
+    leads: {},
+    farLeads: { app: "idle" },
+    timelines: { "far-app": said },
+    daemon: null,
+    calls: {
+      getPluginCatalog: () => offered(genui).catalog(),
+      listPlugins: () => offered(genui).plugins(),
+      sendAgentMessage: (args) => void sent.push([...args]),
+    },
+    pins: [
+      pinned(pin("menu", "Which menu do you want?", 1, { card: question, by: "paseo-far-app" })),
+    ],
+  });
+  await expect.poll(chip).toBeTruthy();
+  await click(chip());
+  await expect.poll(() => pressable(panel(), "Take right"), { timeout: 15_000 }).toBeTruthy();
+  expect(panel()?.querySelector("[data-pin-foot]")?.textContent).toContain("Pinned by the lead");
+
+  await click(pressable(panel(), "Take right"));
+  await expect
+    .poll(() => sent.map((args) => args.slice(0, 2)))
+    .toEqual([["far-app", "Menu: right"]]);
+  expect(routed).toContain("sendAgentMessage srv-far");
+  await expect.poll(panel).toBeNull();
+});
+
 test.each(genuis)("$version: a card open when the plugin starts is drawn then", async (genui) => {
   const ready = Promise.withResolvers<void>();
   onTestFinished(() => ready.resolve());
