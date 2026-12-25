@@ -442,6 +442,11 @@ test("who: the lead on B is live by both its names, also when this machine has a
   const long = { code: 0, out: `@paseo-${id7}@hostb: live (the lead of ${KEY}, on another host). Ask it before you take its work.\n` };
   expect(await w.run("who", `@paseo-${id7}`)).toEqual(short);
   expect(await w.run("who", `@paseo-${id7}@hostb`)).toEqual(long);
+  // a move of it that stopped half way holds its token: the lead may still run there
+  w.store.hold((x) => x.mission === KEY);
+  expect(await w.run("who", `@paseo-${id7}`)).toEqual(short);
+  expect(await w.run("who", `@paseo-${id7}@hostb`)).toEqual(long);
+  w.store.release((x) => x.mission === KEY);
   // the host is the other Paseo of this machine: its agent files are here too
   const rec = join(w.dir, "home", ".paseo", "agents", "proj");
   mkdirSync(rec, { recursive: true });
@@ -450,4 +455,17 @@ test("who: the lead on B is live by both its names, also when this machine has a
   // a name that no token and no record has stays as it was
   expect(await w.run("who", "@paseo-fffffff")).toEqual({ code: 1, out: "" });
   expect((await w.run("who", "@paseo-fffffff@hostb")).out).toContain("no lead on another host has this name now");
+}));
+
+test("who: a lead on B that a retire could not archive is parked by both its names, never free", inWorld(async (w) => {
+  const id = await w.startB(), id7 = id.slice(0, 7);
+  w.k.bDown = true;
+  await w.run("retire", KEY);
+  expect(w.tokens()).toEqual({ leads: "", parked: [id], held: [] });
+  for (const name of [`@paseo-${id7}`, `@paseo-${id7}@hostb`])
+    expect(await w.run("who", name)).toEqual({ code: 0, out: `${name}: parked (the lead of ${KEY}, on host hostb, that a retire could not archive: it may still run there). Run mission retire ${KEY} when that host answers, before you take its work.\n` });
+  // that retire frees both names
+  w.k.bDown = false;
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  expect((await w.run("who", `@paseo-${id7}@hostb`)).out).toContain("no lead on another host has this name now");
 }));

@@ -87,20 +87,22 @@ export const claimsOf = operation({
   },
 });
 
-/** The leads on other hosts, from the tokens file: the mission, the agent id and the name a ledger gives it, <id7>@<host>
- *  (the host's name in the config, else the start of its serverId). A sender's token has no mission and is left out. */
+/** The leads on other hosts, from the tokens file: the mission, the agent id, the name a ledger gives it (<id7>@<host>) and
+ *  the host (at: its name in the config, else the start of its serverId). A sender's token has no mission and is left out. The ones
+ *  with a token first, then one that a move holds (it may still run there, so it counts as live), then parked: a retire
+ *  could not archive it, so it may still run there, with no token. */
 export const tokenLeads = operation({
   label: "claims.tokenLeads",
   depends: { cfg, host: host.required, text },
-  run: ({ cfg, host, text: t }): { mission: string; agentId: string; name: string }[] => {
+  run: ({ cfg, host, text: t }): { mission: string; agentId: string; name: string; at: string; parked: boolean }[] => {
     let file: unknown = null;
     try { file = JSON.parse(host.get().read(`${cfg.ledgerDir}/.lead-tokens.json`) ?? "null"); } catch { /* none */ }
-    const leads = t.get(file, "leads"), out: { mission: string; agentId: string; name: string }[] = [];
-    if (leads === null || typeof leads !== "object") return out;
-    for (const l of Object.values(leads)) {
+    const out: { mission: string; agentId: string; name: string; at: string; parked: boolean }[] = [];
+    for (const key of ["leads", "held", "parked"]) for (const l of Object.values(t.get(file, key) ?? {})) {
       const mission = t.get(l, "mission"), agentId = t.get(l, "agentId"), serverId = t.get(l, "serverId"), name = t.get(l, "name");
       if (typeof mission !== "string" || mission === "" || typeof agentId !== "string" || typeof serverId !== "string") continue;
-      out.push({ mission, agentId, name: `${agentId.slice(0, 7)}@${typeof name === "string" ? name : serverId.slice(0, 8)}` });
+      const at = typeof name === "string" ? name : serverId.slice(0, 8);
+      out.push({ mission, agentId, name: `${agentId.slice(0, 7)}@${at}`, at, parked: key === "parked" });
     }
     return out;
   },
@@ -116,7 +118,7 @@ export const liveLeads = operation({
     if (!all.some((a) => a.bad)) for (const a of all) if (a.live && a.role === "lead" && a.project !== "") out.set(`${a.project}/${a.mission}`, a.id7);
     // a lead on another host has no agent file here: it is live while its token is (server/lead-mcp.ts; retire ends it),
     // so its claims hold while its host is offline too
-    for (const l of tokenLeads.run()) if (!out.has(l.mission)) out.set(l.mission, l.name);
+    for (const l of tokenLeads.run()) if (!l.parked && !out.has(l.mission)) out.set(l.mission, l.name);
     return out;
   },
 });
@@ -499,16 +501,20 @@ export const cmdWho = operation({
       // a lead on another host, <id7>@<host>: live while its token is, as no agent file of it is here. By the tokens, not by
       // liveLeads: that keeps one name a mission, the short one when this machine has a record of it too (its other Paseo)
       const far = d.tokenLeads.run();
+      // a retire could not archive it: it may still run there, so its work is not free
+      const parked = (l: { mission: string; at: string }): void => h.say(`${first}: parked (the lead of ${l.mission}, on host ${l.at}, that a retire could not archive: it may still run there). Run mission retire ${l.mission} when that host answers, before you take its work.`);
       if (id.includes("@")) {
         const hit = far.find((l) => l.name === id);
-        if (hit) h.say(`${first}: live (the lead of ${hit.mission}, on another host). Ask it before you take its work.`);
+        if (hit?.parked) parked(hit);
+        else if (hit) h.say(`${first}: live (the lead of ${hit.mission}, on another host). Ask it before you take its work.`);
         else h.say(`${first}: no lead on another host has this name now. Its tasks and claims are free: take them and log one line. Do not ask the human to wake it.`);
         return;
       }
       const r = d.agentRecords.run({ input: { id, exact: false } })[0];
       // no record here: its short name is the one of a lead on a host
       const tok = r || id.length < 7 ? undefined : far.find((l) => l.agentId.startsWith(id));
-      if (tok) { h.say(`${first}: live (the lead of ${tok.mission}, on host ${tok.name.slice(tok.name.indexOf("@") + 1)}). Ask it before you take its work.`); return; }
+      if (tok?.parked) { parked(tok); return; }
+      if (tok) { h.say(`${first}: live (the lead of ${tok.mission}, on host ${tok.at}). Ask it before you take its work.`); return; }
       // bash: cat of a glob that matches nothing fails, and set -e ends it before its "no such agent" line
       if (!r) throw new Die("", 1, true);
       const ti = t.get(r, "title"), mi = t.get(t.get(r, "labels"), "mission");
