@@ -1,11 +1,11 @@
 // mission daemon: what it writes, what it gives the child, and the lines it prints, with a made-up Node; and the runner
 // itself, in a real Node, against a made-up @getpaseo/server. scripts/daemon-smoke.ts starts a real daemon.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 import { createScope, type Operation } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
@@ -740,6 +740,76 @@ describe("mission daemon", () => {
     expect(readdirSync(p.w.home).filter((n) => n.startsWith(".carried-plugins"))).toEqual([]);
     expect(await p.start()).toBe("daemon: started · pid 1 · /s\n");
     expect(readFileSync(join(p.plugins().genui.path, "shut", "b.js"), "utf8")).toBe("b");
+  });
+  test("a folder of copies that cannot be removed stops no start, and stays; the record files go all the same", async () => {
+    const p = pair(), id = "5c2e8bff-263f-46f3-8422-1fcfb53c08f5", next = "28c71cc0-a004-4e60-be7f-d3eed631164c", copies = join(p.w.home, "carried-plugins");
+    const put = (v: string) => { const dir = join(p.from, "plugins", "genui", v); mkdirSync(join(dir, "shut"), { recursive: true }); writeFileSync(join(dir, "shut", "a.js"), v); p.config({ plugins: { genui: { source: "directory", path: dir, enabled: true } } }); };
+    put(id); p.set(p.from, "a/x.json", "live");
+    await p.start();
+    const shut = [join(copies, "genui", id, "shut"), join(p.w.home, ".carried-plugins.1", "shut")];
+    mkdirSync(shut[1]!, { recursive: true }); writeFileSync(join(shut[1]!, "b.js"), "b");
+    for (const d of shut) chmodSync(d, 0o555);
+    try {
+      // its next version comes; the old copy and what a start killed half-way left stay
+      put(next);
+      await p.start();
+      expect([p.plugins().genui.path, ...shut.map((d) => existsSync(d))]).toEqual([join(copies, "genui", next), true, true]);
+      rmSync(join(p.from, "config.json"));
+      for (let i = 0; i < 2; i++) await p.start();
+      expect([p.plugins(), existsSync(join(shut[0]!, "a.js")), p.here("a/x.json")]).toEqual([undefined, true, null]);
+      expect([".carried-config", ".carried-accounts", ".carried-plugin-settings"].map((f) => existsSync(join(p.w.home, f)))).toEqual([false, false, false]);
+    } finally { for (const d of shut) chmodSync(d, 0o755); }
+  });
+  test("a settings file here that does not read is the human's own; so is what stands where a file or a folder should", async () => {
+    const p = pair();
+    p.set(p.from, "a/x.json", "one"); p.set(p.from, "a/y.json", "one");
+    await p.start();
+    const shut = p.at(p.w.home, "a/x.json");
+    chmodSync(shut, 0);
+    try {
+      for (const f of ["a/x.json", "a/y.json"]) p.set(p.from, f, "two");
+      await p.start();
+      expect(p.here("a/y.json")).toBe("two");
+      rmSync(join(p.from, "config.json"));
+      await p.start();
+    } finally { chmodSync(shut, 0o600); }
+    expect([p.here("a/x.json"), p.here("a/y.json")]).toEqual(["one", null]);
+    // the live settings are a file; the record is a folder: a start copies what is missing, writes over nothing, and leaves the folder
+    const q = pair();
+    await q.start();
+    writeFileSync(join(q.from, "plugin-settings"), "a file");
+    q.set(q.w.home, "a/x.json", "mine");
+    await q.start();
+    rmSync(join(q.from, "plugin-settings"));
+    mkdirSync(q.record); writeFileSync(join(q.record, "note"), "the human's");
+    for (const live of ["one", "two"]) { q.set(q.from, "a/x.json", live); q.set(q.from, "a/y.json", live); await q.start(); expect([q.here("a/x.json"), q.here("a/y.json")]).toEqual(["mine", "one"]); }
+    rmSync(join(q.from, "config.json"));
+    for (let i = 0; i < 2; i++) await q.start();
+    expect([q.here("a/y.json"), readFileSync(join(q.record, "note"), "utf8")]).toEqual(["one", "the human's"]);
+  });
+  test("a link where the copies are, or in them: nothing behind it goes", async () => {
+    const p = pair(), id = "5c2e8bff-263f-46f3-8422-1fcfb53c08f5", far = join(p.w.home, "..", "far"), copies = join(p.w.home, "carried-plugins");
+    mkdirSync(join(far, "other", id), { recursive: true }); writeFileSync(join(far, "other", id, "a.js"), "a");
+    await p.start();
+    symlinkSync(far, copies);
+    await p.start();
+    expect(existsSync(join(far, "other", id, "a.js"))).toBe(true);
+    rmSync(copies); mkdirSync(join(copies, "genui", id), { recursive: true }); symlinkSync(join(far, "other"), join(copies, "other"));
+    await p.start();
+    expect([existsSync(join(far, "other", id, "a.js")), existsSync(join(copies, "genui", id))]).toEqual([true, false]);
+  });
+  test("two starts at once: the copy that the other one made is used, and nothing is said", async () => {
+    const p = pair(), id = "5c2e8bff-263f-46f3-8422-1fcfb53c08f5", dir = join(p.from, "plugins", "genui", id), copy = join(p.w.home, "carried-plugins", "genui", id);
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 3000; i++) writeFileSync(join(dir, i + ".js"), "one");
+    p.config({ plugins: { genui: { source: "directory", path: dir, enabled: true } } });
+    // the other start's copy comes while this one copies: this one's rename finds it there
+    const other = join(p.w.home, "..", "other"), beside = join(p.w.home, ".carried-plugins." + process.pid); cpSync(dir, other, { recursive: true });
+    const ended = new Promise((ok) => { spawn("sh", ["-c", 'while [ ! -d "$1" ]; do :; done; mkdir -p "${3%/*}"; mv "$2" "$3"', "sh", beside, other, copy]).once("exit", ok); });
+    const said = await p.start();
+    expect(await ended).toBe(0);
+    expect(said).toBe("daemon: started · pid 1 · /s\n");
+    expect([p.plugins().genui.path, readdirSync(copy).length, existsSync(beside)]).toEqual([copy, 3000, false]);
   });
   test("a linked host: a start touches no plugin setting and no plugin path, whatever the Paseo beside it has", async () => {
     const p = pair(), id = "5c2e8bff-263f-46f3-8422-1fcfb53c08f5", dir = join(p.from, "plugins", "genui", id);

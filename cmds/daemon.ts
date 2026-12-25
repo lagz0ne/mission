@@ -192,6 +192,8 @@ const files = resource({
       try { writeFileSync(tmp, text, { mode: 0o600 }); renameSync(tmp, cf); return ""; }
       catch (e) { rmSync(tmp, { force: true }); return `cannot write ${cf}: ${words.code(e) ?? words.msg(e)}`; }
     },
+    // a clean-up stops no start: what cannot go stays. whole: a folder with all in it
+    drop: (p: string, whole = false): void => { try { rmSync(p, { recursive: whole, force: true }); } catch { /* it stays */ } },
     // a small file of Mission's own; "" when it is not there or does not read
     read: (home: string, f: string): string => { try { return readFileSync(join(home, f), "utf8").trim(); } catch { return ""; } },
   }),
@@ -272,32 +274,36 @@ const pluginSettings = operation({
   depends: { words, files },
   run: (d, { input: { home, from } }: Operation.Ctx<{ home: string; from: string | null }>): void => {
     const { code, msg } = d.words, root = join(home, "plugin-settings"), raw = d.files.read(home, SETTINGS), last = copiedOf(raw), kept = { ...last.files };
-    // the print of a file here; null: there is none; undefined: a link or a folder is in its place, the human's own: not written through
+    // the print of a file here; null: there is none; undefined: a link, a folder or a file that does not read is in its place, the
+    // human's own: not written through
     const here = (f: string): string | null | undefined => {
       const at = f.split("/").reduce<string[]>((a, n) => [...a, join(a[a.length - 1] ?? root, n)], [root]), end = at.pop() ?? root;
       try {
         for (const p of at) if (!lstatSync(p).isDirectory()) return undefined;
         return lstatSync(end).isFile() ? printOf(last.salt, readFileSync(end)) : undefined;
-      } catch (e) { if (code(e) === "ENOENT") return null; throw e; }
+      } catch (e) { return code(e) === "ENOENT" ? null : undefined; }
     };
+    // a folder where the record goes: nothing is known and none is kept, so what this start copies is this home's own from then on
+    const odd = lstatSync(join(home, SETTINGS), { throwIfNoEntry: false })?.isDirectory() === true;
     const record = (): void => {
       const text = Object.keys(kept).length === 0 ? "" : copiedText({ salt: last.salt, files: kept });
-      if (text === "") rmSync(join(home, SETTINGS), { force: true });
+      if (odd) return;
+      if (text === "") d.files.drop(join(home, SETTINGS));
       else if (text.trim() !== raw) { const no = d.files.replace(home, text, SETTINGS); if (no !== "") throw new Refused(no); }
     };
     const mine = (f: string): boolean => { const h = here(f); return h === undefined || (h !== null && !(last.files[f] ?? []).includes(h)); };
     if (from === null) {
       for (const f of Object.keys(kept)) {
         if (mine(f)) continue;
-        rmSync(join(root, f), { force: true });
+        d.files.drop(join(root, f));
         // the folders it leaves empty, up to the root
         try { for (let p = dirname(join(root, f)); p === root || p.startsWith(`${root}/`); p = dirname(p)) rmdirSync(p); } catch { /* not empty, or gone */ }
       }
-      rmSync(join(home, SETTINGS), { force: true });
+      d.files.drop(join(home, SETTINGS));
       return;
     }
     const top = join(from, "plugin-settings"), live = new Map<string, Buffer>();
-    // the live daemon may run: a file that goes while this reads is as good as none, and so is a link to nothing
+    // the live daemon may run: a file that goes while this reads is as good as none, and so are a link to nothing and a file as the top
     const walk = (dir: string, under: string, above: string[]): void => {
       try {
         const real = realpathSync(dir);
@@ -308,7 +314,7 @@ const pluginSettings = operation({
           try { const s = statSync(p); if (s.isDirectory()) walk(p, f, [...above, real]); else if (s.isFile()) live.set(f, readFileSync(p)); }
           catch (e) { if (code(e) !== "ENOENT") throw e; }
         }
-      } catch (e) { if (code(e) !== "ENOENT") throw e; }
+      } catch (e) { if (code(e) !== "ENOENT" && code(e) !== "ENOTDIR") throw e; }
     };
     try {
       walk(top, "", []);
@@ -329,7 +335,7 @@ const pluginSettings = operation({
           writeFileSync(beside, bytes, { mode: 0o600 });
           renameSync(beside, join(root, f));
         }
-      } finally { rmSync(beside, { force: true }); }
+      } finally { d.files.drop(beside); }
       for (const { f, print } of next) kept[f] = [print];
       record();
     } catch (e) {
@@ -435,7 +441,7 @@ const prepare = operation({
     chmodSync(home, 0o700);
     d.files.put(home, MARK, "This folder is the Paseo home of mission daemon.\n");
     // what a start killed half-way left (a check folder holds logins)
-    for (const n of readdirSync(home)) if (/^\.(config-check|plugin-settings|plugin-settings-old|carried-plugins)\.\d+$|^\.(config\.json|\.carried-accounts|\.carried-plugin-settings|\.accounts-said)\.\d+\.tmp$/.test(n)) rmSync(join(home, n), { recursive: true, force: true });
+    for (const n of readdirSync(home)) if (/^\.(config-check|plugin-settings|plugin-settings-old|carried-plugins)\.\d+$|^\.(config\.json|\.carried-accounts|\.carried-plugin-settings|\.accounts-said)\.\d+\.tmp$/.test(n)) d.files.drop(join(home, n), true);
     rmSync(join(home, SAID), { force: true });
     // a config that is there is the user's: keep it, but only with the socket of this home (else TCP)
     const ownSocket = (): void => {
@@ -448,7 +454,7 @@ const prepare = operation({
       // also in a home whose config was carried before. A new one has the relay on: the link needs it
       d.files.put(home, "config.json", `${JSON.stringify(d.homeConfig.run({ input: { home, relay: true } }), null, 2)}\n`);
       ownSocket();
-      for (const f of [CARRIED, ACCOUNTS, SETTINGS]) rmSync(join(home, f), { force: true });
+      for (const f of [CARRIED, ACCOUNTS, SETTINGS]) d.files.drop(join(home, f));
     } else if (live !== null) {
       if (text !== before) {
         // the pinned server reads it first, in a folder of its own: a config it would refuse (a live Paseo of another
@@ -461,7 +467,7 @@ const prepare = operation({
           if (hostsText !== null) writeFileSync(join(check, "hosts.json"), hostsText, { mode: 0o600 });
           const c = await run(node, ["--input-type=module", "-e", RUNNER, "check", check, "", "0", ""], server, env);
           try { said = JSON.parse(c.stdout.trim().split("\n").pop() ?? ""); } catch { said = { ok: false, error: `the check ended with ${c.code}` }; }
-        } finally { rmSync(check, { recursive: true, force: true }); }
+        } finally { d.files.drop(check, true); }
         if (said.ok !== true && said.hosts === true) throw new Refused(`the hosts of ${from} do not fit Paseo ${PIN}; nothing changed:\n${String(said.error ?? "").trim()}`);
         if (said.ok !== true) {
           // Paseo names the keys and the kinds (a model name at most, never a login); its line names the folder of the check
@@ -481,7 +487,9 @@ const prepare = operation({
           mkdirSync(dirname(r.copy), { recursive: true, mode: 0o700 });
           renameSync(beside, r.copy);
         } catch (e) {
-          rmSync(beside, { recursive: true, force: true });
+          d.files.drop(beside, true);
+          // another start made it in the meantime, whole
+          if (existsSync(r.copy)) continue;
           runs(r.id, r.there);
           says = [says, `cannot copy the plugin ${r.id} from ${r.install} (${code(e) ?? msg(e)}): it runs from there, and the next update there removes it`].filter((s) => s !== "").join("\ndaemon: ");
         }
@@ -491,11 +499,13 @@ const prepare = operation({
         const no = d.files.replace(home, text);
         if (no !== "") throw new Refused(no);
       }
-      // the copies that no plugin runs from any more: the daemon is down
+      // the copies that no plugin runs from any more: the daemon is down. A link in it goes to a folder of the human's
       const copies = join(home, COPIES), used = new Set(ran.map((r) => r.copy));
       try {
-        for (const id of readdirSync(copies)) for (const v of readdirSync(join(copies, id))) if (!used.has(join(copies, id, v))) rmSync(join(copies, id, v), { recursive: true, force: true });
-      } catch { /* no copies; or one that stays until the next start */ }
+        for (const id of lstatSync(copies).isDirectory() ? readdirSync(copies, { withFileTypes: true }) : []) {
+          for (const v of id.isDirectory() ? readdirSync(join(copies, id.name)) : []) if (!used.has(join(copies, id.name, v))) d.files.drop(join(copies, id.name, v), true);
+        }
+      } catch { /* no copies */ }
       d.files.put(home, CARRIED, `${from}\n`);
       // after the config: a start that is cut between the two takes this home's word at the next one
       const no = d.files.replace(home, lastText(from, d.files.read(home, STARTED), printed(accountsOf(live))), ACCOUNTS);
@@ -508,8 +518,8 @@ const prepare = operation({
       const no = d.files.replace(home, `${JSON.stringify(Object.keys(stay).length === 0 ? bare : { ...bare, agents: { ...agents, providers: stay } }, null, 2)}\n`);
       if (no !== "") throw new Refused(no);
       d.pluginSettings.run({ input: { home, from: null } });
-      rmSync(join(home, COPIES), { recursive: true, force: true });
-      for (const f of [CARRIED, ACCOUNTS]) rmSync(join(home, f), { force: true });
+      d.files.drop(join(home, COPIES), true);
+      for (const f of [CARRIED, ACCOUNTS]) d.files.drop(join(home, f));
     } else {
       d.files.put(home, "config.json", `${JSON.stringify(d.homeConfig.run({ input: { home } }), null, 2)}\n`);
       ownSocket();
