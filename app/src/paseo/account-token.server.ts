@@ -76,9 +76,9 @@ const farStays = operation({
   run: (
     { scrubbed },
     { input: { error, token, name } }: { input: { error: string; token: string; name: string } },
-  ): ProfileTokenSaved => {
+  ) => {
     const text = scrubbed.run({ input: { text: error, secret: token } }).replace(/\.$/, "");
-    return { kind: "failed", error: `${text}. The old token stays on ${name}.` };
+    return { kind: "failed", error: `${text}. The old token stays on ${name}.` } as const;
   },
 });
 

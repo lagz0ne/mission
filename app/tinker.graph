@@ -180,7 +180,7 @@ accounts.token.back exits{value} faults{} reads{} writes{} calls{accounts.add.co
 accounts.token.env exits{failed,ready,refused} faults{} reads{} writes{} calls{accounts.add.config,paseo.accounts.book.print,paseo.accounts.book.secret} uses{} needs{await} tables{} tree{accounts.add.config if ?? paseo.accounts.book.secret ?? ||(??) if paseo.accounts.book.print} own{3} depth{2} reach{4} weight{16}
 accounts.token.far exits{failed,refused,saved} faults{} reads{} writes{} calls{accounts.add.guard,accounts.add.replace.why,accounts.token.write,paseo.accounts.book.print,paseo.accounts.book.targets,paseo.accounts.probes.forget} uses{accounts.add.locks,paseo.server.link} needs{await,given,state} tables{} tree{if paseo.accounts.book.print .run(.catch if paseo.accounts.book.targets .find if accounts.add.guard || if(accounts.add.replace.why) accounts.token.write if(paseo.accounts.probes.forget))} own{10} depth{7} reach{37} weight{460}
 accounts.token.save exits{failed,refused,saved} faults{} reads{} writes{} calls{accounts.add.replace,accounts.reload.note,accounts.token.far} uses{} needs{await} tables{} tree{?:(accounts.add.replace accounts.token.far) if(accounts.reload.note)} own{2} depth{8} reach{51} weight{668}
-accounts.token.stays exits{failed,refused,saved} faults{} reads{} writes{} calls{accounts.add.scrub} uses{} needs{} tables{} tree{accounts.add.scrub} own{0} depth{1} reach{1} weight{1}
+accounts.token.stays exits{failed} faults{} reads{} writes{} calls{accounts.add.scrub} uses{} needs{} tables{} tree{accounts.add.scrub} own{0} depth{1} reach{1} weight{1}
 accounts.token.write exits{failed,refused,saved} faults{} reads{} writes{} calls{accounts.add.placed,accounts.token.back,accounts.token.env,accounts.token.stays} uses{paseo.config.turn,paseo.server.link} needs{await,given,state} tables{} tree{fn(accounts.token.stays) .run(accounts.token.env if if .then .then(?:) accounts.token.back switch(case(accounts.add.placed) case case case(accounts.add.placed)))} own{9} depth{6} reach{15} weight{154}
 accounts.verify exits{value} faults{} reads{} writes{} calls{paseo.profiles.place,paseo.profiles.signed} uses{paseo.server.link} needs{await,given} tables{} tree{paseo.profiles.place fn(&&) if paseo.profiles.signed ?? fn(&&) ?:} own{4} depth{3} reach{3} weight{28}
 accounts.work exits{failed,read,refused} faults{} reads{} writes{} calls{accounts.inventory,accounts.work.facts,accounts.work.from,accounts.work.name} uses{} needs{await,given} tables{} tree{accounts.inventory if .find if accounts.work.from fn(??(.find)) accounts.work.facts .filter(||(.some)) .map(accounts.work.name) catch} own{4} depth{3} reach{10} weight{80}
@@ -369,12 +369,11 @@ inspect.own-text exits{value} faults{} reads{} writes{} calls{} uses{} needs{pag
 inspect.picture exits{value} faults{} reads{} writes{} calls{inspect.copy,inspect.facts,inspect.target} uses{inspect.leadNote.say} needs{await,given} tables{} tree{?:(inspect.target) if inspect.facts inspect.copy if ||} own{4} depth{2} reach{4} weight{21}
 inspect.pictures exits{value} faults{} reads{} writes{} calls{inspect.draw} uses{} needs{Date.now,await,node} tables{} tree{for(if inspect.draw if)} own{5} depth{6} reach{4} weight{80}
 inspect.piece.take exits{full,taken} faults{} reads{} writes{} calls{} uses{inspect.copies} needs{page,state} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
-inspect.react exits{value} faults{} reads{} writes{} calls{inspect.react.fiber,inspect.react.first,inspect.react.next,inspect.summary} uses{} needs{await} tables{} tree{inspect.react.first && while(?? if inspect.react.fiber if inspect.react.next) inspect.summary ?:} own{7} depth{4} reach{7} weight{69}
-inspect.react.fiber exits{value} faults{} reads{} writes{} calls{inspect.react.hooks,inspect.react.name,inspect.react.preactHooks} uses{} needs{await,react} tables{} tree{|| ?:(inspect.react.name) || if if ?:(inspect.react.preactHooks inspect.react.hooks)} own{6} depth{3} reach{3} weight{23}
-inspect.react.first exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{??(.find) ??} own{0} depth{1} reach{0} weight{0}
-inspect.react.hooks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& for} own{2} depth{1} reach{0} weight{2}
+inspect.react exits{value} faults{} reads{} writes{} calls{inspect.react.fiber,inspect.react.first,inspect.react.next,inspect.summary} uses{} needs{await} tables{} tree{inspect.react.first && while(?? if inspect.react.fiber if inspect.react.next) inspect.summary ?:} own{7} depth{4} reach{6} weight{58}
+inspect.react.fiber exits{value} faults{} reads{} writes{} calls{inspect.react.name,inspect.react.preactHooks} uses{} needs{await,react} tables{} tree{|| ?:(inspect.react.name) || if if inspect.react.preactHooks} own{5} depth{2} reach{2} weight{15}
+inspect.react.first exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 inspect.react.name exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& for(??) ?:(??)} own{3} depth{1} reach{0} weight{3}
-inspect.react.next exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if(.map)} own{1} depth{2} reach{0} weight{1}
+inspect.react.next exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:(.map)} own{1} depth{2} reach{0} weight{1}
 inspect.react.preactHooks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if .map(&& ?:)} own{4} depth{2} reach{0} weight{4}
 inspect.reload exits{value} faults{} reads{} writes{} calls{} uses{inspect.reloader} needs{given,page} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 inspect.scope exits{value} faults{} reads{inspect.book.get} writes{} calls{inspect.summary} uses{} needs{await} tables{} tree{?? .filter .map ?? .filter inspect.summary ?:} own{1} depth{4} reach{1} weight{24}
@@ -1291,4 +1290,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{19} lines{3657}
-outside tests files{284} lines{66510}
+outside tests files{284} lines{66613}
