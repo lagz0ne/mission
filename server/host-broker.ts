@@ -30,24 +30,28 @@ export async function brokerWorkspace(rc: any, dir: string, fresh = ""): Promise
   return String(r.workspace.id);
 }
 
-/** Starts the broker in a terminal of the host rc reaches (a routed DaemonClient); resolves its ports once it is up. */
-/** Kills the brokers an earlier round left in the workspace (a kill over a link that had died did not reach them): one
- *  would hold the lead port, and every new broker would fail on it. */
-export async function killOldBrokers(rc: any, cwd: string, workspaceId: string): Promise<number> {
-  const list = await rc.listTerminals(cwd, undefined, { workspaceId }).catch(() => ({ terminals: [] }));
+/** Kills the brokers an earlier round left on the folder (a kill over a link that had died did not reach them): one would
+ *  hold the lead port, and every new broker would fail on it. They are looked for in every workspace: with the first one
+ *  archived, each start makes a workspace of its own (startBroker). say: a list or a kill that failed. */
+export async function killOldBrokers(rc: any, cwd: string, say: (l: string) => void = () => {}): Promise<number> {
+  const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+  const list = await Promise.resolve().then(() => rc.listTerminals()).catch((e: unknown) => { say("cannot list the old brokers: " + why(e)); return null; });
   let n = 0;
   for (const t of list?.terminals ?? []) {
-    if (!String(t.name ?? t.title ?? "").includes("mission broker")) continue;
-    await Promise.resolve().then(() => rc.killTerminal(t.id)).then(() => { n++; }, () => {});
+    if (t.cwd !== cwd || !String(t.name ?? t.title ?? "").includes("mission broker")) continue;
+    // Paseo answers when the process ended, or says that it could not
+    try { if ((await rc.killTerminal(t.id))?.success === false) throw new Error("the host could not end it"); n++; }
+    catch (e) { say("cannot end the old broker " + String(t.id).slice(0, 8) + ": " + why(e)); }
   }
   return n;
 }
 
-export async function startBroker(rc: any, o: { cwd: string; leadPort: number; secret: string; ms?: number }): Promise<HostBroker> {
+/** Starts the broker in a terminal of the host rc reaches (a routed DaemonClient); resolves its ports once it is up. */
+export async function startBroker(rc: any, o: { cwd: string; leadPort: number; secret: string; ms?: number; say?: (l: string) => void }): Promise<HostBroker> {
   const ms = o.ms ?? 20_000;
   const args = { command: "sh", args: ["-c", LAUNCH, "mission-broker", BROKER, String(o.leadPort), "0"] };
   let workspaceId = await brokerWorkspace(rc, o.cwd);
-  if (await killOldBrokers(rc, o.cwd, workspaceId) > 0) await new Promise((r) => setTimeout(r, 500));
+  await killOldBrokers(rc, o.cwd, o.say);
   let made = await rc.createTerminal(o.cwd, "mission broker", undefined, { workspaceId, ...args }).catch((e: Error) => ({ error: e.message }));
   // a workspace someone archived keeps its key: once more on a fresh one
   if (!made?.terminal) {
@@ -125,7 +129,7 @@ export function keepHost(o: { origin: () => Promise<{ c: any; close: () => Promi
       const origin = await step(o.origin(), (x) => x.close());
       const r = await step(routedClient(origin.c, o.serverId), (x) => x.close());
       const secret = randomBytes(32).toString("hex");
-      const b = await step(startBroker(r.c, { cwd: o.cwd, leadPort: o.leadPort, secret }), (x) => x.stop());
+      const b = await step(startBroker(r.c, { cwd: o.cwd, leadPort: o.leadPort, secret, say: (l) => o.say?.("host " + o.serverId.slice(0, 12) + ": " + l) }), (x) => x.stop());
       const tun: Tunnel = await step(openTunnel(origin.c, o.serverId), async (x) => { x.close("controller: host round over"); });
       const pool: Pool = brokerPool({ dial: dialTunnel(() => tun, b.poolPort), secret, serve: toLocal(o.leadMcpPort) });
       parts.push(async () => pool.close());
