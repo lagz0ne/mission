@@ -328,8 +328,10 @@ export function OutgoingRows({ agent }: { agent: string }) {
   const mine = useData(outbox.where({ agent }));
   const all = mine.toSorted((a, b) => a.at - b.at);
   const firstStuck = all.find((one) => stuck.has(one.stand))?.at ?? Number.POSITIVE_INFINITY;
+
   const going = useData(messageFiles.where({ agent })).filter((file) => file.stand === "going");
   const waits = new Set(going.map((file) => file.message));
+
   return (
     <>
       {all

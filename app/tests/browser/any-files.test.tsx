@@ -603,30 +603,33 @@ const helloPlugin = (told: string[]) => ({
 test.each([
   ["a linked host's chat, where no plugin runs", "srv-h1", false],
   ["the plugin stops during the upload", undefined, true],
-])("words like a plugin's command go as a message, with its files: %s", async (_name, server, stops) => {
-  const ui = await open({ server });
-  const told: string[] = [];
-  try {
-    ui.live.controller(running).set(helloPlugin(told));
-    await ui.pick(pdf());
-    await expect.poll(() => ui.ups.length).toBe(1);
-    await ui.send("/hello there");
-    // it left the box, so it stands in the chat while it waits
-    expect(ui.host.querySelector("[data-outgoing] [data-waits=files]")?.textContent).toBe(
-      "Sends when its files are up",
-    );
+])(
+  "words like a plugin's command go as a message, with its files: %s",
+  async (_name, server, stops) => {
+    const ui = await open({ server });
+    const told: string[] = [];
+    try {
+      ui.live.controller(running).set(helloPlugin(told));
+      await ui.pick(pdf());
+      await expect.poll(() => ui.ups.length).toBe(1);
+      await ui.send("/hello there");
+      // it left the box, so it stands in the chat while it waits
+      expect(ui.host.querySelector("[data-outgoing] [data-waits=files]")?.textContent).toBe(
+        "Sends when its files are up",
+      );
 
-    if (stops) ui.live.controller(running).set({});
-    await ui.answer(0);
-    await expect.poll(() => ui.sends.length + ui.plain.length).toBe(1);
-    expect(ui.sends.map((one) => [one.text, ...paths(one)])).toEqual([
-      ["/hello there", `/${server ?? "home"}/uploads/1/plan.pdf`],
-    ]);
-    expect(told).toEqual([]);
-  } finally {
-    await ui.close();
-  }
-});
+      if (stops) ui.live.controller(running).set({});
+      await ui.answer(0);
+      await expect.poll(() => ui.sends.length + ui.plain.length).toBe(1);
+      expect(ui.sends.map((one) => [one.text, ...paths(one)])).toEqual([
+        ["/hello there", `/${server ?? "home"}/uploads/1/plan.pdf`],
+      ]);
+      expect(told).toEqual([]);
+    } finally {
+      await ui.close();
+    }
+  },
+);
 
 test("a plugin's command takes no file: it runs, and the file is in the box for the next message", async () => {
   const ui = await open();
@@ -635,6 +638,7 @@ test("a plugin's command takes no file: it runs, and the file is in the box for 
     ui.live.controller(running).set(helloPlugin(told));
     await ui.pick(pdf());
     await expect.poll(() => ui.ups.length).toBe(1);
+
     await ui.answer(0);
     await ui.send("/hello there");
     await expect.poll(() => told).toEqual(["hello"]);
@@ -652,7 +656,9 @@ test("a file that can never go holds Send, never Stop", async () => {
     await expect.poll(() => ui.host.querySelector('[aria-label="Stop"]')).not.toBeNull();
     await act(async () => {
       const carried = ui.carrying([]);
-      const items = [{ kind: "file", webkitGetAsEntry: () => ({ isDirectory: true, name: "photos" }) }];
+      const items = [
+        { kind: "file", webkitGetAsEntry: () => ({ isDirectory: true, name: "photos" }) },
+      ];
       Object.defineProperty(carried, "items", { value: items });
       ui.field.dispatchEvent(
         new ClipboardEvent("paste", { clipboardData: carried, bubbles: true, cancelable: true }),
@@ -664,10 +670,11 @@ test("a file that can never go holds Send, never Stop", async () => {
       ui.host.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`);
     expect(button("Stop")?.checkVisibility()).toBe(true);
     expect(button("Send")?.checkVisibility()).toBe(false);
-
     await act(async () => ui.write("Read them"));
+
     const off = ["Send", "Send after this turn"].map((name) => button(name)?.disabled);
     expect(off).toEqual([true, true]);
+
     await act(async () => ui.write(""));
     await ui.press("Stop");
     await expect.poll(() => ui.stops).toEqual(["a1"]);
