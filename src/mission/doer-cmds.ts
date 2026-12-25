@@ -10,7 +10,7 @@ import { ADOPT_USE, asked, doerSince, modelSays, remoteSlots, managementRefusal,
 // fifth in worktrees of their own there (site.ts). --reviewer: the mission's one reviewer, in a worktree of its own on <mission branch>-r; it counts as no
 // doer, and its one write is mission verdict (verdict.ts). Each start holds a place on disk first (shared/crew.ts). The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
 import { bornElsewhere, cutAdopt, judged, type Held, seenBook } from "../../shared/crew-see.ts";
-import { base, type CrewBook, crewBook, doersIn, type Hand, holders, leadsIn, mend, PARENT, type Place, placeOf as holds, PLACED, reviewerPlace, reviewerRefusal, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
+import { base, type CrewBook, crewBook, doersIn, type Hand, holders, leadsIn, mend, PARENT, type Place, placeOf as holds, PLACED, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE, hearSays, REVIEWER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
@@ -420,7 +420,7 @@ export const placesNow = operation({
     // what an earlier start left: its place, and a doer that came though that start did not say so
     const book = d.crewOf.run({ input: { ...m, hand } }), at = far?.serverId ?? "";
     const leads = far ? [far.lead] : leadsIn(A, key);
-    const theirs = (): PortAgent[] => (hand === "reviewer" ? listed() : holders(A, listed(), key, pageIds(page))), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }), leads);
+    const theirs = (): PortAgent[] => (hand === "reviewer" ? reviewersBy(listed(), lines) : holders(A, listed(), key, pageIds(page))), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }), leads);
     if (lost !== "") throw new Die(`${lost}. Nothing was ${verb}ed. Look first: mission status ${key}. Then run the same ${verb} again`);
     const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of ${hand} ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. ${again}`); }), async () => { A = await list(); return theirs(); }, leads);
     if (left.busy) throw new Die(`${hand} ${left.open?.agentId.slice(0, 7)} of ${key} is starting now. ${again} in a minute${verb === "start" ? ": it makes no second one" : ""}`);
@@ -500,7 +500,7 @@ export const doerAdopt = operation({
       const others = all.filter((a) => a.id !== x.id), place = asked(f), extra = had?.reason ?? place?.why ?? "";
       let p = had;
       if (p === undefined) {
-        const refusal = hand === "reviewer" ? reviewerRefusal(key, others) : startRefusal(key, others, f, priorReasons(others, page, lines), id);
+        const refusal = hand === "reviewer" ? reviewerRefusal(key, others, book.read()) : startRefusal(key, others, f, priorReasons(others, page, lines), id);
         if (refusal !== "") throw new Die(refusal);
         if (open) throw new Die(`an earlier start of ${hand === "doer" ? "a doer" : "the reviewer"} of ${key} is not finished (${open.agentId.slice(0, 7)}${open.branch ? `, on ${open.branch}` : ""}): run that start again, or give its place back: mission doer stop ${key} --id ${open.agentId.slice(0, 7)}`);
         const cap = d.cfg.doerModes ?? DOER_MODES;
@@ -633,7 +633,7 @@ export const doerStart = operation({
       return;
     }
     const live = all;
-    if (reads) { const no = reviewerRefusal(key, live); if (no !== "") throw new Die(no); }
+    if (reads) { const no = reviewerRefusal(key, live, book.read()); if (no !== "") throw new Die(no); }
     else d.startSays.run({ input: { key, brief, live, f, prior: priorReasons(live, page, lines) } });
     // on a far host: the account its lead runs on there (the config's doer may be an account of this machine only)
     const there = far === null ? undefined : await d.farPlace.run({ input: { key, far, P, A } }), lead = there?.lead;
@@ -759,7 +759,7 @@ export const doerStop = operation({
     const live = d.liveDoers.run({ input: { A, m } }), readers = reviewersIn(A, key), its = d.crewOf.run({ input: { ...m, hand: "reviewer" } }), had = its.look();
     const hand: Hand = id !== "" && !live.some((a) => a.id.startsWith(id)) && [...readers.map((a) => a.id), ...(typeof had === "string" ? [] : had.map((p) => p.agentId))].some((x) => x.startsWith(id)) ? "reviewer" : "doer";
     const book = hand === "reviewer" ? its : d.crewOf.run({ input: m });
-    const lost = mend(book, far?.serverId ?? "", hand === "reviewer" ? readers : holders(A, live, key, pageIds(d.pageText.run({ input: m }))), d.doerTrees.run({ input: d.readLedger.run({ input: d.lfile.run({ input: m }) }) }), far ? [far.lead] : leadsIn(A, key));
+    const was = d.readLedger.run({ input: d.lfile.run({ input: m }) }), lost = mend(book, far?.serverId ?? "", hand === "reviewer" ? reviewersBy(readers, was) : holders(A, live, key, pageIds(d.pageText.run({ input: m }))), d.doerTrees.run({ input: was }), far ? [far.lead] : leadsIn(A, key));
     if (lost !== "") h.err(`mission: ${lost}\n`);
     if (await d.placeEnd.run({ input: { m, hand, on: site, id, at: far?.serverId ?? "", A, relist: async () => (A = await list()), P } })) return;
     const now = book.look(), cut = typeof now === "string" ? [] : now.filter((p) => p.how === "adopt" && p.agentId.startsWith(id) && A.some((a) => a.id === p.agentId));

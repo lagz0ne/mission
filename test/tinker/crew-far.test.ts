@@ -594,6 +594,15 @@ test("a reviewer on a linked host: its worktree is made there, it writes only it
   writeFileSync(join(tree, "scratch.test.ts"), "x\n");
   expect(well(await verdict()).out).toBe("verdict " + KEY + ": road pass " + sha.slice(0, 12) + "\nthe lead knows: end your turn with the full report\n");
   expect([w.lines().slice(n), w.sent.map((x) => x.to)]).toEqual([["verdict: pass " + sha.slice(0, 12) + ": the tests hold"], [LEAD]]);
+  // its place does not read: it gives no verdict, no doer gets the reviewer's word, and none loses its own
+  const file = join(w.dir, "ledgers", "proj", ".one.reviewer"), kept = readFileSync(file, "utf8"), late = w.lines().length;
+  for (const text of ["torn", kept.replace('"version":1', '"version":2')]) {
+    writeFileSync(file, text);
+    for (const who of [r.id, doer.id, "57a70001-far"]) expect((await verdict(who, "return")).err).toContain("the reviewer's place of " + KEY + " does not read: no verdict until the lead runs mission doer start " + KEY);
+    well(await w.app(["note", KEY, "road", "found: it holds"], doer.id));
+  }
+  expect([w.lines().length, w.sent.length]).toEqual([late + 2, 1]);
+  writeFileSync(file, kept);
   rmSync(join(tree, "scratch.test.ts"));
   expect(well(await w.stop(id)).out).toContain("reviewer worktree removed: " + tree + " and its branch one-br-r");
   expect([existsSync(tree), w.reader(), w.places().length, (await verdict()).code]).toEqual([false, [], 1, 1]);

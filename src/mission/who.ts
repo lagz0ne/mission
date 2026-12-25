@@ -146,8 +146,7 @@ export const whoIs = operation({
     const doers = record === null ? [] : d.pageDoers.run({ input: d.pageText.run({ input: { hd, s: m.s } }) }).flatMap(one);
     // a lead with no tag (started before it) counts when it is the mission's only open lead here; so does its doer's parent
     const sole = d.soleLead.run({ input: { record, m } }), parentSole = d.soleLead.run({ input: { record: parent, m } });
-    const placed = (hand: "doer" | "reviewer") => crewBook(d.host.get().launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, hand).look();
-    const reviewer = x.farDoer === true && farReviewer(placed("reviewer"), placed("doer"), x.id);
+    const reviewer = x.farDoer === true && farReviewer(crewBook(d.host.get().launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, "reviewer").look(), x.id);
     return d.roleOf.run({ input: { key, id: x.id, tty: x.tty, record, doers, sole, parentSole, ...(reviewer ? { reviewer } : {}), ...(x.remote !== undefined ? { remote: x.remote } : {}), ...(x.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) } });
   },
 });

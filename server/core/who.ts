@@ -96,8 +96,7 @@ export function whoIs(c: Ctx, m: { p: string; s: string; hd?: string }, a: { id:
   const doers = record === null ? [] : pageDoers(pageText({ hd, s: m.s })).flatMap(one);
   // a lead with no tag (started before it) counts when it is the mission's only open lead here; so does its doer's parent
   const sole = soleLead(c, record, m), parentSole = soleLead(c, parent, m);
-  const placed = (hand: "doer" | "reviewer") => crewBook(launchStore, c.cfg.ledgerDir, m, die, hand).look();
-  const reviewer = a.farDoer === true && farReviewer(placed("reviewer"), placed("doer"), a.id);
+  const reviewer = a.farDoer === true && farReviewer(crewBook(launchStore, c.cfg.ledgerDir, m, die, "reviewer").look(), a.id);
   return roleOf({ key, id: a.id, tty: a.tty, record, doers, sole, parentSole, ...(reviewer ? { reviewer } : {}), ...(a.remote !== undefined ? { remote: a.remote } : {}), ...(a.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) });
 }
 /** An agent's record here; a record is a JSON object with keys: null, a number or {} is none, and so is an archived one

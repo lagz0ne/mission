@@ -2,7 +2,7 @@
 // daemon (server/crew-see.ts) and writes what it saw to one file beside the ledger, .<slug>.strays, changed only under the
 // mission lock. mission status and mission road read that file and the places (shared/crew.ts), so they wait for no daemon.
 // Nothing here stops an agent: the lead adopts a stray or closes it.
-import { bornLead, crewBook, doersIn, holders, madeFor, older, ownKey, parentOf, STEPS, type Hand, type Listed, type Place, type Places } from "./crew.ts";
+import { bornLead, crewBook, doersIn, holders, madeFor, older, ownKey, parentOf, reviewerLost, STEPS, type Hand, type Listed, type Place, type Places } from "./crew.ts";
 import { bornAs, MAX_DOERS } from "./doer-slots.ts";
 import type { LaunchStore } from "./home-launch.ts";
 
@@ -146,21 +146,23 @@ export function strayNotice(key: string, x: Seen, ids: readonly string[]): strin
 
 /** crewLines of a mission as its two files say now: for status and road, in both cores. */
 export function crewSays(store: LaunchStore, dir: string, m: { p: string; s: string }, now: number): string[] {
-  const [places, reviewer] = (["doer", "reviewer"] as const).map((hand) => { const all = crewBook(store, dir, m, (line) => { throw new Error(line); }, hand).look(); return typeof all === "string" ? null : all; });
-  return crewLines(`${m.p}/${m.s}`, places ?? null, seenBook(store, dir, m).read(), now, reviewer ?? null);
+  const book = (hand: Hand): Places | "gone" | "bad" => crewBook(store, dir, m, (line) => { throw new Error(line); }, hand).look(), places = book("doer");
+  return crewLines(`${m.p}/${m.s}`, typeof places === "string" ? null : places, seenBook(store, dir, m).read(), now, book("reviewer"));
 }
 
-/** What status and road say of a mission's agents; nothing for a mission with one doer at most, no reviewer and no stray. places,
- *  reviewer: null for no file, or one that does not read. */
-export function crewLines(key: string, places: Places | null, x: Seen | null, now: number, reviewer: Places | null = null): string[] {
+/** What status and road say of a mission's agents; nothing for a mission with one doer at most, no reviewer and no stray. places: null for no
+ *  file, or one that does not read. reviewer: its file; when that is lost no verdict counts, so a line says what the lead runs. */
+export function crewLines(key: string, places: Places | null, x: Seen | null, now: number, reviewer: Places | "gone" | "bad" = "gone"): string[] {
   const at = new Map([...(x?.doers ?? []), ...(x?.reviewer ?? [])].map((d) => [d.id, d])), lost = (h: string): boolean => x?.lost.includes(h) === true, word = (s: string): string => (s === "closed" ? "at rest" : s);
   const ofFile = (p: Place) => ({ id: p.agentId, host: p.serverId, branch: p.branch, state: p.state !== "live" ? "starting" : word(at.get(p.agentId)?.state ?? "") }), ofLook = (d: Seen["doers"][number]) => ({ id: d.id, host: d.host, branch: "", state: word(d.state) });
-  const all = places?.map(ofFile) ?? (x?.doers ?? []).map(ofLook), reads = reviewer?.map(ofFile) ?? (x?.reviewer ?? []).map(ofLook);
+  const all = places?.map(ofFile) ?? (x?.doers ?? []).map(ofLook), reads = typeof reviewer === "string" ? (x?.reviewer ?? []).map(ofLook) : reviewer.map(ofFile);
   const says = (d: { id: string; host: string; state: string }): string => (lost(d.host) ? `${id7(d.id)} host ${hostName(x, d.host)} lost` : `${id7(d.id)}${d.state === "" ? "" : " " + d.state}, ${hostName(x, d.host)}`);
   const strays = (x?.strays ?? []).filter((s) => s.state !== "closed" && ![...all, ...reads].some((d) => d.id === s.id)), chats = x?.chats ?? [], out: string[] = [];
-  if (all.length < 2 && reads.length === 0 && strays.length === 0 && chats.length === 0 && !all.some((d) => lost(d.host))) return [];
+  const broken = reviewer === "bad" || (reviewer === "gone" && reads.length > 0) ? reviewerLost(key, reviewer) : "";
+  if (all.length < 2 && reads.length === 0 && broken === "" && strays.length === 0 && chats.length === 0 && !all.some((d) => lost(d.host))) return [];
   if (all.length > 0) out.push(`doers ${all.length} of ${MAX_DOERS}: ` + all.map((d) => says(d) + (d.branch === "" ? "" : (lost(d.host) ? "," : "") + ` on ${d.branch}`)).join(" · "));
   if (reads.length > 0) out.push("reviewer: " + reads.map(says).join(" · "));
+  if (broken !== "") out.push(broken);
   if (x !== null) for (const s of strays.slice(0, MOST)) out.push(`not registered: ${id7(s.id)} ${lost(s.host) ? `host ${hostName(x, s.host)} lost` : `${s.state}, ${hostName(x, s.host)}`}${s.title === "" ? "" : `, "${s.title}"`}${s.by === "" ? "" : `, made by ${id7(s.by)}`}${s.end ? ", to be closed when its host answers" : ""}`);
   if (strays.length > MOST) out.push(`not registered: ${strays.length - MOST} more: ${strays.slice(MOST).map((s) => id7(s.id)).join(", ")}`);
   const open = strays.filter((s) => !s.end);

@@ -5,7 +5,7 @@
 // cut one sends no second. Mission cannot stop a reviewer from an edit; it refuses the result.
 import { type Operation, operation } from "@tinkered/core";
 
-import { crewBook, placeOf, VERDICT_USE } from "../../shared/crew.ts";
+import { crewBook, type Place, placeOf, reviewerLost, VERDICT_USE, verdictPlace } from "../../shared/crew.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, ids, paseo } from "./deps.ts";
 import { farGone } from "./doer-cmds.ts";
@@ -17,12 +17,28 @@ import { ownCommits, type Site, siteHere, siteOn } from "./site.ts";
 import { text } from "./text.ts";
 import { gate } from "./who.ts";
 
+/** The place an agent gives the reviewer's verdict by; none for the human. No place that reads, no verdict. lost: only the word on a
+ *  file that does not read, for before the look at the caller's role: on a linked host the place is all that says it is the reviewer. */
+export const verdictBy = operation({
+  label: "verdict.by",
+  depends: { cfg, caller, host: host.required },
+  run: (d, { input: { m, lost } }: Operation.Ctx<{ m: Mission; lost?: boolean }>): Place | undefined => {
+    const key = `${m.p}/${m.s}`, id = d.caller.agentId;
+    if (id === "" && !d.caller.remote) return undefined;
+    const places = crewBook(d.host.get().launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, "reviewer").look();
+    if (lost === true) { if (places === "bad") throw new Die(reviewerLost(key, places)); return undefined; }
+    const no = verdictPlace(places, id, key);
+    if (no !== "") throw new Die(no);
+    return typeof places === "string" ? undefined : placeOf(places, id);
+  },
+});
+
 /** The whole id of the commit a verdict is on, after the look at the folder it was made in. */
 export const verdictTree = operation({
   label: "verdict.tree",
-  depends: { cfg, caller, host: host.required, paseo: paseo.required, farGone, siteHere, siteOn, ownCommits },
+  depends: { caller, paseo: paseo.required, farGone, siteHere, siteOn, ownCommits, verdictBy },
   run: async (d, { input: { m, sha } }: Operation.Ctx<{ m: Mission; sha: string }>): Promise<string> => {
-    const key = `${m.p}/${m.s}`, c = d.caller, h = d.host.get(), id = c.agentId;
+    const key = `${m.p}/${m.s}`, c = d.caller, id = c.agentId;
     const commit = async (on: Site, dir: string): Promise<string> => {
       const full = ((await on.git(dir, ["rev-parse", "--verify", "--quiet", `${sha}^{commit}`])) ?? "").trim();
       if (!/^[0-9a-f]{40,64}$/.test(full)) throw new Die(`${sha} is no commit that ${dir} knows: git fetch there, or give the right sha`);
@@ -30,9 +46,7 @@ export const verdictTree = operation({
     };
     // the human gives one from any folder: there is no reviewer's tree to look at
     if (id === "" && !c.remote) return commit(await d.siteHere.run({ input: {} }), m.dir);
-    const places = crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, "reviewer").look(), p = typeof places === "string" ? undefined : placeOf(places, id);
-    if (typeof places !== "string" && p === undefined) throw new Die(`${key} gave agent ${id.slice(0, 7)} no place as its reviewer: it writes nothing here. Ask the lead`);
-    const all = await d.paseo.get().open(), gone = (): Die => new Die(d.farGone.run({ input: { key, name: c.remote?.name ?? "" } }));
+    const p = d.verdictBy.run({ input: { m } }), all = await d.paseo.get().open(), gone = (): Die => new Die(d.farGone.run({ input: { key, name: c.remote?.name ?? "" } }));
     const P = c.remote ? await all.host?.(c.remote.host).catch(() => undefined) : all;
     if (P === undefined) throw gone();
     // one that was adopted works in a folder Mission did not make: the place does not name it
@@ -58,7 +72,7 @@ export const verdictTree = operation({
 /** verdict <project/slug> <leg> pass|return <sha> "<why>" */
 export const cmdVerdict = operation({
   label: "cmd.verdict",
-  depends: { caller, host: host.required, paseo: paseo.required, ids, text, split, scope, gate, lfile, readLedger, legs, append, actor, leadOf, verdictTree },
+  depends: { caller, host: host.required, paseo: paseo.required, ids, text, split, scope, gate, lfile, readLedger, legs, append, actor, leadOf, verdictTree, verdictBy },
   run: async (d, { input: a, clock }: Operation.Ctx<readonly string[]>): Promise<void> => {
     const [k, leg = "", word = "", sha = "", why = "", ...more] = a, h = d.host.get();
     if (k === undefined || leg === "" || (word !== "pass" && word !== "return") || !/^[0-9a-f]{7,64}$/i.test(sha)) throw new Die(`usage: ${VERDICT_USE}`);
@@ -66,6 +80,7 @@ export const cmdVerdict = operation({
     if ((why.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length < 2) throw new Die(`give the reason: ${VERDICT_USE}`);
     const m = d.split.run({ input: k }), key = `${m.p}/${m.s}`, act = { m, a: { cmd: "verdict", leg } };
     d.scope.run({ input: m });
+    d.verdictBy.run({ input: { m, lost: true } });
     d.gate.run({ input: act });
     const full = await d.verdictTree.run({ input: { m, sha } }), said = `verdict: ${word} ${full.slice(0, 12)}: ${why}`;
     if ([...said].length > NOTE_MAX) throw new Die(`a verdict is at most ${NOTE_MAX} signs with its commit: the worst findings here, the full report in your last message`);
@@ -76,6 +91,8 @@ export const cmdVerdict = operation({
     let id = "", at = "", old = false;
     try {
       d.gate.run({ input: act });
+      // a stop may have come since: its place is gone with it
+      d.verdictBy.run({ input: { m } });
       const lines = d.readLedger.run({ input: f }), g = d.legs.run({ input: lines }).find((l) => l.leg === leg), by = d.actor.run();
       if (!g) throw new Die(`no leg ${leg} on the road`);
       if (g.state === "cut") throw new Die(`leg ${leg} is cut: it takes no verdict`);

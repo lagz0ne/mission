@@ -1,7 +1,7 @@
 // Who works for a mission without a place, and what status and road say of its agents (shared/crew-see.ts).
 import { expect, test } from "bun:test";
 
-import { farReviewer, holders, leadsIn, type Place } from "../shared/crew.ts";
+import { farReviewer, holders, leadsIn, type Place, reviewerLost, reviewersBy } from "../shared/crew.ts";
 import { crewLines, cutAdopt, type Held, judged, nothingSeen, type Row, sameSeen, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
 import type { LaunchStore } from "../shared/home-launch.ts";
 
@@ -208,9 +208,16 @@ test("the reviewer holds no doer's place, also when the page's Doer: line names 
   expect(holders([doer(D1), r, row(Y)], [doer(D1)], KEY, [X.slice(0, 8), Y.slice(0, 8)]).map((a) => a.id)).toEqual([D1, Y]);
 });
 
-test("a caller on a linked host is the reviewer by its place here; when that file does not read, all but the known doers are", () => {
-  expect([farReviewer([place(X)], [place(D1)], X), farReviewer([place(X)], [place(D1)], D1), farReviewer("gone", [place(D1)], X)]).toEqual([true, false, false]);
-  expect([farReviewer("bad", [place(D1)], X), farReviewer("bad", "bad", D1), farReviewer("bad", [place(D1)], D1)]).toEqual([true, true, false]);
+test("a caller on a linked host is the reviewer by its place here, and only by one that reads", () => {
+  expect([farReviewer([place(X)], X), farReviewer([place(X)], D1), farReviewer("gone", X), farReviewer("bad", X), farReviewer("bad", D1)]).toEqual([true, false, false, false, false]);
+});
+
+test("the reviewer that keeps the place of a lost file: the last that the ledger names, else the oldest", () => {
+  const a = reviewer(X), b = reviewer(Y), all = [a, b], said = (i: string, verb = "start") => ({ text: `decided: reviewer ${i} ${verb}: model m: by the lead` });
+  expect(reviewersBy(all, []).map((r) => r.id)).toEqual([X, Y]);
+  expect(reviewersBy(all, [said(Y)]).map((r) => r.id)).toEqual([Y, X]);
+  expect(reviewersBy(all, [said(Y), said(X, "adopt"), said(Y, "set"), { text: 5 }]).map((r) => r.id)).toEqual([X, Y]);
+  expect(reviewersBy(all, [said(X), said(Y, "adopt")]).map((r) => r.id)).toEqual([Y, X]);
 });
 
 test("the reviewer in the lines, also with its host away; a file from before it reads", () => {
@@ -222,7 +229,9 @@ test("the reviewer in the lines, also with its host away; a file from before it 
   expect([away.reviewer, crewLines(KEY, [place(D1)], away, NOW, [p])[1]]).toEqual([[{ id: Y, host: "srv", state: "running" }], "reviewer: eeeeeee host hosta lost"]);
   expect(seenNow(first, see([lead(), doer(D1)], h), {}, [], T).reviewer).toEqual([]);
   // no file of its place, or one that does not read: as the controller saw it
-  expect(crewLines(KEY, null, first, NOW, null)[1]).toStartWith("reviewer: eeeeeee running, hosta");
+  for (const how of ["gone", "bad"] as const) expect(crewLines(KEY, null, first, NOW, how).slice(1)).toEqual(["reviewer: eeeeeee running, hosta", reviewerLost(KEY, how)]);
+  // one that does not read is said also when no agent is seen; no file and no reviewer is nothing
+  expect(crewLines(KEY, null, null, NOW, "bad")).toEqual([reviewerLost(KEY, "bad")]);
   // it stopped or started its turn: that is news for the file
   expect([sameSeen(first, { ...first, at: "x" }), sameSeen(first, { ...first, reviewer: [{ id: Y, host: "srv", state: "idle" }] })]).toEqual([true, false]);
   const store = memory(), book = seenBook(store, "/l", MISSION);
@@ -232,7 +241,7 @@ test("the reviewer in the lines, also with its host away; a file from before it 
   store.files.set(book.file, JSON.stringify(old));
   expect(book.read()).toMatchObject({ doers: first.doers });
   expect(sameSeen(book.read()!, { ...first, reviewer: [] })).toBe(true);
-  expect(crewLines(KEY, [place(D1)], book.read(), NOW, null)).toEqual([]);
+  expect(crewLines(KEY, [place(D1)], book.read(), NOW)).toEqual([]);
 });
 
 test("an adopt that was cut is named with its own words", () => {
