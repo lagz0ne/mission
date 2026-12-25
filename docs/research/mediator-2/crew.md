@@ -150,6 +150,7 @@ counts. That needs a step outside its folder or its work, and the lead's own loo
 
 Known limits: Mission cannot stop it from an edit or a commit, it refuses the verdict then. It does not see an edit that was hidden from git
 (`git update-index --assume-unchanged` or `--skip-worktree`).
+A commit it made by a pick or a rebase whose whole subject is "fast-forward" is read as a fast-forward: git's log words the two alike.
 A commit of the doer's that has one of the reviewer's before it is the doer's. The lead may set the reviewer's model (`doer set --id`): the
 message says what it ran on. A stricter mode than the doer cap's (`plan`, `default`) in the config is refused as a mode above that cap. The
 command on a linked host tells home when the caller's label there is the reviewer's. That word only narrows: with its place lost it
