@@ -1,7 +1,9 @@
 // The pins of a chat (the human, 12-25: "Let's make a pinned option so agent can pin and unpin, so it doesnt need to
 // keep repeating human"): one line that stands over the message box, with a card that opens. They are lines of the
 // mission's ledger ({kind: "pin"} and {kind: "unpin"}), so nothing is stored twice: this reads what stands from the lines.
-// The mission command (src/mission/pins.ts) and the app read them here.
+// The mission command (src/mission/pins.ts) and the app read them here. The card is a file beside the ledger; its line
+// holds only its name. The leg a pin is about is the field ask, never leg, and the line has no stream: a reader from before
+// pins takes the last line of a leg or a stream as its note.
 type Line = Readonly<Record<string, unknown>>;
 
 /** The most signs of a pin's one line, the most bytes of its card, and the most pins that stand in one chat. */
@@ -10,10 +12,16 @@ export const PIN_TEXT = 120, PIN_CARD = 32 * 1024, PINS_MAX = 5;
 export const PIN_OFF_MS = 3 * 24 * 3600_000;
 /** A pin's name: as a leg's. */
 export const PIN_NAME = /^[a-z0-9][a-z0-9._-]{0,23}$/;
+/** The file of a card: the pin, and the first 12 signs of the sha256 of the card. A changed card is a new file, so an old
+ *  line still finds its own. */
+const CARD_FILE = /^[a-z0-9][a-z0-9._-]{0,23}-[0-9a-f]{12}\.md$/;
+/** Where the card of a pin is: in the folder <slug>.pins beside the ledger <slug>.jsonl. null for a name that is no card
+ *  file: a line of a ledger can name nothing outside that folder. */
+export const cardPath = (ledger: string, card: string): string | null => CARD_FILE.test(card) ? `${ledger.replace(/\.jsonl$/, "")}.pins/${card}` : null;
 
 /** Why a pin is off: the human or an agent took it off, or its leg left the state ask (state: what the leg is then). */
 export interface PinOff { how: "human" | "agent" | "leg"; by: string; at: string; state: string }
-/** A pin: its name, its line, its card ("" for none), the leg it is about ("" for none), who wrote it last and when;
+/** A pin: its name, its line, the file name of its card ("" for none, cardPath), the leg it is about ("" for none), who wrote it last and when;
  *  off: null while it stands. */
 export interface Pin { pin: string; text: string; card: string; leg: string; by: string; at: string; off: PinOff | null }
 /** pins: each pin's last life, the oldest first by its last write. taken: the line the human took off last, by pin. */
@@ -42,7 +50,7 @@ export function pinsOf(lines: readonly Line[]): Pins {
     if (pin === "") continue;
     if (l.kind === "pin" && str(l.text) !== "") {
       // a change keeps the card and the leg it does not name; a pin that was off starts new
-      const was = old?.off === null ? old : undefined, leg = typeof l.leg === "string" ? l.leg : was?.leg ?? "", state = road.get(leg) ?? "";
+      const was = old?.off === null ? old : undefined, leg = typeof l.ask === "string" ? l.ask : was?.leg ?? "", state = road.get(leg) ?? "";
       const off: PinOff | null = state === "done" || state === "cut" ? { how: "leg", by, at, state } : null;
       all.delete(pin);
       all.set(pin, { pin, text: str(l.text), card: typeof l.card === "string" ? l.card : was?.card ?? "", leg, by, at, off, asked: state === "ask" });

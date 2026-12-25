@@ -23,7 +23,7 @@ test("generated lead, reporter, doer, setup, MCP and compact guidance stays free
     const reporter = await live.run(appReporter, { input: { ...input, s: "reporter" } });
     expect(reporter).toBe(rulesReporter({ ...input, s: "reporter" }));
     const compact = await compactText("p", "s", ([cmd]) => {
-      expect(["road", "ledger", "rules"]).toContain(cmd);
+      expect(["road", "ledger", "rules", "pin"]).toContain(cmd);
       return { code: 0, stdout: cmd === "rules" ? lead : cmd! };
     });
     expect(compact).toContain("mission ledger");

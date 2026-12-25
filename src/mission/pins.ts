@@ -1,9 +1,10 @@
 // pin, unpin: one line that stands over the message box of a mission's chat, and its card (shared/pins.ts reads them).
 // An agent pins an open question or a standing fact once, and does not say it again in each report.
+import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
 
-import { type Pin, PIN_CARD, PIN_NAME, PIN_OFF_MS, PIN_TEXT, type PinOff, PINS_MAX, pinsOf, sameLine, standing } from "../../shared/pins.ts";
+import { cardPath, type Pin, PIN_CARD, PIN_NAME, PIN_OFF_MS, PIN_TEXT, type PinOff, PINS_MAX, pinsOf, sameLine, standing } from "../../shared/pins.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, host } from "./deps.ts";
 import { Die } from "./fail.ts";
@@ -59,6 +60,19 @@ export const pinCard = operation({
   },
 });
 
+/** Keeps a card in its file beside the ledger, before the line that names it, and gives the file's name. A card that is
+ *  there already is the same text: its name says so. */
+export const pinKeep = operation({
+  label: "pins.keep",
+  depends: { host: host.required },
+  run: ({ host }, { input: { file, pin, card } }: { input: { file: string; pin: string; card: string } }): string => {
+    const h = host.get(), name = `${pin}-${createHash("sha256").update(card).digest("hex").slice(0, 12)}.md`, path = cardPath(file, name);
+    if (path !== null && h.read(path) !== card) h.replace(path, card);
+    if (path === null || h.read(path) !== card) throw new Die("the card cannot be kept beside the ledger. Nothing is pinned");
+    return name;
+  },
+});
+
 /** Why a pin is off, as the list says it. */
 export const pinWhy = operation({
   label: "pins.why",
@@ -70,12 +84,12 @@ export const pinWhy = operation({
  *  who took each off and when. */
 export const pinLines = operation({
   label: "pins.lines",
-  depends: { lfile, readLedger, text, pinWhy },
+  depends: { host: host.required, lfile, readLedger, text, pinWhy },
   run: (d, { input: m, clock }: Operation.Ctx<Mission>): string[] => {
-    const t = d.text, now = clock.currentTimeMillis(), all = pinsOf(d.readLedger.run({ input: d.lfile.run({ input: m }) })), on = standing(all), key = `${m.p}/${m.s}`;
+    const h = d.host.get(), t = d.text, now = clock.currentTimeMillis(), file = d.lfile.run({ input: m }), all = pinsOf(d.readLedger.run({ input: file })), on = standing(all), key = `${m.p}/${m.s}`;
     const off = all.pins.filter((p): p is Pin & { off: PinOff } => p.off !== null && now - Date.parse(p.off.at) <= PIN_OFF_MS).reverse();
     if (on.length === 0 && off.length === 0) return [`Pins of ${key}: none.`];
-    const row = (p: Pin): string[] => [`  ${p.pin} · ${t.stamp(p.at)} by ${p.by}${p.leg === "" ? "" : ` · leg ${p.leg}`}${p.card === "" ? "" : " · has a card"}`, `    ${p.text}`];
+    const row = (p: Pin): string[] => [`  ${p.pin} · ${t.stamp(p.at)} by ${p.by}${p.leg === "" ? "" : ` · leg ${p.leg}`}${p.card === "" ? "" : h.exists(cardPath(file, p.card) ?? "") ? " · has a card" : " · its card is gone"}`, `    ${p.text}`];
     return [
       `Pins of ${key}: ${on.length} of ${PINS_MAX} stand over the message box${on.length > 1 ? ", the newest first" : ""}.`,
       ...on.flatMap(row),
@@ -102,7 +116,7 @@ export const holdPins = operation({
  *  with the mission alone, the list */
 export const cmdPin = operation({
   label: "cmd.pin",
-  depends: { host: host.required, text, split, readLedger, legs, gate, append, actor, pinWords, pinCard, pinLines, holdPins },
+  depends: { host: host.required, text, split, readLedger, legs, gate, append, actor, pinWords, pinCard, pinKeep, pinLines, holdPins },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`;
     if (a.length === 1) { h.out(d.pinLines.run({ input: m }).join("\n") + "\n"); return; }
@@ -119,9 +133,10 @@ export const cmdPin = operation({
       }
       if (who !== "human" && took && sameLine(took.text, w.line)) throw new Die(`The human took this off at ${d.text.stamp(took.at)} UTC. Pin it again only with a new fact.`);
       if (!was && on.length >= PINS_MAX) throw new Die(`${on.length} pins stand: ${on.map((p) => p.pin).join(", ")}. Take one off first: mission unpin ${key} <pin>`);
-      if (was && was.text === w.line && (card === undefined || card === was.card) && (w.leg === undefined || w.leg === was.leg)) { h.out(`pin ${key}: ${w.pin} stands as it is\n`); return; }
-      d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "pin", pin: w.pin, text: w.line, ...(w.leg !== undefined ? { leg: w.leg } : {}), ...(card !== undefined ? { card } : {}) } } });
-      h.out(`pin ${key}: ${w.pin}${was ? " changed" : ""}${(card ?? was?.card ?? "") === "" ? " (no card)" : ""}, ${on.length + (was ? 0 : 1)} of ${PINS_MAX} stand\n`);
+      const kept = card === undefined ? undefined : d.pinKeep.run({ input: { file, pin: w.pin, card } });
+      if (was && was.text === w.line && (kept === undefined || kept === was.card) && (w.leg === undefined || w.leg === was.leg)) { h.out(`pin ${key}: ${w.pin} stands as it is\n`); return; }
+      d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "pin", pin: w.pin, text: w.line, ...(w.leg !== undefined ? { ask: w.leg } : {}), ...(kept !== undefined ? { card: kept } : {}) } } });
+      h.out(`pin ${key}: ${w.pin}${was ? " changed" : ""}${(kept ?? was?.card ?? "") === "" ? " (no card)" : ""}, ${on.length + (was ? 0 : 1)} of ${PINS_MAX} stand\n`);
     } finally { await free(); }
   },
 });

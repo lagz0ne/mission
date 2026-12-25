@@ -2,7 +2,8 @@
 // scratch ledger only.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -10,7 +11,7 @@ import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
 import { compactScript, sessionStartHook, stopHook, turnFacts } from "../server/core/hooks.ts";
 import { flock } from "../server/core/lock.ts";
-import { pinsOf, standing } from "../shared/pins.ts";
+import { cardPath, pinsOf, standing } from "../shared/pins.ts";
 import { fakePort, loadState } from "./fake-paseo.ts";
 import type { Ran } from "./golden-run.ts";
 import { runApp } from "./tinker/run-app.ts";
@@ -21,6 +22,9 @@ const MIN = 60_000, DAY = 24 * 60 * MIN;
 let root: string, cwd: string, file: string, env: Record<string, string>;
 const lines = (f = file): Record<string, unknown>[] => readFileSync(f, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l));
 const pinned = (f = file): Record<string, unknown>[] => lines(f).filter((l) => l.kind === "pin" || l.kind === "unpin");
+/** The file of a card, and its text there. */
+const cardOf = (pin: string, card: string): string => `${pin}-${createHash("sha256").update(card).digest("hex").slice(0, 12)}.md`;
+const kept = (name: unknown, f = file): string => readFileSync(join(f.replace(/\.jsonl$/, ".pins"), String(name)), "utf8");
 const write = (...more: Record<string, unknown>[]): void => { for (const l of more) appendFileSync(file, JSON.stringify({ t: "2026-11-01T03:00:00Z", by: "human", ...l }) + "\n"); };
 const agent = (id: string, role: string, mission = "bgm"): void => writeFileSync(join(root, ".paseo", "agents", "d1", id + ".json"),
   JSON.stringify({ id, labels: { project: "gamma", mission, role }, archivedAt: null, metadata: { mission: { key: `gamma/${mission}`, project: "gamma", slug: mission, role } } }));
@@ -48,17 +52,41 @@ describe("pin and unpin", () => {
     await ok(run(["pin", key, "color", "Which color: red, blue or green?"], LEAD, MIN), `pin ${key}: color changed, 1 of 5 stand`);
     await ok(run(["pin", key, "rule", "No deploy on Friday"], LEAD, 2 * MIN), `pin ${key}: rule (no card), 2 of 5 stand`);
     expect(pinned()).toEqual([
-      { t: "2026-12-01T04:00:00Z", by: "paseo-bbbbbbb", kind: "pin", pin: "color", text: "Which color: red or blue?", card: "# Which color?\n" },
+      { t: "2026-12-01T04:00:00Z", by: "paseo-bbbbbbb", kind: "pin", pin: "color", text: "Which color: red or blue?", card: cardOf("color", "# Which color?\n") },
       { t: "2026-12-01T04:01:00Z", by: "paseo-bbbbbbb", kind: "pin", pin: "color", text: "Which color: red, blue or green?" },
       { t: "2026-12-01T04:02:00Z", by: "paseo-bbbbbbb", kind: "pin", pin: "rule", text: "No deploy on Friday" },
     ]);
-    expect(standing(pinsOf(lines())).map((p) => [p.pin, p.text, p.card])).toEqual([["rule", "No deploy on Friday", ""], ["color", "Which color: red, blue or green?", "# Which color?\n"]]);
+    expect(standing(pinsOf(lines())).map((p) => [p.pin, p.text, p.card])).toEqual([["rule", "No deploy on Friday", ""], ["color", "Which color: red, blue or green?", cardOf("color", "# Which color?\n")]]);
+    expect(kept(pinned()[0]?.card)).toBe("# Which color?\n");
     await ok(run(["unpin", key, "color"], LEAD, 3 * MIN), `unpin ${key}: color`);
     expect(pinned().at(-1)).toEqual({ t: "2026-12-01T04:03:00Z", by: "paseo-bbbbbbb", kind: "unpin", pin: "color", who: "agent" });
     await says(run(["unpin", key, "color"]), "the pin color is off already, since 12-01 04:03 UTC");
     await says(run(["unpin", key, "other"]), `no pin other on ${key}`);
     // a pin that was off starts new: its old card is gone
     await ok(run(["pin", key, "color", "Which color?"], LEAD, 4 * MIN), `pin ${key}: color (no card), 2 of 5 stand`);
+  });
+
+  test("a card is a file beside the ledger, written before its line; a changed card is a new file, and one that is gone says so", async () => {
+    const folder = file.replace(/\.jsonl$/, ".pins");
+    await run(["pin", key, "a", "one", "--card-text", "first"]);
+    await run(["pin", key, "a", "one", "--card-text", "second"], LEAD, MIN);
+    expect(pinned().map((l) => kept(l.card))).toEqual(["first", "second"]);
+    expect(readdirSync(folder).sort()).toEqual([cardOf("a", "first"), cardOf("a", "second")].sort());
+    // refused: no line, and no file that no line names
+    await run(["pin", key, "a", "one", "--card-text", "third", "--leg", "gone"]);
+    expect(readdirSync(folder)).toHaveLength(2);
+    rmSync(join(folder, cardOf("a", "second")));
+    expect((await run(["pin", key])).stdout).toContain("  a · 12-01 04:01 by paseo-bbbbbbb · its card is gone\n    one\n");
+    // the folder cannot be made: nothing is pinned
+    rmSync(folder, { recursive: true });
+    writeFileSync(folder, "in the way");
+    await says(run(["pin", key, "b", "two", "--card-text", "x"]), "the card cannot be kept beside the ledger. Nothing is pinned");
+    expect(pinned()).toHaveLength(2);
+  });
+
+  test("a line can name no file outside the folder of the cards", () => {
+    expect(cardPath("/l/p/one.jsonl", "a-0123456789ab.md")).toBe("/l/p/one.pins/a-0123456789ab.md");
+    for (const bad of ["", "../two.jsonl", "a/../../x-0123456789ab.md", "/etc/passwd", "a-0123456789ab.md/..", "a-0123456789ab.md\n", "a-0123456789ab"]) expect(cardPath("/l/p/one.jsonl", bad)).toBeNull();
   });
 
   test("the same pin again writes no line", async () => {
@@ -98,7 +126,8 @@ describe("pin and unpin", () => {
     const at = { ...process.env, ...env, MISSION_HUMAN: "1", MISSION_TELEMETRY: "off", PASEO_AGENT_ID: "" };
     const r = spawnSync(process.execPath, [join(import.meta.dir, "..", "cmds", "mission.ts"), "pin", key, "a", "from the input", "--card", "-"], { cwd, env: at, input: "**a card** é\n", encoding: "utf8" });
     expect([r.status, r.stderr, r.stdout]).toEqual([0, "", `pin ${key}: a, 1 of 5 stand\n`]);
-    expect(pinned()[0]).toMatchObject({ by: "human", kind: "pin", pin: "a", card: "**a card** é\n" });
+    expect(pinned()[0]).toMatchObject({ by: "human", kind: "pin", pin: "a", card: cardOf("a", "**a card** é\n") });
+    expect(kept(pinned()[0]?.card)).toBe("**a card** é\n");
   });
 
   test("the 6th pin is refused with the names of the five; a change of one of them is not", async () => {
@@ -198,7 +227,7 @@ describe("two at once", () => {
   });
 
   test("the human unpins while the agent changes it: the same line is refused, a new fact is a new pin", async () => {
-    write({ kind: "pin", pin: "a", text: "old", card: "card" });
+    write({ kind: "pin", pin: "a", text: "old", card: "a-0123456789ab.md" });
     const off = { kind: "unpin", pin: "a", who: "human" };
     expect((await after([off], ["pin", key, "a", "old", "--card-text", "new card"])).stderr).toStartWith("mission: The human took this off at");
     expect((await after([], ["pin", key, "a", "a new fact"])).stdout).toBe(`pin ${key}: a (no card), 1 of 5 stand\n`);
@@ -209,8 +238,16 @@ test("old readers pass over the lines: road, board, card, leg show, ledger, rule
   const plugin = (argv: string[]) => runCli(argv, { cwd, agentId: LEAD, cfg: worldConfig(env), now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) });
   const reads = [["road", key], ["road", key, "--memory"], ["board", "gamma"], ["card", key, "color"], ["leg", "show", key, "color"], ["ledger", key, "--all"], ["rules", key]];
   const all = async () => [...await Promise.all(reads.map((r) => run(r))), ...await Promise.all(reads.filter((r) => r[1] !== "show").map(plugin))].map(({ code, stdout, stderr }) => [code, stdout, stderr]);
+  // an open ask with a note, and a lead, so the board draws both
+  const st = loadState(STATE), at = "2026-11-30T04:00:00.000Z";
+  writeFileSync(STATE, JSON.stringify({ ...st, agents: [{ id: LEAD, title: "m: gamma/bgm", status: "idle", labels: { project: "gamma", mission: "bgm", role: "lead" }, archivedAt: null, cwd, createdAt: at, updatedAt: at }] }));
+  write({ kind: "note", leg: "color", by: "paseo-bbbbbbb", t: "2026-12-01T04:00:00Z", text: "red is sold out" });
+  // the human answered it on the board: it prints the lead's line after the answer
+  writeFileSync(join(root, "ledgers", "gamma", "reporter.jsonl"), JSON.stringify({ t: "2026-12-01T03:30:00Z", by: "human", stream: "ask.bgm.color", kind: "close", text: "blue" }) + "\n");
   const before = await all();
+  expect(before[2]?.[1]).toContain("red is sold out");
   await run(["pin", key, "color", "Which color?", "--leg", "color", "--card-text", "card"]);
+  expect(pinned()[0]).toEqual({ t: "2026-12-01T04:00:00Z", by: "paseo-bbbbbbb", kind: "pin", pin: "color", text: "Which color?", ask: "color", card: cardOf("color", "card") });
   await human(["unpin", key, "color"]);
   await run(["pin", key, "b", "a fact"]);
   expect(pinned()).toHaveLength(3);
