@@ -176,8 +176,6 @@ export interface Host {
   hostTarget?(o: { project: string; host: string }): Promise<{ name: string; serverId: string; repo: string }>;
   /** a terminal on a host (its serverId) in a workspace there: run gives the script's exit code and output */
   termOn?(serverId: string, cwd: string, workspaceId: string): Promise<{ run: (script: string, args: string[], input: string) => Promise<{ code: number | null; out: string }>; close: () => Promise<void> }>;
-  /** whether the host (its serverId) answers through the home daemon's host link now */
-  reachable?(serverId: string): Promise<boolean>;
   /** the load of home and of each linked host with a clone of project (server/host-load.ts), for the pick of a start
    *  (src/mission/place.ts); a read that failed is down */
   hostLoads?(project: string): Promise<HostLoad[]>;

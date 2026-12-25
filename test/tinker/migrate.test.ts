@@ -74,7 +74,7 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   const bCwd = () => loadState(bState).agents.find((x) => !x.archivedAt)?.cwd ?? "";
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => {
     const base = hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; },
-      checkOn: async (_far, cmd) => { const r = sh(cmd, bCwd(), []); if (cmd.includes("pushed $b")) hooks.afterPush(); return { rc: r.code ?? 127, out: r.out }; } }, led, cfgFile, async () => true, term, hostTerm);
+      checkOn: async (_far, cmd) => { const r = sh(cmd, bCwd(), []); if (cmd.includes("pushed $b")) hooks.afterPush(); return { rc: r.code ?? 127, out: r.out }; } }, led, cfgFile, term, hostTerm);
     const { park, releaseLeads } = base;
     // the hooks a test breaks the cutover with: a park that throws, a release that gives nothing back
     return { ...base, ...(park ? { park: (k: string, f: Parameters<typeof park>[1]) => { hooks.beforePark(); park(k, f); } } : {}),

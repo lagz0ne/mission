@@ -17,7 +17,7 @@ import { audit } from "../../server/core/doctor.ts";
 import { tryFlock } from "../../server/core/lock.ts";
 import type { PaseoPort } from "../../server/core/port.ts";
 import { disk } from "../../server/disk.ts";
-import { hostLeads, hostMembers, type HostTerm, linkWithin, type LinkWords, reachOf, type TermOpen } from "../../server/host-start.ts";
+import { hostLeads, hostMembers, type HostTerm, type LinkWords, type TermOpen } from "../../server/host-start.ts";
 import { leadStateFile } from "../../server/lead-mcp.ts";
 import { leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
 import { manyPort } from "../../server/many-port.ts";
@@ -72,9 +72,9 @@ async function world(worktrees = false) {
   /** one command in a scope of its own, as the command line has */
   const command = async (argv: string[], lead = ""): Promise<{ code: number; out: string }> => {
     let out = "";
-    const missed = new Set<string>(), reach = reachOf(linkWithin(cfg, {}, led, { alone: () => true, missed, open }), missed);
+    const missed = new Set<string>();
     const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host =>
-      hostLeads({ ...disk, out: (x) => { out += x; }, say: (l) => { out += l + "\n"; }, err: (x) => { out += x; } }, led, cfgFile, reach, term, hostTerm, undefined, missed) });
+      hostLeads({ ...disk, out: (x) => { out += x; }, say: (l) => { out += l + "\n"; }, err: (x) => { out += x; } }, led, cfgFile, term, hostTerm, undefined, missed) });
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => {
       const hm = await hostMembers(cfg, {}, { ledgerDir: led, configFile: cfgFile, argv, open });
       for (const x of hm.missed) missed.add(x);

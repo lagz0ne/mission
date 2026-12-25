@@ -103,7 +103,7 @@ test("verify before minting, recheck after checkout, never fall back to a broker
       paseo: [{ label: "box", serverId: "b", online: true }],
     }));
     let approved = false, terminals = 0;
-    const host = hostLeads({} as Host, dir, file, undefined, async () => { terminals++; throw new Error("broker"); }, undefined,
+    const host = hostLeads({} as Host, dir, file, async () => { terminals++; throw new Error("broker"); }, undefined,
       async id => { expect(id).toBe("b"); if (!approved) throw new Error("unmanaged"); return "mission"; });
     const start = async () => host.hostLead!({ host: "box", project: "p", mission: "p/m", taken: [] });
     state();
