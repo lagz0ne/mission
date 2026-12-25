@@ -43,7 +43,8 @@ export const dress = resource({
           }),
       );
 
-      if (style.fontFamily === "monospace") {
+      // a plugin's code font: the word alone, or a list that ends in it (Generative UI 0.4)
+      if (typeof style.fontFamily === "string" && /(^|,)\s*monospace$/.test(style.fontFamily)) {
         return { ...style, ...rounded, fontFamily: "var(--font-mono)" };
       }
 
