@@ -612,7 +612,8 @@ const following = resource({
       },
 
       receive: (message: TimelineMessage) => {
-        tries = 0;
+        // a stream that only says that it failed proves no link
+        if (message.type !== "agent.timeline.error") tries = 0;
         pending.push(message);
         if (loaded && !cancel) cancel = screen.frame(feed.flush);
       },

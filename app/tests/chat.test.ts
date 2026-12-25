@@ -1201,6 +1201,39 @@ test("reconnect backs off when only the stream fails, even if each page succeeds
   }
 });
 
+test("reconnect backs off when each stream only says that it failed, then ends", async () => {
+  const fake = fakeDaemon();
+  // as a linked server's: the refused follow comes as a message, and the route's end ends the stream
+  fake.link.follow = (agentId, listener, _server, ended) => {
+    listener({
+      type: "agent.timeline.error",
+      payload: { agentId, error: "stream down" },
+    });
+    const end = setTimeout(() => ended?.(), 0);
+    return () => clearTimeout(end);
+  };
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    tab.hide();
+    tab.show();
+    const before = fake.reads.timeline;
+
+    // its waits: 0.25, 0.5, 1, 2, 4, 8 s
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fake.reads.timeline - before).toBeLessThanOrEqual(6);
+    expect(fake.reads.timeline - before).toBeGreaterThanOrEqual(4);
+  } finally {
+    tab.hide();
+    vi.useRealTimers();
+    chat.release();
+    await live.close();
+  }
+});
+
 test("reconnect never asks for a fallback page after a pending cursor read was abandoned", async () => {
   const fake = fakeDaemon();
   const { live, tab } = await start(fake);
