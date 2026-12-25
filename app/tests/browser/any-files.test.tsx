@@ -13,6 +13,7 @@ import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import { homes } from "@/paseo/homes";
 import { hostSaw } from "@/paseo/hosts";
+import { running } from "@/paseo/state";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -145,6 +146,9 @@ async function open(
     // the linked host's own row of the agent, as its watch gives it
     const seen = { kind: "all" as const, agents: live.resolve(agents) };
     await act(async () => live.run(hostSaw, { input: { server: o.server ?? "", seen } }));
+    // and home does not have it
+    fake.tell({ kind: "remove", id: "a1" });
+    await expect.poll(() => live.resolve(agents)).toEqual([]);
   }
   const field = host.querySelector("textarea");
   const picker = host.querySelector<HTMLInputElement>('input[type="file"]');
@@ -572,3 +576,69 @@ for (const width of [390, 1280]) {
     }
   });
 }
+
+/** A plugin that runs, with the slash command /hello; each run of it is told. */
+const helloPlugin = (told: string[]) => ({
+  hello: {
+    plugin: "hello",
+    installation: JSON.parse("{}"),
+    Frame: () => null,
+    capabilities: {},
+    items: [
+      {
+        slot: "slash" as const,
+        name: "hello",
+        description: "hello",
+        argumentHint: "",
+        context: "agent" as const,
+        onSubmit: () => void told.push("hello"),
+      },
+    ],
+  },
+});
+
+test.each([
+  ["a linked host's chat, where no plugin runs", "srv-h1", false],
+  ["the plugin stops during the upload", undefined, true],
+])("words like a plugin's command go as a message, with its files: %s", async (_name, server, stops) => {
+  const ui = await open({ server });
+  const told: string[] = [];
+  try {
+    ui.live.controller(running).set(helloPlugin(told));
+    await ui.pick(pdf());
+    await expect.poll(() => ui.ups.length).toBe(1);
+    await ui.send("/hello there");
+    // it left the box, so it stands in the chat while it waits
+    expect(ui.host.querySelector("[data-outgoing] [data-waits=files]")?.textContent).toBe(
+      "Sends when its files are up",
+    );
+
+    if (stops) ui.live.controller(running).set({});
+    await ui.answer(0);
+    await expect.poll(() => ui.sends.length + ui.plain.length).toBe(1);
+    expect(ui.sends.map((one) => [one.text, ...paths(one)])).toEqual([
+      ["/hello there", `/${server ?? "home"}/uploads/1/plan.pdf`],
+    ]);
+    expect(told).toEqual([]);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("a plugin's command takes no file: it runs, and the file is in the box for the next message", async () => {
+  const ui = await open();
+  const told: string[] = [];
+  try {
+    ui.live.controller(running).set(helloPlugin(told));
+    await ui.pick(pdf());
+    await expect.poll(() => ui.ups.length).toBe(1);
+    await ui.answer(0);
+    await ui.send("/hello there");
+    await expect.poll(() => told).toEqual(["hello"]);
+    await expect.poll(ui.chips).toEqual(["ready: plan.pdf 20 B"]);
+    expect(ui.host.querySelector("[data-outgoing]")).toBeNull();
+    expect([ui.sends, ui.plain]).toEqual([[], []]);
+  } finally {
+    await ui.close();
+  }
+});

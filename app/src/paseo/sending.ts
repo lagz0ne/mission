@@ -183,8 +183,8 @@ const loaded = operation({
   run: async ({ outbox, turnFor, filesUp, answered }, { input }) => {
     const gone = { kind: "gone" } as const;
     const me = await turnFor.run({ input });
-    // a plugin's command takes no file: they stay for the next message
-    if (!me || me.command) return { me, ended: gone };
+    // a command too: only as it goes is it sure that a plugin takes it (say), and then its files go back to the box
+    if (!me) return { ended: gone };
 
     const { agent, id, server } = me;
     const up = await filesUp.run({ input: { agent, message: id, server } });

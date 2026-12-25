@@ -321,16 +321,19 @@ const stuck = new Set(["unsent", "unclear"]);
 
 /**
  * The human's messages to this agent still on their way, at the chat's newest end, in the order sent: each in the look
- * its line will have (Said), until that line takes its place. A plugin's command shows only if it failed.
+ * its line will have (Said), until that line takes its place. A plugin's command shows only if it failed, or while its
+ * files are on their way: no plugin may take it then, and it goes as a message.
  */
 export function OutgoingRows({ agent }: { agent: string }) {
   const mine = useData(outbox.where({ agent }));
   const all = mine.toSorted((a, b) => a.at - b.at);
   const firstStuck = all.find((one) => stuck.has(one.stand))?.at ?? Number.POSITIVE_INFINITY;
+  const going = useData(messageFiles.where({ agent })).filter((file) => file.stand === "going");
+  const waits = new Set(going.map((file) => file.message));
   return (
     <>
       {all
-        .filter((one) => !one.landed && (!one.command || stuck.has(one.stand)))
+        .filter((one) => !one.landed && (!one.command || stuck.has(one.stand) || waits.has(one.id)))
         .map((one) => (
           <OutgoingRow
             key={one.id}
