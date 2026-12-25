@@ -14,11 +14,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { contextTokens } from "./budget.ts";
-import { agentRecordsLike, activeClaims } from "./claims.ts";
+import { agentRecordsLike, activeClaims, holdClaims } from "./claims.ts";
 import { callerMission, actor, agentRecord, agentRecords, type Ctx, Die, die, lfile, type Mission, quit, split, title, checkoutOf, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { collate, cps, iso, padBytes, S, tsvRead } from "./jq.ts";
 import { hasData, legs, lstate, readLedger } from "./ledger.ts";
-import { append, roadShort } from "./ledger-cmds.ts";
+import { append, holdLedger, roadShort } from "./ledger-cmds.ts";
 import { flock } from "./lock.ts";
 import { gate, whoCalls } from "./who.ts";
 import { PaseoFail, type PaseoPort, type PortAgent } from "./port.ts";
@@ -551,6 +551,29 @@ export async function cmdLead(c: Ctx, a: string[]): Promise<void> {
   try { await release(c, await c.paseo(), m); } finally { await free(); }
 }
 
+/** What a retire writes: its claims freed, each open stream parked, the retired line. Both locks, and the ledger read
+ *  under them: a claim, an open or a log that ran beside the retire is in it. No other command takes both. */
+async function endLedger(c: Ctx, m: Mission, now: string, dirty: string[]): Promise<{ n: number; held: string }> {
+  const f = lfile(c, m), by = actor(c), freeClaims = await holdClaims(c, m.p);
+  try {
+    const free = await holdLedger(c, m);
+    try {
+      const paths: string[] = hasData(f) ? [...(activeClaims(readLedger(f)) ?? new Map()).keys()] : [], held = paths.join(" ");
+      if (held !== "") append(f, { t: now, by, kind: "free", files: paths });
+      let n = 0;
+      for (const x of lstate(readLedger(f)).filter((x) => x.open)) {
+        const [st, last] = tsvRead([x.stream, cps(S(x.last).replace(/[\t\n]/g, " ")).slice(0, 160).join("")], 2);
+        if (st === "") continue;
+        n++;
+        append(f, { t: now, by, stream: st, kind: "step", text: `parked at retire. Last: ${last}` });
+      }
+      const files = dirty.length > 0 ? `${dirty.length} (${dirty.slice(0, 15).map((x) => x + " ").join("")})` : "none";
+      append(f, { t: now, by, stream: "-", kind: "step", text: `retired: ${n} open streams parked; claims freed: ${held || "none"}; uncommitted files its leads edited: ${files}. Start again: mission start ${m.p}/${m.s}` });
+      return { n, held };
+    } finally { await free(); }
+  } finally { await freeClaims(); }
+}
+
 /** retire <project/slug> [--accept-late-risk]: the mission is done or parked. The flag gives up a lead launch that stays unknown. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   const k = a[0] ?? "", p0 = k.split("/")[0];
@@ -573,17 +596,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   const leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
   const dirty = dirtyOf(c, m, ids), f = lfile(c, m);
-  const heldPaths: string[] = hasData(f) ? [...(activeClaims(readLedger(f)) ?? new Map()).keys()] : [], held = heldPaths.join(" ");
-  if (held !== "") append(f, { t: now, by: actor(c), kind: "free", files: heldPaths });
-  let n = 0;
-  for (const x of lstate(readLedger(f)).filter((x) => x.open)) {
-    const [st, last] = tsvRead([x.stream, cps(S(x.last).replace(/[\t\n]/g, " ")).slice(0, 160).join("")], 2);
-    if (st === "") continue;
-    n++;
-    append(f, { t: now, by: actor(c), stream: st, kind: "step", text: `parked at retire. Last: ${last}` });
-  }
-  const files = dirty.length > 0 ? `${dirty.length} (${dirty.slice(0, 15).map((x) => x + " ").join("")})` : "none";
-  append(f, { t: now, by: actor(c), stream: "-", kind: "step", text: `retired: ${n} open streams parked; claims freed: ${held || "none"}; uncommitted files its leads edited: ${files}. Start again: mission start ${m.p}/${m.s}` });
+  const { n, held } = await endLedger(c, m, now, dirty);
   for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) c.w(table(SCHEDULE, await P.pauseSchedule(s.id)));
   for (const id of ids) {
     let at = "";

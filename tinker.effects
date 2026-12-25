@@ -31,6 +31,7 @@ claims.canon value writes{}
 claims.changedIn value writes{}
 claims.conflictsOf value writes{}
 claims.cpath value writes{}
+claims.hold value writes{}
 claims.liveLeads value writes{}
 claims.of value writes{}
 claims.read value writes{}
@@ -142,6 +143,7 @@ doer.treeWhose value writes{}
 doer.trees value writes{}
 lead.canHost value writes{}
 lead.dirtyOf value writes{}
+lead.endLedger value writes{}
 lead.hostNote value writes{}
 lead.hostStart value writes{}
 lead.leadsOf value writes{}
@@ -173,6 +175,7 @@ ledger.checkRoute local writes{}
 ledger.checkRoute notRun writes{}
 ledger.checkRoute remote writes{}
 ledger.hasData value writes{}
+ledger.hold value writes{}
 ledger.homeOf value writes{}
 ledger.humanWord value writes{}
 ledger.legOf value writes{}

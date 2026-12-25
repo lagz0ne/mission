@@ -208,6 +208,12 @@ Shapes:
   source, which alone adds about 16 ms). Limit: a live mission in the main folder shows only by its claims.
   Installed 12-11 12:19 UTC (the human's yes; bin built from 3dbadbc, switch.ts to; sha256 of ~/.local/bin/mission is the
   build's). Back: `bun scripts/switch.ts back` goes to the bash CLI; an earlier bin needs a rebuild of its sha.
+- 2026-12-25, Claims and locks: a walk of the commands (`tinker walk`) found five faults, and the human chose "All five".
+  Locks: `open`, `log`, `close` and `retire` take the ledger's lock (`<slug>.jsonl.road.lock`, as `leg` and `note` do), a
+  plain `free` and `retire` the project's `.claims.lock` (as `claim` does). Each reads the ledger again under the lock.
+  Before, two at once could both say done: a stream opened twice, or opened again by a late log. A lock that stays busy
+  for 20 s is said: "another command writes in the ledger of <key> now. Try again." The check of a stream runs with no
+  lock, as it can take minutes. Cost: about 6 ms a command (one `flock` process; median of 24, rough).
 - 2026-12-08 ~07:5x, via create/policy-service: the six parts (State, Transitions, Preconditions, Postconditions,
   Invariants, Liveness) are the questions that shape a road, each asked again at its own moment. Leg six (ask).
 

@@ -333,21 +333,31 @@ export const cpath = operation({
   },
 });
 
+/** Takes the lock of a project's claims; gives the function that lets go. */
+export const holdClaims = operation({
+  label: "claims.hold",
+  depends: { cfg, host: host.required },
+  run: async (d, { input: p }: { input: string }): Promise<() => Promise<void>> => {
+    const h = d.host.get(), dir = `${d.cfg.ledgerDir}/${p}`;
+    h.mkdir(dir);
+    const free = await h.flock(`${dir}/.claims.lock`, 20);
+    if (free === "busy") throw new Die(`another claim in ${p} runs now. Try again.`);
+    return free;
+  },
+});
+
 /** claim <project/slug> <file or folder>... [--leg <leg>]: this mission changes these files now */
 export const cmdClaim = operation({
   label: "cmd.claim",
-  depends: { cfg, host: host.required, text, split, scope, gate, reservations, liveLeads, cpath, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, lfile, append, actor },
+  depends: { cfg, host: host.required, text, split, scope, gate, reservations, liveLeads, cpath, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, lfile, append, actor, holdClaims },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), { args, leg } = d.reservations.claimArgs(a);
     if (args.length === 0) throw new Die("give a file or a folder");
     d.scope.run({ input: m });
     d.gate.run({ input: { m, a: { cmd: "claim", leg } } });
-    const dir = `${d.cfg.ledgerDir}/${m.p}`;
-    h.mkdir(dir);
     // git needs no lock: read the worktrees first, so a slow disk does not hold the claims of the project
     const L0 = d.liveLeads.run(), git = await d.changedIn.run({ input: { p: m.p, live: L0 } }), cf = await d.conflictsOf.run({ input: { p: m.p, s: m.s, got: git, live: L0 } });
-    const free = await h.flock(`${dir}/.claims.lock`, 20);
-    if (free === "busy") throw new Die(`another claim in ${m.p} runs now. Try again.`);
+    const free = await d.holdClaims.run({ input: m.p });
     try {
       const L = d.liveLeads.run(), files: string[] = [], bad: string[] = [], took: string[] = [], told: string[] = [];
       // the checkout another mission works in: the same as this one's, and a claim there locks
@@ -408,16 +418,13 @@ export const cmdClaim = operation({
 /** free <project/slug> <file or folder>... | --all | --leg <leg>: this mission is done with these files */
 export const cmdFree = operation({
   label: "cmd.free",
-  depends: { cfg, host: host.required, text, split, scope, gate, reservations, readClaims, cpath, lfile, append, actor },
+  depends: { host: host.required, text, split, scope, gate, reservations, readClaims, cpath, lfile, append, actor, holdClaims },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), { args, leg } = d.reservations.claimArgs(a);
     if (!leg && args.length === 0) throw new Die("give a file or a folder, or --all");
     d.scope.run({ input: m });
     d.gate.run({ input: { m, a: { cmd: "free", leg } } });
-    const dir = `${d.cfg.ledgerDir}/${m.p}`;
-    if (leg) h.mkdir(dir);
-    const unlock = leg ? await h.flock(`${dir}/.claims.lock`, 20) : undefined;
-    if (unlock === "busy") throw new Die(`another claim in ${m.p} runs now. Try again.`);
+    const unlock = await d.holdClaims.run({ input: m.p });
     try {
       const claims = d.readClaims.run({ input: { file: d.lfile.run({ input: m }), only: leg || undefined } });
       const held = [...new Set(claims.map(({ path }) => path))];
@@ -437,7 +444,7 @@ export const cmdFree = operation({
       }
       d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "free", files, ...(leg ? { leg } : {}) } } });
       h.say(`freed for ${owner}: ${files.join(" ")}`);
-    } finally { await unlock?.(); }
+    } finally { await unlock(); }
   },
 });
 

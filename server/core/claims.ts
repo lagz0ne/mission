@@ -236,17 +236,22 @@ export function cpath(c: Ctx, dir: string, arg: string): string {
 const over = (a: string, b: string): boolean => a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
 const short = (id: string): string => sl(id, 0, 7) ?? "";
 
+/** Takes the lock of a project's claims; gives the function that lets go. */
+export function holdClaims(c: Ctx, p: string): Promise<() => Promise<void>> {
+  const dir = join(c.cfg.ledgerDir, p);
+  mkdirSync(dir, { recursive: true });
+  return flock(join(dir, ".claims.lock"), 20, () => die(`another claim in ${p} runs now. Try again.`));
+}
+
 /** claim <project/slug> <file or folder>... [--leg <leg>]: this mission changes these files now */
 export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
   const m = split(c, a[0]), { args, leg } = claimArgs(a);
   if (args.length === 0) die("give a file or a folder");
   scope(c, m);
   gate(c, m, { cmd: "claim", leg });
-  const dir = join(c.cfg.ledgerDir, m.p);
-  mkdirSync(dir, { recursive: true });
   // git needs no lock: read the worktrees first, so a slow disk does not hold the claims of the project
   const L0 = liveLeads(c.cfg), git = await changedIn(c, m.p, L0), cf = await conflictsOf(c, m.p, m.s, git, L0);
-  const free = await flock(join(dir, ".claims.lock"), 20, () => die(`another claim in ${m.p} runs now. Try again.`));
+  const free = await holdClaims(c, m.p);
   try {
     const L = liveLeads(c.cfg), files: string[] = [], bad: string[] = [], took: string[] = [], told: string[] = [];
     // the checkout another mission works in: the same as this one's, and a claim there locks
@@ -306,9 +311,7 @@ export async function cmdFree(c: Ctx, a: string[]): Promise<void> {
   if (!leg && args.length === 0) throw new Die("give a file or a folder, or --all");
   scope(c, m);
   gate(c, m, { cmd: "free", leg });
-  const dir = join(c.cfg.ledgerDir, m.p);
-  if (leg) mkdirSync(dir, { recursive: true });
-  const unlock = leg ? await flock(join(dir, ".claims.lock"), 20, () => die(`another claim in ${m.p} runs now. Try again.`)) : undefined;
+  const unlock = await holdClaims(c, m.p);
   try {
     const claims = readClaims(lfile(c, m), leg || undefined);
     const held = [...new Set(claims.map(({ path }) => path))];
@@ -324,7 +327,7 @@ export async function cmdFree(c: Ctx, a: string[]): Promise<void> {
     }
     append(lfile(c, m), { t: isoNow(c), by: actor(c), kind: "free", files, ...(leg ? { leg } : {}) });
     c.w(`freed for ${owner}: ${files.join(" ")}`);
-  } finally { await unlock?.(); }
+  } finally { await unlock(); }
 }
 
 /** The records of an agent whose id starts with id, in glob order. */

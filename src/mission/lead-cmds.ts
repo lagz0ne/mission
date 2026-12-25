@@ -10,14 +10,14 @@ import { DOER_MODES, startMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, wsFind } from "./agents.ts";
-import { activeClaims } from "./claims.ts";
+import { activeClaims, holdClaims } from "./claims.ts";
 import { heartbeatOuts, LIMIT, pickAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
 import { callerMission, actor, agentIndex, agentRecords, checkoutOf, hostNote, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, ids, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { hasData, lstate, readLedger, readLines } from "./ledger.ts";
-import { append, missionPage } from "./ledger-cmds.ts";
+import { append, holdLedger, missionPage } from "./ledger-cmds.ts";
 import { first } from "./first-doer.ts";
 import { ackOnly, mailBlock, mailOf, type Note, SEND_MAX } from "./mail.ts";
 import { rules, takeover } from "./rules.ts";
@@ -1419,10 +1419,37 @@ export const cmdLead = operation({
   },
 });
 
+/** What a retire writes: its claims freed, each open stream parked, the retired line. Both locks, and the ledger read
+ *  under them: a claim, an open or a log that ran beside the retire is in it. No other command takes both. */
+const endLedger = operation({
+  label: "lead.endLedger",
+  depends: { text, holdClaims, holdLedger, lfile, hasData, readLedger, activeClaims, lstate, append, actor },
+  run: async (d, { input: { m, now, dirty } }: Operation.Ctx<{ m: Mission; now: string; dirty: string[] }>): Promise<{ n: number; held: string }> => {
+    const t = d.text, f = d.lfile.run({ input: m }), by = d.actor.run(), freeClaims = await d.holdClaims.run({ input: m.p });
+    try {
+      const free = await d.holdLedger.run({ input: m });
+      try {
+        const paths = d.hasData.run({ input: f }) ? d.activeClaims.run({ input: d.readLedger.run({ input: f }) }) ?? [] : [], held = paths.join(" ");
+        if (held !== "") d.append.run({ input: { file: f, line: { t: now, by, kind: "free", files: paths } } });
+        let n = 0;
+        for (const x of d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => x.open)) {
+          const [st = "", last = ""] = t.tsvRead([x.stream, t.cps(t.S(x.last).replace(/[\t\n]/g, " ")).slice(0, 160).join("")], 2);
+          if (st === "") continue;
+          n++;
+          d.append.run({ input: { file: f, line: { t: now, by, stream: st, kind: "step", text: `parked at retire. Last: ${last}` } } });
+        }
+        const files = dirty.length > 0 ? `${dirty.length} (${dirty.slice(0, 15).map((x) => x + " ").join("")})` : "none";
+        d.append.run({ input: { file: f, line: { t: now, by, stream: "-", kind: "step", text: `retired: ${n} open streams parked; claims freed: ${held || "none"}; uncommitted files its leads edited: ${files}. Start again: mission start ${m.p}/${m.s}` } } });
+        return { n, held };
+      } finally { await free(); }
+    } finally { await freeClaims(); }
+  },
+});
+
 /** retire <project/slug> [--accept-late-risk]: the mission is done or parked. The flag gives up a lead launch that stays unknown. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, lock, releaseLaunch, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, activeClaims, lstate, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire, first },
+  depends: { cfg, lock, releaseLaunch, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, endLedger, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire, first },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -1462,7 +1489,6 @@ export const cmdRetire = operation({
       && !ids.some((i) => i.startsWith(x.id7)) && (Number.isNaN(lastRet) || Number.isNaN(Date.parse(x.created)) || Date.parse(x.created) > lastRet)).map((x) => x.id7);
     // a lead on another host has no agent record here, and its edits are in its own checkout there
     const dirty = d.dirtyOf.run({ input: { m, ids: [...ids.filter((i) => !aways.some((x) => x.agentId === i)), ...new Set(gone)] } });
-    const heldPaths = d.hasData.run({ input: f }) ? d.activeClaims.run({ input: d.readLedger.run({ input: f }) }) ?? [] : [], held = heldPaths.join(" ");
     for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id) }));
     for (const id of ids) {
       let at = "";
@@ -1496,16 +1522,7 @@ export const cmdRetire = operation({
     // the ledger only after every lead is archived (the bash CLI wrote it first, so a failed archive left a mission the
     // ledger called retired with a lead still on it; road-loop lifecycle, the human's yes 12-08). A retire run again
     // archives the rest and writes it then.
-    if (held !== "") d.append.run({ input: { file: f, line: { t: now, by, kind: "free", files: heldPaths } } });
-    let n = 0;
-    for (const x of d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => x.open)) {
-      const [st = "", last = ""] = t.tsvRead([x.stream, t.cps(t.S(x.last).replace(/[\t\n]/g, " ")).slice(0, 160).join("")], 2);
-      if (st === "") continue;
-      n++;
-      d.append.run({ input: { file: f, line: { t: now, by, stream: st, kind: "step", text: `parked at retire. Last: ${last}` } } });
-    }
-    const files = dirty.length > 0 ? `${dirty.length} (${dirty.slice(0, 15).map((x) => x + " ").join("")})` : "none";
-    d.append.run({ input: { file: f, line: { t: now, by, stream: "-", kind: "step", text: `retired: ${n} open streams parked; claims freed: ${held || "none"}; uncommitted files its leads edited: ${files}. Start again: mission start ${m.p}/${m.s}` } } });
+    const { n, held } = await d.endLedger.run({ input: { m, now, dirty } });
     // the page keeps the state of the mission (the human's yes 12-08, what-to-note L-cut): 10 of 13 retired pages said
     // open. Read before a worktree goes, as its page is there.
     const pg = m.dir !== "" ? d.missionPage.run({ input: m }) : null;
