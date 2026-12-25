@@ -314,7 +314,9 @@ export const drawIn = operation({
   depends: { chrome, files, wait: drawWait },
   run: async ({ chrome, files, wait }, { input }): Promise<Drawn> => {
     const { width, height, touch, dark, clip } = input.view satisfies CopyView;
-    const scale = Math.min(input.view.scale, most.scale, Math.sqrt(most.pixels / (width * height)));
+    // the picture is as large as the part when one is asked for, and that can be larger than the view
+    const points = Math.max(width * height, clip ? clip.width * clip.height : 0);
+    const scale = Math.min(input.view.scale, most.scale, Math.sqrt(most.pixels / points));
     const at = await chrome.open(input.path);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Drawn>((done) => {

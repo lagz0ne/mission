@@ -139,6 +139,17 @@ test("a copy is drawn at the view's size and scale, with the app's own styles, a
   await at.close();
 }, 60_000);
 
+test("a picture has 24 million points at most: also a large part of a small view", async () => {
+  const at = await server(real);
+  const clip = { x: 0, y: 0, width: 4000, height: 3000 };
+  for (const size of [{ width: 1, height: 1, clip }, { width: 4000, height: 3000 }]) {
+    const [width = 0, height = 0] = sizeOf(await at.png(pageOf([]), { ...size, scale: 2 }));
+    expect(width * height).toBeGreaterThan(23_900_000);
+    expect(width * height).toBeLessThan(24_100_000);
+  }
+  await at.close();
+}, 60_000);
+
 test("a picture ask to every tab draws each of them, also with more tabs than a few", async () => {
   const path = join(mkdtempSync(join(tmpdir(), "draw-")), "app", "inspect.sock");
   const at = await server({ ...real, APP_INSPECT_SOCKET: path, APP_LEAD_PICTURES: "1" });
