@@ -244,7 +244,10 @@ board.runNew exits{failed,ran} faults{decode,encode,failed,invalid,link,missing,
 board.setNewOpen exits{value} faults{} reads{board.making.get} writes{board.making.set,board.newOpen.set} calls{} uses{} needs{} tables{} tree{&& if} own{2} depth{1} reach{0} weight{2}
 board.startFromMenu exits{ran} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{board.adminFailed.set} calls{board.api/mission.run} uses{} needs{await} tables{} tree{board.api/mission.run ?:(?:) if} own{4} depth{2} reach{1} weight{4}
 board.stopFromMenu exits{asked} faults{} reads{} writes{board.adminFailed.set} calls{paseo.chat.stop} uses{} needs{await} tables{} tree{paseo.chat.stop if} own{1} depth{1} reach{3} weight{2}
+board.undoUnpin exits{value} faults{} reads{} writes{} calls{} uses{board.pinUndoes,board.samePin} needs{given} tables{} tree{for(if)} own{3} depth{2} reach{0} weight{3}
+board.unpin exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.pinsLeaving.get} writes{board.pinsLeaving.set} calls{board.pins/pin.off} uses{board.pinUndoes,board.samePin} needs{await,bun,clock,given} tables{} tree{.some if fn(.filter) fn .then .then if board.pins/pin.off .catch(?:) if if} own{6} depth{2} reach{1} weight{6}
 board.waitReady exits{value} faults{} reads{board.making.get,board.newOpen.get} writes{board.making.set,board.newOpen.set} calls{board.handOver,board.makeDoer,board.makeStep,board.makeWait} uses{board.makeRoster} needs{await,given,random} tables{} tree{fn(board.makeStep board.makeWait) fn(?: ??) fn if(|| if) board.makeStep board.makeDoer if fn(if(board.handOver .catch && if(|| if board.makeStep))) if if board.makeStep if} own{21} depth{6} reach{15} weight{281}
+chat.showPanel exits{value} faults{} reads{paseo.cardSends.get} writes{chat.openPanel.set} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
 chats.doerLine.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{chats.doerLines.get} writes{chats.doerLines.set} calls{chats.doerLine.tool,paseo.bridge.api/agent.timeline} uses{chats.plainLine} needs{@getpaseo/protocol,await,given} tables{} tree{?? ?? if paseo.bridge.api/agent.timeline .catch if ?: .map(if(?? ?: ?:) if if chats.doerLine.tool) .findLast} own{15} depth{3} reach{2} weight{21}
 chats.doerLine.tool exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if ?? ?? && if(??) .filter .map} own{3} depth{1} reach{0} weight{3}
 chats.markRun exits{ended,kept,picked} faults{} reads{chats.runMarks.get} writes{chats.runMarks.set} calls{} uses{} needs{random} tables{} tree{&& if(.filter) || if ??} own{4} depth{2} reach{0} weight{4}
@@ -878,8 +881,8 @@ view src/chats/menu-groups.tsx#NewIn reads{} runs{board.freshNew}
 view src/chats/menu-groups.tsx#ProjectGroup reads{?,shell.folded.get} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
 view src/chats/menu-groups.tsx#ProjectName reads{?} runs{shell.foldGroup}
-view src/chats/mission-chat.tsx#AskBar reads{board.missions.of,board.unsent.get,chat.openQuestion.get} runs{}
-view src/chats/mission-chat.tsx#AskLine reads{board.unsent.get} runs{}
+view src/chats/mission-chat.tsx#AskBar reads{?,board.missions.of,board.unsent.get} runs{}
+view src/chats/mission-chat.tsx#AskLine reads{board.unsent.get} runs{chat.showPanel}
 view src/chats/mission-chat.tsx#BackToLead reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.briefOpen.get,shell.chat.get} runs{}
 view src/chats/mission-chat.tsx#BriefStrip reads{board.missions.of,board.unsent.get,shell.briefOpen.get} runs{shell.setBrief}
@@ -899,6 +902,14 @@ view src/chats/mission-chat.tsx#TermWait reads{paseo.live.workspaces.where,paseo
 view src/chats/mission-chat.tsx#WaitLeg reads{board.unsent.get} runs{}
 view src/chats/mission-chat.tsx#Waits reads{board.missions.of,board.unsent.get} runs{}
 view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.providers.get,paseo.new.scratchForm.get,paseo.new.unprovided.get} runs{harness.rows.read,paseo.new.default,paseo.new.pick,paseo.new.providers.load}
+view src/chats/pin-bar.tsx#By reads{paseo.agents.get} runs{}
+view src/chats/pin-bar.tsx#PinChip reads{?} runs{board.unpin,chat.showPanel}
+view src/chats/pin-bar.tsx#PinDock reads{?} runs{}
+view src/chats/pin-bar.tsx#PinFoot reads{} runs{board.unpin}
+view src/chats/pin-bar.tsx#PinList reads{chat.openPin.get} runs{}
+view src/chats/pin-bar.tsx#PinPanel reads{?} runs{}
+view src/chats/pin-bar.tsx#PinUndo reads{?} runs{board.undoUnpin}
+view src/chats/pin-bar.tsx#ShutPanel reads{} runs{chat.showPanel}
 view src/chats/place-panes.tsx#PlaceFrame reads{shell.panes.get} runs{}
 view src/chats/place-panes.tsx#PlaceMenu reads{shell.menu.get} runs{shell.setMenu}
 view src/chats/project-chat.tsx#ProjectChat reads{?,chats.projectLaunches.get} runs{chats.openReporter}
@@ -981,6 +992,7 @@ view src/paseo/changes-list.tsx#ChangesList reads{paseo.changes.shown.get} runs{
 view src/paseo/changes-list.tsx#ChangesShown reads{paseo.changes.mode.get,paseo.changes.of} runs{paseo.changes.read}
 view src/paseo/changes-list.tsx#FileDiff reads{paseo.changes.open.get} runs{paseo.changes.toggle}
 view src/paseo/chat-screen.tsx#AgentsScreen reads{paseo.agents.get,paseo.agents.held.get,paseo.live.reach.get} runs{}
+view src/paseo/chat-screen.tsx#CardText reads{?} runs{}
 view src/paseo/chat-screen.tsx#ChatActions reads{paseo.agents.get,paseo.plugins.running.get} runs{}
 view src/paseo/chat-screen.tsx#ChatBody reads{?,paseo.chat.feeds.of} runs{}
 view src/paseo/chat-screen.tsx#ChatEmpty reads{paseo.chat.outbox.where} runs{}
@@ -1294,4 +1306,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{19} lines{3657}
-outside tests files{281} lines{66144}
+outside tests files{282} lines{66669}

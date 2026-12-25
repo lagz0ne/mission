@@ -11,6 +11,8 @@ import type { Agent } from "@/paseo/contract";
 import { homes } from "@/paseo/homes";
 import { TopBar } from "@/shell/top-bar";
 
+import { PinDock } from "./pin-bar";
+
 type Picked = Agent | "pending" | "missing" | "ambiguous" | "unverified" | "offline";
 
 const unavailable = {
@@ -188,7 +190,13 @@ export function ProjectChat({ project, menu }: { project: string; menu: React.Re
         </h1>
       </TopBar>
       {typeof picked !== "string" ? (
-        <ChatBody key={picked.id} agent={picked.id} />
+        <ChatBody
+          key={picked.id}
+          agent={picked.id}
+          dock={(work) => (
+            <PinDock work={work} project={project} slug="reporter" lead={picked.id} />
+          )}
+        />
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm">
           <p role="status">{message(picked)}</p>

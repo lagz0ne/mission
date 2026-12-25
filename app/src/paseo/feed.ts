@@ -16,7 +16,7 @@ import { outbox } from "./outbox";
 import { peerCalls } from "./peer";
 import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
-import { running, seed } from "./state";
+import { running, seed, type Running } from "./state";
 import { subagents, subagentViews, watchSubagents } from "./subagents";
 import { nextProfiles, pickWaits, selection } from "./tune";
 
@@ -1101,48 +1101,76 @@ const clippedRoad =
 
 /**
  * One line through the plugins' transformers, as Paseo projects it (APP/plugins/timeline/projection.ts): the first
- * transformer for the item's type wins, and a throw or a wrong shape leaves the line as it was. It runs again only
- * when the line or the running plugins change.
+ * transformer for the item's type wins, and a throw or a wrong shape leaves the line as it was. Who reads it gives the
+ * plugins that run now: this resource is built once, so it would keep the ones of that moment.
  */
+const drawn = resource({
+  label: "paseo.chat.drawn",
+  factory: () => ({
+    of: (one: Line, running: Readonly<Record<string, Running>>): Shown => {
+      if (one.item.type === "plugin") {
+        const { kind, version, data } = one.item;
+        return { kind: "plugin", line: one, blocks: [{ key: one.id, kind, version, data }] };
+      }
+
+      const transformer = Object.values(running)
+        .flatMap((plugin) => plugin.items)
+        .find((item) => item.slot === "transformer" && item.itemType === one.item.type);
+      if (transformer?.slot !== "transformer") return { kind: "plain", line: one };
+
+      let output: unknown;
+      try {
+        // Restore the opening fence for display only, so the closing one cannot swallow the next ui block.
+        const item =
+          one.item.type === "assistant_message"
+            ? { ...one.item, text: one.item.text.replace(clippedRoad, "```\n$&") }
+            : one.item;
+        output = transformer.transform({ item, phase: one.phase });
+      } catch {
+        output = undefined;
+      }
+
+      const made = projection.safeParse(output);
+      if (!made.success) return { kind: "plain", line: one };
+
+      const blocks = made.data.items.map((item, index) => ({
+        key: item.id ?? `${one.id}/${index}`,
+        kind: item.kind,
+        version: item.version,
+        data: item.data,
+      }));
+      return { kind: "plugin", line: one, blocks };
+    },
+  }),
+});
+
+/** One line of a chat as it draws (drawn): made again only when the line or the running plugins change. */
 export const shown = resource({
   label: "paseo.chat.shown",
   config: { agent: agentId.required, id: lineId.required },
-  depends: (c) => ({ line: lines.of({ agent: c.agent, id: c.id }), running }),
-  factory: ({ line, running }): Shown => {
+  depends: (c) => ({ line: lines.of({ agent: c.agent, id: c.id }), drawn, running }),
+  factory: ({ line, drawn, running }): Shown => {
     const one = line.get();
-    if (!one) return { kind: "gone" };
-    if (one.item.type === "plugin") {
-      const { kind, version, data } = one.item;
-      return { kind: "plugin", line: one, blocks: [{ key: one.id, kind, version, data }] };
-    }
+    return one ? drawn.of(one, running) : { kind: "gone" };
+  },
+});
 
-    const transformer = Object.values(running)
-      .flatMap((plugin) => plugin.items)
-      .find((item) => item.slot === "transformer" && item.itemType === one.item.type);
-    if (transformer?.slot !== "transformer") return { kind: "plain", line: one };
+const cardTime = tag<string>({ label: "paseo.card.time" });
+const cardText = tag<string>({ label: "paseo.card.text" });
 
-    let output: unknown;
-    try {
-      // Restore the opening fence for display only, so the closing one cannot swallow the next ui block.
-      const item =
-        one.item.type === "assistant_message"
-          ? { ...one.item, text: one.item.text.replace(clippedRoad, "```\n$&") }
-          : one.item;
-      output = transformer.transform({ item, phase: one.phase });
-    } catch {
-      output = undefined;
-    }
-
-    const made = projection.safeParse(output);
-    if (!made.success) return { kind: "plain", line: one };
-
-    const blocks = made.data.items.map((item, index) => ({
-      key: item.id ?? `${one.id}/${index}`,
-      kind: item.kind,
-      version: item.version,
-      data: item.data,
-    }));
-    return { kind: "plugin", line: one, blocks };
+/** Text an agent wrote outside its chat (a pin's card), as a reply of its own would draw. No line of a chat is made. */
+export const cardShown = resource({
+  label: "paseo.chat.card",
+  config: {
+    agent: agentId.required,
+    id: lineId.required,
+    time: cardTime.required,
+    text: cardText.required,
+  },
+  depends: { drawn, running },
+  factory: ({ drawn, running }, { config: { agent, id, time, text } }): Shown => {
+    const item = { type: "assistant_message" as const, text, messageId: id };
+    return drawn.of({ agent, id, at: 0, time, phase: "complete", item }, running);
   },
 });
 

@@ -16,7 +16,15 @@ import { createRoot } from "react-dom/client";
 import { expect } from "vite-plus/test";
 
 import { board } from "@/board";
-import { boardApi, missions, type Leg, type Mission } from "@/board/contract";
+import {
+  boardApi,
+  type ChatPins,
+  missions,
+  pins,
+  pinsApi,
+  type Leg,
+  type Mission,
+} from "@/board/contract";
 import { menus } from "@/board/order";
 import { MissionChat } from "@/chats/mission-chat";
 import { paseo } from "@/paseo";
@@ -209,6 +217,9 @@ const daemon: Daemon = {
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
 
+/** The daemon put in place of the tab's own: the one given, one with no plugins, or none (null: the tab's own stays). */
+const daemonOf = (given: Daemon | null = daemon) => (given ? [given] : []);
+
 /**
  * A tab on `path`, with these missions and leads (`<slug>: <status>`, the lead's id `lead-<slug>`). The page of a
  * mission is "# <slug>" in a project with worktrees, none made yet. A mission in `hold` loads when its promise does,
@@ -249,6 +260,10 @@ export async function openMission(
     answerRefuses?: string;
     /** An answer moves its leg back to its doer ("now", its task), as the ledger does for a leg a doer holds. */
     answerMoves?: string;
+    /** The pins of the chats, as the server reads them from the ledgers. */
+    pins?: ChatPins[];
+    /** Taking a pin off is refused with these words (pin.off); none: it goes. */
+    unpinRefuses?: string;
     /** The modes the leads' provider takes, as the daemon lists them (availableModes); none given: not said. */
     leadModes?: { id: string; label: string }[];
     /** The provider the leads run on (a profile: "claude-work"); none given: the lead's own. */
@@ -289,8 +304,8 @@ export async function openMission(
      * the agents and the workspaces the server has, each part ready at its first reader before the socket answers.
      */
     first?: boolean;
-    /** The daemon the tab's plugins come from (its catalog, its plugins). None: one with no plugins. */
-    daemon?: Daemon;
+    /** The daemon the tab's plugins come from (its catalog, its plugins). None: one with no plugins; null: its own. */
+    daemon?: Daemon | null;
     /** Each agent's newest items, by its id, as the daemon reads its timeline: a lead's chat. None: no timelines. */
     timelines?: Record<string, readonly object[]>;
     /** The agents whose timeline read fails from the start (a daemon down for them); the test's timelineFails changes it. */
@@ -517,13 +532,15 @@ export async function openMission(
     },
   });
 
+  const pinning = pinSide(given);
   const paseoSide = serverSide(fake.link);
   const server = await createScope({
     capsules: [
       board.live({ serve: true }),
       api,
+      pinning.capsule,
       ...paseoSide.capsules,
-      memory.server({ services: [board.live, board.api, ...paseoSide.services] }),
+      memory.server({ services: [board.live, board.api, board.pins, ...paseoSide.services] }),
     ],
     presets: paseoSide.presets,
   }).ready;
@@ -533,7 +550,6 @@ export async function openMission(
 
   const store = given.store ?? localStorage;
   keepBrief(store, given.brief);
-  const answering = given.daemon ?? daemon;
   const backend = paseo({ store, go: () => undefined });
   const starting = createScope({
     clock: given.clock,
@@ -547,11 +563,12 @@ export async function openMission(
         },
       }),
       board.api({ remote: memory.client }),
+      board.pins({ remote: memory.client }),
       ...paseoTab,
       shell({ store }),
       backend,
     ],
-    presets: [preset(backend.daemon, async () => answering)],
+    presets: daemonOf(given.daemon).map((one) => preset(backend.daemon, async () => one)),
   });
   const tab = await starting.ready;
 
@@ -618,7 +635,10 @@ export async function openMission(
     router,
     tab,
     server,
+    backend,
     write,
+    writePins: pinning.start(server.controller(pins)),
+    unpins: pinning.unpins,
     asked,
     doerRan,
     stopped,
@@ -675,6 +695,47 @@ export async function openMission(
       element.remove();
       await tab.close();
       await server.close();
+    },
+  };
+}
+
+/** The chats' pins on the stand-in server, and those the human took off, each as "<project>/<slug> <pin>" (unpins). */
+function pinSide(given: { pins?: ChatPins[]; unpinRefuses?: string }) {
+  const unpins: string[] = [];
+  const held: { write?: { get(): readonly ChatPins[]; set(one: ChatPins): void } } = {};
+  const capsule = board.pins({
+    implement: {
+      "pin.off": operation({
+        label: "test.screen.unpin",
+        input: pinsApi["pin.off"].input,
+        run: (_, { input }) => {
+          if (given.unpinRefuses) return { kind: "refused", why: given.unpinRefuses } as const;
+
+          const { project, slug, pin, at } = input;
+          const mine = held.write
+            ?.get()
+            .find((one) => one.project === project && one.slug === slug);
+          const here = mine?.pins.find((one) => one.pin === pin);
+          // as the ledger: one of another time than the human saw stays (src/board/ledgers.server.ts)
+          if (here && here.at !== at) return { kind: "changed" } as const;
+
+          unpins.push(`${project}/${slug} ${pin}`);
+          if (mine) held.write?.set({ ...mine, pins: mine.pins.filter((one) => one !== here) });
+          return { kind: "off" } as const;
+        },
+      }),
+    },
+  });
+  return {
+    capsule,
+    unpins,
+    /** The server's pins from here on: the given ones, and what the test writes. */
+    start: <Write extends { get(): readonly ChatPins[]; set(one: ChatPins): void }>(
+      write: Write,
+    ) => {
+      held.write = write;
+      for (const one of given.pins ?? []) write.set(one);
+      return write;
     },
   };
 }
