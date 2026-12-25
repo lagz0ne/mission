@@ -542,9 +542,10 @@ case $step in
       back) say "it was taken back already"; exit 0 ;;
       # the old start script is back, which is the last of it: only the word is not written. Some seconds for the step that may
       # be at it; when that one was cut off, nobody else writes it, as the old start script has no eye on this install.
-      # At stuck the container may still wait for a human, with no daemon: the word undoing wakes it (it looks each 10 s)
+      # At stuck the container may still wait for a human, with no daemon: the word undoing wakes it (it looks each 10 s,
+      # so 15 here; also when the word is an undo's of a moment ago)
       undoing|stuck) if [ -n "$WORKER" ] && [ ! -e "$BACKUP/start-worker" ] && unplace; then
-        i=5; [ "$s" != stuck ] || { i=15; put "$BACKUP/tries" 0; at undoing || stop "cannot write in $BACKUP"; }
+        i=15; [ "$s" != stuck ] || { put "$BACKUP/tries" 0; at undoing || stop "cannot write in $BACKUP"; }
         while [ $i -gt 0 ] && [ "$(cat "$state")" != back ]; do sleep 1; i=$((i - 1)); done
         [ "$(cat "$state")" = back ] || at back || stop "cannot write in $BACKUP"; say "it was taken back already"; exit 0; fi ;;
       ready) [ -z "$WORKER" ] || { unplace && at back && say "nothing was changed yet: the old start script is back" || stop "cannot put $WORKER back"; exit 0; } ;;
@@ -553,7 +554,7 @@ case $step in
     # the start script in place says whose it is. A newer install's does not look at this one: the word would stand here unseen,
     # and take this one back too when the newer one goes back
     top=; [ -z "$WORKER" ] || top=$(sed -n 's/^state() { cat \(.*\)\/state 2>.*/\1/p' "$WORKER" 2>/dev/null)
-    [ -z "$top" ] || [ "$top" = "$BACKUP" ] || stop "a newer install stands on this one ($top): take that one back first. Nothing changed"
+    [ -z "$top" ] || [ "$(plain "$top")" = "$BACKUP" ] || stop "a newer install stands on this one ($top): take that one back first. Nothing changed"
     put "$BACKUP/tries" 0; at undoing || stop "cannot write in $BACKUP"
     if [ -n "$WORKER" ]; then say "the start script takes it back within some seconds, and the link ends with the daemon. What ran since the install goes to $BACKUP/failed. Its lines: $log"; exit 0; fi
     say "this puts the daemon home back as it was at the install: what ran on it since is moved to $BACKUP/failed"

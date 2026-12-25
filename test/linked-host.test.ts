@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -271,6 +271,15 @@ test("undo of an install that a newer one stands on is refused and changes nothi
   expect(c.run("undo").code).toBe(0); expect(c.start()).toEqual({ code: 0, out: "the old start script its words\n" }); expect([c.state(), c.read()]).toEqual(["back", c.was]);
 }, 120_000);
 
+test("a folder above the copies became a link since the install: its undo goes, and that of an install under a newer one is still refused", () => {
+  const c = container(), real = c.d + "-moved"; roots.push(real); expect(c.run("boot").code).toBe(0); expect(c.run("keep").out).toContain("kept"); const first = c.read();
+  const b = second(c, "b"); expect(b.run("keep").stdout).toContain("kept"); renameSync(c.d, real); symlinkSync(real, c.d);
+  const no = c.run("undo"); expect(no.code).toBe(1); expect(no.out).toContain("a newer install stands on this one"); expect([c.state(), b.state()]).toEqual(["kept", "kept"]);
+  expect(b.run("undo").status).toBe(0); expect(b.state()).toBe("undoing");
+  const box = spawnSync("sh", [SCRIPT, "return", join(c.d, "settings-2")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: c.d } }); expect(box.status).toBe(10); expect([b.state(), c.read()]).toEqual(["back", first]);
+  const u = c.run("undo"); expect([u.code, c.state()]).toEqual([0, "undoing"]);
+}, 120_000);
+
 test("a way back that is stuck with the old start script back already: undo wakes the container that waits, and the old one runs", async () => {
   const c = container(), shim = join(c.d, "shim"), S = join(c.backup, "state"); mkdirSync(shim); expect(c.run("boot").code).toBe(0);
   // two tries failed; the third is killed (linked-host.sh alone) between the start script's rename and the word "back"
@@ -281,7 +290,9 @@ exec ${Bun.which("mv")} "$@"\n`, { mode: 0o755 });
   const box = spawn("bash", [c.worker, "its", "words"], { detached: true, env: { PATH: shim + ":" + (process.env.PATH ?? ""), HOME: c.d } }); let out = ""; box.stdout.on("data", (x) => { out += x; });
   try {
     expect(await upTo(() => c.state() === "stuck")).toBe(true); expect([existsSync(join(c.d, "armed")), existsSync(join(c.backup, "start-worker")), box.exitCode]).toEqual([false, false, null]);
-    const u = c.run("undo"); expect([u.code, u.out]).toEqual([0, "it was taken back already\n"]);
+    // given twice, as somebody does who sees nothing for some seconds: the second one waits as long, and does not take the word off
+    const undo = () => { const u = spawn("sh", [SCRIPT, "undo", join(c.d, "settings")], { env: { PATH: process.env.PATH ?? "", HOME: c.d } }); let said = ""; u.stdout.on("data", (x) => { said += x; }); return new Promise((done) => u.on("close", (code) => { done([code, said]); })); };
+    const one = undo(); await Bun.sleep(1500); const two = undo(); expect(await Promise.all([one, two])).toEqual([[0, "it was taken back already\n"], [0, "it was taken back already\n"]]);
     expect(await upTo(() => box.exitCode !== null)).toBe(true); expect(out).toContain("the old start script its words"); expect([box.exitCode, c.state(), c.read()]).toEqual([0, "back", c.was]);
   } finally { try { process.kill(-(box.pid ?? 0), "SIGKILL"); } catch { /* it ended */ } }
 }, 120_000);
