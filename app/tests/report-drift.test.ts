@@ -8,8 +8,9 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 import { Fence } from "@/components/fence";
 import { reportText, type Board, type Road } from "@/components/report-text";
 
+import { crewRoads } from "./browser/crew-road";
 import { printed, type World } from "./report-print.mjs";
-import { reports } from "./report-worlds";
+import { crews, reports } from "./report-worlds";
 
 // The printers of a report and its drawing in a chat are two programs: a change of one leaves the other behind without a
 // word (the human, 12-25: "the render for mission hasn't got updated to the latest"). So this runs the real `mission
@@ -89,6 +90,77 @@ test.each(reports)("the chat draws all that mission prints: $name", async ({ wor
   expect(lost(text, said)).toEqual([]);
 });
 
+test.each(crews)(
+  "the chat draws all that mission road prints of its agents: $name",
+  async ({ world, argv }) => {
+    const sample = crewRoads[crews.findIndex((one) => one.world === world)] ?? "";
+    // the sample now; and what this command prints, which has the lines too once they are in it
+    for (const text of [sample, await printed(world, ...argv)]) {
+      const { said, html, read } = await drawn(text);
+      const road = read.road(text.trimEnd());
+      expect(html).toContain("data-road-fence");
+      expect(road && strangeRoad(road)).toEqual([]);
+      expect(lost(text, said)).toEqual([]);
+    }
+  },
+);
+
+test("a mission's agents: how many doers, each with its place; who is not registered; a command as it is run", async () => {
+  const { read } = await drawn("");
+  const [many, crowd] = crewRoads.map((one) => read.road(one) ?? expect.fail("no road"));
+  expect(many?.crew).toEqual({
+    doers: {
+      count: 4,
+      all: 5,
+      who: [
+        { id: "bbbbbbb", said: "running, home", lost: false },
+        { id: "ccccccc", said: "at rest, hosta on site-d2", lost: false },
+        { id: "fffffff", said: "host hostb lost, on site-d3", lost: true },
+        { id: "eeeeeee", said: "starting, home", lost: false },
+      ],
+    },
+    strays: [
+      {
+        id: "ddddddd",
+        said: 'running, hosta, "builder tests, the second · half", made by ccccccc',
+        lost: false,
+      },
+      {
+        id: "9999999",
+        said: "host hostb lost, made by aaaaaaa, to be closed when its host answers",
+        lost: true,
+      },
+    ],
+    ways: [
+      { word: "adopt it", command: 'mission doer adopt acme/site "<why>" --id ddddddd' },
+      { word: "or end it", command: 'mission doer close acme/site "<why>" --id ddddddd' },
+    ],
+    said: [
+      "chats for the human: 2 (7777777, 8888888)",
+      "agents as seen at 12-25 04:50 UTC: the controller has not looked since",
+    ],
+  });
+  expect(many).toMatchObject({
+    notes: ["All accounts are out. Waiting until 2026-12-25 11:30 UTC."],
+  });
+  const more = { id: "2 more", said: "abcdefq, abcdefr", lost: false };
+  expect(crowd).toHaveProperty("crew.strays.10", more);
+
+  // a doer the controller has not seen yet; a form of a later day stays a line as it was said
+  const later = [
+    "doers 2 of 5: bbbbbbb, home · ccccccc, srv on m-app-d2",
+    "doers: 2, both busy",
+    "not registered yet",
+    "adopt it: ask the lead",
+  ];
+  const [first = ""] = crewRoads;
+  const road = read.road(first.replace(/^doers .*$/m, later.join("\n")));
+  expect(road).toMatchObject({
+    crew: { doers: { who: [{ said: "home" }, { said: "srv on m-app-d2" }] } },
+    notes: [...later.slice(1), "All accounts are out. Waiting until 2026-12-25 11:30 UTC."],
+  });
+});
+
 test("the made-up missions print every form: a round, a branch, an ask's shapes, wrapped blocks, a new name, a wait, no row", async () => {
   const all = await Promise.all(reports.map(({ world, argv }) => printed(world, ...argv)));
   const text = all.join("\n");
@@ -142,6 +214,11 @@ test("a line made to be slow to read is read at once: a long one is text, a shor
       `    · x${gap}y`,
       `    · x${gap}[`,
       `  ▶  x${gap}y\r`,
+      `doers 1 of 5: a${gap}\r`,
+      "doers 1 of 5: " + "a b · ".repeat(signs / 6) + "·",
+      `not registered: a${gap}\r`,
+      "adopt it: mission doer adopt " + " · or end it: ".repeat(signs / 14),
+      "chats for the human: 1 (" + "a, ".repeat(signs / 3),
       "  ▶  x " + " · ⊘ waits on ".repeat(signs / 14) + "\r",
       "    " + "blocks: ".repeat(signs / 8),
       `  acme/site aaaaaaa - 1 1k/- ${gap}1/1 x`,

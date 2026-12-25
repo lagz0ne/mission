@@ -45,8 +45,19 @@ const put = (home, path, text, min = 0) => {
   utimesSync(join(home, path), at, at);
 };
 
+/** A mission's two files on its agents: who has a place, and what the controller saw last. */
+const crewFiles = ({ crews = {} }) =>
+  Object.entries(crews).map(([key, { places, seen }]) => {
+    const [project, slug] = key.split("/");
+    const text = (more) => JSON.stringify({ version: 1, mission: key, ...more }) + "\n";
+    return {
+      [`ledgers/${project}/.${slug}.crew`]: text({ places }),
+      [`ledgers/${project}/.${slug}.strays`]: text(seen),
+    };
+  });
+
 /** Puts a made-up world into a temp home. */
-const settle = (home, { ledgers, names = {}, waits, agents = [], cards = {} }) => {
+const settle = (home, { ledgers, names = {}, waits, agents = [], cards = {}, ...world }) => {
   const projects = [...new Set(Object.keys(ledgers).map((key) => key.split("/")[0]))];
   const files = {
     "config.json": JSON.stringify({
@@ -55,7 +66,7 @@ const settle = (home, { ledgers, names = {}, waits, agents = [], cards = {} }) =
     }),
     "ledgers/names.json": JSON.stringify(names),
     ...(waits && { "ledgers/.account-waits.json": JSON.stringify(waits) }),
-    ...Object.assign({}, ...agents.map(agentFiles)),
+    ...Object.assign({}, ...agents.map(agentFiles), ...crewFiles(world)),
     ...Object.fromEntries(
       Object.entries(ledgers).map(([key, lines]) => [`ledgers/${key}.jsonl`, ledgerText(lines)]),
     ),

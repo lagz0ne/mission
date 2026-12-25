@@ -1,11 +1,12 @@
 import { cn } from "cn";
-import { Flag } from "lucide-react";
+import { Flag, TriangleAlert } from "lucide-react";
 import { Fragment } from "react";
 
 import { AskText } from "@/board/ask-view";
 import { LegIcon } from "@/board/road";
 
-import type { Road, RoadLeg } from "./report-text";
+import { CopyButton } from "./copy";
+import type { Crew, Hand, Road, RoadLeg } from "./report-text";
 
 // A lead's report opens with `mission road` in a code fence (the human, 12-14: "given we control the output of
 // mission ascii, are we able to magically convert that onto things that'll be renderered correctly on OUR ui"). It is
@@ -41,6 +42,7 @@ export function RoadFence({ road }: { road: Road }) {
       ref={(figure) => figure?.style.setProperty("--name", `${longest * 0.45 + 0.15}rem`)}
     >
       <RoadHead road={road} />
+      {road.crew ? <RoadCrew crew={road.crew} /> : null}
       {road.notes.map((one) => (
         <div key={one} data-note className="border-t px-3 py-2 text-sm break-words">
           {one}
@@ -106,6 +108,65 @@ function RoadHead({ road: { key, shown, when, count } }: { road: Road }) {
         </div>
       ) : null}
     </>
+  );
+}
+
+/** The mission's agents: how many doers of how many, each with how it is and where; the ones Mission gave no place,
+ *  marked, with the commands to adopt or end them; then the human's chats, and how old the look is. */
+function RoadCrew({ crew: { doers, strays, ways, said } }: { crew: Crew }) {
+  return (
+    <div data-crew className="flex flex-col gap-1 border-t px-3 py-2 text-xs text-muted-foreground">
+      {doers ? (
+        <>
+          <div className="flex items-baseline justify-between gap-2 font-mono text-foreground">
+            <span className="inline-block first-letter:uppercase">doers</span>
+            <span data-doers className="tabular-nums">
+              {doers.count} of {doers.all}
+            </span>
+          </div>
+          {doers.who.map((one, at) => (
+            <CrewHand key={at} hand={one} />
+          ))}
+        </>
+      ) : null}
+      {strays.length > 0 ? (
+        <div className="mt-1 flex items-center gap-1.5 font-mono font-medium text-signal-text first:mt-0">
+          <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="inline-block first-letter:uppercase">not registered</span>
+        </div>
+      ) : null}
+      {strays.map((one, at) => (
+        <CrewHand key={at} hand={one} stray />
+      ))}
+      {ways.map(({ word, command }) => (
+        <div key={word} data-way className="flex items-start gap-2">
+          <span className="w-16 shrink-0 py-1">{word}</span>
+          <code className="min-w-0 flex-1 rounded-sm bg-muted px-1.5 py-1 font-mono text-[11px] break-words text-foreground">
+            {command}
+          </code>
+          <CopyButton
+            label={`Copy: ${word}`}
+            text={() => command}
+            className="min-w-6 cursor-pointer justify-center pointer-coarse:h-11 pointer-coarse:min-w-11"
+          />
+        </div>
+      ))}
+      {said.map((one) => (
+        <div key={one} className="break-words">
+          {one}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One agent: its id, then how it is and where. A host that did not answer, or no place, stands out. */
+function CrewHand({ hand: { id, said, lost }, stray }: { hand: Hand; stray?: boolean }) {
+  return (
+    <div data-hand={id} data-stray={stray ? "" : undefined} className="flex items-baseline gap-2">
+      <span className="w-16 shrink-0 font-mono text-foreground">{id}</span>
+      <span className={cn("min-w-0 flex-1 break-words", lost && "text-signal-text")}>{said}</span>
+    </div>
   );
 }
 
@@ -206,10 +267,7 @@ function FenceSaid({ leg, long, kid }: { leg: RoadLeg; long: boolean; kid?: bool
 
   return (
     <span
-      className={cn(
-        "flex min-w-0 flex-1 items-baseline gap-x-2.5",
-        long && "@max-md:flex-wrap",
-      )}
+      className={cn("flex min-w-0 flex-1 items-baseline gap-x-2.5", long && "@max-md:flex-wrap")}
     >
       <FenceName
         text={name}
