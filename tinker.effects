@@ -65,6 +65,7 @@ cmd.start value writes{}
 cmd.status value writes{}
 cmd.term value writes{}
 cmd.terms value writes{}
+cmd.verdict value writes{}
 cmd.who value writes{}
 cmd.worktree value writes{}
 codex-watch.assign value writes{}
@@ -137,10 +138,12 @@ doer.inside value writes{}
 doer.live value writes{}
 doer.pick value writes{}
 doer.pickAsk value writes{}
+doer.pickHand value writes{}
 doer.placeBack value writes{}
 doer.placeEnd value writes{}
 doer.placesNow value writes{}
 doer.reads value writes{}
+doer.reviewerModel value writes{}
 doer.secondTree value writes{}
 doer.set value writes{}
 doer.sharesTree value writes{}
@@ -244,6 +247,7 @@ rules.takeover value writes{}
 rules.text value writes{}
 site.here value writes{}
 site.on value writes{}
+site.ownCommits value writes{}
 telemetry.batch value writes{}
 telemetry.record value writes{}
 telemetry.ship value writes{}
@@ -259,6 +263,7 @@ terms.unhand value writes{}
 texts.cardFrame value writes{}
 texts.rulesLead value writes{}
 texts.rulesReporter value writes{}
+verdict.tree value writes{}
 who.calls value writes{}
 who.doerBorn value writes{}
 who.doerOwns value writes{}
