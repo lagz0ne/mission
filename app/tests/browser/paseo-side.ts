@@ -3,6 +3,10 @@ import { memory, preset } from "@tinkered/core/testing";
 import { z } from "zod/mini";
 
 import { menuOrder, menus, order } from "@/board/order";
+import { inspect } from "@/inspect";
+import type { Drawn } from "@/inspect/contract";
+import type { CopyLine } from "@/inspect/copy-contract";
+import { inspectErrors } from "@/inspect/errors";
 import { accountArchive } from "@/paseo/account-archive.server";
 import type {
   AccountAdd,
@@ -388,6 +392,36 @@ const noAssignments = operation({
   run: (_, { input }) => assignmentsNow.answer(input),
 });
 
+/**
+ * The server's drawing of a tab's view, as a test server answers it: no Chrome, unless a test sets its own answer
+ * (draw.server.ts runs a real one). `lines`: the copy the tab wrote.
+ */
+export const drawNow: { answer: () => Drawn | Promise<Drawn>; lines: CopyLine[] } = {
+  answer: () => ({ kind: "none", why: "There is no Chrome on the server to draw it." }),
+  lines: [],
+};
+
+const pieceTaken = operation({
+  label: "test.side.piece",
+  input: inspect.api["inspect.piece"].input,
+  run: (_, { input }) => {
+    drawNow.lines = [...(input.at ? drawNow.lines : []), ...input.lines];
+    return { kind: "taken" } as const;
+  },
+});
+
+const drawSaid = operation({
+  label: "test.side.draw",
+  input: inspect.api["inspect.draw"].input,
+  run: () => drawNow.answer(),
+});
+
+const answerLate = operation({
+  label: "test.side.answer",
+  input: inspect.api["inspect.answer"].input,
+  run: () => ({ kind: "late" }) as const,
+});
+
 export function serverSide(fake: Link) {
   const side = paseoServer({ url: "ws://test/ws" });
   return {
@@ -432,12 +466,19 @@ export function serverSide(fake: Link) {
         },
       }),
       bridge.live({ serve: true }),
+      inspect.api({
+        implement: {
+          "inspect.piece": pieceTaken,
+          "inspect.draw": drawSaid,
+          "inspect.answer": answerLate,
+        },
+      }),
       terms.live({ serve: true }),
       terms.api({
         implement: { "terms.own": ownedTerm, "terms.end": endedTerm, "terms.hand": handedTerm },
       }),
     ],
-    services: [bridge.api, bridge.live, menus.live, menus.api, terms.live, terms.api],
+    services: [bridge.api, bridge.live, menus.live, menus.api, inspect.api, terms.live, terms.api],
     presets: [preset(link, async () => fake)],
   };
 }
@@ -448,6 +489,9 @@ export const tabSide = () => [
   bridge.api({ remote: memory.client }),
   menus.live({ read: memory.client }),
   menus.api({ remote: memory.client }),
+  // the server tests use this side too, with no window to listen on
+  ...(globalThis.window ? [inspectErrors] : []),
+  inspect.api({ remote: memory.client }),
   terms.live({ read: memory.client }),
   terms.api({ remote: memory.client }),
 ];

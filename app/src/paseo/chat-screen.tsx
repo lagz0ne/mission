@@ -46,6 +46,7 @@ import { Permits } from "./permits";
 import { approve, startingPlugins } from "./plugins";
 import { ImportSession } from "./resume-screen";
 import { Heading } from "./screens";
+import { ShowDialog } from "./show-lead";
 import { ChatPanels, failures, installed, running, type Of, type Running } from "./state";
 import { subagentPanel } from "./subagents";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
@@ -183,7 +184,7 @@ export function ChatScreen({
   );
 }
 
-/** A chat's actions in its bar: the plugins' panels, when one has any, and the agent's menu. */
+/** A chat's actions in its bar: the plugins' panels, when one has any, and the agent's menu, with what it shows. */
 export function ChatActions({ agent }: { agent: string }) {
   const workspace = useData(
     agents,
@@ -202,6 +203,7 @@ export function ChatActions({ agent }: { agent: string }) {
       ) : null}
       <FindButton agent={agent} />
       <AgentMenu agent={agent} />
+      <ShowDialog agent={agent} />
     </>
   );
 }

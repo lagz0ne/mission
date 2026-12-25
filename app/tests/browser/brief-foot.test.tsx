@@ -88,7 +88,7 @@ const foots = async (width: number, height: number) => {
   );
   const trigger = await oneLine(element, "Actions");
   await click(trigger);
-  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await expect.poll(items).toEqual(["Show the lead", "Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
   await expect.poll(() => sure().textContent).toContain("Stop the lead of mission/busy?");
   await expect.poll(() => document.activeElement?.textContent?.trim()).toBe("Keep");
@@ -97,7 +97,7 @@ const foots = async (width: number, height: number) => {
   expect(stopped).toEqual([]);
 
   await click(trigger);
-  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await expect.poll(items).toEqual(["Show the lead", "Stop", "Stop and retire"]);
   await click(named(menu(), "Stop and retire"));
   await expect.poll(() => sure().textContent).toContain("Stop and retire mission/busy?");
   await click(named(sure(), "Keep"));
@@ -107,7 +107,7 @@ const foots = async (width: number, height: number) => {
 
   // a yes stops the turn
   await click(trigger);
-  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await expect.poll(items).toEqual(["Show the lead", "Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
   await expect.poll(asking).not.toBeNull();
   await expect.poll(() => named(sure(), "Stop")).toBeDefined();
@@ -134,7 +134,7 @@ test("Enter on a question just opened takes Keep, the button in focus: nothing s
   });
   await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain("Actions");
   await click(named(foot(element), "Actions"));
-  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await expect.poll(items).toEqual(["Show the lead", "Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
   await expect.poll(asking).not.toBeNull();
   await expect.poll(() => document.activeElement?.textContent?.trim()).toBe("Keep");
@@ -154,7 +154,7 @@ test("a stop from the foot that does not go says why under its line", async () =
   });
   await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain("Actions");
   await click(named(foot(element), "Actions"));
-  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await expect.poll(items).toEqual(["Show the lead", "Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
   await expect.poll(asking).not.toBeNull();
   await click(named(sure(), "Stop"));
@@ -179,7 +179,7 @@ test("a question left open as the foot goes to another mission is put away: it s
     act(() => router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug } }));
   await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain("Actions");
   await click(named(foot(element), "Actions"));
-  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await expect.poll(items).toEqual(["Show the lead", "Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
   await expect.poll(asking).not.toBeNull();
 
@@ -214,7 +214,7 @@ test("a lead gone while Stop's question is open: it says No lead to stop, with o
   });
   await expect.poll(() => foot(element).textContent, { timeout: 10_000 }).toContain("Actions");
   await click(named(foot(element), "Actions"));
-  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await expect.poll(items).toEqual(["Show the lead", "Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
   await expect.poll(() => sure().textContent).toContain("Stop the lead of mission/busy?");
 

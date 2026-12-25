@@ -352,7 +352,7 @@ inspect.describe exits{value} faults{} reads{} writes{} calls{inspect.at,inspect
 inspect.draw exits{drawn,none} faults{} reads{} writes{} calls{inspect.chrome.find,inspect.draw.in} uses{inspect.copies,inspect.draw.turns} needs{await,given,page,state} tables{} tree{if inspect.chrome.find if turns(inspect.draw.in) ??} own{2} depth{5} reach{3} weight{51}
 inspect.draw.in exits{drawn,none} faults{} reads{} writes{} calls{} uses{inspect.chrome} needs{await,bun,given,node,page,state} tables{} tree{Promise(setTimeout) fn(fn fn fn(?: ?:) fn(?: ?: if(if)) .on(if(.catch)) ?: fn(while) .some if ?:) fn} own{31} depth{4} reach{0} weight{31}
 inspect.errors exits{value} faults{} reads{} writes{} calls{} uses{inspect.errors.keeper} needs{} tables{} tree{.filter} own{0} depth{1} reach{0} weight{0}
-inspect.facts exits{value} faults{} reads{} writes{} calls{inspect.cut} uses{inspect.errors.keeper,shell.build.own} needs{Date.now,await,page} tables{} tree{.map(inspect.cut)} own{0} depth{2} reach{1} weight{3}
+inspect.facts exits{value} faults{} reads{} writes{} calls{} uses{inspect.errors.keeper,shell.build.own} needs{Date.now,page} tables{} tree{.map(?:)} own{2} depth{2} reach{0} weight{2}
 inspect.go exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{|| if} own{2} depth{1} reach{0} weight{2}
 inspect.in-view exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{&& &&} own{2} depth{0} reach{0} weight{2}
 inspect.key exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.target} uses{} needs{await,page} tables{} tree{if ??(inspect.target ?:) if inspect.describe} own{3} depth{1} reach{4} weight{10}
@@ -360,7 +360,7 @@ inspect.look exits{value} faults{} reads{} writes{} calls{inspect.cut,inspect.de
 inspect.memory exits{value} faults{} reads{} writes{} calls{inspect.memory.measure} uses{} needs{await,page,state} tables{} tree{inspect.memory.measure ?:} own{1} depth{2} reach{1} weight{7}
 inspect.memory.measure exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,page} tables{} tree{if if Promise(setTimeout) .then .then(?:) if if} own{6} depth{2} reach{0} weight{6}
 inspect.own-text exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{.filter .map(??) || || if && ?:} own{5} depth{1} reach{0} weight{5}
-inspect.picture exits{value} faults{} reads{} writes{} calls{inspect.copy,inspect.facts,inspect.target} uses{} needs{await} tables{} tree{?:(inspect.target) if inspect.facts inspect.copy if ||} own{4} depth{2} reach{5} weight{22}
+inspect.picture exits{value} faults{} reads{} writes{} calls{inspect.copy,inspect.facts,inspect.target} uses{} needs{await} tables{} tree{?:(inspect.target) if inspect.facts inspect.copy if ||} own{4} depth{2} reach{4} weight{21}
 inspect.pictures exits{value} faults{} reads{} writes{} calls{inspect.draw} uses{} needs{Date.now,await,node} tables{} tree{for(if inspect.draw if)} own{5} depth{6} reach{4} weight{77}
 inspect.piece.take exits{full,taken} faults{} reads{} writes{} calls{} uses{inspect.copies} needs{page,state} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 inspect.react exits{value} faults{} reads{} writes{} calls{inspect.react.fiber,inspect.react.first,inspect.react.next,inspect.summary} uses{} needs{await} tables{} tree{inspect.react.first && while(?? if inspect.react.fiber if inspect.react.next) inspect.summary ?:} own{7} depth{4} reach{7} weight{69}
@@ -661,6 +661,13 @@ paseo.server.usage exits{value} faults{} reads{} writes{} calls{} uses{} needs{@
 paseo.server.wait exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 paseo.server.workspace exits{value} faults{} reads{} writes{} calls{paseo.server.workspace.git} uses{} needs{@getpaseo/protocol} tables{} tree{fn(?:) ?? ?? ?? paseo.server.workspace.git ?? ?: ??} own{3} depth{2} reach{1} weight{4}
 paseo.server.workspace.git exits{value} faults{} reads{} writes{} calls{} uses{} needs{@getpaseo/protocol} tables{} tree{?? ?:(??)} own{1} depth{1} reach{0} weight{1}
+paseo.show.drop exits{value} faults{} reads{} writes{paseo.show.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+paseo.show.facts exits{value} faults{} reads{} writes{} calls{inspect.facts,paseo.show.time} uses{} needs{} tables{} tree{inspect.facts paseo.show.time ?: .map(paseo.show.time) ?:} own{2} depth{2} reach{2} weight{4}
+paseo.show.menu exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,page} tables{} tree{for(if Promise)} own{3} depth{2} reach{0} weight{3}
+paseo.show.picture exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{inspect.api/inspect.draw,inspect.copy} uses{} needs{await,given} tables{} tree{inspect.copy if inspect.api/inspect.draw .catch if ?:(fn)} own{3} depth{2} reach{3} weight{13}
+paseo.show.put exits{none,put} faults{} reads{paseo.chat.drafts.get,paseo.show.get} writes{paseo.chat.drafts.set,paseo.show.set} calls{paseo.chat.attach} uses{} needs{await,given} tables{} tree{if ?: ?? ?: fn if(.from paseo.chat.attach)} own{4} depth{5} reach{6} weight{73}
+paseo.show.take exits{dropped,facts,shown} faults{} reads{paseo.show.get} writes{paseo.show.set} calls{paseo.show.facts,paseo.show.menu,paseo.show.picture} uses{} needs{await,page} tables{} tree{paseo.show.menu paseo.show.facts paseo.show.picture fn if ?:} own{2} depth{2} reach{8} weight{22}
+paseo.show.time exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.spaces.label exits{failed,labelled} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} needs{await} tables{} tree{paseo.bridge.api/daemon.call ?:} own{1} depth{1} reach{1} weight{1}
 paseo.subagents.after exits{value} faults{} reads{} writes{} calls{paseo.subagents.keep} uses{} needs{} tables{} tree{?:(paseo.subagents.keep ?:)} own{3} depth{3} reach{1} weight{8}
 paseo.subagents.at exits{value} faults{} reads{paseo.subagents.panel.get} writes{} calls{} uses{} needs{} tables{} tree{|| if ?:} own{3} depth{1} reach{0} weight{3}
@@ -800,7 +807,7 @@ view src/board/life.tsx#DoerPart reads{board.newDraft.get,board.projects.get,eng
 view src/board/life.tsx#FootAsks reads{board.footAsked.get} runs{board.askFoot}
 view src/board/life.tsx#FootMenu reads{board.projects.get} runs{board.projects.read}
 view src/board/life.tsx#GoalField reads{board.newDraft.get,paseo.agents.get} runs{board.editDraft}
-view src/board/life.tsx#LeadAdmin reads{board.missions.of,board.projects.get,board.retiring.get,paseo.agents.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{board.api/mission.run,board.askFoot,board.doerCommand,board.retire,paseo.chat.stop}
+view src/board/life.tsx#LeadAdmin reads{board.missions.of,board.projects.get,board.retiring.get,paseo.agents.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{board.api/mission.run,board.askFoot,board.doerCommand,board.retire,paseo.chat.stop,paseo.show.take}
 view src/board/life.tsx#LeadControls reads{board.missions.of,paseo.agents.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{board.askRetire,board.askStop,board.startFromMenu}
 view src/board/life.tsx#MakingFailed reads{} runs{board.freshNew,board.openAnyway}
 view src/board/life.tsx#MakingSteps reads{board.making.get} runs{}
@@ -927,7 +934,7 @@ view src/paseo/accounts-tab.tsx#Servers reads{accounts.fixes.get,paseo.profiles.
 view src/paseo/accounts-tab.tsx#Settings reads{paseo.profiles.get} runs{}
 view src/paseo/accounts-tab.tsx#UseFor reads{engines.defaults.get,paseo.profiles.get} runs{}
 view src/paseo/accounts-tab.tsx#Work reads{paseo.profiles.get} runs{}
-view src/paseo/agent-menu.tsx#AgentMenu reads{paseo.agents.get} runs{paseo.agent.archive,paseo.agent.rename}
+view src/paseo/agent-menu.tsx#AgentMenu reads{paseo.agents.get} runs{paseo.agent.archive,paseo.agent.rename,paseo.show.take}
 view src/paseo/agent-menu.tsx#Fork reads{} runs{paseo.agent.fork}
 view src/paseo/agent-menu.tsx#MoveScratch reads{paseo.agents.get} runs{chats.scratch.moveToMission,chats.scratch.moveToProject}
 view src/paseo/agent-menu.tsx#PurposeForm reads{paseo.agents.get} runs{paseo.agent.purpose}
@@ -1057,6 +1064,7 @@ view src/paseo/screens.tsx#PluginSettingsScreen reads{paseo.plugins.running.get}
 view src/paseo/screens.tsx#SettingsScreen reads{paseo.plugins.installed.get,paseo.reach.get,shell.activeDays.get,shell.codeFace.get,shell.dark.get,shell.textFace.get} runs{shell.setActiveDays,shell.setCodeFace,shell.setTextFace,shell.toggleTheme,shell.update}
 view src/paseo/screens.tsx#TestPush reads{} runs{push.device.test}
 view src/paseo/server-field.tsx#ServerField reads{paseo.hosts.get} runs{}
+view src/paseo/show-lead.tsx#ShowDialog reads{paseo.show.get} runs{paseo.show.drop,paseo.show.put}
 view src/paseo/sign-in.tsx#MakeToken reads{} runs{paseo.profiles.signin.tab}
 view src/paseo/sign-in.tsx#SignIn reads{} runs{paseo.profiles.signin.tab}
 view src/paseo/sign-in.tsx#TokenForm reads{} runs{paseo.profiles.token.tab}
@@ -1237,4 +1245,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{19} lines{3657}
-outside tests files{265} lines{63162}
+outside tests files{266} lines{63364}

@@ -1,7 +1,7 @@
 import { resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { Archive, Check, ChevronDown, Circle, Play, Plus, Square, X } from "lucide-react";
+import { Archive, Check, ChevronDown, Circle, Eye, Play, Plus, Square, X } from "lucide-react";
 import { lazy, Suspense, useCallback, type ComponentType, type ReactNode } from "react";
 
 import { CopyButton } from "@/components/copy";
@@ -35,6 +35,8 @@ import { stop } from "@/paseo/feed";
 import { hostList, loadHosts } from "@/paseo/hosts";
 import { leadOf, type LeadAt } from "@/paseo/lead-of";
 import { ServerField } from "@/paseo/server-field";
+import { takeShown } from "@/paseo/show";
+import { ShowDialog } from "@/paseo/show-lead";
 
 import {
   adminFailed,
@@ -731,7 +733,7 @@ function FootLine(props: {
   onStart: () => void;
   onStop: () => void;
   onRetire: () => void;
-  /** an asleep lead's word, at the top of the menu (the header has no room for a second line) */
+  /** an asleep lead's word, at the top of the menu (the header has no room for a second line), and Show the lead */
   asleep?: ReactNode;
   /** the Doer group, under the lead's commands (doer-controls) */
   doer?: ReactNode;
@@ -797,6 +799,23 @@ const footHold = resource({
   },
 });
 
+type LeadOne = { lead: { id: string } | undefined };
+
+/** Shows the lead what the human sees now (src/paseo/show.ts); no lead: nobody to show it to. */
+function ShowItem({ lead, onShow }: LeadOne & { onShow: (agent: string) => void }) {
+  return lead ? (
+    <Control look={{ kind: "foot" }} disabled={false} onClick={() => onShow(lead.id)}>
+      <Eye />
+      Show the lead
+    </Control>
+  ) : null;
+}
+
+/** What is about to be shown to the lead: outside the menu, which has shut by then. */
+function LeadShown({ lead }: LeadOne) {
+  return lead ? <ShowDialog agent={lead.id} /> : null;
+}
+
 /**
  * The brief's foot (the human, 12-15: "the footer is very squeezed. Those buttons should be combined to one with
  * selectable options"): how the lead is, in its words, and one menu of what to do with it, on one line. Its
@@ -861,6 +880,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   const life = useRun(board.api["mission.run"]);
   const retire = useRun(retireMission);
   const halt = useRun(stop);
+  const show = useRun(takeShown);
   const hold = useResource(footHold);
   // the doer's commands (doer-controls): mission doer as the human, and a stop of its turn
   const doerRun = useRun(doerCommand);
@@ -885,6 +905,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   return (
     <div className="relative flex min-w-0 items-center">
       <span hidden ref={hold.of(key)} />
+      <LeadShown lead={lead} />
       <FootLine
         lead={lead}
         far={far}
@@ -897,9 +918,12 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
         onStop={() => ask.run({ input: { ask: "stop", key } })}
         onRetire={() => ask.run({ input: { ask: "retire", key } })}
         asleep={
-          <div className="max-w-64 px-2.5 py-1.5 empty:hidden">
-            <SleepHint lead={lead} look={{ kind: "foot" }} />
-          </div>
+          <>
+            <div className="max-w-64 px-2.5 py-1.5 empty:hidden">
+              <SleepHint lead={lead} look={{ kind: "foot" }} />
+            </div>
+            <ShowItem lead={lead} onShow={(agent) => show.run({ input: { agent } })} />
+          </>
         }
         doer={
           <DoerItems

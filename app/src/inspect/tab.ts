@@ -2,12 +2,11 @@ import { operation, resource } from "@tinkered/core";
 import { Fragment, Suspense } from "react";
 import { z } from "zod/mini";
 
-import { ownBuild } from "@/shell/build";
-
 import { book } from "./book";
 import { acts } from "./contract";
 import { writeCopy } from "./copy";
 import { errorKeeper } from "./errors";
+import { factsOf } from "./facts";
 import { inspect } from "./index";
 
 // A tab's side of an inspection: what it answers with. Loaded after the first screen (cmds/browser.tsx), so the start
@@ -577,28 +576,6 @@ export const targetOf = operation({
 });
 
 /**
- * What a picture does not show, in short: when, where, the build, the view's size, and the last errors, five at most,
- * each cut. An error's text can hold an address or a name: the person sees it before it goes to a chat.
- */
-export const factsOf = operation({
-  label: "inspect.facts",
-  depends: { errorKeeper, ownBuild, cut },
-  run: async ({ errorKeeper, ownBuild, cut }) => ({
-    at: new Date().toISOString(),
-    path: location.pathname + location.search,
-    build: ownBuild,
-    size: `${innerWidth}x${innerHeight}@${Math.round(devicePixelRatio * 100) / 100}`,
-    errors: await Promise.all(
-      errorKeeper.kept.slice(-5).map(async ({ at, kind, message }) => ({
-        at,
-        kind,
-        message: await cut.run({ input: { text: message, most: 300 } }),
-      })),
-    ),
-  }),
-});
-
-/**
  * A copy of the tab's view as it is now (or of one element in it, by its selector), written down and sent in pieces:
  * the server draws it (draw.server.ts). The tab draws nothing. A bad selector, or one out of the view, is said.
  */
@@ -610,7 +587,7 @@ export const pictureOf = operation({
     const clip = input.filter === "" ? undefined : await targetOf.run({ input });
     if (clip === null) return { error: "no element for " + input.filter };
 
-    const facts = await factsOf.run();
+    const facts = factsOf.run();
     const written = await writeCopy.run({ input: { clip } });
     if (written.kind === "failed") return { error: written.why, facts };
 
