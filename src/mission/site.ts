@@ -66,6 +66,20 @@ export const siteOn = operation({
   },
 });
 
+/** The commits that a worktree made itself, by the log git keeps of its HEAD: a commit, an amend, a pick, a merge, a rebase or a pull that was no
+ *  fast-forward. What it only checked out or moved to is not in there, whatever branch holds it. */
+export const madeCommits = operation({
+  label: "site.madeCommits",
+  run: async (_, { input: { on, dir } }: Operation.Ctx<{ on: Site; dir: string }>): Promise<ReadonlySet<string>> => {
+    const log = (await on.git(dir, ["log", "-g", "--format=%H %gs", "HEAD", "--"])) ?? "";
+    return new Set(log.split("\n").flatMap((l) => {
+      const [, sha, what = ""] = /^([0-9a-f]{40,64}) (.*)$/.exec(l) ?? [];
+      const moved = /^(?:merge|pull|cherry-pick)\b.*: fast-forward$/i.test(what) || /^(?:rebase|pull)\b[^:]*(?:\((?:start|finish|abort)\)| finished)/.test(what);
+      return sha !== undefined && !moved && /^(?:commit|am|revert|cherry-pick|merge|rebase|pull)\b/.test(what) ? [sha] : [];
+    }));
+  },
+});
+
 /** How many commits a revision has that no other branch has, here or on a remote: a reviewer's own, on its branch br. head: its folder's
  *  HEAD has them too, so they are not lost. remote: false for a branch it did not get from Mission, whose copy on a remote is
  *  another's. null: git does not know the revision. */

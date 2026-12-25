@@ -2,10 +2,13 @@
 // note on the leg: older readers read it as one, and the lead moves the leg. It counts only when the reviewer's folder stands on that
 // commit as another branch has it: a changed file that git tracks, or a commit of its own, refuses it. New files that git does not
 // track may be there: its scratch tests. The lead gets one message; its id is in the ledger line, so a verdict given again after a
-// cut one sends no second. Mission cannot stop a reviewer from an edit; it refuses the result.
+// cut one sends no second. Mission cannot stop a reviewer from an edit; it refuses the result. A commit that the reviewer's folder made is
+// refused by the log of that folder, also when another branch took it.
 import { type Operation, operation } from "@tinkered/core";
 
 import { crewBook, type Place, placeOf, reviewerLost, VERDICT_USE, verdictPlace } from "../../shared/crew.ts";
+import { modelSays } from "../../shared/doer-slots.ts";
+import { oneLine, readySha } from "../../shared/review.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, ids, paseo } from "./deps.ts";
 import { farGone } from "./doer-cmds.ts";
@@ -13,7 +16,7 @@ import { Die } from "./fail.ts";
 import { leadOf } from "./lead-cmds.ts";
 import { append, NOTE_MAX } from "./ledger-cmds.ts";
 import { legs, readLedger } from "./ledger.ts";
-import { ownCommits, type Site, siteHere, siteOn } from "./site.ts";
+import { madeCommits, ownCommits, type Site, siteHere, siteOn } from "./site.ts";
 import { text } from "./text.ts";
 import { gate } from "./who.ts";
 
@@ -33,11 +36,11 @@ export const verdictBy = operation({
   },
 });
 
-/** The whole id of the commit a verdict is on, after the look at the folder it was made in. */
+/** The whole id of the commit a verdict is on, after the look at the folder it was made in; and the model that gives it. */
 export const verdictTree = operation({
   label: "verdict.tree",
-  depends: { caller, paseo: paseo.required, farGone, siteHere, siteOn, ownCommits, verdictBy },
-  run: async (d, { input: { m, sha } }: Operation.Ctx<{ m: Mission; sha: string }>): Promise<string> => {
+  depends: { caller, paseo: paseo.required, farGone, siteHere, siteOn, ownCommits, madeCommits, verdictBy },
+  run: async (d, { input: { m, sha } }: Operation.Ctx<{ m: Mission; sha: string }>): Promise<{ full: string; model: string }> => {
     const key = `${m.p}/${m.s}`, c = d.caller, id = c.agentId;
     const commit = async (on: Site, dir: string): Promise<string> => {
       const full = ((await on.git(dir, ["rev-parse", "--verify", "--quiet", `${sha}^{commit}`])) ?? "").trim();
@@ -45,7 +48,7 @@ export const verdictTree = operation({
       return full;
     };
     // the human gives one from any folder: there is no reviewer's tree to look at
-    if (id === "" && !c.remote) return commit(await d.siteHere.run({ input: {} }), m.dir);
+    if (id === "" && !c.remote) return { full: await commit(await d.siteHere.run({ input: {} }), m.dir), model: "" };
     const p = d.verdictBy.run({ input: { m } }), all = await d.paseo.get().open(), gone = (): Die => new Die(d.farGone.run({ input: { key, name: c.remote?.name ?? "" } }));
     const P = c.remote ? await all.host?.(c.remote.host).catch(() => undefined) : all;
     if (P === undefined) throw gone();
@@ -63,8 +66,9 @@ export const verdictTree = operation({
       if (changed === null) throw new Die(`git cannot read the status of ${dir}: no verdict`);
       if (files.length > 0) throw new Die(`${dir} has ${files.length} changed ${files.length === 1 ? "file" : "files"} that git tracks (${files.slice(0, 3).map((l) => l.slice(3)).join(", ")}${files.length > 3 ? ", …" : ""}): a reviewer changes no code. Put them back, test the commit as it is, and give the verdict again`);
       if (await own(full) > 0) throw new Die(`${full.slice(0, 12)} is on no branch but the reviewer's: a verdict is on a commit of the mission's work. git fetch in ${dir} when it is new; when the work moved on, review the new commit`);
+      if ((await d.madeCommits.run({ input: { on, dir } })).has(full)) throw new Die(`${full.slice(0, 12)} was made in ${dir}: a reviewer gives no verdict on its own commit, whatever branch has it. Give the lead your findings in your last message`);
       if (head !== full) { const n = await own(head); throw new Die(n > 0 ? `${dir} has ${n} ${n === 1 ? "commit" : "commits"} that no other branch has: a reviewer commits nothing. Put it on the commit (${go}), test that, and give the verdict again` : `${dir} stands on ${head.slice(0, 12)}, not on ${full.slice(0, 12)}: ${go}, test that, and give the verdict again`); }
-      return full;
+      return { full, model: me === undefined ? "" : modelSays(me) };
     } finally { await on.close(); }
   },
 });
@@ -74,7 +78,7 @@ export const cmdVerdict = operation({
   label: "cmd.verdict",
   depends: { caller, host: host.required, paseo: paseo.required, ids, text, split, scope, gate, lfile, readLedger, legs, append, actor, leadOf, verdictTree, verdictBy },
   run: async (d, { input: a, clock }: Operation.Ctx<readonly string[]>): Promise<void> => {
-    const [k, leg = "", word = "", sha = "", why = "", ...more] = a, h = d.host.get();
+    const [k, leg = "", word = "", sha = "", given = "", ...more] = a, h = d.host.get(), why = oneLine(given);
     if (k === undefined || leg === "" || (word !== "pass" && word !== "return") || !/^[0-9a-f]{7,64}$/i.test(sha)) throw new Die(`usage: ${VERDICT_USE}`);
     if (more[0] !== undefined) throw new Die(`unknown: ${more[0]}`);
     if ((why.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length < 2) throw new Die(`give the reason: ${VERDICT_USE}`);
@@ -82,13 +86,13 @@ export const cmdVerdict = operation({
     d.scope.run({ input: m });
     d.verdictBy.run({ input: { m, lost: true } });
     d.gate.run({ input: act });
-    const full = await d.verdictTree.run({ input: { m, sha } }), said = `verdict: ${word} ${full.slice(0, 12)}: ${why}`;
+    const { full, model } = await d.verdictTree.run({ input: { m, sha } }), said = `verdict: ${word} ${full.slice(0, 12)}: ${why}`;
     if ([...said].length > NOTE_MAX) throw new Die(`a verdict is at most ${NOTE_MAX} signs with its commit: the worst findings here, the full report in your last message`);
     const f = d.lfile.run({ input: m });
     if (!h.exists(f)) throw new Die(`no leg ${leg} on the road`);
     const free = await h.flock(`${f}.road.lock`, 20);
     if (free === "busy") throw new Die("the road is busy. Try again.");
-    let id = "", at = "", old = false;
+    let id = "", at = "", ready = "", old = false;
     try {
       d.gate.run({ input: act });
       // a stop may have come since: its place is gone with it
@@ -96,6 +100,7 @@ export const cmdVerdict = operation({
       const lines = d.readLedger.run({ input: f }), g = d.legs.run({ input: lines }).find((l) => l.leg === leg), by = d.actor.run();
       if (!g) throw new Die(`no leg ${leg} on the road`);
       if (g.state === "cut") throw new Die(`leg ${leg} is cut: it takes no verdict`);
+      ready = readySha(lines, leg);
       // the last one on this leg, given again: a cut call, or a message that did not go
       const last = lines.findLast((l) => l.kind === "note" && l.leg === leg && typeof l.verdict === "string");
       old = last?.by === by && last.sha === full && last.text === said && typeof last.msg === "string";
@@ -107,7 +112,7 @@ export const cmdVerdict = operation({
     try {
       const P = await d.paseo.get().open(), to = await d.leadOf.run({ input: m });
       if (!(old && await P.messageSeen?.(to, id, at).catch(() => false))) {
-        const got = await P.send(to, `Verdict on ${leg} of ${key}: ${word} ${full.slice(0, 12)}, by ${d.caller.agentId === "" ? "the human" : `the reviewer ${d.caller.agentId.slice(0, 7)}`}: ${why}\nIt is a note on the leg. The leg stays as it is until you move it. The full report is the reviewer's last message.`, { steer: false, from: "", messageId: id });
+        const got = await P.send(to, `Verdict on ${leg} of ${key}: ${word} ${full.slice(0, 12)}, by ${d.caller.agentId === "" ? "the human" : `the reviewer ${d.caller.agentId.slice(0, 7)}${model === "" ? "" : ` (${model})`}`}: ${why}\n${ready === "" ? `The leg has no "ready for check" yet.` : full.startsWith(ready) ? `It is the commit of the leg's last "ready for check".` : `It is not the commit of the leg's last "ready for check": that is ${ready.slice(0, 12)}.`}\nIt is a note on the leg. The leg stays as it is until you move it. The full report is the reviewer's last message.`, { steer: false, from: "", messageId: id });
         if (got.deliveryStatus === "rejected" || got.deliveryStatus === "failed") throw new Error(got.deliveryStatus);
       }
       h.say(d.caller.agentId === "" ? "the lead knows" : "the lead knows: end your turn with the full report");
