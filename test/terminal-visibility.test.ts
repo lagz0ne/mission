@@ -35,7 +35,7 @@ test("the controller still finds old brokers hidden from mission terms", async (
   const client = {
     listTerminals: async () => ({ terminals: [
       { id: "broker", name: "mission broker", workspaceId: "ws", cwd: "/dir" },
-      { id: "user", name: "shell", workspaceId: "scratch", cwd: "/dir" },
+      { id: "user", name: "tail mission broker log", workspaceId: "scratch", cwd: "/dir" },
     ] }),
     fetchWorkspace: async (id: string) => ({ id, background: true, metadata: id === "ws" ? { "mission.internal": "broker" } : {} }),
     killTerminal: async (id: string) => killed.push(id),

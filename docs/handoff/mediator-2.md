@@ -240,7 +240,15 @@ new one. The old broker was looked for in the archived one only, so it was not f
 - A start ends the brokers on its folder in every workspace, and waits up to 8 s for the port. A list or a kill that fails is one line in
   the controller's log.
 - It uses the first workspace, else the oldest of the others there, else a new one. Once it is up, the other empty ones on the folder are
-  archived, one at a time (148 in 1 s on this machine; each is one question over the link). One with another terminal or an agent stays.
+  archived, one at a time and at most 20 at a start; the log line says how many are left ("20 archived, 128 left"; those in use count too),
+  and the next start of the broker takes the next 20. Not measured: the time it takes on a real host, and the load on its Paseo.
+- One with another terminal or an agent stays: an archive ends both. The two lists are read again right before each archive: two
+  more questions over the link for each. Something opened between that reading and the archive, a moment later, is still lost.
+- Paseo 0.21.1 answers a list of terminals that failed with an empty one. So a list without the broker's own new terminal archives nothing,
+  and a round it happens in ends there. A failed list of agents is an error in 0.21.1 and in 0.22.3, with the same end.
+- A clone that is a git worktree is left alone, with all its old workspaces: Paseo runs the project's teardown commands when it archives a
+  workspace of a worktree it made, and its list does not say whether it or a person made one.
+- Only a terminal named exactly "mission broker" is a broker's. "tail mission broker log" is a person's.
 - LONE_MS stays 2 min: a shorter one would free the port in a standstill, and another user of that host could take it.
 - Two controllers that keep a broker on the same folder of the same host end each other's: that was so before.
 - With an old broker that no list shows, the wait is as before, up to 2 min.
