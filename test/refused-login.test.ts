@@ -69,7 +69,7 @@ function box(b = 10, file?: string) {
     on: (a: PortAgent): void => turn(a),
   };
   const memory = accountMemory(() => w.now, file ? memoryFile(file) : undefined);
-  const book = probeBook({}, (host) => memory.refused(host).map((r) => r.id), () => {});
+  const book = probeBook({}, (host) => memory.refused(host).map((r) => r.id), () => {}, (host) => memory.refused(host).filter((r) => w.now - r.at >= 7 * DAY).map((r) => r.id));
   const ports = async () => ({ ports: [{ name: "home", id: "home", port: port as unknown as PaseoPort }], close: async () => {} });
   const accounts = keepAccounts({ cfg: base, ports, memory, everyMs: 0, now: () => w.now, say: line, probes: (h, l) => book.put(h, l, true), outs: book.outs, beats: book.beats });
   const beats = keepHeartbeats({ cfg: base, ports, owner: "me", everyMs: 0, now: () => w.now, refused: memory.refused, say: line, probes: (h, l) => book.put(h, l, false) });
@@ -218,17 +218,84 @@ test("a turn that worked takes back a failed heartbeat of an account that reads 
   expect([t.memory.refused("home"), t.w.did]).toEqual([[], []]);
 });
 
-test("a dead account is beaten each hour, over a restart too, and its own failed beats do not make the week longer", async () => {
-  const t = box(99), days: number[] = [];
-  t.w.dead.add("claude");
-  t.fail(t.add("lead", "claude", "error"));
-  for (let d = 0; d < 10; d++) { const was = t.w.beats; await t.run(DAY); days.push(t.w.beats - was); if (d === 6) expect(t.memory.refused("home")).toHaveLength(1); }
-  // quick for a quarter of an hour, then hourly; after the week the account is tried by work, not by beats
-  expect(days[0]).toBeLessThanOrEqual(28);
-  expect(days.slice(1, 7).every((n) => n >= 22 && n <= 24)).toBe(true);
-  expect(days.slice(7)).toEqual([expect.any(Number), 0, 0]);
-  expect(t.memory.refused("home")).toEqual([]);
+test("a dead account is beaten each hour for a week and once a day from then on, over a restart too; it stays out, and one line names who waits", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "week-")), file = join(dir, "memory.json");
+  try {
+    let t = box(99, file);
+    const days: number[] = [];
+    t.w.dead.add("claude");
+    t.fail(t.add("lead", "claude", "error"));
+    // one that would go to claude if it could: its own account is full
+    const full = t.add("full", "claude-b", "running", { lastUserMessageAt: iso(NOW), activeTurnId: "t1" });
+    const day = async (): Promise<void> => { const was = t.w.beats; await t.run(DAY, () => { full.updatedAt = iso(t.w.now); }); days.push(t.w.beats - was); };
+    for (let d = 0; d < 9; d++) await day();
+    // quick for a quarter of an hour, then hourly
+    expect(days[0]).toBeLessThanOrEqual(28);
+    expect(days.slice(1, 7).every((n) => n >= 22 && n <= 24)).toBe(true);
+    // its week ends on the eighth day
+    expect(days.slice(7).every((n) => n === 1)).toBe(true);
+    expect([t.memory.refused("home").map((r) => r.id), t.w.did]).toEqual([["claude"], []]);
+    const week = "accounts: claude on home: its login is refused for 7 days: it stays out until a turn works there, and is asked once a day. Still waiting for it: lead lead (p/lead)";
+    expect(t.w.said.filter((l) => l.includes("7 days"))).toEqual([week]);
+    // mission start reads the file of the probes: that word holds until the next beat
+    const shown = t.book.shown("home").find((p) => p.id === "claude")!;
+    expect([shown.ok, shown.until! > t.w.now, shown.until! - shown.at]).toEqual([false, true, DAY + 10 * MIN]);
+    // a restart: nothing is said or moved again
+    const next = box(99, file);
+    Object.assign(next.w, { now: t.w.now, agents: t.w.agents, items: t.w.items, beats: t.w.beats, dead: t.w.dead });
+    t = next;
+    days.length = 0;
+    await day();
+    expect([days, t.w.did, t.w.said.filter((l) => l.includes("7 days") || l.includes("refused: out"))]).toEqual([[1], [], []]);
+    // somebody signs in: a beat shows it within a day
+    t.w.dead.clear();
+    await day();
+    expect(t.memory.refused("home")).toEqual([]);
+    // the one that waited goes on, and the one on the full account comes to it
+    expect(t.w.did.toSorted()).toEqual(["go on lead", "switch full to claude"]);
+    expect(t.w.said.filter((l) => l.includes("works again after its login was refused"))).toHaveLength(1);
+  } finally { rmSync(dir, { recursive: true }); }
 });
+
+test("a turn that was asked a day ago or more, and is refused only now, starts a refusal: its error's own time counts", async () => {
+  const t = box(), own = t.add("own", "claude", "error");
+  t.fail(own, NOW - 25 * HOUR);
+  // it worked for a day, and its login ended just now
+  t.w.items.own![1]!.at = iso(NOW - 5000);
+  own.updatedAt = iso(NOW - 5000);
+  t.port.on = t.answer;
+  await t.look();
+  expect([t.memory.refused("home"), t.w.did]).toEqual([[{ id: "claude", at: NOW - 5000 }], ["switch own to claude-b"]]);
+  // with no time of its own it may be as old as its prompt
+  const u = box(), old = u.add("old", "claude", "error");
+  u.fail(old, NOW - 25 * HOUR);
+  old.updatedAt = iso(NOW - 5000);
+  u.w.items.old = [];
+  await u.look();
+  expect([u.memory.refused("home"), u.w.did]).toEqual([[], []]);
+});
+
+test("a lead that is refused wherever it runs is told to go on three times, that is said once, and a turn of its own that ends well gives it new words", async () => {
+  const t = box(), own = t.add("own", "claude", "error"), human = t.add("human", "claude", "idle", { labels: {} }), other = t.add("human-b", "claude-b", "idle", { labels: {} });
+  let ill = true;
+  t.port.on = (a) => (a === own && ill ? t.fail(a) : t.answer(a));
+  t.fail(own);
+  // both accounts work for others all the time
+  const others = (m: number): void => { if (m % 15 === 7) { t.answer(human); t.answer(other); } };
+  await t.run(2 * DAY, others);
+  const goOns = (): number => t.w.did.filter((d) => d === "go on own").length, ends = (): number => t.w.said.filter((l) => l.includes("told no more")).length;
+  expect([goOns(), ends()]).toEqual([3, 1]);
+  await t.run(8 * DAY, others);
+  expect([goOns(), ends()]).toEqual([3, 1]);
+  // a person writes to it and it works; a later refusal is a new one
+  ill = false;
+  t.answer(own);
+  await t.run(HOUR, others);
+  ill = true;
+  t.fail(own);
+  await t.run(2 * DAY, others);
+  expect([goOns(), ends()]).toEqual([6, 2]);
+}, 60_000);
 
 test("each sentence of the installed Claude Code on a refused login puts its account out, and no other one", () => {
   const lines = readFileSync(join(import.meta.dir, "fixtures", "claude-login-words.txt"), "utf8").split("\n").filter((l) => l !== "" && !l.startsWith("#")).map((l) => l.split("\t"));

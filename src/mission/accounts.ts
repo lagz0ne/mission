@@ -7,7 +7,7 @@
 // (the human, 12-17: "with that type of account, don't worry about it. Just make sure we observe the out of token and
 // progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
-import { beatOutMs } from "../../shared/beat-pace.ts";
+import { beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
 import { providerFamily } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -43,8 +43,8 @@ export const REFUSED = new RegExp("^\\s*(?:" + [
 ].join("|") + ")", "i");
 /** A limit error that says when it resets (limitReset reads the time). */
 const STATED = /\|\d{9,11}\b|resets (?:[A-Z][a-z]{2} \d{1,2}, )?\d{1,2}(?::\d{2})?\s*(?:am|pm)/;
-/** How long a refused login is believed with no turn there that works. */
-export const REFUSED_MS = 7 * 24 * 3600_000;
+/** How long a refused login is believed on its error's word alone; the keepers' memory holds it until a turn there works. */
+export const REFUSED_MS = REFUSED_WEEK_MS;
 /** An error whose prompt is older than this starts no refusal: its agent only stands there, and the login may work since. */
 export const REFUSED_NEW_MS = 24 * 3600_000;
 const SESSION_MS = 5 * 3600_000;
@@ -128,8 +128,8 @@ export const cleanTurns = operation({
 /**
  * The accounts the agents' last turns found out: an agent whose last turn stopped on Claude's usage limit, with the
  * reset its text says (limitReset; it may have passed), or whose login was refused, with no clean turn there since (all:
- * also with one, for a caller that reads itself whether that turn worked). A refusal whose prompt is older than
- * REFUSED_NEW_MS is none. at: the agent's last change; none: now.
+ * also with one, for a caller that reads itself whether that turn worked, and when its error came). A refusal whose prompt
+ * is older than REFUSED_NEW_MS is none; with all, one whose agent changed since is given: a long turn may have failed now. at: the agent's last change; none: now.
  */
 export const turnLimits = operation({
   label: "account.limits",
@@ -141,7 +141,7 @@ export const turnLimits = operation({
       if (!id) return [];
       if (REFUSED.test(text)) {
         const asked = Date.parse(a.lastUserMessageAt ?? "") || 0;
-        if ((asked || at) + REFUSED_NEW_MS <= input.now || clean.some((c) => c.id === id && c.at > at)) return [];
+        if ((input.all ? at : asked || at) + REFUSED_NEW_MS <= input.now || clean.some((c) => c.id === id && c.at > at)) return [];
         return [{ id, until: at + REFUSED_MS, why: "login refused", refused: at, ...(a.lastUserMessageAt ? { asked } : {}), ...(input.all ? { agent: a.id, ...(a.labels.role === "heartbeat" ? { beat: true as const } : {}) } : {}) }];
       }
       if (!LIMIT.test(text)) return [];
@@ -172,7 +172,8 @@ export const heartbeatOuts = operation({
       const o: Record<string, unknown> = { ...p };
       if (o.by !== "heartbeat" || o.ok !== false || typeof o.id !== "string" || typeof o.at !== "number") return [];
       const why = typeof o.why === "string" ? o.why : "";
-      const until = o.at + beatOutMs(REFUSED.test(why));
+      // the controller's own word on how long, for one that is asked once a day only
+      const until = typeof o.until === "number" ? o.until : o.at + beatOutMs(REFUSED.test(why));
       return until > input.now ? [{ id: o.id, until, why: `heartbeat failed: ${why}` }] : [];
     });
   },

@@ -12,7 +12,7 @@ import { assignTargets, type CodexWatchWord, codexConfigAfter, codexSwitches, co
 import type { PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
 import { beatOutMs } from "../shared/beat-pace.ts";
-import { type AccountMemory, accountMemory } from "./account-memory.ts";
+import { type AccountMemory, accountMemory, weekLine } from "./account-memory.ts";
 import type { Probe } from "./probe.ts";
 import { roomReadAt, withTokenRoom } from "./token-room.ts";
 
@@ -135,7 +135,8 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
     // kept until the reset, with those the rotation saw: the agent that hit one moves away and its error goes
     const roomy = roomReadAt(live.run(p.roomy, { input: { usage, now: at, switchAt } }), usage, reported, at);
     const found = memory.limits(key, await memory.news(key, port, live.run(p.limits, { input: { agents, now: at } })), ids, undefined, [...roomy, ...beats.filter((b) => b.ok === true).map((b) => ({ ...b, turn: true }))],
-      (id, refused) => o.say?.(`codex watch: ${id} on ${key} ${refused ? "works again after its login was refused" : "has room: the limit kept from before this controller started is dropped"}`));
+      (id, refused) => o.say?.(`codex watch: ${id} on ${key} ${refused ? "works again after its login was refused" : "has room: the limit kept from before this controller started is dropped"}`),
+      (id) => o.say?.(`codex watch: ${weekLine(id, key, agents)}`));
     const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed], ids, switchAt } });
     const busy: Record<string, number> = {};
     for (const a of agents) {

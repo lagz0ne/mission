@@ -11,7 +11,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { LIMIT, REFUSED } from "mission-core/accounts.ts";
 import type { Config, PaseoPort, PortAgent } from "mission-core/types.ts";
 
-import { BEAT_QUICK_MS, BEAT_SLOW_MS } from "../shared/beat-pace.ts";
+import { beatEvery } from "../shared/beat-pace.ts";
 import type { KeepAccounts } from "./rotation.ts";
 import type { Probe } from "./probe.ts";
 
@@ -48,7 +48,7 @@ export interface KeepBeats {
   /** more accounts to beat, by the host's name, beside the rotation's (the Codex watch's "to"); none: only the rotation's */
   also?: () => Record<string, string[]>;
   /** the accounts of a host whose login was refused: they beat too when their usage reads, as only a turn shows that the
-   *  login works again; and at: when. One refused for longer than BEAT_QUICK_MS beats each BEAT_SLOW_MS only: a person
+   *  login works again; and at: when. The longer it is refused the fewer beats (shared/beat-pace.ts beatEvery): a person
    *  has to sign in, which no beat brings */
   refused?: (host: string) => { id: string; at: number }[];
   say?: (line: string) => void;
@@ -115,7 +115,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     // a beat past its host's bound acts on nothing more (a later beat may have read newer)
     if (!live()) return;
     // by the chat's own last prompt, so a restart keeps the pace
-    if (refused !== undefined && now() - refused >= BEAT_QUICK_MS && Math.abs(now() - Date.parse(chat.lastUserMessageAt ?? "")) < BEAT_SLOW_MS) return;
+    if (refused !== undefined && Math.abs(now() - Date.parse(chat.lastUserMessageAt ?? "")) < beatEvery(now() - refused)) return;
     // a day-old chat makes way, and so does one on another model, thinking or folder than "probe" says now; once it is
     // archived. A day-old one that is not archived stays the account's chat; one that no longer matches gets no prompt
     // (it would beat on the wrong account or model)

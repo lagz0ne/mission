@@ -6,9 +6,12 @@
 // Paseo shows no usage for it) is not known yet: it waits on a heartbeat session.
 import type { PortUsage } from "mission-core/types.ts";
 
+import { BEAT_DAY_MS, PROBE_OUT_MS } from "../shared/beat-pace.ts";
+
 /** One account's probe on one host. ok: it can be used; null: not known yet (it waits on a heartbeat). why: the daemon's
- *  words when not ok. by: what proved it. at: when (ms). */
-export interface Probe { id: string; host: string; by: "usage" | "heartbeat"; ok: boolean | null; why: string; at: number }
+ *  words when not ok. by: what proved it. at: when (ms). until: how long a failed heartbeat holds, where its next one is a
+ *  day off. */
+export interface Probe { id: string; host: string; by: "usage" | "heartbeat"; ok: boolean | null; why: string; at: number; until?: number }
 
 /** Why an account with no usage read is not known yet. */
 export const NO_READ = "no usage read: waits on a heartbeat";
@@ -79,10 +82,12 @@ export function withRead(h: HostProbes, read: Probe[], refused: readonly string[
 }
 
 /** The probes of each host, by its id, as the keepers read and write them. kept: as they were at the last write; refused:
- *  the accounts of a host whose login is refused now (server/account-memory.ts). */
-export function probeBook(kept: Record<string, HostProbes>, refused: (host: string) => readonly string[], write: (all: Record<string, HostProbes & { shown: Probe[] }>) => void) {
+ *  the accounts of a host whose login is refused now (server/account-memory.ts); long: those of them that are asked once a
+ *  day only. */
+export function probeBook(kept: Record<string, HostProbes>, refused: (host: string) => readonly string[], write: (all: Record<string, HostProbes & { shown: Probe[] }>) => void, long: (host: string) => readonly string[] = () => []) {
   const all = { ...kept };
-  const shown = (host: string): Probe[] => shownProbes(all[host] ?? { read: null, beats: [] }, refused(host));
+  const shown = (host: string): Probe[] => shownProbes(all[host] ?? { read: null, beats: [] }, refused(host))
+    .map((p) => (p.by === "heartbeat" && p.ok === false && long(host).includes(p.id) ? { ...p, until: p.at + BEAT_DAY_MS + PROBE_OUT_MS } : p));
   const beats = (host: string, ok: boolean): Probe[] => shown(host).filter((p) => p.by === "heartbeat" && p.ok === ok);
   return {
     shown,

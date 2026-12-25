@@ -1,3 +1,4 @@
+import { REFUSED_WEEK_MS } from "../shared/beat-pace.ts";
 import { STRATEGY } from "../shared/rotation-strategy.ts";
 import { accountMemory, memoryFile } from "./account-memory.ts";
 import { moveFiles } from "./interrupt.ts";
@@ -372,7 +373,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     const tmp = probeFile + "." + process.pid;
     writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 });
     renameSync(tmp, probeFile);
-  });
+  }, (host) => memory.refused(host).filter((r) => Date.now() - r.at >= REFUSED_WEEK_MS).map((r) => r.id));
   // the accounts the Codex watch may move work to: probed as the rotation's are, so no move is blind
   const also = (): Record<string, string[]> => { try { return watchedAccounts(loadConfig(process.env, configFile).codexWatch); } catch { return {}; } };
   // the rotation and the Codex watch move the same leads: one memory, so that a lead is switched once

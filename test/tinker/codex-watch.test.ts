@@ -646,7 +646,7 @@ test("a lead that one keeper moved and whose turn then failed there may be moved
 function keptMemory(now: () => number) {
   const file = join(mkdtempSync(join(tmpdir(), "account-memory-")), "memory.json"), open = () => accountMemory(now, memoryFile(file));
   const box = { m: open() };
-  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), news: (...a) => box.m.news(...a), refused: (...a) => box.m.refused(...a), worked: (...a) => box.m.worked(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a) };
+  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), news: (...a) => box.m.news(...a), refused: (...a) => box.m.refused(...a), worked: (...a) => box.m.worked(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a), fine: (...a) => box.m.fine(...a) };
   return { file, memory, restart: () => { box.m = open(); } };
 }
 
@@ -779,11 +779,11 @@ test("a lead at 97 %, the other account really out by its error: after a restart
   }
 });
 
-test("a refused login, and its end, outlive a restart; no reading ends it, and it holds a week at most", async () => {
+test("a refused login, and its end, outlive a restart; no reading and no time ends it, and that a week passed is said once", async () => {
   const HOUR = 3_600_000, clock = { now: NOW }, kept = keptMemory(() => clock.now), heard: string[] = [];
   const found: Limit = { id: "claude", until: NOW + 7 * 24 * HOUR, why: "login refused", refused: NOW, asked: NOW - 1000 };
   const look = (l: Limit[], good: { id: string; at: number; turn?: boolean }[] = []) => {
-    const out = kept.memory.limits("home", l, ["claude"], (x) => heard.push("out " + x.why), good, (id, refused) => heard.push(id + " back " + refused)).map((x) => x.why);
+    const out = kept.memory.limits("home", l, ["claude"], (x) => heard.push("out " + x.why), good, (id, refused) => heard.push(id + " back " + refused), (id) => heard.push(id + " week")).map((x) => x.why);
     kept.restart();
     return [out, kept.memory.refused("home").map((r) => r.id)];
   };
@@ -798,8 +798,9 @@ test("a refused login, and its end, outlive a restart; no reading ends it, and i
   expect(look([{ ...found, refused: clock.now }])).toEqual([[], []]);
   expect(heard).toEqual(["out login refused", "claude back true"]);
   expect(look([{ ...found, refused: clock.now, asked: clock.now - 1000 }])).toEqual(out);
-  clock.now += 7 * 24 * HOUR;
-  expect(look([])).toEqual([[], []]);
+  for (const days of [7, 1, 30]) { clock.now += days * 24 * HOUR; expect([days, ...look([])]).toEqual([days, ...out]); }
+  expect(heard.slice(2)).toEqual(["out login refused", "claude week"]);
+  expect(look([], [{ id: "claude", at: clock.now, turn: true }])).toEqual([[], []]);
   expect(readFileSync(kept.file, "utf8")).not.toContain("refused\":[[");
 });
 

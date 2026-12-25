@@ -21,7 +21,7 @@ import { accountRooms, cleanTurns, LIMIT, type Limit, type Move, planMoves, plan
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
-import { type AccountMemory, accountMemory, type Good, ON_ITS_WAY, TOLD_MS } from "./account-memory.ts";
+import { type AccountMemory, accountMemory, GO_ONS, type Good, ON_ITS_WAY, TOLD_MS, weekLine } from "./account-memory.ts";
 import { type Probe, probesOf } from "./probe.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 
@@ -115,10 +115,11 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // why a planned move was not sent, as last said: said once, until it changes or the lead has no move planned
   const left = new Map<string, string>();
   // the accounts a turn found out, until their reset, as the memory keeps them
-  const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: Good[]): Limit[] =>
+  const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: Good[], agents: PortAgent[]): Limit[] =>
     memory.limits(key, found, accounts, (l) => o.say?.(l.refused === undefined ? `accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`
       : `accounts: ${l.id} on ${name}: its login is refused: out until a turn works there again`),
-      good, (id, refused) => o.say?.(refused ? `accounts: ${id} on ${name} works again after its login was refused` : `accounts: ${id} on ${name} has room: the limit kept from before this controller started is dropped`));
+      good, (id, refused) => o.say?.(refused ? `accounts: ${id} on ${name} works again after its login was refused` : `accounts: ${id} on ${name} has room: the limit kept from before this controller started is dropped`),
+      (id) => o.say?.(`accounts: ${weekLine(id, name, agents)}`));
   // the turns that worked on an account whose login was refused before: the model answered after that (a turn that was
   // stopped, or whose runtime closed, ends with no error too). In one that still runs, a call or a thought is an answer too
   const works = async (key: string, port: PaseoPort, turns: { agent: string; id: string; at: number; last: number; runs?: true }[], seen: Limit[]): Promise<Good[]> => {
@@ -211,8 +212,10 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         .map((f) => ({ id: f.id, until: f.at + beatOutMs(REFUSED.test(f.why)), why: `heartbeat failed: ${f.why}` }));
       seen = await live.run(p.limits, { input: { agents, now: now() } });
       const news = await memory.news(key, port, seen);
+      const clean = await live.run(p.clean, { input: { agents } });
+      memory.fine(key, clean.filter((t) => !t.runs));
       const out = [...outOn(name, key, news, every(c),
-        [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? []).map((b) => ({ ...b, turn: true })), ...await works(key, port, await live.run(p.clean, { input: { agents } }), news)]), ...failed()];
+        [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? []).map((b) => ({ ...b, turn: true })), ...await works(key, port, clean, news)], agents), ...failed()];
       known = out;
       if (o.waits) {
         // a fallback with room: no lead waits
@@ -282,7 +285,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     for (const r of goOn) {
       try {
         if (!await memory.tell("rotation", key, r.id, () => port.send(r.id, r.text, { steer: false, from: "", ...(r.worked === undefined ? {} : { messageId: createHash("sha256").update(JSON.stringify([key, r.id, r.worked])).digest("hex") }) }), r.worked, (until) => {
-          const why = `its login was refused again after it was told to go on: no word before ${new Date(until).toISOString().slice(0, 16)}Z`;
+          const why = until === null ? `its login was refused again after ${GO_ONS} words to go on: it is told no more, until a turn of its own ends well`
+            : `its login was refused again after it was told to go on: no word before ${new Date(until).toISOString().slice(0, 16)}Z`;
           if (left.get(key + "\n" + r.id) === why) return;
           left.set(key + "\n" + r.id, why);
           o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} waits: ${why}`);
