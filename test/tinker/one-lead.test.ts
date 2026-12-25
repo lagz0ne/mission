@@ -21,6 +21,7 @@ import { leadStateFile } from "../../server/lead-mcp.ts";
 import { leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { runCheckProcess } from "../../server/core/check.ts";
+import { runCli } from "../../server/core/cli.ts";
 import { runTool, TOOLS } from "../../server/tools.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
@@ -31,7 +32,9 @@ const NOW = Date.parse("2026-12-15T10:00:00Z"), KEY = "gamma/far";
 
 /** what a test turns: B's link that does not open, B's reads of its agents that fail (all, or the first bAgentsOnce), the home's schedules that fail, a
  *  run on B that waits (atRun: it got there), and the next read of B's agents that waits (called when it gets there) */
-interface Knobs { bDown: boolean; bAgentsFail: boolean; bAgentsOnce: number; plansFail: boolean; hold: Promise<void> | null; atRun: () => void; atRead: (() => Promise<void>) | null }
+interface Knobs { bDown: boolean; bAgentsFail: boolean; bAgentsOnce: number; plansFail: boolean; hold: Promise<void> | null; atRun: () => void; atRead: (() => Promise<void>) | null;
+  /** a run on B whose answer is lost, and made nothing yet; ms since NOW */
+  runLost: boolean; later: number }
 
 async function world(worktrees = false) {
   const dir = mkdtempSync(join(tmpdir(), "one-lead-")), proj = join(dir, "proj"), led = join(dir, "led"), origin = join(dir, "origin.git"), bRepo = join(dir, "b", "proj");
@@ -48,11 +51,11 @@ async function world(worktrees = false) {
   writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
   const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
   for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
-  const k: Knobs = { bDown: false, bAgentsFail: false, bAgentsOnce: 0, plansFail: false, hold: null, atRun: () => {}, atRead: null };
+  const k: Knobs = { bDown: false, bAgentsFail: false, bAgentsOnce: 0, plansFail: false, hold: null, atRun: () => {}, atRead: null, runLost: false, later: 0 };
   const bPort = (): PaseoPort => {
     const p = fakePort(bState, NOW);
     return { ...p,
-      run: async (r) => { k.atRun(); if (k.hold) await k.hold; return p.run(r); },
+      run: async (r) => { k.atRun(); if (k.hold) await k.hold; if (k.runLost) throw new Error("route closed"); return p.run(r); },
       startsOnce: async () => true,
       agents: async (v) => { const wait = k.atRead; k.atRead = null; await wait?.(); if (k.bAgentsFail || k.bAgentsOnce-- > 0) throw new Error("route closed"); return p.agents(v); } };
   };
@@ -77,13 +80,15 @@ async function world(worktrees = false) {
       return { port: manyPort(homePort(), hm.members).port, close: hm.close };
     } }) });
     const app = mission({ cfg, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
-    const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+    const live = await createScope({ clock: makeTestClock({ now: NOW + k.later }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
     // the lead on B calls by its token, as server/lead-mcp.ts names it
     const code = await live.run(app.main, { input: { argv, agentId: lead, taskActor: "", cwd: dir, ...(lead === "" ? {} : { tty: false, tool: true, remote: { mission: KEY, host: "srv-b", name: "hostb" } }) } });
     await live.close();
     return { code, out };
   };
   const run = (...argv: string[]) => command(argv);
+  /** one command in the old core (bin/run.ts) */
+  const old = async (...argv: string[]): Promise<{ code: number; out: string }> => { const r = await runCli(argv, { cfg, cwd: dir, tty: true, now: () => NOW, check: runCheckProcess, paseo: async () => homePort() }); return { code: r.code, out: r.stdout + r.stderr }; };
   const store = tokenStore(leadTokensFile(led));
   const tokens = () => ({ leads: store.has((x) => x.mission === KEY)?.agentId ?? "", parked: store.parked((x) => x.mission === KEY).map((x) => x.agentId), held: store.held((x) => x.mission === KEY).map((x) => x.agentId) });
   const calls = (f: string, op: string) => loadState(f).calls.filter((c) => c.op === op);
@@ -97,7 +102,7 @@ async function world(worktrees = false) {
   const crew = () => loadState(bState).agents.filter((a) => !a.archivedAt && a.labels.role !== "lead").map((a) => a.labels.role);
   /** the next read of B's agents waits: there says that a command got to it, go lets it on */
   const stopAtRead = () => { let go = (): void => {}, came = (): void => {}; const there = new Promise<void>((r) => { came = r; }), on = new Promise<void>((r) => { go = r; }); k.atRead = () => { came(); return on; }; return { there, go: () => { go(); } }; };
-  return { dir, proj, led, bRepo, k, run, command, crew, stopAtRead, git, store, tokens, calls, edit, leads, idle, startB, homeState, bState, end: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, proj, led, bRepo, k, run, old, command, crew, stopAtRead, git, store, tokens, calls, edit, leads, idle, startB, homeState, bState, end: () => rmSync(dir, { recursive: true, force: true }) };
 }
 type World = Awaited<ReturnType<typeof world>>;
 const inWorld = (f: (w: World) => Promise<void>, worktrees = false) => async (): Promise<void> => { const w = await world(worktrees); try { await f(w); } finally { w.end(); } };
@@ -295,3 +300,74 @@ test("the old core: start and retire do not take or archive a workspace on a hos
     expect(loadState(w.homeState).workspaces[0]?.metadata).toEqual(metadata);
   }
 }));
+
+// the same for a workspace with no such tag: a start there that stopped before it tagged it, or a folder opened by hand.
+// The port says which daemon holds it
+const onB = async (w: World, metadata: Record<string, unknown>, dir: string, name = "notes"): Promise<void> => {
+  // another mission has a lead on B, so B is in the reads
+  expect((await w.run("start", "gamma/other", "--host", "hostb")).code).toBe(0);
+  w.idle();
+  w.edit(w.bState, (st) => { st.workspaces.push({ id: "wks_b", name, dir, createdAt: "2026-12-15T09:00:00Z", background: false, archivedAt: null, metadata }); });
+};
+const wksB = (w: World) => loadState(w.bState).workspaces.find((x) => x.id === "wks_b");
+/** the worktree of the mission here, that Paseo has no workspace of */
+const treeOf = (w: World): string => { const tree = join(w.dir, "proj.worktrees", "m-far"); w.git(w.proj, "worktree", "add", "-q", "-b", "m-far", tree, "origin/main"); return tree; };
+
+test("start --host here: a workspace on B with no host tag is not taken, by its path or its name", inWorld(async (w) => {
+  await onB(w, {}, w.proj, `m: ${KEY}`);
+  expect((await w.run(...HERE)).code).toBe(0);
+  expect([w.leads(), wksB(w)?.metadata]).toEqual([{ home: 1, b: 0 }, {}]);
+}));
+
+test("start --host here in a worktree: a workspace on B with no host tag and the path of the worktree is not taken", inWorld(async (w) => {
+  await onB(w, {}, treeOf(w));
+  expect((await w.run(...HERE)).code).toBe(0);
+  expect([w.leads(), wksB(w)?.metadata]).toEqual([{ home: 1, b: 0 }, {}]);
+}, true));
+
+test("retire and worktree: a workspace on B with only the mission's tag is not theirs", inWorld(async (w) => {
+  const tree = treeOf(w);
+  await onB(w, { mission: { key: "gamma/other", project: "gamma", slug: "other" } }, tree);
+  expect(await w.run("worktree", KEY)).toMatchObject({ code: 0 });
+  w.edit(w.bState, (st) => { for (const x of st.workspaces) if (x.id === "wks_b") x.metadata = { mission: TAG }; });
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  expect(w.calls(w.bState, "ws-archive")).toEqual([]);
+  expect(wksB(w)?.archivedAt).toBe(null);
+}, true));
+
+// a workspace on a host in the home's own list: that host is the other Paseo of this machine. Its tag says it, in both cores
+for (const core of ["run", "old"] as const) {
+  const far = (w: World, metadata: Record<string, unknown>, dir: string): void => w.edit(w.homeState, (st) => { st.workspaces = [{ id: "wks_far", name: "notes", dir, createdAt: "2026-12-15T09:00:00Z", background: false, archivedAt: null, metadata }]; });
+  const ranIn = (w: World) => w.calls(w.homeState, "run").map((c) => c.workspace);
+  test(`${core}: start in a worktree does not take the workspace of a host with the path of that worktree`, inWorld(async (w) => {
+    far(w, FAR_WS, treeOf(w));
+    expect(await w[core]("start", KEY)).toMatchObject({ code: 0 });
+    expect(ranIn(w)).not.toEqual(["wks_far"]);
+    expect(loadState(w.homeState).workspaces[0]?.metadata).toEqual(FAR_WS);
+  }, true));
+  test(`${core}: worktree does not read the mission of a workspace of a host`, inWorld(async (w) => {
+    far(w, { ...FAR_WS, mission: { key: "gamma/other", project: "gamma", slug: "other" } }, treeOf(w));
+    expect(await w[core]("worktree", KEY)).toMatchObject({ code: 0 });
+  }, true));
+  test(`${core}: start does not take the workspace of a host by its name`, inWorld(async (w) => {
+    far(w, FAR_WS, w.proj);
+    w.edit(w.homeState, (st) => { for (const x of st.workspaces) x.name = `m: ${KEY}`; });
+    expect(await w[core]("start", KEY)).toMatchObject({ code: 0 });
+    expect(ranIn(w)).not.toContain("wks_far");
+    expect(loadState(w.homeState).workspaces[0]?.metadata).toEqual(FAR_WS);
+  }));
+}
+
+// a doer goes to the workspace of its mission; from before the tags, the one its lead sits in
+for (const [where, metadata] of [["in the home's list, with a host tag", FAR_WS], ["on B, with no tag", {}]] as const)
+  test(`doer start here does not go to the workspace of a lead ${where}`, inWorld(async (w) => {
+    if (where.startsWith("on B")) await onB(w, metadata, w.proj);
+    const file = where.startsWith("on B") ? w.bState : w.homeState, id = where.startsWith("on B") ? "wks_b" : "wks_far";
+    w.edit(file, (st) => {
+      if (id === "wks_far") st.workspaces = [{ id, name: "notes", dir: w.proj, createdAt: "2026-12-15T09:00:00Z", background: false, archivedAt: null, metadata }];
+      st.agents.push({ id: "1a7e1ead", title: "a lead", status: "idle", cwd: w.proj, createdAt: "2026-12-15T09:00:00Z", workspaceId: id, labels: { role: "lead", project: "gamma", mission: "far" }, metadata: {}, background: false, archivedAt: null });
+    });
+    expect(await w.run("doer", "start", KEY, "build it")).toMatchObject({ code: 0 });
+    expect([...w.calls(w.homeState, "run"), ...w.calls(w.bState, "run")].filter((c) => c.workspace === id)).toEqual([]);
+    expect(loadState(file).workspaces.find((x) => x.id === id)?.metadata).toEqual(metadata);
+  }));

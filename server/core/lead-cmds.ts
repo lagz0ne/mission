@@ -61,7 +61,7 @@ async function wsOld(c: Ctx, P: PaseoPort, m: Mission): Promise<string> {
     && (w.name === title(m) || (m.s !== "reporter" && w.name === `m: ${m.s}`) || (m.s === "reporter" && w.name === `m: ${m.p} reporter`)));
   if (named) return named.id;
   const own = (await leadsOf(P, m)).find((a) => a.status !== "closed" && a.cwd.replace(/^~/, c.cfg.home) === m.dir)?.workspaceId ?? "";
-  if (own === "" || W.some((w) => w.id === own && farSpace(w))) return "";
+  if (own === "") return "";
   const others = (await P.agents("ls")).filter((a) => a.workspaceId === own && a.status !== "closed" && (a.labels.project !== m.p || a.labels.mission !== m.s));
   return others.length === 0 ? own : "";
 }

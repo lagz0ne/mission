@@ -7,7 +7,7 @@ import { farSpace } from "../../shared/far-lead.ts";
 import { Die } from "./fail.ts";
 import { agentRecords, type Mission } from "./ctx.ts";
 import { text } from "./text.ts";
-import type { PortAgent, PortWorkspace } from "./types.ts";
+import type { PaseoPort, PortAgent, PortWorkspace } from "./types.ts";
 
 /** The rows of "paseo ls -g --label ...": the agents with these labels; the running first, then the idle, then the rest;
  *  in each group the newest first. */
@@ -27,6 +27,27 @@ export const keyOf = operation({
   run: ({ text: t }, { input: m }: Operation.Ctx<unknown>): string => {
     const p = t.get(m, "project"), s = t.get(m, "slug");
     return p && s ? `${t.S(p)}/${t.S(s)}` : "";
+  },
+});
+
+/** Is this workspace on this machine? The port says which daemon holds it: the home or the other Paseo here, not a host. A
+ *  port of one daemon, as a host's own, holds all that it lists. One on a host that went offline since is there still. */
+export const spaceHere = operation({
+  label: "agents.spaceHere",
+  run: async (_, { input: { P, id } }: Operation.Ctx<{ P: Pick<PaseoPort, "workspaceHost">; id: string }>): Promise<boolean> => {
+    if (!P.workspaceHost) return true;
+    try { const at = await P.workspaceHost(id); return at === "home" || at === ""; } catch { return false; }
+  },
+});
+
+/** Of the workspaces that a port listed (W), the ones on this machine. One on a host can have a path of this machine, and no
+ *  tag that says so: a start there that stopped half way, or a folder opened there by hand. */
+export const spacesHere = operation({
+  label: "agents.spacesHere",
+  depends: { spaceHere },
+  run: async (d, { input: { P, W } }: Operation.Ctx<{ P: Pick<PaseoPort, "workspaceHost">; W: readonly PortWorkspace[] }>): Promise<PortWorkspace[]> => {
+    const at = await Promise.all(W.map((w) => d.spaceHere.run({ input: { P, id: w.id } })));
+    return W.filter((_, i) => at[i]);
   },
 });
 
