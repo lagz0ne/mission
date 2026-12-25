@@ -161,11 +161,14 @@ const runner = resource({
  *  root, null when it cannot be read (no such pid, not Linux). A test swaps it. */
 const procs = resource({
   label: "daemon.procs",
-  factory: () => ({
+  depends: { words },
+  factory: ({ words }) => ({
     unitOf: (pid: number): string | null => {
       try { const cg = readFileSync(`/proc/${pid}/cgroup`, "utf8").split("\n").find((l) => l.startsWith("0::")); return cg === undefined ? null : cg.slice(3); }
       catch { return null; }
     },
+    // a process of another user counts: only "no such process" says that it is over
+    alive: (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return words.code(e) !== "ESRCH"; } },
   }),
 });
 
@@ -377,7 +380,7 @@ const installs = operation({
  *  change the config now. carries: there is something to carry. says: a line for the human; with the daemon up once, as SAID keeps. */
 const prepare = operation({
   label: "daemon.prepare",
-  depends: { words, files, runner, homeConfig, carriedConfig, pluginSettings, installs },
+  depends: { words, files, runner, homeConfig, carriedConfig, pluginSettings, installs, procs },
   run: async (d, { input }: Operation.Ctx<{ home: string; server: string; node: string; from: string; have: string; env: Record<string, string>; linked: boolean; up: boolean }>): Promise<{ waits: boolean; carries: boolean; says: string }> => {
     const { home, server, node, have, env } = input, { isObj, code, msg } = d.words, run = d.runner;
     if (have !== PIN) throw new Refused(`the Paseo server in ${server} is ${have || "of no version"}, the command line wants ${PIN}: ${d.words.hint(server)}`);
@@ -440,9 +443,11 @@ const prepare = operation({
     mkdirSync(home, { recursive: true, mode: 0o700 });
     chmodSync(home, 0o700);
     d.files.put(home, MARK, "This folder is the Paseo home of mission daemon.\n");
-    // what a start killed half-way left (a check folder holds logins)
-    for (const n of readdirSync(home)) if (/^\.(config-check|plugin-settings|plugin-settings-old|carried-plugins)\.\d+$|^\.(config\.json|\.carried-accounts|\.carried-plugin-settings|\.accounts-said)\.\d+\.tmp$/.test(n)) d.files.drop(join(home, n), true);
-    rmSync(join(home, SAID), { force: true });
+    // what a start killed half-way left (a check folder holds logins). Not the copy that another start makes now: it would go into its place
+    // with parts missing, and no later start looks into it
+    const busy = (n: string): boolean => { const pid = Number(n.match(/^\.carried-plugins\.(\d+)$/)?.[1] ?? 0); return pid !== 0 && pid !== process.pid && d.procs.alive(pid); };
+    for (const n of readdirSync(home)) if (!busy(n) && /^\.(config-check|plugin-settings|plugin-settings-old|carried-plugins)\.\d+$|^\.(config\.json|\.carried-accounts|\.carried-plugin-settings|\.accounts-said)\.\d+\.tmp$/.test(n)) d.files.drop(join(home, n), true);
+    d.files.drop(join(home, SAID));
     // a config that is there is the user's: keep it, but only with the socket of this home (else TCP)
     const ownSocket = (): void => {
       let listen: unknown;

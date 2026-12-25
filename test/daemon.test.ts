@@ -26,6 +26,8 @@ const nodeOk = (version: string) => through(daemonTool.nodeOk, version);
 /** the real runner */
 const runNode: Runner = async (...a) => { const s = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), daemonTool] }).ready; try { return await s.resolve(daemonTool.runner)(...a); } finally { await s.close(); } };
 
+/** a process id that Linux gives nobody: over its highest one */
+const NOBODY = 2 ** 22 + 1;
 const world = (version = PIN) => {
   const d = mkdtempSync(join(tmpdir(), "mission-daemon-"));
   const server = join(d, "server"), root = join(server, "node_modules", "@getpaseo", "server");
@@ -175,7 +177,7 @@ describe("mission daemon", () => {
     const IN = "/user.slice/user-1000.slice/user@1000.service/mission.slice/mission-daemon.slice/mission-daemon-1.scope";
     const go = async (argv: string[], b: ReturnType<typeof box>, where: DaemonWhere, cg: string | null) => {
       const { o, io: i } = io();
-      const s = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), daemonTool], presets: [preset(daemonTool.io, () => i), preset(daemonTool.runner, () => b.run), preset(daemonTool.procs, () => ({ unitOf: () => cg }))] }).ready;
+      const s = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), daemonTool], presets: [preset(daemonTool.io, () => i), preset(daemonTool.runner, () => b.run), preset(daemonTool.procs, () => ({ unitOf: () => cg, alive: () => false }))] }).ready;
       try { return { code: await s.run(daemonTool.cmd, { input: { argv, where, env: {} } }), ...o }; } finally { await s.close(); }
     };
     // the start runs inside systemd-run --scope, in the slice, under a scope name of its own, with the same Node and words
@@ -731,7 +733,7 @@ describe("mission daemon", () => {
     mkdirSync(join(dir, "checkout", "shut"), { recursive: true }); writeFileSync(join(dir, "checkout", "a.js"), "a"); writeFileSync(join(dir, "checkout", "shut", "b.js"), "b");
     p.config({ plugins: { genui: entry } });
     // half a copy of a start that was killed
-    mkdirSync(join(p.w.home, ".carried-plugins.1", "checkout"), { recursive: true }); writeFileSync(join(p.w.home, MARK), "");
+    mkdirSync(join(p.w.home, ".carried-plugins." + NOBODY, "checkout"), { recursive: true }); writeFileSync(join(p.w.home, MARK), "");
     chmodSync(join(dir, "checkout", "shut"), 0);
     let said = "";
     try { said = await p.start(); } finally { chmodSync(join(dir, "checkout", "shut"), 0o700); }
@@ -746,7 +748,7 @@ describe("mission daemon", () => {
     const put = (v: string) => { const dir = join(p.from, "plugins", "genui", v); mkdirSync(join(dir, "shut"), { recursive: true }); writeFileSync(join(dir, "shut", "a.js"), v); p.config({ plugins: { genui: { source: "directory", path: dir, enabled: true } } }); };
     put(id); p.set(p.from, "a/x.json", "live");
     await p.start();
-    const shut = [join(copies, "genui", id, "shut"), join(p.w.home, ".carried-plugins.1", "shut")];
+    const shut = [join(copies, "genui", id, "shut"), join(p.w.home, ".carried-plugins." + NOBODY, "shut")];
     mkdirSync(shut[1]!, { recursive: true }); writeFileSync(join(shut[1]!, "b.js"), "b");
     for (const d of shut) chmodSync(d, 0o555);
     try {
@@ -805,11 +807,28 @@ describe("mission daemon", () => {
     p.config({ plugins: { genui: { source: "directory", path: dir, enabled: true } } });
     // the other start's copy comes while this one copies: this one's rename finds it there
     const other = join(p.w.home, "..", "other"), beside = join(p.w.home, ".carried-plugins." + process.pid); cpSync(dir, other, { recursive: true });
-    const ended = new Promise((ok) => { spawn("sh", ["-c", 'while [ ! -d "$1" ]; do :; done; mkdir -p "${3%/*}"; mv "$2" "$3"', "sh", beside, other, copy]).once("exit", ok); });
-    const said = await p.start();
-    expect(await ended).toBe(0);
+    const by = spawn("sh", ["-c", 'while [ ! -d "$1" ]; do :; done; mkdir -p "${3%/*}"; mv "$2" "$3"', "sh", beside, other, copy]), ended = new Promise((ok) => { by.once("exit", ok); });
+    let said = "";
+    // a start that fails before its copy must not leave it running
+    try { said = await p.start(); expect(await ended).toBe(0); } finally { by.kill("SIGKILL"); }
     expect(said).toBe("daemon: started · pid 1 · /s\n");
     expect([p.plugins().genui.path, readdirSync(copy).length, existsSync(beside)]).toEqual([copy, 3000, false]);
+  });
+  test("the copy that another start makes now stays; the one of a start that is over goes", async () => {
+    const p = pair(), of = (pid: number) => join(p.w.home, ".carried-plugins." + pid), other = spawn("sleep", ["60"]);
+    try {
+      const pids = [other.pid!, 1, NOBODY, process.pid];
+      for (const pid of pids) { mkdirSync(of(pid), { recursive: true }); writeFileSync(join(of(pid), "a.js"), "a"); }
+      writeFileSync(join(p.w.home, MARK), "");
+      await p.start();
+      // process 1 is another user's: it lives too
+      expect(pids.map((pid) => existsSync(join(of(pid), "a.js")))).toEqual([true, true, false, false]);
+      const over = new Promise((ok) => { other.once("exit", ok); });
+      other.kill("SIGKILL");
+      await over;
+      await p.start();
+      expect(existsSync(of(other.pid!))).toBe(false);
+    } finally { other.kill("SIGKILL"); }
   });
   test("a linked host: a start touches no plugin setting and no plugin path, whatever the Paseo beside it has", async () => {
     const p = pair(), id = "5c2e8bff-263f-46f3-8422-1fcfb53c08f5", dir = join(p.from, "plugins", "genui", id);
