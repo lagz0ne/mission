@@ -45,9 +45,14 @@ test("heartbeats, retired agents, leads, the human's own chats, a project's chat
   expect([has(two.get(KEY)!)[1], has(two.get("app/two")!)[1]]).toEqual([[], [X]]);
 });
 
-test("a chat that a lead started for the human is counted, not hidden; one that works for the mission by its labels is a stray", () => {
-  const rows = [lead(), doer(D1), child(X, LEAD, { labels: { for: "human" } }), child(Y, LEAD, { labels: { for: "human", project: "app", mission: "one" } }), row(Z, { labels: { for: "human" } })];
-  expect(has(see(rows))).toEqual([[D1], [Y], [X]]);
+test("a chat that a lead started for the human is counted, not hidden, also with the mission's labels; one with a birth tag of the mission is a stray", () => {
+  const both = { for: "human", project: "app", mission: "one" }, chats = [child(X, LEAD, { labels: { for: "human" } }), child(Y, LEAD, { labels: both }), row(Z, { labels: { for: "human" } })];
+  const rows = [lead(), doer(D1), ...chats, child("born", LEAD, { labels: both, metadata: { mission: { key: KEY, role: "doer" } } })];
+  expect(has(see(rows))).toEqual([[D1], ["born"], [X, Y]]);
+  expect([Y, "born"].map((i) => judged(rows, KEY, held(), i, []))).toEqual(["chat", "stray"]);
+  // what it starts is the human's too, but for one that names the mission; a place goes before the label
+  expect(has(see([...rows, child("kid", Y), child("says", Y, { labels: { project: "app", mission: "one" } })]))).toEqual([[D1], ["born", "says"], [X, Y, "kid"]]);
+  expect(has(see([lead(), doer(D1, { labels: { ...both, role: "doer" }, metadata: {} }), child(X, D1)]))).toEqual([[D1], [X], []]);
 });
 
 test("who holds a place: by the file; with no file the doers of before it, by labels, tag or the page; a grant; the first doer while it is made", () => {

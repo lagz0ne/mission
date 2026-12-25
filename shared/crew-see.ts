@@ -35,7 +35,8 @@ function hides(rows: readonly Row[], held: ReadonlyMap<string, Held>, a: Row): b
 }
 
 /** Who holds a place, who works without one, and which chats a mission's agents started for the human, by mission. What such a chat
- *  started is the human's too, but for one that names a mission itself. held: the
+ *  started is the human's too, but for one that names a mission itself. On one agent the birth tag, which only Mission writes, goes before
+ *  "for: human", and that before the labels: a chat that carries only the mission's labels is the human's. held: the
  *  missions with a ledger here; an agent of any other is another controller's. before: the strays of the last look, by id: one
  *  whose parent is gone since is still a stray, and only such a one counts while it is at rest. */
 export function sightOf(rows: readonly Row[], held: ReadonlyMap<string, Held>, before: ReadonlyMap<string, string> = new Map()): Map<string, Sight> {
@@ -45,9 +46,9 @@ export function sightOf(rows: readonly Row[], held: ReadonlyMap<string, Held>, b
     let at: Row | undefined = a, human = false;
     for (let i = 0; at !== undefined && i <= STEPS; i++) {
       const key: string = holds.get(at.id) ?? ownKey(at);
+      if (at.labels?.for === "human" && !holds.has(at.id) && bornAs(at).key === undefined) human = true;
       // a project's chat (mission "reporter") has no ledger, so what it starts is the human's
       if (key !== "") return { key: held.has(key) ? key : "", human };
-      if (at.labels?.for === "human") human = true;
       at = byId.get(parentOf(at));
     }
     return { key: before.get(a.id) ?? "", human };
