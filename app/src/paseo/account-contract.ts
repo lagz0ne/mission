@@ -248,6 +248,8 @@ export type LoginPlace = {
   enabled: boolean;
   /** false: Paseo says its sign-in expired or was refused; null: Mission cannot tell */
   signedIn: boolean | null;
+  /** when Paseo's usage read said so; left out when signedIn is null */
+  signedAt?: string;
   /** mission leads on it */
   leads: number;
   /** other agents on it */

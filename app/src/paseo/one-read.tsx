@@ -26,6 +26,52 @@ const backAt = new Intl.DateTimeFormat("en-US", {
   hourCycle: "h23",
 });
 
+/** An age in words, and what keeps it true while the page stays open. */
+const ages = resource({
+  label: "accounts.ages",
+  factory: () => ({
+    ago: (read: number, now: number) => {
+      const minutes = Math.floor((now - read) / 60_000);
+      if (minutes < 0) return "";
+      return minutes < 1
+        ? "just now"
+        : minutes < 60
+          ? minutes + " min ago"
+          : minutes < 2880
+            ? Math.round(minutes / 60) + " h ago"
+            : Math.round(minutes / 1440) + " d ago";
+    },
+    /** Runs `tick` now, each minute, and when the tab shows again; returns what ends it. */
+    each: (tick: () => void) => {
+      tick();
+      const timer = setInterval(tick, 60_000);
+      document.addEventListener("visibilitychange", tick);
+      return () => {
+        clearInterval(timer);
+        document.removeEventListener("visibilitychange", tick);
+      };
+    },
+  }),
+});
+
+/** " · 5 min ago": how long ago something was read, after its word; nothing when the time is not known. */
+export function Ago({ at }: { at: number }) {
+  const { ago, each } = useResource(ages);
+  return Number.isFinite(at) ? (
+    <span
+      key={at}
+      ref={(box) => {
+        if (!box) return;
+
+        return each(() => {
+          const age = ago(at, Date.now());
+          box.textContent = age && " · " + age;
+        });
+      }}
+    />
+  ) : null;
+}
+
 // Age in place like the sample, even when the tab was left open. A reset
 // without another observation never makes the balance look freshly measured.
 export function Reading({
@@ -40,6 +86,7 @@ export function Reading({
 }) {
   const { left, at, resetsAt, failed, missed } = room;
   const read = Date.parse(at);
+  const { ago, each } = useResource(ages);
   const timestamp = useRef<HTMLSpanElement>(null);
   const issue = () => {
     if (!failed) return null;
@@ -75,17 +122,6 @@ export function Reading({
             if (!node || left === null || !Number.isFinite(read)) return;
             if (!number) return;
 
-            const age = (now: number) => {
-              const minutes = Math.floor((now - read) / 60_000);
-              if (minutes < 0) return "";
-              return minutes < 1
-                ? "just now"
-                : minutes < 60
-                  ? minutes + " min ago"
-                  : minutes < 2880
-                    ? Math.round(minutes / 60) + " h ago"
-                    : Math.round(minutes / 1440) + " d ago";
-            };
             // out or under 10%: when it comes back, in place of the reading's age
             const back = (now: number) => {
               const at = Date.parse(resetsAt);
@@ -95,7 +131,7 @@ export function Reading({
               const now = Date.now();
               const minutes = Math.floor((now - read) / 60_000);
 
-              const when = why ? age(now) : back(now) || age(now);
+              const when = why ? ago(read, now) : back(now) || ago(read, now);
               node.textContent = [where, when, why].filter(Boolean).join(" · ");
               number.textContent = minutes < 0 ? "Not known" : Math.round(left) + "% left";
               const old = Boolean(failed ?? missed) || minutes >= 60 || Date.parse(resetsAt) <= now;
@@ -105,13 +141,7 @@ export function Reading({
               number.nextElementSibling?.classList.toggle("opacity-60", old);
             };
 
-            tick();
-            const timer = setInterval(tick, 60_000);
-            document.addEventListener("visibilitychange", tick);
-            return () => {
-              clearInterval(timer);
-              document.removeEventListener("visibilitychange", tick);
-            };
+            return each(tick);
           }}
         >
           {problem ? "" : "Not known"}

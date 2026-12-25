@@ -545,12 +545,24 @@ type ServerFacts = Pick<Inventory, "book" | "config" | "agents"> & {
   asked: Asked;
 };
 
+/** Whether a place is signed in, and when its usage report said so. */
+const signedPlace = operation({
+  label: "paseo.accounts.book.signedPlace",
+  run: (
+    _,
+    {
+      input: { signedIn, report },
+    }: { input: { signedIn: boolean | null; report?: Report | undefined } },
+  ): Pick<LoginPlace, "signedIn" | "signedAt"> =>
+    signedIn === null || !report ? { signedIn } : { signedIn, signedAt: report.fetchedAt },
+});
+
 /** One profile of a server, as a place of the login it signs in as, for one of the two books. */
 const placedOf = operation({
   label: "paseo.accounts.book.placed",
-  depends: { loginOf, roomOf, displayIdentity, env: daemonEnv },
+  depends: { loginOf, roomOf, displayIdentity, signed: signedPlace, env: daemonEnv },
   run: async (
-    { loginOf, roomOf, displayIdentity, env },
+    { loginOf, roomOf, displayIdentity, signed, env },
     {
       input: { facts, entry, management },
       clock,
@@ -583,7 +595,8 @@ const placedOf = operation({
     const identity = () => {
       if (!measured) return {};
       const profile =
-        config.providers?.[entry.id]?.label?.trim() || (entry.label !== entry.id ? entry.label : "");
+        config.providers?.[entry.id]?.label?.trim() ||
+        (entry.label !== entry.id ? entry.label : "");
       const label = () => ("email" in who ? who.email : who.report?.account?.label);
       return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
     };
@@ -593,7 +606,7 @@ const placedOf = operation({
       serverName: facts.name,
       provider: entry.id,
       enabled: entry.enabled,
-      signedIn: who.signedIn,
+      ...signed.run({ input: who }),
       leads: entry.leads.length,
       ...identity(),
       chats: on.filter((one) => one.labels?.role !== "lead").length,
@@ -675,7 +688,9 @@ export const serverLogins = operation({
     const home = input.server === undefined;
     const facts = { book, config, agents, home, name, seenAt, seenSeq, saved, asked };
     const rows = (management: boolean) =>
-      Promise.all(book.entries.map((entry) => placedOf.run({ input: { facts, entry, management } })));
+      Promise.all(
+        book.entries.map((entry) => placedOf.run({ input: { facts, entry, management } })),
+      );
 
     // the two books differ only with the one-place page on
     const managed = rows(true);
@@ -1173,7 +1188,9 @@ const withSilent = operation({
   label: "paseo.accounts.book.silent",
   run: (
     _,
-    { input: { logins, silent } }: { input: { logins: Login[]; silent: ReadonlyMap<string, string> } },
+    {
+      input: { logins, silent },
+    }: { input: { logins: Login[]; silent: ReadonlyMap<string, string> } },
   ): Login[] =>
     logins.map((login) => {
       const { room, places } = login;
@@ -1208,7 +1225,10 @@ const goneFrom = operation({
 /** The rows of the servers, for the list or for Harnesses; one from an earlier read says when it was. */
 const rowsIn = operation({
   label: "paseo.accounts.book.rows",
-  run: (_, { input: { servers, management } }: { input: Pick<BookFrom, "servers" | "management"> }) =>
+  run: (
+    _,
+    { input: { servers, management } }: { input: Pick<BookFrom, "servers" | "management"> },
+  ) =>
     servers.flatMap(({ read, old }) => {
       const own = (management ? read?.managed : read?.list) ?? [];
       return old ? own.map((one) => ({ ...one, place: { ...one.place, old: one.seenAt } })) : own;
@@ -1224,9 +1244,7 @@ const signedIn = operation({
         !measured ||
         one.kind !== "subscription" ||
         one.room.source === "usage" ||
-        one.places.some(
-          (place) => place.signInLabel || place.signedIn !== null || place.check?.ok,
-        ),
+        one.places.some((place) => place.signInLabel || place.signedIn !== null || place.check?.ok),
     ),
 });
 

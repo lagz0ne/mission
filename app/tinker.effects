@@ -94,6 +94,8 @@ accounts.move.one value writes{}
 accounts.move.switch value writes{}
 accounts.move.verify value writes{}
 accounts.old.load read writes{accounts.old.book}
+accounts.one.signs value writes{}
+accounts.one.signs.probe value writes{}
 accounts.pair value writes{}
 accounts.plan.alive value writes{}
 accounts.plan.picks value writes{}
@@ -381,6 +383,7 @@ paseo.accounts.book.seenWrite value writes{}
 paseo.accounts.book.server value writes{}
 paseo.accounts.book.servers value writes{}
 paseo.accounts.book.signed value writes{}
+paseo.accounts.book.signedPlace value writes{}
 paseo.accounts.book.silent value writes{}
 paseo.accounts.book.status value writes{}
 paseo.accounts.book.subscription subscription writes{}

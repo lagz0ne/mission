@@ -5,7 +5,6 @@ import {
   type BookFrom,
   bookOf,
   directorySaid,
-  type Placed,
   type Seen,
   seenFile,
   seenRead,
@@ -61,6 +60,7 @@ const rowKept = z.object({
     provider: z.string(),
     enabled: z.boolean(),
     signedIn: z.nullable(z.boolean()),
+    signedAt: z.optional(z.string()),
     leads: z.number(),
     chats: z.number(),
     signInLabel: z.optional(z.string()),
@@ -332,7 +332,17 @@ const seenNow = operation({
 /** Asks every server together; each answer is kept, and told to all who look, as it comes. */
 const askAll = operation({
   label: "paseo.accounts.live.ask",
-  depends: { live: accountsLive, link, targetsOf, timedLogins, seenFile, seenRead, seenWrite, keptOnce, seenNow },
+  depends: {
+    live: accountsLive,
+    link,
+    targetsOf,
+    timedLogins,
+    seenFile,
+    seenRead,
+    seenWrite,
+    keptOnce,
+    seenNow,
+  },
   run: async (d, { input: scan }: { input: Scan }) => {
     const path = d.seenFile.run();
     const [before, directory] = await Promise.all([
