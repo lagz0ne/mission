@@ -10,9 +10,10 @@ const running: ChildProcess[] = [];
 afterEach(() => { for (const p of running.splice(0)) p.kill("SIGKILL"); });
 const freePort = (): Promise<number> => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const a = s.address(); s.close(() => ok(a !== null && typeof a === "object" ? a.port : 0)); }); });
 
-/** kill: what the host does on a kill of a terminal: end it, end it late and say yes at once, say it could not, or break. */
-function host(o: { kill?: "end" | "late" | "no" | "breaks"; lists?: boolean } = {}) {
-  const spaces: { id: string; key: string; path: string; title: string; archived: boolean }[] = [], agents: { id: string; workspaceId: string }[] = [], asked: string[] = [], terms = new Map<string, { id: string; name: string; workspaceId: string; cwd: string; p: ChildProcess }>();
+/** kill: what the host does on a kill of a terminal: end it, end it late and say yes at once, say it could not, or break. lists: false:
+ *  the list of terminals breaks; "empty": it fails and says there are none, as Paseo 0.21 does. */
+function host(o: { kill?: "end" | "late" | "no" | "breaks"; lists?: boolean | "empty" } = {}) {
+  const spaces: { id: string; key: string; path: string; title: string; archived: boolean; kind?: string }[] = [], agents: { id: string; workspaceId: string }[] = [], asked: string[] = [], terms = new Map<string, { id: string; name: string; workspaceId: string; cwd: string; p: ChildProcess }>();
   const outs = new Map<string, string>(), killed: string[] = [];
   let n = 0;
   const rc = {
@@ -21,17 +22,26 @@ function host(o: { kill?: "end" | "late" | "no" | "breaks"; lists?: boolean } = 
       if (!spaces.includes(has)) spaces.push(has);
       return { workspace: { id: has.id, background: true, metadata: { "mission.internal": "broker" }, ...(has.archived ? { archivingAt: "2026-12-25T00:00:00Z" } : {}) } };
     },
-    // the archived ones are in no list; at most 200 on a page
-    fetchWorkspaces: async (x: { page: { limit: number; cursor?: string } }) => {
+    // the archived ones are in no list, and the background ones only when asked for; at most 200 on a page
+    fetchWorkspaces: async (x: { filter?: { includeBackground?: boolean; query?: string }; page: { limit: number; cursor?: string } }) => {
       asked.push("workspaces");
-      const rows = spaces.filter((s) => !s.archived), from = Number(x.page.cursor ?? 0), to = from + x.page.limit;
-      return { entries: rows.slice(from, to).map((s) => ({ id: s.id, background: true, title: s.title, name: s.title, workspaceDirectory: s.path, archivingAt: null, createdAt: String(spaces.indexOf(s)).padStart(5, "0") })), pageInfo: { nextCursor: to < rows.length ? String(to) : null } };
+      const rows = spaces.filter((s) => !s.archived && x.filter?.includeBackground === true && s.title.includes(x.filter.query ?? "")), from = Number(x.page.cursor ?? 0), to = from + x.page.limit;
+      return { entries: rows.slice(from, to).map((s) => ({ id: s.id, background: true, title: s.title, name: s.title, workspaceDirectory: s.path, workspaceKind: s.kind ?? "directory", archivingAt: null, createdAt: String(spaces.indexOf(s)).padStart(5, "0") })), pageInfo: { nextCursor: to < rows.length ? String(to) : null } };
     },
-    fetchAgents: async () => { asked.push("agents"); return { entries: agents.map((agent) => ({ agent })), pageInfo: { nextCursor: null } }; },
-    archiveWorkspace: async (id: string) => { const s = spaces.find((x) => x.id === id)!; s.archived = true; return { archivedAt: "2026-12-25T00:00:00Z", error: null }; },
+    fetchAgents: async (x: { filter?: { includeBackground?: boolean; workspaceId?: string } }) => {
+      asked.push("agents");
+      return { entries: agents.filter((a) => x.filter?.includeBackground === true && (x.filter.workspaceId === undefined || a.workspaceId === x.filter.workspaceId)).map((agent) => ({ agent })), pageInfo: { nextCursor: null } };
+    },
+    // as Paseo: the terminals and the agents in it end with it
+    archiveWorkspace: async (id: string) => {
+      const s = spaces.find((x) => x.id === id)!; s.archived = true;
+      for (const t of terms.values()) if (t.workspaceId === id) t.p.kill();
+      for (let i = agents.length - 1; i >= 0; i--) if (agents[i]!.workspaceId === id) agents.splice(i, 1); return { archivedAt: "2026-12-25T00:00:00Z", error: null }; },
     // as Paseo 0.21 and 0.22 list them: of one workspace when it is named, else of a folder, else all
     listTerminals: async (cwd?: string, _id?: string, more?: { workspaceId?: string }) => {
+      asked.push("terminals");
       if (o.lists === false) throw new Error("no answer");
+      if (o.lists === "empty") return { terminals: [] };
       return { terminals: [...terms.values()].filter((t) => (more?.workspaceId !== undefined ? t.workspaceId === more.workspaceId : cwd === undefined || t.cwd === cwd)).map(({ p: _p, ...t }) => t) };
     },
     createTerminal: async (cwd: string, name: string, _id: undefined, x: { workspaceId: string; command: string; args: string[] }) => {
@@ -64,7 +74,10 @@ function host(o: { kill?: "end" | "late" | "no" | "breaks"; lists?: boolean } = 
     const b = await startBroker(rc, { cwd, leadPort, secret: crypto.randomUUID() + crypto.randomUUID(), say: (l) => said.push(l) });
     return { b, said, ms: Date.now() - at };
   };
-  return { rc, spaces, terms, killed, start, agents, asked };
+  const ws = async (key: string, path = "/clone", title = "mission broker") => (await rc.createWorkspace({ source: { path }, title, idempotencyKey: key })).workspace.id;
+  const shell = async (workspaceId: string, name: string, cwd = "/clone") => (await rc.createTerminal(cwd, name, undefined, { workspaceId, command: "sleep", args: ["60"] })).terminal!.id;
+  const live = () => spaces.filter((s) => !s.archived).map((s) => s.id);
+  return { rc, o, spaces, terms, killed, start, agents, asked, ws, shell, live };
 }
 
 test("the first workspace was archived, so each start makes a new one: the old broker is ended all the same, and the new one has its port", async () => {
@@ -81,47 +94,108 @@ test("the first workspace was archived, so each start makes a new one: the old b
   expect([h.terms.size, h.spaces.length]).toEqual([1, 2]);
 }, 30_000);
 
-test("the workspaces that earlier starts left are archived, each list asked once; one in use, one of another folder and one of the human stay", async () => {
+test("the workspaces that earlier starts left are archived, 20 at a start; one in use, one of another folder and one of the human stay", async () => {
   const h = host(), port = await freePort(), said: string[] = [];
-  const ws = async (key: string, path = "/clone", title = "mission broker") => (await h.rc.createWorkspace({ source: { path }, title, idempotencyKey: key })).workspace.id;
+  const { ws } = h;
   await ws("mission-broker:/clone"); h.spaces[0]!.archived = true;
   const kept = await ws("k"), shell = await ws("shell"), agent = await ws("agent"), other = await ws("other", "/other"), human = await ws("human", "/clone", "mission broker notes");
-  for (let i = 0; i < 1000; i++) await ws("old" + i);
-  await h.rc.createTerminal("/clone", "my shell", undefined, { workspaceId: shell, command: "sleep", args: ["60"] });
+  for (let i = 0; i < 230; i++) await ws("old" + i);
+  await h.shell(shell, "my shell");
   h.agents.push({ id: "a1", workspaceId: agent });
   const { b } = await h.start(port);
-  expect([b.workspaceId, h.asked.length]).toEqual([kept, 6]);
-  h.asked.length = 0;
+  // the terminals once, for the old brokers, and two pages of workspaces
+  expect([b.workspaceId, h.asked]).toEqual([kept, ["terminals", "workspaces", "workspaces"]]);
   // it ends with the round
   let left = 10;
-  const tidy = (on: () => boolean) => tidyBrokerSpaces(h.rc, { cwd: "/clone", keep: b.workspaceId, on, say: (l) => said.push(l) });
+  const tidy = (on: () => boolean) => tidyBrokerSpaces(h.rc, { cwd: "/clone", keep: b.workspaceId, terminal: b.terminalId, on, say: (l) => said.push(l) });
   await tidy(() => left-- > 0);
-  expect(h.spaces.filter((s) => !s.archived).length).toBe(1005 - 9);
+  expect(h.live().length).toBe(235 - 9);
   await tidy(() => true);
-  expect(h.spaces.filter((s) => !s.archived).map((s) => s.id)).toEqual([kept, shell, agent, other, human]);
-  expect(said).toEqual(["old broker workspaces: 9 archived", "old broker workspaces: 991 archived"]);
-  expect(h.asked.filter((x) => x === "agents").length).toBe(2);
+  expect(h.live().length).toBe(235 - 29);
+  // what is left counts the two in use
+  expect(said).toEqual(["old broker workspaces: 9 archived, 223 left", "old broker workspaces: 20 archived, 203 left"]);
+  for (let i = 0; i < 11; i++) await tidy(() => true);
+  expect(h.live()).toEqual([kept, shell, agent, other, human]);
+  expect([said.length, said.at(-1)]).toEqual([13, "old broker workspaces: 1 archived, 2 left"]);
   await tidy(() => true);
-  expect(said.length).toBe(2);
+  expect(said.length).toBe(13);
   // what fails is said, and stops nothing
   const bad = await ws("bad"), good = await ws("good");
   const real = h.rc.archiveWorkspace;
   h.rc.archiveWorkspace = async (id) => { if (id === bad) throw new Error("no answer"); return real(id); };
   await tidy(() => true);
-  expect([said.at(-1), h.spaces.find((s) => s.id === good)!.archived]).toEqual(["old broker workspaces: 1 archived, 1 not (no answer)", true]);
+  expect([said.at(-1), h.spaces.find((s) => s.id === good)!.archived]).toEqual(["old broker workspaces: 1 archived, 1 not (no answer), 3 left", true]);
   h.rc.fetchWorkspaces = async () => { throw new Error("the link went away"); };
   await tidy(() => true);
   expect(said.at(-1)).toBe("old broker workspaces: not tidied (the link went away)");
 }, 30_000);
 
+test("a terminal whose name only holds the broker's is a person's: a start does not end it, and its workspace stays", async () => {
+  const h = host(), port = await freePort(), said: string[] = [];
+  const kept = await h.ws("mission-broker:/clone"), one = await h.ws("one"), old = await h.ws("old"), empty = await h.ws("empty");
+  const logs = await h.shell(kept, "tail mission broker log"), more = await h.shell(one, "mission broker 2");
+  // a broker that home left in an old workspace is ended, so that one is free
+  const left = await h.shell(old, "mission broker");
+  const { b } = await h.start(port);
+  expect([h.killed, [...h.terms.keys()]]).toEqual([[left], [logs, more, b.terminalId]]);
+  await tidyBrokerSpaces(h.rc, { cwd: "/clone", keep: b.workspaceId, terminal: b.terminalId, on: () => true, say: (l) => said.push(l) });
+  expect([h.live(), h.terms.has(logs), h.terms.has(more), h.spaces.find((s) => s.id === empty)!.archived, said]).toEqual([[kept, one], true, true, true, ["old broker workspaces: 2 archived, 1 left"]]);
+}, 30_000);
+
+test("a list of terminals that fails with an empty one archives nothing, at the start of the round and in it", async () => {
+  const h = host(), port = await freePort(), said: string[] = [];
+  const kept = await h.ws("mission-broker:/clone"), rest = [await h.ws("a"), await h.ws("b"), await h.ws("c")];
+  const mine = await h.shell(rest[1]!, "my shell");
+  const { b } = await h.start(port);
+  const tidy = () => tidyBrokerSpaces(h.rc, { cwd: "/clone", keep: b.workspaceId, terminal: b.terminalId, on: () => true, say: (l) => said.push(l) });
+  h.o.lists = "empty";
+  await tidy();
+  expect([h.live(), said]).toEqual([[kept, ...rest], ["old broker workspaces: not tidied (the host's list of terminals has not the broker's own)"]]);
+  // it fails after the first archive
+  h.o.lists = true;
+  const real = h.rc.archiveWorkspace;
+  h.rc.archiveWorkspace = async (id) => { h.o.lists = "empty"; return real(id); };
+  await tidy();
+  expect([h.live(), said.at(-1), h.terms.has(mine)]).toEqual([[kept, rest[1]!, rest[2]!], "old broker workspaces: 1 archived, 2 left; stopped (the host's list of terminals has not the broker's own)", true]);
+  // a list of agents that fails is an error: nothing is archived
+  h.o.lists = true;
+  h.rc.fetchAgents = async () => { throw new Error("fetch_agents_failed"); };
+  await tidy();
+  expect([h.live().length, said.at(-1)]).toEqual([3, "old broker workspaces: not tidied (fetch_agents_failed)"]);
+}, 30_000);
+
+test("what a person opens in an old workspace while the round runs stays: the lists are read again before each archive", async () => {
+  const h = host(), port = await freePort(), said: string[] = [];
+  const kept = await h.ws("mission-broker:/clone"), first = await h.ws("first"), term = await h.ws("term"), agent = await h.ws("agent"), last = await h.ws("last");
+  const { b } = await h.start(port);
+  const real = h.rc.archiveWorkspace;
+  let mine = "";
+  h.rc.archiveWorkspace = async (id) => {
+    if (id === first) { mine = await h.shell(term, "my shell", "/clone/sub"); h.agents.push({ id: "a1", workspaceId: agent }); }
+    return real(id);
+  };
+  await tidyBrokerSpaces(h.rc, { cwd: "/clone", keep: b.workspaceId, terminal: b.terminalId, on: () => true, say: (l) => said.push(l) });
+  expect([h.live(), h.terms.has(mine), h.agents.length, h.spaces.find((s) => s.id === last)!.archived]).toEqual([[kept, term, agent], true, 1, true]);
+  expect(said).toEqual(["old broker workspaces: 2 archived, 2 left"]);
+}, 30_000);
+
+test("a folder that is a git worktree: its workspaces are left alone, since an archive there runs the project's teardown", async () => {
+  const h = host(), port = await freePort(), said: string[] = [];
+  const kept = await h.ws("mission-broker:/clone"), old = await h.ws("old");
+  for (const s of h.spaces) s.kind = "worktree";
+  const { b } = await h.start(port);
+  await tidyBrokerSpaces(h.rc, { cwd: "/clone", keep: b.workspaceId, terminal: b.terminalId, on: () => true, say: (l) => said.push(l) });
+  expect([b.workspaceId, h.live(), said]).toEqual([kept, [kept, old], []]);
+}, 30_000);
+
 test("the first workspace is there: the old broker is ended; a broker of another folder, and any other terminal, stays", async () => {
   const h = host(), port = await freePort(), other = await freePort();
   await h.start(port); await h.start(other, "/other");
-  const shell = await h.rc.createTerminal("/clone", "my shell", undefined, { workspaceId: h.spaces[0]!.id, command: "sleep", args: ["60"] });
+  const shell = await h.shell(h.spaces[0]!.id, "my shell");
   const two = await h.start(port);
   expect(two.b.leadPort).toBe(port);
   expect([...h.terms.values()].map((t) => [t.cwd, t.name]).sort()).toEqual([["/clone", "mission broker"], ["/clone", "my shell"], ["/other", "mission broker"]]);
-  expect(h.terms.has(shell.terminal!.id)).toBe(true);
+  expect(h.terms.has(shell)).toBe(true);
 }, 30_000);
 
 test("a kill that is answered before the old one is gone: the new broker waits for the port", async () => {
