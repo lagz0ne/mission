@@ -14,6 +14,7 @@ import { runCli } from "../../server/core/cli.ts";
 import { loadConfig } from "../../server/core/config.ts";
 import type { PaseoPort, PortAgent } from "../../server/core/port.ts";
 import { disk } from "../../server/disk.ts";
+import { startPlugin } from "../../server/plugin.ts";
 import type { Place } from "../../shared/crew.ts";
 import type { Creation } from "../../shared/home-launch.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -43,9 +44,9 @@ function world() {
     ({ id, title: null, status: "idle", labels, metadata, workspaceId, cwd: proj, createdAt: "2026-12-22T00:00:00Z", background: false, model: "m0", mode: "auto", thinking: "high" });
   const agents = [ag(LEAD, { project: "proj", mission: "two", role: "lead" }, { mission: { key: KEY } }, null)], creations = new Map<string, Creation>();
   const spaces = [{ id: "ws-two", name: "m: " + KEY, dir: proj, createdAt: "2026-12-01T00:00:00Z", metadata: { mission: { key: KEY, project: "proj", slug: "two" } }, background: false }];
-  const w = { how: "ok" as "ok" | "lost reply" | "lost request", list: true, sent: 0 };
+  const w = { how: "ok" as "ok" | "lost reply" | "lost request", list: true, sent: 0, then: undefined as (() => void) | undefined };
   const port = {
-    providerBases: async () => ({}), schedules: async () => [], workspaces: async () => spaces, startsOnce: async () => true,
+    providerBases: async () => ({}), schedules: async () => [], workspaces: async () => { const then = w.then; w.then = undefined; then?.(); return spaces; }, startsOnce: async () => true,
     agents: async () => { if (!w.list) throw new Error("the list did not come"); return agents.filter((a) => a.status !== "archived"); },
     creation: async (key: string) => creations.get(key) ?? null,
     run: async (r: Parameters<PaseoPort["run"]>[0]) => {
@@ -81,7 +82,18 @@ function world() {
   const book = join(ledgers, "proj", ".two.crew"), places = (): Place[] => (existsSync(book) ? JSON.parse(readFileSync(book, "utf8")).places : []);
   /** what was said, with the ids that differ from world to world out */
   const same = (r: Said): Said => { const t = (x: string): string => x.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "<id>").replace(/\b[0-9a-f]{7}\b/g, "<id>").replaceAll(dir, "<dir>"); return { code: r.code, out: t(r.out), err: t(r.err) }; };
-  return Object.assign(w, { tool, command, places, same, doers: () => agents.filter((a) => a.labels.role === "doer" && a.status !== "archived"), mend: () => { w.how = "ok"; w.list = true; } });
+  /** the mission tool as the plugin gives it to an agent. Its link is several daemons: only the one of the workspace starts an agent once */
+  const plugin = async (input: Record<string, string>): Promise<{ text: string; isError: boolean }> => {
+    const hooks: Record<string, (x: unknown) => Promise<{ tools: { name: string; execute: (i: unknown, c: unknown) => Promise<{ text: string; isError: boolean }> }[] }>> = {};
+    const link = { ...port, startsOnce: async () => false, workspacePort: async () => port } as PaseoPort;
+    const stop = startPlugin({ addHook: ((name: string, fn: never) => { hooks[name] = fn; return () => {}; }) as never, handle: (() => {}) as never },
+      { HOME: dir, MISSION_CONFIG: join(dir, "config.json"), MISSION_SOCKET: join(dir, "m.sock") }, async () => ({ port: link, close: async () => {}, alive: () => true, double: false }));
+    try {
+      const got = await hooks["agent.open.before"]!({ request: { purpose: "interactive", cwd: proj, tools: [], labels: {} } });
+      return await got.tools.find((x) => x.name === "mission_doer")!.execute({ mission: KEY, ...input }, { agent: { id: LEAD } });
+    } finally { stop(); }
+  };
+  return Object.assign(w, { ledgers, plugin, tool, command, places, same, doers: () => agents.filter((a) => a.labels.role === "doer" && a.status !== "archived"), mend: () => { w.how = "ok"; w.list = true; } });
 }
 const BY = ["tool", "command"] as const;
 
@@ -124,4 +136,25 @@ test("a request that never came: the same start sends it again under the same ke
     said.push([no, free, two, ok]);
   }
   expect(said[0]).toEqual(said[1]!);
+});
+
+test("the plugin's own link says which daemon starts an agent once: a lost request keeps the place, and the same start makes that doer", async () => {
+  const w = world();
+  w.how = "lost request";
+  const no = await w.plugin({ action: "start", brief: "build" }), [p] = w.places();
+  expect(no.isError).toBe(true);
+  expect(no.text).toContain("Paseo did not say whether the doer of " + KEY + " started: its place is kept");
+  expect([p?.state, w.sent]).toEqual(["starting", 1]);
+  w.mend();
+  const ok = await w.plugin({ action: "start", brief: "build" });
+  expect(ok.isError).toBe(false);
+  expect(w.doers().map((a) => a.id)).toEqual([p!.agentId]);
+});
+
+test("the mission moves to another host between the tool's look and the start: no doer is made at home", async () => {
+  const w = world();
+  w.then = () => { writeFileSync(join(w.ledgers, ".lead-tokens.json"), JSON.stringify({ leads: { x: { mission: KEY, agentId: "far-lead", serverId: "far", name: "far", at: "2026-12-24T00:00:00Z" } } })); };
+  const no = await w.tool(["doer", "start", KEY, "build"]);
+  expect(no.code).toBe(1);
+  expect([w.doers().length, w.sent, w.places().length]).toEqual([0, 0, 0]);
 });
