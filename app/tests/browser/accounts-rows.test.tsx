@@ -1,4 +1,4 @@
-import { Outlet, type AnyRoute } from "@tanstack/react-router";
+import { Outlet } from "@tanstack/react-router";
 import { expect, test } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 
@@ -420,18 +420,8 @@ test("Accounts draws its title in the same place while it loads and once it has 
     ),
   });
 
-  const all = (route: AnyRoute): AnyRoute[] => [
-    route,
-    ...((route.children as AnyRoute[] | undefined) ?? []).flatMap(all),
-  ];
-  const list = all(routeTree).find(
-    (one) =>
-      "path" in one.options &&
-      one.options.path === "/" &&
-      one.options.getParentRoute?.().options.path === "/accounts",
-  );
-  if (!list) throw Error("no Accounts list");
-  const loader = list.options.loader;
+  const { loginsNow } = await import("./paseo-side");
+  const { wait } = loginsNow;
   try {
     for (const [width, height] of [
       [390, 844],
@@ -440,7 +430,7 @@ test("Accounts draws its title in the same place while it loads and once it has 
       await page.viewport(width, height);
 
       const held = Promise.withResolvers<void>();
-      Object.assign(list.options, { loader: () => held.promise.then(() => undefined) });
+      loginsNow.wait = () => held.promise;
       const { element, close } = await openMission("/accounts", { missions: [] });
       const place = () => {
         const one = element.querySelector("h1")?.getBoundingClientRect();
@@ -456,7 +446,7 @@ test("Accounts draws its title in the same place while it loads and once it has 
         await expect.poll(() => element.textContent).toContain("Projects");
         expect(place()).toEqual(loading);
       } finally {
-        Object.assign(list.options, { loader });
+        loginsNow.wait = wait;
         await close();
       }
     }

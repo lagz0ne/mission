@@ -54,7 +54,7 @@ import { FilePanelHere, LinkFrom } from "./links";
 import { NewAgent } from "./new-agent";
 import { outbox } from "./outbox";
 import { Mine, OutgoingRows } from "./outgoing";
-import { peerCalls, peerOf } from "./peer";
+import { peerCalls, peerNames, peerOf } from "./peer";
 import { Permits } from "./permits";
 import { approve, startingPlugins } from "./plugins";
 import { ImportSession } from "./resume-screen";
@@ -895,6 +895,18 @@ function You({ line }: { line: Line }) {
   return item.type === "user_message" ? <Mine agent={line.agent} item={item} /> : null;
 }
 
+/** A sender by its name; one Paseo named only by its id, by what the tab knows of it, here or on a linked server. */
+function From({ name }: { name: string }) {
+  const { idOf, of } = useResource(peerNames);
+  const id = idOf(name);
+
+  const here = useData(agents, (list) => (id ? list.find((one) => one.id === id) : undefined));
+  const leads = useData(bridge.live.farLeads.where({}));
+  const doers = useData(bridge.live.farDoers.where({}));
+  const known = here ?? [...leads, ...doers].find((one) => one.agent.id === id)?.agent;
+  return <>{id ? of(id, known) : name}</>;
+}
+
 /**
  * A line another agent or the mediator sent (peer.ts), not the human: its sender and kind with its first line, shut; a
  * tap opens each note under its sender, as markdown (the human, 12-22: "keep me as 'me' only ... expand and collapse to
@@ -914,11 +926,15 @@ function Peer({ line }: { line: Line }) {
     >
       <summary className="flex min-w-0 cursor-pointer items-center gap-2 px-3 py-2 select-none focus-visible:outline-2 focus-visible:outline-ring">
         <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <span data-peer-from className="shrink-0 font-medium">
-          {peer.from}
+        {/* a long name is cut at the box; open, it shows whole */}
+        <span
+          data-peer-from
+          className="min-w-0 truncate font-medium group-open/peer:wrap-anywhere group-open/peer:whitespace-normal"
+        >
+          <From name={peer.from} />
         </span>
         <span className="shrink-0 text-xs text-muted-foreground">{peer.kind}</span>
-        <span className="min-w-0 truncate text-muted-foreground group-open/peer:hidden">
+        <span className="min-w-0 flex-1 truncate text-muted-foreground group-open/peer:hidden">
           {first ? first.text.trim().split("\n")[0] : ""}
         </span>
       </summary>
@@ -928,7 +944,7 @@ function Peer({ line }: { line: Line }) {
             {peer.notes.length > 1 || note.meta ? (
               <p className="text-xs text-muted-foreground">
                 <span data-note-from className="font-medium text-foreground">
-                  {note.from}
+                  <From name={note.from} />
                 </span>
                 {note.meta ? " · " + note.meta : ""}
               </p>

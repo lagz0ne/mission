@@ -248,6 +248,8 @@ export type LoginPlace = {
   enabled: boolean;
   /** false: Paseo says its sign-in expired or was refused; null: Mission cannot tell */
   signedIn: boolean | null;
+  /** when Paseo's usage read said so; left out when signedIn is null */
+  signedAt?: string;
   /** mission leads on it */
   leads: number;
   /** other agents on it */
@@ -261,6 +263,8 @@ export type LoginPlace = {
   usage?: "none";
   /** Replace token put another login there than the one that server shows now */
   other?: boolean;
+  /** this row is from an earlier read of that server, at this time: it has not answered the last one */
+  old?: string;
 };
 
 /**
@@ -289,9 +293,14 @@ export type LoginBook = {
   /** Local gh login names only, on the read-only page. */
   github?: string[];
   servers: { server: string; name: string; note: string }[];
+  /** the servers (ids) this read still waits for: their rows are the ones they had before, or none yet */
+  reading?: string[];
   /** why the logins seen could not be kept for next time ("" when kept); the book still shows */
   note: string;
 };
+
+/** The logins as they come: the book so far, again after each server's answer; `done` with the last one. */
+export type LoginsFrame = { book: LoginBook; done: boolean };
 
 /** The logins as a tab reads them: the book, or why not (the connection was lost). */
 export type LoginsRead = LoginBook | { kind: "failed"; error: string };

@@ -1,4 +1,4 @@
-import { Await, Link, useRouter } from "@tanstack/react-router";
+import { Await, Link } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import {
@@ -11,15 +11,16 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import { useRef, useTransition, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 import { board } from "@/board";
 import { groupsOf } from "@/board/order";
-import { projectList } from "@/board/project-list";
+import { projectList, readProjects } from "@/board/project-list";
 
 import { openAdd } from "./account-add";
 import { AddAccountDialog } from "./account-add-dialog";
-import type { Login, LoginsRead } from "./account-contract";
+import type { Login } from "./account-contract";
+import { overviewBook, overviewReads, readLogins } from "./account-logins";
 import { MoveWorkDialog } from "./account-move-dialog";
 import { retireDraft } from "./account-retire";
 import { RetireDialog } from "./account-retire-dialog";
@@ -28,7 +29,7 @@ import { agents } from "./chat";
 import type { MissionUses } from "./contract";
 import type { FarHost, FarLead } from "./far";
 import { hostRead, leadOf } from "./lead-of";
-import { accountRows, Reading, ReadAccounts, vendors } from "./one-read";
+import { accountRows, Reading, ReadAccounts } from "./one-read";
 import { Row, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
 import { readProfiles } from "./profiles";
@@ -181,17 +182,21 @@ function Projects({ failed, logins }: { failed: readonly string[]; logins: reado
 const action =
   "-my-2 inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 sm:-my-1 sm:size-auto sm:h-9 sm:px-2.5";
 
-/** Reads the accounts and the projects again: the page's own read, run once more. */
+/** Reads the accounts and the projects again; it turns for as long as a server has not answered. */
 function ReadAgain() {
-  const router = useRouter();
-  const [busy, start] = useTransition();
+  const busy = useData(overviewReads);
+  const logins = useRun(readLogins);
+  const projects = useRun(readProjects);
   return (
     <button
       type="button"
       className={action}
       aria-label="Read again"
       disabled={busy}
-      onClick={() => start(() => router.invalidate())}
+      onClick={() => {
+        logins.run({ input: { overview: true } });
+        projects.run({ input: {} });
+      }}
     >
       <RotateCw aria-hidden="true" className={"size-5 sm:size-4 " + (busy ? "animate-spin" : "")} />
       <span className="max-sm:sr-only">Read again</span>
@@ -222,7 +227,7 @@ function Add() {
 
 /** The dialogs a row's menu opens; an account paused or removed there: the list is read again. */
 function RowDialogs() {
-  const router = useRouter();
+  const read = useRun(readLogins);
   const done = useData(
     retireDraft,
     (draft) => draft.changes.filter((one) => one.state === "done").length,
@@ -237,21 +242,20 @@ function RowDialogs() {
         ref={(box) => {
           if (!box || seen.current === done) return;
           seen.current = done;
-          if (done) void router.invalidate();
+          if (done) read.run({ input: { overview: true } });
         }}
       />
     </>
   );
 }
 
-export function OneLive({ book }: { book: LoginsRead | undefined }) {
-  const accounts = () => {
-    if (!book) return <p>Loading accounts…</p>;
-    if (book.kind === "failed") return <p>Couldn’t read accounts.</p>;
-    return <ReadAccounts book={book} />;
-  };
+export function OneLive() {
+  const book = useData(overviewBook);
+  // the first look ever: this server has not answered yet, and there is no list from before
+  const first =
+    book.kind === "loading" || (book.kind === "read" && book.reading && !book.logins.length);
   const failed =
-    book?.kind === "read"
+    book.kind === "read"
       ? book.servers.filter((one) => one.note).flatMap((one) => [one.server, one.name])
       : [];
 
@@ -264,13 +268,20 @@ export function OneLive({ book }: { book: LoginsRead | undefined }) {
       </div>
       <AddAccountDialog />
       <RowDialogs />
-      {accounts()}
-      <Projects failed={failed} logins={book?.kind === "read" ? book.logins : []} />
-      <div className={group + " mt-5"}>
-        <Row link={{ to: "/accounts/manage" }}>
-          <RowText name="More" />
-        </Row>
-      </div>
+      {first ? (
+        // the rest waits too: it would jump down when the first accounts come
+        <p role="status">Loading accounts…</p>
+      ) : (
+        <>
+          {book.kind === "read" ? <ReadAccounts book={book} /> : <p>Couldn’t read accounts.</p>}
+          <Projects failed={failed} logins={book.kind === "read" ? book.logins : []} />
+          <div className={group + " mt-5"}>
+            <Row link={{ to: "/accounts/manage" }}>
+              <RowText name="More" />
+            </Row>
+          </div>
+        </>
+      )}
     </Column>
   );
 }

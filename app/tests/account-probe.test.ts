@@ -10,7 +10,7 @@ import { makeTestClock, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
-import { accountBook } from "@/paseo/account-book.server";
+import { accountBook } from "@/paseo/account-live.server";
 import {
   accountProbe,
   accountProbes,

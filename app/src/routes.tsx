@@ -547,12 +547,13 @@ const accountIndex = createRoute({
       import("@/paseo/account-logins"),
       import("@/board/project-list"),
     ]);
+    // not awaited: the page shows the list it has, and each server's rows as they come
     void context.scope.run(readProjects, { input: {} }).catch(() => undefined);
-    return context.scope.run(readLogins, { input: { overview: true } });
+    void context.scope
+      .run(readLogins, { input: { overview: true, automatic: true } })
+      .catch(() => undefined);
   },
-  component: onePlace
-    ? () => <Overview book={useHeld(accountIndex.useMatch({ shouldThrow: false })).loaderData} />
-    : () => null,
+  component: onePlace ? Overview : () => null,
   pendingMs: 0,
   pendingMinMs: 0,
   pendingComponent: () => <LoadingPlace name="Accounts" />,

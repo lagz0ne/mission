@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { resource } from "@tinkered/core";
+import { operation, resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { ArrowLeft, Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
@@ -16,7 +16,7 @@ import { PlaceSheet, RollingSheet, UseFor } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
 import { OldLogin } from "./old-login";
 import { Column, group, link, title } from "./one-live";
-import { accountRows, Reading, refusedOf, rowOpens, vendors } from "./one-read";
+import { accountRows, Ago, Reading, refusedOf, rowOpens, vendors } from "./one-read";
 import { Row, RowButton, RowEnd, RowOpen, RowText, type RowLink } from "./one-row";
 import { Vendor } from "./one-service";
 import { profileList } from "./profiles";
@@ -56,7 +56,7 @@ export function OneAccount({ login }: { login: string }) {
         ref={(box) => {
           if (!box || overview.kind !== "loading" || !read.isIdle) return;
 
-          read.run({ input: { overview: true } });
+          read.run({ input: { overview: true, automatic: true } });
         }}
       >
         <Column>
@@ -70,7 +70,7 @@ export function OneAccount({ login }: { login: string }) {
             <Parts login={found} row={row} />
           ) : (
             <p role="status">
-              {got.kind === "read"
+              {got.kind === "read" && !got.reading
                 ? "No such account."
                 : got.kind === "failed"
                   ? "Couldn’t read accounts."
@@ -100,7 +100,38 @@ function Title({ login, row }: { login: Login | undefined; row: Login | undefine
 type Books = readonly (AccountBook | null | undefined)[];
 type Lead = AccountEntry["leads"][number] & { place: LoginPlace };
 
+/** What says that a login is signed in on a server, or not, and when. */
+type Sign = { ok: boolean; word: string; at: number };
+
 const mark = <span aria-hidden="true" className="w-5 shrink-0" />;
+
+/** What a server says of a sign-in there: Paseo's usage read, and the last check of Mission's controller. */
+const placeSigns = operation({
+  label: "accounts.one.signs",
+  run: (_, { input: { signedIn, signedAt = "", check } }: { input: LoginPlace }): Sign[] => [
+    ...(signedIn === null
+      ? []
+      : [{ ok: signedIn, word: signedIn ? "Signed in" : "Signed out", at: Date.parse(signedAt) }]),
+    ...(typeof check?.ok === "boolean"
+      ? [
+          {
+            ok: check.ok,
+            word: check.ok ? "Signed in" : "Check failed: " + check.why,
+            at: check.at,
+          },
+        ]
+      : []),
+  ],
+});
+
+/** What the last probe of a token says: it is one token, so it says it for each server. A failed one proves nothing. */
+const probeSigns = operation({
+  label: "accounts.one.signs.probe",
+  run: (_, { input: { kind, room } }: { input: Login }): Sign[] =>
+    kind === "token" && room.source === "probe" && !room.failed
+      ? [{ ok: true, word: "Signed in", at: Date.parse(room.at) }]
+      : [],
+});
 
 /**
  * What an account page reads off a login. The list reads the overview book, this page the management book: the server
@@ -108,8 +139,8 @@ const mark = <span aria-hidden="true" className="w-5 shrink-0" />;
  */
 const accountPage = resource({
   label: "accounts.one.page",
-  depends: { opens: rowOpens, refused: refusedOf },
-  factory: ({ opens, refused }) => ({
+  depends: { opens: rowOpens, refused: refusedOf, said: placeSigns, probed: probeSigns },
+  factory: ({ opens, refused, said, probed }) => ({
     keyOf: (place: LoginPlace) => place.server + "/" + place.provider,
     /** the login a row opened, by the rule More uses too */
     find: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
@@ -159,7 +190,16 @@ const accountPage = resource({
             ?.entries.find((entry) => entry.id === place.provider)?.leads ?? []
         ).map((lead) => ({ ...lead, place })),
       ),
-    /** a server row's second line: another login there, signed out, a failed check, off, then its work */
+    /** whether a login is signed in on a server, by the newest that says it, with each reason when not; undefined: nothing does */
+    signOf: (login: Login, place: LoginPlace): Sign | undefined => {
+      const signs = [...said.run({ input: place }), ...probed.run({ input: login })];
+      const newest = signs.toSorted((a, b) => (b.at || 0) - (a.at || 0))[0];
+      if (!newest || newest.ok) return newest;
+
+      const reasons = signs.filter((one) => !one.ok).map((one) => one.word);
+      return { ...newest, word: reasons.join(" · ") };
+    },
+    /** a server row's other words: another login there, off, then its work */
     wordsOf: (place: LoginPlace, entry: AccountEntry | undefined) => {
       const work = (
         [
@@ -173,8 +213,6 @@ const accountPage = resource({
       const state = (
         [
           [place.other === true, "This server uses another login now"],
-          [place.signedIn === false, "Signed out"],
-          [place.check?.ok === false, "Check failed: " + place.check?.why],
           [!place.enabled, "Off"],
         ] as const
       )
@@ -280,10 +318,30 @@ function CheckRow({ login, place }: { login: Login; place: LoginPlace }) {
   );
 }
 
+/**
+ * The sign-in on one server, and when it was last read. On one server where nothing is wrong it says nothing: the
+ * reading above says it already.
+ */
+function SignWord({ login, place }: { login: Login; place: LoginPlace }) {
+  const { signOf } = useResource(accountPage);
+  const { ok, word, at } = signOf(login, place) ?? { ok: null, word: "Not known", at: NaN };
+  if (login.places.length < 2 && ok !== false) return null;
+
+  return (
+    <span data-sign={ok === null ? "unknown" : ok ? "in" : "out"}>
+      {word}
+      <Ago at={at} />
+      {" · "}
+    </span>
+  );
+}
+
 /** Each server it is on: its name, its state and work, and its options. */
 function PlacesCard({ login, books }: { login: Login; books: Books }) {
   const { keyOf, entryOf, nameOf, wordsOf } = useResource(accountPage);
   const open = useRun(openPlace);
+  const servers = useData(loginBook, (book) => (book.kind === "read" ? book.servers : []));
+  const silent = new Set(servers.filter((one) => one.note).map((one) => one.server));
   return (
     <Card name="Signed in on">
       {login.places.map((one) => {
@@ -296,7 +354,16 @@ function PlacesCard({ login, books }: { login: Login; books: Books }) {
             data-row
             className="flex min-h-14 items-center gap-3 pl-4 text-sm"
           >
-            <RowText name={name} detail={wordsOf(one, entry)} />
+            <RowText
+              name={name}
+              detail={
+                <>
+                  {silent.has(one.server) ? "Did not answer · " : null}
+                  <SignWord login={login} place={one} />
+                  {wordsOf(one, entry)}
+                </>
+              }
+            />
             <button
               type="button"
               data-place-menu

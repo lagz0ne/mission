@@ -157,6 +157,45 @@ const readWork = operation({
   },
 });
 
+/** A login of the list as it is now, with that list. */
+const moveTarget = operation({
+  label: "accounts.move.target",
+  depends: { book: loginBook.controller },
+  run: ({ book }, { input: key }: { input: string }) => {
+    const got = book.get();
+    if (got.kind !== "read") return null;
+    const login = got.logins.find((one) => one.key === key);
+    return login ? { login, book: got } : null;
+  },
+});
+
+/** The dialog open on a login, and the login once each server has answered: one that has not may have work of it too. */
+const beginMove = operation({
+  label: "accounts.move.begin",
+  depends: { draft: moveDraft.controller, turns: readTurns, moveTarget },
+  run: async (
+    { draft, turns, moveTarget },
+    { input: { key, gen } }: { input: { key: string; gen: number } },
+  ) => {
+    const show = () => {
+      const target = moveTarget.run({ input: key });
+      if (target && draft.get().gen !== gen) draft.set({ ...closed, open: true, gen, key });
+      return target;
+    };
+    const first = show();
+    if (!turns.running("logins")) return first ?? ({ kind: "missing" } as const);
+
+    const begun = draft.get();
+    await turns.over("logins");
+    const now = draft.get();
+    if (now.gen !== begun.gen || now.open !== begun.open) return { kind: "stale" } as const;
+
+    const whole = show();
+    if (!whole) draft.set({ ...now, open: false });
+    return whole ?? ({ kind: "missing" } as const);
+  },
+});
+
 /**
  * Opens the dialog on a login (its work read at once), or closes it (key null; not while the moves run). missing: the
  * login is not in the list; stale: another dialog opened while the work was read.
@@ -164,8 +203,8 @@ const readWork = operation({
 export const openMove = operation({
   label: "accounts.move.open",
   input: z.object({ key: z.nullable(z.string()) }),
-  depends: { draft: moveDraft.controller, book: loginBook.controller, readWork },
-  run: async ({ draft, book, readWork }, { input }) => {
+  depends: { draft: moveDraft.controller, beginMove, readWork },
+  run: async ({ draft, beginMove, readWork }, { input }) => {
     const was = draft.get();
     if (input.key === null) {
       if (was.busy) return { kind: "busy" } as const;
@@ -173,16 +212,14 @@ export const openMove = operation({
       return { kind: "closed" } as const;
     }
 
-    const got = book.get();
-    const login = got.kind === "read" ? got.logins.find((one) => one.key === input.key) : undefined;
-    if (got.kind !== "read" || !login) return { kind: "missing" } as const;
     const gen = was.gen + 1;
-    draft.set({ ...closed, open: true, gen, key: login.key });
+    const found = await beginMove.run({ input: { key: input.key, gen } });
+    if ("kind" in found) return found;
 
-    const found = await readWork.run({ input: { login, book: got } });
+    const work = await readWork.run({ input: found });
     if (draft.get().gen !== gen) return { kind: "stale" } as const;
-    draft.set({ ...draft.get(), ...found });
-    return { kind: "open", rows: found.rows.length } as const;
+    draft.set({ ...draft.get(), ...work });
+    return { kind: "open", rows: work.rows.length } as const;
   },
 });
 

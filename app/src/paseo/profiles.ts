@@ -66,7 +66,7 @@ const profileReader = resource({
         list.set({ ...list.get(), ...fields });
         return "";
       },
-      load: async (turn: number): Promise<Loaded> => {
+      load: async (turn: number, automatic: boolean): Promise<Loaded> => {
         list.set({
           ...list.get(),
           state: "loading",
@@ -77,7 +77,7 @@ const profileReader = resource({
         const [home, hosts] = await Promise.all([
           self.section("home", turn),
           self.section("hosts", turn),
-          readLogins.run({ input: {} }),
+          readLogins.run({ input: { automatic } }),
           // an account that just changed: the chats still on its old login
           readOld.run({ input: {} }),
         ]);
@@ -104,7 +104,7 @@ const profileReader = resource({
       },
       /** Reads the logins alone. One that runs is not asked twice: each new read drops the answer of the one before. */
       logins: async (): Promise<Loaded> => {
-        if (wait.get() !== "running") await readLogins.run({ input: {} });
+        if (wait.get() !== "running") await readLogins.run({ input: { automatic: true } });
         return { kind: "read", count: list.get().profiles.length };
       },
       run: (automatic?: boolean): Promise<Loaded> => {
@@ -116,7 +116,7 @@ const profileReader = resource({
         // the profiles are fresh; the logins are read alone, once
         if (automatic && clock.currentTimeMillis() < freshUntil) return self.logins();
 
-        pending = self.load(++generation);
+        pending = self.load(++generation, automatic === true);
         return pending;
       },
     };
