@@ -258,8 +258,9 @@ now() { date -u +%H:%M:%S; }
 # through to the disk: a file or a folder; and all of the disk of a path
 sure() { sync "$1" 2>/dev/null || sync; }
 disk() { for x in "$@"; do while [ ! -e "$x" ]; do x=$(dirname "$x"); done; sync -f "$x" 2>/dev/null || sync; done; }
-# a small file, whole or as it was, also after a power cut. By root for another (podman unshare): it stays readable for that one
-put() { printf '%s\n' "$2" > "$1.new" && { [ "$(id -u)" != 0 ] || chown --reference="$BACKUP" "$1.new"; } && sure "$1.new" && mv "$1.new" "$1" && sure "$(dirname "$1")"; }
+# a small file, whole or as it was, also after a power cut. Its new text has a name of this process: an undo by hand and the
+# container's own way back may write at once. By root for another (podman unshare): it stays readable for that one
+put() { new=$1.$$.new; printf '%s\n' "$2" > "$new" && { [ "$(id -u)" != 0 ] || chown --reference="$BACKUP" "$new"; } && sure "$new" && mv "$new" "$1" && sure "$(dirname "$1")"; }
 at() { put "$state" "$1"; }
 gone() { for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do alive "$1" || return 0; sleep 1; done; return 1; }
 # ends the daemon that is there with the command that is there, and every controller of that command
@@ -282,8 +283,9 @@ restore() {
   done
   disk "$DAEMON_HOME" "$BIN" "$CONFIG"
 }
-# room for the way back: what was kept free for it, and what a step left half done
-room() { rm -rf "$BACKUP/room" "$BACKUP"/*.part "$BACKUP"/*.new "$BIN.new" "$CONFIG.new" "$DAEMON_HOME/config.json.new"; [ -z "$WORKER" ] || rm -f "$WORKER.new"; }
+# room for the way back: what was kept free for it, and what a step left half done. Not the small files of put: one may be
+# another process's, about to take its place
+room() { rm -rf "$BACKUP/room" "$BACKUP"/*.part "$BIN.new" "$CONFIG.new" "$DAEMON_HOME/config.json.new"; [ -z "$WORKER" ] || rm -f "$WORKER.new"; }
 
 TRIES=3; k=0
 # one more try of this step; false: too many. k counts too, as a full disk may keep the file from being written
@@ -469,10 +471,12 @@ END
 }
 # puts the new start script in place whole; the running one keeps its old file
 place() { cp "$1" "$WORKER.new" && chmod --reference="$BACKUP/start-worker" "$WORKER.new" && sure "$WORKER.new" && mv "$WORKER.new" "$WORKER" && sure "$(dirname "$WORKER")"; }
-# and the old one again. It is back already when it is no more in BACKUP and the new one is not there
+# and the old one again. It is back already when it is no more in BACKUP and what is there is not the one this install put
+# there. The old one may be a linked host's too, from an install before this one, so its words do not tell. (No cmp: this
+# also runs on the container's machine, with the few commands that undo-stopped looks for)
 unplace() {
   if [ -e "$BACKUP/start-worker" ]; then sure "$BACKUP/start-worker" && mv "$BACKUP/start-worker" "$WORKER" && sure "$(dirname "$WORKER")"
-  else [ -e "$WORKER" ] && ! grep -q '^# The start script of a container that is a linked host of Mission' "$WORKER"; fi
+  else ours=$(cat "$BACKUP/start-worker.linked") && [ -n "$ours" ] && is=$(cat "$WORKER") && [ -n "$is" ] && [ "$is" != "$ours" ]; fi
 }
 
 case $step in
@@ -536,6 +540,11 @@ case $step in
     s=$(cat "$state")
     case $s in
       back) say "it was taken back already"; exit 0 ;;
+      # the old start script is back, which is the last of it: only the word is not written. Some seconds for the step that may
+      # be at it; when that one was cut off, nobody else writes it, as the old start script has no eye on this install
+      undoing|stuck) if [ -n "$WORKER" ] && [ ! -e "$BACKUP/start-worker" ] && unplace; then
+        for i in 1 2 3 4 5; do [ "$(cat "$state")" != back ] || break; sleep 1; done
+        [ "$(cat "$state")" = back ] || at back || stop "cannot write in $BACKUP"; say "it was taken back already"; exit 0; fi ;;
       ready) [ -z "$WORKER" ] || { unplace && at back && say "nothing was changed yet: the old start script is back" || stop "cannot put $WORKER back"; exit 0; } ;;
     esac
     case $s in ready|copying|changing|starting) [ -z "$WORKER" ] && ! held go || stop "the install is at work: wait until it waits for keep, or goes back by itself" ;; esac

@@ -1,7 +1,7 @@
 // A machine that is a linked host ("linkedHost": true in its config): Mission's daemon with no controller, no copy of a
 // Paseo config, and no login of the shell. And scripts/linked-host.sh, which puts it on such a machine: what it refuses.
 import { afterEach, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -189,7 +189,7 @@ function container(broken = false, more: Record<string, string> = {}) {
   mkdirSync(backup);
   copyFileSync(worker, join(backup, "start-worker")); copyFileSync(SCRIPT, join(backup, "linked-host.sh")); copyFileSync(settings, join(backup, "settings"));
   writeFileSync(join(backup, "state"), "ready\n");
-  writeFileSync(worker, h.run("worker").out);
+  writeFileSync(worker, h.run("worker").out); copyFileSync(worker, join(backup, "start-worker.linked"));
   stops.push(() => { spawnSync("sh", ["-c", 'kill $(sed "s/[^0-9]//g" "$1")', "sh", join(h.home, "paseo.pid")]); });
   const start = (more: Record<string, string> = {}) => { const r = spawnSync("bash", [worker, "its", "words"], { encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH ?? "", HOME: d, CLAUDE_CODE_OAUTH_TOKEN: "made-up-shell", ...more } }); return { code: r.status, out: r.stdout + r.stderr }; };
   return { ...h, worker, backup, read, was, start, state: () => readFileSync(join(backup, "state"), "utf8").trim(), set: (s: string) => { writeFileSync(join(backup, "state"), s + "\n"); }, log: () => readFileSync(backup + ".log", "utf8") };
@@ -245,6 +245,62 @@ test("undo-stopped puts a standing container's files back from its machine, with
   expect([c.state(), c.read()]).toEqual(["back", c.was]);
   expect(undo(inside + "=" + c.d).out).toContain("taken back already");
 }, 60_000);
+
+test("undo by hand, two at once, while the container takes itself back: each undo ends well, and all is back", async () => {
+  const c = container(), shim = join(c.d, "shim"); mkdirSync(shim); expect(c.run("boot").code).toBe(0); writeFileSync(join(c.backup, "until"), "1\n");
+  // a slow disk: what one of them writes stands half done while the other one writes
+  writeFileSync(join(shim, "sync"), `#!/bin/sh\nsleep 0.2\nexec ${Bun.which("sync")} "$@"\n`, { mode: 0o755 }); const env = { PATH: shim + ":" + (process.env.PATH ?? ""), HOME: c.d };
+  const box = spawn("bash", [c.worker], { stdio: "ignore", env }), said: string[] = [];
+  const undo = async () => {
+    const u = spawn("sh", [SCRIPT, "undo", join(c.d, "settings")], { env }); let out = ""; u.stdout.on("data", (x) => { out += x; }); u.stderr.on("data", (x) => { out += x; });
+    const code = await new Promise((done) => u.on("close", done)); said.push(out.trim()); expect([code, out]).toEqual([0, out]);
+  };
+  for (let i = 0; i < 60 && !said.at(-1)?.includes("taken back already"); i++) await Promise.all([undo(), undo()]);
+  expect(said.length).toBeGreaterThan(1); expect(said.at(-1)).toBe("it was taken back already");
+  if (box.exitCode === null) await new Promise((done) => box.on("exit", done));
+  expect([c.state(), c.read()]).toEqual(["back", c.was]);
+}, 60_000);
+
+test.each(["container", "step"])("a second install of the same container: its %s killed at any copy or rename of its way back, undo ends with the first install's files, and that one can still be taken back", async (what) => {
+  const c = container(), d = c.d, one = readFileSync(join(d, "settings"), "utf8"), shim = join(d, "shim"), S = (f: string) => join(d, f); mkdirSync(shim);
+  expect(c.run("boot").code).toBe(0); expect(c.run("keep").out).toContain("kept"); const first = c.read(); expect(first).not.toEqual(c.was);
+  // ends the whole container (its process group), or linked-host.sh alone, right before the copy or rename with the number in "armed"
+  const kill = what === "container" ? "kill -9 0" : "p=$PPID; l=; while tr '\\0' ' ' < /proc/$p/cmdline | grep -q '^sh .*linked-host.sh'; do l=\"$l $p\"; p=$(sed -n 's/^PPid:[^0-9]*//p' /proc/$p/status); done; kill -9 $l; exit 1";
+  for (const x of ["cp", "mv"]) writeFileSync(join(shim, x), `#!/bin/sh
+if [ -e ${d}/armed ]; then n=$(($(cat ${d}/n) + 1)); echo $n > ${d}/n; [ $n != $(cat ${d}/armed) ] || { echo "$*" > ${d}/killed; ${kill}; }; fi
+exec ${Bun.which(x)} "$@"\n`, { mode: 0o755 });
+  const start = () => { const p = spawn("bash", [c.worker], { detached: true, stdio: "ignore", env: { PATH: shim + ":" + (process.env.PATH ?? ""), HOME: d } }); return { end: () => { try { process.kill(-(p.pid ?? 0), "SIGKILL"); } catch { /* it ended */ } }, ended: () => p.exitCode !== null || p.signalCode !== null }; };
+  const until = async (f: () => boolean) => { for (const end = Date.now() + 60_000; Date.now() < end; await Bun.sleep(30)) if (f()) return true; return false; };
+  // the first round is not killed: it says how many there are. The step alone: only at the last ones (the very last is the old
+  // start script's own), where the old start script is back
+  const killed: string[] = []; let all = 0;
+  for (let n = 0; n <= all; n = n === 0 && what === "step" ? all - 2 : n + 1) {
+    const two = S("backup-" + n), settings = one.replace(/^BACKUP=.*$/m, "BACKUP=" + two).replace(/^PLUGIN=.*$/m, "PLUGIN=" + S("plugin-" + n)), state = () => readFileSync(join(two, "state"), "utf8").trim();
+    const run = (step: string) => spawnSync("sh", [SCRIPT, step, S("settings-2")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: d } });
+    writeFileSync(S("settings-2"), settings); mkdirSync(two); copyFileSync(c.worker, join(two, "start-worker")); copyFileSync(SCRIPT, join(two, "linked-host.sh")); copyFileSync(S("settings-2"), join(two, "settings"));
+    writeFileSync(join(two, "state"), "ready\n"); writeFileSync(c.worker, run("worker").stdout); copyFileSync(c.worker, join(two, "start-worker.linked"));
+    expect(run("boot").status).toBe(0); expect(state()).toBe("waiting"); expect(c.read()).not.toEqual(first);
+    // no keep in time
+    writeFileSync(join(two, "until"), "1\n"); rmSync(S("killed"), { force: true }); writeFileSync(S("n"), "0"); writeFileSync(S("armed"), String(n));
+    const over = () => state() === "stuck" || (state() === "back" && alive(c.home)), cut = start();
+    expect([n, await until(() => cut.ended() || existsSync(S("killed")) || over())]).toEqual([n, true]); rmSync(S("armed"));
+    const at = existsSync(S("killed")) ? readFileSync(S("killed"), "utf8").trim().replaceAll(two, "BACKUP").replaceAll(d, "").replace(/\.\d+\.new/, ".new") : "";
+    if (at !== "") {
+      killed.push(at); if (what === "container") cut.end();
+      expect([at, run("undo").status]).toEqual([at, 0]);
+      // a container is started again; one of which only the step was killed goes on by itself
+      const again = what === "container" ? start() : cut; await until(over); again.end();
+      expect([at, run("undo").stdout]).toEqual([at, "it was taken back already\n"]);
+    }
+    expect([at, state(), c.read()]).toEqual([at, "back", first]);
+    cut.end(); if (n === 0) all = Number(readFileSync(S("n"), "utf8")); else expect([n, at]).not.toEqual([n, ""]);
+  }
+  // the two that count: between the start script's rename and the word that all is back
+  const i = killed.indexOf("BACKUP/start-worker /start-worker"); expect(i).not.toBe(-1); expect(killed[i + 1]).toBe("BACKUP/state.new BACKUP/state");
+  expect(c.run("undo").code).toBe(0);
+  expect(c.start()).toEqual({ code: 0, out: "the old start script its words\n" });
+  expect([c.state(), c.read()]).toEqual(["back", c.was]);
+}, 300_000);
 
 /** A machine with no container: an old daemon that runs, and an install that stands at "ready" with made-up commands
  *  (install itself takes no script for a command). PATH has a cp that stands still while the file "hold" is there. */
@@ -323,9 +379,9 @@ test("KEEP_MIN is a decimal number of 1 to 999", () => {
 
 test("each state is through to the disk before it counts, and so are the files that it speaks for", () => {
   const c = container(), shim = join(c.d, "shim"), calls = join(c.d, "calls"); mkdirSync(shim);
-  for (const x of ["sync", "mv"]) writeFileSync(join(shim, x), `#!/bin/sh\necho "${x} $* $(cat ${c.backup}/state.new 2>/dev/null)" >> ${calls}\nexec ${Bun.which(x)} "$@"\n`, { mode: 0o755 });
+  for (const x of ["sync", "mv"]) writeFileSync(join(shim, x), `#!/bin/sh\necho "${x} $* $(cat ${c.backup}/state.*.new 2>/dev/null)" >> ${calls}\nexec ${Bun.which(x)} "$@"\n`, { mode: 0o755 });
   const r = spawnSync("sh", [SCRIPT, "boot", join(c.d, "settings")], { env: { PATH: shim + ":" + (process.env.PATH ?? ""), HOME: c.d } }); expect(r.status).toBe(0);
-  const did = readFileSync(calls, "utf8").trim().split("\n"), S = join(c.backup, "state");
+  const did = readFileSync(calls, "utf8").trim().replace(/\.\d+\.new/g, ".new").split("\n"), S = join(c.backup, "state");
   const at = (s: string) => did.indexOf(`mv ${S}.new ${S} ${s}`);
   for (const s of ["copying", "changing", "starting", "waiting"]) { expect([s, did[at(s) - 1], did[at(s) + 1]?.trim()]).toEqual([s, `sync ${S}.new ${s}`, `sync ${c.backup}`]); }
   const whole = did.findIndex((l) => l.trim() === "sync -f " + c.backup); expect(whole > at("copying") && whole < at("changing")).toBe(true);
