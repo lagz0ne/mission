@@ -99,7 +99,8 @@ export function Said({
 
 /**
  * Under the human's message on hover, always on a touch screen: copy, and rewind to before it once the daemon has it.
- * They take none of its width, and little height: the row reaches into the gap to the next line.
+ * They take none of its width, and little height: the row reaches into the gap to the next line. Under the last line
+ * of the chat that gap is 4 px, then comes the working band (working.tsx).
  */
 function SaidActions({
   agent,
@@ -113,7 +114,7 @@ function SaidActions({
   going: boolean;
 }) {
   return (
-    <div className="-mt-1 -mb-2.5 ml-auto flex h-6 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:h-11 max-sm:opacity-100 pointer-coarse:h-11 pointer-coarse:opacity-100">
+    <div className="-mt-1 -mb-2.5 ml-auto [[data-chat-column]>:last-child_&]:-mb-1 flex h-6 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:h-11 max-sm:opacity-100 pointer-coarse:h-11 pointer-coarse:opacity-100">
       {said ? (
         // Feedback grows to the left, without changing the width of the message.
         <div className="relative size-6 max-sm:size-11 pointer-coarse:size-11">

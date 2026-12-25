@@ -76,6 +76,35 @@ for (const width of [390, 1280]) {
     }
   });
 
+  test(`the actions of the last message stay clear of the working band at ${width}`, async () => {
+    await page.viewport(width, 844);
+    const screen = await openMission("/m/mission/design", {
+      missions: [mission("design", [leg("build", "now")])],
+      leads: { design: "running" },
+      fill: true,
+      timelines: {
+        [lead]: [
+          {
+            seqStart: 1,
+            timestamp: "2026-12-25T00:00:00Z",
+            item: { type: "user_message", text: long, messageId: "u1" },
+          },
+        ],
+      },
+    });
+    const band = () => screen.element.querySelector("[data-work-line]")?.getBoundingClientRect();
+
+    try {
+      await expect.poll(() => screen.element.querySelector("[data-working]")).not.toBeNull();
+      await expect.poll(() => screen.element.textContent).toContain("Please look at the start");
+      await shot("human-bubble-band-" + width);
+      expect(band()?.height).toBeGreaterThan(20);
+      expect(boxes(screen, long).copy.bottom).toBeLessThanOrEqual((band()?.top ?? 0) + 0.5);
+    } finally {
+      await screen.close();
+    }
+  });
+
   test(`the actions stand under the message at ${width}, clear of its words and of the next line`, async () => {
     await page.viewport(width, 844);
     const screen = await open();
