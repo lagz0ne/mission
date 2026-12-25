@@ -5,13 +5,14 @@ import { board } from "@/board";
 
 import { useInRolling } from "./account-book";
 import type { EnginesRead, Login, LoginBook, LoginsRead } from "./account-contract";
-import { loginBook, readLogins } from "./account-logins";
+import { actLogins, readLogins, silentPlaces } from "./account-logins";
 import { followWord, type MoveView, serverMove } from "./account-move";
 import type { Work, WorkRead } from "./account-move-contract";
 import { movesOf, picksOf, planWords, type Seen, targetsOf, wordOf } from "./account-plan";
 import type { AccountArchived, AccountRetired, RetireAsk } from "./account-retire-contract";
 import { bridge } from "./bridge";
 import { knownEngines } from "./engines";
+import { readTurns } from "./read-turns";
 
 // Accounts > Hand-over (docs/research/horrible-account/ux.md 5.5): pause, remove, or take an account off a server. What
 // is alive on it moves first, to one account on its own server (a lead cannot change server), each verified; the rest is
@@ -232,13 +233,23 @@ export const routeRows = operation({
   },
 });
 
-/** Reads the work on each place (one that fails says why): the leads and chats on that profile now. */
+/**
+ * Reads the work on each place (one that fails says why): the leads and chats on that profile now. A server that did
+ * not answer the logins' read is named too: nothing is read or done there. `server`: only that one is asked about.
+ */
 const readRetire = operation({
   label: "accounts.retire.read",
-  depends: { work: bridge.api["accounts.work"] },
-  run: async ({ work }, { input: places }: { input: Login["places"] }) => {
+  depends: { work: bridge.api["accounts.work"], silentPlaces },
+  run: async (
+    { work, silentPlaces },
+    {
+      input: { key, server, places },
+    }: { input: { key: string; server: string; places: Login["places"] } },
+  ) => {
     const rows: RetireRow[] = [];
-    const notes: RetireDraft["notes"] = [];
+    const notes: RetireDraft["notes"] = silentPlaces
+      .run({ input: key })
+      .filter((one) => !server || one.server === server);
     const lost = "Connection lost. Refresh to try again.";
     for (const place of places) {
       const read = await work
@@ -273,6 +284,71 @@ const handOn = operation({
     was.busy || was.lines.some((line) => line.state === "waits"),
 });
 
+type RetireBegin = {
+  gen: number;
+  key: string;
+  mode?: RetireMode | undefined;
+  server?: string | undefined;
+};
+
+/** The dialog of one ask as the logins read so far have it: its login, the places it changes and the accounts to move to. */
+const beginRetire = operation({
+  label: "accounts.retire.begin",
+  depends: {
+    draft: retireDraft.controller,
+    book: actLogins.controller,
+    retireTarget,
+    takersOf,
+  },
+  run: (
+    { draft, book, retireTarget, takersOf },
+    { input: { gen, ...ask } }: { input: RetireBegin },
+  ) => {
+    const got = book.get();
+    if (got.kind !== "read") return { kind: "missing" } as const;
+    const target = retireTarget.run({ input: { book: got, ...ask } });
+    if (target.kind === "missing") return target;
+
+    const { login, mode, server, places, own } = target;
+    const servers = places.map((one) => one.server);
+    const takers = takersOf.run({ input: { book: got, login, servers } });
+    draft.set({
+      ...closed,
+      open: true,
+      gen,
+      key: login.key,
+      harness: login.harness,
+      mode,
+      server,
+      own,
+      takers,
+    });
+    return target;
+  },
+});
+
+/**
+ * The same once each server has answered: one that has not yet may have the login too. stale: the human closed the
+ * dialog, or opened another, while the read ran.
+ */
+const beginWhole = operation({
+  label: "accounts.retire.begin.whole",
+  depends: { draft: retireDraft.controller, turns: readTurns, beginRetire },
+  run: async ({ draft, turns, beginRetire }, { input }: { input: RetireBegin }) => {
+    const target = beginRetire.run({ input });
+    if (!turns.running("logins")) return target;
+
+    const begun = draft.get();
+    await turns.over("logins");
+    const now = draft.get();
+    if (now.gen !== begun.gen || now.open !== begun.open) return { kind: "stale" } as const;
+
+    const whole = beginRetire.run({ input });
+    if (whole.kind === "missing") draft.set({ ...now, open: false });
+    return whole;
+  },
+});
+
 /**
  * Opens the dialog on a login, to pause, remove or take off a server (its work read at once); or closes it (key
  * null; not while the hand-over runs). missing: the login is not in the list, or not on that server; stale: another
@@ -287,19 +363,15 @@ export const openRetire = operation({
   }),
   depends: {
     draft: retireDraft.controller,
-    book: loginBook.controller,
     handOn,
-    retireTarget,
-    takersOf,
+    beginWhole,
     readRetire,
     routeRows,
   },
-  run: async (
-    { draft, book, handOn, retireTarget, takersOf, readRetire, routeRows },
-    { input },
-  ) => {
+  run: async ({ draft, handOn, beginWhole, readRetire, routeRows }, { input }) => {
     const was = draft.get();
-    if (input.key === null) {
+    const { key } = input;
+    if (key === null) {
       if (was.busy) return { kind: "busy" } as const;
       draft.set({ ...was, open: false });
       return { kind: "closed" } as const;
@@ -310,31 +382,16 @@ export const openRetire = operation({
       return { kind: "pending" } as const;
     }
 
-    const got = book.get();
-    if (got.kind !== "read") return { kind: "missing" } as const;
-    const ask = { key: input.key, mode: input.mode, server: input.server };
-    const target = retireTarget.run({ input: { book: got, ...ask } });
-    if (target.kind === "missing") return target;
-
-    const { login, mode, server, places, own } = target;
     const gen = was.gen + 1;
-    const servers = places.map((one) => one.server);
-    const takers = takersOf.run({ input: { book: got, login, servers } });
-    draft.set({
-      ...closed,
-      open: true,
-      gen,
-      key: login.key,
-      harness: login.harness,
-      mode,
-      server,
-      own,
-      takers,
-    });
-    if (own.length) return { kind: "own" } as const;
+    const target = await beginWhole.run({ input: { ...input, key, gen } });
+    if (target.kind === "missing" || target.kind === "stale") return target;
+    if (target.own.length) return { kind: "own" } as const;
 
-    const found = await readRetire.run({ input: places });
-    if (draft.get().gen !== gen) return { kind: "stale" } as const;
+    const found = await readRetire.run({
+      input: { key: target.login.key, server: target.server, places: target.places },
+    });
+    const { takers, ...now } = draft.get();
+    if (now.gen !== gen) return { kind: "stale" } as const;
     const rows = routeRows.run({ input: { rows: found.rows, takers, one: "" } });
     draft.set({ ...draft.get(), rows, notes: found.notes });
     return { kind: "open", rows: rows.length } as const;
@@ -519,7 +576,7 @@ const runChanges = operation({
   label: "accounts.retire.change",
   depends: {
     draft: retireDraft.controller,
-    book: loginBook.controller,
+    book: actLogins.controller,
     changeAsk,
     oneChange,
     leaveRolling,
@@ -530,7 +587,7 @@ const runChanges = operation({
   ) => {
     const was = draft.get();
     const got = book.get();
-    const home = (got.kind === "read" ? got.servers.at(0)?.server : undefined) ?? "";
+    const home = got.kind === "read" ? got.home : "";
 
     const changes = [...was.changes];
     for (const [at, change] of was.changes.entries()) {
@@ -638,7 +695,7 @@ const readAgain = operation({
     { input: { was, places } }: { input: { was: RetireDraft; places: Login["places"] } },
   ) => {
     const old = new Map((was.rows ?? []).map((row) => [row.server + "/" + row.id, row]));
-    const found = await readRetire.run({ input: places });
+    const found = await readRetire.run({ input: { key: was.key, server: was.server, places } });
     const wanted = found.rows.map((row) => {
       const before = old.get(row.server + "/" + row.id);
       // only the human's own pick stays; one the app made is made again, and named when it differs
@@ -705,7 +762,7 @@ export const runRetire = operation({
   input: z.object({}),
   depends: {
     draft: retireDraft.controller,
-    book: loginBook.controller,
+    book: actLogins.controller,
     placesOf,
     mayRun,
     readAgain,
@@ -850,11 +907,10 @@ export const retireWords = resource({
       /** the login folder may be deleted: a remove, on this server too */
       here: (was: RetireDraft, book: LoginsRead | { kind: "loading" }) => {
         if (was.mode === "pause" || book.kind !== "read") return false;
-        const home = book.servers.at(0)?.server;
         const login = book.logins.find((one) => one.key === was.key);
         return was.mode === "takeoff"
-          ? was.server === home
-          : Boolean(login?.places.some((one) => one.server === home));
+          ? was.server === book.home
+          : Boolean(login?.places.some((one) => one.server === book.home));
       },
       /** the login of the dialog is on somewhere, so it can pause */
       on: (book: LoginsRead | { kind: "loading" }) =>

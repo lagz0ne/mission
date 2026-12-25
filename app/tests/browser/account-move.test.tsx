@@ -25,6 +25,7 @@ import { readProfiles } from "@/paseo/profiles";
 
 import "@/style.css";
 
+import { silentBook } from "./accounts-place";
 import { loginWorkspace } from "./login-workspace";
 import { enginesChanges, fakeLink, joined, loginsNow } from "./paseo-side";
 
@@ -106,13 +107,15 @@ async function mount() {
   };
   loginsNow.book = {
     kind: "read",
+    home: "home",
     logins: [
       login("sub-max", "Max", "ready", "claude-max"),
       login("sub-pro", "Pro", "out", "claude-pro"),
     ],
     servers: [
-      { server: "home", name: "This server", note: "" },
+      // this server is known by its id, not by its place here
       { server: "lab", name: "lab", note: "" },
+      { server: "home", name: "This server", note: "" },
     ],
     note: "",
   };
@@ -598,6 +601,34 @@ test("a move of more than 200 agents goes to the server in parts, and each one i
     expect(lines).toHaveLength(205);
     expect(lines.filter((line) => line.state === "moved")).toHaveLength(205);
     expect(many.every((agent) => agent.provider === "claude-max")).toBe(true);
+  } finally {
+    await close();
+  }
+});
+
+test("a server that did not answer is named, and no work of it is read or moved; this server's work moves", async () => {
+  await page.viewport(390, 844);
+  const { live, close, agents } = await mount();
+
+  try {
+    Object.assign(agents.home?.find((one) => one.id === "chat-a") ?? {}, { status: "idle" });
+    loginsNow.book = silentBook(loginsNow.book, "lab");
+    await live.run(readLogins, { input: {} });
+
+    expect(await live.run(openMove, { input: { key: "sub-max" } })).toEqual({
+      kind: "open",
+      rows: 2,
+    });
+    expect(live.resolve(moveDraft).rows?.map((row) => row.server)).toEqual(["home", "home"]);
+    expect(dialog()?.textContent).toContain("lab: no answer in 5 s");
+
+    await live.run(tickMove, { input: { pick: "all" } });
+    expect(await live.run(runMove, { input: {} })).toMatchObject({
+      kind: "moved",
+      lines: [{ state: "moved" }, { state: "moved" }],
+    });
+    expect(agents.home?.map((one) => one.provider)).toEqual(["claude-max", "claude-max"]);
+    expect(agents.lab?.map((one) => one.provider)).toEqual(["claude-pro"]);
   } finally {
     await close();
   }

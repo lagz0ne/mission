@@ -57,6 +57,7 @@ test("Accounts keeps only the essentials, names each by its sign-in or machine, 
   });
   loginsNow.book = {
     kind: "read",
+    home: "home",
     logins: [
       login("sub:ann", "claude", {
         places: [place({ signInLabel: "ann@example.com", leads: 1 })],

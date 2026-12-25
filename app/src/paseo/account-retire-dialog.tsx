@@ -17,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Login, LoginPlace } from "./account-contract";
-import { loginBook } from "./account-logins";
+import { actLogins } from "./account-logins";
 import type { MoveView } from "./account-move";
 import {
   checkRetire,
@@ -141,7 +141,7 @@ function RetireFollow() {
 export function RetireDialog() {
   const draft = useData(retireDraft);
   const open = useRun(openRetire);
-  const name = useData(loginBook, (book) =>
+  const name = useData(actLogins, (book) =>
     book.kind === "read" ? (book.logins.find((one) => one.key === draft.key)?.name ?? "") : "",
   );
 
@@ -180,7 +180,7 @@ function OwnSignIn() {
   const own = useData(retireDraft, (draft) => draft.own.join(" and "));
   const said = useResource(retireWords);
   const harness = useData(retireDraft, (draft) => said.vendor(draft.harness));
-  const on = useData(loginBook, (book) => said.on(book));
+  const on = useData(actLogins, (book) => said.on(book));
   return (
     <p data-own-login className="text-sm">
       This is {own}’s own {harness} sign-in. {on ? "Pause it here, or sign" : "Sign"} out on {own}.
@@ -372,7 +372,7 @@ function Target() {
 function Wipe() {
   const said = useResource(retireWords);
   const draft = useData(retireDraft);
-  const here = useData(loginBook, (book) => said.here(draft, book));
+  const here = useData(actLogins, (book) => said.here(draft, book));
   const set = useRun(setRetire);
   return here ? (
     <label className="flex min-h-11 items-center gap-3 rounded-md border px-3 text-sm">
@@ -525,7 +525,7 @@ function RetireFooter() {
   const said = useResource(retireWords);
   const run = useRun(runRetire);
   const open = useRun(openRetire);
-  const on = useData(loginBook, (book) => said.on(book));
+  const on = useData(actLogins, (book) => said.on(book));
 
   const wide = "max-sm:h-11 max-sm:w-full max-sm:text-base";
   const button = () => {

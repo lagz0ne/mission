@@ -25,7 +25,7 @@ import {
 } from "./account-probes.server";
 import { accountInventory, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
-import { type AccountCheck, paseoApi } from "./contract";
+import type { AccountCheck } from "./contract";
 import { displayIdentity, githubLogins, localEmail } from "./one-identity.server";
 import { daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
 import { accountChecks } from "./profiles.server";
@@ -342,6 +342,12 @@ export const wholeReports = operation({
   },
 });
 
+/** The usage reports of one server in one read: an agent's own, and the whole list, each asked once for both books. */
+type Asked = {
+  report: (base: string, agent: string | undefined) => Promise<Report | undefined>;
+  whole: () => Promise<readonly Report[] | null>;
+};
+
 /**
  * Whether a report proves its login is signed in: yes when it read usage, no when Paseo says the login expired or was
  * refused; null for anything else (a failed fetch, one not fetched yet, no quota).
@@ -363,9 +369,9 @@ export const signedOf = operation({
  */
 export const subscriptionOf = operation({
   label: "paseo.accounts.book.subscription",
-  depends: { reportOf, printOf, signedOf },
+  depends: { printOf, signedOf },
   run: async (
-    { reportOf, printOf, signedOf },
+    { printOf, signedOf },
     {
       input,
     }: {
@@ -374,19 +380,18 @@ export const subscriptionOf = operation({
         entry: AccountEntry;
         agent: string | undefined;
         saved: string;
-        /** the server's whole list of reports, read once for all its profiles */
-        whole: () => Promise<readonly Report[] | null>;
+        asked: Asked;
       };
     },
   ) => {
-    const { server, entry, agent, saved } = input;
+    const { server, entry, agent, saved, asked } = input;
     const own = `${server}/${entry.id}`;
-    const report = await reportOf.run({ input: { server, base: entry.base, agent } });
+    const report = await asked.report(entry.base, agent);
 
     // no report now: the key a live agent's report gave it before (its room only from that login's own report), else a
     // login of its own here; a server whose list has no report of the harness at all says so
     if (!report) {
-      const all = await input.whole();
+      const all = await asked.whole();
       const kept = all?.find(
         (one) =>
           one.sourceId === entry.base &&
@@ -438,17 +443,17 @@ export const loginOf = operation({
         agent: string | undefined;
         /** the sub: key a live agent's report gave this profile before; "" when none */
         saved: string;
-        whole: () => Promise<readonly Report[] | null>;
+        asked: Asked;
       };
     },
   ) => {
-    const { server, home, entry, set, agent, saved, whole } = input;
+    const { server, home, entry, set, agent, saved, asked } = input;
     const env = set?.env ?? {};
     const kept = await keptEnv.run({ input: { home, base: entry.base, env } });
     const secret = secretOf.run({ input: { ...kept, ...env } });
     const local = home && !input.management && app.APP_ONE_PLACE === "1";
     const subscription = async () => {
-      const sub = await subscriptionOf.run({ input: { server, entry, agent, saved, whole } });
+      const sub = await subscriptionOf.run({ input: { server, entry, agent, saved, asked } });
       if (!local) return sub;
       const folder = entry.base === "claude" ? env.CLAUDE_CONFIG_DIR : env.CODEX_HOME;
       const email = await localEmail.run({
@@ -464,7 +469,7 @@ export const loginOf = operation({
 
       // Never borrow a previous sign-in's usage after a profile changes hands. The logins seen still keep the key
       // the switch-off book gives (seenKey), so the history stays the same with the switch on.
-      const list = await whole();
+      const list = await asked.whole();
       const report = list
         ?.filter(matches)
         .sort((a, b) => Date.parse(b.fetchedAt) - Date.parse(a.fetchedAt))[0];
@@ -528,108 +533,182 @@ export const seenTick = resource({
   },
 });
 
-/** Each profile of one server (this daemon's when no server is given), as a place of the login it signs in as. */
+type Inventory = Awaited<ReturnType<typeof accountInventory.run>>;
+
+/** What one server answered in one read, before its profiles become rows. */
+type ServerFacts = Pick<Inventory, "book" | "config" | "agents"> & {
+  home: boolean;
+  name: string;
+  seenAt: string;
+  seenSeq: number;
+  saved: Record<string, string>;
+  asked: Asked;
+};
+
+/** Whether a place is signed in, and when its usage report said so. */
+const signedPlace = operation({
+  label: "paseo.accounts.book.signedPlace",
+  run: (
+    _,
+    {
+      input: { signedIn, report },
+    }: { input: { signedIn: boolean | null; report?: Report | undefined } },
+  ): Pick<LoginPlace, "signedIn" | "signedAt"> =>
+    signedIn === null || !report ? { signedIn } : { signedIn, signedAt: report.fetchedAt },
+});
+
+/** One profile of a server, as a place of the login it signs in as, for one of the two books. */
+const placedOf = operation({
+  label: "paseo.accounts.book.placed",
+  depends: { loginOf, roomOf, displayIdentity, signed: signedPlace, env: daemonEnv },
+  run: async (
+    { loginOf, roomOf, displayIdentity, signed, env },
+    {
+      input: { facts, entry, management },
+      clock,
+    }: {
+      input: { facts: ServerFacts; entry: AccountEntry; management: boolean };
+      clock: { currentTimeMillis: () => number };
+    },
+  ) => {
+    const { book, config, agents, home, saved, asked, seenAt, seenSeq } = facts;
+    const on = agents.filter((one) => one.provider === entry.id);
+    // a closed agent is gone from Paseo's memory ("Unknown agent"): only an open one is asked
+    const open = on.filter((one) => one.status !== "closed");
+    const agent = open.find((one) => one.labels?.role === "lead") ?? open.at(0);
+    const who = await loginOf.run({
+      input: {
+        server: book.server,
+        home,
+        management,
+        entry,
+        set: config.providers?.[entry.id],
+        agent: agent?.id,
+        saved: saved[`${book.server}/${entry.id}`] ?? "",
+        asked,
+      },
+    });
+
+    // the room is judged when its usage report came back, so a window that reset meanwhile is not counted
+    const now = clock.currentTimeMillis();
+    const measured = env.APP_ONE_PLACE === "1" && !management;
+    const identity = () => {
+      if (!measured) return {};
+      const profile =
+        config.providers?.[entry.id]?.label?.trim() ||
+        (entry.label !== entry.id ? entry.label : "");
+      const label = () => ("email" in who ? who.email : who.report?.account?.label);
+      return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
+    };
+
+    const place: LoginPlace = {
+      server: book.server,
+      serverName: facts.name,
+      provider: entry.id,
+      enabled: entry.enabled,
+      ...signed.run({ input: who }),
+      leads: entry.leads.length,
+      ...identity(),
+      chats: on.filter((one) => one.labels?.role !== "lead").length,
+      ...(who.usage === "none" ? { usage: "none" as const } : {}),
+    };
+    const name = () => (measured ? place.signInLabel || place.profileLabel || "" : entry.label);
+    return {
+      key: who.key,
+      // the key the logins seen keep: the same as with APP_ONE_PLACE off
+      seenKey: "seenKey" in who ? who.seenKey : who.key,
+      kind: who.kind,
+      named: who.named,
+      live: who.live,
+      seenAt,
+      seenSeq,
+      harness: entry.base,
+      name: name(),
+      room: roomOf.run({ input: { report: who.report, now, measured } }),
+      // Joined to login evidence on the server only. Never send agent records with the account list.
+      agents: on,
+      place,
+    };
+  },
+});
+
+export type Placed = Awaited<ReturnType<typeof placedOf.run>>;
+
+/** One server's profiles as rows of each book: `list`, what Accounts shows; `managed`, what its pages act on. */
+export type ServerRead = {
+  server: string;
+  name: string;
+  /** why it shows none; "" when read */
+  note: string;
+  /** when its read started, and its place in the order of reads of this process */
+  at: string;
+  seq: number;
+  list: Placed[];
+  managed: Placed[];
+};
+
+/** Each profile of one server (this daemon's when no server is given), in both books from one read of it. */
 export const serverLogins = operation({
   label: "paseo.accounts.book.server",
-  depends: {
-    accountInventory,
-    loginOf,
-    roomOf,
-    seenTick,
-    wholeReports,
-    displayIdentity,
-    env: daemonEnv,
-  },
+  depends: { accountInventory, placedOf, reportOf, wholeReports, seenTick, env: daemonEnv },
   run: async (
-    { accountInventory, loginOf, roomOf, seenTick, wholeReports, displayIdentity, env },
+    { accountInventory, placedOf, reportOf, wholeReports, seenTick, env },
     {
       input,
       clock,
     }: {
-      input: { server?: string; name: string; management?: boolean; saved: Record<string, string> };
+      input: { server?: string; name: string; saved: Record<string, string> };
       clock: { currentTimeMillis: () => number };
     },
-  ) => {
+  ): Promise<ServerRead> => {
     // when this server was read: taken before the read starts, with its place in this server's order of reads
     const seenAt = new Date(clock.currentTimeMillis()).toISOString();
-    const seq = seenTick.next();
+    const seenSeq = seenTick.next();
+    const { name, saved } = input;
 
     const { book, config, agents } = await accountInventory.run({
       input: input.server === undefined ? {} : { server: input.server },
     });
     if (!book.server) throw new Error("Paseo did not say which server it is.");
 
-    // the whole list of usage reports: read once, and only when a profile has no report of its own
+    // each agent's report once, though both books ask; the whole list too, and only when a profile has no report
+    const reports = new Map<string, Promise<Report | undefined>>();
     let all: Promise<readonly Report[] | null> | undefined;
-    const whole = () => (all ??= wholeReports.run({ input: book.server }));
+    const asked: Asked = {
+      report: (base, agent) => {
+        const key = base + "\n" + (agent ?? "");
+        const one =
+          reports.get(key) ?? reportOf.run({ input: { server: book.server, base, agent } });
+        reports.set(key, one);
+        return one;
+      },
+      whole: () => (all ??= wholeReports.run({ input: book.server })),
+    };
 
-    return Promise.all(
-      book.entries.map(async (entry) => {
-        const on = agents.filter((one) => one.provider === entry.id);
-        // a closed agent is gone from Paseo's memory ("Unknown agent"): only an open one is asked
-        const open = on.filter((one) => one.status !== "closed");
-        const agent = open.find((one) => one.labels?.role === "lead") ?? open.at(0);
-        const who = await loginOf.run({
-          input: {
-            server: book.server,
-            home: input.server === undefined,
-            management: input.management,
-            entry,
-            set: config.providers?.[entry.id],
-            agent: agent?.id,
-            saved: input.saved[`${book.server}/${entry.id}`] ?? "",
-            whole,
-          },
-        });
+    const home = input.server === undefined;
+    const facts = { book, config, agents, home, name, seenAt, seenSeq, saved, asked };
+    const rows = (management: boolean) =>
+      Promise.all(
+        book.entries.map((entry) => placedOf.run({ input: { facts, entry, management } })),
+      );
 
-        // the room is judged when its usage report came back, so a window that reset meanwhile is not counted
-        const now = clock.currentTimeMillis();
-        const measured = env.APP_ONE_PLACE === "1" && !input.management;
-        const identity = () => {
-          if (!measured) return {};
-          const profile =
-            config.providers?.[entry.id]?.label?.trim() ||
-            (entry.label !== entry.id ? entry.label : "");
-          const label = () => ("email" in who ? who.email : who.report?.account?.label);
-          return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
-        };
-
-        const place: LoginPlace = {
-          server: book.server,
-          serverName: input.name,
-          provider: entry.id,
-          enabled: entry.enabled,
-          signedIn: who.signedIn,
-          leads: entry.leads.length,
-          ...identity(),
-          chats: on.filter((one) => one.labels?.role !== "lead").length,
-          ...(who.usage === "none" ? { usage: "none" as const } : {}),
-        };
-        const name = () => (measured ? place.signInLabel || place.profileLabel || "" : entry.label);
-        return {
-          key: who.key,
-          // the key the logins seen keep: the same as with APP_ONE_PLACE off
-          seenKey: "seenKey" in who ? who.seenKey : who.key,
-          kind: who.kind,
-          named: who.named,
-          live: who.live,
-          seenAt,
-          seenSeq: seq,
-          harness: entry.base,
-          name: name(),
-          room: roomOf.run({ input: { report: who.report, now, measured } }),
-          // Joined to login evidence on the server only. Never send agent records with the account list.
-          agents: on,
-          place,
-        };
-      }),
-    );
+    // the two books differ only with the one-place page on
+    const managed = rows(true);
+    const list = env.APP_ONE_PLACE === "1" ? rows(false) : managed;
+    const both = await Promise.all([list, managed]);
+    return {
+      server: book.server,
+      name,
+      note: "",
+      at: seenAt,
+      seq: seenSeq,
+      list: both[0],
+      managed: both[1],
+    };
   },
 });
 
-type Placed = Awaited<ReturnType<typeof serverLogins.run>>[number];
-
-type Target = { management?: boolean; server: string | undefined; id: string; name: string };
+export type Target = { server: string | undefined; id: string; name: string };
 
 /** The servers to read: this daemon, then each host it links to that is on and online. */
 export const targetsOf = operation({
@@ -652,37 +731,55 @@ export const targetsOf = operation({
   },
 });
 
-/** One server's logins, or why it shows none: it failed, or did not answer in HOST_MS. */
+/**
+ * One server's logins, or why it shows none: it failed, or did not answer in HOST_MS. `later`: the read of one that did
+ * not, as it runs on (null when it fails).
+ */
 export const timedLogins = operation({
   label: "paseo.accounts.book.timed",
   depends: { serverLogins },
   run: async (
     { serverLogins },
     {
-      input: target,
+      input: { id, server, name, saved },
       clock,
     }: {
       input: Target & { saved: Record<string, string> };
-      clock: { sleep: (ms: number, signal?: AbortSignal) => Promise<void> };
+      clock: {
+        sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+        currentTimeMillis: () => number;
+      };
     },
-  ) => {
+  ): Promise<{ read: ServerRead; later?: Promise<ServerRead | null> }> => {
+    const none = {
+      server: id,
+      name,
+      at: new Date(clock.currentTimeMillis()).toISOString(),
+      seq: 0,
+      list: [],
+      managed: [],
+    };
     const stop = new AbortController();
     const late = clock.sleep(HOST_MS, stop.signal).then(
-      () => `no answer in ${HOST_MS / 1000} s`,
-      () => "",
+      () => "late" as const,
+      () => "late" as const,
     );
 
-    const { server, name, saved } = target;
+    const reading = serverLogins.run({ input: { server, name, saved } });
     const got = await Promise.race([
-      serverLogins
-        .run({ input: { server, name, saved, management: target.management } })
-        .catch((failed: unknown) => (failed instanceof Error ? failed.message : String(failed))),
+      reading.catch((failed: unknown) => ({
+        ...none,
+        note: (failed instanceof Error ? failed.message : String(failed)) || "It failed.",
+      })),
       late,
     ]);
     stop.abort();
 
-    if (typeof got === "string") return { server: target.id, name, note: got, placed: [] };
-    return { server: got.at(0)?.place.server ?? target.id, name, note: "", placed: got };
+    if (got !== "late") return { read: got };
+    return {
+      read: { ...none, note: `no answer in ${HOST_MS / 1000} s` },
+      later: reading.catch(() => null),
+    };
   },
 });
 
@@ -723,10 +820,13 @@ export const mergeLogins = operation({
 
     return [...groups.values()].map(({ first, all }) => {
       const key = first.key;
+      // a server that did not answer says nothing of how it stands now, unless none of its servers did
+      const now = all.filter((one) => !one.place.old);
+      const said = now.length ? now : all;
       const probed = first.kind === "token" ? input.probes?.[key] : undefined;
-      const room =
+      const roomIn = (some: Placed[]) =>
         probed ??
-        all
+        some
           .map((one) => one.room)
           .filter((one) => one.source !== "none" || one.failed)
           .sort((a, b) =>
@@ -737,16 +837,24 @@ export const mergeLogins = operation({
           .at(0) ??
         first.room;
 
-      const places = all.map((one) => one.place);
       const { kind, named } = first;
       return {
         key,
         harness: first.harness,
         kind,
         name: first.name,
-        status: statusOf.run({ input: { kind, named, room, places, switchAt: input.switchAt } }),
-        room,
-        places,
+        status: statusOf.run({
+          input: {
+            kind,
+            named,
+            room: roomIn(said),
+            places: said.map((one) => one.place),
+            switchAt: input.switchAt,
+          },
+        }),
+        // the last number of the account, also when only a server that did not answer had it
+        room: roomIn(all),
+        places: all.map((one) => one.place),
       };
     });
   },
@@ -770,7 +878,7 @@ const seenSaid = z.object({
   ),
 });
 
-type Seen = z.infer<typeof seenSaid>;
+export type Seen = z.infer<typeof seenSaid>;
 
 const seenFileSaid = z.object({ seen: z.array(seenSaid) });
 
@@ -1086,143 +1194,161 @@ const withMissed = operation({
     }),
 });
 
-/**
- * Accounts as logins: this daemon's profiles and each online linked host's, one row for each login with its servers.
- * A server that fails or does not answer in time shows none, and says why; the others still show. A profile with no
- * live agent now takes the key a live agent's report gave it before, so it still merges across servers.
- */
-export const accountScan = operation({
-  label: "paseo.accounts.scan",
-  input: paseoApi["accounts.book"].input,
-  depends: {
-    link,
-    targetsOf,
-    timedLogins,
-    mergeLogins,
-    switchAtOf,
-    seenFile,
-    seenRead,
-    seenWrite,
-    probesFile,
-    probesRead,
-    probeRoom,
-    serversOf,
-    keptLogins,
-    withMissed,
-    withOther,
-    accountChecks,
-    withChecks,
-    githubLogins,
-    env: daemonEnv,
-  },
-  run: async (
+/** Logins only a server that did not answer has: the number stays, with why there is no new one. */
+const withSilent = operation({
+  label: "paseo.accounts.book.silent",
+  run: (
+    _,
     {
-      link,
-      targetsOf,
-      timedLogins,
-      mergeLogins,
-      switchAtOf,
-      seenFile,
-      seenRead,
-      seenWrite,
-      probesFile,
-      probesRead,
-      probeRoom,
-      serversOf,
-      keptLogins,
-      withMissed,
-      withOther,
-      accountChecks,
-      withChecks,
-      githubLogins,
-      env,
+      input: { logins, silent },
+    }: { input: { logins: Login[]; silent: ReadonlyMap<string, string> } },
+  ): Login[] =>
+    logins.map((login) => {
+      const { room, places } = login;
+      if (room.failed || !places.every((one) => silent.has(one.server))) return login;
+
+      const servers = [...new Set(places.map((one) => silent.get(one.server)))].join(", ");
+      return { ...login, room: { ...room, missed: { kind: "silent", servers } } };
+    }),
+});
+
+/** The token logins with a number that went from every answer: with why, apart from the logins one can act on. */
+const goneFrom = operation({
+  label: "paseo.accounts.book.gone",
+  depends: { keptLogins, serversOf },
+  run: (
+    { keptLogins, serversOf },
+    {
+      input: { from, probes, placed, now },
+    }: {
+      input: { from: BookFrom; probes: readonly Probe[]; placed: readonly Placed[]; now: number };
     },
-    { clock, input },
-  ) => {
-    const path = seenFile.run();
-    const before = await seenRead.run({ input: path });
-    const saved = Object.fromEntries(
-      // a subscription's key only: a token's or a key's is kept for the token guard (account-add.server.ts)
-      before.flatMap((one) =>
-        one.key.startsWith("sub:") ? [[`${one.server}/${one.provider}`, one.key]] : [],
-      ),
-    );
+  ): readonly KeptLogin[] => {
+    const shown = new Set(placed.map((one) => one.key));
+    if (from.kept) return from.kept.filter((one) => !shown.has(one.key));
 
-    const directory = await link.call("listHosts", []).catch(() => null);
-    const targets = targetsOf.run({ input: directory });
-    const read = await Promise.all(
-      targets.map((target) =>
-        timedLogins.run({ input: { ...target, saved, management: input.management } }),
-      ),
-    );
-    const at = clock.currentTimeMillis();
-    const placed = withOther.run({
-      input: { placed: read.flatMap((one) => one.placed), seen: before, now: at },
-    });
-
-    // each with the time its server was read; a token or a key is kept by its fingerprint, so the token guard knows
-    // where it runs while that server is offline (account-add.server.ts)
-    const now = placed.flatMap((one) => {
-      const { server, provider } = one.place;
-      const when = { at: one.seenAt, seq: one.seenSeq };
-      return one.live || one.kind !== "subscription"
-        ? [{ server, provider, key: one.seenKey, ...when }]
-        : [];
-    });
-    const measured = env.APP_ONE_PLACE === "1" && !input.management;
-    const note = await seenWrite.run({ input: { path, now } });
-
-    // each token login's last probe (account-probe.server.ts), as its room
-    const probed = await probesRead.run({ input: probesFile.run() });
-    const probes = Object.fromEntries(
-      probed.map((probe) => [probe.key, probeRoom.run({ input: { probe, now: at, measured } })]),
-    );
-
-    const merged = mergeLogins.run({
-      input: { placed, switchAt: switchAtOf.run(), probes, measured },
-    });
-    const home = targets.find((one) => one.server === undefined)?.id ?? "";
-    const checks = await accountChecks.run().catch(() => ({}));
-    const logins = withMissed.run({
-      input: withChecks.run({ input: { logins: merged, home, checks } }),
-    });
-
-    // the token logins with a number that went from every answer: with why, apart from the logins one can act on
-    const linked = directorySaid.safeParse(directory).data;
-    const kept = keptLogins.run({
-      input: {
-        probes: probed,
-        shown: new Set(placed.map((one) => one.key)),
-        seen: before,
-        servers: serversOf.run({ input: { read, directory: linked } }),
-        now: at,
-      },
-    });
-    const book: LoginBook = {
-      kind: "read",
-      logins: measured
-        ? logins.filter(
-            (one) =>
-              one.kind !== "subscription" ||
-              one.room.source === "usage" ||
-              one.places.some(
-                (place) => place.signInLabel || place.signedIn !== null || place.check?.ok,
-              ),
-          )
-        : logins,
-      ...(kept.length ? { kept } : {}),
-      ...(measured ? { github: await githubLogins.run() } : {}),
-      servers: read.map((one) => ({ server: one.server, name: one.name, note: one.note })),
-      note,
-    };
-    return { book, placed, directory: linked };
+    const read = from.servers.map(({ server, name, note }) => ({ server, name, note }));
+    const servers = serversOf.run({ input: { read, directory: from.directory } });
+    return keptLogins.run({ input: { probes, shown, seen: from.before, servers, now } });
   },
 });
 
-export const accountBook = operation({
-  label: "paseo.accounts.book",
-  input: paseoApi["accounts.book"].input,
-  depends: { accountScan },
-  run: async ({ accountScan }, { input }): Promise<LoginBook> =>
-    (await accountScan.run({ input })).book,
+/** The rows of the servers, for the list or for Harnesses; one from an earlier read says when it was. */
+const rowsIn = operation({
+  label: "paseo.accounts.book.rows",
+  run: (
+    _,
+    { input: { servers, management } }: { input: Pick<BookFrom, "servers" | "management"> },
+  ) =>
+    servers.flatMap(({ read, old }) => {
+      const own = (management ? read?.managed : read?.list) ?? [];
+      return old ? own.map((one) => ({ ...one, place: { ...one.place, old: one.seenAt } })) : own;
+    }),
+});
+
+/** The logins a list shows: all in Harnesses' list; in the measured one each but a subscription that no server signs in with, and that says no usage. */
+const signedIn = operation({
+  label: "paseo.accounts.book.listed",
+  run: (_, { input: { logins, measured } }: { input: { logins: Login[]; measured: boolean } }) =>
+    logins.filter(
+      (one) =>
+        !measured ||
+        one.kind !== "subscription" ||
+        one.room.source === "usage" ||
+        one.places.some((place) => place.signInLabel || place.signedIn !== null || place.check?.ok),
+    ),
+});
+
+/** A server in a book: its rows as it answered this read, or (`old`) as it did before; none: it never did. */
+export type ServerRows = {
+  server: string;
+  name: string;
+  /** why this read has no answer of it; "" when it has, or may still have */
+  note: string;
+  /** this read still waits for it */
+  reading: boolean;
+  old: boolean;
+  read: ServerRead | undefined;
+};
+
+/** What a book is made from. */
+export type BookFrom = {
+  management: boolean;
+  /** this server's own id; "" while it is not known */
+  home: string;
+  servers: ServerRows[];
+  /** the logins seen before this read */
+  before: Seen[];
+  directory: z.infer<typeof directorySaid> | undefined;
+  /** the token logins that went, as the last whole read had them; null: this read is whole, and says it */
+  kept: readonly KeptLogin[] | null;
+  note: string;
+};
+
+/**
+ * Accounts as logins, from what each server said: one row for each login with its servers. While servers are still
+ * read, the ones that answered are in it, and the others as they were before.
+ */
+export const bookOf = operation({
+  label: "paseo.accounts.book.make",
+  depends: {
+    mergeLogins,
+    switchAtOf,
+    probesFile,
+    probesRead,
+    probeRoom,
+    goneFrom,
+    withMissed,
+    withOther,
+    withSilent,
+    accountChecks,
+    withChecks,
+    githubLogins,
+    rowsIn,
+    signedIn,
+    env: daemonEnv,
+  },
+  run: async (
+    d,
+    { input: from, clock }: { input: BookFrom; clock: { currentTimeMillis: () => number } },
+  ): Promise<LoginBook> => {
+    const { management, home, servers } = from;
+    const measured = d.env.APP_ONE_PLACE === "1" && !management;
+    const [probed, checks, github] = await Promise.all([
+      d.probesRead.run({ input: d.probesFile.run() }),
+      d.accountChecks.run().catch(() => ({})),
+      measured ? d.githubLogins.run() : undefined,
+    ]);
+
+    const at = clock.currentTimeMillis();
+    const rows = d.rowsIn.run({ input: { servers, management } });
+    const placed = d.withOther.run({ input: { placed: rows, seen: from.before, now: at } });
+
+    // each token login's last probe (account-probe.server.ts), as its room
+    const probes = Object.fromEntries(
+      probed.map((probe) => [probe.key, d.probeRoom.run({ input: { probe, now: at, measured } })]),
+    );
+    const merged = d.mergeLogins.run({
+      input: { placed, switchAt: d.switchAtOf.run(), probes, measured },
+    });
+
+    const silent = new Map(servers.filter((one) => one.note).map((one) => [one.server, one.name]));
+    const checked = d.withMissed.run({
+      input: d.withChecks.run({ input: { logins: merged, home, checks } }),
+    });
+    const logins = d.withSilent.run({ input: { logins: checked, silent } });
+
+    const gone = d.goneFrom.run({ input: { from, probes: probed, placed, now: at } });
+    const reading = servers.filter((one) => one.reading).map((one) => one.server);
+    return {
+      kind: "read",
+      home,
+      logins: d.signedIn.run({ input: { logins, measured } }),
+      ...(gone.length ? { kept: [...gone] } : {}),
+      ...(github ? { github } : {}),
+      servers: servers.map(({ server, name, note }) => ({ server, name, note })),
+      ...(reading.length ? { reading } : {}),
+      note: from.note,
+    };
+  },
 });

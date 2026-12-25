@@ -122,6 +122,7 @@ function logins(): Login[] {
 
 const book = (): LoginBook => ({
   kind: "read",
+  home: "home",
   logins: logins(),
   servers: [
     { server: "home", name: "This server", note: "" },

@@ -79,10 +79,12 @@ async function mount() {
   };
   loginsNow.book = {
     kind: "read",
+    home: "home",
     logins: [login("sub-max", "Max", "subscription", [place("home", "claude")])],
     servers: [
-      { server: "home", name: "This server", note: "" },
+      // this server is known by its id, not by its place here
       { server: "lab", name: "lab", note: "" },
+      { server: "home", name: "This server", note: "" },
     ],
     note: "",
   };

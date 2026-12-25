@@ -9,7 +9,7 @@ import type {
   Login,
   LoginsRead,
 } from "./account-contract";
-import { loginBook, readLogins } from "./account-logins";
+import { actLogins, loginBook, readLogins } from "./account-logins";
 import { bridge } from "./bridge";
 import { readHarnesses } from "./harness";
 import { readProfiles } from "./profiles";
@@ -93,7 +93,7 @@ export const openAdd = operation({
     }
 
     const got = book.get();
-    const home = got.kind === "read" ? got.servers.at(0)?.server : undefined;
+    const home = got.kind === "read" ? got.home : "";
     const known = input.harness ? { harness: input.harness, step: 1 } : {};
     draft.set({ ...closed, ...known, open: true, gen: was.gen + 1, servers: home ? [home] : [] });
     return { kind: "open" } as const;
@@ -170,7 +170,7 @@ export const setAdd = operation({
   run: ({ draft, book, choiceOf }, { input }) => {
     const was = draft.get();
     const got = book.get();
-    const home = (got.kind === "read" ? got.servers.at(0)?.server : undefined) ?? "";
+    const home = got.kind === "read" ? got.home : "";
     const {
       harness,
       asked,
@@ -387,7 +387,7 @@ export const leadsFirst = operation({
   input: z.object({ server: z.string(), provider: z.string(), sheet: z.boolean() }),
   depends: {
     draft: addDraft.controller,
-    book: loginBook.controller,
+    book: actLogins.controller,
     place: placeOpen.controller,
   },
   run: ({ draft, book, place }, { input }) => {
@@ -640,7 +640,7 @@ export const finishAdd = operation({
   input: z.object({}),
   depends: {
     draft: addDraft.controller,
-    book: loginBook.controller,
+    book: actLogins.controller,
   },
   run: ({ draft, book }) => {
     const was = draft.get();

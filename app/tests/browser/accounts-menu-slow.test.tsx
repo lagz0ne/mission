@@ -1,21 +1,15 @@
 import { expect, test } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 
-import type { LoginBook } from "@/paseo/account-contract";
-
-import { fakeBook, openAccounts, type Accounts } from "./accounts-place";
+import { fakeBook, openAccounts, silentBook, type Accounts } from "./accounts-place";
 
 import "@/style.css";
 
 // An account row's menu while the read behind it is slow, short of a server, or lost (seen on a phone, 12-25: the menu
 // had only "Open" after 20 s, and said nothing). The list and the menu read two books: only the menu's is slow here.
 
-/** what the server answers when Loft did not answer it in time: a read, with none of Loft's accounts */
-const short: LoginBook = {
-  ...fakeBook(),
-  logins: [],
-  servers: [{ server: "home", name: "Loft", note: "no answer in 5 s" }],
-};
+/** what the server answers when Loft did not answer it in time: Loft's accounts as they were, for the page to draw */
+const short = silentBook(fakeBook(), "home");
 
 const menu = () => document.querySelector<HTMLElement>('[role="menu"]:not([data-closed])');
 const items = () => [...(menu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];

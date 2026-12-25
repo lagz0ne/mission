@@ -11,6 +11,7 @@ import {
   type EnginesRead,
   enginesChange,
   type EnginesSaved,
+  type LoginsFrame,
   type LoginsRead,
   accountAdd,
   type AccountAdded,
@@ -435,6 +436,12 @@ export const paseoApi = rpc({
   "accounts.book": {
     input: z.object({ management: z.optional(z.boolean()) }),
     output: z.custom<LoginsRead>(),
+  },
+  /** the same, as each server answers: at once with what was read before; `fresh` reads every server again */
+  "accounts.follow": {
+    input: z.object({ management: z.optional(z.boolean()), fresh: z.optional(z.boolean()) }),
+    output: z.custom<LoginsFrame>(),
+    mode: "stream" as const,
   },
   "accounts.probe": { input: probeAsk, output: z.custom<ProbeAnswer>() },
   "accounts.add": { input: accountAdd, output: z.custom<AccountAdded>() },

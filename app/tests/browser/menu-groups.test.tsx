@@ -23,8 +23,8 @@ import { MenuGroups } from "@/chats/menu-groups";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import { agents as liveAgents, daemonReach, workspaces, type Agent } from "@/paseo/contract";
-import { farDoers, farLeads } from "@/paseo/far";
 import type { Daemon } from "@/paseo/daemon";
+import { farDoers, farLeads } from "@/paseo/far";
 import { shell } from "@/shell";
 
 import "@/style.css";
@@ -429,6 +429,65 @@ test("a project's head is as tall as a mission's line, on a phone and wide; a ta
   // a phone (390, a finger), then a wide screen (1400, a mouse)
   await headOn(390, true);
   await headOn(1400, false);
+  await emulate(414, false);
+});
+
+/** The short line of a project's head as the browser lays it out: its place, size and colour, and the head's height. */
+function edgeOf(head: Element) {
+  const line = getComputedStyle(head, "::after");
+  const name = document.createRange();
+  name.selectNodeContents(head.querySelector("[data-project-chat] span span") ?? head);
+  const start = name.getBoundingClientRect().left - head.getBoundingClientRect().left;
+  return {
+    shown: line.content !== "none" && line.display !== "none",
+    underName: Number.parseFloat(line.left) - start,
+    size: `${line.width} ${line.height}`,
+    bottom: line.bottom,
+    color: line.backgroundColor,
+    image: line.backgroundImage,
+    tall: head.getBoundingClientRect().height,
+  };
+}
+
+test("a project's head has a short red line over its bottom line, from its name's first letter; no mission's line has it", async () => {
+  localStorage.removeItem("mission.folded");
+  const heads = (element: Element) => [...element.querySelectorAll("[data-project-head]")];
+  for (const width of [390, 1280]) {
+    await emulate(width, width === 390);
+    const { element, close } = await open([], real);
+    await expect.poll(() => heads(element).length, { timeout: 5000 }).toBe(2);
+    await expect.poll(() => element.querySelector("[data-mission='alpha/a']")).not.toBeNull();
+    await Promise.all(document.getAnimations().map((one) => one.finished));
+
+    for (const dark of [false, true]) {
+      document.documentElement.classList.toggle("dark", dark);
+      const red = computed("bg-[color-mix(in_oklab,var(--signal)_70%,var(--border))]");
+      const edge = {
+        shown: true,
+        underName: 0,
+        size: "40px 2px",
+        // in the head, over its grey line, so the head is as tall as before
+        bottom: "0px",
+        color: red.backgroundColor,
+        image: "none",
+        tall: 65,
+      };
+      expect(red.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+      expect(heads(element).map(edgeOf)).toEqual([edge, edge]);
+    }
+    document.documentElement.classList.remove("dark");
+    for (const line of element.querySelectorAll("[data-mission]")) {
+      expect(getComputedStyle(line, "::after").content).toBe("none");
+    }
+
+    // folded, the head keeps it
+    await fold(element.querySelector("[data-group-of='gamma'] [data-project-chat]"));
+    (document.activeElement instanceof HTMLElement ? document.activeElement : document.body).blur();
+    expect(heads(element).map((head) => edgeOf(head).size)).toEqual(["40px 2px", "40px 2px"]);
+    expect(heads(element).map((head) => edgeOf(head).tall)).toEqual([65, 65]);
+    localStorage.removeItem("mission.folded");
+    await close();
+  }
   await emulate(414, false);
 });
 

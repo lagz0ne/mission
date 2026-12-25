@@ -1,7 +1,7 @@
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Login, LoginPlace, LoginsRead } from "./account-contract";
+import type { Login, LoginBook, LoginPlace, LoginsRead } from "./account-contract";
 import { bridge } from "./bridge";
 import { readTurns } from "./read-turns";
 
@@ -15,6 +15,15 @@ export const loginBook = data<LoginsRead | { kind: "loading" }>({
 });
 
 /**
+ * The logins an action goes by, of the same read: with no row of a server that did not answer it (freshLogins). The
+ * pages draw loginBook, which has those rows too, as they were.
+ */
+export const actLogins = data<LoginsRead | { kind: "loading" }>({
+  label: "accounts.logins.act",
+  initial: { kind: "loading" },
+});
+
+/**
  * The overview's logins as Accounts' list last read them: the server sends fewer than the management book, under
  * other keys (a home account as "<server>/<profile>"). An account page and More match the two by place.
  */
@@ -22,6 +31,9 @@ export const overviewBook = data<LoginsRead | { kind: "loading" }>({
   label: "accounts.overview",
   initial: { kind: "loading" },
 });
+
+/** Whether the newest read of the overview still runs: its rows show meanwhile, as each server answers. */
+export const overviewReads = data<boolean>({ label: "accounts.overview.reads", initial: false });
 
 /** Whether the newest read of the logins (loginBook) still runs; `late`: it has had no answer for LATE_MS. */
 export const loginsWait = data<"none" | "running" | "late">({
@@ -100,14 +112,64 @@ export const loginFixes = data<readonly { key: string; fix: LoginFix }[]>({
   initial: [],
 });
 
-/** Keeps a read of the logins, and the fix each one needs. */
+/**
+ * The logins with only what the servers said in this read: an action never goes by a row of a server that did not
+ * answer. While the read runs, the rows of the servers it still waits for are in: an action that starts then waits too.
+ */
+export const freshLogins = operation({
+  label: "accounts.logins.fresh",
+  run: (_, { input: book }: { input: LoginsRead }): LoginsRead => {
+    if (book.kind === "failed") return book;
+
+    const waits = new Set(book.reading);
+    return {
+      ...book,
+      logins: book.logins.flatMap((login) => {
+        const places = login.places.filter((one) => !one.old || waits.has(one.server));
+        return places.length ? [{ ...login, places }] : [];
+      }),
+    };
+  },
+});
+
+/** The servers a login is on that did not answer the last read, each with why: an action does nothing there. */
+export const silentPlaces = operation({
+  label: "accounts.logins.silent",
+  depends: { book: loginBook.controller, act: actLogins.controller },
+  run: ({ book, act }, { input: key }: { input: string }) => {
+    const [all, now] = [book.get(), act.get()];
+    if (all.kind !== "read" || now.kind !== "read") return [];
+
+    const on = (logins: readonly Login[]) =>
+      new Set(logins.find((one) => one.key === key)?.places.map((one) => one.server));
+    const answered = on(now.logins);
+    const silent = [...on(all.logins)].filter((one) => !answered.has(one));
+    return all.servers
+      .filter((one) => silent.includes(one.server))
+      .map(({ server, name, note }) => ({ server, name, why: note }));
+  },
+});
+
+/** Keeps a read of the logins: all to show, the ones an action goes by, and the fix each of those needs. */
 export const keepLogins = operation({
   label: "accounts.logins.keep",
-  depends: { book: loginBook.controller, fixes: loginFixes.controller, signedOutFix, uncheckedFix },
-  run: ({ book, fixes, signedOutFix, uncheckedFix }, { input }: { input: LoginsRead }) => {
+  depends: {
+    book: loginBook.controller,
+    act: actLogins.controller,
+    fixes: loginFixes.controller,
+    freshLogins,
+    signedOutFix,
+    uncheckedFix,
+  },
+  run: (
+    { book, act, fixes, freshLogins, signedOutFix, uncheckedFix },
+    { input }: { input: LoginsRead },
+  ) => {
+    const fresh = freshLogins.run({ input });
     book.set(input);
+    act.set(fresh);
 
-    const logins = input.kind === "read" ? input.logins : [];
+    const logins = fresh.kind === "read" ? fresh.logins : [];
     fixes.set(
       logins.flatMap((login) => {
         const fix = signedOutFix.run({ input: login }) ?? uncheckedFix.run({ input: login });
@@ -117,21 +179,57 @@ export const keepLogins = operation({
   },
 });
 
-/** Reads every server's logins through the server; an older read that ends late never undoes a newer one. */
+/** The book of a read as it comes: `show` gets it after each server's answer, but for the last, which is returned. */
+const followBook = operation({
+  label: "accounts.logins.follow",
+  depends: { follow: bridge.api["accounts.follow"] },
+  run: async (
+    { follow },
+    {
+      input: { ask, show },
+    }: {
+      input: { ask: { management?: boolean; fresh?: boolean }; show: (book: LoginBook) => void };
+    },
+  ): Promise<LoginsRead> => {
+    const lost = { kind: "failed", error: "Connection lost. Refresh to try again." } as const;
+    try {
+      for await (const { book, done } of await follow.run({ input: ask })) {
+        if (done) return book;
+        show(book);
+      }
+      return lost;
+    } catch {
+      return lost;
+    }
+  },
+});
+
+/**
+ * Reads every server's logins through the server, and shows them as each server answers; an older read that ends late
+ * never undoes a newer one. The answer has only what the servers said now (freshLogins). `automatic`: a page that
+ * opens may share a read that runs; else (after a change) every server is read again.
+ */
 export const readLogins = operation({
   label: "accounts.logins.read",
-  input: z.object({ overview: z.optional(z.boolean()) }),
+  input: z.object({ overview: z.optional(z.boolean()), automatic: z.optional(z.boolean()) }),
   depends: {
-    read: bridge.api["accounts.book"],
+    followBook,
+    freshLogins,
     keepLogins,
     turns: readTurns,
     overview: overviewBook.controller,
+    reads: overviewReads.controller,
     wait: loginsWait.controller,
   },
-  run: async ({ read, keepLogins, turns, overview, wait }, { input, clock }) => {
-    const mine = input.overview ? undefined : turns.start("logins");
+  run: async (
+    { followBook, freshLogins, keepLogins, turns, overview, reads, wait },
+    { input, clock },
+  ) => {
+    const mine = turns.start(input.overview ? "overview" : "logins");
     const answered = new AbortController();
-    if (mine) {
+    if (input.overview) {
+      reads.set(true);
+    } else {
       wait.set("running");
       void clock.sleep(LATE_MS, answered.signal).then(
         () => mine.newest() && wait.set("late"),
@@ -139,22 +237,24 @@ export const readLogins = operation({
       );
     }
 
-    const answer = await read
-      .run({ input: input.overview ? {} : { management: true } })
-      .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
+    const keep = (book: LoginsRead) => {
+      if (!mine.newest()) return;
+      if (input.overview) overview.set(book);
+      else keepLogins.run({ input: book });
+    };
+    const fresh = input.automatic ? {} : { fresh: true };
+    const ask = input.overview ? fresh : { management: true, ...fresh };
+    const answer = await followBook.run({ input: { ask, show: keep } });
     answered.abort();
-    mine?.end();
-    if (mine?.newest()) {
-      // also when the keeping fails: the menu does not wait for a read that has ended
-      try {
-        keepLogins.run({ input: answer });
-      } finally {
-        wait.set("none");
-      }
+    // also when the keeping fails: the menu does not wait for a read that has ended
+    try {
+      keep(answer);
+    } finally {
+      mine.end();
+      if (mine.newest() && input.overview) reads.set(false);
+      else if (mine.newest()) wait.set("none");
     }
-
-    if (input.overview) overview.set(answer);
-    return answer;
+    return freshLogins.run({ input: answer });
   },
 });
 

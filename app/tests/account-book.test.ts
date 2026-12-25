@@ -14,13 +14,14 @@ import { tmpdir } from "node:os";
 import { disk } from "@repo/server/disk.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
-import { capsule, createScope, isEventFor } from "@tinkered/core";
+import { capsule, channel, createScope, isEventFor } from "@tinkered/core";
 import { makeTestClock, memory, preset } from "@tinkered/core/testing";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
-import { accountBook, seenWrite } from "@/paseo/account-book.server";
-import type { Login, LoginBook } from "@/paseo/account-contract";
+import { seenWrite } from "@/paseo/account-book.server";
+import type { Login, LoginBook, LoginsFrame } from "@/paseo/account-contract";
+import { accountBook, accountFollow } from "@/paseo/account-live.server";
 import { keepLogins, loginBook, loginsWait, readLogins } from "@/paseo/account-logins";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { readUses } from "@/paseo/mission-uses";
@@ -74,6 +75,8 @@ type Server = {
   /** the reports asked for no agent (the whole list); "throw": Paseo fails the call; "hang": it never answers */
   whole?: unknown[] | "throw" | "hang";
   hang?: boolean;
+  /** each call waits for this first */
+  gate?: Promise<void> | undefined;
   nameless?: boolean;
 };
 
@@ -84,6 +87,7 @@ async function side(
   build: (root: string) => Record<string, Server>,
   hosts: unknown[],
   preview = false,
+  more: Record<string, string> = {},
 ) {
   const root = mkdtempSync(`${tmpdir()}/book-`);
   const world = build(root);
@@ -102,13 +106,19 @@ async function side(
 
   const calls: string[] = [];
   const asks: string[] = [];
+  /** what the list of servers waits for */
+  const listed: { gate?: Promise<void> } = {};
   const call = async (method: string, args: readonly unknown[] = [], server?: string) => {
     calls.push(`${server ?? "home"} ${method}`);
-    if (method === "listHosts") return { self: { serverId: "home", label: "Home" }, hosts };
+    if (method === "listHosts") {
+      await listed.gate;
+      return { self: { serverId: "home", label: "Home" }, hosts };
+    }
     const id = server ?? "home";
     const one = world[id];
     if (!one) throw new Error(`no server ${id}`);
     if (one.hang) return new Promise((done) => hung.add(() => done(null)));
+    await one.gate;
 
     const answers: Record<string, () => unknown> = {
       getLastServerInfoMessage: () => (one.nameless ? {} : { serverId: id }),
@@ -144,7 +154,10 @@ async function side(
       exits({ file: process.env.TINKER_EXITS }),
       paseoServer({
         url: "ws://test/ws",
-        env: preview ? { APP_ONE_PLACE: "1", APP_STATE_DIR: root, HOME: root } : {},
+        env: {
+          ...(preview ? { APP_ONE_PLACE: "1", APP_STATE_DIR: root, HOME: root } : {}),
+          ...more,
+        },
       }),
       missionPage({
         env: { HOME: root, MISSION_CONFIG: `${root}/config.json` },
@@ -160,6 +173,7 @@ async function side(
     root,
     /** each call the daemon got: "<server> <method>" */
     calls,
+    listed,
     /** each usage read: "<server> <agent id>", "undefined" for the whole list */
     asks,
     /** how many calls hang now */
@@ -288,6 +302,7 @@ test("one Claude subscription on two servers is one row with two places; two log
             provider: "claude",
             enabled: true,
             signedIn: true,
+            signedAt: "2026-12-21T11:00:00Z",
             leads: 1,
             chats: 1,
           },
@@ -297,6 +312,7 @@ test("one Claude subscription on two servers is one row with two places; two log
             provider: "claude",
             enabled: true,
             signedIn: true,
+            signedAt: "2026-12-21T11:00:00Z",
             leads: 0,
             chats: 2,
           },
@@ -513,7 +529,7 @@ test("a tab reads the logins through the server, and says so when the connection
   await gone.close();
 
   try {
-    const read = { kind: "read", logins: [], servers: [], note: "" };
+    const read = { kind: "read", home: "home", logins: [], servers: [], note: "" };
     expect(await live.run(readLogins, { input: {} })).toEqual(read);
     expect(live.resolve(loginBook)).toEqual(read);
 
@@ -877,7 +893,7 @@ test("keeping the logins seen is best-effort, one write at a time, and forgets a
     );
     expect(await Promise.all(writes)).toEqual(["", "", ""]);
     expect(kept()).toEqual(["home", "srv_a", "x1", "x2", "x3"]);
-    expect(readdirSync(dir)).toEqual(["account-logins.json"]);
+    expect(readdirSync(dir).sort()).toEqual(["account-book.json", "account-logins.json"]);
 
     // box A's profile signs in with a token now: its old key goes, so it does not come back when the token does; the
     // token's fingerprint is kept in its place, for the token guard while box A is offline
@@ -976,8 +992,8 @@ test("a file that is there but does not read is never replaced; a failed write l
 test("a login read that ends after a newer one is not kept: the newest read wins", async () => {
   const first = () => exits({ file: process.env.TINKER_EXITS });
   const live = await joined(fakeLink([]).link, { first, capsules: [] });
-  const old: LoginBook = { kind: "read", logins: [], servers: [], note: "old" };
-  const fresh: LoginBook = { kind: "read", logins: [], servers: [], note: "" };
+  const old: LoginBook = { kind: "read", home: "home", logins: [], servers: [], note: "old" };
+  const fresh: LoginBook = { kind: "read", home: "home", logins: [], servers: [], note: "" };
 
   let release: () => void = () => undefined;
   try {
@@ -1015,7 +1031,7 @@ test("a login read whose keeping fails does not leave the menu waiting", async (
     },
   });
   const live = await joined(fakeLink([]).link, { first, capsules: [breaker] });
-  const book: LoginBook = { kind: "read", logins: [], servers: [], note: "kept" };
+  const book: LoginBook = { kind: "read", home: "home", logins: [], servers: [], note: "kept" };
 
   try {
     loginsNow.book = book;
@@ -1034,7 +1050,7 @@ test("a login read whose keeping fails does not leave the menu waiting", async (
 test("opening the overview can neither cancel nor replace an in-flight management read", async () => {
   const first = () => exits({ file: process.env.TINKER_EXITS });
   const live = await joined(fakeLink([]).link, { first, capsules: [] });
-  const setup: LoginBook = { kind: "read", logins: [], servers: [], note: "setup" };
+  const setup: LoginBook = { kind: "read", home: "home", logins: [], servers: [], note: "setup" };
   const overview: LoginBook = { ...setup, note: "overview" };
   const waiting = Promise.withResolvers<void>();
 
@@ -1072,7 +1088,7 @@ test("one refresh reads the logins once: a profile read reads them, a fresh one 
   };
   const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
   const live = await joined(fake.link, { first, capsules: [] });
-  loginsNow.book = { kind: "read", logins: [], servers: [], note: "" };
+  loginsNow.book = { kind: "read", home: "home", logins: [], servers: [], note: "" };
   loginsNow.reads = 0;
 
   try {
@@ -1116,7 +1132,7 @@ test("a short answer is asked for again while the profiles still read; a read th
   };
   const live = await joined(fakeLink([], false, { call }).link, { first, capsules: [] });
 
-  const book: LoginBook = { kind: "read", logins: [], servers: [], note: "" };
+  const book: LoginBook = { kind: "read", home: "home", logins: [], servers: [], note: "" };
   // one server did not answer in time: its logins are not in this one
   const short = { ...book, servers: [{ server: "lab", name: "Lab", note: "no answer in 5 s" }] };
   const ask = () => live.run(readProfiles, { input: { automatic: true } });
@@ -1407,6 +1423,375 @@ test("a profile label alone is neither a login nor an assignment, but remains av
     expect(readFileSync(made.root + "/account-logins.json", "utf8")).not.toMatch(
       /@example|ann|tok-test|never-show|personal|Label-test|Studio/i,
     );
+  } finally {
+    await made.close();
+  }
+});
+
+/** One Claude login on each server, each another account; the world stays in the test's hand. */
+function apart() {
+  const one = (agent: string, used = 10): Server => ({
+    entries: [{ provider: "claude", label: "Claude" }],
+    providers: {},
+    agents: [{ id: agent, provider: "claude" }],
+    reports: { [agent]: [report("acct-" + agent + ".org-1", used)] },
+  });
+
+  const servers: Record<"home" | "srv_a" | "srv_b", Server> = {
+    home: one("l1"),
+    srv_a: one("a1"),
+    srv_b: one("b1"),
+  };
+  const hosts = [online("srv_a", "Box A"), online("srv_b", "Box B")];
+  const state = mkdtempSync(tmpdir() + "/state-");
+  onTestFinished(() => rmSync(state, { recursive: true, force: true }));
+
+  /** a start of the app server, on the folder it keeps its files in */
+  const start = () =>
+    side(() => servers, hosts, false, { APP_STATE_DIR: state, APP_LEDGER_DIR: state });
+  return { one, servers, hosts, state, start };
+}
+
+/** A gate a server's calls wait at. */
+const gated = () => Promise.withResolvers<void>();
+
+const turn = () => new Promise((done) => setTimeout(done, 10));
+
+/** The frames of a read, as a tab gets them; each with its rows as "<server>[ old] <left>". */
+function follow(made: Awaited<ReturnType<typeof side>>, input = {}) {
+  const frames: LoginsFrame[] = [];
+  const left = new AbortController();
+
+  const tags = [
+    channel({ send: (frame: LoginsFrame) => void frames.push(frame), closed: left.signal }),
+  ];
+  const end = made.scope.run(accountFollow, { input, tags });
+
+  const rows = (at = -1) =>
+    frames.at(at)?.book.logins.map((one) => {
+      const place = one.places[0];
+      return [place?.server, place?.old ? "old" : "", one.room.left].filter(Boolean).join(" ");
+    });
+  const book = (at = -1) => {
+    const frame = frames.at(at);
+    if (!frame) throw new Error("no frame came");
+    return frame.book;
+  };
+  return { frames, end, rows, book, leave: () => left.abort() };
+}
+
+test("the first look shows this server's accounts as soon as it answered; each linked one adds its own when it does", async () => {
+  const { servers, start } = apart();
+  const [a, b] = [gated(), gated()];
+  servers.srv_a.gate = a.promise;
+  servers.srv_b.gate = b.promise;
+
+  const made = await start();
+  try {
+    const seen = follow(made);
+    while (!seen.frames.length) await turn();
+    expect(seen.rows()).toEqual(["home 90"]);
+    expect(seen.frames[0]?.done).toBe(false);
+    expect(seen.book(0).reading).toEqual(["srv_a", "srv_b"]);
+    expect(seen.book(0).servers.map((one) => one.note)).toEqual(["", "", ""]);
+
+    b.resolve();
+    while (seen.frames.length < 2) await turn();
+    expect(seen.rows()).toEqual(["home 90", "srv_b 90"]);
+    a.resolve();
+    await seen.end;
+    // in the servers' order, not in the order they answered
+    expect(seen.rows()).toEqual(["home 90", "srv_a 90", "srv_b 90"]);
+    expect(seen.frames.at(-1)?.done).toBe(true);
+    expect(seen.book().reading).toBeUndefined();
+  } finally {
+    await made.close();
+  }
+});
+
+test("a second look shows the whole list at once; a silent server's rows stay, with their time and why", async () => {
+  const { one, servers, hosts, start } = apart();
+  const made = await start();
+  try {
+    await follow(made).end;
+
+    // box A never answers now, and this server has a new number; box B is gone from Paseo's list of online ones
+    servers.srv_a.hang = true;
+    servers.home = one("l1", 60);
+    hosts[1] = { ...online("srv_b", "Box B"), status: "offline" };
+    const gate = gated();
+    servers.home.gate = gate.promise;
+    const seen = follow(made);
+    while (!seen.frames.length) await turn();
+    expect(seen.rows()).toEqual(["home old 90", "srv_a old 90", "srv_b old 90"]);
+    // while they are read, nothing says they did not answer
+    expect(seen.book(0).logins.map((login) => login.room.missed)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+
+    gate.resolve();
+    while (seen.rows()?.[0] !== "home 40") await turn();
+    made.clock.advance(5_000);
+    await seen.end;
+    expect(seen.rows()).toEqual(["home 40", "srv_a old 90", "srv_b old 90"]);
+
+    const { logins, servers: said } = seen.book();
+    expect(logins.map((login) => login.room.missed)).toEqual([
+      undefined,
+      { kind: "silent", servers: "Box A" },
+      { kind: "silent", servers: "Box B" },
+    ]);
+    expect(logins[1]?.places[0]?.old).toBe("2026-12-21T12:00:00.000Z");
+    expect(said).toEqual([
+      { server: "home", name: "Home", note: "" },
+      { server: "srv_a", name: "Box A", note: "no answer in 5 s" },
+      { server: "srv_b", name: "Box B", note: "offline" },
+    ]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("this server is known by its id, also when a linked server answered first and nothing was kept", async () => {
+  const { servers, state, start } = apart();
+  const gate = gated();
+  servers.home.gate = gate.promise;
+  const check = { id: "claude", host: "home", by: "usage", ok: true, why: "", at: 1 };
+  writeFileSync(state + "/.account-probes.json", JSON.stringify({ home: { shown: [check] } }));
+
+  const made = await start();
+  /** the servers with a check of this server's file on their row */
+  const checked = (book: LoginBook) =>
+    book.logins.flatMap(({ places }) => places.flatMap((one) => (one.check ? [one.server] : [])));
+  try {
+    // the linked ones answer first
+    const first = follow(made);
+    while (first.rows()?.length !== 2) await turn();
+    expect(checked(first.book())).toEqual([]);
+    gate.resolve();
+    await first.end;
+
+    // and the next look shows the list before Paseo said which servers there are
+    const list = gated();
+    made.listed.gate = list.promise;
+    const next = follow(made);
+    while (!next.frames.length) await turn();
+    list.resolve();
+    await next.end;
+    const books = [...first.frames.slice(-1), ...next.frames].map((one) => one.book);
+    expect(books.length).toBeGreaterThan(2);
+    expect(books.map(checked)).toEqual(books.map(() => ["home"]));
+    expect(books.map((book) => book.home)).toEqual(books.map(() => "home"));
+    for (const { servers: said } of books) {
+      expect(said.map((one) => one.server)).toEqual(["home", "srv_a", "srv_b"]);
+    }
+  } finally {
+    gate.resolve();
+    await made.close();
+  }
+});
+
+test("an action's read has only what the servers say now, never the rows from before", async () => {
+  const { servers, start } = apart();
+  const made = await start();
+  try {
+    await follow(made).end;
+    servers.srv_a.hang = true;
+
+    const reading = made.scope.run(accountBook, { input: { management: true } });
+    while (!made.hung()) await turn();
+    await turn();
+    made.clock.advance(5_000);
+    const { logins, servers: said } = await reading;
+    expect(logins.flatMap((login) => login.places.map((place) => place.server))).toEqual([
+      "home",
+      "srv_b",
+    ]);
+    expect(said.map((one) => one.note)).toEqual(["", "no answer in 5 s", ""]);
+  } finally {
+    await made.close();
+  }
+});
+
+test("how an account stands goes by the servers that answered; its number stays while the one that had it is silent", async () => {
+  const { one, servers, start } = apart();
+  // one account on this server and box A
+  servers.srv_a = one("l1");
+  const made = await start();
+  try {
+    await follow(made).end;
+
+    // it is off here now, and nothing here reads its number; box A had it on, and is silent
+    servers.home = {
+      ...one("l1"),
+      entries: [{ provider: "claude", label: "Claude", enabled: false }],
+    };
+    servers.srv_a.hang = true;
+    const seen = follow(made);
+    while (!made.hung()) await turn();
+    await turn();
+    made.clock.advance(5_000);
+    await seen.end;
+    const [login] = seen.book().logins;
+    expect(login?.places.map((at) => [at.server, Boolean(at.old), at.enabled])).toEqual([
+      ["home", false, false],
+      ["srv_a", true, true],
+    ]);
+    expect(login?.status).toBe("off");
+    expect(login?.room.left).toBe(90);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a server turned off, or taken off, goes from the list; one whose late answer comes shows it at the next look", async () => {
+  const { one, servers, hosts, start } = apart();
+  const made = await start();
+  try {
+    await follow(made).end;
+
+    hosts[1] = { ...online("srv_b", "Box B"), enabled: false };
+    const late = gated();
+    servers.srv_a = { ...one("a1", 70), gate: late.promise };
+    const seen = follow(made);
+    while (seen.rows()?.[0] !== "home 90") await turn();
+    made.clock.advance(5_000);
+    await seen.end;
+    expect(seen.rows()).toEqual(["home 90", "srv_a old 90"]);
+
+    late.resolve();
+    await turn();
+    await turn();
+    servers.srv_a.hang = true;
+    const next = follow(made);
+    while (!next.frames.length) await turn();
+    expect(next.rows()?.[1]).toBe("srv_a old 30");
+    while (next.rows()?.[0] !== "home 90") await turn();
+    made.clock.advance(5_000);
+    await next.end;
+  } finally {
+    await made.close();
+  }
+});
+
+test("the list is there at once after a restart, from a file only its owner reads, with no token in it", async () => {
+  const { servers, state, start } = apart();
+  servers.srv_b = {
+    ...servers.srv_b,
+    providers: { claude: { env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-9" } } },
+  };
+  const made = await start();
+  const file = state + "/account-book.json";
+  try {
+    await follow(made).end;
+    const text = readFileSync(file, "utf8");
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(text).not.toMatch(/tok-test-9|CLAUDE_CONFIG_DIR|"agents"|Label-test-1/);
+    expect(JSON.parse(text).servers.map((one: { server: string }) => one.server)).toEqual([
+      "home",
+      "srv_a",
+      "srv_b",
+    ]);
+
+    // another start: the same folder, and no server answers yet
+    const gate = gated();
+    for (const one of Object.values(servers)) one.gate = gate.promise;
+    const next = await start();
+    try {
+      const seen = follow(next);
+      while (!seen.frames.length) await turn();
+      expect(seen.rows()).toEqual(["home old 90", "srv_a old 90", "srv_b old"]);
+      expect(seen.book(0).reading).toEqual(["home", "srv_a", "srv_b"]);
+
+      gate.resolve();
+      await seen.end;
+      expect(seen.rows()).toEqual(["home 90", "srv_a 90", "srv_b"]);
+    } finally {
+      await next.close();
+    }
+
+    // a file from another version is no list
+    writeFileSync(file, JSON.stringify({ servers: [{ server: "home" }], gone: [] }));
+    const bare = await start();
+    try {
+      const seen = follow(bare);
+      await seen.end;
+      expect(seen.rows()).toEqual(["home 90", "srv_a 90", "srv_b"]);
+      expect(seen.book(0).logins.some((one) => one.places[0]?.old)).toBe(false);
+    } finally {
+      await bare.close();
+    }
+  } finally {
+    await made.close();
+  }
+});
+
+test("a kept list with a time ahead of the clock holds back no fresh answer, and is not written back", async () => {
+  const { one, servers, state, start } = apart();
+  const file = state + "/account-book.json";
+  const made = await start();
+  try {
+    await follow(made).end;
+  } finally {
+    await made.close();
+  }
+
+  // the clock ran a year ahead when the list was kept
+  const text = readFileSync(file, "utf8");
+  expect(text).toContain("2026-12-21T");
+  writeFileSync(file, text.replaceAll("2026-12-21T", "2027-12-21T"));
+  servers.home = one("l1", 60);
+  servers.srv_a = one("a1", 70);
+  servers.srv_b.hang = true;
+
+  const next = await start();
+  try {
+    for (const input of [{}, { fresh: true }]) {
+      const seen = follow(next, input);
+      while (seen.rows()?.[1] !== "srv_a 30") await turn();
+      next.clock.advance(5_000);
+      await seen.end;
+      // the one that did not answer has no row: how old its row is, is not known
+      expect(seen.rows()).toEqual(["home 40", "srv_a 30"]);
+    }
+    const kept = readFileSync(file, "utf8");
+    expect(JSON.parse(kept).servers.map((read: { at: string }) => read.at.slice(0, 4))).toEqual([
+      "2026",
+      "2026",
+    ]);
+  } finally {
+    await next.close();
+  }
+});
+
+test("two pages that look at the same time share one read; a read after a change is a new one", async () => {
+  const { servers, start } = apart();
+  const gate = gated();
+  servers.srv_a.gate = gate.promise;
+
+  const made = await start();
+  const reads = () => made.calls.filter((one) => one === "home getDaemonConfig").length;
+  try {
+    const list = follow(made);
+    while (!list.frames.length) await turn();
+    const page = follow(made, { management: true });
+    while (!page.frames.length) await turn();
+    expect(reads()).toBe(1);
+    // one agent's usage is asked once for both books
+    expect(made.asks).toEqual(["home l1", "srv_b b1"]);
+
+    // the first one leaves: the read goes on for the other
+    list.leave();
+    const fresh = follow(made, { fresh: true });
+    while (reads() < 2) await turn();
+    gate.resolve();
+    await Promise.all([list.end, page.end, fresh.end]);
+    expect(list.frames.at(-1)?.done).toBe(false);
+    expect(page.rows()).toEqual(["home 90", "srv_a 90", "srv_b 90"]);
+    expect(fresh.rows()).toEqual(["home 90", "srv_a 90", "srv_b 90"]);
+    expect(reads()).toBe(2);
   } finally {
     await made.close();
   }

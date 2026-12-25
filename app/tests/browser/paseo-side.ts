@@ -1,4 +1,11 @@
-import { type Capsule, type Clock, createScope, operation, type Scope } from "@tinkered/core";
+import {
+  type Capsule,
+  channel,
+  type Clock,
+  createScope,
+  operation,
+  type Scope,
+} from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 import { z } from "zod/mini";
 
@@ -15,6 +22,7 @@ import type {
   EnginesRead,
   EnginesSaved,
   LoginBook,
+  LoginsFrame,
   ProbeAnswer,
 } from "@/paseo/account-contract";
 import { accountMove, accountWork } from "@/paseo/account-move.server";
@@ -261,13 +269,18 @@ export const loginsNow: {
   managed?: LoginBook;
   /** the list's read (the overview, not management) fails, as a server out of reach does */
   overviewFails?: boolean;
+  /** a read that comes in frames, as each linked server answers */
+  follow?: (send: (frame: LoginsFrame) => void, management: boolean) => Promise<void>;
   /** each read asked of the test server */
   reads: number;
+  /** what each read that comes in frames asked for */
+  asked: { management?: boolean | undefined; fresh?: boolean | undefined }[];
   /** a read waits on this before it answers, with the book as it was when asked */
   wait: () => Promise<void>;
 } = {
-  book: { kind: "read", logins: [], servers: [], note: "" },
+  book: { kind: "read", home: "home", logins: [], servers: [], note: "" },
   reads: 0,
+  asked: [],
   wait: async () => undefined,
 };
 
@@ -280,6 +293,23 @@ const loginsSaid = operation({
     await loginsNow.wait();
     if (!input.management && loginsNow.overviewFails) throw Error("out of reach");
     return book;
+  },
+});
+
+/** The same as it comes: a test's own frames, else its book in one. */
+const loginsCome = operation({
+  label: "test.side.logins.follow",
+  input: paseoApi["accounts.follow"].input,
+  depends: { loginsSaid, channel },
+  run: async ({ loginsSaid, channel }, { input }) => {
+    const { management } = input;
+    loginsNow.asked.push(input);
+    if (loginsNow.follow) {
+      return loginsNow.follow((frame) => channel.send(frame), management === true);
+    }
+
+    const book = await loginsSaid.run({ input: management ? { management } : {} });
+    channel.send({ book, done: true });
   },
 });
 
@@ -453,6 +483,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "engines.read": enginesSaid,
           "engines.set": enginesWrote,
           "accounts.book": loginsSaid,
+          "accounts.follow": loginsCome,
           "accounts.probe": probeSaid,
           "accounts.add": addSaid,
           "accounts.work": accountWork,

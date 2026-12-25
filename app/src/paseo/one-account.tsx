@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { resource } from "@tinkered/core";
+import { operation, resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { ArrowLeft, Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { accountsKit, openPlace, probeLogin } from "./account-book";
 import type { AccountBook, AccountEntry, Login, LoginPlace } from "./account-contract";
 import { DefaultsForm } from "./account-controls";
-import { loginBook, overviewBook, readLogins } from "./account-logins";
+import { actLogins, loginBook, overviewBook, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { MoveWorkDialog } from "./account-move-dialog";
 import { openRetire } from "./account-retire";
@@ -16,7 +16,7 @@ import { PlaceSheet, RollingSheet, UseFor } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
 import { OldLogin } from "./old-login";
 import { Column, group, link, title } from "./one-live";
-import { accountRows, Reading, refusedOf, rowOpens, vendors } from "./one-read";
+import { accountRows, Ago, Reading, refusedOf, rowOpens, vendors } from "./one-read";
 import { Row, RowButton, RowEnd, RowOpen, RowText, type RowLink } from "./one-row";
 import { Vendor } from "./one-service";
 import { profileList } from "./profiles";
@@ -47,6 +47,10 @@ export function OneAccount({ login }: { login: string }) {
 
   const managed = got.kind === "read" ? got.logins : [];
   const found = find(managed, login);
+  // what its actions go by: with no server that did not answer
+  const act = useData(actLogins, (book) =>
+    book.kind === "read" ? find(book.logins, found?.key ?? login) : undefined,
+  );
   const row = rowOf(managed, overview.kind === "read" ? overview.logins : [], found, login);
 
   return (
@@ -56,7 +60,7 @@ export function OneAccount({ login }: { login: string }) {
         ref={(box) => {
           if (!box || overview.kind !== "loading" || !read.isIdle) return;
 
-          read.run({ input: { overview: true } });
+          read.run({ input: { overview: true, automatic: true } });
         }}
       >
         <Column>
@@ -67,10 +71,10 @@ export function OneAccount({ login }: { login: string }) {
             <Title login={found} row={row} />
           </div>
           {found ? (
-            <Parts login={found} row={row} />
+            <Parts login={found} act={act} row={row} />
           ) : (
             <p role="status">
-              {got.kind === "read"
+              {got.kind === "read" && !got.reading
                 ? "No such account."
                 : got.kind === "failed"
                   ? "Couldn’t read accounts."
@@ -100,7 +104,38 @@ function Title({ login, row }: { login: Login | undefined; row: Login | undefine
 type Books = readonly (AccountBook | null | undefined)[];
 type Lead = AccountEntry["leads"][number] & { place: LoginPlace };
 
+/** What says that a login is signed in on a server, or not, and when. */
+type Sign = { ok: boolean; word: string; at: number };
+
 const mark = <span aria-hidden="true" className="w-5 shrink-0" />;
+
+/** What a server says of a sign-in there: Paseo's usage read, and the last check of Mission's controller. */
+const placeSigns = operation({
+  label: "accounts.one.signs",
+  run: (_, { input: { signedIn, signedAt = "", check } }: { input: LoginPlace }): Sign[] => [
+    ...(signedIn === null
+      ? []
+      : [{ ok: signedIn, word: signedIn ? "Signed in" : "Signed out", at: Date.parse(signedAt) }]),
+    ...(typeof check?.ok === "boolean"
+      ? [
+          {
+            ok: check.ok,
+            word: check.ok ? "Signed in" : "Check failed: " + check.why,
+            at: check.at,
+          },
+        ]
+      : []),
+  ],
+});
+
+/** What the last probe of a token says: it is one token, so it says it for each server. A failed one proves nothing. */
+const probeSigns = operation({
+  label: "accounts.one.signs.probe",
+  run: (_, { input: { kind, room } }: { input: Login }): Sign[] =>
+    kind === "token" && room.source === "probe" && !room.failed
+      ? [{ ok: true, word: "Signed in", at: Date.parse(room.at) }]
+      : [],
+});
 
 /**
  * What an account page reads off a login. The list reads the overview book, this page the management book: the server
@@ -108,8 +143,8 @@ const mark = <span aria-hidden="true" className="w-5 shrink-0" />;
  */
 const accountPage = resource({
   label: "accounts.one.page",
-  depends: { opens: rowOpens, refused: refusedOf },
-  factory: ({ opens, refused }) => ({
+  depends: { opens: rowOpens, refused: refusedOf, said: placeSigns, probed: probeSigns },
+  factory: ({ opens, refused, said, probed }) => ({
     keyOf: (place: LoginPlace) => place.server + "/" + place.provider,
     /** the login a row opened, by the rule More uses too */
     find: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
@@ -159,7 +194,16 @@ const accountPage = resource({
             ?.entries.find((entry) => entry.id === place.provider)?.leads ?? []
         ).map((lead) => ({ ...lead, place })),
       ),
-    /** a server row's second line: another login there, signed out, a failed check, off, then its work */
+    /** whether a login is signed in on a server, by the newest that says it, with each reason when not; undefined: nothing does */
+    signOf: (login: Login, place: LoginPlace): Sign | undefined => {
+      const signs = [...said.run({ input: place }), ...probed.run({ input: login })];
+      const newest = signs.toSorted((a, b) => (b.at || 0) - (a.at || 0))[0];
+      if (!newest || newest.ok) return newest;
+
+      const reasons = signs.filter((one) => !one.ok).map((one) => one.word);
+      return { ...newest, word: reasons.join(" · ") };
+    },
+    /** a server row's other words: another login there, off, then its work */
     wordsOf: (place: LoginPlace, entry: AccountEntry | undefined) => {
       const work = (
         [
@@ -173,8 +217,6 @@ const accountPage = resource({
       const state = (
         [
           [place.other === true, "This server uses another login now"],
-          [place.signedIn === false, "Signed out"],
-          [place.check?.ok === false, "Check failed: " + place.check?.why],
           [!place.enabled, "Off"],
         ] as const
       )
@@ -208,7 +250,16 @@ const accountPage = resource({
   }),
 });
 
-function Parts({ login, row }: { login: Login; row: Login | undefined }) {
+/** `act`: the login its actions go by, with only the servers that answer; none when none of its servers did. */
+function Parts({
+  login,
+  act,
+  row,
+}: {
+  login: Login;
+  act: Login | undefined;
+  row: Login | undefined;
+}) {
   const { keyOf, entryOf, nameOf } = useResource(accountPage);
   const books = useData(profileList, (list) => [list.book, ...list.hosts.map((one) => one.book)]);
   const home = useData(profileList, (list) => list.book?.server ?? "");
@@ -217,35 +268,68 @@ function Parts({ login, row }: { login: Login; row: Login | undefined }) {
   );
   return (
     <>
-      <RoomCard login={login} row={row} />
-      <PlacesCard login={login} books={books} />
-      <WorkCard login={login} books={books} home={home} />
-      <SettingsCard login={login} books={books} home={home} />
-      <RetireCard login={login} />
-      <PlaceSheet login={login} names={names} />
+      <RoomCard login={login} act={act} row={row} />
+      <PlacesCard login={login} act={act} books={books} />
+      <WorkCard login={login} act={act} books={books} home={home} />
+      {act ? (
+        <>
+          <SettingsCard login={act} books={books} home={home} />
+          <RetireCard login={act} />
+          <PlaceSheet login={act} names={names} />
+        </>
+      ) : (
+        <SilentCard login={login} />
+      )}
     </>
   );
 }
 
 /** Its room as the list shows it; "Sign in again" only when a sign-in failed; "Check now" for a token. */
-function RoomCard({ login, row }: { login: Login; row: Login | undefined }) {
-  const { troubleOf, outOf, roomOf } = useResource(accountPage);
+function RoomCard({
+  login,
+  act,
+  row,
+}: {
+  login: Login;
+  act: Login | undefined;
+  row: Login | undefined;
+}) {
+  const { troubleOf, roomOf } = useResource(accountPage);
   const overview = useData(overviewBook, (book) => (book.kind === "read" ? book.logins : []));
 
   const vendor = vendors[login.harness] ?? login.harness;
-  const { failed, place } = troubleOf(login, row, overview);
+  const { failed, place } = troubleOf(act ?? login, row, overview);
   const room = roomOf(row ?? login, failed);
-  const out = place ?? outOf(login);
 
   return (
     <div className={group}>
       <Row mark={<Vendor name={vendor} />}>
         <Reading room={room} name={vendor} />
       </Row>
+      {act ? <RoomFixes login={act} failed={Boolean(failed)} place={place} /> : null}
+    </div>
+  );
+}
+
+/** What can be done about its room, on the servers that answer: sign in again, check a token, reload its old chats. */
+function RoomFixes({
+  login,
+  failed,
+  place,
+}: {
+  login: Login;
+  failed: boolean;
+  place: LoginPlace | undefined;
+}) {
+  const { outOf } = useResource(accountPage);
+  const out = place ?? outOf(login);
+
+  return (
+    <>
       {failed && out ? <SignInRow place={out} /> : null}
       {login.kind === "token" && out ? <CheckRow login={login} place={out} /> : null}
       <OldLogin places={login.places} className="px-4" />
-    </div>
+    </>
   );
 }
 
@@ -280,10 +364,32 @@ function CheckRow({ login, place }: { login: Login; place: LoginPlace }) {
   );
 }
 
-/** Each server it is on: its name, its state and work, and its options. */
-function PlacesCard({ login, books }: { login: Login; books: Books }) {
+/**
+ * The sign-in on one server, and when it was last read. On one server where nothing is wrong it says nothing: the
+ * reading above says it already.
+ */
+function SignWord({ login, place }: { login: Login; place: LoginPlace }) {
+  const { signOf } = useResource(accountPage);
+  const { ok, word, at } = signOf(login, place) ?? { ok: null, word: "Not known", at: NaN };
+  if (login.places.length < 2 && ok !== false) return null;
+
+  return (
+    <span data-sign={ok === null ? "unknown" : ok ? "in" : "out"}>
+      {word}
+      <Ago at={at} />
+      {" · "}
+    </span>
+  );
+}
+
+/** Each server it is on: its name, its state and work, and its options; one that did not answer has none. */
+function PlacesCard({ login, act, books }: { login: Login; act: Login | undefined; books: Books }) {
   const { keyOf, entryOf, nameOf, wordsOf } = useResource(accountPage);
   const open = useRun(openPlace);
+  const servers = useData(loginBook, (book) => (book.kind === "read" ? book.servers : []));
+  const silent = new Set(servers.filter((one) => one.note).map((one) => one.server));
+  const acts = new Set(act?.places.map(keyOf));
+
   return (
     <Card name="Signed in on">
       {login.places.map((one) => {
@@ -296,16 +402,29 @@ function PlacesCard({ login, books }: { login: Login; books: Books }) {
             data-row
             className="flex min-h-14 items-center gap-3 pl-4 text-sm"
           >
-            <RowText name={name} detail={wordsOf(one, entry)} />
-            <button
-              type="button"
-              data-place-menu
-              aria-label={"Options for " + name}
-              className="flex size-14 shrink-0 items-center justify-center text-muted-foreground outline-none hover:bg-muted/60 active:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-primary"
-              onClick={() => open.run({ input: { key: keyOf(one), sheet: true, action: "menu" } })}
-            >
-              <Ellipsis aria-hidden="true" className="size-4" />
-            </button>
+            <RowText
+              name={name}
+              detail={
+                <>
+                  {silent.has(one.server) ? "Did not answer · " : null}
+                  <SignWord login={login} place={one} />
+                  {wordsOf(one, entry)}
+                </>
+              }
+            />
+            {acts.has(keyOf(one)) ? (
+              <button
+                type="button"
+                data-place-menu
+                aria-label={"Options for " + name}
+                className="flex size-14 shrink-0 items-center justify-center text-muted-foreground outline-none hover:bg-muted/60 active:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-primary"
+                onClick={() =>
+                  open.run({ input: { key: keyOf(one), sheet: true, action: "menu" } })
+                }
+              >
+                <Ellipsis aria-hidden="true" className="size-4" />
+              </button>
+            ) : null}
           </div>
         );
       })}
@@ -314,13 +433,23 @@ function PlacesCard({ login, books }: { login: Login; books: Books }) {
 }
 
 /** Each lead on it, a tap to its chat, and "Move work here"; nothing to show: no card. */
-function WorkCard({ login, books, home }: { login: Login; books: Books; home: string }) {
+function WorkCard({
+  login,
+  act,
+  books,
+  home,
+}: {
+  login: Login;
+  act: Login | undefined;
+  books: Books;
+  home: string;
+}) {
   const { leadsOf, chatOf } = useResource(accountPage);
   const move = useRun(openMove);
   const leads = leadsOf(books, login);
   const { offers } = useResource(accountRows);
-  const movable = offers(login).some((one) => !one.mode);
-  if (!leads.length && !movable) return null;
+  const to = act && offers(act).some((one) => !one.mode) ? act.key : undefined;
+  if (!leads.length && !to) return null;
 
   const many = login.places.length > 1;
   return (
@@ -330,8 +459,8 @@ function WorkCard({ login, books, home }: { login: Login; books: Books; home: st
           <RowText name={lead.name} detail={many ? lead.place.serverName : undefined} />
         </Row>
       ))}
-      {movable ? (
-        <RowButton onClick={() => move.run({ input: { key: login.key } })}>
+      {to ? (
+        <RowButton onClick={() => move.run({ input: { key: to } })}>
           <RowText name="Move work here" />
         </RowButton>
       ) : null}
@@ -395,6 +524,20 @@ function Defaults({ login, books }: { login: Login; books: Books }) {
         );
       })}
     </div>
+  );
+}
+
+/** In place of its actions, when no server it is on answered the last read: which did not, and a tap reads again. */
+function SilentCard({ login }: { login: Login }) {
+  const { silentOn } = useResource(accountRows);
+  const servers = useData(loginBook, (book) => (book.kind === "read" ? silentOn(book, login) : ""));
+  const read = useRun(readLogins);
+  return (
+    <Card>
+      <RowButton disabled={read.status === "pending"} onClick={() => read.run({ input: {} })}>
+        <RowText name="Try again" detail={servers && servers + " did not answer"} />
+      </RowButton>
+    </Card>
   );
 }
 

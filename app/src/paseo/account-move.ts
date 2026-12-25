@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import { useInRolling } from "./account-book";
 import type { Login, LoginBook, LoginStatus } from "./account-contract";
-import { loginBook, readLogins } from "./account-logins";
+import { actLogins, readLogins, silentPlaces } from "./account-logins";
 import type { AccountMoved, MoveLine, Work, WorkRead } from "./account-move-contract";
 import { bridge } from "./bridge";
 import { readTurns } from "./read-turns";
@@ -126,12 +126,12 @@ const workRows = operation({
   },
 });
 
-/** Reads the work on each server of a login (one that fails says why), as rows to pick. */
+/** Reads the work on each server of a login (one that fails, or did not answer the logins' read, says why), as rows to pick. */
 const readWork = operation({
   label: "accounts.move.read",
-  depends: { work: bridge.api["accounts.work"], workRows },
+  depends: { work: bridge.api["accounts.work"], workRows, silentPlaces },
   run: async (
-    { work, workRows },
+    { work, workRows, silentPlaces },
     { input: { login, book } }: { input: { login: Login; book: LoginBook } },
   ) => {
     // one destination for each server: its first profile there that is on (a login can have two on one server)
@@ -153,7 +153,47 @@ const readWork = operation({
           })),
       })),
     );
-    return workRows.run({ input: { reads, book } });
+    const { rows, notes } = workRows.run({ input: { reads, book } });
+    return { rows, notes: [...notes, ...silentPlaces.run({ input: login.key })] };
+  },
+});
+
+/** A login of the list as it is now, with that list. */
+const moveTarget = operation({
+  label: "accounts.move.target",
+  depends: { book: actLogins.controller },
+  run: ({ book }, { input: key }: { input: string }) => {
+    const got = book.get();
+    if (got.kind !== "read") return null;
+    const login = got.logins.find((one) => one.key === key);
+    return login ? { login, book: got } : null;
+  },
+});
+
+/** The dialog open on a login, and the login once each server has answered: one that has not may have work of it too. */
+const beginMove = operation({
+  label: "accounts.move.begin",
+  depends: { draft: moveDraft.controller, turns: readTurns, moveTarget },
+  run: async (
+    { draft, turns, moveTarget },
+    { input: { key, gen } }: { input: { key: string; gen: number } },
+  ) => {
+    const show = () => {
+      const target = moveTarget.run({ input: key });
+      if (target && draft.get().gen !== gen) draft.set({ ...closed, open: true, gen, key });
+      return target;
+    };
+    const first = show();
+    if (!turns.running("logins")) return first ?? ({ kind: "missing" } as const);
+
+    const begun = draft.get();
+    await turns.over("logins");
+    const now = draft.get();
+    if (now.gen !== begun.gen || now.open !== begun.open) return { kind: "stale" } as const;
+
+    const whole = show();
+    if (!whole) draft.set({ ...now, open: false });
+    return whole ?? ({ kind: "missing" } as const);
   },
 });
 
@@ -164,8 +204,8 @@ const readWork = operation({
 export const openMove = operation({
   label: "accounts.move.open",
   input: z.object({ key: z.nullable(z.string()) }),
-  depends: { draft: moveDraft.controller, book: loginBook.controller, readWork },
-  run: async ({ draft, book, readWork }, { input }) => {
+  depends: { draft: moveDraft.controller, beginMove, readWork },
+  run: async ({ draft, beginMove, readWork }, { input }) => {
     const was = draft.get();
     if (input.key === null) {
       if (was.busy) return { kind: "busy" } as const;
@@ -173,16 +213,14 @@ export const openMove = operation({
       return { kind: "closed" } as const;
     }
 
-    const got = book.get();
-    const login = got.kind === "read" ? got.logins.find((one) => one.key === input.key) : undefined;
-    if (got.kind !== "read" || !login) return { kind: "missing" } as const;
     const gen = was.gen + 1;
-    draft.set({ ...closed, open: true, gen, key: login.key });
+    const found = await beginMove.run({ input: { key: input.key, gen } });
+    if ("kind" in found) return found;
 
-    const found = await readWork.run({ input: { login, book: got } });
+    const work = await readWork.run({ input: found });
     if (draft.get().gen !== gen) return { kind: "stale" } as const;
-    draft.set({ ...draft.get(), ...found });
-    return { kind: "open", rows: found.rows.length } as const;
+    draft.set({ ...draft.get(), ...work });
+    return { kind: "open", rows: work.rows.length } as const;
   },
 });
 
@@ -277,20 +315,19 @@ export const serverMove = operation({
 });
 
 /**
- * Puts the login first in rolling, by its profile on this server (the first server read). "" when saved, else why not:
+ * Puts the login first in rolling, by its profile on this server (the book's home). "" when saved, else why not:
  * it is not on this server, or the defaults were not saved.
  */
 const firstInRolling = operation({
   label: "accounts.move.first",
-  depends: { book: loginBook.controller, useInRolling },
+  depends: { book: actLogins.controller, useInRolling },
   run: async ({ book, useInRolling }, { input: key }: { input: string }) => {
     const got = book.get();
     if (got.kind !== "read") return "It is not on this server, so not in rolling.";
 
-    const home = got.servers.at(0)?.server;
     const login = got.logins.find((one) => one.key === key);
     // the same profile the moves went to: the first one on there that is on
-    const there = login?.places.filter((one) => one.server === home) ?? [];
+    const there = login?.places.filter((one) => one.server === got.home) ?? [];
     const place = there.find((one) => one.enabled) ?? there[0];
     if (!place) return "It is not on this server, so not in rolling.";
 

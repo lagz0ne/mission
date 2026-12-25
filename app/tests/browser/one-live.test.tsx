@@ -61,6 +61,7 @@ test("the live account page reads the ledger and assignments, with no actions or
 
   loginsNow.book = {
     kind: "read",
+    home: "home",
     logins: [
       login("claude", "ann@example.com", 12, 8),
       login("claude", "work@example.com", 83, 2880),

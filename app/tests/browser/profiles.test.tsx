@@ -78,6 +78,7 @@ const signedOut = (key: string, kind: Login["kind"], harness: string, provider: 
 async function loaded(live: Awaited<ReturnType<typeof joined>>, logins: Login[]) {
   loginsNow.book = {
     kind: "read",
+    home: "home",
     logins,
     servers: [{ server: "home", name: "This server", note: "" }],
     note: "",

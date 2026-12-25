@@ -57,6 +57,7 @@ function books(): { book: LoginBook; managed: LoginBook } {
     ({ left, resetsAt: "", source: "usage", at: ago(minutes) }) as const;
   const book: LoginBook = {
     kind: "read",
+    home: "home",
     logins: [
       login(
         "home/claude",
@@ -83,6 +84,7 @@ function books(): { book: LoginBook; managed: LoginBook } {
   };
   const managed: LoginBook = {
     kind: "read",
+    home: "home",
     logins: [
       login(
         "sub:1a2b3c4d5e6f",
@@ -188,6 +190,7 @@ test("two rows that open one login: each page shows its own row, and only its ow
   const b = place("home", "claude-work", { signInLabel: "b@example.com", chats: 1 });
   const book: LoginBook = {
     kind: "read",
+    home: "home",
     logins: [
       login("sub:1a2b3c4d5e6f", "claude", "a@example.com", a, { room: room(49) }),
       login("home/claude-work", "claude", "b@example.com", b, { room: room(70) }),
@@ -237,7 +240,14 @@ test("one row with a refused place of another login: that login's page and More 
     ),
   };
   row.places = [...row.places, place("home", "work", { signedIn: false })];
-  const book: LoginBook = { kind: "read", logins: [row], github: [], servers, note: "" };
+  const book: LoginBook = {
+    kind: "read",
+    home: "home",
+    logins: [row],
+    github: [],
+    servers,
+    note: "",
+  };
   const managed: LoginBook = {
     ...book,
     logins: [
