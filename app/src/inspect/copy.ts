@@ -108,6 +108,7 @@ const seenOf = operation({
     const { element } = input;
     const loaded = element.complete && element.naturalWidth > 0;
     const shows = element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+
     // its own box, as outOf lets an inline one pass
     const { top, bottom, left, right } = element.getBoundingClientRect();
     const inside = right > 0 && left < innerWidth && bottom > 0 && top < innerHeight;
