@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { PaseoPort } from "../server/core/port.ts";
-import { HOST_KEY, type HostWorktree, manyPort } from "../server/many-port.ts";
+import { HOST_KEY, type HostWorktree, manyPort, withUnopened } from "../server/many-port.ts";
 import { type FakeAgent, type FakeState, type FakeWorkspace, fakePort, loadState } from "./fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
@@ -54,9 +54,15 @@ describe("reads over N", () => {
       const m = manyPort(t.H, [{ name: "host b", port: flaky, strict: false, serverId: "srv_b" }, { name: "host c", port: t.C, strict: false, serverId: "srv_c" }]);
       expect((await m.port.agents("all")).map((x) => x.id)).toEqual(["h-1", "c-1"]);
       expect(m.offline()).toEqual(["host b"]);
+      // the port itself says it, with a host whose link never opened, and with what its home says
+      expect(await m.port.silent?.()).toEqual(["host b"]);
+      expect(await withUnopened(m.port, ["d"]).silent?.()).toEqual(["host b", "host d"]);
+      expect(await withUnopened(manyPort(m.port, []).port, []).silent?.()).toEqual(["host b"]);
       off = false;
       expect((await m.port.agents("all")).map((x) => x.id)).toEqual(["h-1", "b-1", "c-1"]);
       expect(m.offline()).toEqual([]);
+      expect(await m.port.silent?.()).toEqual([]);
+      expect(await withUnopened(t.H, ["d"]).silent?.()).toEqual(["host d"]);
     } finally { t.done(); }
   });
   test("a strict daemon that does not answer fails the read, named", async () => {

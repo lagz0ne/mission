@@ -378,6 +378,26 @@ test("a stop keeps the work of a doer there: a dirty tree, an unmerged branch an
   expect(existsSync(join(w.dirOf(2), "notes.txt"))).toBe(true);
 });
 
+test("a doer there that Paseo lists no more: a stop frees its place and ends its worktree; a place from before the lead moved leaves its worktree", async () => {
+  const w = world();
+  for (const n of [1, 2]) well(await w.start(n));
+  const [one, two] = w.doers(), was = w.places();
+  two!.status = "archived";
+  // the first one is there: no word of the other without its id
+  const gone = well(await w.stop(two!.id));
+  expect(gone.out).toContain("the place of doer " + two!.id + " of " + KEY + " is free: Paseo lists it no more; 0 open streams logged\ndoer worktree removed: " + w.dirOf(2) + " and its branch one-br-d2\n");
+  expect([w.places().map((p) => p.agentId), w.trees()]).toEqual([[one!.id], []]);
+  // the lead was at home when that place was taken: home answers and does not list its doer
+  const old = { ...was[1]!, request: "r-old", agentId: "0ld00000-home", serverId: "", dir: "/there/one-br-d2" };
+  writeFileSync(w.book, JSON.stringify({ version: 1, mission: KEY, places: [w.places()[0], old] }));
+  expect(well(await w.stop(old.agentId)).out).toContain("the place of doer 0ld00000-home of " + KEY + " is free: Paseo lists it no more; 0 open streams logged\ndoer worktree kept: /there/one-br-d2 on one-br-d2 (host home, where the lead was then)\n");
+  expect(w.places().map((p) => p.agentId)).toEqual([one!.id]);
+  // on a host that nothing reaches now it may live
+  writeFileSync(w.book, JSON.stringify({ version: 1, mission: KEY, places: [w.places()[0], { ...old, serverId: "srv-old" }] }));
+  const no = await w.stop(old.agentId);
+  expect([no.code, no.err, w.places().length]).toEqual([1, "mission: doer 0ld0000 of " + KEY + " may still run: host srv-old does not answer. Its place is kept: run the stop again when it answers\n", 2]);
+});
+
 test("the checks of home hold there: another mission's tree, a branch it did not make and a main checkout are refused", async () => {
   const w = world();
   well(await w.start(1));

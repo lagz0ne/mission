@@ -6,7 +6,7 @@ import type { PaseoPort } from "./core/port.ts";
 import { halfWrite } from "./both-port.ts";
 import { bothDaemons } from "./daemon-port.ts";
 import { hostMembers, hostsWithLeads } from "./host-start.ts";
-import { manyPort, type Member } from "./many-port.ts";
+import { manyPort, type Member, withUnopened } from "./many-port.ts";
 
 type Cfg = Parameters<typeof hostMembers>[0];
 /** port: all of them; hosts: the hosts in it, each with its serverId; offline: the hosts with a lead whose link did not
@@ -32,9 +32,9 @@ export async function missionPort(cfg: Cfg, otherHome: string, env: Record<strin
   const hm = await hostMembers(cfg, env, { ledgerDir: o.ledgerDir, configFile: o.configFile, argv: o.argv, ...(o.also ? { also: o.also } : {}) });
   const withLeads = new Set(hostsWithLeads(o.ledgerDir)), tokened = (sid: string): boolean => withLeads.has(sid);
   const at = (daemon: string): PaseoPort | undefined => daemon === "home" ? d.daemons.home : daemon === "beside" ? d.daemons.beside : hm.members.find((m) => m.serverId === daemon)?.port;
-  if (hm.members.length === 0) return { port: d.port, hosts: [], offline: hm.offline, missed: hm.missed, owner: d.daemons.owner, at, tokened, close: d.close };
+  if (hm.members.length === 0) return { port: withUnopened(d.port, hm.offline), hosts: [], offline: hm.offline, missed: hm.missed, owner: d.daemons.owner, at, tokened, close: d.close };
   // a host's agent by its serverId; one of this machine by its daemon
   const many = manyPort(d.port, hm.members);
-  return { port: many.port, hosts: hm.members, offline: hm.offline, missed: hm.missed, owner: (id) => { const o = many.owner(id); return o === "home" ? d.daemons.owner(id) : o; }, at, tokened,
+  return { port: withUnopened(many.port, hm.offline), hosts: hm.members, offline: hm.offline, missed: hm.missed, owner: (id) => { const o = many.owner(id); return o === "home" ? d.daemons.owner(id) : o; }, at, tokened,
     close: async () => { await hm.close(); await d.close(); } };
 }

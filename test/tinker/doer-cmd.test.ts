@@ -31,6 +31,8 @@ const cfg = () => loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json
 const agents: PortAgent[] = [], log: string[] = [];
 const made: Record<string, number> = {};
 let canSet = true, canCancel = true, canAnswer = true;
+/** what Paseo does on the end of an agent's turn, or on its archive: it throws. And the daemons that did not answer the last list */
+let onCancel: ((id: string) => void) | undefined, onArchive: ((id: string) => void) | undefined, away: string[] = [];
 /** Which daemon holds a workspace, for a port of several. */
 let atHost: ((id: string) => Promise<string>) | null = null;
 /** git in a folder of the test; it throws on a failure. */
@@ -72,8 +74,9 @@ const fake = (): PaseoPort => ({
   send: async () => ({}),
   updateAgent: async (id, ch) => { if (failOn.delete("labels")) throw new Error("the daemon is busy"); log.push(`update ${id} ${JSON.stringify(ch)}`); for (const a of agents) if (a.id === id) a.labels = { ...a.labels, ...ch.labels }; },
   setAgentMetadata: async (id, md) => { if (failOn.delete("tag")) throw new Error("the daemon is away"); log.push(`tag ${id} ${JSON.stringify(md)}`); for (const a of agents) if (a.id === id) a.metadata = md; },
-  archiveAgent: async (id) => { log.push(`archive ${id}`); const a = agents.find((x) => x.id === id); if (a) a.status = "archived"; return "2026-12-22T01:00:00Z"; },
-  ...(canCancel ? { cancelAgent: async (id: string) => { log.push(`cancel ${id}`); } } : {}),
+  silent: async () => [...away],
+  archiveAgent: async (id) => { onArchive?.(id); log.push(`archive ${id}`); const a = agents.find((x) => x.id === id); if (a) a.status = "archived"; return "2026-12-22T01:00:00Z"; },
+  ...(canCancel ? { cancelAgent: async (id: string) => { onCancel?.(id); log.push(`cancel ${id}`); } } : {}),
   ...(atHost ? { workspaceHost: atHost } : {}),
   ...(canSet ? { setAgent: async (id: string, ch: object) => { log.push(`set ${id} ${JSON.stringify(ch)}`); } } : {}),
   ...(canAnswer ? { answerAgent: async (id: string, rid: string, x: object) => { log.push(`answer ${id} ${rid} ${JSON.stringify(x)}`); } } : {}),
@@ -539,11 +542,108 @@ test("a doer at rest (Paseo says closed: its turn ended) is still there until it
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "doer one-16r of proj/one has no open prompt");
   const stop = await both("one-lead", ["doer", "stop", "proj/one"]);
   expect(stop.out.split("\n")[0]).toBe("doer one-16rest-aaaa of proj/one stopped: 0 open streams logged, revoked, archived");
-  expect(stop.calls.slice(0, 2)).toEqual(["cancel one-16rest-aaaa", "archive one-16rest-aaaa"]);
+  // no turn to end: a Paseo that has not loaded it since says that there is no such agent
+  expect(stop.calls.slice(0, 2)).toEqual(["archive one-16rest-aaaa", 'update one-16rest-aaaa {"labels":{"role":"retired"}}']);
   // archived: gone for each of them
   await said("one-lead", ["doer", "set", "proj/one", "--effort", "low"], "proj/one has no live doer");
   await said("one-lead", ["doer", "stop", "proj/one"], "proj/one has no live doer");
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "proj/one has no live doer");
+});
+
+/** A doer of each mission with a place in its file and one open stream; there: whether Paseo lists it. */
+const placed = (names: string[], o: { there?: boolean; status?: string; serverId?: string } = {}): void => {
+  for (const s of ["one", "two"]) {
+    const ids = names.map((n) => `${s}-${n}-aaaa`), metadata = { mission: { key: `proj/${s}`, project: "proj", slug: s, role: "doer", place: true } };
+    if (o.there !== false) for (const id of ids) agents.push({ ...ag(id, { project: "proj", mission: s, role: "doer" }, metadata, "2026-12-22T04:00:00Z"), status: o.status ?? "idle" });
+    writeFileSync(join(ledgers, "proj", `.${s}.crew`), JSON.stringify({ version: 1, mission: `proj/${s}`, places: ids.map((id) => ({ request: "r-" + id, agentId: id, state: "live", serverId: o.serverId ?? "", workspaceId: "", dir: "", branch: "", reason: "", how: "start", by: "", at: "2026-12-22T04:00:00Z" })) }) + "\n");
+    for (const id of ids) appendFileSync(join(ledgers, "proj", s + ".jsonl"), JSON.stringify({ t: "2026-12-22T04:00:00Z", by: `paseo-${id.slice(0, 7)}`, stream: `s-${id}`, kind: "open", text: "its work" }) + "\n");
+  }
+};
+const heldIn = (s: string): string[] => JSON.parse(readFileSync(join(ledgers, "proj", `.${s}.crew`), "utf8")).places.map((p: { agentId: string }) => back(p.agentId));
+/** the last words of a doer's stream in both ledgers */
+const lastOf = (id: string): string[] => ["one", "two"].map((s) => String(lines(s).filter((l) => l.stream === `s-${s === "two" ? twin(id) : id}`).at(-1)?.text));
+const drop = (id: string): void => { agents.splice(0, agents.length, ...agents.filter((a) => a.id !== id)); };
+const close = (id: string): void => { for (const a of agents) if (a.id === id) a.status = "closed"; };
+
+test("stop: Paseo says it has no such agent. Its list says what is so: closed or gone frees the place, one that runs keeps it", async () => {
+  const none = (id: string): never => { throw new Error(`Agent ${id} not found`); }, other = (id: string): never => { throw new Error(`Agent not found: ${id}`); };
+  const stop = (id: string) => both("one-lead", ["doer", "stop", "proj/one", "it is over", "--id", id]);
+  try {
+    // it was closed after the list: no turn to end, and the rest as ever
+    placed(["17a"]);
+    onCancel = (id) => { close(id); none(id); };
+    const shut = await stop("one-17a");
+    expect(shut.err).toBe("");
+    expect(shut.out.split("\n").slice(0, 2)).toEqual(["Paseo has doer one-17a-aaaa closed: no turn to end", "doer one-17a-aaaa of proj/one stopped: 1 open stream logged, revoked, archived"]);
+    expect(shut.calls.slice(0, 1)).toEqual(["archive one-17a-aaaa"]);
+    expect(heldIn("one")).toEqual([]);
+    // it is in no list any more, on the word of the cancel, or of the archive
+    for (const how of ["cancel", "archive"]) {
+      placed(["17b"]);
+      onCancel = how === "cancel" ? (id) => { drop(id); other(id); } : undefined;
+      onArchive = (id) => { drop(id); none(id); };
+      const gone = await stop("one-17b");
+      expect({ how, err: gone.err, first: gone.out.split("\n")[0], calls: gone.calls }).toEqual({ how, err: "", first: "the place of doer one-17b-aaaa of proj/one is free: Paseo lists it no more; 1 open stream logged", calls: how === "cancel" ? [] : ["cancel one-17b-aaaa"] });
+      expect(heldIn("one")).toEqual([]);
+      expect(lastOf("one-17b-aaaa")).toEqual(["stopped by the lead: it is over", "stopped by the lead: it is over"]);
+      expect(decided("one").at(-1)).toBe("decided: doer one-17b-aaaa stop: it is over");
+    }
+    // closed, and Paseo does not archive it: revoked, and the line does not say archived
+    placed(["17c"], { status: "closed" });
+    onCancel = undefined; onArchive = none;
+    expect((await stop("one-17c")).out.split("\n")[0]).toBe("doer one-17c-aaaa of proj/one stopped: 1 open stream logged, revoked, closed in Paseo, which does not archive it");
+    expect(heldIn("one")).toEqual([]);
+    for (const s of ["one", "two"]) drop(`${s}-17c-aaaa`);
+    // it runs, or the error is another one: nothing changed
+    placed(["17d"]);
+    const failing: [string, (id: string) => void, string][] = [["runs", none, "Agent one-17d-aaaa not found"], ["no answer, and not in the list", (id) => { drop(id); throw new Error("timeout: no answer"); }, "timeout: no answer"]];
+    for (const [how, fail, line] of failing) for (const at of ["cancel", "archive"]) {
+      for (const s of ["one", "two"]) drop(`${s}-17d-aaaa`);
+      placed(["17d"]);
+      onCancel = at === "cancel" ? fail : undefined; onArchive = at === "archive" ? fail : undefined;
+      const r = await stop("one-17d");
+      expect({ how, at, code: r.code, out: r.out, err: r.err }).toEqual({ how, at, code: 1, out: "", err: `Error: ${line}\n` });
+      expect([heldIn("one"), lastOf("one-17d-aaaa")]).toEqual([["one-17d-aaaa"], ["its work", "its work"]]);
+    }
+  } finally { onCancel = undefined; onArchive = undefined; for (const s of ["one", "two"]) drop(`${s}-17d-aaaa`); }
+});
+
+test("stop: a place whose doer no daemon lists comes free, once every daemon has answered; five of them, and a start fits", async () => {
+  const five = ["18a", "18b", "18c", "18d", "18e"], id = (n: string): string => `one-${n}`, stop = (...more: string[]) => ["doer", "stop", "proj/one", "it is over", ...more];
+  placed(five, { there: false });
+  // a doer that may live keeps its place
+  away = ["host far"];
+  try {
+    await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far does not answer. Its place is kept: run the stop again when it answers");
+    away = ["host far", "host two"];
+    await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far, host two do not answer. Its place is kept: run the stop again when they answer");
+  } finally { away = []; }
+  expect([heldIn("one").length, lastOf("one-18a-aaaa")]).toEqual([5, ["its work", "its work"]]);
+  // more than one, and none named
+  await said("one-lead", stop(), `proj/one has 5 doers that Paseo lists no more (${five.map(id).join(", ")}): name one with --id <id>`);
+  for (const n of five.slice(0, 4)) {
+    const r = await both("one-lead", stop("--id", id(n)));
+    expect({ code: r.code, err: r.err, calls: r.calls, first: r.out.split("\n")[0] }).toEqual({ code: 0, err: "", calls: [], first: `the place of doer ${id(n)}-aaaa of proj/one is free: Paseo lists it no more; 1 open stream logged` });
+    expect(lastOf(id(n) + "-aaaa")).toEqual(["stopped by the lead: it is over", "stopped by the lead: it is over"]);
+  }
+  // the last one needs no name
+  expect((await both("one-lead", stop())).out).toContain("the place of doer one-18e-aaaa of proj/one is free");
+  expect([heldIn("one"), heldIn("two")]).toEqual([[], []]);
+  await said("one-lead", stop(), "proj/one has no live doer");
+  // a place on the host that the lead has left: that host is asked too, whoever else answers
+  placed(["18f"], { there: false, serverId: "gone-srv" });
+  await said("one-lead", stop("--id", id("18f")), "doer one-18f of proj/one may still run: host gone-srv does not answer. Its place is kept: run the stop again when it answers");
+  placed(["18g"], { there: false, serverId: "srv" });
+  expect((await both("one-lead", stop("--id", id("18g")))).out).toContain("the place of doer one-18g-aaaa of proj/one is free");
+  // five that are closed, in a Paseo that has none of them loaded (the live case, 12-25): each stop frees its place, and a start fits
+  placed(five.map((n) => n.replace("18", "19")), { status: "closed" });
+  expect((await both("one-lead", ["doer", "start", "proj/one", "more", "--second", "more hands"])).err).toContain("proj/one has 5 doers");
+  onCancel = (x) => { throw new Error(`Agent ${x} not found`); };
+  try { for (const n of five) expect((await both("one-lead", stop("--id", id(n.replace("18", "19"))))).err).toBe(""); } finally { onCancel = undefined; }
+  expect((await both("one-lead", ["doer", "start", "proj/one", "more"])).code).toBe(0);
+  const last = heldIn("one");
+  expect(last.length).toBe(1);
+  expect((await both("one-lead", stop())).err).toBe("");
 });
 
 test("the places of the doers at home (crew-far): both cores keep the file, refuse a start when it is lost and write it anew from the doers there", async () => {

@@ -2,7 +2,7 @@
 // The home daemon's own log: hosts.route.open.request took 8 to 15 s while the controller's tunnel to that host stayed up. The hosts are
 // made up, and so is the clock.
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -177,6 +177,19 @@ test("only the host of the command's own mission gets the long wait; a read over
   s.unpark("older");
   s.hold((l) => l.mission === "p/far");
   s.release(() => true);
+});
+
+test("a doer stop opens the host of each place too: a lead that moved left it on a host with no token now", async () => {
+  mkdirSync(join(dir, "p"));
+  const place = { request: "r", agentId: "a-doer", state: "live", serverId: OTHER, workspaceId: "", dir: "", branch: "", reason: "", how: "start", by: "", at: "" };
+  for (const file of [".far.crew", ".far.reviewer"]) {
+    writeFileSync(join(dir, "p", file), JSON.stringify({ version: 1, mission: "p/far", places: [place] }));
+    expect(await members(["doer", "stop", "p/far"], [12_000])).toMatchObject({ ms: 12_000, in: [OTHER], offline: [] });
+    expect((await members(["doer", "start", "p/far", "x"], [])).asked).toEqual([]);
+    // a file that does not read names no host, and stops nothing here: the command says it
+    writeFileSync(join(dir, "p", file), "[]");
+    expect((await members(["doer", "stop", "p/far"], [])).asked).toEqual([]);
+  }
 });
 
 test("a host that missed the command's reads is not reachable for it, also when it answers now", async () => {
