@@ -227,7 +227,7 @@ test("no picture is said in plain words: no Chrome, a piece missing, an older bu
 
 test("the operator's picture ask: the tab is asked for a copy, and the drawing is a file of this user", async () => {
   const path = join(mkdtempSync(join(tmpdir(), "draw-")), "app", "inspect.sock");
-  const at = await server({ ...real, APP_INSPECT_SOCKET: path });
+  const at = await server({ ...real, APP_INSPECT_SOCKET: path, APP_LEAD_PICTURES: "1" });
   const asks = at.tab.resolve(inspect.live.inspectAsks.where({}));
   const seen: string[] = [];
   const lines = pageOf([box(10, "background:rgb(200,0,0)")]);

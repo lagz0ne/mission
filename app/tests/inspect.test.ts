@@ -102,7 +102,7 @@ test("every tab: each answer within the wait; no tab: silent", async () => {
 
 test("the operator asks through a socket only this user can open; none without a path", async () => {
   const path = join(mkdtempSync(join(tmpdir(), "inspect-")), "app", "inspect.sock");
-  const { tab, asks, close } = await server({ APP_INSPECT_SOCKET: path });
+  const { tab, asks, close } = await server({ APP_INSPECT_SOCKET: path, APP_LEAD_PICTURES: "1" });
   expect(statSync(path).mode & 0o777).toBe(0o600);
 
   // the tab answers each ask for it
@@ -157,6 +157,52 @@ test("the operator asks through a socket only this user can open; none without a
   expect(await none.live.resolve(none.inspected.listener)).toBeNull();
   await none.close();
 });
+
+test.each([undefined, "", "0", "off"])(
+  "pictures wait for the human's setting, off by default (%s): the ask gives the facts, no copy is asked for, and a line says why",
+  async (setting) => {
+    const path = join(mkdtempSync(join(tmpdir(), "inspect-")), "app", "inspect.sock");
+    const { tab, asks, close } = await server({
+      APP_INSPECT_SOCKET: path,
+      ...(setting === undefined ? {} : { APP_LEAD_PICTURES: setting }),
+    });
+    const seen: string[] = [];
+    const facts = { path: "/m/a", errors: [] };
+    const stop = asks.watch(() => {
+      for (const one of asks.get()) {
+        seen.push(one.what);
+        void tab.run(inspect.api["inspect.answer"], {
+          input: { tab: "t9", id: one.id, body: { facts } },
+        });
+      }
+    });
+    const post = async (what: string) => {
+      const said = await fetch("http://inspect/ask", {
+        unix: path,
+        method: "POST",
+        body: JSON.stringify({ what, tab: "t9" }),
+      });
+      return { status: said.status, body: await said.json() };
+    };
+
+    expect((await post("picture")).body).toEqual({
+      kind: "answered",
+      answers: [
+        {
+          tab: "t9",
+          body: { facts, error: "No picture: pictures wait for the human's setting (APP_LEAD_PICTURES)." },
+        },
+      ],
+    });
+    expect(new Set(seen)).toEqual(new Set(["facts"]));
+
+    // the copy itself is no ask of the operator's: it would go past the setting
+    expect((await post("copy")).status).toBe(400);
+    expect(seen).not.toContain("copy");
+    stop();
+    await close();
+  },
+);
 
 test("every tab is refused an act", async () => {
   const { live, inspected, close } = await server({});

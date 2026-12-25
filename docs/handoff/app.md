@@ -275,6 +275,8 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   operator asks over a unix socket of this user only (0600, `XDG_RUNTIME_DIR/mission-app/inspect.sock`, or
   APP_INSPECT_SOCKET): `cd app && bun scripts/inspect.ts <where|storage|worker|scope|react> [filter] [--tab id]`.
   A tab on an older build is silent. Names in React's tree are the build's minified ones.
+  A picture of a tab needs the server's `APP_LEAD_PICTURES=1` (off by default; the human's open question Q40): off, the
+  ask gives the facts in text; on, the tab shows "A lead took a picture of this tab" each time (src/inspect/lead-note.ts).
 - Dark as refined as light, and faces (12-13; the human: "The dark mode isn't looking as refine as the white mode,
   and we need more font choices"): dark keeps light's 60/30/10, each surface a lighter step (ground #0f0f0f, bars and
   cards #1a1a1a, menus #212121), the reds Radix red 9; the browser's bar takes the bars' colour in each look

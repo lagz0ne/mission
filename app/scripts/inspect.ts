@@ -8,7 +8,9 @@
 // Chromium or Edge, the elements and the chat's rows; the whole tab's bytes only when it is cross-origin isolated),
 // screen (what is in view: role, name, text, box; focus, open dialogs, scroll), look <selector> (box, styles, a
 // cover), errors (the last 50 since load), picture [selector] (the tab writes a copy of its view, and a Chrome on the
-// server's machine draws it: a PNG file, its path in the answer; with no Chrome the answer has the facts and says so).
+// server's machine draws it: a PNG file, its path in the answer; with no Chrome the answer has the facts and says so.
+// Only when the server has APP_LEAD_PICTURES=1, and the tab then shows a note each time; else the facts alone), facts
+// (what goes with a picture: the time, the path, the build, the view's size, the last five errors).
 // Acts, one tab only (--tab): click <selector>, type <selector> --text <text>, key [selector] --text <key>,
 // scroll <selector> or --text x,y, go <path>, reload.
 // filter: a key (storage), a cell's label (scope), a component's name (react), text (screen, errors), a CSS selector

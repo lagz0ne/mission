@@ -9,8 +9,8 @@ import { copyLine, copyView } from "./copy-contract";
 
 /**
  * What a tab can be asked. Reads: its storage, its service worker, its scope's cells, its React tree, where it is, how
- * much memory it holds, what is on its screen, how one element looks, its errors, a copy of its view (copy.ts), which
- * the server draws as a picture. Acts, one tab at a time: click, type, scroll, go to a path, a key, reload. A fixed
+ * much memory it holds, what is on its screen, how one element looks, its errors, the facts that go with a picture
+ * (facts.ts), a copy of its view (copy.ts), which the server draws as a picture. Acts, one tab at a time: click, type, scroll, go to a path, a key, reload. A fixed
  * list: the tab runs no code it is sent.
  */
 export const what = z.enum([
@@ -23,6 +23,7 @@ export const what = z.enum([
   "screen",
   "look",
   "errors",
+  "facts",
   "copy",
   "click",
   "type",

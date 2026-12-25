@@ -8,6 +8,7 @@ import { writeCopy } from "./copy";
 import { errorKeeper } from "./errors";
 import { factsOf } from "./facts";
 import { inspect } from "./index";
+import { sayLead } from "./lead-note";
 
 // A tab's side of an inspection: what it answers with. Loaded after the first screen (cmds/browser.tsx), so the start
 // stays in its budget. Read only: it reads storage, the service worker, the scope's cells and React's tree, and runs
@@ -575,15 +576,24 @@ export const targetOf = operation({
   },
 });
 
+/** The facts that go with a picture, without one: pictures wait for the human's setting (inspect.server.ts). */
+export const factsAlone = operation({
+  label: "inspect.facts.alone",
+  input: narrow,
+  depends: { factsOf },
+  run: ({ factsOf }) => ({ facts: factsOf.run() }),
+});
+
 /**
  * A copy of the tab's view as it is now (or of one element in it, by its selector), written down and sent in pieces:
- * the server draws it (draw.server.ts). The tab draws nothing. A bad selector, or one out of the view, is said.
+ * the server draws it (draw.server.ts). The tab draws nothing. A bad selector, or one out of the view, is said. Once
+ * the view is written, a note in the tab says that a lead took a picture.
  */
 export const pictureOf = operation({
   label: "inspect.picture",
   input: narrow,
-  depends: { targetOf, writeCopy, factsOf },
-  run: async ({ targetOf, writeCopy, factsOf }, { input }) => {
+  depends: { targetOf, writeCopy, factsOf, sayLead },
+  run: async ({ targetOf, writeCopy, factsOf, sayLead }, { input }) => {
     const clip = input.filter === "" ? undefined : await targetOf.run({ input });
     if (clip === null) return { error: "no element for " + input.filter };
 
@@ -591,6 +601,7 @@ export const pictureOf = operation({
     const written = await writeCopy.run({ input: { clip } });
     if (written.kind === "failed") return { error: written.why, facts };
 
+    sayLead();
     const { kind: _kind, ...copy } = written;
     return { ...copy, of: input.filter || "view", facts };
   },
@@ -739,6 +750,7 @@ export const answerer = resource({
     screen: screenOf,
     look: lookOf,
     errors: errorsOf,
+    facts: factsAlone,
     copy: pictureOf,
     click: clickOn,
     type: typeIn,

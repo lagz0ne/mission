@@ -196,9 +196,13 @@ test("the answerer answers each ask for this tab or every tab once, and leaves t
   list.set({ tab: "someone-else", id: "a2", what: "where", filter: "", text: "" });
   list.set({ tab: me.tab, id: "a3", what: "storage", filter: "nothing-here", text: "" });
   list.set({ tab: me.tab, id: "a4", what: "memory", filter: "", text: "" });
+  list.set({ tab: me.tab, id: "a6", what: "facts", filter: "", text: "" });
   // an act to every tab: no tab takes it
   list.set({ tab: "*", id: "a5", what: "reload", filter: "", text: "" });
-  await expect.poll(() => took.map((one) => one.id).sort()).toEqual(["a1", "a3", "a4"]);
+  await expect.poll(() => took.map((one) => one.id).sort()).toEqual(["a1", "a3", "a4", "a6"]);
+  expect(took.find((one) => one.id === "a6")?.body).toMatchObject({
+    facts: { path: location.pathname + location.search, errors: [] },
+  });
   expect(took.find((one) => one.id === "a4")?.body).toMatchObject({ rows: 0, measured: null });
   expect(took.find((one) => one.id === "a3")).toEqual({
     tab: me.tab,
@@ -209,7 +213,7 @@ test("the answerer answers each ask for this tab or every tab once, and leaves t
   // a change to the list does not answer an ask twice
   list.delete({ tab: "someone-else", id: "a2" });
   await new Promise((done) => setTimeout(done, 100));
-  expect(took).toHaveLength(3);
+  expect(took).toHaveLength(4);
 
   await tab.close();
   await server.close();

@@ -15,7 +15,12 @@ import { draw, drawWait, env, files, piece } from "./draw.server";
  * - APP_INSPECT_SOCKET: the socket's path; by default mission-app/inspect.sock in XDG_RUNTIME_DIR, the user's own
  *   runtime folder; neither: no socket.
  * - APP_CHROME: the Chrome that draws a picture (draw.server.ts); by default one is looked for.
+ * - APP_LEAD_PICTURES: 1 lets the operator's ask take a picture of a tab, and the tab says so each time (lead-note.ts).
+ *   By default it may not: the ask gives the facts in text. "Show the lead" is the human's own act and does not ask it.
  */
+
+/** What a picture ask says while the human's setting does not let one be taken. */
+const picturesWait = "No picture: pictures wait for the human's setting (APP_LEAD_PICTURES).";
 
 /** One tab's answer. */
 type Answer = { tab: string; body: unknown };
@@ -57,12 +62,20 @@ const pending = resource({
   },
 });
 
+/** Whether the human lets the operator's ask take a picture of a tab. */
+const pictures = resource({
+  label: "inspect.pictures.on",
+  depends: { env },
+  factory: ({ env }) => env.APP_LEAD_PICTURES === "1",
+});
+
 /**
  * What the operator asks: what (a picture: a copy of the view, drawn here), of which tab ("*": every tab), narrowed by
  * `filter`, with `text` for an act, waiting `wait` ms at most.
  */
 export const askInput = z.object({
-  what: z.enum([...what.options, "picture"]),
+  // the copy a picture is drawn from is no ask of its own: it would go past the setting
+  what: z.enum([...what.options, "picture"]).check(z.refine((one) => one !== "copy")),
   tab: z._default(z.string().check(z.minLength(1)), "*"),
   filter: z._default(z.string(), ""),
   text: z._default(z.string(), ""),
@@ -73,8 +86,8 @@ export const askInput = z.object({
 export const ask = operation({
   label: "inspect.ask",
   input: askInput,
-  depends: { asks: asks.controller, pending },
-  run: async ({ asks, pending }, { input }) => {
+  depends: { asks: asks.controller, pending, pictures },
+  run: async ({ asks, pending, pictures }, { input }) => {
     if (acts.has(input.what) && input.tab === "*") {
       return {
         kind: "refused",
@@ -85,7 +98,7 @@ export const ask = operation({
     const got = pending.wait(id, input.tab !== "*", input.wait);
     // a picture starts with a copy the tab writes. A tab of an older build drew it itself and hung for that long: it
     // does not know this name, so it draws nothing
-    const what = input.what === "picture" ? "copy" : input.what;
+    const what = input.what === "picture" ? (pictures ? "copy" : "facts") : input.what;
     asks.set({ tab: input.tab, id, what, filter: input.filter, text: input.text });
 
     const answers = await got;
@@ -142,8 +155,8 @@ export const drawPictures = operation({
 /** The operator's socket: POST an ask as JSON, get its answers. Null when no path is set. */
 export const listener = resource({
   label: "inspect.listener",
-  depends: { env, ask, drawPictures },
-  factory: async ({ env, ask, drawPictures }, { defer }) => {
+  depends: { env, ask, pictures, drawPictures },
+  factory: async ({ env, ask, pictures, drawPictures }, { defer }) => {
     const path =
       env.APP_INSPECT_SOCKET ||
       (env.XDG_RUNTIME_DIR ? `${env.XDG_RUNTIME_DIR}/mission-app/inspect.sock` : "");
@@ -166,6 +179,13 @@ export const listener = resource({
           return Response.json(said, { status: said.kind === "refused" ? 400 : 200 });
         }
         if (read.data.what !== "picture") return Response.json(said);
+        if (!pictures) {
+          const answers = said.answers.map(({ tab, body }) => ({
+            tab,
+            body: { ...Object(body), error: picturesWait },
+          }));
+          return Response.json({ ...said, answers });
+        }
 
         // only a picture ask's answers are drawn and become files
         return Response.json({

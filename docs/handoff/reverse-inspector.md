@@ -31,6 +31,9 @@ A lead asks a live Mission tab what is on its screen now, over the socket the ta
   exception: a small capsule at start (src/inspect/errors.ts), so early errors are kept.
 - The tab never draws a picture (12-25, the human: "the current 8s hang the whole browser"). It writes down its view in
   small pieces (src/inspect/copy.ts), and the server draws that (src/inspect/draw.server.ts).
+- A lead takes no picture unless the human allows it (12-25): the server's setting `APP_LEAD_PICTURES=1`, off by default.
+  Off: the ask gives the facts and a line that says why. On: the tab shows a note for each picture, and the note is in
+  no picture. "Show the lead" is the human's own act and works in both cases.
 - The old asks (where, storage, worker, scope, react, memory) answer as now.
 
 ## Verify

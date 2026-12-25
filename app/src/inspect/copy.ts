@@ -173,7 +173,8 @@ const rowOf = operation({
     if (element instanceof HTMLStyleElement) return styleRow.run({ input: { element } });
     if (document.head.contains(element)) return headRow.run({ input });
 
-    return silent.has(element.localName) ? null : bodyRow.run({ input });
+    const leftOut = silent.has(element.localName) || element.hasAttribute("data-left-out");
+    return leftOut ? null : bodyRow.run({ input });
   },
 });
 
