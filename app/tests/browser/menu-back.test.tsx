@@ -27,6 +27,7 @@ import { terms } from "@/terms/contract";
 
 import "@/style.css";
 
+import { noFirst } from "./first-doer";
 import { fakeLink, serverSide } from "./paseo-side";
 
 // A line's held menu (row-menu.tsx) is not start code: its chunk is held here until a test lets it come, as a slow
@@ -100,6 +101,7 @@ const api = board.api({
       input: boardApi["ask.answer"].input,
       run: () => ({ kind: "noted" }) as const,
     }),
+    ...noFirst,
     "doer.run": operation({
       label: "test.menuback.doer",
       input: boardApi["doer.run"].input,

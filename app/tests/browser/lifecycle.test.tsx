@@ -26,6 +26,7 @@ import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 
+import { noFirst } from "./first-doer";
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 // A mission's lifecycle from the app: each button runs the command line on the server; here the server's side of
@@ -224,6 +225,7 @@ const api = board.api({
       },
     }),
     // as the command line answers: a start names the lead, a retire with a running lead says why, a slug taken fails
+    ...noFirst,
     "doer.run": operation({
       label: "test.lifecycle.doer",
       input: boardApi["doer.run"].input,

@@ -12,6 +12,8 @@ import { board } from "@/board";
 import { boardApi } from "@/board/contract";
 import { missionPage } from "@/board/page.server";
 
+import { noFirst } from "./browser/first-doer";
+
 // A mission's page and worktree, read as `mission` reads them: a config file, the ledgers, a project's folder and a
 // worktree, all in a folder of the test's own.
 
@@ -58,6 +60,7 @@ async function joined(root: string, env: Record<string, string>) {
             input: boardApi["mission.run"].input,
             run: () => ({ kind: "failed", why: "not here" }) as const,
           }),
+          ...noFirst,
           "doer.run": operation({
             label: "test.page.doer",
             input: boardApi["doer.run"].input,

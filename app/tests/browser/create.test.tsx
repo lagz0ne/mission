@@ -18,7 +18,7 @@ import { page as browser, userEvent } from "vite-plus/test/browser/context";
 import "@/style.css";
 
 import { board } from "@/board";
-import { boardApi, missions, type Mission, type Ran } from "@/board/contract";
+import { boardApi, missions, type FirstView, type Mission, type Ran } from "@/board/contract";
 import { NewMission } from "@/board/life";
 import {
   completeDraft,
@@ -47,6 +47,7 @@ import { loadHosts } from "@/paseo/hosts";
 import { shell } from "@/shell";
 import { Desk } from "@/shell/keys";
 
+import { firstSide } from "./first-doer";
 import { optionOf } from "./option";
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
@@ -141,6 +142,9 @@ let enableFarDoer = true;
 let buildStatus = "online";
 let lastTarget: string | undefined;
 
+/** What the server reads of Mission's own first doer, by slug; "down": it does not answer. None: there is none. */
+const firsts = new Map<string, FirstView | "down">();
+
 const api = board.api({
   implement: {
     "board.read": operation({
@@ -184,6 +188,11 @@ const api = board.api({
       run: () => ({ kind: "failed", why: "not here" }) as const,
     }),
     // as `mission doer start` answers (a stub: no real doer); a slug that starts "nodoer-" is refused
+    ...firstSide((slug) => {
+      const view = firsts.get(slug) ?? { kind: "none" };
+      if (view === "down") throw new Error("the server is down");
+      return view;
+    }),
     "doer.run": operation({
       label: "test.create.doer",
       input: boardApi["doer.run"].input,
@@ -2857,3 +2866,97 @@ for (const sent of [true, false]) {
     }
   });
 }
+
+// Contract v1: Mission itself starts the first doer and tells the lead. This tab starts none and sends no message.
+const mine: FirstView = {
+  kind: "read",
+  status: {
+    state: "pending",
+    reason: null,
+    requestId: "r1",
+    revision: 1,
+    canRetry: false,
+    canCancel: true,
+    canRelease: false,
+    since: "2026-12-25T07:00:00Z",
+    stale: false,
+  },
+};
+
+test("Mission starts the doer itself: the app starts none, tells nobody, and opens the mission", async () => {
+  asked.length = doerAsked.length = daemonCalls.length = 0;
+  const { server, tab, router, element, page, fake } = await mount();
+  const slug = "held-owned";
+  try {
+    await open(element);
+    await fill(form(), slug, "Do this once");
+    await expect.poll(() => held.has(slug)).toBe(true);
+    held.get(slug)?.({ kind: "ran", code: 0, out: "lead", err: "", owner: "mission" });
+    await expect.poll(steps).toContain("lead waiting");
+    expect(dialog()?.querySelector("[data-step=doer]")?.textContent).toContain(
+      "Mission starts its doer, and tells its lead",
+    );
+
+    server.controller(missions).set(row(slug));
+    fake.tell({ kind: "upsert", entry: lead(slug) });
+    await expect.poll(() => router.state.location.pathname).toBe(`/m/mission/${slug}`);
+    await dialogGone();
+    expect([doerAsked, daemonCalls]).toEqual([[], []]);
+  } finally {
+    held.delete(slug);
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test.each<[string, FirstView]>([
+  ["read", mine],
+  ["not shown by an older command", { kind: "unread", open: true, why: "An older command." }],
+])(
+  "a reply that does not say who starts the doer, and Mission has a request (%s): the app starts none, and hands the scratch chat over",
+  async (name, view) => {
+    asked.length = doerAsked.length = daemonCalls.length = 0;
+    const { server, tab, router, element, page, fake } = await mount();
+    const slug = `unsaid-${name.length}`;
+    try {
+      const source = lead("source");
+      source.agent.labels = { purpose: "scratch" };
+      fake.tell({ kind: "upsert", entry: source });
+      await open(element);
+      void Promise.resolve(
+        tab.run(newMission, {
+          input: { project: "mission", slug, from: "lead-source", goal: "Keep source" },
+        }),
+      );
+      // the server cannot say it now: nothing goes, and the human can check again
+      firsts.set(slug, "down");
+      await expect.poll(steps).toContain("lead waiting");
+      server.controller(missions).set(row(slug));
+      fake.tell({ kind: "upsert", entry: lead(slug) });
+      await expect
+        .poll(() => dialog()?.querySelector("[data-said]")?.textContent)
+        .toContain("Could not check who starts the doer. Nothing was sent. Check again.");
+      expect([doerAsked, daemonCalls]).toEqual([[], []]);
+
+      firsts.set(slug, view);
+      await click(button("Check doer") ?? button("Retry doer"));
+      await expect.poll(() => router.state.location.pathname).toBe(`/m/mission/${slug}`);
+      await dialogGone();
+      expect(doerAsked).toEqual([]);
+      // the scratch chat's words go to the lead once, and no word of a doer
+      const told = daemonCalls.filter((one) => one.startsWith("sendAgentMessage"));
+      expect(told).toHaveLength(1);
+      expect(told[0]).toContain("original.txt");
+      expect(told[0]).not.toContain("started a doer");
+      expect(asked).toHaveLength(1);
+    } finally {
+      firsts.delete(slug);
+      await act(async () => page.unmount());
+      element.remove();
+      await tab.close();
+      await server.close();
+    }
+  },
+);

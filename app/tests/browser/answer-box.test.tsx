@@ -13,6 +13,7 @@ import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
 
+import { noFirst } from "./first-doer";
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 // One lead in Paseo, the lead of mission/app, as the server's link to the daemon lists it; it keeps
@@ -106,6 +107,7 @@ const api = board.api({
       input: boardApi["mission.page"].input,
       run: () => ({ page: "", path: "", worktree: "off", branch: "" }) as const,
     }),
+    ...noFirst,
     "doer.run": operation({
       label: "test.asks.doer",
       input: boardApi["doer.run"].input,

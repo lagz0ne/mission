@@ -33,6 +33,7 @@ import { terms } from "@/terms/contract";
 
 import "@/style.css";
 
+import { firstOr, type firstSide } from "./first-doer";
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 // A mission's screen on a stand-in server, for the tests of the brief, its foot, the ask bar and a row's menu: the
@@ -254,6 +255,8 @@ export async function openMission(
     leadProvider?: string;
     /** The doer commands (doer.run, a stub) end refused with these words, as the command line says them. */
     doerRefuses?: string;
+    /** Mission's own first doer (contract v1), as the server reads and moves it: none given, there is none. */
+    firstDoer?: ReturnType<typeof firstSide>;
     /** The permissions a far lead waits on, by slug, as its host's daemon lists them (none: it waits on none). */
     farAsks?: Record<string, readonly object[]>;
     /** The leads' sub-agents, as the daemon lists them (listProviderSubagents). */
@@ -467,6 +470,7 @@ export async function openMission(
         },
       }),
       // a stub: no test starts, ends or sets a real doer
+      ...firstOr(given.firstDoer),
       "doer.run": operation({
         label: "test.screen.doer",
         input: boardApi["doer.run"].input,

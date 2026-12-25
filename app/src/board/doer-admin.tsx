@@ -46,6 +46,7 @@ import { setChat } from "@/shell/state";
 import { askFoot, footAsked } from "./admin";
 import { briefMax, type DoerCommand, type Ran } from "./contract";
 import { board } from "./index";
+import { firstHolds, firstViews } from "./first-doer";
 import { editDraft, making, type Draft } from "./new-draft";
 import { awaitingDoer, clearDoerWait } from "./new-mission";
 
@@ -122,7 +123,10 @@ export function DoerItems(props: {
     if (now.failed || now.step === "ready") return "";
     return "New mission is setting up the doer.";
   });
+  const holds = useResource(firstHolds);
+  const first = useData(firstViews, (all) => holds(all[props.project + "/" + props.slug]?.view));
   const hold = () => {
+    if (first) return first;
     if (starting) return "New mission is setting up the doer.";
     if (!waiting) return setup;
     return waiting.expired

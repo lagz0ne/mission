@@ -3,6 +3,13 @@
 // no word; "steady" says a line each 100 ms, 30 of them (3 s); "quiet" says one line, then waits with no word; "trap" does too, and ends with 143 on a SIGTERM (as a
 // shell that traps it).
 const [command = "", key = "", ...rest] = process.argv.slice(2);
+
+// a command from before the first doer of Mission's own: asked what it can do, it prints its usage
+if (command === "doer" && key === "capabilities") {
+  process.stderr.write('mission: usage: mission doer start <project>/<slug> "<brief>"\n');
+  process.exit(1);
+}
+
 if (key.endsWith("/slow")) await new Promise((done) => setTimeout(done, 10_000));
 
 if (key.endsWith("/steady")) {

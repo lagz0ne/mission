@@ -1,8 +1,10 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+import { launchStore } from "@repo/server/core/launch-store.ts";
 import { disk } from "@repo/server/disk.ts";
 import { leadTokensFile, tokenStore } from "@repo/server/lead-tokens.ts";
+import { firstDoer, noController } from "@repo/shared/first-doer.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope, operation } from "@tinkered/core";
@@ -11,11 +13,11 @@ import { expect, test } from "vite-plus/test";
 import type { z } from "zod/mini";
 
 import { board } from "@/board";
-import { boardApi, doerRun } from "@/board/contract";
+import { boardApi, doerRun, firstHeld, ownerUnknown } from "@/board/contract";
 import { firstStarts } from "@/board/contract";
 import { type Cli, missionLife } from "@/board/lifecycle.server";
 import { making } from "@/board/new-draft";
-import { awaitingDoer, doerCommand, newMission } from "@/board/new-mission";
+import { awaitingDoer, doerCommand, newMission, newRefused } from "@/board/new-mission";
 import { bridge } from "@/paseo/bridge";
 import { agents, type Agent } from "@/paseo/contract";
 import { farLeads } from "@/paseo/far";
@@ -27,6 +29,13 @@ type DoerInput = z.infer<typeof doerRun>;
 // The lifecycle runs the command line itself; here a stand-in for it says its words and who ran it.
 
 const fake = new URL("./fixtures/fake-mission.ts", import.meta.url).pathname;
+
+/** A stand-in from before the first doer of Mission's own: asked what it can do, it prints its usage. */
+const oldCommand = `if [ "$1 $2" = "doer capabilities" ]; then
+  echo 'mission: usage: mission doer start <project>/<slug> "<brief>"' >&2
+  exit 1
+fi
+`;
 
 /** A server with the lifecycle on `cli`, and a tab joined to it by the memory transport. */
 async function joined(cli: Partial<Cli>, socket = false) {
@@ -90,6 +99,8 @@ async function joined(cli: Partial<Cli>, socket = false) {
           }),
           "mission.run": life.run,
           "doer.run": life.doer,
+          "first.read": life.first,
+          "first.move": life.move,
         },
       }),
       socket
@@ -537,7 +548,7 @@ test("both switches: uncertain launches stay locked, placement refusals release 
   await Bun.write(
     bin,
     `#!/bin/sh
-printf '%s\\n' "$@" >> "$HOME/args"
+${oldCommand}printf '%s\\n' "$@" >> "$HOME/args"
 if [ "$1" = new ]; then
   echo 'mission: the start of mission/app on host build did not finish. Lead abc1234: could not confirm archive. Check that host before retrying.' >&2
   echo 'mission: paseo run failed for mission/app on host build' >&2
@@ -613,7 +624,7 @@ for (const target of ["Home", "named", "least"]) {
       await Bun.write(
         bin,
         `#!/bin/sh
-echo "$1 $2" >> "$HOME/calls"
+${oldCommand}echo "$1 $2" >> "$HOME/calls"
 if [ "$1" = new ]; then
  while [ ! -f "$HOME/release" ]; do sleep .02; done
  echo lead-one
@@ -708,7 +719,7 @@ test("only opted-in successful creation starts a server doer", async () => {
   await Bun.write(
     bin,
     `#!/bin/sh
-echo "$1" >> "$HOME/calls"
+${oldCommand}echo "$1" >> "$HOME/calls"
 if [ "$3" = refused ]; then exit 1; fi
 echo lead-one
 `,
@@ -734,5 +745,239 @@ echo lead-one
     await tab.close();
     await server.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** A `mission` with contract v1 at an absolute path of its own, as the app's pin names it, and a ledger folder. */
+async function pinned() {
+  const dir = mkdtempSync(tmpdir() + "/first-doer-");
+  mkdirSync(dir + "/mission");
+  const program = async (name: string, script: string) => {
+    const bin = `${dir}/${name}/mission`;
+    await Bun.write(bin, `#!/bin/sh\n${script}`);
+    chmodSync(bin, 0o755);
+    return bin;
+  };
+  const stub = new URL("./fixtures/fake-first.ts", import.meta.url).pathname;
+  const bin = await program("cli-new", `exec "${process.execPath}" "${stub}" "$0" "$@"\n`);
+  const old = await program("cli-old", `${oldCommand}echo "$0 $*" >> "$HOME/old-calls"\necho lead-one\n`);
+  const env = { HOME: dir, MISSION_LEDGER_DIR: dir, APP_LEDGER_DIR: dir, APP_FAR_DOER: "1" };
+  const refuse = (line: string): never => {
+    throw new Error(line);
+  };
+
+  return {
+    bin,
+    old,
+    env,
+    first: firstDoer(launchStore, dir, { p: "mission", s: "app" }, refuse),
+    calls: async (name = "calls") => {
+      const log = Bun.file(`${dir}/${name}`);
+      return (await log.exists()) ? (await log.text()).trim().split("\n") : [];
+    },
+    remove: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+const key = { project: "mission", slug: "app" };
+const start = { command: "start" as const, ...key, brief: "Another one" };
+
+test("with v1 the pinned command starts the doer: the app gives it the picks, starts none and tells nobody", async () => {
+  const pin = await pinned();
+  const told: unknown[] = [];
+  const { server, tab } = await joined({
+    argv: [],
+    env: { ...pin.env, APP_MISSION_BIN: pin.bin },
+    tell: async (args) => Boolean(told.push(args)),
+  });
+  try {
+    const doer = { model: "claude/opus", effort: "high", mode: "auto" };
+    const made = await tab.run(board.api["mission.run"], {
+      input: { ...call, command: "new", goal: "Make it", doer },
+    });
+    expect(made).toEqual({ kind: "ran", code: 0, out: "lead-one\n", err: "", owner: "mission" });
+    // each child is the pinned program itself, asked once what it can do, before it makes anything
+    expect((await pin.calls()).map((line) => JSON.parse(line))).toEqual([
+      [pin.bin, "doer", "capabilities", "--json"],
+      [
+        ...[pin.bin, "new", "mission/app", "Make it", "--host", "here", "--first-doer", "v1"],
+        ...["--doer-model", "claude/opus", "--doer-effort", "high", "--doer-mode", "auto"],
+      ],
+    ]);
+
+    expect(await tab.run(board.api["first.read"], { input: key })).toMatchObject({
+      kind: "read",
+      status: { state: "pending", reason: null, revision: 1, stale: false },
+    });
+    expect((await pin.calls()).at(-1)).toContain(pin.bin);
+    expect(await tab.run(board.api["doer.run"], { input: start })).toEqual({
+      kind: "failed",
+      why: firstHeld,
+    });
+    expect((await pin.calls()).join()).not.toContain('"start"');
+    expect(told).toEqual([]);
+  } finally {
+    await tab.close();
+    await server.close();
+    pin.remove();
+  }
+});
+
+test("a request of Mission's own stays Mission's after a restart with an older command pinned", async () => {
+  const pin = await pinned();
+  pin.first.ask("Make it", { model: null, effort: null, mode: null }, new Date().toISOString());
+  const { server, tab } = await joined({
+    argv: [],
+    env: { ...pin.env, APP_MISSION_BIN: pin.old },
+  });
+  try {
+    const start1 = await tab.run(board.api["doer.run"], { input: start });
+    expect(start1).toEqual({ kind: "failed", why: firstHeld });
+    expect(await tab.run(board.api["first.read"], { input: key })).toMatchObject({
+      kind: "unread",
+      open: true,
+    });
+
+    // a new lead for it: the controller starts the doer of the open request, so the app starts none
+    const again = { ...call, command: "new" as const, goal: "Again", doer: {} };
+    expect(await tab.run(board.api["mission.run"], { input: again })).toMatchObject({
+      code: 0,
+      owner: "mission",
+    });
+    expect((await pin.calls("old-calls")).join()).not.toContain("doer start");
+
+    // over: the older command starts a doer by hand, as it did
+    pin.first.cancel(new Date().toISOString());
+    expect(await tab.run(board.api["doer.run"], { input: start })).toMatchObject({ code: 0 });
+    expect((await pin.calls("old-calls")).at(-1)).toContain("doer start mission/app");
+  } finally {
+    await tab.close();
+    await server.close();
+    pin.remove();
+  }
+});
+
+test("a command that has v1 with no controller for it leaves the start to the app, as before", async () => {
+  const pin = await pinned();
+  const caps = '{"commandVersion":1,"controllerVersion":0}';
+  const { server, tab } = await joined({
+    argv: [],
+    env: { ...pin.env, APP_MISSION_BIN: pin.bin, FAKE_CAPS: caps },
+  });
+  // no lead shows here: the notice would wait for it
+  server.controller(agents).set(
+    JSON.parse(
+      JSON.stringify({
+        id: "lead-one",
+        labels: { role: "lead", project: "mission", mission: "app" },
+        status: "running",
+      }),
+    ),
+  );
+  try {
+    const input = { ...call, command: "new" as const, goal: "Make it", doer: {} };
+    const made = await tab.run(board.api["mission.run"], { input });
+    expect(made).toMatchObject({ first: { kind: "ran", code: 0 }, notice: { id: "d1" } });
+    expect(made).not.toHaveProperty("owner");
+
+    expect((await pin.calls())[1]).not.toContain("--first-doer");
+    expect(await tab.run(board.api["first.read"], { input: key })).toEqual({ kind: "none" });
+  } finally {
+    await tab.close();
+    await server.close();
+    pin.remove();
+  }
+});
+
+test("a command that does not say who starts the doer makes nothing, and Start comes back", async () => {
+  const pin = await pinned();
+  for (const said of ["busy", "{}"]) {
+    const { server, tab } = await joined({
+      argv: [],
+      env: { ...pin.env, APP_MISSION_BIN: pin.bin, FAKE_CAPS: said },
+    });
+    const input = { ...call, command: "new" as const, goal: "Make it", doer: {} };
+
+    const result = await tab.run(board.api["mission.run"], { input });
+    expect(result).toEqual({ kind: "failed", why: ownerUnknown });
+    expect(await tab.run(newRefused, { input: { ...key, result } })).toBe(true);
+    await tab.close();
+    await server.close();
+  }
+  expect((await pin.calls()).join()).not.toContain('"new"');
+  pin.remove();
+});
+
+test("what mission new refuses of the first doer lets Start come back; it never turns into a start of the app's", async () => {
+  const pin = await pinned();
+  const { server, tab } = await joined({
+    argv: [],
+    env: { ...pin.env, APP_MISSION_BIN: pin.bin },
+  });
+  try {
+    const input = { ...call, command: "new" as const, goal: "Make it", doer: { mode: "plan" } };
+    const result = await tab.run(board.api["mission.run"], { input });
+    expect(result).toMatchObject({ code: 1, err: expect.stringContaining("above the doer cap") });
+    expect(await tab.run(newRefused, { input: { ...key, result } })).toBe(true);
+
+    const gone = { kind: "ran" as const, code: 1, out: "", err: `mission: ${noController}\n` };
+    expect(await tab.run(newRefused, { input: { ...key, result: gone } })).toBe(true);
+    const unsure = { ...gone, err: `mission: ${noController} (or not)\n` };
+    expect(await tab.run(newRefused, { input: { ...key, result: unsure } })).toBe(false);
+    expect((await pin.calls()).join()).not.toContain('"start"');
+  } finally {
+    await tab.close();
+    await server.close();
+    pin.remove();
+  }
+});
+
+test("the human's moves go to the command with the request and the revision they saw", async () => {
+  const pin = await pinned();
+  const { server, tab } = await joined({
+    argv: [],
+    env: { ...pin.env, APP_MISSION_BIN: pin.bin },
+  });
+  const read = async () => {
+    const view = await tab.run(board.api["first.read"], { input: key });
+    if (view.kind !== "read") throw new Error("not read");
+    return view.status;
+  };
+  const move = async (move: "retry" | "cancel" | "release", revision?: number) => {
+    const seen = await read();
+    const request = seen.requestId ?? "";
+    return tab.run(board.api["first.move"], {
+      input: { ...key, move, request, revision: revision ?? seen.revision ?? 0 },
+    });
+  };
+  try {
+    const now = () => new Date().toISOString();
+    const old = new Date(Date.now() - 95_000).toISOString();
+    const looked = (clear: boolean) => pin.first.look({ at: now(), ok: true, clear });
+    pin.first.ask("Make it", { model: null, effort: null, mode: null }, old);
+    pin.first.placed({ leadId: "lead-one", serverId: null, workspaceId: "w1" });
+    pin.first.begin({ serverId: null, workspaceId: "w1" }, old);
+    pin.first.wait({ code: "launch_unknown", message: "nobody knows" }, now());
+    looked(true);
+
+    expect(await read()).toMatchObject({ canRetry: false, canCancel: false, canRelease: true });
+    expect((await move("release", 1)).why).toContain("it changed since");
+    expect(await move("release")).toEqual({ why: "" });
+    expect((await pin.calls()).at(-1)).toContain("--accept-late-risk");
+
+    looked(true);
+    expect(await read()).toMatchObject({
+      state: "blocked",
+      reason: { code: "released_unknown" },
+      canRetry: true,
+      canCancel: false,
+    });
+    expect((await move("cancel")).why).toContain("a doer could still appear");
+    expect(await move("retry")).toEqual({ why: "" });
+    expect(await read()).toMatchObject({ state: "pending", reason: null });
+  } finally {
+    await tab.close();
+    await server.close();
+    pin.remove();
   }
 });

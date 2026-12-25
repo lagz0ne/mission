@@ -36,6 +36,7 @@ import {
 
 import "@/style.css";
 
+import { noFirst } from "./first-doer";
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 const leg = (name: string, state: Mission["legs"][number]["state"], text = `${name} text`) => ({
@@ -112,6 +113,7 @@ const api = board.api({
       input: boardApi["ask.answer"].input,
       run: () => ({ kind: "noted" }) as const,
     }),
+    ...noFirst,
     "doer.run": operation({
       label: "test.chats.doer",
       input: boardApi["doer.run"].input,

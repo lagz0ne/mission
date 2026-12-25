@@ -22,6 +22,7 @@ import { answerSays, unsent } from "@/board/answered";
 import { AskText } from "@/board/ask-view";
 import type { Leg } from "@/board/contract";
 import { AdminFailed, NewMission } from "@/board/life";
+import { FirstDoer } from "@/board/first-doer-bar";
 import { asksOf, waitsOf } from "@/board/list";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
 import { making } from "@/board/new-draft";
@@ -412,8 +413,9 @@ function AskBar({
   return (
     <div
       data-over-box
-      className="min-w-0 shrink-0 not-has-[:is(button,a,[data-working],[data-work-stale])]:hidden"
+      className="min-w-0 shrink-0 not-has-[:is(button,a,[data-working],[data-work-stale],[data-first-doer])]:hidden"
     >
+      <FirstDoer project={project} slug={slug} />
       <Working {...work} start={start}>
         {panels.length ? (
           <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1">
@@ -1465,6 +1467,8 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
           <MissionSpace project={project} slug={slug}>
             <HowItRuns project={project} slug={slug} />
           </MissionSpace>
+          {/* with a lead it is over its chat's box */}
+          {lead ? null : <FirstDoer project={project} slug={slug} />}
           <Waits project={project} slug={slug} lead={lead} />
           <DoerBlock project={project} slug={slug} />
           <Road project={project} slug={slug} />
