@@ -1,5 +1,5 @@
 import { pageText } from "./doer-cap.ts";
-import { asked, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, stopLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
+import { asked, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, stopLine, siblingSlot, startRefusal } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); up to MAX_DOERS, each further one with its flag (--second to --fifth). stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
@@ -8,7 +8,7 @@ import { asked, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, OR
 // A mission whose lead runs on another host (doer-far; docs/research/mediator-2/far-doer.md): its doer starts there, in the
 // mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); the second to the
 // fifth in worktrees of their own there (site.ts). Each start holds a place on disk first (shared/crew.ts). The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
-import { base, type CrewBook, crewBook, holders, leadsIn, mend, type Place, placeOf as holds, PLACED, settle, take, wordOf } from "../../shared/crew.ts";
+import { base, type CrewBook, crewBook, doersIn, holders, leadsIn, mend, type Place, placeOf as holds, PLACED, settle, take, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
@@ -65,10 +65,7 @@ export const doerArgs = operation({
  *  archived agent); a doer at rest is there too (Paseo says closed when its turn ended; doer stop archives). */
 export const liveDoers = operation({
   label: "doer.live",
-  depends: { text },
-  run: (d, { input: { A, m } }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string } }>): PortAgent[] =>
-    uniqueDoers(A.filter((a) => a.labels?.role === "doer" && a.labels?.project === m.p && a.labels?.mission === m.s && (d.text.get(d.text.get(a.metadata, "mission"), "key") ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}`))
-    .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)),
+  run: (_, { input: { A, m } }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string } }>): PortAgent[] => doersIn(A, `${m.p}/${m.s}`),
 });
 
 /** The doer a stop or a set is for: the one named by --id (a start of its id), or the only one. */

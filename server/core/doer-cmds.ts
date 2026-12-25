@@ -1,4 +1,5 @@
-import { managementRefusal, PLACE_FLAGS, PLACE_USE, uniqueDoers } from "../../shared/doer-slots.ts";
+import { doersIn } from "../../shared/crew.ts";
+import { managementRefusal, PLACE_FLAGS, PLACE_USE } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); up to MAX_DOERS, each further one with its flag (--second to --fifth). stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
@@ -51,8 +52,7 @@ export const farSays = (key: string): string =>
 /** The live doers of a mission, in the doer cap's order: the oldest first, then by id. Live: not archived (Paseo lists no
  *  archived agent); a doer at rest is there too (Paseo says closed when its turn ended; doer stop archives). */
 export const liveDoers = (A: readonly PortAgent[], m: { p: string; s: string }): PortAgent[] =>
-  uniqueDoers(A.filter((a) => a.labels?.role === "doer" && a.labels?.project === m.p && a.labels?.mission === m.s && (a.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}`))
-    .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  doersIn(A, `${m.p}/${m.s}`);
 /** The doer a stop or a set is for: the one named by --id (a start of its id), or the only one. */
 export function pickDoer(live: readonly PortAgent[], id: string, key: string): PortAgent {
   if (live.length === 0) die(`${key} has no live doer`);

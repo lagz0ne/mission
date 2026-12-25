@@ -1,0 +1,137 @@
+// Who works for a mission without a place, and what status and road say of its agents (shared/crew-see.ts).
+import { expect, test } from "bun:test";
+
+import type { Place } from "../shared/crew.ts";
+import { crewLines, type Held, nothingSeen, type Row, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
+import type { LaunchStore } from "../shared/home-launch.ts";
+
+const KEY = "app/one", T = "2026-12-25T10:00:00.000Z", NOW = Date.parse(T);
+const id = (c: string): string => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
+const LEAD = id("a"), D1 = id("b"), D2 = id("c"), X = id("d"), Y = id("e"), Z = id("f");
+const row = (i: string, more: Partial<Row> = {}): Row => ({ id: i, workspaceId: "w", createdAt: T, title: null, status: "idle", host: "", labels: {}, metadata: {}, ...more });
+const lead = (more: Partial<Row> = {}): Row => row(LEAD, { labels: { role: "lead", project: "app", mission: "one" }, ...more });
+const child = (i: string, of: string, more: Partial<Row> = {}): Row => row(i, { status: "running", ...more, labels: { "paseo.parent-agent-id": of, ...more.labels } });
+const doer = (i: string, more: Partial<Row> = {}): Row => row(i, { labels: { role: "doer", project: "app", mission: "one", "paseo.parent-agent-id": LEAD }, metadata: { mission: { key: KEY, role: "doer", by: LEAD, place: true } }, ...more });
+const place = (i: string, more: Partial<Place> = {}): Place => ({ request: "r" + i, agentId: i, state: "live", serverId: "", workspaceId: "w", dir: "", branch: "", reason: "", how: "start", by: LEAD, at: T, ...more });
+const held = (more: Partial<Held> = {}): Held => ({ places: [place(D1)], named: [], also: [], leads: [LEAD], ...more });
+const see = (rows: Row[], h: Held = held(), before = new Map<string, string>()): Sight => sightOf(rows, new Map([[KEY, h]]), before).get(KEY)!;
+const strays = (rows: Row[], h?: Held, before?: Map<string, string>): string[] => see(rows, h, before).strays.map((s) => s.row.id);
+const has = (x: Sight): string[][] => [x.doers.map((a) => a.id), x.strays.map((s) => s.row.id), x.chats.map((a) => a.id)];
+
+test("an agent with no place is a stray when its labels name the mission or its parents lead to it, over hosts too", () => {
+  const base = [lead(), doer(D1)];
+  expect(strays([...base, child(X, LEAD)])).toEqual([X]);
+  expect(strays([...base, child(X, D1, { host: "srv" })])).toEqual([X]);
+  // by its labels alone: also when it calls itself a doer, or has the tag of a start that was given up
+  expect(strays([...base, row(X, { status: "running", labels: { project: "app", mission: "one" } })])).toEqual([X]);
+  expect(strays([...base, doer(X, { status: "running" })])).toEqual([X]);
+  expect(strays([...base, row(X, { status: "running", metadata: { mission: { key: KEY, role: "doer" } } })])).toEqual([X]);
+  // a child of a stray is one as well; eight steps up, not nine
+  expect(strays([...base, child(X, LEAD), child(Y, X)])).toEqual([X, Y]);
+  const chain = Array.from({ length: 10 }, (_, i) => child("n" + i, i === 0 ? LEAD : "n" + (i - 1)));
+  expect(strays([...base, ...chain])).toEqual(chain.slice(0, 8).map((a) => a.id));
+  // parents in a ring
+  expect(strays([...base, child(X, Y), child(Y, X)])).toEqual([]);
+});
+
+test("heartbeats, retired agents, leads, the human's own chats, a project's chat and what it starts, and other controllers' agents are no strays", () => {
+  const rows = [lead(), doer(D1), child(X, LEAD, { labels: { role: "heartbeat" } }), child(Y, LEAD, { labels: { role: "retired" } }), row(Z), row("own", { status: "running", labels: { project: "app", mission: "elsewhere" } }),
+    row("chat", { labels: { role: "lead", project: "app", mission: "reporter" } }), child("ofchat", "chat"), child("lead2", LEAD, { labels: { role: "lead", project: "app", mission: "two" } }), child("lost", "nobody")];
+  expect(has(see(rows))).toEqual([[D1], [], []]);
+  // the nearest word wins: a child of this lead that says it is of another mission here is that one's
+  const two = sightOf([lead(), child(X, LEAD, { labels: { project: "app", mission: "two" } })], new Map([[KEY, held()], ["app/two", held({ places: null, leads: [] })]]));
+  expect([has(two.get(KEY)!)[1], has(two.get("app/two")!)[1]]).toEqual([[], [X]]);
+});
+
+test("a chat that a lead started for the human is counted, not hidden; one that works for the mission by its labels is a stray", () => {
+  const rows = [lead(), doer(D1), child(X, LEAD, { labels: { for: "human" } }), child(Y, LEAD, { labels: { for: "human", project: "app", mission: "one" } }), row(Z, { labels: { for: "human" } })];
+  expect(has(see(rows))).toEqual([[D1], [Y], [X]]);
+});
+
+test("who holds a place: by the file; with no file the doers of before it, by labels, tag or the page; a grant; the first doer while it is made", () => {
+  const rows = [lead(), doer(D1), doer(D2)];
+  expect(has(see(rows))).toEqual([[D1], [D2], []]);
+  expect(has(see(rows, held({ places: null })))).toEqual([[D1, D2], [], []]);
+  expect(has(see([lead(), row(D1, { status: "running" })], held({ places: null, named: [D1.slice(0, 8)] })))).toEqual([[D1], [], []]);
+  expect(has(see(rows, held({ also: [D2] })))).toEqual([[D1, D2], [], []]);
+  // an older command's doer, beside the file: its tag names no place, and its lead made it
+  const theirs = doer(D2, { metadata: { mission: { key: KEY, role: "doer", by: LEAD } } });
+  expect(has(see([lead(), doer(D1), theirs]))).toEqual([[D1, D2], [], []]);
+});
+
+test("one at rest is no stray by itself; one that was seen stays one, also when its parent is gone", () => {
+  const rest = child(X, LEAD, { status: "closed" }), was = new Map([[X, KEY]]);
+  expect(strays([lead(), rest])).toEqual([]);
+  expect(strays([lead(), rest], undefined, was)).toEqual([X]);
+  expect(strays([lead(), child(X, D2)], undefined, was)).toEqual([X]);
+  expect(strays([lead(), child(X, D2)])).toEqual([]);
+});
+
+test("the next look keeps what the lead heard, what was closed, and what is on a host that did not answer", () => {
+  const first = seenNow(null, see([lead(), doer(D1), child(X, LEAD), child(Y, LEAD, { host: "srv", title: 'say "hi"\n\x1b[2J there, a very long title that goes on and on' })]), { srv: "hosta" }, [], T);
+  expect(first.strays.map((s) => [s.title, s.by, s.told])).toEqual([["", LEAD, false], ["say 'hi' [2J there, a very long title t…", LEAD, false]]);
+  const told = { ...first, strays: first.strays.map((s) => ({ ...s, told: true, ...(s.id === Y ? { end: { by: "human", why: "done", at: T } } : {}) })) };
+  const lost = seenNow(told, see([lead(), doer(D1), child(X, LEAD)]), {}, ["srv"], T);
+  expect(lost.strays.map((s) => [s.id, s.told, s.end?.why])).toEqual([[X, true, undefined], [Y, true, "done"]]);
+  // its host is back without it
+  expect(seenNow(lost, see([lead(), doer(D1), child(X, LEAD)]), { srv: "hosta" }, [], T).strays.map((s) => s.id)).toEqual([X]);
+  // it got a place meanwhile
+  expect(seenNow(told, see([lead(), doer(D1), child(X, LEAD)], held({ places: [place(D1), place(X)] })), {}, [], T).strays.map((s) => s.id)).toEqual([]);
+});
+
+const MISSION = { p: "app", s: "one" };
+const memory = (): LaunchStore & { files: Map<string, string> } => { const files = new Map<string, string>(); return { files, read: (p) => files.get(p) ?? null, create: (p, t) => void files.set(p, t), replace: (p, t) => void files.set(p, t), remove: (p) => void files.delete(p), time: () => null }; };
+test("the file: what it says comes back; one that does not read, or is another mission's, is none", () => {
+  const store = memory(), book = seenBook(store, "/l", MISSION), x = seenNow(null, see([lead(), doer(D1), child(X, LEAD)]), {}, [], T);
+  expect(book.read()).toBeNull();
+  book.save(x);
+  expect(book.read()).toMatchObject({ strays: [{ id: X, told: false }], doers: [{ id: D1 }], note: null });
+  book.out(X);
+  expect(book.read()?.strays).toEqual([]);
+  for (const bad of ["{", "null", '{"version":1,"mission":"app/two"}', store.files.get(book.file)!.replace('"strays":[]', '"strays":[{"id":1}]')]) { store.files.set(book.file, bad); expect(book.read()).toBeNull(); }
+  book.drop(); book.drop();
+  expect(store.files.size).toBe(0);
+});
+
+test("status and road say nothing of a mission with one doer and no stray, so they stay as they were", () => {
+  const calm = seenNow(null, see([lead(), doer(D1)]), {}, [], T);
+  expect(crewLines(KEY, [place(D1)], calm, NOW)).toEqual([]);
+  expect(crewLines(KEY, null, null, NOW)).toEqual([]);
+  expect(crewLines(KEY, [place(D1)], calm, NOW + 86_400_000)).toEqual([]);
+  expect([nothingSeen(calm, [place(D1)]), nothingSeen(calm, [place(D1), place(D2)]), nothingSeen({ ...calm, lost: [""] }, [place(D1)])]).toEqual([true, false, false]);
+});
+
+test("the lines of a mission's agents, as the human said yes to them", () => {
+  const places = [place(D1), place(D2, { serverId: "srv", branch: "m-app-d2" }), place(Z, { serverId: "gone", branch: "m-app-d3" })];
+  const x = seenNow(null, see([lead(), doer(D1, { status: "running" }), doer(D2, { host: "srv" }), child(X, D2, { host: "srv", title: "builder tests" })], held({ places })), { srv: "hosta", gone: "hostb" }, ["gone"], T);
+  const lines = [
+    "doers 3 of 5: bbbbbbb running, home · ccccccc idle, hosta on m-app-d2 · fffffff host hostb lost, on m-app-d3",
+    'not registered: ddddddd running, hosta, "builder tests", made by ccccccc',
+    'adopt it: mission doer adopt app/one "<why>" --id ddddddd · or end it: mission doer close app/one "<why>" --id ddddddd',
+  ];
+  expect(crewLines(KEY, places, x, NOW)).toEqual(lines);
+  expect(crewLines(KEY, places, x, NOW + 6 * 60_000)).toEqual([...lines, "agents as seen at 12-25 10:00 UTC: the controller has not looked since"]);
+  // before the controller looked: the places alone
+  expect(crewLines(KEY, places.slice(0, 2), null, NOW)).toEqual(["doers 2 of 5: bbbbbbb, home · ccccccc, srv on m-app-d2"]);
+  // one lost host is enough; a place under way; a doer at rest
+  expect(crewLines(KEY, [place(Z, { serverId: "gone" })], x, NOW)[0]).toBe("doers 1 of 5: fffffff host hostb lost");
+  expect(crewLines(KEY, [place(D1), place(Y, { state: "making" })], { ...x, strays: [], doers: [{ id: D1, host: "", state: "closed" }] }, NOW)).toEqual(["doers 2 of 5: bbbbbbb at rest, home · eeeeeee starting, home"]);
+  // adopted since the look: no stray any more, before the controller looks again
+  expect(crewLines(KEY, [place(D1), place(X)], x, NOW).filter((l) => l.startsWith("not"))).toEqual([]);
+});
+
+test("many strays, chats, one that is to be closed, one at rest", () => {
+  const base = seenNow(null, see([lead(), doer(D1), ...Array.from({ length: 12 }, (_, i) => child("abcdef" + String.fromCharCode(97 + i), LEAD)), child(X, LEAD, { labels: { for: "human" } })]), {}, [], T);
+  const out = crewLines(KEY, [place(D1)], base, NOW);
+  expect(out.filter((l) => l.startsWith("not registered: abcdef"))).toHaveLength(10);
+  expect(out.slice(-3)).toEqual(["not registered: 2 more: abcdefk, abcdefl", 'adopt it: mission doer adopt app/one "<why>" --id <id> · or end it: mission doer close app/one "<why>" --id <id>', "chats for the human: 1 (ddddddd)"]);
+  const one = seenNow(null, see([lead(), doer(D1), child(X, LEAD)]), {}, [], T);
+  expect(crewLines(KEY, [place(D1)], { ...one, strays: [{ ...one.strays[0]!, end: { by: "human", why: "done", at: T } }] }, NOW)).toEqual(["doers 1 of 5: bbbbbbb idle, home", "not registered: ddddddd running, home, made by aaaaaaa, to be closed when its host answers"]);
+  expect(crewLines(KEY, [place(D1)], { ...one, strays: [{ ...one.strays[0]!, state: "closed" }] }, NOW)).toEqual([]);
+});
+
+test("the message to the lead names each stray once, with both commands", () => {
+  const x = seenNow(null, see([lead(), doer(D1), child(X, LEAD, { title: "builder tests", host: "srv" }), child(Y, D1)]), { srv: "hosta" }, [], T);
+  expect(strayNotice(KEY, x, [X])).toBe('An agent works for app/one without a place: ddddddd "builder tests" on hosta. Each agent of a mission needs a place that Mission gave it. For it, adopt it: mission doer adopt app/one "<why>" --id ddddddd · or end it: mission doer close app/one "<why>" --id ddddddd. You hear of it once; mission status app/one shows it until then');
+  expect(strayNotice(KEY, x, [X, Y])).toStartWith('2 agents work for app/one without a place: ddddddd "builder tests" on hosta; eeeeeee on home. Each agent');
+});

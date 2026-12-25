@@ -3,22 +3,27 @@
 // and the key the daemon keeps that one creation by. So a second start, a lost reply or a crash goes on with the same place and
 // makes no second agent. No file: a mission from before it, and the rules of that time hold.
 import type { Creation, LaunchStore } from "./home-launch.ts";
-import { MAX_DOERS } from "./doer-slots.ts";
+import { MAX_DOERS, uniqueDoers } from "./doer-slots.ts";
 import { noneMade } from "./home-launch.ts";
 
 /** taken: nothing is made yet. making: its worktree may be there. placed: its worktree is there. starting: its agent may be
  *  there. live: its agent is there, also at rest. */
 export type PlaceState = "taken" | "making" | "placed" | "starting" | "live";
 /** request: the key of its creation. agentId: the id it will have, then the one it has. serverId: its host, "" for this
- *  machine. branch, dir, workspaceId: its own worktree, "" for the mission's. how: "old" was there before the file. */
-export interface Place { request: string; agentId: string; state: PlaceState; serverId: string; workspaceId: string; dir: string; branch: string; reason: string; how: "start" | "old"; by: string; at: string }
+ *  machine. branch, dir, workspaceId: its own worktree, "" for the mission's. how: "old" was there before the file; "adopt" worked without a place until then. */
+export interface Place { request: string; agentId: string; state: PlaceState; serverId: string; workspaceId: string; dir: string; branch: string; reason: string; how: "start" | "old" | "adopt"; by: string; at: string }
 export type Places = readonly Place[];
 
 /** What the birth tag of a doer with a place says besides its mission: when its file is gone, this tells that there was one. */
 export const PLACED = { place: true } as const;
 /** An agent as a daemon lists it. */
 export interface Listed { id: string; workspaceId: string | null; createdAt: string; labels?: Record<string, string>; metadata?: Record<string, unknown> }
-const bornAs = (a: Listed): Record<string, unknown> => { const t = a.metadata?.mission; return t !== null && typeof t === "object" ? t as Record<string, unknown> : {}; };
+export const bornAs = (a: Listed): Record<string, unknown> => { const t = a.metadata?.mission; return t !== null && typeof t === "object" ? t as Record<string, unknown> : {}; };
+/** When an agent became a doer: its birth, or its adoption (the tag's since). The places are in this order. */
+export const doerSince = (a: Listed): string => { const s = bornAs(a).since; return typeof s === "string" && Number.isFinite(Date.parse(s)) ? s : a.createdAt; };
+const byAge = (x: Listed, y: Listed): number => (Date.parse(doerSince(x)) || 0) - (Date.parse(doerSince(y)) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
+/** The doers of a mission by their labels, the oldest first. */
+export const doersIn = <A extends Listed>(all: readonly A[], key: string): A[] => uniqueDoers(all.filter((a) => labelled(a, "doer", key) && (bornAs(a).key ?? key) === key)).sort(byAge);
 /** The agents that hold a doer's place of the mission: its live doers, and one that only its birth tag or the page's Doer: line
  *  still names (who.ts lets both write). The oldest first. */
 export const holders = <A extends Listed>(all: readonly A[], live: readonly A[], key: string, named: readonly string[]): A[] =>
@@ -26,7 +31,7 @@ export const holders = <A extends Listed>(all: readonly A[], live: readonly A[],
     const l = a.labels ?? {}, other = (l.project !== undefined && l.mission !== undefined && `${l.project}/${l.mission}` !== key) || l.role === "lead" || l.role === "retired";
     return live.some((x) => x.id === a.id) || (!other && ((bornAs(a).key === key && bornAs(a).role === "doer") || named.some((n) => n.length >= 7 && a.id.startsWith(n))));
   })
-    .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+    .sort(byAge);
 
 /** The place an agent holds. */
 export const placeOf = (all: Places, agentId: string): Place | undefined => all.find((p) => p.agentId === agentId);

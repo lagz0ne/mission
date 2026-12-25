@@ -83,6 +83,7 @@ compact.family value writes{}
 compact.last-call value writes{}
 compact.mission-over value writes{}
 compact.plan value writes{}
+crew.lines value writes{}
 ctx.actor value writes{}
 ctx.agentFiles value writes{}
 ctx.agentIndex value writes{}

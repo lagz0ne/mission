@@ -3,6 +3,7 @@ import { type Operation, operation } from "@tinkered/core";
 
 import { contextTokens, lsRows } from "./agents.ts";
 import { lfile, split } from "./ctx.ts";
+import { crewOut } from "./crew-lines.ts";
 import { cfg, host, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { legs, lstate, proven, readLedger } from "./ledger.ts";
@@ -190,7 +191,7 @@ const STATUS_W = [7, 24, 8, 8, 20, 4, 10, 6];
 /** status [project/slug] */
 export const cmdStatus = operation({
   label: "cmd.status",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, lsRows, readLedger, legs, roadShort, contextTokens, git: worktreeGit, doerOf, pageText, doerCell, doerK },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, split, lsRows, readLedger, legs, roadShort, contextTokens, git: worktreeGit, doerOf, pageText, doerCell, doerK, crewOut },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     const t = d.text, h = d.host.get(), now = clock.currentTimeMillis();
     const want: Record<string, string> = { role: "lead" };
@@ -213,6 +214,7 @@ export const cmdStatus = operation({
       let wl = "";
       try { wl = await d.git.status(d.cfg.home, d.split.run({ input: `${pr}/${mi}` })); } catch (err) { if (!(err instanceof Die)) throw err; }
       if (wl !== "") h.say(wl);
+      for (const l of d.crewOut.run({ input: { p: pr, s: mi } })) h.say("        " + l);
     }
     return 0;
   },

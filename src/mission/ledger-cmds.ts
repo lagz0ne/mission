@@ -4,6 +4,7 @@ import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
 
 import { accountWait } from "./account-wait.ts";
+import { crewOut } from "./crew-lines.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, names } from "./deps.ts";
 import { Die } from "./fail.ts";
@@ -514,7 +515,7 @@ export const homeOf = operation({
  *  Without all, only the 3 last done legs show (and done legs with open streams). */
 export const roadLines = operation({
   label: "ledger.road",
-  depends: { cfg, accountWait, host: host.required, text, lfile, readLedger, legs, lstate, homeOf, proven, humanWord, names },
+  depends: { cfg, accountWait, crewOut, host: host.required, text, lfile, readLedger, legs, lstate, homeOf, proven, humanWord, names },
   run: (d, { input, clock }: Operation.Ctx<{ m: Mission; all: boolean }>): string[] => {
     const t = d.text, { m, all } = input;
     const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) }), every = d.legs.run({ input: lines }), R = every.filter((l) => l.state !== "cut");
@@ -561,6 +562,7 @@ export const roadLines = operation({
         + ([...hw].filter(inBar).length > 0 ? ` · ${[...hw].filter(inBar).length} your word` : "")
         + (cur !== "" ? ` · now: ${R.filter((l) => l.state === "now").map((l) => l.leg).join(", ")}` : "")
         + (asks.length > 0 ? ` · waits on you: ${asks.join(", ")}` : ""),
+      ...d.crewOut.run({ input: m }),
       "",
     ];
     const wait = d.accountWait.run({ input: { raw: d.host.get().read(`${d.cfg.ledgerDir}/.account-waits.json`), key: ps } });
