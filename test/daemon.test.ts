@@ -258,6 +258,241 @@ describe("mission daemon", () => {
     expect(again.app).toEqual({ baseUrl: "https://app.example" });
     expect(readdirSync(w.home).filter((n) => n.includes(".tmp"))).toEqual([]);
   });
+  /** a home that carries from a live one; accounts: their names after a start; here, there: a change of the accounts on that side */
+  const carry = (there: Record<string, unknown>) => {
+    const w = world(), from = join(w.home, "..", "live"), cf = join(w.home, "config.json");
+    mkdirSync(from, { recursive: true });
+    const read = (f: string) => JSON.parse(readFileSync(f, "utf8"));
+    const set = (f: string, change: (a: Record<string, any>, c: Record<string, any>) => void): void => { const c = read(f); change(c.agents.providers, c); writeFileSync(f, JSON.stringify(c)); };
+    writeFileSync(join(from, "config.json"), JSON.stringify({ version: 1, agents: { providers: there } }));
+    const lines = io();
+    const start = async (answer: object = { ok: true, spawned: true, pid: 1, listen: "/s" }): Promise<string[]> => { lines.o.out = ""; lines.o.err = ""; expect([await daemonCmd(["start"], { ...w, from }, {}, lines.io, fake(answer).run), lines.o.err]).toEqual([0, ""]); return Object.keys(accounts()).sort(); };
+    const accounts = (): Record<string, any> => read(cf).agents.providers;
+    return { w, from, cf, start, accounts, lines: lines.o, here: (f: (a: Record<string, any>, c: Record<string, any>) => void) => set(cf, f), there: (f: (a: Record<string, any>, c: Record<string, any>) => void) => set(join(from, "config.json"), f) };
+  };
+  const acc = (token: string, more: object = {}) => ({ extends: "claude", label: "L", env: { CLAUDE_CODE_OAUTH_TOKEN: token }, ...more });
+  test("an account that was added here stays, start after start; one that came from the live config goes when it goes there", async () => {
+    const c = carry({ claude: { enabled: true }, "claude-a": acc("a1"), "claude-b": acc("b1") });
+    expect([await c.start(), c.lines.out]).toEqual([["claude", "claude-a", "claude-b"], "daemon: started · pid 1 · /s\n"]);
+    c.here((a) => { a["claude-mine"] = acc("m1"); });
+    for (let i = 0; i < 2; i++) expect(await c.start()).toEqual(["claude", "claude-a", "claude-b", "claude-mine"]);
+    expect(c.accounts()["claude-mine"]).toEqual(acc("m1"));
+    // removed there: a login that is gone there does not stay here, also when something of it was changed here
+    c.here((a) => { a["claude-b"].label = "other"; });
+    c.there((a) => { delete a["claude-b"]; a["claude-new"] = acc("n1"); });
+    for (let i = 0; i < 2; i++) expect(await c.start()).toEqual(["claude", "claude-a", "claude-mine", "claude-new"]);
+    // the same name comes there later: it is another account from then on
+    c.there((a) => { a["claude-b"] = acc("b2"); });
+    expect(await c.start()).toContain("claude-b");
+    expect(c.lines.out).toBe("daemon: started · pid 1 · /s\n");
+    // what is kept of the carry is names and hashes, for this user only
+    const kept = join(c.w.home, ".carried-accounts"), text = readFileSync(kept, "utf8");
+    expect(statSync(kept).mode & 0o777).toBe(0o600);
+    for (const secret of ["a1", "b2", "n1", "m1"]) expect(text).not.toContain(`"${secret}"`);
+    expect(Object.keys(JSON.parse(text).accounts).sort()).toEqual(["claude", "claude-a", "claude-b", "claude-new"]);
+  });
+  test("an account that was retired here does not come back, also when the live one changes; one paused here stays paused", async () => {
+    const c = carry({ "claude-a": acc("a1"), "claude-b": acc("b1") });
+    await c.start();
+    c.here((a) => { delete a["claude-a"]; a["claude-b"].enabled = false; });
+    for (let i = 0; i < 2; i++) expect(await c.start()).toEqual(["claude-b"]);
+    c.there((a) => { a["claude-a"].env.CLAUDE_CODE_OAUTH_TOKEN = "a2"; a["claude-b"].env.CLAUDE_CODE_OAUTH_TOKEN = "b2"; });
+    for (let i = 0; i < 2; i++) expect(await c.start()).toEqual(["claude-b"]);
+    // the new login of the live one, and the pause of this one
+    expect(c.accounts()["claude-b"]).toEqual(acc("b2", { enabled: false }));
+  });
+  test("an account that both have: the side that changed it since the last carry wins, part by part; both changed it: this home's stays", async () => {
+    const c = carry({ "claude-a": acc("a1", { models: [{ id: "m", label: "M" }] }), "claude-b": acc("b1"), "claude-c": acc("c1") });
+    await c.start();
+    // Paseo writes the file with its keys in another order: that is no change
+    c.here((a) => { const { extends: e, ...rest } = a["claude-a"]; a["claude-a"] = { ...rest, models: [{ label: "M", id: "m" }], extends: e }; a["claude-b"].env = { CLAUDE_CODE_OAUTH_TOKEN: "b-here" }; a["claude-c"].env.CLAUDE_CODE_OAUTH_TOKEN = "c-here"; });
+    c.there((a) => { a["claude-a"].models = [{ id: "n", label: "N" }]; a["claude-a"].env = { ANTHROPIC_API_KEY: "k" }; a["claude-b"].env.CLAUDE_CODE_OAUTH_TOKEN = "b-there"; });
+    await c.start();
+    expect(c.accounts()).toEqual({ "claude-a": { extends: "claude", label: "L", env: { ANTHROPIC_API_KEY: "k" }, models: [{ id: "n", label: "N" }] }, "claude-b": acc("b-here"), "claude-c": acc("c-here") });
+    // from here on only the live one changes b
+    c.there((a) => { a["claude-c"].label = "C"; });
+    await c.start();
+    expect(c.accounts()["claude-c"]).toEqual(acc("c-here", { label: "C" }));
+  });
+  test("a home from before this was kept: what only one side has is not known, so all stay and are named once; no value is printed", async () => {
+    const c = carry({ "claude-a": acc("a1"), "claude-b": acc("b1") });
+    await c.start();
+    rmSync(join(c.w.home, ".carried-accounts"));
+    c.here((a) => { a["claude-mine"] = acc("m1"); delete a["claude-b"]; a["claude-a"].enabled = false; });
+    expect(await c.start()).toEqual(["claude-a", "claude-b", "claude-mine"]);
+    expect(c.accounts()["claude-a"]).toEqual(acc("a1", { enabled: false }));
+    expect(c.lines.out).toBe(`daemon: which accounts came from ${c.from} at the last carry is not known, so none goes. Only here, kept: claude-mine. Only there, they come with a start from stopped: claude-b. Remove what should not be here in Accounts. Not the same, this home's stays: claude-a. To take one from there, do not remove it in Accounts (it would stay away): mission daemon stop, take it out of agents.providers in ${c.w.home}/config.json, delete ${c.w.home}/.carried-accounts, then start.\ndaemon: started · pid 1 · /s\n`);
+    expect(await c.start()).toEqual(["claude-a", "claude-b", "claude-mine"]);
+    expect(c.lines.out).toBe("daemon: started · pid 1 · /s\n");
+    // a file that does not read, or is of another live home, is as none
+    for (const bad of ["{", "[]", readFileSync(join(c.w.home, ".carried-accounts"), "utf8").replace(c.from, "/elsewhere")]) {
+      writeFileSync(join(c.w.home, ".carried-accounts"), bad);
+      expect(await c.start()).toEqual(["claude-a", "claude-b", "claude-mine"]);
+      expect(c.lines.out).toContain("Only here, kept: claude-mine.");
+    }
+  });
+  test("one that is not the same is taken from the live config the way that line says, whether a carry was kept since or not", async () => {
+    for (const kept of [false, true]) {
+      const c = carry({ "claude-a": acc("a1"), "claude-b": acc("b1") });
+      await c.start();
+      rmSync(join(c.w.home, ".carried-accounts"));
+      c.there((a) => { a["claude-a"].env.CLAUDE_CODE_OAUTH_TOKEN = "a2"; });
+      if (kept) { await c.start(); expect(c.accounts()["claude-a"]).toEqual(acc("a1")); }
+      c.here((a) => { delete a["claude-a"]; });
+      rmSync(join(c.w.home, ".carried-accounts"), { force: true });
+      await c.start();
+      expect(c.accounts()).toEqual({ "claude-a": acc("a2"), "claude-b": acc("b1") });
+    }
+  });
+  test("an older version started the daemon in between, or its way back removed the file: the last carry is not known, and none goes", async () => {
+    // the older start: the live config whole, and the hash of what the daemon started with; it does not know .carried-accounts
+    const older = (c: ReturnType<typeof carry>): void => { const all = JSON.parse(readFileSync(c.cf, "utf8")), live = JSON.parse(readFileSync(join(c.from, "config.json"), "utf8")); all.agents.providers = live.agents.providers; const text = JSON.stringify(all); writeFileSync(c.cf, text); writeFileSync(join(c.w.home, ".config-started"), new Bun.CryptoHasher("sha256").update(text).digest("hex") + "\n"); };
+    const c = carry({ "claude-a": acc("a1"), "claude-b": acc("b1") });
+    await c.start();
+    c.there((a) => { delete a["claude-b"]; a["claude-a"].env.CLAUDE_CODE_OAUTH_TOKEN = "a2"; });
+    older(c);
+    c.here((a) => { a["claude-b"] = acc("b-here"); });
+    // a start that carries nothing (the daemon ended while it ran) does not make the old word good again
+    writeFileSync(join(c.w.home, "paseo.pid"), "{}");
+    await c.start({ ok: true, running: true, spawned: true, pid: 2, listen: "/s" });
+    rmSync(join(c.w.home, "paseo.pid"));
+    c.there((a) => { a["claude-a"].env.CLAUDE_CODE_OAUTH_TOKEN = "a3"; });
+    expect(await c.start()).toEqual(["claude-a", "claude-b"]);
+    expect(c.lines.out).toContain("is not known, so none goes. Only here, kept: claude-b. Remove what should not be here in Accounts. Not the same, this home's stays: claude-a.");
+    expect(c.accounts()["claude-b"]).toEqual(acc("b-here"));
+    // from here on it is known again; what the running daemon writes itself does not end that
+    c.here((a) => { a["claude-mine"] = acc("m1"); });
+    c.there((a) => { a["claude-new"] = acc("n1"); });
+    expect([await c.start(), c.lines.out]).toEqual([["claude-a", "claude-b", "claude-mine", "claude-new"], "daemon: started · pid 1 · /s\n"]);
+    c.there((a) => { delete a["claude-new"]; });
+    expect(await c.start()).toEqual(["claude-a", "claude-b", "claude-mine"]);
+  });
+  test("a start whose daemon did not come up keeps what is known of the carry", async () => {
+    const c = carry({ "claude-a": acc("a1"), "claude-b": acc("b1") });
+    await c.start();
+    c.there((a) => { a["claude-c"] = acc("c1"); });
+    expect(await daemonCmd(["start"], { ...c.w, from: c.from }, {}, io().io, fake({ ok: false, error: "no" }).run)).toBe(1);
+    c.there((a) => { delete a["claude-c"]; });
+    expect([await c.start(), c.lines.out]).toEqual([["claude-a", "claude-b"], "daemon: started · pid 1 · /s\n"]);
+  });
+  test("a home whose config is lost or does not read: no account was retired in it, so all of the live ones come", async () => {
+    for (const lost of ["", "{", "[]"]) {
+      const c = carry({ "claude-a": acc("a1"), "claude-b": acc("b1") });
+      await c.start();
+      if (lost === "") rmSync(c.cf); else writeFileSync(c.cf, lost);
+      expect(await c.start()).toEqual(["claude-a", "claude-b"]);
+    }
+  });
+  test("a start while the daemon runs writes nothing: the file is the daemon's own then; it says that a change waits", async () => {
+    const c = carry({ "claude-a": acc("a1") }), up = { ok: true, running: true, spawned: false, pid: 1, listen: "/s" };
+    mkdirSync(join(c.from, "plugin-settings"));
+    await c.start();
+    writeFileSync(join(c.w.home, "paseo.pid"), "{}");
+    const files = () => Object.fromEntries(readdirSync(c.w.home).filter((n) => n.startsWith(".") || n === "config.json").map((n) => [n, [readFileSync(join(c.w.home, n), "utf8"), statSync(join(c.w.home, n)).mtimeMs]]));
+    // the running daemon wrote the file anew, with its keys in another order
+    const { agents, ...rest } = JSON.parse(readFileSync(c.cf, "utf8")), started = join(c.w.home, ".config-started");
+    writeFileSync(c.cf, JSON.stringify({ agents, ...rest }));
+    const then = new Bun.CryptoHasher("sha256").update(readFileSync(c.cf)).digest("hex"), record = join(c.w.home, ".carried-accounts");
+    writeFileSync(started, then);
+    writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), started: then }));
+    const before = files();
+    await c.start(up);
+    expect([files(), c.lines.out]).toEqual([before, "daemon: already running · pid 1 · /s\n"]);
+    c.there((a, all) => { a["claude-b"] = acc("b1"); all.pluginsEnabled = false; });
+    for (let i = 0; i < 2; i++) {
+      expect(await c.start(up)).toEqual(["claude-a"]);
+      expect([files(), c.lines.out]).toEqual([before, "daemon: already running · pid 1 · /s\ndaemon: its config changed since it started: mission daemon stop, then start, to use it\n"]);
+    }
+    // a pid file that a dead daemon left: the start carries
+    expect(await c.start({ ok: true, running: false, spawned: true, pid: 2, listen: "/s" })).toEqual(["claude-a", "claude-b"]);
+  });
+  test("a start while the daemon runs names the accounts too, once, and the start after it carries as it said", async () => {
+    const c = carry({ "claude-a": acc("a1") }), up = { ok: true, running: true, spawned: false, pid: 1, listen: "/s" };
+    await c.start();
+    rmSync(join(c.w.home, ".carried-accounts"));
+    c.here((a) => { a["claude-mine"] = acc("m1"); });
+    writeFileSync(join(c.w.home, "paseo.pid"), "{}");
+    const cf = readFileSync(c.cf, "utf8"), line = `daemon: which accounts came from ${c.from} at the last carry is not known, so none goes. Only here, kept: claude-mine.`;
+    await c.start(up);
+    expect(c.lines.out).toStartWith(line);
+    await c.start(up);
+    expect(c.lines.out).not.toContain("which accounts");
+    // another account since: said again
+    c.here((a) => { a["claude-more"] = acc("m2"); });
+    await c.start(up);
+    expect(c.lines.out).toContain("claude-mine, claude-more");
+    c.here((a) => { delete a["claude-more"]; });
+    expect([JSON.parse(readFileSync(c.cf, "utf8")), existsSync(join(c.w.home, ".carried-accounts"))]).toEqual([JSON.parse(cf), false]);
+    // from stopped it is said where it happens, and is over
+    const down = { ok: true, running: false, spawned: true, pid: 2, listen: "/s" };
+    expect(await c.start(down)).toEqual(["claude-a", "claude-mine"]);
+    expect(c.lines.out).toStartWith(line);
+    expect(existsSync(join(c.w.home, ".accounts-said"))).toBe(false);
+    for (const answer of [up, down]) { await c.start(answer); expect(c.lines.out).not.toContain("which accounts"); }
+  });
+  test("a pid file, and no word on whether the daemon runs: refused before anything is written", async () => {
+    const c = carry({ "claude-a": acc("a1") });
+    await c.start();
+    writeFileSync(join(c.w.home, "paseo.pid"), "not one");
+    writeFileSync(join(c.w.home, ".config.json.99.tmp"), "x");
+    c.there((a) => { a["claude-b"] = acc("b1"); });
+    const files = () => readdirSync(c.w.home).filter((n) => n !== "paseo.pid").map((n) => [n, readFileSync(join(c.w.home, n), "utf8")]), before = files(), said = io();
+    for (const answer of [{ ok: false, error: "Cannot read daemon state" }, {}]) expect(await daemonCmd(["start"], { ...c.w, from: c.from }, {}, said.io, fake(answer).run)).toBe(1);
+    expect(files()).toEqual(before);
+    expect(said.o.err).toContain(`mission daemon: cannot tell whether the daemon runs, so nothing was written or started: Cannot read daemon state. Look at ${join(c.w.home, "paseo.pid")}\n`);
+    // what an earlier start left half-way goes with the next one
+    rmSync(join(c.w.home, "paseo.pid"));
+    await c.start();
+    expect(existsSync(join(c.w.home, ".config.json.99.tmp"))).toBe(false);
+  });
+  test("the daemon ends between the look and the start: nothing was carried, and it says so", async () => {
+    const c = carry({ "claude-a": acc("a1") });
+    await c.start();
+    writeFileSync(join(c.w.home, "paseo.pid"), "{}");
+    c.there((a) => { a["claude-b"] = acc("b1"); });
+    expect(await c.start({ ok: true, running: true, spawned: true, pid: 2, listen: "/s" })).toEqual(["claude-a"]);
+    expect(c.lines.out).toBe(`daemon: started · pid 2 · /s\ndaemon: the one before ended during this start, so nothing was carried from ${c.from}: mission daemon stop, then start, to carry\n`);
+    // what is known of the last carry still holds
+    c.there((a) => { delete a["claude-a"]; });
+    expect(await c.start({ ok: true, running: false, spawned: true, pid: 3, listen: "/s" })).toEqual(["claude-b"]);
+  });
+  test("the live config gone before a carry was kept: all stay and are named", async () => {
+    const c = carry({ "claude-a": acc("a1") });
+    await c.start();
+    rmSync(join(c.w.home, ".carried-accounts"));
+    c.here((a) => { a["claude-mine"] = acc("m1"); });
+    rmSync(join(c.from, "config.json"));
+    expect(await c.start()).toEqual(["claude-a", "claude-mine"]);
+    expect(c.lines.out).toBe(`daemon: the config of ${c.from} is gone, and which accounts came from there is not known, so all stay: claude-a, claude-mine. Remove what should not be here in Accounts\ndaemon: started · pid 1 · /s\n`);
+    expect(c.accounts()["claude-a"]).toEqual(acc("a1"));
+    expect([await c.start(), c.lines.out]).toEqual([["claude-a", "claude-mine"], "daemon: started · pid 1 · /s\n"]);
+  });
+  test("two files of the same accounts share no hash", async () => {
+    const kept = async (): Promise<string> => { const c = carry({ "claude-a": acc("a1", { enabled: true }) }); await c.start(); return readFileSync(join(c.w.home, ".carried-accounts"), "utf8"); };
+    const [a, b] = [await kept(), await kept()], hashes = (s: string) => s.match(/[0-9a-f]{64}/g)!;
+    expect(hashes(a).length).toBeGreaterThan(3);
+    // but for the one of the config the daemon started with, which names its own folder
+    expect(hashes(a).filter((h) => hashes(b).includes(h))).toEqual([]);
+    expect(hashes(a)).not.toContain(new Bun.CryptoHasher("sha256").update("true").digest("hex"));
+  });
+  test("the live config gone: its accounts go, those that were added here stay", async () => {
+    const c = carry({ "claude-a": acc("a1") });
+    await c.start();
+    c.here((a) => { a["claude-mine"] = acc("m1"); });
+    rmSync(join(c.from, "config.json"));
+    expect([await c.start(), c.lines.out]).toEqual([["claude-mine"], `daemon: the config of ${c.from} is gone: a start from stopped drops the accounts that came from it: claude-a\ndaemon: started · pid 1 · /s\n`]);
+    expect([await c.start(), c.lines.out]).toEqual([["claude-mine"], "daemon: started · pid 1 · /s\n"]);
+    expect(existsSync(join(c.w.home, ".carried-accounts"))).toBe(false);
+  });
+  test("a linked host carries nothing: its accounts stay as its home machine wrote them", async () => {
+    const c = carry({ "claude-a": acc("a1") });
+    await c.start();
+    c.here((a) => { a["claude-mine"] = acc("m1"); delete a["claude-a"]; });
+    const was = readFileSync(c.cf, "utf8");
+    expect(await daemonCmd(["start"], { ...c.w, from: c.from, linked: true }, {}, io().io, fake({ ok: true, spawned: true, pid: 1, listen: "/s" }).run)).toBe(0);
+    expect(readFileSync(c.cf, "utf8")).toBe(was);
+    expect(readdirSync(c.w.home).filter((n) => n.startsWith(".carried"))).toEqual([]);
+  });
   test("no live config: the home config of its own, kept as before; the home itself, or a live config that is no JSON, is not carried", async () => {
     const w = world(), f = fake({ ok: true, spawned: true, pid: 1, listen: "/s" });
     expect(await daemonCmd(["start"], { ...w, from: join(w.home, "..", "none") }, {}, io().io, f.run)).toBe(0);
