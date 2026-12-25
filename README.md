@@ -118,18 +118,20 @@ and Paseo's skill sync off. A home `mission daemon` did not make, or Paseo's own
 
 When `paseoHome` (the config word, not `PASEO_HOME`) has a `config.json`, each start with Mission's daemon down carries it over, so the
 two daemons are on par: everything in it (providers and their logins, plugins, Paseo's own tools in each agent, the relay,
-cors and app address the Paseo app uses ...) and the plugins' settings. Mission keeps its own version, socket, host
+cors and app address the Paseo app uses ...). The plugins' settings go along too, where Mission's home has none. Mission keeps its own version, socket, host
 names, password (none: its clients reach it on its socket with no token; one set on Mission's daemon stays), web UI (off), skill
-sync (off), log and worktrees (two daemons would share their folder and ports). Agents, chats, hosts and plugin data are not copied; the plugins run from
-where the live config names them. Change these on the live daemon: the next start writes them into Mission's config (it
+sync (off), log and worktrees (two daemons would share their folder and ports). Agents, chats, hosts and plugin data are not copied. A plugin that
+the live Paseo installed runs from a copy in Mission's home (`carried-plugins`), so an update there removes nothing here: the new version
+comes with the next start with the daemon down. Any other plugin runs from where the live config names it. Change these on the live daemon: the next start writes them into Mission's config (it
 holds logins, so only you can read it), after the pinned server has read it: one it would refuse (a live Paseo of
 another version) is not written, and the start says which keys. The accounts (`agents.providers`) have two sides: one that
 you added, retired or changed in Mission's app stays so, and what changes on the live daemon still comes. When a start cannot
-tell which is which, it drops none and names them. A start while it runs writes nothing of the config and says when it changed:
+tell which is which, it drops none and names them. The plugins' settings have two sides too: a file that you made or changed in
+Mission's app stays, and a live change comes only where this home still has what a start copied. A start while it runs writes nothing of the config and says when it changed:
 stop, then start. With the relay on, pair the Paseo app with Mission's daemon once. `bun scripts/parity.ts` shows the two side by side: each setting
 (a text or a list only by its hash) and each provider. With no such file, the config is Mission's own (no relay), and
 your edits to it stay; when that file goes, the next start puts Mission's own back, with the
-accounts that were added there.
+accounts that were added there and the plugins' settings that were made or changed there.
 
 1. **Install the server**, pinned to the version of the client the command line is built with. It needs Node 22.16
    or later (Paseo's floor).
@@ -168,7 +170,7 @@ accounts that were added there.
 **A linked host.** To run Mission's daemon on another machine and keep the one controller at home, set
 `"linkedHost": true` in that machine's config file. Then `mission daemon start`, `stop` and `status` act on the daemon
 only, and `mission lead-mcp` refuses there. Start copies nothing from a Paseo beside it: a config that is there stays as
-it is (relay, plugins, the accounts set from home), and a new one is Mission's own with the relay on, so the machine can
+it is (relay, plugins and their settings, the accounts set from home), and a new one is Mission's own with the relay on, so the machine can
 be paired. The shell's `CLAUDE_CODE_OAUTH_TOKEN` never reaches the daemon; other logins do unless `daemonDropEnv` names
 them. `scripts/linked-host.sh` installs, updates, checks and takes back such a daemon. Where the daemon runs in a
 container whose start script watches it, `WORKER=` in the script's settings names that start script: the change is then

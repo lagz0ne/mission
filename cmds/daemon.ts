@@ -5,13 +5,14 @@
 // Like the sender (MISSION_SHIP), this is the seam's own work: no ledger, no Paseo client. Its operations run in a scope
 // of their own (cmds/mission.ts), made before the app's: it needs no app.
 import { spawn } from "node:child_process";
-import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { capsule, type Operation, operation, resource } from "@tinkered/core";
 
 import pkg from "../package.json" with { type: "json" };
 import { accountsOf, alike, carried, goneSays, hash, isObj, type Last, lastOf, lastText, printed, restamped, unsureSays } from "../shared/carry-accounts.ts";
+import { copiedOf, copiedText, HALF, installOf, printOf } from "../shared/carry-plugins.ts";
 
 /** The server is pinned to the client's version: server, client and protocol are released at one version, and the
  *  paseo CLI pins them so (npm view @getpaseo/cli dependencies). */
@@ -94,6 +95,10 @@ const CARRIED = ".carried-config";
 /** What the live accounts (agents.providers) were at the last carry: each name, and a hash of each part. It tells an account that
  *  was added here from one that was carried and is gone there since, and one that was retired here from a new one there. */
 const ACCOUNTS = ".carried-accounts";
+/** The prints of the plugins' settings that a start copied and that nobody changed here since (shared/carry-plugins.ts). */
+const SETTINGS = ".carried-plugin-settings";
+/** The folder of the copies of the live home's plugins, <id>/<install>: Mission's daemon runs them from here. */
+export const COPIES = "carried-plugins";
 /** The hash of what a start said of the accounts while the daemon ran, so that it is said once. */
 const SAID = ".accounts-said";
 /** The hash of the config the running daemon started with: a start while it runs says when the file is not that. */
@@ -258,6 +263,107 @@ const nodeOk = operation({
   },
 });
 
+/** The plugins' settings of the live home (from), as files: a link would point into that home. This home keeps its own: a live file comes
+ *  when there is none here, or when the one here is still what a start copied. None is removed, except with the live config gone (from
+ *  null): then those that a start copied and nobody changed here. The record is written first with both prints, so a start that is cut
+ *  between it and a file still knows the file. Only with the daemon down: Paseo writes these files while it runs. */
+const pluginSettings = operation({
+  label: "daemon.pluginSettings",
+  depends: { words, files },
+  run: (d, { input: { home, from } }: Operation.Ctx<{ home: string; from: string | null }>): void => {
+    const { code, msg } = d.words, root = join(home, "plugin-settings"), raw = d.files.read(home, SETTINGS), last = copiedOf(raw), kept = { ...last.files };
+    // the print of a file here; null: there is none; undefined: a link or a folder is in its place, the human's own: not written through
+    const here = (f: string): string | null | undefined => {
+      const at = f.split("/").reduce<string[]>((a, n) => [...a, join(a[a.length - 1] ?? root, n)], [root]), end = at.pop() ?? root;
+      try {
+        for (const p of at) if (!lstatSync(p).isDirectory()) return undefined;
+        return lstatSync(end).isFile() ? printOf(last.salt, readFileSync(end)) : undefined;
+      } catch (e) { if (code(e) === "ENOENT") return null; throw e; }
+    };
+    const record = (): void => {
+      const text = Object.keys(kept).length === 0 ? "" : copiedText({ salt: last.salt, files: kept });
+      if (text === "") rmSync(join(home, SETTINGS), { force: true });
+      else if (text.trim() !== raw) { const no = d.files.replace(home, text, SETTINGS); if (no !== "") throw new Refused(no); }
+    };
+    const mine = (f: string): boolean => { const h = here(f); return h === undefined || (h !== null && !(last.files[f] ?? []).includes(h)); };
+    if (from === null) {
+      for (const f of Object.keys(kept)) {
+        if (mine(f)) continue;
+        rmSync(join(root, f), { force: true });
+        // the folders it leaves empty, up to the root
+        try { for (let p = dirname(join(root, f)); p === root || p.startsWith(`${root}/`); p = dirname(p)) rmdirSync(p); } catch { /* not empty, or gone */ }
+      }
+      rmSync(join(home, SETTINGS), { force: true });
+      return;
+    }
+    const top = join(from, "plugin-settings"), live = new Map<string, Buffer>();
+    // the live daemon may run: a file that goes while this reads is as good as none, and so is a link to nothing
+    const walk = (dir: string, under: string, above: string[]): void => {
+      try {
+        const real = realpathSync(dir);
+        if (above.includes(real)) return;
+        for (const n of readdirSync(dir).sort()) {
+          if (HALF.test(n)) continue;
+          const p = join(dir, n), f = under === "" ? n : `${under}/${n}`;
+          try { const s = statSync(p); if (s.isDirectory()) walk(p, f, [...above, real]); else if (s.isFile()) live.set(f, readFileSync(p)); }
+          catch (e) { if (code(e) !== "ENOENT") throw e; }
+        }
+      } catch (e) { if (code(e) !== "ENOENT") throw e; }
+    };
+    try {
+      walk(top, "", []);
+      // changed here since the copy: from now on it is this home's
+      for (const f of Object.keys(kept)) if (mine(f)) delete kept[f];
+      const next: { f: string; bytes: Buffer; print: string }[] = [];
+      for (const [f, bytes] of live) {
+        if (mine(f)) continue;
+        const print = printOf(last.salt, bytes), now = here(f);
+        if (now !== print) next.push({ f, bytes, print });
+        kept[f] = typeof now !== "string" || now === print ? [print] : [now, print];
+      }
+      record();
+      const beside = join(home, `.plugin-settings.${process.pid}`);
+      try {
+        for (const { f, bytes } of next) {
+          mkdirSync(dirname(join(root, f)), { recursive: true, mode: 0o700 });
+          writeFileSync(beside, bytes, { mode: 0o600 });
+          renameSync(beside, join(root, f));
+        }
+      } finally { rmSync(beside, { force: true }); }
+      for (const { f, print } of next) kept[f] = [print];
+      record();
+    } catch (e) {
+      if (e instanceof Refused) throw e;
+      throw new Refused(`cannot copy the plugins' settings from ${top}: ${code(e) ?? msg(e)}`);
+    }
+  },
+});
+
+/** A plugin that the live home's Paseo installed: its folder there, the copy of it in this home, the plugin's path in that copy, and its
+ *  path in the live config. */
+interface Install { id: string; install: string; copy: string; path: string; there: string }
+/** The plugins of a config carried from the live home (from) that run from a folder which that home's Paseo installed: its next update of
+ *  the plugin removes that folder, and Mission's daemon would lose the plugin at its next load. One whose folder and copy are both gone
+ *  stays as the live config names it. */
+const installs = operation({
+  label: "daemon.installs",
+  depends: { words },
+  run: (d, { input: { home, from, plugins } }: Operation.Ctx<{ home: string; from: string; plugins: unknown }>): Install[] => {
+    const roots = [join(from, "plugins")];
+    try { const real = realpathSync(from); if (real !== from) roots.push(join(real, "plugins")); } catch { /* the config was read from it a moment ago */ }
+    return Object.entries(d.words.isObj(plugins) ? plugins : {}).flatMap(([id, p]) => {
+      const there = d.words.isObj(p) && typeof p.path === "string" ? resolve(p.path) : "";
+      for (const root of there === "" ? [] : roots) {
+        const at = installOf(relative(root, there));
+        if (at === null) continue;
+        const install = join(root, at.install), copy = join(home, COPIES, at.install);
+        if (existsSync(install) || existsSync(copy)) return [{ id, install, copy, path: join(copy, at.rest), there }];
+      }
+      return [];
+    });
+  },
+});
+
 /** What start writes in the home before the runner starts the daemon: the mark, and the config (carried from the live
  *  daemon, the home's own again, or the user's, checked). It refuses with Refused. up: the daemon runs: the config is its
  *  own to write (Paseo merges each change of a setting into the file), and it reads what start writes only when it starts, or at a
@@ -265,7 +371,7 @@ const nodeOk = operation({
  *  change the config now. carries: there is something to carry. says: a line for the human; with the daemon up once, as SAID keeps. */
 const prepare = operation({
   label: "daemon.prepare",
-  depends: { words, files, runner, homeConfig, carriedConfig },
+  depends: { words, files, runner, homeConfig, carriedConfig, pluginSettings, installs },
   run: async (d, { input }: Operation.Ctx<{ home: string; server: string; node: string; from: string; have: string; env: Record<string, string>; linked: boolean; up: boolean }>): Promise<{ waits: boolean; carries: boolean; says: string }> => {
     const { home, server, node, have, env } = input, { isObj, code, msg } = d.words, run = d.runner;
     if (have !== PIN) throw new Refused(`the Paseo server in ${server} is ${have || "of no version"}, the command line wants ${PIN}: ${d.words.hint(server)}`);
@@ -298,7 +404,7 @@ const prepare = operation({
         hostsText = `${JSON.stringify(rows, null, 2)}\n`;
       }
     }
-    const cf = join(home, "config.json"), settings = join(home, "plugin-settings");
+    const cf = join(home, "config.json");
     let before: string | null = null, mine: Obj = {}, last: Last | null = null, says = "", known = false;
     try { before = readFileSync(cf, "utf8"); } catch { /* none yet */ }
     try { const v: unknown = before === null ? {} : JSON.parse(before); if (isObj(v)) { mine = v; known = before !== null; } } catch { /* the home's own parts read as none */ }
@@ -306,10 +412,15 @@ const prepare = operation({
     // says nothing of these accounts; and in a home whose config is lost no account was retired
     if (known) last = lastOf(d.files.read(home, ACCOUNTS), from, d.files.read(home, STARTED));
     const was = existsSync(join(home, CARRIED)), stay = live === null && was && !input.linked ? carried({ live: {}, mine: accountsOf(mine), last }).all : {};
-    let text = "";
+    let text = "", next: Obj = {}, ran: Install[] = [];
+    // the plugins run from this home's copies; one whose copy failed, from where the live config names it
+    const runs = (id: string, path: string): void => { const p = isObj(next.plugins) ? next.plugins[id] : undefined; if (isObj(p)) p.path = path; };
     if (live !== null) {
-      const next = d.carriedConfig.run({ input: { home, live, mine } }), here = accountsOf(mine), there = accountsOf(live), a = carried({ live: there, mine: here, last });
+      next = d.carriedConfig.run({ input: { home, live, mine } });
+      const here = accountsOf(mine), there = accountsOf(live), a = carried({ live: there, mine: here, last });
       if (Object.keys(here).length + Object.keys(there).length > 0) next.agents = { ...(isObj(next.agents) ? next.agents : {}), providers: a.all };
+      ran = d.installs.run({ input: { home, from, plugins: next.plugins } });
+      for (const r of ran) runs(r.id, r.path);
       text = `${JSON.stringify(next, null, 2)}\n`;
       if (was) says = unsureSays(from, home, a);
     } else if (was && !input.linked) says = goneSays(from, last !== null, Object.keys(stay), Object.keys(accountsOf(mine)).filter((n) => !Object.hasOwn(stay, n)));
@@ -324,7 +435,7 @@ const prepare = operation({
     chmodSync(home, 0o700);
     d.files.put(home, MARK, "This folder is the Paseo home of mission daemon.\n");
     // what a start killed half-way left (a check folder holds logins)
-    for (const n of readdirSync(home)) if (/^\.(config-check|plugin-settings|plugin-settings-old)\.\d+$|^\.(config\.json|\.carried-accounts|\.accounts-said)\.\d+\.tmp$/.test(n)) rmSync(join(home, n), { recursive: true, force: true });
+    for (const n of readdirSync(home)) if (/^\.(config-check|plugin-settings|plugin-settings-old|carried-plugins)\.\d+$|^\.(config\.json|\.carried-accounts|\.carried-plugin-settings|\.accounts-said)\.\d+\.tmp$/.test(n)) rmSync(join(home, n), { recursive: true, force: true });
     rmSync(join(home, SAID), { force: true });
     // a config that is there is the user's: keep it, but only with the socket of this home (else TCP)
     const ownSocket = (): void => {
@@ -337,7 +448,7 @@ const prepare = operation({
       // also in a home whose config was carried before. A new one has the relay on: the link needs it
       d.files.put(home, "config.json", `${JSON.stringify(d.homeConfig.run({ input: { home, relay: true } }), null, 2)}\n`);
       ownSocket();
-      for (const f of [CARRIED, ACCOUNTS]) rmSync(join(home, f), { force: true });
+      for (const f of [CARRIED, ACCOUNTS, SETTINGS]) rmSync(join(home, f), { force: true });
     } else if (live !== null) {
       if (text !== before) {
         // the pinned server reads it first, in a folder of its own: a config it would refuse (a live Paseo of another
@@ -358,31 +469,44 @@ const prepare = operation({
           throw new Refused(`the config of ${from} does not fit Paseo ${PIN}; nothing changed:\n${why}`);
         }
         if (hostsText !== null) d.files.put(home, "hosts.json", hostsText);
+      }
+      // before the config that names them, and whole: a copy is made beside, then renamed
+      const beside = join(home, `.${COPIES}.${process.pid}`);
+      for (const r of ran.filter((x) => !existsSync(x.copy))) {
+        try {
+          // a link in it stays one: npm's are inside the folder
+          cpSync(r.install, beside, { recursive: true, verbatimSymlinks: true });
+          mkdirSync(dirname(r.copy), { recursive: true, mode: 0o700 });
+          renameSync(beside, r.copy);
+        } catch (e) {
+          rmSync(beside, { recursive: true, force: true });
+          runs(r.id, r.there);
+          says = [says, `cannot copy the plugin ${r.id} from ${r.install} (${code(e) ?? msg(e)}): it runs from there, and the next update there removes it`].filter((s) => s !== "").join("\ndaemon: ");
+        }
+      }
+      text = `${JSON.stringify(next, null, 2)}\n`;
+      if (text !== before) {
         const no = d.files.replace(home, text);
         if (no !== "") throw new Refused(no);
       }
+      // the copies that no plugin runs from any more: the daemon is down
+      const copies = join(home, COPIES), used = new Set(ran.map((r) => r.copy));
+      try {
+        for (const id of readdirSync(copies)) for (const v of readdirSync(join(copies, id))) if (!used.has(join(copies, id, v))) rmSync(join(copies, id, v), { recursive: true, force: true });
+      } catch { /* no copies; or one that stays until the next start */ }
       d.files.put(home, CARRIED, `${from}\n`);
       // after the config: a start that is cut between the two takes this home's word at the next one
       const no = d.files.replace(home, lastText(from, d.files.read(home, STARTED), printed(accountsOf(live))), ACCOUNTS);
       if (no !== "") throw new Refused(no);
-      // the plugins' settings go with the plugins: the live ones, as files (a link would point into the live home)
-      const ps = join(from, "plugin-settings");
-      // copied beside, then swapped in: a running daemon sees the old folder or the new one
-      const next = join(home, `.plugin-settings.${process.pid}`), old = join(home, `.plugin-settings-old.${process.pid}`);
-      try {
-        if (existsSync(ps)) cpSync(ps, next, { recursive: true, dereference: true });
-        if (existsSync(settings)) renameSync(settings, old);
-        if (existsSync(next)) renameSync(next, settings);
-        rmSync(old, { recursive: true, force: true });
-      } catch (e) {
-        rmSync(next, { recursive: true, force: true }); throw new Refused(`cannot copy the plugins' settings from ${ps}: ${code(e) ?? msg(e)}`); }
+      d.pluginSettings.run({ input: { home, from } });
     } else if (was) {
       // the live config is gone: the home's own config again, with no setting of the live one in it. The accounts that were added
       // here stay, and when it is not known which these are, all of them
       const bare = d.homeConfig.run({ input: { home } }), agents = isObj(bare.agents) ? bare.agents : {};
       const no = d.files.replace(home, `${JSON.stringify(Object.keys(stay).length === 0 ? bare : { ...bare, agents: { ...agents, providers: stay } }, null, 2)}\n`);
       if (no !== "") throw new Refused(no);
-      rmSync(settings, { recursive: true, force: true });
+      d.pluginSettings.run({ input: { home, from: null } });
+      rmSync(join(home, COPIES), { recursive: true, force: true });
       for (const f of [CARRIED, ACCOUNTS]) rmSync(join(home, f), { force: true });
     } else {
       d.files.put(home, "config.json", `${JSON.stringify(d.homeConfig.run({ input: { home } }), null, 2)}\n`);

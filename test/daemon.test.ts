@@ -575,6 +575,192 @@ describe("mission daemon", () => {
     const said = "daemon: already running · pid 1 · /s\ndaemon: its config changed since it started: mission daemon stop, then start, to use it\n";
     for (let i = 0; i < 2; i++) { const ch = io(); expect(await daemonCmd(["start"], { ...w, from }, {}, ch.io, running)).toBe(0); expect(ch.o.out).toBe(said); }
   });
+  /** A live home with settings and plugins, and Mission's home beside it. */
+  const pair = () => {
+    const w = world(), from = join(w.home, "..", "live"), ok = fake({ ok: true, spawned: true, pid: 1, listen: "/s" }).run;
+    const at = (home: string, f: string) => join(home, "plugin-settings", f), record = join(w.home, ".carried-plugin-settings");
+    const config = (v: object) => { mkdirSync(from, { recursive: true }); writeFileSync(join(from, "config.json"), JSON.stringify(v)); };
+    config({ pluginsEnabled: true });
+    return {
+      w, from, record, config,
+      start: async (more: Partial<DaemonWhere> = {}, run: Runner = ok) => { const c = io(); expect({ code: await daemonCmd(["start"], { ...w, from, ...more }, {}, c.io, run), err: c.o.err }).toEqual({ code: 0, err: "" }); return c.o.out; },
+      no: async () => { const c = io(); expect(await daemonCmd(["start"], { ...w, from }, {}, c.io, ok)).toBe(1); return c.o.err; },
+      here: (f: string) => { try { return readFileSync(at(w.home, f), "utf8"); } catch { return null; } },
+      set: (home: string, f: string, text: string) => { mkdirSync(join(at(home, f), ".."), { recursive: true }); writeFileSync(at(home, f), text); },
+      at, plugins: () => JSON.parse(readFileSync(join(w.home, "config.json"), "utf8")).plugins,
+    };
+  };
+  test("a plugin setting made here outlives each start, with no live settings and with those of another plugin; where both have the file, the one here stays", async () => {
+    const p = pair(), genui = "genui/preferences.json", other = "other/preferences.json";
+    await p.start();
+    expect(existsSync(p.record)).toBe(false);
+    p.set(p.w.home, genui, "here");
+    await p.start();
+    expect(p.here(genui)).toBe("here");
+    p.set(p.from, other, "live");
+    await p.start();
+    expect([p.here(genui), p.here(other)]).toEqual(["here", "live"]);
+    expect(statSync(p.at(p.w.home, other)).mode & 0o777).toBe(0o600);
+    // made here and there: no start copied it, so it is this home's, also when it is the same for a while
+    for (const live of ["live", "here", "live again"]) { p.set(p.from, genui, live); await p.start(); expect(p.here(genui)).toBe("here"); }
+    // the live home drops its settings: nothing here goes
+    rmSync(join(p.from, "plugin-settings"), { recursive: true });
+    await p.start();
+    expect([p.here(genui), p.here(other)]).toEqual(["here", "live"]);
+    expect(readdirSync(p.w.home).filter((n) => n.startsWith(".plugin-settings"))).toEqual([]);
+  });
+  test("a live change of a plugin setting comes while the one here is what a start copied, and never after a change here", async () => {
+    const p = pair(), f = "genui/preferences.json", g = "genui/other.json";
+    for (const live of ["one", "two", "three"]) { p.set(p.from, f, live); await p.start(); expect(p.here(f)).toBe(live); if (live === "one") { await p.start(); expect(p.here(f)).toBe(live); } }
+    expect(statSync(p.record).mode & 0o777).toBe(0o600);
+    expect(readFileSync(p.record, "utf8")).not.toContain("three");
+    // changed here, to what an older copy said, and later back to the last one: words of this home too
+    p.set(p.w.home, f, "two"); p.set(p.from, f, "four"); p.set(p.from, g, "new");
+    await p.start();
+    expect([p.here(f), p.here(g)]).toEqual(["two", "new"]);
+    p.set(p.w.home, f, "three"); p.set(p.from, f, "five");
+    await p.start();
+    expect(p.here(f)).toBe("three");
+    // the plugin and its settings were removed here: the live ones come again with it
+    rmSync(p.at(p.w.home, "genui"), { recursive: true });
+    await p.start();
+    expect([p.here(f), p.here(g)]).toEqual(["five", "new"]);
+  });
+  test("the first start of this version, or a record that does not read: what is here stays, what is missing comes", async () => {
+    for (const bad of [null, "{", "[]", "newer"]) {
+      const p = pair();
+      p.set(p.from, "a/x.json", "one"); p.set(p.from, "a/y.json", "one");
+      await p.start();
+      rmSync(p.at(p.w.home, "a/y.json"));
+      if (bad === null) rmSync(p.record); else writeFileSync(p.record, bad === "newer" ? readFileSync(p.record, "utf8").replace('"version":1', '"version":2') : bad);
+      p.set(p.from, "a/x.json", "two");
+      await p.start();
+      expect([p.here("a/x.json"), p.here("a/y.json")]).toEqual(["one", "one"]);
+    }
+  });
+  test("a start cut between the record and the copies of the settings: the next one still knows which files are only copies", async () => {
+    const p = pair(), files = ["a/x.json", "b/x.json"], all = (text: string) => { for (const f of files) p.set(p.from, f, text); };
+    all("one");
+    await p.start();
+    all("two");
+    // the second folder takes no write, so the start ends after the record and the first file
+    chmodSync(p.at(p.w.home, "b"), 0o500);
+    try { expect(await p.no()).toContain("cannot copy the plugins' settings from"); } finally { chmodSync(p.at(p.w.home, "b"), 0o700); }
+    expect(files.map(p.here)).toEqual(["two", "one"]);
+    all("three");
+    await p.start();
+    expect(files.map(p.here)).toEqual(["three", "three"]);
+    // cut again, and then changed here: it stays
+    all("four");
+    chmodSync(p.at(p.w.home, "b"), 0o500);
+    try { await p.no(); } finally { chmodSync(p.at(p.w.home, "b"), 0o700); }
+    p.set(p.w.home, "b/x.json", "mine");
+    await p.start();
+    expect(files.map(p.here)).toEqual(["four", "mine"]);
+  });
+  test("links among the live settings come as files, one to nothing or back up does not stop a start, half a write stays out; a link here is not written through", async () => {
+    const p = pair(), d = join(p.w.home, ".."), half = "a/x.json.0f8fad5b-d9cb-469f-a165-70867728950e.tmp";
+    mkdirSync(join(d, "far")); writeFileSync(join(d, "far", "in.json"), "far"); writeFileSync(join(d, "one.json"), "one");
+    p.set(p.from, "a/x.json", "x"); p.set(p.from, half, "hal");
+    symlinkSync(join(d, "one.json"), p.at(p.from, "a/link.json"));
+    symlinkSync(join(d, "far"), p.at(p.from, "b"));
+    symlinkSync(join(d, "nothing"), p.at(p.from, "a/gone.json"));
+    symlinkSync(p.at(p.from, "a"), p.at(p.from, "a/up"));
+    await p.start();
+    expect(["a/x.json", "a/link.json", "b/in.json", "a/gone.json", half].map(p.here)).toEqual(["x", "one", "far", null, null]);
+    expect(["a/link.json", "b"].map((f) => lstatSync(p.at(p.w.home, f)).isSymbolicLink())).toEqual([false, false]);
+    expect(existsSync(p.at(p.w.home, "a/up"))).toBe(false);
+    // the human put a link here, to a folder of their own
+    rmSync(p.at(p.w.home, "b"), { recursive: true });
+    symlinkSync(join(d, "far"), p.at(p.w.home, "b"));
+    rmSync(p.at(p.from, "b")); p.set(p.from, "b/in.json", "live");
+    await p.start();
+    expect(readFileSync(join(d, "far", "in.json"), "utf8")).toBe("far");
+    expect(lstatSync(p.at(p.w.home, "b")).isSymbolicLink()).toBe(true);
+  });
+  test("the live config gone: the settings that a start copied and nobody changed go, those made or changed here stay; with no record all stay", async () => {
+    for (const known of [true, false]) {
+      const p = pair();
+      p.set(p.from, "a/x.json", "live"); p.set(p.from, "a/y.json", "live"); p.set(p.from, "b/x.json", "live");
+      await p.start();
+      p.set(p.w.home, "a/y.json", "mine"); p.set(p.w.home, "c/x.json", "mine");
+      if (!known) rmSync(p.record);
+      rmSync(join(p.from, "config.json"));
+      for (let i = 0; i < 2; i++) {
+        await p.start();
+        expect(["a/x.json", "a/y.json", "b/x.json", "c/x.json"].map(p.here)).toEqual(known ? [null, "mine", null, "mine"] : ["live", "mine", "live", "mine"]);
+        expect([existsSync(p.at(p.w.home, "b")), existsSync(p.record)]).toEqual([!known, false]);
+      }
+    }
+  });
+  test("a plugin that the live Paseo installed runs from a copy in this home, so the next update there takes nothing away here", async () => {
+    const p = pair(), copies = join(p.w.home, "carried-plugins"), one = "5c2e8bff-263f-46f3-8422-1fcfb53c08f5", two = "28c71cc0-a004-4e60-be7f-d3eed631164c", old = "0123456789ab-b1043937-1b70-4fc5-b005-f22b9236dbc4";
+    const entry = (path: string, enabled = true) => ({ source: "directory", path, enabled }), under = (...a: string[]) => join(p.from, "plugins", ...a);
+    const put = (dir: string, text: string) => { mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true }); writeFileSync(join(dir, "node_modules", "run.js"), text); chmodSync(join(dir, "node_modules", "run.js"), 0o755); symlinkSync("../run.js", join(dir, "node_modules", ".bin", "run")); return join(dir, "node_modules"); };
+    const dev = put(join(p.w.home, "..", "dev"), "dev"), byHand = put(under("by-hand"), "by hand"), lost = under("lost", two, "node_modules");
+    const runs = (id: string) => readFileSync(join(p.plugins()[id].path, "run.js"), "utf8");
+    p.config({ plugins: { genui: entry(put(under("genui", one), "one")), off: entry(put(under("off", old), "off"), false), dev: entry(dev), hand: entry(byHand), lost: entry(lost) } });
+    expect(await p.start()).toBe("daemon: started · pid 1 · /s\n");
+    expect(p.plugins()).toEqual({ genui: entry(join(copies, "genui", one, "node_modules")), off: entry(join(copies, "off", old, "node_modules"), false), dev: entry(dev), hand: entry(byHand), lost: entry(lost) });
+    expect(lstatSync(join(copies, "genui", one, "node_modules", ".bin", "run")).isSymbolicLink()).toBe(true);
+    expect(statSync(join(copies, "genui", one, "node_modules", "run.js")).mode & 0o777).toBe(0o755);
+    // the folder there goes: nothing changes here, also over a start
+    rmSync(under("genui", one), { recursive: true });
+    expect(readFileSync(join(copies, "genui", one, "node_modules", ".bin", "run"), "utf8")).toBe("one");
+    await p.start();
+    expect(runs("genui")).toBe("one");
+    // the update as Paseo leaves it: the new one comes with a start from stopped, the copy before goes. One while the daemon runs says that it waits
+    p.config({ plugins: { genui: entry(put(under("genui", two), "two")) } });
+    const up: Runner = async (_n, args) => (args[0] === "--version" ? { code: 0, stdout: "v24.1.0\n", stderr: "" } : { code: 0, stdout: `${JSON.stringify(args[3] === "status" ? { ok: true, running: true, pid: 1 } : { ok: true, spawned: false, pid: 1, listen: "/s" })}\n`, stderr: "" });
+    writeFileSync(join(p.w.home, "paseo.pid"), "1");
+    expect(await p.start({}, up)).toContain("mission daemon stop, then start, to use it");
+    expect([runs("genui"), readdirSync(join(copies, "genui"))]).toEqual(["one", [one]]);
+    rmSync(join(p.w.home, "paseo.pid"));
+    await p.start();
+    expect([runs("genui"), readdirSync(join(copies, "genui")), readdirSync(join(copies, "off"))]).toEqual(["two", [two], []]);
+    writeFileSync(join(p.w.home, "paseo.pid"), "1");
+    expect(await p.start({}, up)).not.toContain("to use it");
+    rmSync(join(p.w.home, "paseo.pid"));
+    // the live config gone: its plugins go, and their copies
+    rmSync(join(p.from, "config.json"));
+    await p.start();
+    expect([p.plugins(), existsSync(copies)]).toEqual([undefined, false]);
+  });
+  test("a plugin that cannot be copied runs from the live home, and the start says so; half a copy is never used", async () => {
+    const p = pair(), id = "5c2e8bff-263f-46f3-8422-1fcfb53c08f5", dir = join(p.from, "plugins", "genui", id), entry = { source: "directory", path: join(dir, "checkout"), enabled: true };
+    mkdirSync(join(dir, "checkout", "shut"), { recursive: true }); writeFileSync(join(dir, "checkout", "a.js"), "a"); writeFileSync(join(dir, "checkout", "shut", "b.js"), "b");
+    p.config({ plugins: { genui: entry } });
+    // half a copy of a start that was killed
+    mkdirSync(join(p.w.home, ".carried-plugins.1", "checkout"), { recursive: true }); writeFileSync(join(p.w.home, MARK), "");
+    chmodSync(join(dir, "checkout", "shut"), 0);
+    let said = "";
+    try { said = await p.start(); } finally { chmodSync(join(dir, "checkout", "shut"), 0o700); }
+    expect(said).toBe(`daemon: cannot copy the plugin genui from ${dir} (EACCES): it runs from there, and the next update there removes it\ndaemon: started · pid 1 · /s\n`);
+    expect(p.plugins()).toEqual({ genui: entry });
+    expect(readdirSync(p.w.home).filter((n) => n.startsWith(".carried-plugins"))).toEqual([]);
+    expect(await p.start()).toBe("daemon: started · pid 1 · /s\n");
+    expect(readFileSync(join(p.plugins().genui.path, "shut", "b.js"), "utf8")).toBe("b");
+  });
+  test("a linked host: a start touches no plugin setting and no plugin path, whatever the Paseo beside it has", async () => {
+    const p = pair(), id = "5c2e8bff-263f-46f3-8422-1fcfb53c08f5", dir = join(p.from, "plugins", "genui", id);
+    mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "a.js"), "one");
+    p.config({ plugins: { genui: { source: "directory", path: dir, enabled: true } } });
+    p.set(p.from, "genui/x.json", "live");
+    // carried once, before the machine was a linked host
+    await p.start();
+    const config = readFileSync(join(p.w.home, "config.json"), "utf8");
+    p.set(p.from, "genui/x.json", "live two"); p.set(p.w.home, "genui/y.json", "mine");
+    for (const gone of [false, true]) {
+      if (gone) rmSync(p.from, { recursive: true });
+      await p.start({ linked: true });
+      expect([p.here("genui/x.json"), p.here("genui/y.json"), readFileSync(join(p.w.home, "config.json"), "utf8")]).toEqual(["live", "mine", config]);
+      expect(readFileSync(join(p.plugins().genui.path, "a.js"), "utf8")).toBe("one");
+    }
+    // a machine by itself again: what is there is its own
+    p.config({}); p.set(p.from, "genui/x.json", "live three");
+    await p.start();
+    expect([p.here("genui/x.json"), p.here("genui/y.json")]).toEqual(["live", "mine"]);
+  });
   test("the hosts go along once, to a new home only, checked by the pinned server first; from then on they are its own", async () => {
     const row = { registrationId: "r1", serverId: "srv_1", label: "a host", connection: "ssh://a-host", enabled: true, status: "online", error: null, lastOnlineAt: null, nextRetryAt: null, targetDescription: "a-host", metadata: {}, source: { id: "owner", key: "k" } };
     const live = (hosts: string) => {
