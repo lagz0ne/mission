@@ -120,23 +120,39 @@ of theirs, and the page's Doer: line does not name it. Only its birth tag (role 
   worktree gets no reviewer.
 - It reads, and writes only its verdict. Every other write is refused with the one line that names it, in the command, the plugin's tools and
   on a linked host.
+- Its file is lost (it does not read, or it is gone): no verdict, for no agent, the reviewer too, and the line says what the lead runs.
+  `mission status` and `mission road` say it as well. The next start with `--reviewer` writes the file anew and starts none. It gives the
+  place to one: the last reviewer the ledger names that lives, else the oldest. It names each other one, which the lead stops. A caller on a
+  linked host is the reviewer only by a place that reads; else it goes by the rules of a doer, so a torn file takes no right from a doer.
+- Another hand archived it: `mission doer stop <key> --id <id>` frees its place and looks after its worktree.
 
 `mission verdict <key> <leg> pass|return <sha> "<why>"` is its word; the human may give one too. It is refused when:
 
+- an agent gives it from its shell, where any agent id can be set: it comes by the mission tool mission_verdict, or by the token of a
+  linked host, as the doer commands do;
+- the agent has no place as the reviewer, or the file of that place is lost;
 - a file that git tracks is changed in its worktree (new files that git does not track may be there: its scratch tests);
 - its worktree has a commit that no other branch has, or the commit under review is on no branch but its own;
+- its worktree made that commit itself, whatever branch has it now, also when the doer took it. The log git keeps of that worktree's HEAD
+  says it: a commit, an amend, a pick, a revert, a merge or a rebase, not a fast-forward or a switch;
 - its worktree stands on another commit than the one the verdict names.
 
 The verdict is a `note` on the leg with the fields verdict, sha and msg, so an older command reads it as a note. The leg stays as it is. The
-lead gets one message, whose id is in that line: the same verdict given again writes no second line and sends no second message. Another
+lead gets one message, which names the model of the reviewer and says if the commit is the one of the leg's last "ready for check", and else
+which that is. The reason is one line without control and direction signs, 1000 signs at most with its commit. The id of the message is in that line: the same verdict given again writes no second line and sends no second message. Another
 reason, word or commit is a new verdict.
 
-Known limits: Mission cannot stop it from an edit or a commit, it refuses the verdict then. A verdict says that the worktree was clean and on
+Known limits: Mission cannot stop it from an edit or a commit, it refuses the verdict then. It does not see an edit that was hidden from git
+(`git update-index --assume-unchanged` or `--skip-worktree`), nor a commit it made in another folder or while git kept no log of that worktree.
+A commit of the doer's that has one of the reviewer's before it is the doer's. The lead may set the reviewer's model (`doer set --id`): the
+message says what it ran on. A stricter mode than the doer cap's (`plan`, `default`) in the config is refused as a mode above that cap. With
+the reviewer's file and the doers' both lost, a reviewer on a linked host goes by the rules of a doer until the next start. A verdict says that the worktree was clean and on
 that commit when it was given, not what was run there. The controller does not wake a reviewer whose turn failed, nor move it to another account
 at a limit (the hold of a project counts a running one). When the plugin's link to Paseo cannot say if a message was seen, a verdict given
 again may send its message twice, with the same id.
 
-The life of its place is the doer's life with one place: `tla/crew.tla.ts` with MOST 1 holds all its rules.
+The life of its place is the doer's life with one place: `tla/crew.tla.ts` with MOST 1 holds all its rules. That was run by
+hand: it is not one of the runs of `bun run tla`.
 
 ## A host that never comes back
 

@@ -146,6 +146,14 @@ the same step, or its link is refused as incompatible. In the
 plugin each `mission doer` command now runs in the app (src/mission/doer-cmds.ts); the core only reads the words. A way back to an older command: it
 does not read `.<slug>.reviewer`, and its status shows no reviewer; stop the reviewer before it.
 
+The install of crew-review is one step: the controller, the plugin, the command and each linked host together. An older command or controller
+beside the new one takes the reviewer for an agent with no place or for a doer: its look lists it as not registered, its `doer adopt` makes it
+a doer that can take a leg, its `doer close` archives it and leaves its place, and its `retire` leaves it alive. Before a way back: stop each
+reviewer with the new command (`mission doer stop <key> --id <id>`), then go back. The human's word on the review of 13e10dfe (12-25, through the
+lead): its three findings are fixed, none is left as a limit: a place file that does not read gives no verdict; a commit that the reviewer's
+own worktree made gets none, whatever branch has it; an agent's shell gives none. The usage line of `mission doer` names `--reviewer` once,
+for start and adopt.
+
 ## Accounts in the daemon's config (12-25, leg keep-accounts; not installed)
 
 Until now each `mission daemon start`, also one with the daemon running, wrote the home's config.json anew from the live Paseo's. The
