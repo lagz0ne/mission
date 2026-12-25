@@ -1,6 +1,5 @@
-// What `mission road` prints in short, printed by b5b56904 over the worlds of tests/short-worlds.ts: made-up data. This
-// branch's command still prints the whole road. Once it prints the short one, the drift test reads the command itself
-// for it, and this copy can go.
+// What `mission road` prints in short, printed by b5b56904 over the worlds of tests/short-worlds.ts: made-up data. The
+// browser tests draw it, as no command runs there; the drift test reads this copy and the command itself.
 export const shortRoads = [
   `acme/site · road · 12-25 05:00 UTC
 ██████░░░  6 of 9 legs done · 0 proven by a run · now: build, copy

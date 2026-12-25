@@ -151,7 +151,7 @@ describe("join-missions", () => {
   test("today's mission command reads both ledgers after the join: the new road and the old", () => {
     const w = world();
     expect(join_(w).status).toBe(0);
-    const a = mission(w, "road", "create/a"), b = mission(w, "road", "create/b");
+    const a = mission(w, "road", "create/a", "--all"), b = mission(w, "road", "create/b", "--all");
     expect(a.status).toBe(0);
     expect(a.stdout).toContain("bx.work");
     expect(a.stdout).toContain("bx.kid");

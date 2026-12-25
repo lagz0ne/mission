@@ -22,7 +22,7 @@ export function rulesLead(v: TextVars): string {
       : "Work and test only in " + v.dir + ".\n") +
     "\n" +
     "Goal\n" +
-    "Assign the next ready build leg without a nudge. If the road ends short of the goal, add the missing leg.\n" +
+    "Assign the next ready build leg without a nudge. If the road ends short of the goal, add the missing leg. The road counts the next legs; see them all with mission road " + K + " --all.\n" +
     "Stop when all \"Done when\" checks pass or the human retires the mission.\n" +
     "On long runs report each finished round and start the next until retired.\n" +
     "Pause for the human only if an ask blocks every remaining leg. Resume on the answer.\n" +

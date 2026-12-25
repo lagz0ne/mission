@@ -197,7 +197,7 @@ function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: 
  * human. Gives what to tell the lead, or null when the report is good or the turn is no report.
  * A print of an earlier turn that says something else than the road now does not count as a road (oldRoad).
  * With nothing new the end line alone is enough (the rules, "Nothing new: only the end line."): that line, with no other
- * word, is good while no leg changed since the road this chat showed last. No record of a shown road counts as changed.
+ * word, is good while nothing changed that the short road shows (road-mark.ts markOf) since the road this chat showed last. No record of a shown road counts as changed.
  * Each nudge is one line in ~/.cache/lead-budget/road-nudge.log, the file the bash hook wrote, so one count goes on.
  */
 export function roadNudge(cfg: Config, L: Lead, lastMessage: string, agentId: string, now: () => number = Date.now): string | null {
@@ -378,7 +378,7 @@ async function doerText(cfg: Config, D: Lead, agentId: string, run: (argv: strin
   // the road gives no leg by them is no doer's; a stream name that is no string is no name
   const home = (x: { leg: unknown; stream: unknown }): string =>
     typeof x.stream !== "string" ? "" : typeof x.leg === "string" && x.leg !== "" && R.some((g) => g.leg === x.leg) ? x.leg : R.find((g) => namedFor(S(x.stream), g.leg))?.leg ?? R.find((g) => wordFor(S(x.stream), g.leg))?.leg ?? "";
-  const legText = own.length === 0 ? `No leg of ${k} is yours now: check your assignment against mission road ${k}. If none, ask your lead.`
+  const legText = own.length === 0 ? `No leg of ${k} is yours now: check your assignment against mission road ${k} --all. If none, ask your lead.`
     : own.map((g) => `Your leg: ${g.leg} (now): ${line(g.text, 300)}\nIts card: mission leg show ${k} ${g.leg}`).join("\n");
   const open = lstate(lines).filter((x) => x.open && own.some((g) => g.leg === home(x)));
   const streams = open.length === 0 ? ["  none"] : open.map((x) => `  · ${line(x.stream, 60)}: ${line(x.last, 160)}`);

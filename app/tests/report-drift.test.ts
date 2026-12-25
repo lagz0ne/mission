@@ -92,7 +92,7 @@ test.each(reports)("the chat draws all that mission prints: $name", async ({ wor
   expect(lost(text, said)).toEqual([]);
 });
 
-/** The worlds whose lines this command does not print yet, each with a copy of what the command that does printed. */
+/** The worlds with a copy of what the command printed for them: the browser tests draw it, where no command runs. */
 const sampled = [
   ...crews.map((one, at) => ({ ...one, sample: crewRoads[at] ?? "" })),
   ...shorts.map((one, at) => ({ ...one, sample: shortRoads[at] ?? "" })),
@@ -101,7 +101,7 @@ const sampled = [
 test.each(sampled)(
   "the chat draws all that mission road prints of its agents, and in short: $name",
   async ({ world, argv, sample }) => {
-    // the sample now; and what this command prints, which has the lines too once they are in it
+    // the copy; and what this command prints now
     for (const text of [sample, await printed(world, ...argv)]) {
       const { said, html, read } = await drawn(text);
       const road = read.road(text.trimEnd());
@@ -218,6 +218,8 @@ test("the made-up missions print every form: a round, a branch, an ask's shapes,
     /^All accounts are out\. Waiting/m,
     /^open, on no leg: stray$/m,
     /^ {2}✔ {2}… 3 more done legs/m,
+    /^ {2}○ {2}… 6 more next legs, 1 open stream on them \(mission road acme\/zero-issues --all\)$/m,
+    /^ +· … 2 more open streams$/m,
     /█… +0\/34/,
     /· 0 live leads$/m,
     /^Answered by you/m,
