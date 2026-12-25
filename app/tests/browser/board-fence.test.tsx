@@ -110,6 +110,21 @@ test("what waits on the human stands as asks; the other lists, and a line of no 
   await close();
 });
 
+test("a board of an old report, from before it had a doer, stays the code it was: its columns stand in line", async () => {
+  const old = [
+    "acme · board · 12-20 05:00 UTC · 1 live leads",
+    "  MISSION                  LEAD    GEN CTX   ROAD                           PROVEN LAST LINE",
+    "  acme/zero-issues         aaaaaaa 2   45k   ███░░░░░░░░░ 3/12 ▶tx-root     1/3    9 h",
+    "",
+    "Waits on you: nothing",
+  ].join("\n");
+  const { host, close } = await draw(1280, old);
+
+  expect(host.querySelector("figure")).toBeNull();
+  expect(host.querySelector("pre code")?.textContent?.trimEnd()).toBe(old);
+  await close();
+});
+
 test("a text that only looks like a board stays code", async () => {
   const { host, close } = await draw(390, "a skate board · board · now");
   expect(host.querySelector("figure")).toBeNull();

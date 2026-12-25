@@ -356,20 +356,21 @@ const readParts = operation({
   },
 });
 
-/** A board's text, or null when its first line is none. */
+/** A board's text, or null when its first line is none, or its columns are not today's: an old one stands in line as
+ *  code, and would lose that drawn. */
 const readBoard = operation({
   label: "report.board",
   input: z.string(),
   depends: { partsOf, readRow, readParts },
   run: ({ partsOf, readRow, readParts }, { input }): Board | null => {
-    const [first = "", ...lines] = input.split("\n");
+    const [first = "", second = "", ...lines] = input.split("\n");
     const parts = partsOf.run({ input: { form: boardHead, line: first } });
     const { data: head } = boardHeadParts.safeParse(parts);
-    if (!head) return null;
+    if (!head || !columns.test(second)) return null;
 
     // the missions stand up to the first empty line, or up to a list when a chat dropped that line
     const end = lines.findIndex((one) => !one.startsWith("  "));
-    const table = (end < 0 ? lines : lines.slice(0, end)).filter((one) => !columns.test(one));
+    const table = end < 0 ? lines : lines.slice(0, end);
     const read = table.map((line) => ({ line, row: readRow.run({ input: line }) }));
     return {
       ...head,
