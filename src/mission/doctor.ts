@@ -2,7 +2,7 @@
 import { type Operation, operation } from "@tinkered/core";
 
 import { doerSince, lineFor, MAX_DOERS } from "../../shared/doer-slots.ts";
-import { farKey, farSpace } from "../../shared/far-lead.ts";
+import { farKey, farRows, farSpace } from "../../shared/far-lead.ts";
 
 import { keyOf, lsRows } from "./agents.ts";
 import { type Mission, split } from "./ctx.ts";
@@ -127,7 +127,8 @@ export const audit = operation({
 
     // 2. Two workspaces with one mission key: the one that holds the lead keeps it.
     const wsBy = new Map<string, PortWorkspace[]>();
-    for (const w of W) { const k = d.keyOf.run({ input: t.get(w.metadata, "mission") }); if (k) wsBy.set(k, [...(wsBy.get(k) || []), w]); }
+    // one on another host is not of these: farRows counts those by their host, with no advice to archive
+    for (const w of W) { const k = farSpace(w) ? "" : d.keyOf.run({ input: t.get(w.metadata, "mission") }); if (k) wsBy.set(k, [...(wsBy.get(k) || []), w]); }
     for (const [k, L] of wsBy) {
       if (L.length <= 1) continue;
       const lead = (leadsBy.get(k) || [])[0];
@@ -135,6 +136,8 @@ export const audit = operation({
       rows.push({ level: "conflict", key: k, what: `${L.length} workspaces: ${L.map((w) => d.wsName.run({ input: { byId, id: w.id } })).join(", ")}`,
         use: `use ${d.wsName.run({ input: { byId, id: keep?.id ?? null } })}; archive the others when empty: paseo workspace archive <id>` });
     }
+
+    rows.push(...farRows({ spaces: W, leads: leadsBy, wsName: (id) => d.wsName.run({ input: { byId, id } }) }));
 
     // 3. Each lead must sit in the workspace of its own mission.
     for (const a of leads) {

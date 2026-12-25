@@ -1,6 +1,6 @@
 // doctor [--fix]: each mission has one lead and one workspace; a conflict names the thing to use.
 import { doerSince, lineFor, MAX_DOERS } from "../../shared/doer-slots.ts";
-import { farKey, farSpace } from "../../shared/far-lead.ts";
+import { farKey, farRows, farSpace } from "../../shared/far-lead.ts";
 import { type Ctx, type Mission, die, split } from "./ctx.ts";
 import { tsvRead } from "./jq.ts";
 import { keyOf, lsRows, nameOf, short } from "./lead-cmds.ts";
@@ -34,12 +34,15 @@ export async function audit(P: PaseoPort, fix: boolean): Promise<AuditRow[]> {
 
   // 2. Two workspaces with one mission key: the one that holds the lead keeps it.
   const wsBy = new Map<string, PortWorkspace[]>();
-  for (const w of W) { const k = keyOf(wsMission(w)); if (k) wsBy.set(k, [...(wsBy.get(k) || []), w]); }
+  // one on another host is not of these: farRows counts those by their host, with no advice to archive
+  for (const w of W) { const k = farSpace(w) ? "" : keyOf(wsMission(w)); if (k) wsBy.set(k, [...(wsBy.get(k) || []), w]); }
   for (const [k, L] of wsBy) if (L.length > 1) {
     const lead = (leadsBy.get(k) || [])[0];
     const keep = L.find((w) => w.id === lead?.workspaceId) || L.sort((x, y) => x.createdAt.localeCompare(y.createdAt))[0];
     add("conflict", k, `${L.length} workspaces: ${L.map((w) => wsName(w.id)).join(", ")}`, `use ${wsName(keep.id)}; archive the others when empty: paseo workspace archive <id>`);
   }
+
+  rows.push(...farRows({ spaces: W, leads: leadsBy, wsName }));
 
   // 3. Each lead must sit in the workspace of its own mission.
   for (const a of leads) {

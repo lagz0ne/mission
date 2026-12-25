@@ -24,6 +24,26 @@ export const farSpace = (w: { metadata?: Record<string, unknown> | null }): bool
 /** The mission of a workspace on another host (its "mission.onHost"); "" when it names none, or is of this machine. */
 export const farKey = (w: { metadata?: Record<string, unknown> | null }): string => { const key = w.metadata?.["mission.onHost"]; return farSpace(w) && typeof key === "string" ? key : ""; };
 
+type Space = { id: string; createdAt: string; metadata?: Record<string, unknown> | null };
+/** The doctor's rows for the workspaces on other hosts. Two of one mission on one host: a start there takes the first it
+ *  finds. Each may hold work there, so the row names the one to keep and archives none. And one that an old doctor --fix
+ *  gave this machine's tag. leads: the live leads of a mission; wsName: a workspace as the rows name it. */
+export function farRows(o: { spaces: readonly Space[]; leads: ReadonlyMap<string, readonly { workspaceId: string | null }[]>; wsName: (id: string) => string }): { level: string; key: string; what: string; use: string }[] {
+  const rows: { level: string; key: string; what: string; use: string }[] = [], by = new Map<string, Space[]>();
+  for (const w of o.spaces) if (farSpace(w)) { const at = `${farKey(w)}\0${String(w.metadata?.["mission.host"])}`; by.set(at, [...(by.get(at) ?? []), w]); }
+  for (const [at, all] of by) {
+    const [key = "", serverId = ""] = at.split("\0"), on = `on host ${serverId.slice(0, 12)}`;
+    if (key !== "" && all.length > 1) {
+      const led = all.find((w) => (o.leads.get(key) ?? []).some((a) => a.workspaceId === w.id)), keep = led ?? all.toSorted((x, y) => x.createdAt.localeCompare(y.createdAt))[0];
+      rows.push({ level: "conflict", key, what: `${all.length} workspaces ${on}: ${all.map((w) => o.wsName(w.id)).join(", ")}`,
+        use: `use ${o.wsName(keep?.id ?? "")} (${led ? "its lead sits there" : "the oldest"}); the others may hold work on that host: look there before you remove one` });
+    }
+    for (const w of all) if (w.metadata?.mission) rows.push({ level: "warn", key: key || "?", what: `${o.wsName(w.id)} ${on} also has the mission tag of this machine (an old mission doctor --fix)`,
+      use: "leave it: its worktree there holds the lead's work; do not archive it from here" });
+  }
+  return rows;
+}
+
 /** The ledger line that says the lead is on this machine. */
 export const HERE = "host: here";
 /** The host the ledger says the lead is on, by its last host note; "" for this machine, and for none. */

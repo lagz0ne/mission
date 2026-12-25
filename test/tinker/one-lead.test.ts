@@ -492,3 +492,41 @@ test("doctor: the workspace that a retired lead left on B is no workspace to arc
   expect((await w.run("doctor")).out).toBe("mission doctor: ok, each mission has one lead and one workspace\n");
   expect(await audit(fakePort(w.bState, NOW), false)).toEqual([]);
 }));
+
+test("doctor: two workspaces of one mission on B are a conflict that names the one to keep, and archives nothing", inWorld(async (w) => {
+  await w.startB();
+  const twin = (createdAt: string): void => w.edit(w.bState, (st) => { const own = st.workspaces[0]; if (own) st.workspaces = [own, { ...own, id: "wks_twin", createdAt, metadata: { ...FAR_WS } }]; });
+  twin("2026-12-15T09:00:00Z");
+  const own = loadState(w.bState).workspaces[0]?.id.slice(-6) ?? "", before = writes(w);
+  const row = (keep: string, why: string) => ({ level: "conflict", key: KEY, what: `2 workspaces on host srv-b: "m: ${KEY}" (${own}), "m: ${KEY}" (twin)`,
+    use: `use "m: ${KEY}" (${keep}) (${why}); the others may hold work on that host: look there before you remove one` });
+  const d = await w.run("doctor", "--fix");
+  expect(d.code).toBe(1);
+  expect(d.out).toContain(`CONFLICT ${KEY}`);
+  expect(d.out).toContain(row(own, "its lead sits there").what);
+  expect(d.out).toContain(row(own, "its lead sits there").use);
+  expect(d.out).not.toContain("paseo workspace archive");
+  expect(await audit(fakePort(w.bState, NOW), true)).toEqual([row(own, "its lead sits there")]);
+  // no lead: the oldest
+  w.edit(w.bState, (st) => { st.agents = []; });
+  expect(await audit(fakePort(w.bState, NOW), true)).toEqual([row("twin", "the oldest")]);
+  expect(writes(w)).toEqual(before);
+  // on two hosts it is one each
+  w.edit(w.bState, (st) => { for (const x of st.workspaces) if (x.id === "wks_twin") x.metadata["mission.host"] = "srv-c"; });
+  expect(await audit(fakePort(w.bState, NOW), true)).toEqual([]);
+}));
+
+test("doctor: a workspace on B with this machine's tag too is a warning, not one to archive", inWorld(async (w) => {
+  await w.startB();
+  w.edit(w.bState, (st) => { for (const x of st.workspaces) x.metadata.mission = TAG; });
+  // a workspace here with the same tag is the only one of this machine
+  w.edit(w.homeState, (st) => { st.workspaces = [{ id: "wks_home", name: `m: ${KEY}`, dir: w.proj, createdAt: "2026-12-15T09:00:00Z", background: false, archivedAt: null, metadata: { mission: TAG } }]; });
+  const before = writes(w), d = await w.run("doctor", "--fix"), own = loadState(w.bState).workspaces[0]?.id.slice(-6) ?? "";
+  const row = { level: "warn", key: KEY, what: `"m: ${KEY}" (${own}) on host srv-b also has the mission tag of this machine (an old mission doctor --fix)`, use: "leave it: its worktree there holds the lead's work; do not archive it from here" };
+  expect(d.out).toContain(row.what);
+  expect(d.out).toContain(row.use);
+  expect(d.out).not.toContain("CONFLICT");
+  expect(d.out).not.toContain("paseo workspace archive");
+  expect(await audit(fakePort(w.bState, NOW), true)).toEqual([row]);
+  expect(writes(w)).toEqual(before);
+}));
