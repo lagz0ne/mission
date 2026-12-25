@@ -69,7 +69,8 @@ controller never stops one by itself. The lead has two commands, each a decided:
   tells the agent nothing: the lead gives it its leg and the doer rules. A stop of it leaves its folder. It is a doer from its adoption
   on, so it comes after the doers of that time, also when it is older than they are.
 - `mission doer close <key> "<why>" --id <id>`: its turn ends and it is archived; no file and no worktree is touched. Not for one with a
-  birth tag of another mission, nor for one with a doer's labels where `mission doer stop` finds it (for a far mission: on the lead's own host): a stop ends its streams too. Agents that it
+  birth tag of another mission, nor for one with a doer's labels where `mission doer stop` finds it (for a far mission: on the lead's own host; when that host
+  does not answer, the close is refused): a stop ends its streams too. Agents that it
   started stay, and show as agents with no place of their own. When its host does not answer, the wish is in the file and the
   controller does it when the host is back.
 
@@ -82,6 +83,9 @@ hangs: 80 seconds with three leads that do not answer. The next look starts afte
 Known limits: the 20 seconds are for each call, so a daemon that answers each one just in time holds the lock for several. A message to a
 lead, a cancel or an archive that got no answer in time may still land after the lock is free. The next look sends the message again with
 the same id when the daemon says it does not have it; when the first one lands late, the lead may read it twice.
+A look does the closes that wait before it tells the lead, on the same one wait: while a cancel hangs on the lead's own daemon, that
+mission's lead does not hear of a new agent there. The note is kept and goes out in the first look after the cancel ends. Other missions,
+and agents on other hosts, are not held back.
 
 Paseo keeps the labels and the metadata that a change does not name; its own key `mission` it puts whole (seen on test daemons
 0.22.3 and 0.22.4, 12-25). So an adopt drops nothing of an agent but an older `mission` tag.
