@@ -93,18 +93,24 @@ export function crewBook(store: Pick<LaunchStore, "read" | "replace" | "remove">
 }
 export type CrewBook = ReturnType<typeof crewBook>;
 
-/** The places with the doers that an older command started while the file was there: its birth tag names the mission and no
- *  place, as every start of this one does. While there is room. */
-export const older = (all: Places, at: string, has: readonly Listed[], key: string): Places =>
-  has.reduce<Places>((now, a) => (now.length < MAX_DOERS && !placeOf(now, a.id) && bornAs(a).key === key && bornAs(a).role === "doer" && bornAs(a).place !== true ? [...now, old(a, at)] : now), all);
+const labelled = (a: Listed, role: string, key: string): boolean => a.labels?.role === role && `${a.labels.project}/${a.labels.mission}` === key;
+/** The leads of the mission that a daemon lists. */
+export const leadsIn = (all: readonly Listed[], key: string): string[] => all.filter((a) => labelled(a, "lead", key) && (bornAs(a).key ?? key) === key).map((a) => a.id);
+/** The places with the doers that an older command started while the file was there: the doer's labels and birth tag of the
+ *  mission, made by a lead of it, and no word of a place, as every start of this one has. While there is room. */
+export const older = (all: Places, at: string, has: readonly Listed[], key: string, leads: readonly string[]): Places => {
+  const theirs = (a: Listed): boolean => labelled(a, "doer", key) && bornAs(a).key === key && bornAs(a).role === "doer" && bornAs(a).place !== true
+    && [bornAs(a).by, a.labels?.["paseo.parent-agent-id"]].some((x) => typeof x === "string" && leads.includes(x));
+  return has.reduce<Places>((now, a) => (now.length < MAX_DOERS && !placeOf(now, a.id) && theirs(a) ? [...now, old(a, at)] : now), all);
+};
 
 /** The file is lost (it does not read, or it is gone and a live doer's birth tag says it had a place): written anew from the
  *  holders the daemon lists and the worktrees the ledger names. The line that says so, for a start to refuse with; "" when
  *  nothing is wrong. A start that was not finished is not in the new file: its doer, when it comes after all, has no
  *  place. */
-export function mend(book: CrewBook, at: string, has: readonly Listed[], trees: ReadonlyMap<string, { br: string; id: string }>): string {
+export function mend(book: CrewBook, at: string, has: readonly Listed[], trees: ReadonlyMap<string, { br: string; id: string }>, leads: readonly string[] = []): string {
   const now = book.look();
-  if (typeof now !== "string") { const all = older(now, at, has, book.key); if (all !== now) book.save(all); return ""; }
+  if (typeof now !== "string") { const all = older(now, at, has, book.key, leads); if (all !== now) book.save(all); return ""; }
   if (now !== "bad" && !has.some((a) => bornAs(a).place === true)) return "";
   if (now === "bad") book.aside();
   book.save(has.map((a) => {
@@ -134,10 +140,12 @@ export function looked(before: Places, at: string, has: readonly Listed[], word:
 }
 
 /** What a start finds: the unfinished place, those that came, and those that came free. Throws when the daemon does not say what became of a creation. */
-export async function settle(book: CrewBook, at: string, has: readonly Listed[], ask: (p: Place) => Promise<Creation | null | undefined>, relist: () => Promise<readonly Listed[]>): Promise<{ open: Place | undefined; came: Place[]; gone: Place[]; busy: boolean }> {
+export async function settle(book: CrewBook, at: string, has: readonly Listed[], ask: (p: Place) => Promise<Creation | null | undefined>, relist: () => Promise<readonly Listed[]>, leads: readonly string[] = []): Promise<{ open: Place | undefined; came: Place[]; gone: Place[]; busy: boolean }> {
   const before = book.read(), words = new Map<string, Word>();
   for (const p of before) if (p.state === "starting" && p.serverId === at && !has.some((a) => a.id === p.agentId)) words.set(p.request, wordOf(await ask(p)));
-  const list = words.size > 0 ? await relist() : has, { all: left, came, gone, busy } = looked(before, at, list, (p) => words.get(p.request) ?? "unknown", () => crypto.randomUUID()), all = older(left, at, list, book.key);
+  const list = words.size > 0 ? await relist() : has, { all: left, came, gone, busy } = looked(before, at, list, (p) => words.get(p.request) ?? "unknown", () => crypto.randomUUID());
+  // no file: a mission from before it. Its first start takes in all its doers (base), also those with no birth tag
+  const all = book.there() ? older(left, at, list, book.key, leads) : left;
   if (JSON.stringify(all) !== JSON.stringify(before)) book.save(all);
   return { open: openPlace(all), came, gone, busy };
 }

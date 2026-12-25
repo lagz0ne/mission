@@ -8,7 +8,7 @@ import { asked, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, OR
 // A mission whose lead runs on another host (doer-far; docs/research/mediator-2/far-doer.md): its doer starts there, in the
 // mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); the second to the
 // fifth in worktrees of their own there (site.ts). Each start holds a place on disk first (shared/crew.ts). The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
-import { base, type CrewBook, crewBook, holders, mend, type Place, placeOf as holds, PLACED, settle, take, wordOf } from "../../shared/crew.ts";
+import { base, type CrewBook, crewBook, holders, leadsIn, mend, type Place, placeOf as holds, PLACED, settle, take, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
@@ -403,9 +403,10 @@ export const doerStart = operation({
     if (remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key).some(({id}) => !listed().some(a => a.id === id))) throw new Die("remote doer roster unavailable");
     // what an earlier start left: its place, and a doer that came though that start did not say so
     const book = d.crewOf.run({ input: m }), at = far?.serverId ?? "";
-    const theirs = (): PortAgent[] => holders(A, listed(), key, pageIds(page)), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }));
+    const leads = far ? [far.lead] : leadsIn(A, key);
+    const theirs = (): PortAgent[] => holders(A, listed(), key, pageIds(page)), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }), leads);
     if (lost !== "") throw new Die(`${lost}. Nothing was started. Look first: mission status ${key}. Then run the same start again`);
-    const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of doer ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. Run the same start again`); }), async () => { A = await list(); return theirs(); });
+    const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of doer ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. Run the same start again`); }), async () => { A = await list(); return theirs(); }, leads);
     if (left.busy) throw new Die(`doer ${left.open?.agentId.slice(0, 7)} of ${key} is starting now. Run the same start again in a minute: it makes no second one`);
     for (const p of left.gone) d.treeNamed.run({ input: { m, p, came: false } });
     if (left.gone.length > 0) lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
@@ -535,7 +536,7 @@ export const doerStop = operation({
       return { on, m: await d.farMission.run({ input: { on, m, dir: there.dir } }) };
     };
     // a stop goes on with a lost file: it is written anew first
-    const lost = mend(d.crewOf.run({ input: m }), far?.serverId ?? "", holders(A, d.liveDoers.run({ input: { A, m } }), key, pageIds(d.pageText.run({ input: m }))), d.doerTrees.run({ input: d.readLedger.run({ input: d.lfile.run({ input: m }) }) }));
+    const lost = mend(d.crewOf.run({ input: m }), far?.serverId ?? "", holders(A, d.liveDoers.run({ input: { A, m } }), key, pageIds(d.pageText.run({ input: m }))), d.doerTrees.run({ input: d.readLedger.run({ input: d.lfile.run({ input: m }) }) }), far ? [far.lead] : leadsIn(A, key));
     if (lost !== "") h.err(`mission: ${lost}\n`);
     if (await d.placeEnd.run({ input: { m, on: site, id, at: far?.serverId ?? "", A, relist: async () => (A = await list()), P } })) return;
     const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A, m } }), id, key } });

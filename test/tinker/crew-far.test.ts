@@ -458,6 +458,34 @@ test("a mission from before the file: its doers are taken in by the first start,
   expect(w.places().map((p) => [p.agentId, p.how])).toEqual([[a.id, "old"], [w.doers()[1]!.id, "start"]]);
 });
 
+test("a mission from before the file: a doer with a birth tag, and one that only its labels and the page name, both keep writing after the first start", async () => {
+  const w = world();
+  for (const n of [1, 2]) well(await w.start(n));
+  rmSync(w.book);
+  const [a, b] = w.doers();
+  delete (a!.metadata.mission as Record<string, unknown>).place;
+  b!.metadata = {};
+  writeFileSync(join(w.dir, "proj", "docs", "handoff", "one.md"), "# one\n\nDoer: " + a!.id + " (2026-12-23); second: " + b!.id + " (2026-12-23) the phone app\n");
+  well(await w.app(["leg", KEY, "road", "now", "the work"]));
+  well(await w.app(["note", KEY, "road", "before"], b!.id));
+  well(await w.start(3));
+  expect(w.places().map((p) => [p.agentId, p.how])).toEqual([[a!.id, "old"], [b!.id, "old"], [w.doers()[2]!.id, "start"]]);
+  for (const x of w.doers()) well(await w.app(["note", KEY, "road", "after"], x.id));
+});
+
+test("the file is there: an agent whose birth tag names the mission, but with no doer's labels or not made by its lead, gets no place and takes none", async () => {
+  const w = world();
+  well(await w.start(1));
+  const born = { mission: { key: KEY, project: "proj", slug: "one", role: "doer", by: LEAD, workspace: "ws-far" } };
+  w.agents.push({ ...w.doers()[0]!, id: "57ea0000-0000-4000-8000-000000000001", labels: { "paseo.parent-agent-id": LEAD }, metadata: born },
+    { ...w.doers()[0]!, id: "57ea1111-0000-4000-8000-000000000002", labels: { project: "proj", mission: "one", role: "doer", "paseo.parent-agent-id": "another-agent" }, metadata: { mission: { ...born.mission, by: "another-agent" } } });
+  await w.start(3);
+  await w.stop("57ea9");
+  expect(w.places().some((p) => p.agentId.startsWith("57ea"))).toBe(false);
+  well(await w.app(["leg", KEY, "road", "now", "the work"]));
+  for (const x of w.agents.filter((a) => a.id.startsWith("57ea"))) expect((await w.app(["note", KEY, "road", "hello"], x.id)).err).toContain("no place");
+});
+
 // Return 1, point 3: the review's P3. An older command starts far doers with no place, and does not touch the file
 for (const by of ["start", "stop"] as const)
   test("back to the older command and forward again: the doer it started gets a place with the next " + by + ", and writes", async () => {
@@ -477,7 +505,7 @@ for (const by of ["start", "stop"] as const)
 test("five places are taken: a doer of an older command gets none, and one with a birth tag that says place gets none", async () => {
   const w = world();
   for (const n of [1, 2, 3, 4, 5]) well(await w.start(n));
-  const extra = (id: string, place: boolean): void => { w.agents.push({ ...w.doers()[0]!, id, metadata: { mission: { key: KEY, role: "doer", ...(place ? { place: true } : {}) } } }); };
+  const extra = (id: string, place: boolean): void => { w.agents.push({ ...w.doers()[0]!, id, metadata: { mission: { key: KEY, role: "doer", by: LEAD, ...(place ? { place: true } : {}) } } }); };
   extra("01d00000-0000-4000-8000-000000000009", false);
   expect((await w.start(5, "one more")).code).toBe(1);
   expect(w.places().length).toBe(5);
