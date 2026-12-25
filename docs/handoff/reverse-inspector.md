@@ -18,7 +18,7 @@ A lead asks a live Mission tab what is on its screen now, over the socket the ta
 - `cd app && bun run check:plain` says `tinker check: OK`, with a test that reaches each new ask's exits.
 
 ## Not in
-- An exact paint of the screen: the picture is the page drawn again (modern-screenshot), not the browser's pixels.
+- An exact paint of the screen: the picture is a copy of the view, drawn by a Chrome on the server, not the browser's pixels.
   Back when a bug needs real pixels (then: getDisplayMedia, with the human's yes in the tab).
 - Code sent to the tab. See Must not.
 
@@ -28,8 +28,12 @@ A lead asks a live Mission tab what is on its screen now, over the socket the ta
 - A password field's value never leaves the tab (screen shows dots).
 - The ask stays on this machine: the 0600 unix socket only, nothing on the public origin.
 - The start budget stays: the new collectors load with tab.ts, 2 s after the start. The error keeper is the one
-  exception: a small capsule at start (src/inspect/errors.ts), so early errors are kept. modern-screenshot loads at the
-  first picture only.
+  exception: a small capsule at start (src/inspect/errors.ts), so early errors are kept.
+- The tab never draws a picture (12-25, the human: "the current 8s hang the whole browser"). It writes down its view in
+  small pieces (src/inspect/copy.ts), and the server draws that (src/inspect/draw.server.ts).
+- A lead takes no picture unless the human allows it (12-25): the server's setting `APP_LEAD_PICTURES=1`, off by default.
+  Off: the ask gives the facts and a line that says why. On: the tab shows a note for each picture, and the note is in
+  no picture. "Show the lead" is the human's own act and works in both cases.
 - The old asks (where, storage, worker, scope, react, memory) answer as now.
 
 ## Verify
@@ -85,7 +89,8 @@ None here. The human retires the mission: `mission retire mission/reverse-inspec
 - Codex review while plain `codex` is logged out: `CODEX_HOME=$HOME/.local/share/mission/profiles/codex-mission codex exec
   --sandbox read-only "<prompt>"` (mission/app does the same).
 - Panel: the same POST to `$XDG_RUNTIME_DIR/mission-plugin/inspect.sock` (what: where|state|screen, panel: id|*).
-- Ask (`bun scripts/inspect.ts <what> [filter] [--tab id] [--text t]` in app/ does the same; a picture waits 10 s):
+- Ask (`bun scripts/inspect.ts <what> [filter] [--tab id] [--text t]` in app/ does the same; a picture waits 10 s,
+  or with --tab only until that tab's picture is drawn):
   `curl -s --unix-socket $XDG_RUNTIME_DIR/mission-app/inspect.sock -H 'content-type: application/json'
   -d '{"what":"<ask>","filter":"<f>","tab":"<id>"}' http://inspect/ask`
 

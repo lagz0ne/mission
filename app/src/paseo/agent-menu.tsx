@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 
 import { agents } from "./chat";
 import { archive, fork, rename, rewind, setPurpose } from "./manage";
+import { takeShown } from "./show";
 
 // The agent's menu on its chat's bar: a new name, and archive. It opens over the chat.
 
@@ -206,6 +207,7 @@ export function AgentMenu({ agent }: { agent: string }) {
   const title = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
   const named = useRun(rename);
   const archived = useRun(archive);
+  const show = useRun(takeShown);
   return (
     <ShutDetails className="relative">
       <summary
@@ -238,6 +240,17 @@ export function AgentMenu({ agent }: { agent: string }) {
         <Failed answer={named.data} />
         <PurposeForm agent={agent} />
         <MoveScratch agent={agent} />
+        <Button
+          type="button"
+          size="sm"
+          variant="plain"
+          onClick={(event) => {
+            event.currentTarget.closest("details")?.removeAttribute("open");
+            show.run({ input: { agent } });
+          }}
+        >
+          Show the agent
+        </Button>
         <Button
           type="button"
           size="sm"

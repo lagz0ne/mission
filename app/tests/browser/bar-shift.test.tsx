@@ -16,6 +16,7 @@ import { expect, test } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
+import { pictureOf } from "@/inspect/tab";
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { shell } from "@/shell";
@@ -25,7 +26,7 @@ import { Frame } from "@/shell/frame";
 
 import "@/style.css";
 
-import { fakeLink, serverSide, tabSide } from "./paseo-side";
+import { drawNow, fakeLink, serverSide, tabSide } from "./paseo-side";
 
 // The connection bar does not move the page (the sweep, 12-14: it pushed the panes down 49 px as it showed, and again
 // as its text changed). It lies over the screen, under the screen's bar, and keeps one height whatever it says.
@@ -156,7 +157,7 @@ async function mount(width: number, height: number, update: boolean) {
     own.remove();
     await tab.close();
   };
-  return { element, server, pass, close };
+  return { element, server, tab, pass, close };
 }
 
 /** Where an element's box is; none: an empty box far off. */
@@ -270,6 +271,77 @@ test.each([
     });
 
     window.dispatchEvent(new Event("online"));
+    await close();
+  },
+);
+
+/** The page as a hidden tab has it, or shown again; the browser says so with an event. */
+const showPage = (state: "hidden" | "visible") => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+  document.dispatchEvent(new Event("visibilitychange"));
+};
+
+// The human may let a lead take pictures of the tab (APP_LEAD_PICTURES): then each one says so in the tab.
+test.each([
+  ["phone", 390, 844],
+  ["desktop", 1280, 800],
+])(
+  "on a %s a note says that a lead took a picture; it is over the page, moves nothing, goes by itself, and is in no picture",
+  async (_view, width, height) => {
+    const { element, tab, pass, close } = await mount(width, height, false);
+    const panes = () => element.querySelector("[data-panes]");
+    const note = () => element.querySelector<HTMLElement>("[data-lead-note]");
+    const heard = () =>
+      [...element.querySelectorAll("[role='status']")].map((one) => one.textContent).join("");
+    const picture = () => act(async () => tab.run(pictureOf, { input: { filter: "" } }));
+    await expect.poll(panes).not.toBeNull();
+    await frames();
+    const before = boxOf(panes());
+    const shift = shifts();
+    expect(note()).toBeNull();
+
+    await picture();
+    await frames();
+    const said = "A lead took a picture of this tab";
+    expect([note()?.textContent, heard()]).toEqual([said, said]);
+    const box = boxOf(note());
+    expect(box.height).toBe(32);
+    expect(box.top).toBeGreaterThanOrEqual(boxOf(element.querySelector("header")).bottom);
+    // a tap goes through it to the page
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    expect(panes()?.contains(hit)).toBe(true);
+
+    // the next picture, taken while it shows, does not have it, and keeps it up for its whole time again
+    await pass(4_000);
+    await picture();
+    const copied = JSON.stringify(drawNow.lines);
+    expect(copied).toContain("The chat, read on the screen.");
+    expect(copied).not.toContain("took a picture");
+    expect(copied).not.toContain("data-lead-note");
+    await pass(4_000);
+    expect(note()?.textContent).toBe(said);
+    await pass(2_100);
+    expect([note(), heard()]).toEqual([null, ""]);
+
+    // a hidden tab keeps its note until it was seen
+    showPage("hidden");
+    await picture();
+    await pass(60_000);
+    expect(note()?.textContent).toBe(said);
+    showPage("visible");
+    await pass(5_000);
+    expect(note()?.textContent).toBe(said);
+    await pass(1_100);
+    expect(note()).toBeNull();
+
+    // no picture was taken: no note
+    await act(async () => tab.run(pictureOf, { input: { filter: "#nothing-here" } }));
+    await frames();
+    expect(note()).toBeNull();
+    shift.stop();
+    expect(shift.seen.total).toBe(0);
+    expect(boxOf(panes())).toEqual(before);
+    Reflect.deleteProperty(document, "visibilityState");
     await close();
   },
 );

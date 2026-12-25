@@ -45,7 +45,7 @@ import { link, pong } from "@/shell/wake";
 import { terms } from "@/terms/contract";
 import { termsServer } from "@/terms/owners.server";
 
-import { pages, shellPage } from "./pages";
+import { files, pages, shellPage } from "./pages";
 
 /**
  * The env's defaults: the dev port when `PORT` is unset, and the ledgers the board reads when
@@ -187,7 +187,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   const pushed = pushServer({ env });
   // The missions menu's order: the same on every device, kept in a file of the user's config (APP_STATE_DIR).
   const ordered = orderServer({ env });
-  const inspected = inspectServer({ env });
+  const inspected = inspectServer({ env, files });
   // Who owns each terminal: `terminals.jsonl` at the root of the ledgers, as the command line keeps it (src/terms).
   const owners = termsServer({
     dir: { ...defaults, ...env }.APP_LEDGER_DIR,
@@ -294,7 +294,14 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       }),
       // Inspection of a live tab, asked on this machine (its socket): the asks the tabs read, their answers.
       inspected,
-      inspect.api({ implement: { "inspect.answer": inspected.answer }, onStart }),
+      inspect.api({
+        implement: {
+          "inspect.answer": inspected.answer,
+          "inspect.piece": inspected.piece,
+          "inspect.draw": inspected.draw,
+        },
+        onStart,
+      }),
       inspect.live({ serve: true, onStart }),
       // The build it serves, live: a tab on another one offers the update (src/shell/build.ts). None in dev.
       buildServer({ page: servedPage }),

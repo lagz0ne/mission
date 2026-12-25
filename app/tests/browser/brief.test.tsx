@@ -105,7 +105,7 @@ test("a lead: the foot's menu is Stop and Retire; Stop, after a yes, stops a run
   expect(words(foot(element))).toEqual(["Actions"]);
   expect(document.querySelector("[aria-label='All legs'], [aria-label='Progress']")).toBeNull();
   await click(named(foot(element), "Actions"));
-  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await expect.poll(items).toEqual(["Show the lead", "Stop", "Stop and retire"]);
   await click(named(menu(), "Stop"));
   await expect.poll(asking).not.toBeNull();
   await expect.poll(() => named(sure(), "Stop")).toBeDefined();
@@ -118,7 +118,7 @@ test("a lead: the foot's menu is Stop and Retire; Stop, after a yes, stops a run
   await expect.poll(() => foot(element).querySelector("[data-lead-status=idle]")).toBeTruthy();
   expect(foot(element).textContent).not.toContain("The lead waits");
   await click(named(foot(element), "Actions"));
-  await expect.poll(items).toEqual(["Stop", "Retire"]);
+  await expect.poll(items).toEqual(["Show the lead", "Stop", "Retire"]);
   expect(named(menu(), "Stop")?.getAttribute("aria-disabled")).toBe("true");
 
   await close();

@@ -59,7 +59,7 @@ test("a far lead's mission page: its chat shows in place, read through its host;
 
   // its menu as a lead here has it (bugee xr2 item 5): stop its turn, or stop and retire; no Start a lead
   await click(named(foot() ?? document.body, "Actions"));
-  await expect.poll(items).toEqual(["Stop", "Stop and retire"]);
+  await expect.poll(items).toEqual(["Show the lead", "Stop", "Stop and retire"]);
   await screen.close();
 });
 

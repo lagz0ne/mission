@@ -4,8 +4,11 @@ import { z } from "zod/mini";
 
 import { book } from "./book";
 import { acts } from "./contract";
+import { writeCopy } from "./copy";
 import { errorKeeper } from "./errors";
+import { factsOf } from "./facts";
 import { inspect } from "./index";
+import { sayLead } from "./lead-note";
 
 // A tab's side of an inspection: what it answers with. Loaded after the first screen (cmds/browser.tsx), so the start
 // stays in its budget. Read only: it reads storage, the service worker, the scope's cells and React's tree, and runs
@@ -573,56 +576,34 @@ export const targetOf = operation({
   },
 });
 
-/** modern-screenshot, which draws the page into a PNG: loaded at the first picture, not before. */
-export const screenshotModule = resource({
-  label: "module:modern-screenshot",
-  factory: async () => {
-    const { domToPng } = await import("modern-screenshot");
-    return { domToPng };
-  },
+/** The facts that go with a picture, without one: pictures wait for the human's setting (inspect.server.ts). */
+export const factsAlone = operation({
+  label: "inspect.facts.alone",
+  input: narrow,
+  depends: { factsOf },
+  run: ({ factsOf }) => ({ facts: factsOf.run() }),
 });
 
-/** How long a picture may take: less than the wait the operator gives it (10 s in scripts/inspect.ts). */
-const pictureWait = 8000;
-
 /**
- * A picture of the tab as it shows now (or of one element, by its selector), a PNG drawn from the page (modern-
- * screenshot, loaded only for this): the server keeps it as a file. Not pixel-exact: the browser's own paint is not
- * read. A bad selector, or no picture in time, is said.
+ * A copy of the tab's view as it is now (or of one element in it, by its selector), written down and sent in pieces:
+ * the server draws it (draw.server.ts). The tab draws nothing. A bad selector, or one out of the view, is said. Once
+ * the view is written, a note in the tab says that a lead took a picture.
  */
 export const pictureOf = operation({
   label: "inspect.picture",
   input: narrow,
-  depends: { targetOf, screenshotModule },
-  run: async ({ targetOf, screenshotModule: { domToPng } }, { input }) => {
-    const element = input.filter === "" ? document.body : await targetOf.run({ input });
-    if (!element) return { error: "no element for " + input.filter };
+  depends: { targetOf, writeCopy, factsOf, sayLead },
+  run: async ({ targetOf, writeCopy, factsOf, sayLead }, { input }) => {
+    const clip = input.filter === "" ? undefined : await targetOf.run({ input });
+    if (clip === null) return { error: "no element for " + input.filter };
 
-    const whole = element === document.body;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"late">((done) => {
-      timer = setTimeout(() => done("late"), pictureWait);
-    });
-    const png = await Promise.race([
-      domToPng(element, {
-        scale: 1,
-        ...(whole
-          ? {
-              width: innerWidth,
-              height: innerHeight,
-              style: { transform: `translate(${-scrollX}px, ${-scrollY}px)` },
-            }
-          : {}),
-      }),
-      late,
-    ]).catch((error: unknown) => ({
-      error: error instanceof Error ? error.message : String(error),
-    }));
-    clearTimeout(timer);
+    const facts = factsOf.run();
+    const written = await writeCopy.run({ input: { clip } });
+    if (written.kind === "failed") return { error: written.why, facts };
 
-    if (png === "late") return { error: "no picture in " + pictureWait + " ms" };
-    if (typeof png !== "string") return png;
-    return { png, view: [innerWidth, innerHeight], of: whole ? "view" : input.filter };
+    sayLead();
+    const { kind: _kind, ...copy } = written;
+    return { ...copy, of: input.filter || "view", facts };
   },
 });
 
@@ -769,7 +750,8 @@ export const answerer = resource({
     screen: screenOf,
     look: lookOf,
     errors: errorsOf,
-    picture: pictureOf,
+    facts: factsAlone,
+    copy: pictureOf,
     click: clickOn,
     type: typeIn,
     key: keyOn,

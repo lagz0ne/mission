@@ -10,6 +10,7 @@ import { BackSwipe } from "./back-swipe";
 import { connection } from "./connection";
 import { ConnectionBar } from "./connection-bar";
 import { Desk } from "./keys";
+import { LeadNoteBar } from "./lead-note-bar";
 import { PhonePlaces, Rail } from "./rail";
 import { palette } from "./state";
 import { UpdateBanner } from "./update-banner";
@@ -98,6 +99,7 @@ export function Frame({ children }: { children: ReactNode }) {
           <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
             {/* the connection toast's row, of no height, at the screen's top: the toast lies over the screen */}
             <ConnectionBar />
+            <LeadNoteBar />
             <BackSwipe>{children}</BackSwipe>
           </main>
         </div>

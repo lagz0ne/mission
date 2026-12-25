@@ -885,6 +885,32 @@ test("a chat that began to work, or a new one: nothing is done, and it is named"
   }
 });
 
+test("a resting chat used again while the dialog is open is not archived; the human's own pick stays", async () => {
+  await page.viewport(390, 844);
+  const { live, close, agents, state } = await mount();
+
+  try {
+    agents.home = mixed().filter((one) => one.id.startsWith("old"));
+    agents.lab = [];
+    await live.run(openRetire, { input: { key: "sub-max", mode: "remove" } });
+    // the human picks one: to Move and back to Archive
+    await expect.poll(() => group("archive").length).toBe(3);
+    await click(inDialog("[data-run-row='home/old-2']"));
+    await click(inDialog("[data-run-row='home/old-2']"));
+
+    for (const one of agents.home) one.updatedAt = ago(0);
+    await click(inDialog("[data-hand-over]"));
+    await expect
+      .poll(() => words("[data-changed]"))
+      .toBe("Changed just now: Colour of the menu, Port list. Look again.");
+    expect(state.archived).toEqual([]);
+    expect(group("archive")).toEqual(["home/old-2 Closed · 0 min"]);
+    expect(words("[data-hand-over]")).toBe("Move 2, archive 1 and remove");
+  } finally {
+    await close();
+  }
+});
+
 test("an archive that fails is named and holds the change; the page says what was done", async () => {
   await page.viewport(390, 844);
   const { live, close, providers, agents, state } = await mount();

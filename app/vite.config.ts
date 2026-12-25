@@ -209,7 +209,6 @@ export default defineConfig({
               ? ["preact/compat", "preact/compat/client", "preact/jsx-runtime", "preact/test-utils"]
               : ["react-dom/client"]),
             "@tanstack/react-router",
-            "modern-screenshot",
             "react-spinners/esm/PacmanLoader",
           ],
         },

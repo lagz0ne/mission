@@ -641,8 +641,8 @@ const readAgain = operation({
     const found = await readRetire.run({ input: places });
     const wanted = found.rows.map((row) => {
       const before = old.get(row.server + "/" + row.id);
-      // what the button said stays, though a day passed meanwhile
-      return { ...row, want: before?.want ?? before?.pick };
+      // only the human's own pick stays; one the app made is made again, and named when it differs
+      return { ...row, want: before?.want };
     });
 
     const { takers, one } = was;
