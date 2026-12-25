@@ -8,6 +8,7 @@
 // progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
 import { beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
+import { FAMILIES, windowCounts } from "../../shared/model-window.ts";
 import { providerFamily } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -20,10 +21,19 @@ import type { PortAgent, PortUsage } from "./types.ts";
  *  that turn came. agent: whose turn it was; beat: a heartbeat's. */
 export interface Limit { id: string; until: number; why?: string; stated?: true; refused?: number; asked?: number; agent?: string; beat?: true }
 
-/** A usage limit, as the text of a turn's error starts: Claude's ("You've hit your weekly limit · resets …", "Claude AI usage
- *  limit reached|…") and Codex's ("You've hit your usage limit. …", "The usage limit has been reached"), also after "Error: ". Not
- *  the API's "(not your usage limit)", nor another service's rate limit. */
-export const LIMIT = /^\s*(?:Error: )?(?:You(?:['’]ve| have) (?:hit|reached) your (?!rate\b|fast\b)[^\n.]{0,60}\blimit\b|(?:[\w ]{1,30} )?usage limit (?:has been )?reached\b)/i;
+/** The limit of one model, as the text of a turn's error starts: Claude's ("You've reached your Fable limit for this week",
+ *  "Opus weekly limit reached") and Codex's ("You've hit your usage limit for <its name>. Switch to another model now"). The
+ *  account has room for its other models: the error puts nothing out. Its agent moves when the usage reading shows its model's
+ *  window full there and another account has room; else it stands, which the rotation keeper says once.
+ *  A new family of models: its name in shared/model-window.ts, and its sentences in test/fixtures/limit-words.txt. */
+const MODEL = "(?:claude )?(?:" + FAMILIES.join("|") + ")(?: \\d[\\d.]*)?\\b", FEW = "(?:(?!limit\\b)[\\w'’-]+ ){0,4}";
+const ONE_MODEL = "(?:Error: )?(?:You(?:['’]ve| have) (?:hit|reached) your (?:" + FEW + MODEL + " " + FEW + "limit\\b|(?:[\\w-]+ ){0,2}limit for (?:" + MODEL + "|[^\\n]{1,60}?\\. Switch to another model\\b))|"
+  + FEW + MODEL + " " + FEW + "limit (?:has been )?reached\\b)";
+export const MODEL_LIMIT = new RegExp("^\\s*" + ONE_MODEL, "i");
+/** An account's usage limit, as the text of a turn's error starts: Claude's ("You've hit your weekly limit · resets …", "Claude AI
+ *  usage limit reached|…") and Codex's ("You've hit your usage limit. …", "The usage limit has been reached"), also after "Error: ".
+ *  Not the API's "(not your usage limit)", another service's rate limit, nor the limit of one model. */
+export const LIMIT = new RegExp("^\\s*(?!" + ONE_MODEL + ")(?:Error: )?(?:You(?:['’]ve| have) (?:hit|reached) your (?!rate\\b|fast\\b)[^\\n.]{0,60}\\blimit\\b|(?:[\\w ]{1,30} )?usage limit (?:has been )?reached\\b)", "i");
 /** A login that was refused, as the text of a turn's error starts (Paseo's lastError is the turn's own last words, never a
  *  tool's). Claude Code's own sentences, as 2.1.358 says them to a refused request (test/fixtures/claude-login-words.txt); "API
  *  Error: 403" alone is also a proxy's or a model's, so it needs the login's words. */
@@ -183,11 +193,12 @@ export const heartbeatOuts = operation({
  *  back if it is out ("" for an account that waits on a human). */
 export interface AccountRoom { id: string; out: boolean; room: number | null; back: string; why: string }
 
-/** How each of ids stands now, in their order; out: a live window is at switchAt % or more. */
+/** How each of ids stands now, in their order; out: a live window is at switchAt % or more. model: for an agent on that
+ *  model, whose own weekly window counts too; none: only the account's windows count. */
 export const roomsAt = operation({
   label: "account.rooms-at",
   depends: {},
-  run: (_d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; ids: string[]; switchAt: number }>): AccountRoom[] => {
+  run: (_d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; ids: string[]; switchAt: number; model?: string | null }>): AccountRoom[] => {
     const room = (id: string): AccountRoom => {
       const said = input.usage?.find((u) => u.id === id);
       if (!said) return { id, out: false, room: null, back: "", why: "" };
@@ -195,9 +206,10 @@ export const roomsAt = operation({
       if (said.status !== "available") return { id, out: true, room: 0, back: "", why: said.error || said.status };
 
       // a reset time that is not said, or not a date, keeps its window live: only a reset that has passed empties it
-      const live = said.windows.filter((w) => !Number.isFinite(Date.parse(w.resetsAt)) || Date.parse(w.resetsAt) > input.now);
+      const windows = said.windows.filter((w) => windowCounts(w.id, input.model));
+      const live = windows.filter((w) => !Number.isFinite(Date.parse(w.resetsAt)) || Date.parse(w.resetsAt) > input.now);
       // a window whose reset has passed is known empty; a live one with no used % is not known
-      const known = said.windows.flatMap((w) => (!live.includes(w) ? [0] : w.usedPct === null ? [] : [w.usedPct]));
+      const known = windows.flatMap((w) => (!live.includes(w) ? [0] : w.usedPct === null ? [] : [w.usedPct]));
       const full = live.filter((w) => (w.usedPct ?? 0) >= input.switchAt);
       const back = full.map((w) => w.resetsAt).filter((t) => Number.isFinite(Date.parse(t))).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? "";
       return { id, out: full.length > 0, room: known.length === 0 ? null : 100 - Math.max(...known), back, why: full.length > 0 ? `${full.map((w) => w.id).join(", ")} full` : "" };
@@ -223,7 +235,7 @@ export const roomyAccounts = operation({
   label: "account.roomy",
   depends: { roomsAt },
   run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; switchAt: number }>): string[] => {
-    const read = (input.usage ?? []).filter((u) => u.status === "available" && u.windows.length > 0 && u.windows.every((w) => w.usedPct !== null));
+    const read = (input.usage ?? []).map((u) => ({ ...u, windows: u.windows.filter((w) => windowCounts(w.id, null)) })).filter((u) => u.status === "available" && u.windows.length > 0 && u.windows.every((w) => w.usedPct !== null));
     return d.roomsAt.run({ input: { usage: read, now: input.now, ids: read.map((u) => u.id), switchAt: input.switchAt } }).filter((r) => !r.out && r.room !== null).map((r) => r.id);
   },
 });
@@ -233,7 +245,7 @@ export const roomyAccounts = operation({
 export const accountRooms = operation({
   label: "account.rooms",
   depends: { roomsAt, cfg },
-  run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; ids?: string[] }>): AccountRoom[] => {
+  run: (d, { input }: Operation.Ctx<{ usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; ids?: string[]; model?: string | null }>): AccountRoom[] => {
     const rot = d.cfg.rotation;
     return rot ? d.roomsAt.run({ input: { ...input, ids: input.ids ?? rot.accounts, switchAt: rot.switchAt } }) : [];
   },
@@ -241,18 +253,19 @@ export const accountRooms = operation({
 
 /**
  * The provider a new lead runs on: `lead` with its provider swapped for the account with the most room (its model
- * stays). bases: what each profile is built on, for a strategy that asks for the same harness. Accounts the daemon says nothing of come after those with room; out ones last, the first back first. No
+ * stays). model: the lead's model, when `lead` is a provider only. bases: what each profile is built on, for a strategy that asks for the same harness. Accounts the daemon says nothing of come after those with room; out ones last, the first back first. No
  * rotation: `lead` as it is. why: what the human should know ("" when nothing).
  */
 export const pickAccount = operation({
   label: "account.pick",
   depends: { accountRooms, cfg },
-  run: (d, { input }: Operation.Ctx<{ lead: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string> }>): { provider: string; why: string; fallback?: true } => {
+  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string> }>): { provider: string; why: string; fallback?: true } => {
+    const model = input.model ?? input.lead.split("/").slice(1).join("/");
     const strategy = d.cfg.rotationStrategy?.fallback ?? "configured", rot = d.cfg.rotation;
     if (rot && strategy !== "configured") {
       // bases undefined: they do not read. Only an account that is plainly the same (claude, codex) is known then
       const kind = providerFamily(input.lead, input.bases), slash = input.lead.indexOf("/");
-      const free = (ids: string[]): AccountRoom[] => d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: ids.filter((id) => kind !== null && providerFamily(id, input.bases) === kind) } }).filter((r) => !r.out);
+      const free = (ids: string[]): AccountRoom[] => d.accountRooms.run({ input: { model, usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: ids.filter((id) => kind !== null && providerFamily(id, input.bases) === kind) } }).filter((r) => !r.out);
       // the same harness: the most room first, one that is not known last; then the fallback's, in its order
       const [best] = free(rot.accounts).sort((p, q) => (q.room ?? -1) - (p.room ?? -1));
       if (best) return { provider: best.id + (slash === -1 ? "" : input.lead.slice(slash)), why: "" };
@@ -266,7 +279,7 @@ export const pickAccount = operation({
       if (strategy === "same-family-only") return { provider: input.lead, why: kind ? `no ${kind === "claude" ? "Claude" : "Codex"} account has room, and the config allows no other kind: the lead waits` : `the kind of account ${input.lead.split("/")[0] ?? ""} is not known, and the config allows no other kind: the lead waits` };
     }
 
-    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
+    const rooms = d.accountRooms.run({ input: { model, usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
     // the first fallback that is not out (the lead's model is another account's: it runs on its own defaults)
     const fallback = d.cfg.rotation?.fallback ?? [];
     const spare = (): AccountRoom | undefined => (fallback.length === 0 ? undefined
@@ -322,16 +335,12 @@ export const planMoves = operation({
     const fallback = d.cfg.rotation?.fallback ?? [];
     // every account a lead can be on: the rotation's, then the fallback's
     const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
-    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, ids } });
-    const out = new Map(rooms.filter((r) => r.out).map((r) => [r.id, r]));
-    if (out.size === 0) return [];
-
     return input.leads.flatMap((lead) => {
-      const from = out.get(lead.provider ?? "");
-      if (!from || (lead.status !== "running" && lead.status !== "error" && !LIMIT.test(lead.lastError ?? "") && !REFUSED.test(lead.lastError ?? ""))) return [];
+      const from = d.accountRooms.run({ input: { model: lead.model, usage: input.usage, now: input.now, limits: input.limits, ids } }).find((r) => r.out && r.id === lead.provider);
+      if (!from || (lead.status !== "running" && lead.status !== "error" && ![LIMIT, MODEL_LIMIT, REFUSED].some((re) => re.test(lead.lastError ?? "")))) return [];
 
       const not = input.not?.[lead.id] ?? [];
-      const picked = d.pickAccount.run({ input: { lead: lead.provider ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, ...(not.length > 0 ? { have: ids.filter((id) => !not.includes(id)) } : {}) } });
+      const picked = d.pickAccount.run({ input: { lead: lead.provider ?? "", model: lead.model ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, ...(not.length > 0 ? { have: ids.filter((id) => !not.includes(id)) } : {}) } });
       if (picked.why !== "" || picked.provider === from.id) return [];
 
       const until = from.back ? ` until ${from.back}` : "";
@@ -370,9 +379,8 @@ export const planResumes = operation({
   depends: { accountRooms, cfg },
   run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; worked?: { id: string; at: number }[] }>): Resume[] => {
     const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
-    const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, ids } });
     return input.leads.flatMap((lead) => {
-      const r = rooms.find((x) => x.id === lead.provider);
+      const r = d.accountRooms.run({ input: { model: lead.model, usage: input.usage, now: input.now, limits: input.limits, ids } }).find((x) => x.id === lead.provider);
       if (!r || r.out || lead.status === "running") return [];
       if (REFUSED.test(lead.lastError ?? "")) {
         const worked = input.worked?.find((w) => w.id === r.id)?.at;

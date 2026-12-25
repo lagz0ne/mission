@@ -11,6 +11,7 @@ import { DOER_ROLE } from "../shared/doer-brief.ts";
 import { MAX_DOERS, remoteSlots } from "../shared/doer-slots.ts";
 import { type Attempt, type FirstDoer, firstBrief, firstDoer, firstNotice, isDue, isPast, madeNone, type Reason } from "../shared/first-doer.ts";
 import { BeforeCreate, homeLaunch, OldHost } from "../shared/home-launch.ts";
+import { windowCounts } from "../shared/model-window.ts";
 import { doerMode } from "../shared/provider-mode.ts";
 import { type Config, DOER_MODES } from "./core/config.ts";
 import { launchStore } from "./core/launch-store.ts";
@@ -147,7 +148,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     const provider = r.model ?? (own || (c.doer ?? c.lead)), account = provider.split("/")[0]!, cap = c.doerModes ?? DOER_MODES;
     const have = await port.providers?.();
     if (have && !have.includes(account)) return no("account_out", `the account ${account} is not on this host, or is turned off there`);
-    const full = (await port.usage?.().catch(() => []) ?? []).find((u) => u.id === account)?.windows.find((x) => (x.usedPct ?? 0) >= 100);
+    const full = (await port.usage?.().catch(() => []) ?? []).find((u) => u.id === account)?.windows.find((x) => (x.usedPct ?? 0) >= 100 && windowCounts(x.id, provider.split("/").slice(1).join("/")));
     if (full) return no("account_out", `the account ${account} has no room left (${full.id}${full.resetsAt ? ", back at " + full.resetsAt : ""})`);
     try {
       const mode = await doerMode(port, "", { provider, firstMode: cap[0] ?? "auto", explicit: r.mode ?? undefined, cap, key: w.key }, (line) => { throw new Error(line); });

@@ -11,7 +11,7 @@ import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, wsFind } from "./agents.ts";
 import { activeClaims } from "./claims.ts";
-import { heartbeatOuts, LIMIT, pickAccount, turnLimits } from "./accounts.ts";
+import { heartbeatOuts, LIMIT, MODEL_LIMIT, pickAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
 import { callerMission, actor, agentIndex, agentRecords, checkoutOf, hostNote, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, ids, paseo } from "./deps.ts";
@@ -804,7 +804,7 @@ export const cmdMigrate = operation({
         const pending = x !== null && (x.status === "running" || x.status === "initializing" || x.busy === true);
         if (x && !pending && x.lastUserMessageAt && x.updatedAt && Date.parse(x.updatedAt) > Date.parse(x.lastUserMessageAt)) {
           // a user message 10 min or more after the agent was made: not its first prompt (a send, a schedule)
-          const keep = LIMIT.test(x.lastError ?? "") || Date.parse(x.lastUserMessageAt) - (Date.parse(x.createdAt) || 0) > 600_000;
+          const keep = LIMIT.test(x.lastError ?? "") || MODEL_LIMIT.test(x.lastError ?? "") || Date.parse(x.lastUserMessageAt) - (Date.parse(x.createdAt) || 0) > 600_000;
           if (x.status !== "idle") return { ok: false, why: `its status is ${x.status}${x.lastError ? `: ${x.lastError}` : ""}`, keep };
           return x.lastError ? { ok: false, why: x.lastError, keep } : { ok: true, why: "", keep: false };
         }

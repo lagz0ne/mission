@@ -10,7 +10,7 @@ import { portOn } from "../server/daemon-port.ts";
 import { keepHeartbeats } from "../server/heartbeat.ts";
 import { probeBook } from "../server/probe.ts";
 import { keepAccounts } from "../server/rotation.ts";
-import { type Limit, LIMIT, REFUSED } from "../src/mission/accounts.ts";
+import { type Limit, LIMIT, MODEL_LIMIT, REFUSED } from "../src/mission/accounts.ts";
 import type { Config, PaseoPort, PortAgent, PortTimelineItem, PortUsage } from "../src/mission/types.ts";
 
 const NOW = Date.parse("2026-12-16T09:00:00Z"), MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -301,6 +301,58 @@ test("each sentence of the installed Claude Code on a refused login puts its acc
   const lines = readFileSync(join(import.meta.dir, "fixtures", "claude-login-words.txt"), "utf8").split("\n").filter((l) => l !== "" && !l.startsWith("#")).map((l) => l.split("\t"));
   expect(lines.length).toBeGreaterThan(40);
   expect(lines.map(([, text]) => [REFUSED.test(text!) ? "refused" : "other", text])).toEqual(lines);
+});
+
+test("each sentence on a limit is the account's, one model's, or none", () => {
+  const lines = readFileSync(join(import.meta.dir, "fixtures", "limit-words.txt"), "utf8").split("\n").filter((l) => l !== "" && !l.startsWith("#")).map((l) => l.split("\t"));
+  expect(lines.length).toBeGreaterThan(30);
+  expect(lines.map(([, text]) => [[LIMIT.test(text!) ? "account" : "", MODEL_LIMIT.test(text!) ? "model" : ""].join("") || "other", text])).toEqual(lines);
+});
+
+const FABLE = "You've reached your Fable limit for this week. Switch models?", OPUS = "claude-opus-5-6";
+
+test("the limit of one model puts no account out: nobody moves, new agents may come, and who has it is said once until its error goes", async () => {
+  for (const role of ["lead", "doer"]) {
+    const t = box(99), one = t.add("one", "claude", "error", { model: "claude-fable-5-2", labels: { role, project: "p", mission: "one" } });
+    t.add("two", "claude", "running", { model: OPUS, lastUserMessageAt: iso(NOW), activeTurnId: "t1" });
+    // its own account is full: it comes to claude, which is not out
+    t.add("full", "claude-b", "running", { model: OPUS, lastUserMessageAt: iso(NOW), activeTurnId: "t2" });
+    t.fail(one, NOW, FABLE);
+    await t.run(30 * MIN);
+    const line = `accounts: ${role} one (p/one) on home stopped on the limit of its model (claude-fable-5-2), not of claude: it stays there until somebody gives it another model or writes to it after the reset`;
+    expect([role, [...new Set(t.w.did)], t.w.said.filter((l) => /limit/.test(l))]).toEqual([role, ["switch full to claude"], [line]]);
+    // it worked, and stops on it again: said again
+    t.answer(one);
+    await t.look();
+    t.fail(one, t.w.now, FABLE);
+    await t.look();
+    expect(t.w.said.filter((l) => l === line)).toHaveLength(2);
+  }
+});
+
+test("a full weekly window of one model takes the account out for agents on that model only; the account's own window for all", async () => {
+  const windows = (id: string) => [{ id: "five_hour", usedPct: 5, resetsAt: "" }, { id: "weekly", usedPct: 20, resetsAt: "" }, { id, usedPct: 100, resetsAt: iso(NOW + DAY) }];
+  for (const [id, moved] of [["weekly_model_fable", ["fable"]], ["weekly_model_claude-opus-5-6", ["opus"]], ["weekly_surface_cowork", []], ["weekly", ["fable", "opus"]]] as [string, string[]][]) {
+    const t = box();
+    t.port.usage = async () => [{ id: "claude", status: "available", error: "", windows: windows(id) }, { id: "claude-b", status: "available", error: "", windows: [{ id: "weekly", usedPct: 10, resetsAt: "" }] }];
+    t.fail(t.add("fable", "claude", "error", { model: "claude-fable-5-2" }), NOW, FABLE);
+    t.add("opus", "claude", "running", { model: OPUS, lastUserMessageAt: iso(NOW), activeTurnId: "t1" });
+    await t.look();
+    expect([id, t.w.did.map((d) => d.split(" ")[1])]).toEqual([id, moved]);
+    // who moves is not said to stand
+    expect([id, t.w.said.some((l) => l.includes("limit of its model"))]).toEqual([id, !moved.includes("fable")]);
+  }
+});
+
+test("a heartbeat whose own model is at its limit takes no account out, and is said once", async () => {
+  const t = box();
+  t.w.usage = ["claude"];
+  t.add("opus", "claude-b", "running", { model: OPUS, lastUserMessageAt: iso(NOW), activeTurnId: "t1" });
+  const hb = t.add("hb", "claude-b", "error", { cwd: "/tmp", model: "claude-haiku-5-5", mode: null, thinking: null, labels: { role: "heartbeat", account: "claude-b", owner: "me" } });
+  t.port.send = async (id: string) => { t.fail(t.w.agents.find((a) => a.id === id)!, t.w.now, "You've hit your Haiku limit"); return {}; };
+  t.fail(hb, NOW, "You've hit your Haiku limit");
+  await t.run(30 * MIN);
+  expect([t.w.did, t.w.said.filter((l) => l.includes("heartbeat's model"))]).toEqual([[], ['accounts: claude-b on home: its heartbeat\'s model is at its own limit, which says nothing of the account: name another one in "probe"']]);
 });
 
 // what the installed Claude Code (2.1.358) says to a refused request, and what other programs say of their own

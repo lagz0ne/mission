@@ -17,7 +17,7 @@ import { providerFamily } from "../shared/provider-mode.ts";
 import { createHash } from "node:crypto";
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { accountRooms, cleanTurns, LIMIT, type Limit, type Move, planMoves, planResumes, REFUSED, type Resume, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
+import { accountRooms, cleanTurns, LIMIT, type Limit, MODEL_LIMIT, type Move, planMoves, planResumes, REFUSED, type Resume, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
@@ -43,7 +43,7 @@ const limits = operation({
 const roomList = operation({
   label: "rotation.rooms",
   depends: { accountRooms },
-  run: ({ accountRooms }, { input }: { input: { usage: PortUsage[] | null; now: number; limits: Limit[]; ids?: string[] } }) => accountRooms.run({ input }),
+  run: ({ accountRooms }, { input }: { input: { usage: PortUsage[] | null; now: number; limits: Limit[]; ids?: string[]; model?: string | null } }) => accountRooms.run({ input }),
 });
 const roomy = operation({
   label: "rotation.roomy",
@@ -219,17 +219,17 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       known = out;
       if (o.waits) {
         // a fallback with room: no lead waits
-        const all = await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c) } });
         // with a strategy that allows its own harness only, a lead waits for those accounts
         const only = !unsure && c.rotationStrategy?.fallback === "same-family-only";
-        if (only || (all.length && all.every(r => r.out))) {
-          for (const a of leads) {
+        for (const a of leads) {
+          const all = await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c), model: a.model } });
+          if (only || (all.length && all.every(r => r.out))) {
             const rooms = only ? all.filter(r => providerFamily(r.id, bases) === providerFamily(a.provider ?? "", bases)) : all;
             if (!rooms.length || !rooms.every(r => r.out)) continue;
             const first = Math.min(...rooms.map(r => Date.parse(r.back)).filter(Number.isFinite));
             const { project, mission } = a.labels;
             if (!project || !mission || a.status === "closed" || a.status === "running") continue;
-            if (!rooms.some(r => r.id === a.provider) || (a.status !== "error" && !LIMIT.test(a.lastError ?? "") && !REFUSED.test(a.lastError ?? ""))) continue;
+            if (!rooms.some(r => r.id === a.provider) || (a.status !== "error" && ![LIMIT, MODEL_LIMIT, REFUSED].some((re) => re.test(a.lastError ?? "")))) continue;
             waits[`${project}/${mission}`] = Number.isFinite(first) ? first : "unknown";
           }
         }
@@ -238,6 +238,16 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       planned = unsure ? [] : (await Promise.all(sides(leads, out, not).map((s) => live.run(p.moves, { input: { usage, now: now(), bases, modes, ...s } })))).flat();
       goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out, worked: memory.worked(key) } });
     } finally { await live.close(); }
+    // the limit of one model puts no account out: who has it, with no account to go to, stands there, said once until its error goes
+    const stops = (a: PortAgent): void => {
+      const mark = "model\n" + key + "\n" + a.id;
+      if (running(a) || a.status === "closed") return;
+      if (!MODEL_LIMIT.test(a.lastError ?? "")) { left.delete(mark); return; }
+      if (left.get(mark) === a.lastError) return;
+      left.set(mark, a.lastError ?? "");
+      o.say?.(`accounts: ${a.labels.role} ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) on ${name} stopped on the limit of its model${a.model ? ` (${a.model})` : ""}, not of ${a.provider ?? "its account"}: it stays there until somebody gives it another model or writes to it after the reset`);
+    };
+    for (const a of leads) if (!planned.some((m) => m.id === a.id)) stops(a);
     const done: Move[] = [];
     // one at rest whose login was refused, with no account to go to: it stands until that login works, said once
     const stands = (a: PortAgent): boolean => {
@@ -303,7 +313,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       if (candidate(a) && ours(a) && ids.includes(a.provider!)) doers.push(a);
     }
     for (const a of agents) if (a.labels.role === "doer" && !doers.includes(a)) left.delete(key + "\n" + a.id);
-    if (!routes.length || !doers.length || !have || !usage || profiles === null) return done;
+    const stopped = (goes: (id: string) => boolean): void => { for (const a of agents) if (a.labels.role === "doer" && ours(a) && !mid.includes(a.id) && !goes(a.id)) stops(a); };
+    if (!routes.length || !doers.length || !have || !usage || profiles === null) { stopped(() => false); return done; }
     const check = await createScope({ capsules: [p] }).ready;
     try {
       const propose = async (rows: PortAgent[], reports: PortUsage[], limits: Limit[], families: Record<string,string>, listed: Record<string,string[]> | null) => {
@@ -313,6 +324,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       };
       const proposals = (await propose(doers, usage, known, bases, modes)).filter((x) => !unsure || !("to" in x));
       for (const a of doers) if (!unsure && !proposals.some((x) => x.id === a.id)) stands(a);
+      stopped((id) => proposals.some((x) => x.id === id));
       for (const proposal of proposals) {
         const a = doers.find(r => r.id === proposal.id)!;
         const current = () => {

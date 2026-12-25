@@ -64,6 +64,12 @@ test("the account with the most room, by its fullest window; the model stays", a
   expect(await picked(rot, usage)).toEqual({ provider: "claude-c/claude-opus-5-5", why: "" });
 });
 
+test("a new lead counts the weekly window of its own model, and no other model's", async () => {
+  const usage = [{ ...used("claude"), windows: [{ id: "weekly", usedPct: 10, resetsAt: at(50) }, { id: "weekly_model_opus", usedPct: 100, resetsAt: at(50) }] },
+    { ...used("claude-b"), windows: [{ id: "weekly", usedPct: 40, resetsAt: at(50) }, { id: "weekly_model_fable", usedPct: 100, resetsAt: at(50) }] }];
+  expect(await picked({ accounts: ["claude", "claude-b"], switchAt: 95 }, usage)).toEqual({ provider: "claude-b/claude-opus-5-5", why: "" });
+});
+
 test("an out account is skipped: a window at switchAt, or a sign-in the daemon refuses; one the daemon says nothing of comes after those with room", async () => {
   const usage: PortUsage[] = [used("claude", [96, at(1)]), { id: "claude-b", status: "error", error: "token expired", windows: [] }, used("claude-c", [80, at(1)])];
   expect(await picked(rot, usage)).toEqual({ provider: "claude-c/claude-opus-5-5", why: "" });

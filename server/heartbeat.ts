@@ -8,7 +8,7 @@
 // a new one. A chat a day old is archived and a new one starts, so its history stays short.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
-import { LIMIT, REFUSED } from "mission-core/accounts.ts";
+import { LIMIT, MODEL_LIMIT, REFUSED } from "mission-core/accounts.ts";
 import type { Config, PaseoPort, PortAgent } from "mission-core/types.ts";
 
 import { beatEvery } from "../shared/beat-pace.ts";
@@ -78,6 +78,12 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     // no prompt on record: no turn to judge yet (an agent's update is no turn)
     const mark = chat.lastUserMessageAt;
     if (!mark || told.get(chat.id) === mark) return null;
+    // the limit of its own model says nothing of the account
+    if (!pending(chat) && MODEL_LIMIT.test(chat.lastError ?? "")) {
+      told.set(chat.id, mark);
+      sayOnce(`accounts: ${chat.labels.account ?? "?"} on ${name}: its heartbeat's model is at its own limit, which says nothing of the account: name another one in "probe"`);
+      return null;
+    }
 
     // the probe's time is its turn's (when its prompt went), so a restart that reads an old turn, or an edit of the
     // chat, does not make it look new
