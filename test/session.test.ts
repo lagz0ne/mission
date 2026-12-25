@@ -83,7 +83,7 @@ describe("a lead's session on Mission's daemon", () => {
     expect(system).toStartWith("Plan the work. Check the result. Report to the human.\n");
     for (const line of ["\nGoal\n", "\nLead and doers\n", "Only registered Mission doers own implementation, validation, fixes and shipping.", "\nRoad\n", "\nReport\n"]) expect(system).toContain(line);
     expect(system).not.toContain("orchestration mode");
-    expect(system).toEndWith("End a turn only with one line: WAITING: human - <the pin of the question, your pick> | WAITING: jobs - <what runs>.");
+    expect(system).toEndWith("End a turn only with one line: WAITING: human - <the pin of the question, or its ask leg when no pin stands, your pick> | WAITING: jobs - <what runs>.");
   });
   test("the lead rules are the agreed text, the same in both cores, with mail lines only when mail is on", async () => {
     const v = { p: "gamma", s: "busy", dir: ROOT, hd: ROOT, id: "", wt: "/w/busy", br: "m-busy" };

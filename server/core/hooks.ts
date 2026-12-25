@@ -149,7 +149,7 @@ function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: 
     appendFileSync(join(dir, "loop-hold.log"), `${new Date(now()).toISOString()} ${String(agentId).slice(0, 7)} ${ps} ${kind} ready:${ready.join(",")}\n`);
   } catch { /* the log is not worth a failure */ }
   return `Go on. Ready on your road: ${ready.length > 4 ? `${ready.slice(0, 4).join(", ")} and ${ready.length - 4} more` : ready.join(", ")}. No doer of ${ps} runs. Review returned work or assign the next build to a registered Mission doer. If no doer is available or dispatch fails, record the blocker and ask for access. Never implement it yourself or substitute a session subagent. `
-    + "A turn ends only when nothing can move: a leg is ask (WAITING: human - <the pin of the question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). "
+    + "A turn ends only when nothing can move: a leg is ask (WAITING: human - <the pin of the question, or its ask leg when no pin stands, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). "
     + `A leg that waits on another leg: mission leg ${ps} <leg> next "<what>" --waits <leg>.`;
 }
 
@@ -185,7 +185,7 @@ function nudgeOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: (
   const parts: string[] = [];
   if (!hasRoad) parts.push(`Your mission has no road yet. Write it from the mission page and plan, from the start to the end, in order: mission leg ${ps} <leg> done|now|next|ask "<what>".`);
   else if (noRoad) parts.push(rep ? `Your report to the human has no board. Run: mission board ${L.project}.` : `Your report to the human has no road. Run: mission road ${ps}.`);
-  if (hidden) parts.push(`Legs on your road wait on the human: ${asks.join(", ")}. Your end line says WAITING: ${word}, so the human does not see it. End with: WAITING: human - <the pin of the question, your pick>, even while jobs run. A leg that does not wait on the human now: mission leg ${ps} <leg> next "<what>" [--after <leg>].`);
+  if (hidden) parts.push(`Legs on your road wait on the human: ${asks.join(", ")}. Your end line says WAITING: ${word}, so the human does not see it. End with: WAITING: human - <the pin of the question, or its ask leg when no pin stands, your pick>, even while jobs run. A leg that does not wait on the human now: mission leg ${ps} <leg> next "<what>" [--after <leg>].`);
   // not the whole report again: the human has read its news; a second copy made each miss a doubled report (leg six,
   // the human's yes 12-08: 47 of them since 12-01 in road-nudge.log)
   parts.push(!hasRoad || noRoad

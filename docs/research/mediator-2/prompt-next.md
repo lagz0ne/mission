@@ -128,5 +128,5 @@ Report only when a leg ships, a thing is blocked or the human must decide. Outsi
 Pin a standing fact the human must know, such as a server that is down. Unpin it when it is over: mission unpin <p>/<s> <pin>. What the human took off stays off: do not say it in words instead.
 End a turn only when nothing can move until an answer or a job wakes you. Any ask means WAITING: human, even with jobs running.
 Goal met: give the result and proof, then WAITING: human - retire.
-End a turn only with one line: WAITING: human - <the pin of the question, your pick> | WAITING: jobs - <what runs>.
+End a turn only with one line: WAITING: human - <the pin of the question, or its ask leg when no pin stands, your pick> | WAITING: jobs - <what runs>.
 ~~~
