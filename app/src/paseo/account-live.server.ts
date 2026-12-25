@@ -99,19 +99,28 @@ const keptFile = operation({
   run: ({ seenFile }) => seenFile.run().replace(/account-logins\.json$/, "account-book.json"),
 });
 
-/** The last list from the file; nothing when it is not there, or is from another version of this app. */
+/**
+ * The last list from the file; nothing when it is not there, or is from another version of this app. A server's rows
+ * from more than KEPT_MS away are left out, also those from ahead: the clock was wrong, so their age is not known.
+ */
 const keptLoad = operation({
   label: "paseo.accounts.live.load",
   depends: { textOf, jsonOf, keptFile },
-  run: async ({ textOf, jsonOf, keptFile }): Promise<Kept> => {
+  run: async (
+    { textOf, jsonOf, keptFile },
+    { clock }: { clock: { currentTimeMillis: () => number } },
+  ): Promise<Kept> => {
     const path = keptFile.run();
     const text = path ? await textOf.run({ input: path }) : "";
     const read = bookFile.safeParse(jsonOf.run({ input: text }));
     if (!read.success) return { home: "", servers: [], gone: [] };
 
-    const servers = read.data.servers.map((one) => ({
+    const now = clock.currentTimeMillis();
+    const near = read.data.servers.filter((one) => Math.abs(now - Date.parse(one.at)) < KEPT_MS);
+    const servers = near.map((one) => ({
       ...one,
       note: "",
+      // before every read of this process
       seq: 0,
       // the agents it had then say nothing now
       list: one.list.map((row) => ({ ...row, agents: [] })),
@@ -226,11 +235,13 @@ export const accountsLive = resource({
       /** the token logins that went, as the last whole read had them */
       gone,
       loading,
-      /** The newer of what a server said stays; an answer that comes late never undoes a newer one. */
+      /**
+       * What a server said stays until a later read of it answers; an answer that comes late never undoes that one. By
+       * the order the reads began in, never by their times: the clock may have been wrong when the list was kept.
+       */
       keep: (read: ServerRead) => {
         const was = kept.get(read.server);
-        const older = was && (was.at > read.at || (was.at === read.at && was.seq > read.seq));
-        if (!older) kept.set(read.server, read);
+        if (!was || was.seq <= read.seq) kept.set(read.server, read);
       },
       /** The read that runs now, when one does. */
       running: () => (last?.done === false ? last : undefined),

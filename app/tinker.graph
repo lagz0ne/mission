@@ -492,7 +492,7 @@ paseo.accounts.live.ask exits{value} faults{} reads{} writes{} calls{paseo.accou
 paseo.accounts.live.book exits{read} faults{} reads{} writes{} calls{paseo.accounts.book.make,paseo.accounts.live.home,paseo.accounts.live.rows} uses{paseo.accounts.live} needs{clock,given} tables{} tree{.map(?? ??) paseo.accounts.live.home ?:(paseo.accounts.live.rows) || ?: paseo.accounts.book.make} own{3} depth{3} reach{23} weight{158}
 paseo.accounts.live.file exits{value} faults{} reads{} writes{} calls{paseo.accounts.book.seenFile} uses{} needs{} tables{} tree{paseo.accounts.book.seenFile} own{0} depth{1} reach{1} weight{4}
 paseo.accounts.live.home exits{value} faults{} reads{} writes{} calls{} uses{paseo.accounts.live} needs{} tables{} tree{.find && ||} own{2} depth{1} reach{0} weight{2}
-paseo.accounts.live.load exits{value} faults{} reads{} writes{} calls{paseo.accounts.live.file,paseo.own.json,paseo.own.text} uses{} needs{await} tables{} tree{paseo.accounts.live.file ?:(paseo.own.text) paseo.own.json if .map(.map .map)} own{2} depth{2} reach{4} weight{10}
+paseo.accounts.live.load exits{value} faults{} reads{} writes{} calls{paseo.accounts.live.file,paseo.own.json,paseo.own.text} uses{} needs{await,clock,given} tables{} tree{paseo.accounts.live.file ?:(paseo.own.text) paseo.own.json if .filter .map(.map .map)} own{2} depth{2} reach{4} weight{10}
 paseo.accounts.live.once exits{value} faults{} reads{} writes{} calls{paseo.accounts.live.load} uses{paseo.accounts.live} needs{} tables{} tree{paseo.accounts.live.load .then} own{0} depth{2} reach{5} weight{10}
 paseo.accounts.live.rows exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{fn(&& ?:) .map(|| ?? ||) ?? .filter .map .map ?:(?:) .toSorted .flatMap(|| && ?: ?:)} own{14} depth{2} reach{0} weight{14}
 paseo.accounts.live.run exits{value} faults{} reads{} writes{} calls{paseo.accounts.live.ask,paseo.accounts.live.book,paseo.accounts.live.write} uses{paseo.accounts.live} needs{await,given} tables{} tree{paseo.accounts.live.ask paseo.accounts.live.book .map(??) fn .toSorted for paseo.accounts.live.write catch} own{2} depth{6} reach{59} weight{629}
@@ -1354,4 +1354,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{288} lines{68635}
+outside tests files{288} lines{68668}

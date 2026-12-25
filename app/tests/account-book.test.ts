@@ -1697,6 +1697,44 @@ test("the list is there at once after a restart, from a file only its owner read
   }
 });
 
+test("a kept list with a time ahead of the clock holds back no fresh answer, and is not written back", async () => {
+  const { one, servers, state, start } = apart();
+  const file = state + "/account-book.json";
+  const made = await start();
+  try {
+    await follow(made).end;
+  } finally {
+    await made.close();
+  }
+
+  // the clock ran a year ahead when the list was kept
+  const text = readFileSync(file, "utf8");
+  expect(text).toContain("2026-12-21T");
+  writeFileSync(file, text.replaceAll("2026-12-21T", "2027-12-21T"));
+  servers.home = one("l1", 60);
+  servers.srv_a = one("a1", 70);
+  servers.srv_b.hang = true;
+
+  const next = await start();
+  try {
+    for (const input of [{}, { fresh: true }]) {
+      const seen = follow(next, input);
+      while (seen.rows()?.[1] !== "srv_a 30") await turn();
+      next.clock.advance(5_000);
+      await seen.end;
+      // the one that did not answer has no row: how old its row is, is not known
+      expect(seen.rows()).toEqual(["home 40", "srv_a 30"]);
+    }
+    const kept = readFileSync(file, "utf8");
+    expect(JSON.parse(kept).servers.map((read: { at: string }) => read.at.slice(0, 4))).toEqual([
+      "2026",
+      "2026",
+    ]);
+  } finally {
+    await next.close();
+  }
+});
+
 test("two pages that look at the same time share one read; a read after a change is a new one", async () => {
   const { servers, start } = apart();
   const gate = gated();
