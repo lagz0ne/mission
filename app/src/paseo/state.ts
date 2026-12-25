@@ -9,11 +9,7 @@ import type {
   PluginTimelineItemProps,
   PluginWorkspacePanelProps,
 } from "@getpaseo/plugin/client";
-import type {
-  PluginClientStateSource,
-  PluginSubscribe,
-  PluginTranslationRuntime,
-} from "@getpaseo/plugin/client/host";
+import type { PluginSubscribe, PluginTranslationRuntime } from "@getpaseo/plugin/client/host";
 import type { QueryClient } from "@tanstack/react-query";
 import { lazyRouteComponent } from "@tanstack/react-router";
 import { data, tag } from "@tinkered/core";
@@ -73,8 +69,6 @@ export type Installation = {
   paseo: PluginClientContext["paseo"];
   invoke: (method: string, input: unknown) => Promise<unknown>;
   subscribe: PluginSubscribe;
-  /** Workspaces, agents and projects for the plugin's hooks: empty until the paseo-backend leg. */
-  state: PluginClientStateSource;
 };
 
 type Screen = { id: string; title: PluginText | ((params: Record<string, string>) => PluginText) };

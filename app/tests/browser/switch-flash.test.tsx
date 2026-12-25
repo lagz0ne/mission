@@ -4,7 +4,7 @@ import { commands, page as browser, userEvent } from "vite-plus/test/browser/con
 
 import type { Daemon } from "@/paseo/daemon";
 
-import genui from "./genui/client.bundle.txt?raw";
+import { genuis } from "./genui/bundles";
 import { leg, memoryStore, mission, openMission } from "./mission-screen";
 
 // Switching missions shows no flash (the human, 12-16: "switching between mission might show a flash on item, maybe
@@ -19,7 +19,8 @@ import { leg, memoryStore, mission, openMission } from "./mission-screen";
 const fence = "```";
 
 const daemon: Daemon = {
-  catalog: async () => [{ id: "genui", clientBundle: genui, clientBundleHash: "0acb71c6" }],
+  // the newest release: what each server comes to run
+  catalog: async () => genuis.slice(-1).map((genui) => ({ id: "genui", ...genui })),
   plugins: async () => [
     { id: "genui", name: "Generative UI", path: "/p/genui", enabled: true, status: "running" },
   ],
