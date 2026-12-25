@@ -1069,6 +1069,63 @@ test("one refresh reads the logins once: a profile read reads them, a fresh one 
   }
 });
 
+test("a short answer is asked for again while the profiles still read; a read that runs is not asked twice", async () => {
+  const first = () => exits({ file: process.env.TINKER_EXITS });
+  const slow = Promise.withResolvers<void>();
+  const answers: Record<string, unknown> = {
+    getDaemonConfig: { config: {} },
+    listProviderUsage: { providers: [] },
+    listHosts: { hosts: [] },
+    getLastServerInfoMessage: { serverId: "home" },
+    fetchAgents: { entries: [], pageInfo: { nextCursor: null } },
+  };
+  const call = async (method: string) => {
+    if (method !== "getProvidersSnapshot") return answers[method] ?? null;
+    await slow.promise;
+    return { entries: [] };
+  };
+  const live = await joined(fakeLink([], false, { call }).link, { first, capsules: [] });
+
+  const book: LoginBook = { kind: "read", logins: [], servers: [], note: "" };
+  // one server did not answer in time: its logins are not in this one
+  const short = { ...book, servers: [{ server: "lab", name: "Lab", note: "no answer in 5 s" }] };
+  const ask = () => live.run(readProfiles, { input: { automatic: true } });
+  const kept = () => live.resolve(loginBook);
+  let release: () => void = () => undefined;
+  loginsNow.book = short;
+  loginsNow.reads = 0;
+
+  try {
+    const one = ask();
+    await expect.poll(kept).toEqual(short);
+    // the profiles still read: the next ask joins them, and reads the logins that were not there
+    loginsNow.book = book;
+    const two = ask();
+    await expect.poll(kept).toEqual(book);
+    expect(loginsNow.reads).toBe(2);
+
+    // the logins are all there: another ask reads nothing
+    const three = ask();
+    slow.resolve();
+    await Promise.all([one, two, three]);
+    expect(loginsNow.reads).toBe(2);
+
+    // the profiles are fresh, two asks quickly after each other: the second leaves the first one's read alone
+    loginsNow.wait = () => new Promise<void>((done) => (release = done));
+    const both = [ask(), ask()];
+    await expect.poll(() => loginsNow.reads).toBe(3);
+    release();
+    await Promise.all(both);
+    expect(loginsNow.reads).toBe(3);
+  } finally {
+    slow.resolve();
+    release();
+    loginsNow.wait = async () => undefined;
+    loginsNow.reads = 0;
+    await live.close();
+  }
+});
+
 function sample(root: string, state: string): Record<string, Server> {
   const email = "ann@example.com";
   const old = state === "old";

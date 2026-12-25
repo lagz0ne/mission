@@ -39,6 +39,12 @@ const menu = () => document.querySelector<HTMLElement>('[role="menu"]:not([data-
 const items = () => [...(menu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 const words = () => items().map((one) => one.textContent);
 
+/** the options that take a tap */
+const on = () =>
+  items()
+    .filter((one) => one.getAttribute("aria-disabled") !== "true")
+    .map((one) => one.textContent);
+
 const item = (word: string) => {
   const found = items().find((one) => one.textContent === word);
   if (!found) throw Error("no option " + word);
@@ -124,7 +130,7 @@ test("a right click on an account row shows what works on it, each action with i
   }
 });
 
-test("the menu opens at once; its actions come with the accounts, and it says so when they can't be read", async () => {
+test("the menu opens at once; its actions work when the accounts are read, and it says so when they can't be read", async () => {
   const one = await openList();
   const { wait } = one.loginsNow;
 
@@ -133,18 +139,17 @@ test("the menu opens at once; its actions come with the accounts, and it says so
     const gate = Promise.withResolvers<void>();
     one.loginsNow.wait = () => gate.promise;
     await rightClick(one, "83% left");
-    await expect.poll(words).toEqual(["Open"]);
-    expect(menu()?.textContent).toContain("Loading…");
+    await expect.poll(words).toEqual(["Open", "Move work here", "Pause", "Remove", "Loading…"]);
+    expect(on()).toEqual(["Open"]);
 
     gate.resolve();
-    await expect.poll(words).toEqual(["Open", "Move work here", "Pause", "Remove"]);
+    await expect.poll(on).toEqual(["Open", "Move work here", "Pause", "Remove"]);
     expect(menu()?.textContent).not.toContain("Loading…");
     await shut();
 
     one.loginsNow.wait = () => Promise.reject(Error("out of reach"));
     await rightClick(one, "83% left");
-    await expect.poll(() => menu()?.textContent).toContain("Couldn’t read accounts.");
-    expect(words()).toEqual(["Open"]);
+    await expect.poll(on).toEqual(["Open", "Couldn’t read accounts.Try again"]);
     await shut();
   } finally {
     one.loginsNow.wait = wait;
