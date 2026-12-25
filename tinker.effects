@@ -56,6 +56,7 @@ cmd.new value writes{mission.caller,mission.names}
 cmd.new value writes{}
 cmd.news value writes{}
 cmd.note value writes{}
+cmd.pin value writes{}
 cmd.reporter value writes{}
 cmd.retire value writes{}
 cmd.road value writes{}
@@ -65,6 +66,7 @@ cmd.start value writes{}
 cmd.status value writes{}
 cmd.term value writes{}
 cmd.terms value writes{}
+cmd.unpin value writes{}
 cmd.who value writes{}
 cmd.worktree value writes{}
 codex-watch.assign value writes{}
@@ -240,6 +242,14 @@ pair.doersToRetire value writes{}
 pair.only value writes{}
 pair.pageDoer value writes{}
 pair.pageText value writes{}
+pins.card value writes{}
+pins.hold value writes{}
+pins.keep value writes{}
+pins.lines value writes{}
+pins.tidy value writes{}
+pins.why value writes{}
+pins.words value writes{}
+road.keepPrint value writes{}
 rules.takeover value writes{}
 rules.text value writes{}
 site.here value writes{}

@@ -69,6 +69,8 @@ test("the install by a terminal: the command 0755, the token file 0600 in a 0700
 });
 
 test("each lead command goes to its tool and comes back as the same words", async () => {
+  const cardFile = join(dir, "card.md");
+  writeFileSync(cardFile, "# Which color?\n");
   const cases: [string[], string[]][] = [
     [["road", "proj/remote"], ["road", "proj/remote"]],
     [["road", "proj/remote", "--all"], ["road", "proj/remote", "--all"]],
@@ -80,6 +82,13 @@ test("each lead command goes to its tool and comes back as the same words", asyn
     [["open", "--leg", "build", "proj/remote", "s1", "the work", "--check", "bun test a.test.ts", "--baseline-ok", "why"], ["open", "proj/remote", "s1", "the work", "--check", "bun test a.test.ts", "--leg", "build", "--baseline-ok", "why"]],
     [["log", "proj/remote", "s1", "started next: x"], ["log", "proj/remote", "s1", "started next: x"]],
     [["note", "proj/remote", "build", "found: it works"], ["note", "proj/remote", "build", "found: it works"]],
+    [["pin", "proj/remote"], ["pin", "proj/remote"]],
+    [["pin", "proj/remote", "color", "Which color?", "--leg", "color"], ["pin", "proj/remote", "color", "Which color?", "--leg", "color"]],
+    // the card's file is of that host: home gets its text
+    [["pin", "proj/remote", "color", "Which color?", "--card", cardFile], ["pin", "proj/remote", "color", "Which color?", "--card-text", "# Which color?\n"]],
+    // the name and the line by their place, as home takes them; --leg "" clears the leg
+    [["pin", "proj/remote", "flags", "--fresh is gone", "--leg", ""], ["pin", "proj/remote", "flags", "--fresh is gone", "--leg", ""]],
+    [["unpin", "proj/remote", "color"], ["unpin", "proj/remote", "color"]],
     [["rules", "proj/remote"], ["rules", "proj/remote"]],
     [["send", "proj/other", "hello there", "--ask"], ["send", "proj/other", "hello there", "--ask"]],
     // mission-mediator: the flags of a send (codex 12-17: a far lead's shell had no word for them)
@@ -95,6 +104,37 @@ test("each lead command goes to its tool and comes back as the same words", asyn
     expect(ran).toEqual([want]);
     expect(r.out).toBe(`ran ${want.join(" ")}\n`);
   }
+});
+
+test("a card that is too big, or no file, stops here: home is not asked", async () => {
+  ran.length = 0;
+  const big = join(dir, "big.md");
+  writeFileSync(big, "x".repeat(32769));
+  const say = async (...more: string[]) => { const r = await shim(["pin", "proj/remote", "color", "Which color?", ...more]); return [r.code, r.err]; };
+  expect(await say("--card", big)).toEqual([1, "mission: the card is 32769 bytes: at most 32768 (32 KB)\n"]);
+  expect(await say("--card", "/dev/zero")).toEqual([1, "mission: the card cannot be read: /dev/zero\n"]);
+  expect(await say("--card", dir)).toEqual([1, `mission: the card cannot be read: ${dir}\n`]);
+  expect((await say("--color", "red"))[1]).toContain("pin has no --color on this host");
+  expect((await say("--card"))[1]).toContain("--card needs a value");
+  expect((await say("more"))[1]).toContain("usage: mission pin");
+  expect(ran).toEqual([]);
+});
+
+test("the list of the pins is a read: in a check, from a shell with no id, and beside a write", async () => {
+  ran.length = 0;
+  const list = ["pin", "proj/remote"], pin = [...list, "color", "Which color?"];
+  expect((await shim(list, { MISSION_LEAD_ID: "agent-on-b", MISSION_IN_CHECK: "1" })).code).toBe(0);
+  expect((await shim(list, {}, wt)).code).toBe(0);
+  expect((await shim(pin, { MISSION_LEAD_ID: "agent-on-b", MISSION_IN_CHECK: "1" })).err).toContain("a check only reads");
+  expect((await shim(pin, {}, wt)).err).toContain("only the lead does");
+  expect(ran).toEqual([list, list]);
+  const closing = shim(["close", "proj/remote", "held", "done"]);
+  for (let i = 0; i < 100 && hold === null; i++) await Bun.sleep(20);
+  const read = await Promise.race([shim(list), Bun.sleep(10_000).then(() => null)]);
+  hold?.();
+  hold = null;
+  expect(read).toMatchObject({ code: 0, err: "" });
+  await closing;
 });
 
 test("send with --fyi and --now at once: home refuses it, nothing runs", async () => {

@@ -51,7 +51,7 @@ describe("mission mcp: the messages", () => {
   });
   test("tools/list: the agent tools, each with a schema", async () => {
     const r: any = await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, fake().run, AGENT);
-    expect(r.result.tools.map((t: any) => t.name)).toEqual(["road", "leg", "open", "log", "close", "note", "rules", "send", "doer", "term", "terms"]);
+    expect(r.result.tools.map((t: any) => t.name)).toEqual(["road", "leg", "open", "log", "close", "note", "pin", "rules", "send", "doer", "term", "terms"]);
     for (const t of r.result.tools) { expect(t.inputSchema.type).toBe("object"); for (const k of t.inputSchema.required) expect(Object.keys(t.inputSchema.properties)).toContain(k); }
   });
   test("each tool is the words of its command", async () => {
@@ -101,6 +101,19 @@ describe("mission mcp: the messages", () => {
       ["doer", "answer", m, "deny", "not on main", "--id", "abc", "--ask", "perm-1"],
     ]);
   });
+  test("pin: one tool for the list, a pin and an unpin; its card goes as text, and no text of it is read as a flag", async () => {
+    const f = fake(), say = async (a: Record<string, unknown>) => ((await handle(call("pin", { mission: "p/s", ...a }), f.run, AGENT)) as any).result.content[0].text;
+    await say({}); await say({ pin: "color", text: "Which color?" }); await say({ pin: "color", text: "Which color?", card: "--leg", leg: "color" }); await say({ pin: "color", off: true });
+    await say({ pin: "--card", text: "/etc/hostname" });
+    expect(f.calls).toEqual([["pin", "p/s"], ["pin", "p/s", "color", "Which color?"], ["pin", "p/s", "color", "Which color?", "--card-text", "--leg", "--leg", "color"], ["unpin", "p/s", "color"], ["pin", "p/s", "--card", "/etc/hostname"]]);
+    f.calls.splice(0);
+    expect(await say({ off: true })).toBe("give the pin");
+    expect(await say({ text: "x" })).toBe("give the pin");
+    expect(await say({ pin: "a" })).toBe("give the text of the pin, or off");
+    expect(await say({ pin: "a", text: "x", card: "a\0b" })).toBe("the card is no text");
+    expect(await say({ pin: "a", text: "x", card: "é".repeat(16 * 1024) + "!" })).toBe("the card is at most 32768 bytes (32 KB)");
+    expect(f.calls).toEqual([]);
+  });
   test("a tool's answer: out then err, isError on a failing exit; a missing argument runs nothing", async () => {
     const r: any = await handle(call("road", { mission: "p/s" }), fake(1, "", "mission: no such mission\n").run, AGENT);
     expect(r.result).toEqual({ content: [{ type: "text", text: "mission: no such mission" }], isError: true });
@@ -141,9 +154,11 @@ describe("mission mcp: the messages", () => {
     for (const [n, a] of [["send", { mission: "p/t", text: "hi" }], ["doer", { mission: "p/s", action: "stop" }]] as const) expect(((await handle(call(n, a), f.run, {})) as any).result.isError).toBe(true);
     await handle(call("road", { mission: "p/s" }), f.run, {});
     await handle(call("rules", { mission: "p/s" }), f.run, {});
-    expect(f.calls).toEqual([["road", "p/s"], ["rules", "p/s"]]);
+    // the list of the pins is a read
+    await handle(call("pin", { mission: "p/s" }), f.run, {});
+    expect(f.calls).toEqual([["road", "p/s"], ["rules", "p/s"], ["pin", "p/s"]]);
   });
-  test("the tools are the ones in TOOLS, no more", () => { expect(TOOLS.length).toBe(11); });
+  test("the tools are the ones in TOOLS, no more", () => { expect(TOOLS.length).toBe(12); });
 });
 
 describe("mission mcp: the framing", () => {
@@ -275,7 +290,7 @@ describe("mission mcp: the real program over stdio", () => {
     expect(code).toBe(0);
     const out = got.trim().split("\n").map((l) => JSON.parse(l));
     expect(out.map((o) => o.id)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    expect(out[1].result.tools.length).toBe(11);
+    expect(out[1].result.tools.length).toBe(12);
     expect(out[2].result).toEqual({ content: [{ type: "text", text: "ledger demo/one: open s1 (check: proxy, fails first: yes)" }], isError: false });
     expect(out[3].result.isError).toBe(false);
     const road = spawnSync(process.execPath, [main, "road", "demo/one"], { env, cwd: proj, encoding: "utf8" });

@@ -52,6 +52,8 @@ describe("the lead hooks say what the bash hooks said", () => {
       if (!built) { buildWorld(); built = true; }
       const g = GOLD[i], cfg = worldConfig(), id = c.agent ?? "";
       rmSync(LOG, { force: true });
+      // each case is a chat that showed no road yet
+      rmSync(join(ROOT, "home", ".cache", "lead-budget", "road-shown"), { recursive: true, force: true });
       let stdout = "";
       if (c.hook === "guard") stdout = guardHook(c.stdin);
       else if (c.hook === "stop") stdout = stopHook(cfg, id, c.stdin, () => NOW);

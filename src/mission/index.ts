@@ -9,8 +9,10 @@ import { cmdDoctor } from "./doctor.ts";
 import { cmdInbox } from "./inbox.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { cmdAdopt, cmdLead, cmdMigrate, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdWorktree } from "./lead-cmds.ts";
-import { cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, ladd } from "./ledger-cmds.ts";
+import { cmdLedger, cmdLeg, cmdLegShow, cmdNote, ladd } from "./ledger-cmds.ts";
+import { cmdRoad } from "./road-print.ts";
 import { cmdCard, cmdNews } from "./news-card.ts";
+import { cmdPin, cmdUnpin } from "./pins.ts";
 import { cmdRules } from "./rules.ts";
 import { cmdTerm } from "./term.ts";
 import { cmdTerms } from "./terms.ts";
@@ -26,7 +28,7 @@ const main = operation({
   label: "mission.main",
   depends: {
     caller: caller.controller, names: namesData.controller, host: host.required, cfg, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
-    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead,
+    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead, cmdPin, cmdUnpin,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
     d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}), ...(input.tool ? { tool: true } : {}) });
@@ -57,6 +59,8 @@ const main = operation({
         case "ledger": await d.cmdLedger.run({ input: a }); break;
         case "leg": if (a[0] === "show") d.cmdLegShow.run({ input: a.slice(1) }); else await d.cmdLeg.run({ input: a }); break;
         case "note": await d.cmdNote.run({ input: a }); break;
+        case "pin": await d.cmdPin.run({ input: a }); break;
+        case "unpin": await d.cmdUnpin.run({ input: a }); break;
         case "road": d.cmdRoad.run({ input: a }); break;
         case "rules": d.cmdRules.run({ input: a }); break;
         case "news": code = await d.cmdNews.run({ input: a }); break;

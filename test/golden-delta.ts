@@ -202,8 +202,9 @@ const sixed = (s: string): string => {
 /** The age of an ask on the road (" · asked 3d ago"): the bash CLI had none, so it is left out of what the new code said
  *  when the golden has none; test/six.test.ts checks the age itself, and the two roads against each other. */
 export const noAge = (s: string): string => s.replace(/ · asked \d+[mhd] ago/g, "");
-/** The Stop block asks for the road alone, not the report again (leg six, the human's yes 12-08). */
-export const stopDelta = (s: string): string => s.replace("\nYour mission rules", "\nOnly a registered Mission doer builds, validates and fixes. If dispatch fails, record the blocker and ask for access. Never take over or use session subagents.\n\nYour mission rules").replace(/Then send the report again: the output of (mission (?:road|board) [^ ]+) first, in a code block, then the news, then the end line\./g,
+/** An end line names the pin of a question, not the question (the human, 12-25, pins).
+ *  The Stop block asks for the road alone, not the report again (leg six, the human's yes 12-08). */
+export const stopDelta = (s: string): string => s.replaceAll("<question, your pick>", "<the pin of the question, or its ask leg when no pin stands, your pick>").replace("\nYour mission rules", "\nOnly a registered Mission doer builds, validates and fixes. If dispatch fails, record the blocker and ask for access. Never take over or use session subagents.\n\nYour mission rules").replace(/Then send the report again: the output of (mission (?:road|board) [^ ]+) first, in a code block, then the news, then the end line\./g,
   (all, cmd: string, at: number, whole: string) => (/has no road|has no board|no road yet/.test(whole.slice(0, at))
     ? `Then send only the output of ${cmd}, in a code block, and the end line. Do not send the report again: the human has read the news.`
     : "Then send only the end line. Do not send the report again: the human has read the news."));
