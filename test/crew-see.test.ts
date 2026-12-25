@@ -1,7 +1,7 @@
 // Who works for a mission without a place, and what status and road say of its agents (shared/crew-see.ts).
 import { expect, test } from "bun:test";
 
-import { leadsIn, type Place } from "../shared/crew.ts";
+import { farReviewer, holders, leadsIn, type Place } from "../shared/crew.ts";
 import { crewLines, cutAdopt, type Held, judged, nothingSeen, type Row, sameSeen, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
 import type { LaunchStore } from "../shared/home-launch.ts";
 
@@ -201,6 +201,16 @@ test("the reviewer: its place makes it no stray and no doer; its label or its ta
   // what it starts is the mission's too
   expect(strays([...rows, child(X, Y)], h)).toEqual([X]);
   expect([judged(rows, KEY, h, Y, []), judged(rows, KEY, held(), Y, [])]).toEqual(["reviewer", "stray"]);
+});
+
+test("the reviewer holds no doer's place, also when the page's Doer: line names it", () => {
+  const r = row(X, { metadata: { mission: { key: KEY, role: "reviewer", by: LEAD, place: true } } });
+  expect(holders([doer(D1), r, row(Y)], [doer(D1)], KEY, [X.slice(0, 8), Y.slice(0, 8)]).map((a) => a.id)).toEqual([D1, Y]);
+});
+
+test("a caller on a linked host is the reviewer by its place here; when that file does not read, all but the known doers are", () => {
+  expect([farReviewer([place(X)], [place(D1)], X), farReviewer([place(X)], [place(D1)], D1), farReviewer("gone", [place(D1)], X)]).toEqual([true, false, false]);
+  expect([farReviewer("bad", [place(D1)], X), farReviewer("bad", "bad", D1), farReviewer("bad", [place(D1)], D1)]).toEqual([true, true, false]);
 });
 
 test("the reviewer in the lines, also with its host away; a file from before it reads", () => {

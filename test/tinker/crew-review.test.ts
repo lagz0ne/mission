@@ -153,6 +153,7 @@ test("start --reviewer: the words it refuses, and the model it runs on", async (
   expect(well(await w.start("--model", "claude/other", "--effort", "low")).out).toContain("model claude/other, effort low, mode auto;");
   for (const bad of ["claude/fable", { model: "fable" }, { effort: "high" }, 5]) expect((await world(bad).start()).err).toContain("the config names no model for a reviewer");
   expect(well(await world({ model: "claude/fable" }).start()).out).toContain("model claude/fable, effort high, mode auto;");
+  expect(well(await world({ model: "claude/fable", effort: "medium", mode: "acceptEdits" }).start()).out).toContain("model claude/fable, effort medium, mode acceptEdits;");
 });
 
 test("a mission with no worktree of its own gets no reviewer, and nothing is left behind", async () => {
