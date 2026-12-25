@@ -130,6 +130,26 @@ export const lock = operation({
   },
 });
 
+/** The lock for a retire. A start on a host makes the token before its lead runs, so a retire beside it would take the
+ *  token of a lead that is being made, and call that lead gone. It says that it waits, and 5 s later that it did nothing. */
+export const retireLock = operation({
+  label: "lead.retireLock",
+  depends: { cfg, host: host.required },
+  run: async (d, { input: m }: Operation.Ctx<Mission>): Promise<() => Promise<void>> => {
+    const h = d.host.get(), dir = `${d.cfg.ledgerDir}/${m.p}`, file = `${dir}/.${m.s}.lock`, key = `${m.p}/${m.s}`;
+    h.mkdir(dir);
+
+    let free = await h.flock(file, 0);
+    if (free === "busy") {
+      h.err(`mission: another command starts, moves or messages ${key} now: retire waits for it, 5 s at most\n`);
+      free = await h.flock(file, 5);
+    }
+    if (free === "busy") throw new Die(`${key} is still being started, moved or messaged by another command. Nothing was retired. Run it again in a minute: mission retire ${key}`);
+
+    return free;
+  },
+});
+
 /** The lead id is on this machine: a ledger whose last host note names another host says so now, or no doer could start.
  *  Gives that host; "" when there was nothing to write. listed: only a list of every daemon showed it, which may name a
  *  lead of another host: it counts as here by its record on this disk, or as an agent of this machine's daemons alone. */
@@ -1450,7 +1470,7 @@ const endLedger = operation({
 /** retire <project/slug> [--accept-late-risk]: the mission is done or parked. The flag gives up a lead launch that stays unknown. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, lock, releaseLaunch, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, endLedger, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire, first },
+  depends: { cfg, retireLock, releaseLaunch, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, endLedger, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire, first },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -1459,11 +1479,12 @@ export const cmdRetire = operation({
     else { if (a[0] === undefined) throw new Die("give <project>/<slug>"); m = d.split.run({ input: a[0] }); }
     // the human's (roles-build.3): a lead leaves it to the human
     d.gate.run({ input: { m, a: { cmd: "retire" } } });
-    const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open();
-    // a first doer that is still asked for ends with its lead: no launch of it runs beside this, and its record is written
-    // only under the lock; a lead launch that nobody can speak for is settled there too
-    const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, hand)), mine = asked.there() || launch.pending() || crews.some((x) => x.there()) ? await d.lock.run({ input: m }) : null;
+    // always under the lock, taken before Paseo is read: no start, move or launch of the mission runs beside this. A first
+    // doer that is still asked for ends with its lead, and its record is written only under the lock; a lead launch that
+    // nobody can speak for is settled there too
+    const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, hand)), free = await d.retireLock.run({ input: m });
     try {
+    const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open();
     // before the leads are read, and before an archive makes one invisible: a late registration may be in that list
     const at = await launch.settle(P);
     if (at !== "free") {
@@ -1518,7 +1539,7 @@ export const cmdRetire = operation({
       went.push(x.id);
     }
     for (const x of crews) x.end();
-    if (mine !== null) asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
+    asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
     // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
     const termsEnded = await d.endOwned.run({ input: { P, owner: `${m.p}/${m.s}` } });
     // the ledger only after every lead is archived (the bash CLI wrote it first, so a failed archive left a mission the
@@ -1555,7 +1576,7 @@ export const cmdRetire = operation({
       else { h.park?.(`${m.p}/${m.s}`, x); left.push(x); }
     }
     if (left.length > 0) throw new Die(left.map((x) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not archived: that host did not answer. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${m.p}/${m.s} again when ${x.name} is back, and it archives it there (start refuses until then).`).join("\n"));
-    } finally { await mine?.(); }
+    } finally { await free(); }
   },
 });
 

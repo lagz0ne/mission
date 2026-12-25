@@ -182,6 +182,7 @@ lead.one value writes{}
 lead.placeHost value writes{}
 lead.placedLaunch value writes{}
 lead.releaseLaunch value writes{}
+lead.retireLock value writes{}
 lead.session value writes{}
 lead.spawn value writes{mission.caller,mission.names}
 lead.spawn value writes{}

@@ -1,0 +1,159 @@
+// One lead per mission, whatever fails on the way (the human, 12-17). Each test goes the whole way: what a retire or a
+// start leaves behind, then the start that would make a second lead. A made-up home daemon and a made-up host B, with the
+// real list of the hosts a command opens (server/host-start.ts hostMembers), so a host with no lead of ours is not read.
+import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+import { makeTestClock } from "@tinkered/core/testing";
+
+import { type Opener, paseoLink } from "../../cmds/link.ts";
+import { loadConfig } from "../../server/core/config.ts";
+import { tryFlock } from "../../server/core/lock.ts";
+import type { PaseoPort } from "../../server/core/port.ts";
+import { disk } from "../../server/disk.ts";
+import { hostLeads, hostMembers, type HostTerm, linkWithin, type LinkWords, reachOf, type TermOpen } from "../../server/host-start.ts";
+import { leadStateFile } from "../../server/lead-mcp.ts";
+import { leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
+import { manyPort } from "../../server/many-port.ts";
+import { hostOf } from "../../src/mission/deps.ts";
+import { mission } from "../../src/mission/index.ts";
+import type { Host } from "../../src/mission/types.ts";
+import { type FakeState, fakePort, loadState } from "../fake-paseo.ts";
+
+const NOW = Date.parse("2026-12-15T10:00:00Z"), KEY = "gamma/far";
+
+/** what a test turns: B's link that does not open, B's reads of its agents that fail, the home's schedules that fail, a
+ *  run on B that waits (atRun: it got there), and the next read of B's agents that waits (called when it gets there) */
+interface Knobs { bDown: boolean; bAgentsFail: boolean; plansFail: boolean; hold: Promise<void> | null; atRun: () => void; atRead: (() => Promise<void>) | null }
+
+async function world(worktrees = false) {
+  const dir = mkdtempSync(join(tmpdir(), "one-lead-")), proj = join(dir, "proj"), led = join(dir, "led"), origin = join(dir, "origin.git"), bRepo = join(dir, "b", "proj");
+  for (const d of [join(dir, "home", ".paseo", "agents"), join(led, "gamma"), join(dir, "b")]) mkdirSync(d, { recursive: true });
+  const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@invalid", ...a], { encoding: "utf8" });
+  spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  spawnSync("git", ["clone", "-q", origin, proj]);
+  mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
+  for (const s of ["far", "other"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
+  git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
+  spawnSync("git", ["clone", "-q", origin, bRepo]);
+  const cfgFile = join(dir, "config.json");
+  writeFileSync(cfgFile, JSON.stringify({ projects: { gamma: proj }, ledgerDir: led, reviewer: { model: "claude/fable", effort: "high", mode: "auto" }, ...(worktrees ? { worktrees: ["gamma"] } : {}), hosts: { hostb: { serverId: "srv-b", port: 4567, projects: { gamma: bRepo } } } }));
+  writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
+  const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
+  for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
+  const k: Knobs = { bDown: false, bAgentsFail: false, plansFail: false, hold: null, atRun: () => {}, atRead: null };
+  const bPort = (): PaseoPort => {
+    const p = fakePort(bState, NOW);
+    return { ...p,
+      run: async (r) => { k.atRun(); if (k.hold) await k.hold; return p.run(r); },
+      startsOnce: async () => true,
+      agents: async (v) => { const wait = k.atRead; k.atRead = null; await wait?.(); if (k.bAgentsFail) throw new Error("route closed"); return p.agents(v); } };
+  };
+  const homePort = (): PaseoPort => { const p = fakePort(homeState, NOW); return { ...p, schedules: async () => { if (k.plansFail) throw new Error("Request timed out: schedule.list"); return p.schedules(); } }; };
+  const open = (async () => { if (k.bDown) throw new Error("no route"); return { port: bPort(), close: async () => {} }; }) as unknown as NonNullable<LinkWords["open"]>;
+  // a terminal on B: the mission command and the token go there at start (made up), the git of its worktrees is real
+  const term: TermOpen = async () => ({ run: async (script, args) => {
+    if (!/\bgit\b/.test(script) || script.includes("mission-shim-ok")) return { code: 0, out: "mission-shim-ok" };
+    const g = spawnSync("sh", ["-c", script, "sh", ...args], { encoding: "utf8" });
+    return { code: g.status, out: g.stdout.split("\n").filter((l) => l !== "").join("\n") };
+  }, close: async () => {} }), hostTerm: HostTerm = (serverId) => term(serverId, "", "");
+  const cfg = { ...loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile }), cacheDir: join(dir, "cache"), configFile: cfgFile };
+  /** one command in a scope of its own, as the command line has */
+  const command = async (argv: string[], lead = ""): Promise<{ code: number; out: string }> => {
+    let out = "";
+    const missed = new Set<string>(), reach = reachOf(linkWithin(cfg, {}, led, { alone: () => true, missed, open }), missed);
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host =>
+      hostLeads({ ...disk, out: (x) => { out += x; }, say: (l) => { out += l + "\n"; }, err: (x) => { out += x; } }, led, cfgFile, reach, term, hostTerm, undefined, missed) });
+    const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => {
+      const hm = await hostMembers(cfg, {}, { ledgerDir: led, configFile: cfgFile, argv, open });
+      for (const x of hm.missed) missed.add(x);
+      return { port: manyPort(homePort(), hm.members).port, close: hm.close };
+    } }) });
+    const app = mission({ cfg, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
+    const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
+    // the lead on B calls by its token, as server/lead-mcp.ts names it
+    const code = await live.run(app.main, { input: { argv, agentId: lead, taskActor: "", cwd: dir, ...(lead === "" ? {} : { tty: false, tool: true, remote: { mission: KEY, host: "srv-b", name: "hostb" } }) } });
+    await live.close();
+    return { code, out };
+  };
+  const run = (...argv: string[]) => command(argv);
+  const store = tokenStore(leadTokensFile(led));
+  const tokens = () => ({ leads: store.has((x) => x.mission === KEY)?.agentId ?? "", parked: store.parked((x) => x.mission === KEY).map((x) => x.agentId), held: store.held((x) => x.mission === KEY).map((x) => x.agentId) });
+  const calls = (f: string, op: string) => loadState(f).calls.filter((c) => c.op === op);
+  const edit = (f: string, change: (st: FakeState) => void): void => { const st = loadState(f); change(st); writeFileSync(f, JSON.stringify(st)); };
+  /** the live leads of the mission: how many at home, how many on B */
+  const leads = () => { const of = (f: string) => loadState(f).agents.filter((a) => !a.archivedAt && a.labels.role === "lead" && a.labels.mission === "far").length; return { home: of(homeState), b: of(bState) }; };
+  const idle = (): void => { edit(bState, (st) => { for (const a of st.agents) a.status = "idle"; }); };
+  /** a lead on B at rest; gives its id */
+  const startB = async (): Promise<string> => { expect((await run("start", KEY, "--host", "hostb")).code).toBe(0); idle(); return loadState(bState).agents.at(-1)?.id ?? ""; };
+  /** the live doers and reviewers of the mission on B */
+  const crew = () => loadState(bState).agents.filter((a) => !a.archivedAt && a.labels.role !== "lead").map((a) => a.labels.role);
+  /** the next read of B's agents waits: there says that a command got to it, go lets it on */
+  const stopAtRead = () => { let go = (): void => {}, came = (): void => {}; const there = new Promise<void>((r) => { came = r; }), on = new Promise<void>((r) => { go = r; }); k.atRead = () => { came(); return on; }; return { there, go: () => { go(); } }; };
+  return { dir, proj, led, bRepo, k, run, command, crew, stopAtRead, git, store, tokens, calls, edit, leads, idle, startB, homeState, bState, end: () => rmSync(dir, { recursive: true, force: true }) };
+}
+type World = Awaited<ReturnType<typeof world>>;
+const inWorld = (f: (w: World) => Promise<void>, worktrees = false) => async (): Promise<void> => { const w = await world(worktrees); try { await f(w); } finally { w.end(); } };
+const HERE = ["start", KEY, "--host", "here"];
+
+// the lock: a start on a host makes the token before its lead runs, so a retire beside it took the token of a lead that
+// was being made, and called it gone
+test("retire beside a start on a host: it waits, says so, changes nothing, and the lead keeps its token", inWorld(async (w) => {
+  let go = (): void => {};
+  w.k.hold = new Promise<void>((r) => { go = r; });
+  const there = new Promise<void>((r) => { w.k.atRun = r; }), started = w.run("start", KEY, "--host", "hostb");
+  await there;
+  const r = await w.run("retire", KEY);
+  expect(r).toEqual({ code: 1, out: `mission: another command starts, moves or messages ${KEY} now: retire waits for it, 5 s at most\n`
+    + `mission: ${KEY} is still being started, moved or messaged by another command. Nothing was retired. Run it again in a minute: mission retire ${KEY}\n` });
+  go(); w.k.hold = null;
+  expect((await started).code).toBe(0); w.idle();
+  expect(w.tokens().leads).not.toBe("");
+  expect((await w.run(...HERE)).code).toBe(1);
+  expect(w.leads()).toEqual({ home: 0, b: 1 });
+}), 20_000);
+
+test("retire goes on when the lock comes free in its 5 s", inWorld(async (w) => {
+  await w.startB();
+  const free = await tryFlock(join(w.led, "gamma", ".far.lock"), 0);
+  if (free === "busy") throw new Error("the lock of a mission at rest is taken");
+  setTimeout(() => void free(), 700);
+  const r = await w.run("retire", KEY);
+  expect(r.code).toBe(0);
+  expect(r.out).toContain("retire waits for it, 5 s at most");
+  expect(r.out).toContain(`retired ${KEY}`);
+  expect(w.leads()).toEqual({ home: 0, b: 0 });
+}), 20_000);
+
+test("a retire with nothing beside it does not say it waits, and lets go of the lock", inWorld(async (w) => {
+  await w.startB();
+  const r = await w.run("retire", KEY);
+  expect(r.code).toBe(0);
+  expect(r.out).not.toContain("waits for it");
+  expect((await w.run(...HERE)).code).toBe(0);
+  expect(w.leads()).toEqual({ home: 1, b: 0 });
+}));
+
+// the crew: a doer or a reviewer that starts on B holds the lock before its place is on disk, so a retire that looked for
+// the place alone went on beside it, and the doer came to a mission with no lead
+for (const [hand, argv] of [["doer", ["doer", "start", KEY, "build it"]], ["reviewer", ["doer", "start", KEY, "review leg build", "--reviewer"]]] as const) {
+  test(`retire beside the start of a ${hand} on a host: it changes nothing; the next retire takes the lead and the ${hand}`, inWorld(async (w) => {
+    const lead = await w.startB(), at = w.stopAtRead(), started = w.command([...argv], lead);
+    await at.there;
+    const r = await w.run("retire", KEY);
+    at.go();
+    const s = await started;
+    expect(r.out).toContain("Nothing was retired.");
+    expect(s).toMatchObject({ code: 0 });
+    expect([w.leads(), w.crew()]).toEqual([{ home: 0, b: 1 }, [hand]]);
+    w.idle();
+    expect((await w.run("retire", KEY)).code).toBe(0);
+    expect([w.leads(), w.crew()]).toEqual([{ home: 0, b: 0 }, []]);
+    expect(existsSync(join(w.led, "gamma", hand === "doer" ? ".far.crew" : ".far.reviewer"))).toBe(false);
+  }), 20_000);
+}
