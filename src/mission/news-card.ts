@@ -147,7 +147,7 @@ export const cmdNews = operation({
         const body = l.kind === "leg" ? `road ${t.S(l.leg)} ${t.S(l.state)}: ${t.cut(t.S(l.text), 70)}`
           : l.kind === "result" ? `check ${t.S(l.stream)} ${t.S(l.res)} [${t.S(l.proof)}] at ${t.S(l.when)}`
           : l.kind === "step" ? `note: ${t.cut(t.S(l.text), 76)}`
-          : `${t.S(l.kind)} ${t.S(l.stream)}: ${t.cut(l.text == null ? "" : t.S(l.text), 70)}`;
+          : `${t.S(l.kind)} ${t.S(l.stream ?? l.pin)}: ${t.cut(l.text == null ? "" : t.S(l.text), 70)}`;
         h.say(`  ${t.S(t.sl(t.S(l.t), 11, 16))} ${body}`);
       }
       if (n > 0) h.say(`  + ${n} log lines (to read them: mission ledger ${ps} --all)`);

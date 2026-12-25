@@ -36,7 +36,7 @@ export async function cmdNews(c: Ctx, a: string[]): Promise<void> {
       const body = l.kind === "leg" ? `road ${S(l.leg)} ${S(l.state)}: ${cut(S(l.text), 70)}`
         : l.kind === "result" ? `check ${S(l.stream)} ${S(l.res)} [${S(l.proof)}] at ${S(l.when)}`
         : l.kind === "step" ? `note: ${cut(S(l.text), 76)}`
-        : `${S(l.kind)} ${S(l.stream)}: ${cut(l.text ?? "", 70)}`;
+        : `${S(l.kind)} ${S(l.stream ?? l.pin)}: ${cut(l.text ?? "", 70)}`;
       c.w(`  ${S(sl(l.t, 11, 16))} ${body}`);
     }
     if (n > 0) c.w(`  + ${n} log lines (to read them: mission ledger ${ps} --all)`);
