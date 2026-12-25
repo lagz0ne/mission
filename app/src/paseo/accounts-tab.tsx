@@ -29,7 +29,7 @@ import type {
   LoginStatus,
 } from "./account-contract";
 import { Availability, DefaultsForm, RemoteLogin } from "./account-controls";
-import { loginBook, loginFixes, type LoginFix } from "./account-logins";
+import { actLogins, loginBook, loginFixes, type LoginFix } from "./account-logins";
 import { MoveWorkButton, MoveWorkDialog } from "./account-move-dialog";
 import { RetireButtons, RetireDialog, TakeOffButton } from "./account-retire-dialog";
 import type { Profile } from "./contract";
@@ -38,6 +38,7 @@ import { DefaultsSection } from "./engines-defaults";
 import { harnessRows, readHarnesses } from "./harness";
 import { natures } from "./harnesses";
 import { OldLogin } from "./old-login";
+import { accountRows } from "./one-read";
 import { GuidedLogin } from "./pairing";
 import { profileList, readProfiles } from "./profiles";
 import { FarToken, SignIn, TokenFields } from "./sign-in";
@@ -166,6 +167,10 @@ function ReadAgain() {
 
 /** The menu: what needs you on top, where new leads go, then the logins by harness. */
 function LoginMenu({ book }: { book: LoginBook }) {
+  // a server that did not answer may have rows from before
+  const had = new Set(
+    book.logins.flatMap((login) => login.places.flatMap((one) => (one.old ? [one.server] : []))),
+  );
   // A login can be both signed out and switched off. Keep it listed while any server has it on.
   const enabled = book.logins.filter((login) => login.places.some((place) => place.enabled));
   return (
@@ -183,7 +188,8 @@ function LoginMenu({ book }: { book: LoginBook }) {
             data-server-note={one.server}
             className="px-4 py-2 text-xs text-destructive"
           >
-            {one.name}: {one.note}. Its logins do not show.
+            {one.name}: {one.note}.{" "}
+            {had.has(one.server) ? "Its logins show as they were." : "Its logins do not show."}
           </p>
         ))}
       {book.note ? (
@@ -195,34 +201,49 @@ function LoginMenu({ book }: { book: LoginBook }) {
   );
 }
 
-/** The login in the address; one not (or not yet) read says so. */
+/**
+ * The login in the address; one not (or not yet) read says so. All on it acts, so it shows with only the servers that
+ * answer; one that no server answered for says which did not.
+ */
 function LoginPage({ login }: { login: string }) {
-  const got = useData(loginBook);
-  const logins = got.kind === "read" ? got.logins : [];
-  const found =
-    logins.find((one) => one.key === login) ??
-    logins.find((one) => one.places.some((at) => at.server + "/" + at.provider === login));
+  const { opened } = useResource(accountRows);
+  const found = useData(actLogins, (book) =>
+    book.kind === "read" ? opened(book.logins, login) : undefined,
+  );
   const first = found?.places[0];
+
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       {found ? (
         // by its place: the address and the login's key change with a new token, the form in it stays
         <LoginDetail key={first ? first.server + "/" + first.provider : login} login={found} />
       ) : (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>Accounts</EmptyTitle>
-            <EmptyDescription>
-              {got.kind === "read"
-                ? "No account shows here."
-                : got.kind === "failed"
-                  ? "Could not read the accounts: " + got.error
-                  : "Loading accounts…"}
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <NoLogin login={login} />
       )}
     </div>
+  );
+}
+
+/** Why a login's page shows no login: a server that did not answer has it, none has it, or the read is not done. */
+function NoLogin({ login }: { login: string }) {
+  const { opened, silentOn } = useResource(accountRows);
+  const got = useData(loginBook);
+  const old = got.kind === "read" ? opened(got.logins, login) : undefined;
+
+  const why = () => {
+    if (got.kind === "loading") return "Loading accounts…";
+    if (got.kind === "failed") return "Could not read the accounts: " + got.error;
+
+    const silent = old && silentOn(got, old);
+    return silent ? silent + " did not answer. Read the accounts again." : "No account shows here.";
+  };
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyTitle>{old ? old.name : "Accounts"}</EmptyTitle>
+        <EmptyDescription>{why()}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   );
 }
 

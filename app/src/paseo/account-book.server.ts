@@ -820,10 +820,13 @@ export const mergeLogins = operation({
 
     return [...groups.values()].map(({ first, all }) => {
       const key = first.key;
+      // a server that did not answer says nothing of how it stands now, unless none of its servers did
+      const now = all.filter((one) => !one.place.old);
+      const said = now.length ? now : all;
       const probed = first.kind === "token" ? input.probes?.[key] : undefined;
-      const room =
+      const roomIn = (some: Placed[]) =>
         probed ??
-        all
+        some
           .map((one) => one.room)
           .filter((one) => one.source !== "none" || one.failed)
           .sort((a, b) =>
@@ -834,16 +837,24 @@ export const mergeLogins = operation({
           .at(0) ??
         first.room;
 
-      const places = all.map((one) => one.place);
       const { kind, named } = first;
       return {
         key,
         harness: first.harness,
         kind,
         name: first.name,
-        status: statusOf.run({ input: { kind, named, room, places, switchAt: input.switchAt } }),
-        room,
-        places,
+        status: statusOf.run({
+          input: {
+            kind,
+            named,
+            room: roomIn(said),
+            places: said.map((one) => one.place),
+            switchAt: input.switchAt,
+          },
+        }),
+        // the last number of the account, also when only a server that did not answer had it
+        room: roomIn(all),
+        places: all.map((one) => one.place),
       };
     });
   },

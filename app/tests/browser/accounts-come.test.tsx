@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 
 import type { Login, LoginBook, LoginsFrame } from "@/paseo/account-contract";
-import { loginBook } from "@/paseo/account-logins";
+import { loginBook, readLogins } from "@/paseo/account-logins";
 import { openRetire, retireDraft } from "@/paseo/account-retire";
 
 import { fakeLogin, openAccounts, sizes, type Accounts } from "./accounts-place";
@@ -199,6 +199,52 @@ test("Remove opened while a server is still read waits for it: its place is in t
     ]);
   } finally {
     read.end();
+    await one.close();
+  }
+});
+
+test("an account's page draws a silent server's row, with no action on it: its other server's work, and with none only Try again", async () => {
+  const home = on("home", "ann@example.com", 70);
+  const [here] = home.places;
+  const [away] = on("srv_a", "ann@example.com", 70, old).places;
+  if (!here || !away) throw Error("no place");
+  const note = "no answer in 5 s";
+  const one = await openAccounts({ book: bookOf([{ ...home, places: [here, away] }], { note }) });
+
+  const buttons = () =>
+    [...one.main().querySelectorAll("button")].map(
+      (button) => button.getAttribute("aria-label") ?? button.textContent ?? "",
+    );
+  try {
+    await one.atAccount(home.key, "ann@example.com");
+    await expect.poll(buttons).toContain("Options for Loft");
+    expect(buttons()).not.toContain("Options for Box A");
+    expect(buttons()).toEqual(expect.arrayContaining(["Pause", "Remove"]));
+    expect(one.main().textContent).toContain("Did not answer");
+
+    // now the only server it is on is silent
+    one.loginsNow.book = bookOf([{ ...home, places: [away] }], { note });
+    await one.tab.run(readLogins, { input: {} });
+    await expect.poll(buttons).toContain("Try againBox A did not answer");
+    expect(one.main().querySelector("h1")?.textContent).toBe("ann@example.com");
+    for (const word of ["Pause", "Remove", "Move work here", "Options for Box A"]) {
+      expect(buttons()).not.toContain(word);
+    }
+
+    // the tap reads every server again, and it answers. The page's own later read may take the new book before a slower
+    // tap, so both are in one turn
+    const count = one.loginsNow.asked.length;
+    const again = [...one.main().querySelectorAll("button")].find((button) =>
+      button.textContent?.startsWith("Try again"),
+    );
+    one.loginsNow.book = bookOf([on("srv_a", "ann@example.com", 70)]);
+    again?.click();
+    await expect
+      .poll(() => one.loginsNow.asked.slice(count))
+      .toContainEqual({ management: true, fresh: true });
+    await expect.poll(buttons).toContain("Options for Box A");
+    expect(buttons()).toEqual(expect.arrayContaining(["Pause", "Remove"]));
+  } finally {
     await one.close();
   }
 });

@@ -5,7 +5,7 @@ import { board } from "@/board";
 
 import { useInRolling } from "./account-book";
 import type { EnginesRead, Login, LoginBook, LoginsRead } from "./account-contract";
-import { loginBook, readLogins } from "./account-logins";
+import { actLogins, readLogins, silentPlaces } from "./account-logins";
 import { followWord, type MoveView, serverMove } from "./account-move";
 import type { Work, WorkRead } from "./account-move-contract";
 import { movesOf, picksOf, planWords, type Seen, targetsOf, wordOf } from "./account-plan";
@@ -233,13 +233,23 @@ export const routeRows = operation({
   },
 });
 
-/** Reads the work on each place (one that fails says why): the leads and chats on that profile now. */
+/**
+ * Reads the work on each place (one that fails says why): the leads and chats on that profile now. A server that did
+ * not answer the logins' read is named too: nothing is read or done there. `server`: only that one is asked about.
+ */
 const readRetire = operation({
   label: "accounts.retire.read",
-  depends: { work: bridge.api["accounts.work"] },
-  run: async ({ work }, { input: places }: { input: Login["places"] }) => {
+  depends: { work: bridge.api["accounts.work"], silentPlaces },
+  run: async (
+    { work, silentPlaces },
+    {
+      input: { key, server, places },
+    }: { input: { key: string; server: string; places: Login["places"] } },
+  ) => {
     const rows: RetireRow[] = [];
-    const notes: RetireDraft["notes"] = [];
+    const notes: RetireDraft["notes"] = silentPlaces
+      .run({ input: key })
+      .filter((one) => !server || one.server === server);
     const lost = "Connection lost. Refresh to try again.";
     for (const place of places) {
       const read = await work
@@ -286,7 +296,7 @@ const beginRetire = operation({
   label: "accounts.retire.begin",
   depends: {
     draft: retireDraft.controller,
-    book: loginBook.controller,
+    book: actLogins.controller,
     retireTarget,
     takersOf,
   },
@@ -377,7 +387,9 @@ export const openRetire = operation({
     if (target.kind === "missing" || target.kind === "stale") return target;
     if (target.own.length) return { kind: "own" } as const;
 
-    const found = await readRetire.run({ input: target.places });
+    const found = await readRetire.run({
+      input: { key: target.login.key, server: target.server, places: target.places },
+    });
     const { takers, ...now } = draft.get();
     if (now.gen !== gen) return { kind: "stale" } as const;
     const rows = routeRows.run({ input: { rows: found.rows, takers, one: "" } });
@@ -564,7 +576,7 @@ const runChanges = operation({
   label: "accounts.retire.change",
   depends: {
     draft: retireDraft.controller,
-    book: loginBook.controller,
+    book: actLogins.controller,
     changeAsk,
     oneChange,
     leaveRolling,
@@ -683,7 +695,7 @@ const readAgain = operation({
     { input: { was, places } }: { input: { was: RetireDraft; places: Login["places"] } },
   ) => {
     const old = new Map((was.rows ?? []).map((row) => [row.server + "/" + row.id, row]));
-    const found = await readRetire.run({ input: places });
+    const found = await readRetire.run({ input: { key: was.key, server: was.server, places } });
     const wanted = found.rows.map((row) => {
       const before = old.get(row.server + "/" + row.id);
       // only the human's own pick stays; one the app made is made again, and named when it differs
@@ -750,7 +762,7 @@ export const runRetire = operation({
   input: z.object({}),
   depends: {
     draft: retireDraft.controller,
-    book: loginBook.controller,
+    book: actLogins.controller,
     placesOf,
     mayRun,
     readAgain,

@@ -61,6 +61,23 @@ export function fakeBook(): LoginBook {
   };
 }
 
+/**
+ * The book after a read that one server did not answer, as the real server sends it: that server's rows stay as they
+ * were, each with its time, and its line says why.
+ */
+export const silentBook = (book: LoginBook, server: string): LoginBook => ({
+  ...book,
+  servers: book.servers.map((one) =>
+    one.server === server ? { ...one, note: "no answer in 5 s" } : one,
+  ),
+  logins: book.logins.map((login) => ({
+    ...login,
+    places: login.places.map((one) =>
+      one.server === server ? { ...one, old: login.room.at } : one,
+    ),
+  })),
+});
+
 const slugs = [
   "Orders",
   "Stock",

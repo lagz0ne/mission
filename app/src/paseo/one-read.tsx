@@ -7,7 +7,7 @@ import { useRef, type ReactNode } from "react";
 
 import { openAdd } from "./account-add";
 import type { Login, LoginRoom, LoginBook } from "./account-contract";
-import { loginBook, loginsWait, readLogins } from "./account-logins";
+import { actLogins, loginBook, loginsWait, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
 import { readEngines } from "./engines";
@@ -177,6 +177,7 @@ const item =
  * comes and goes, no action moves under the finger. A read that ended short, failed or is lost: a tap reads again.
  */
 function MenuWait({ listed }: { listed: Login }) {
+  const { silentOn } = useResource(accountRows);
   const book = useData(loginBook);
   const wait = useData(loginsWait);
   const read = useRun(readLogins);
@@ -186,13 +187,8 @@ function MenuWait({ listed }: { listed: Login }) {
     if (wait === "running" || book.kind === "loading") return "";
     if (book.kind === "failed") return "Couldn’t read accounts.";
 
-    const silent = new Set(book.servers.filter((one) => one.note).map((one) => one.server));
-    const names = listed.places
-      .filter((one) => silent.has(one.server))
-      .map((one) => one.serverName);
-    return names.length
-      ? [...new Set(names)].join(", ") + " did not answer."
-      : "This account is not there now.";
+    const silent = silentOn(book, listed);
+    return silent ? silent + " did not answer." : "This account is not there now.";
   };
   const said = why();
   return (
@@ -220,7 +216,7 @@ function MenuWait({ listed }: { listed: Login }) {
  */
 function AccountActions({ row, listed }: { row: string; listed: Login }) {
   const { opened, offers } = useResource(accountRows);
-  const book = useData(loginBook);
+  const book = useData(actLogins);
   const navigate = useNavigate();
   const move = useRun(openMove);
   const retire = useRun(openRetire);
@@ -385,6 +381,14 @@ export const accountRows = resource({
       },
       /** the login of the management book a list row opens */
       opened: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
+      /** the servers it is on that did not answer the last read, by name; "" when each did */
+      silentOn: (book: LoginBook, login: Login) => {
+        const silent = new Set(book.servers.filter((one) => one.note).map((one) => one.server));
+        const names = login.places
+          .filter((one) => silent.has(one.server))
+          .map((one) => one.serverName);
+        return [...new Set(names)].join(", ");
+      },
       /** what its page and its row's menu offer besides: move work to it, pause it, remove it (its dialog says why a server's own cannot) */
       offers: (login: Login) => {
         const move = login.status === "ready" || login.status === "low";

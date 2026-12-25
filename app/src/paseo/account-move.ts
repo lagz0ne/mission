@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import { useInRolling } from "./account-book";
 import type { Login, LoginBook, LoginStatus } from "./account-contract";
-import { loginBook, readLogins } from "./account-logins";
+import { actLogins, readLogins, silentPlaces } from "./account-logins";
 import type { AccountMoved, MoveLine, Work, WorkRead } from "./account-move-contract";
 import { bridge } from "./bridge";
 import { readTurns } from "./read-turns";
@@ -126,12 +126,12 @@ const workRows = operation({
   },
 });
 
-/** Reads the work on each server of a login (one that fails says why), as rows to pick. */
+/** Reads the work on each server of a login (one that fails, or did not answer the logins' read, says why), as rows to pick. */
 const readWork = operation({
   label: "accounts.move.read",
-  depends: { work: bridge.api["accounts.work"], workRows },
+  depends: { work: bridge.api["accounts.work"], workRows, silentPlaces },
   run: async (
-    { work, workRows },
+    { work, workRows, silentPlaces },
     { input: { login, book } }: { input: { login: Login; book: LoginBook } },
   ) => {
     // one destination for each server: its first profile there that is on (a login can have two on one server)
@@ -153,14 +153,15 @@ const readWork = operation({
           })),
       })),
     );
-    return workRows.run({ input: { reads, book } });
+    const { rows, notes } = workRows.run({ input: { reads, book } });
+    return { rows, notes: [...notes, ...silentPlaces.run({ input: login.key })] };
   },
 });
 
 /** A login of the list as it is now, with that list. */
 const moveTarget = operation({
   label: "accounts.move.target",
-  depends: { book: loginBook.controller },
+  depends: { book: actLogins.controller },
   run: ({ book }, { input: key }: { input: string }) => {
     const got = book.get();
     if (got.kind !== "read") return null;
@@ -319,7 +320,7 @@ export const serverMove = operation({
  */
 const firstInRolling = operation({
   label: "accounts.move.first",
-  depends: { book: loginBook.controller, useInRolling },
+  depends: { book: actLogins.controller, useInRolling },
   run: async ({ book, useInRolling }, { input: key }: { input: string }) => {
     const got = book.get();
     if (got.kind !== "read") return "It is not on this server, so not in rolling.";

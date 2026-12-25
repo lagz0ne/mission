@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Login, LoginStatus } from "./account-contract";
-import { loginBook } from "./account-logins";
+import { actLogins } from "./account-logins";
 import {
   followMove,
   MOVE_STEPS,
@@ -64,7 +64,7 @@ export function MoveWorkButton({ login, wide = false }: { login: Login; wide?: b
 export function MoveWorkDialog() {
   const draft = useData(moveDraft);
   const open = useRun(openMove);
-  const name = useData(loginBook, (book) =>
+  const name = useData(actLogins, (book) =>
     book.kind === "read" ? (book.logins.find((one) => one.key === draft.key)?.name ?? "") : "",
   );
   const title = "Move work to " + name;
@@ -235,14 +235,14 @@ function PickRow({ row }: { row: MoveRow }) {
 function ConfirmStep() {
   const draft = useData(moveDraft);
   const set = useRun(setMove);
-  const home = useData(loginBook, (book) =>
+  const home = useData(actLogins, (book) =>
     book.kind === "read"
       ? book.logins.some(
           (one) => one.key === draft.key && one.places.some((at) => at.server === book.home),
         )
       : false,
   );
-  const name = useData(loginBook, (book) =>
+  const name = useData(actLogins, (book) =>
     book.kind === "read" ? (book.logins.find((one) => one.key === draft.key)?.name ?? "it") : "it",
   );
 
@@ -338,7 +338,7 @@ function MoveCount() {
     moveDraft,
     (draft) => (draft.rows ?? []).filter((row) => row.ticked && !row.lead).length,
   );
-  const target = useData(loginBook, (book) => {
+  const target = useData(actLogins, (book) => {
     const login = book.kind === "read" ? book.logins.find((one) => one.key === key) : undefined;
     if (!login) return "this account";
     return (

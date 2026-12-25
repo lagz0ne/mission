@@ -1615,6 +1615,37 @@ test("an action's read has only what the servers say now, never the rows from be
   }
 });
 
+test("how an account stands goes by the servers that answered; its number stays while the one that had it is silent", async () => {
+  const { one, servers, start } = apart();
+  // one account on this server and box A
+  servers.srv_a = one("l1");
+  const made = await start();
+  try {
+    await follow(made).end;
+
+    // it is off here now, and nothing here reads its number; box A had it on, and is silent
+    servers.home = {
+      ...one("l1"),
+      entries: [{ provider: "claude", label: "Claude", enabled: false }],
+    };
+    servers.srv_a.hang = true;
+    const seen = follow(made);
+    while (!made.hung()) await turn();
+    await turn();
+    made.clock.advance(5_000);
+    await seen.end;
+    const [login] = seen.book().logins;
+    expect(login?.places.map((at) => [at.server, Boolean(at.old), at.enabled])).toEqual([
+      ["home", false, false],
+      ["srv_a", true, true],
+    ]);
+    expect(login?.status).toBe("off");
+    expect(login?.room.left).toBe(90);
+  } finally {
+    await made.close();
+  }
+});
+
 test("a server turned off, or taken off, goes from the list; one whose late answer comes shows it at the next look", async () => {
   const { one, servers, hosts, start } = apart();
   const made = await start();

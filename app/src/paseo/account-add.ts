@@ -9,7 +9,7 @@ import type {
   Login,
   LoginsRead,
 } from "./account-contract";
-import { loginBook, readLogins } from "./account-logins";
+import { actLogins, loginBook, readLogins } from "./account-logins";
 import { bridge } from "./bridge";
 import { readHarnesses } from "./harness";
 import { readProfiles } from "./profiles";
@@ -387,7 +387,7 @@ export const leadsFirst = operation({
   input: z.object({ server: z.string(), provider: z.string(), sheet: z.boolean() }),
   depends: {
     draft: addDraft.controller,
-    book: loginBook.controller,
+    book: actLogins.controller,
     place: placeOpen.controller,
   },
   run: ({ draft, book, place }, { input }) => {
@@ -640,7 +640,7 @@ export const finishAdd = operation({
   input: z.object({}),
   depends: {
     draft: addDraft.controller,
-    book: loginBook.controller,
+    book: actLogins.controller,
   },
   run: ({ draft, book }) => {
     const was = draft.get();

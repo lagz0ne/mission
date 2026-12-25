@@ -14,7 +14,7 @@ import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 import { z } from "zod/mini";
 
-import type { Login } from "@/paseo/account-contract";
+import type { Login, LoginBook } from "@/paseo/account-contract";
 import { readLogins } from "@/paseo/account-logins";
 import {
   checkRetire,
@@ -33,6 +33,7 @@ import { readProfiles } from "@/paseo/profiles";
 
 import "@/style.css";
 
+import { silentBook } from "./accounts-place";
 import { loginWorkspace } from "./login-workspace";
 import { enginesChanges, fakeLink, joined, loginsNow } from "./paseo-side";
 
@@ -135,7 +136,8 @@ async function mount() {
     ],
   };
   // hold: one agents read held until the test lets it go; slow: one switch held; broken: a switch or an archive Paseo
-  // refuses; archived: the chats archived, in order; blind: no config read after a write
+  // refuses; archived: the chats archived, in order; blind: no config read after a write; hung: lab answers no call
+  // until the test lets it go; asked: the calls lab got meanwhile
   const state: {
     held: number;
     hold?: Promise<void>;
@@ -144,7 +146,9 @@ async function mount() {
     archived: unknown[];
     blind: boolean;
     wrote: boolean;
-  } = { held: 0, broken: "", archived: [], blind: false, wrote: false };
+    hung?: Promise<void>;
+    asked: string[];
+  } = { held: 0, broken: "", archived: [], blind: false, wrote: false, asked: [] };
   loginsNow.book = {
     kind: "read",
     home: "home",
@@ -229,9 +233,17 @@ async function mount() {
     },
   };
   const fake = fakeLink([], false, {
-    call: async (method, args, server) =>
-      loginWorkspace(method, args ?? [], server) ??
-      (answers[method] ?? (() => null))(server ?? "home", args ?? []),
+    call: async (method, args, server) => {
+      if (state.hung && server === "lab") {
+        state.asked.push(method);
+        await state.hung;
+        throw new Error("no answer");
+      }
+      return (
+        loginWorkspace(method, args ?? [], server) ??
+        (answers[method] ?? (() => null))(server ?? "home", args ?? [])
+      );
+    },
   });
   const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
   const live = await joined(fake.link, {
@@ -933,6 +945,101 @@ test("an archive that fails is named and holds the change; the page says what wa
     await expect.poll(() => states("change")).toContain("home/claude-max held");
     expect(providers.home?.["claude-max"]).toBeDefined();
     await shot("account-retire-failed-390");
+  } finally {
+    await close();
+  }
+});
+
+/** The fake book after a read that lab did not answer; Far is on lab only, with the most room of all. */
+const labSilent = (book: LoginBook): LoginBook =>
+  silentBook(
+    {
+      ...book,
+      logins: [...book.logins, login("sub-far", "Far", "ready", 99, [place("lab", "claude-far")])],
+    },
+    "lab",
+  );
+
+test("a server that did not answer is named, gets nothing done and holds no other: this server's work moves and it changes", async () => {
+  await page.viewport(390, 844);
+  const { live, host, close, providers, agents, state } = await mount();
+  const hung = Promise.withResolvers<void>();
+
+  try {
+    Object.assign(
+      agents.home!.find((one) => one.id === "chat-a")!,
+      { status: "idle" },
+    );
+    loginsNow.book = labSilent(loginsNow.book);
+    await live.run(readLogins, { input: {} });
+    state.hung = hung.promise;
+
+    // the list still shows its rows, and says from when they are
+    await expect
+      .poll(() => host.querySelector("[data-server-note='lab']")?.textContent)
+      .toBe("lab: no answer in 5 s. Its logins show as they were.");
+    expect(host.querySelector("[data-login='sub-far']")).not.toBeNull();
+
+    const opened = live.run(openRetire, { input: { key: "sub-max", mode: "remove" } });
+    await expect.poll(() => live.resolve(retireDraft).rows, { timeout: 3_000 }).not.toBeNull();
+    expect(await opened).toEqual({ kind: "open", rows: 2 });
+    const draft = live.resolve(retireDraft);
+    expect(draft.rows?.map((row) => row.server + " " + row.to)).toEqual([
+      "home claude-team",
+      "home claude-team",
+    ]);
+    expect(draft.takers.map((to) => to.server + " " + to.name)).toEqual(["home Team", "home Solo"]);
+    expect(dialog()?.textContent).toContain("lab: no answer in 5 s");
+    expect(dialog()?.textContent).not.toContain("api/speed");
+    await shot("retire-silent-390");
+
+    // the one button does all of it here, and says nothing changed since
+    await click(inDialog("[data-hand-over]"));
+    await expect.poll(() => states("change")).toEqual(["home/claude-max done"]);
+    expect(states("move-line")).toEqual(["home/lead-a moved", "home/chat-a moved"]);
+    expect(Object.keys(providers.home!)).not.toContain("claude-max");
+    expect(Object.keys(providers.lab!)).toContain("claude-max");
+    expect(agents.lab!.map((one) => one.provider)).toEqual(["claude-max"]);
+    expect(state.asked).toEqual([]);
+  } finally {
+    hung.resolve();
+    await close();
+  }
+});
+
+test("an account that only a server without an answer has: its page says which, and no action opens on it", async () => {
+  await page.viewport(1440, 900);
+  const { live, host, close } = await mount();
+
+  try {
+    loginsNow.book = labSilent(loginsNow.book);
+    await live.run(readLogins, { input: {} });
+    await openLogin(host, "sub-far");
+    await expect
+      .poll(() => host.textContent)
+      .toContain("lab did not answer. Read the accounts again.");
+    expect(host.querySelector("[data-retire]")).toBeNull();
+
+    const missing = { kind: "missing" };
+    expect(await live.run(openRetire, { input: { key: "sub-far", mode: "pause" } })).toEqual(
+      missing,
+    );
+    // nor to take the account off the one server that is silent
+    const off = { key: "sub-max", mode: "takeoff", server: "lab" } as const;
+    expect(await live.run(openRetire, { input: off })).toEqual(missing);
+    expect(live.resolve(retireDraft).open).toBe(false);
+
+    // it answers again: all as before
+    loginsNow.book = {
+      ...loginsNow.book,
+      logins: loginsNow.book.logins.map((one) => ({
+        ...one,
+        places: one.places.map(({ old: _, ...at }) => at),
+      })),
+      servers: loginsNow.book.servers.map((one) => ({ ...one, note: "" })),
+    };
+    await live.run(readLogins, { input: {} });
+    expect(await live.run(openRetire, { input: off })).toMatchObject({ kind: "open" });
   } finally {
     await close();
   }

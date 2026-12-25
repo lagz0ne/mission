@@ -15,6 +15,15 @@ export const loginBook = data<LoginsRead | { kind: "loading" }>({
 });
 
 /**
+ * The logins an action goes by, of the same read: with no row of a server that did not answer it (freshLogins). The
+ * pages draw loginBook, which has those rows too, as they were.
+ */
+export const actLogins = data<LoginsRead | { kind: "loading" }>({
+  label: "accounts.logins.act",
+  initial: { kind: "loading" },
+});
+
+/**
  * The overview's logins as Accounts' list last read them: the server sends fewer than the management book, under
  * other keys (a home account as "<server>/<profile>"). An account page and More match the two by place.
  */
@@ -103,14 +112,64 @@ export const loginFixes = data<readonly { key: string; fix: LoginFix }[]>({
   initial: [],
 });
 
-/** Keeps a read of the logins, and the fix each one needs. */
+/**
+ * The logins with only what the servers said in this read: an action never goes by a row of a server that did not
+ * answer. While the read runs, the rows of the servers it still waits for are in: an action that starts then waits too.
+ */
+export const freshLogins = operation({
+  label: "accounts.logins.fresh",
+  run: (_, { input: book }: { input: LoginsRead }): LoginsRead => {
+    if (book.kind === "failed") return book;
+
+    const waits = new Set(book.reading);
+    return {
+      ...book,
+      logins: book.logins.flatMap((login) => {
+        const places = login.places.filter((one) => !one.old || waits.has(one.server));
+        return places.length ? [{ ...login, places }] : [];
+      }),
+    };
+  },
+});
+
+/** The servers a login is on that did not answer the last read, each with why: an action does nothing there. */
+export const silentPlaces = operation({
+  label: "accounts.logins.silent",
+  depends: { book: loginBook.controller, act: actLogins.controller },
+  run: ({ book, act }, { input: key }: { input: string }) => {
+    const [all, now] = [book.get(), act.get()];
+    if (all.kind !== "read" || now.kind !== "read") return [];
+
+    const on = (logins: readonly Login[]) =>
+      new Set(logins.find((one) => one.key === key)?.places.map((one) => one.server));
+    const answered = on(now.logins);
+    const silent = [...on(all.logins)].filter((one) => !answered.has(one));
+    return all.servers
+      .filter((one) => silent.includes(one.server))
+      .map(({ server, name, note }) => ({ server, name, why: note }));
+  },
+});
+
+/** Keeps a read of the logins: all to show, the ones an action goes by, and the fix each of those needs. */
 export const keepLogins = operation({
   label: "accounts.logins.keep",
-  depends: { book: loginBook.controller, fixes: loginFixes.controller, signedOutFix, uncheckedFix },
-  run: ({ book, fixes, signedOutFix, uncheckedFix }, { input }: { input: LoginsRead }) => {
+  depends: {
+    book: loginBook.controller,
+    act: actLogins.controller,
+    fixes: loginFixes.controller,
+    freshLogins,
+    signedOutFix,
+    uncheckedFix,
+  },
+  run: (
+    { book, act, fixes, freshLogins, signedOutFix, uncheckedFix },
+    { input }: { input: LoginsRead },
+  ) => {
+    const fresh = freshLogins.run({ input });
     book.set(input);
+    act.set(fresh);
 
-    const logins = input.kind === "read" ? input.logins : [];
+    const logins = fresh.kind === "read" ? fresh.logins : [];
     fixes.set(
       logins.flatMap((login) => {
         const fix = signedOutFix.run({ input: login }) ?? uncheckedFix.run({ input: login });
@@ -143,21 +202,6 @@ const followBook = operation({
       return lost;
     }
   },
-});
-
-/** The logins with only what the servers said in this read: an action never goes by a row from before. */
-export const freshLogins = operation({
-  label: "accounts.logins.fresh",
-  run: (_, { input: book }: { input: LoginsRead }): LoginsRead =>
-    book.kind === "failed"
-      ? book
-      : {
-          ...book,
-          logins: book.logins.flatMap((login) => {
-            const places = login.places.filter((one) => !one.old);
-            return places.length ? [{ ...login, places }] : [];
-          }),
-        },
 });
 
 /**
@@ -213,7 +257,6 @@ export const readLogins = operation({
     return freshLogins.run({ input: answer });
   },
 });
-
 
 /** Reads the logins once more while something may change: not while a read runs, for its answer would be dropped. */
 export const watchLogins = operation({

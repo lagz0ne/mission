@@ -80,11 +80,12 @@ accounts.logins.follow failed writes{}
 accounts.logins.follow read writes{}
 accounts.logins.fresh failed writes{}
 accounts.logins.fresh read writes{}
-accounts.logins.keep value writes{accounts.fixes,accounts.logins}
-accounts.logins.read failed writes{accounts.fixes,accounts.logins,accounts.logins.wait}
-accounts.logins.read read writes{accounts.fixes,accounts.logins,accounts.logins.wait}
+accounts.logins.keep value writes{accounts.fixes,accounts.logins,accounts.logins.act}
+accounts.logins.read failed writes{accounts.fixes,accounts.logins,accounts.logins.act,accounts.logins.wait}
+accounts.logins.read read writes{accounts.fixes,accounts.logins,accounts.logins.act,accounts.logins.wait}
 accounts.logins.read read writes{accounts.logins.wait}
 accounts.logins.read read writes{accounts.overview,accounts.overview.reads}
+accounts.logins.silent value writes{}
 accounts.migrate value writes{}
 accounts.move failed writes{}
 accounts.move moved writes{}
@@ -400,6 +401,7 @@ paseo.accounts.follow value writes{}
 paseo.accounts.live.ask value writes{}
 paseo.accounts.live.book read writes{}
 paseo.accounts.live.file value writes{}
+paseo.accounts.live.home value writes{}
 paseo.accounts.live.load value writes{}
 paseo.accounts.live.once value writes{}
 paseo.accounts.live.rows value writes{}
@@ -532,8 +534,8 @@ paseo.plugins.sync unreachable writes{paseo.plugins.approved,paseo.reach}
 paseo.profiles.checks value writes{}
 paseo.profiles.home value writes{}
 paseo.profiles.hosts value writes{}
-paseo.profiles.load read writes{accounts.fixes,accounts.logins,accounts.logins.wait,accounts.old.book,paseo.profiles}
-paseo.profiles.load read writes{accounts.fixes,accounts.logins,accounts.logins.wait}
+paseo.profiles.load read writes{accounts.fixes,accounts.logins,accounts.logins.act,accounts.logins.wait,accounts.old.book,paseo.profiles}
+paseo.profiles.load read writes{accounts.fixes,accounts.logins,accounts.logins.act,accounts.logins.wait}
 paseo.profiles.load read writes{}
 paseo.profiles.one value writes{}
 paseo.profiles.place place writes{}
