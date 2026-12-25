@@ -170,7 +170,9 @@ export interface PaseoPort {
 /** One account's usage: "available", or why not (error: its words); each window, how full (null: not said), and when it
  *  resets ("": not said). */
 /** One item of an agent's timeline: its kind (assistant_message, tool_call, compaction, ...) and when it came. */
-export interface PortTimelineItem { type: string; at: string }
+export interface PortTimelineItem { type: string; at: string;
+  /** the daemon's own word on a turn that failed ("[System Error] …"), which it keeps as a message of the model */
+  error?: true }
 export interface PortUsage { id: string; status: string; error: string; windows: { id: string; usedPct: number | null; resetsAt: string }[] }
 
 /** A call to Paseo that failed. The message is what the paseo CLI prints after "Error: ". */

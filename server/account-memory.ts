@@ -3,8 +3,10 @@
 // that neither moves an agent the other just moved, and neither sends one to an account the other saw run out.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
-import { LIMIT, type Limit } from "mission-core/accounts.ts";
+import { LIMIT, type Limit, REFUSED, REFUSED_MS, REFUSED_NEW_MS } from "mission-core/accounts.ts";
 import type { PaseoPort, PortAgent } from "mission-core/types.ts";
+
+import { BEAT_DAY_MS } from "../shared/beat-pace.ts";
 
 /** A move asked for is not asked again while the agent is still on the account it was asked to leave (the switch waits for
  *  the turn's end; a second ask sends its prompt twice), for this long at most: Paseo may have dropped it. As long, an
@@ -15,8 +17,16 @@ export const TOLD_MS = 10 * 60_000;
 /** A switch starts at once when no turn runs: one that waits longer than this did not start. */
 export const START_MS = 2 * 60_000;
 
+/** One told to go on after a refused login, and refused again, is told no more for this long: the refusal may be its own. */
+export const GO_ON_MS = 60 * 60_000;
+/** Refused again after so many words to go on, with no turn of its own that ended well between them, it is told no more. */
+export const GO_ONS = 3;
+
 /** The longest usage window there is: a limit read from the file holds no longer than this after it was found. */
 export const LONGEST_MS = 7 * 24 * 3_600_000;
+
+/** What marks the word on a refused login in the names already said. */
+const REFUSAL = "\nrefused";
 
 export type Keeper = "rotation" | "Codex watch";
 /** Why a move is not sent that needs no word: it is on its way. */
@@ -25,15 +35,30 @@ export const ON_ITS_WAY: readonly string[] = ["its move is asked already", "its 
 /** What a keeper reads of an agent to move it. */
 type Moved = Pick<PortAgent, "id" | "provider" | "status" | "lastError" | "updatedAt">;
 
+/** An account that a reading shows with room, or where a turn worked (turn): when. */
+export interface Good { id: string; at: number; turn?: boolean }
+
 export interface AccountMemory {
   /** Keeps the limits just found of these accounts of a host until their reset; gives those that still hold, also the
    *  ones found at an earlier look or by the other keeper (the agent moved away and its error went). fresh: an account
    *  out whose limit no fresh was told yet, also one the other keeper saw first. good: the accounts a reading or a
    *  heartbeat shows with room, and when: a limit an earlier controller left in the file goes on one that is TOLD_MS newer
-   *  than it (a restart cleared it before there was a file; a reading can lag a little), and back hears it. */
-  limits(host: string, found: Limit[], ids: string[], fresh?: (l: Limit) => void, good?: { id: string; at: number }[], back?: (id: string) => void): Limit[];
+   *  than it (a restart cleared it before there was a file; a reading can lag a little), and back hears it. One whose
+   *  reset its error stated holds until then, whatever a reading shows. A refused login holds until a turn (turn) that
+   *  came later worked there: no reading and no time tells that. week: hears once that one was refused for REFUSED_MS. */
+  limits(host: string, found: Limit[], ids: string[], fresh?: (l: Limit) => void, good?: Good[], back?: (id: string, refused: boolean) => void, week?: (id: string) => void): Limit[];
+  /** What the agents' errors say that the memory does not know yet: a refusal that is known, or over, is left out (its
+   *  agent stands with the error all the same). One that is new gets the time of the error in its agent's timeline: the
+   *  agent's last change may be a later one (a title, a label). One that does not read keeps the last change, and is left
+   *  out when its prompt is older than REFUSED_NEW_MS: only that time says that a long turn failed now. */
+  news(host: string, port: Pick<PaseoPort, "timeline">, found: Limit[]): Promise<Limit[]>;
+  /** The accounts of a host whose login was refused, and when. */
+  refused(host: string): { id: string; at: number }[];
+  /** The accounts of a host whose login works again after it was refused, and when the turn that showed it came. */
+  worked(host: string): { id: string; at: number }[];
   /** What the other keeper did with an agent. why: this keeper leaves it where it is; "": it may move it. not: the
-   *  accounts the other took it off, where it does not go back. */
+   *  accounts the other took it off, where it does not go back; and for one whose login is refused where it is, those it
+   *  was refused on before. */
   held(by: Keeper, host: string, a: Moved): { why: string; not: string[] };
   /** Sends a move to an account, once: right before it the agent is read again. Gives "" when it was sent, or why it was
    *  not: the agent is gone, is on another provider than planned, a move of it is under way, queued or asked before, or
@@ -42,18 +67,35 @@ export interface AccountMemory {
    *  with no turn running. */
   move(by: Keeper, host: string, port: Pick<PaseoPort, "agents" | "switching">, planned: Moved, to: string, send: () => Promise<void>, idle?: boolean): Promise<string>;
   /** Tells an agent to go on, unless it was told, or asked to move, less than TOLD_MS ago. Gives whether it was sent. */
-  tell(by: Keeper, host: string, id: string, send: () => Promise<unknown>): Promise<boolean>;
+  /** once: what the word is of (a time): the same is not sent again, over a restart neither; one that fails is sent again.
+   *  Another is not sent within GO_ON_MS of the last: held hears until when; nor after GO_ONS of them: null. */
+  tell(by: Keeper, host: string, id: string, send: () => Promise<unknown>, once?: number, held?: (until: number | null) => void): Promise<boolean>;
+  /** The agents whose last turn ended well, and when its prompt came: after a word to go on, its words count from none. */
+  fine(host: string, turns: { agent: string; at: number }[]): void;
 }
 
 /** One move a keeper asked for. failed: its call failed, or never ended (the controller stopped in it), but the daemon may
- *  have it all the same. seen: the agent's own last change then, by its host's clock. */
-interface Ask { by: Keeper; from: string; to: string; at: number; failed: boolean; seen: string }
+ *  have it all the same. seen: the agent's own last change then, by its host's clock. refused: it left
+ *  as its login was refused there. */
+interface Ask { by: Keeper; from: string; to: string; at: number; failed: boolean; seen: string; refused?: true }
 
-/** One account that is out: until when, and when that was found. */
-interface Out { until: number; at: number }
+/** One account that is out: until when, and when that was found. stated: the latest reset an error stated. */
+interface Out { until: number; at: number; stated?: number }
+
+/** A refused login: when, and when the last prompt it failed came. On one that worked again: when that was, and the last
+ *  prompt of the refusal it ended: its agents stand with the error, and their last change moves on. Both by the host's
+ *  clock. here: when it was kept, by this controller's. week: that it was refused for REFUSED_MS was said. */
+interface Told { at: number; asked: number; here: number; week?: true }
+/** An agent told to go on after a refused login: of which turn that worked (its host's clock), when it was told, and how
+ *  often with no turn of its own that ended well since. */
+interface Went { of: number; at: number; n: number }
 
 /** What the memory keeps over a restart of the controller: no text of an agent, no secret. */
-interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[]; asks: [string, Ask[]][]; told: [string, { by: Keeper; at: number }][] }
+interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[]; asks: [string, Ask[]][]; told: [string, { by: Keeper; at: number }][];
+  /** the refused logins, and the last turn that worked on an account that was refused, by host and account */
+  refused?: [string, Told][]; worked?: [string, Told][];
+  /** the agents told to go on after a refused login */
+  went?: [string, Went][] }
 export interface MemoryStore { read(): unknown; write(kept: Kept): void }
 
 /** The memory's file, written whole each time. One that is not there or does not read is an empty memory. */
@@ -74,8 +116,17 @@ const keeperOf = (v: unknown): Keeper | null => (v === "rotation" || v === "Code
 const askOf = (v: unknown): Ask[] => {
   const by = keeperOf(get(v, "by")), from = get(v, "from"), to = get(v, "to"), at = get(v, "at"), seen = get(v, "seen");
   return by && typeof from === "string" && typeof to === "string" && typeof at === "number"
-    ? [{ by, from, to, at, failed: get(v, "failed") !== false, seen: typeof seen === "string" ? seen : "" }] : [];
+    ? [{ by, from, to, at, failed: get(v, "failed") !== false, seen: typeof seen === "string" ? seen : "", ...(get(v, "refused") === true ? { refused: true as const } : {}) }] : [];
 };
+
+/** The word on a login that was refused for REFUSED_MS: how it goes on, and which leads and doers stand and wait for it.
+ *  A heartbeat chat there with a prompt in the last two days asks it; with none, only a person's message does. */
+export function weekLine(id: string, name: string, agents: readonly PortAgent[], now: number): string {
+  const asked = agents.some((a) => a.labels.role === "heartbeat" && a.labels.account === id && now - Date.parse(a.lastUserMessageAt ?? "") < 2 * 86_400_000);
+  const wait = agents.filter((a) => (a.labels.role === "lead" || a.labels.role === "doer") && account(a.provider) === id && a.status !== "closed" && !running(a) && REFUSED.test(a.lastError ?? ""))
+    .map((a) => `${a.labels.role} ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"})`);
+  return `${id} on ${name}: its login is refused for ${REFUSED_MS / 86_400_000} days: it stays out until a turn works there, and ${asked ? "is asked once a day" : "nothing asks it: after a new sign-in, send one message to an agent on it"}. ${wait.length > 0 ? `Still waiting for it: ${wait.join(", ")}` : "No lead or doer waits for it"}`;
+}
 
 const account = (provider: string | undefined): string => (provider ?? "").split("/")[0] ?? "";
 const running = (a: Pick<PortAgent, "status">): boolean => a.status === "running" || a.status === "initializing";
@@ -93,6 +144,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const asks = new Map<string, Ask[]>();
   const told = new Map<string, { by: Keeper; at: number }>();
   const moving = new Set<string>();
+  const refusals = new Map<string, Told>(), worked = new Map<string, Told>(), went = new Map<string, Went>();
   const keyOf = (host: string, id: string): string => host + "\n" + id;
   const kept = store?.read();
   if (get(kept, "version") === 1) {
@@ -102,8 +154,18 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       const until = get(o, "until"), at = get(o, "at");
       if (typeof until !== "number" || !past(at)) return [];
       old.add(keyOf(host, id));
-      return [[id, { until: Math.min(until, at + LONGEST_MS), at }]];
+      const stated = get(o, "stated"), most = at + LONGEST_MS;
+      return [[id, { until: Math.min(until, most), at, ...(typeof stated === "number" ? { stated: Math.min(stated, most) } : {}) }]];
     })));
+    for (const [name, map] of [["refused", refusals], ["worked", worked]] as const) for (const [key, r] of pairs(get(kept, name))) {
+      const at = get(r, "at"), asked = get(r, "asked"), here = get(r, "here");
+      // the host's clock may be ahead of this one: only this controller's own time says that the file is of now
+      if (typeof at === "number" && past(here)) map.set(key, { at, asked: typeof asked === "number" ? asked : 0, here, ...(get(r, "week") === true ? { week: true as const } : {}) });
+    }
+    for (const [key, w] of pairs(get(kept, "went"))) {
+      const of = get(w, "of"), at = get(w, "at"), n = get(w, "n");
+      if (typeof of === "number" && past(at)) went.set(key, { of, at, n: typeof n === "number" ? n : 1 });
+    }
     const names = get(kept, "known");
     for (const k of Array.isArray(names) ? names : []) if (typeof k === "string") known.add(k);
     for (const [key, list] of pairs(get(kept, "asks"))) asks.set(key, (Array.isArray(list) ? list : []).flatMap(askOf).filter((x) => past(x.at)));
@@ -117,7 +179,9 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     if (!store) return;
     for (const key of [...asks.keys()]) asked(key);
     for (const [key, word] of told) if (now() - word.at >= TOLD_MS) told.delete(key);
-    const all: Kept = { version: 1, outs: [...outs].filter(([, m]) => m.size > 0).map(([h, m]) => [h, [...m]]), known: [...known], asks: [...asks], told: [...told] };
+    for (const [key, w] of went) if (w.n < GO_ONS && w.at + REFUSED_MS <= now()) went.delete(key);
+    const all: Kept = { version: 1, outs: [...outs].filter(([, m]) => m.size > 0).map(([h, m]) => [h, [...m]]), known: [...known], asks: [...asks], told: [...told],
+      ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}) };
     const text = JSON.stringify(all);
     if (text === wrote) return;
     try { store.write(all); wrote = text; unsaid = true; }
@@ -133,33 +197,98 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   };
   const held = (by: Keeper, host: string, a: Moved): { why: string; not: string[] } => {
     const key = keyOf(host, a.id), here = account(a.provider), all = asked(key);
-    const not = all.filter((x) => x.by !== by && x.from !== here).map((x) => x.from);
+    const refusedHere = REFUSED.test(a.lastError ?? "");
+    // refused on one account after another: the refusal may be the agent's own, so it does not go round
+    const not = all.filter((x) => x.from !== here && (x.by !== by || (refusedHere && x.refused))).map((x) => x.from);
     const word = told.get(key);
     if (word && word.by !== by && now() - word.at < TOLD_MS) return { why: `the ${word.by} told it to go on at ${minute(word.at)}`, not };
     const put = all.findLast((x) => x.to === here);
+    // as a doer (server/doer-heal.ts): two accounts that refuse at once do not send it on at each look
+    if (put?.by === by && put.refused && refusedHere && now() - put.at < TOLD_MS) return { why: `it moved to ${here} at ${minute(put.at)}: no second move before ${minute(put.at + TOLD_MS)}`, not };
     if (!put || put.by === by) return { why: "", not };
     // a turn that failed there since says the account does not carry it: it may go on to another. Both times are the
     // agent's own, by its host's clock: this controller's may be ahead of it or behind
     const at = Date.parse(a.updatedAt ?? "");
-    const failed = (a.status === "error" || LIMIT.test(a.lastError ?? "")) && Number.isFinite(at) && !(at <= Date.parse(put.seen));
+    const failed = (a.status === "error" || LIMIT.test(a.lastError ?? "") || REFUSED.test(a.lastError ?? "")) && Number.isFinite(at) && !(at <= Date.parse(put.seen));
     return { why: failed ? "" : `the ${put.by} moved it to ${here} at ${minute(put.at)}: it stays there for ${ASKED_MS / 3_600_000} h`, not };
   };
+  const ofHost = (map: Map<string, Told>, host: string): { id: string; at: number }[] => [...map].flatMap(([key, { at }]) => (key.startsWith(host + "\n") ? [{ id: key.slice(host.length + 1), at }] : []));
+  // whether a refusal is known, or over: its agent keeps the error, and its last change moves on
+  const heard = (host: string, l: Limit): boolean => {
+    const key = keyOf(host, l.id), was = refusals.get(key), well = worked.get(key), asked = l.asked ?? 0;
+    const of = (t: Told | undefined): boolean => t !== undefined && ((l.refused ?? 0) <= t.at || (asked > 0 && asked <= t.asked));
+    return was ? of(was) && asked <= was.asked : of(well);
+  };
+  const refused = (host: string): { id: string; at: number }[] => ofHost(refusals, host);
+  // when the error of an agent's prompt came, by its timeline: read once
+  const dates = new Map<string, { asked: number; at: number }>();
   return {
-    limits: (host, found, ids, fresh, good, back) => {
+    news: async (host, port, found) => (await Promise.all(found.map(async (l): Promise<Limit[]> => {
+      if (l.refused === undefined) return [l];
+      if (heard(host, l)) return [];
+      if (!l.agent || !l.asked) return [l];
+      const key = keyOf(host, l.agent), known = dates.get(key), asked = l.asked;
+      let at = known?.asked === asked ? known.at : 0;
+      if (at === 0) {
+        const items = await port.timeline?.(l.agent, 8).catch(() => null);
+        at = Math.max(0, ...(items ?? []).filter((i) => i.error).map((i) => Date.parse(i.at)).filter((t) => t >= asked));
+        if (at > 0) dates.set(key, { asked, at });
+      }
+      if (asked + REFUSED_NEW_MS <= now() && !(at + REFUSED_NEW_MS > now())) return [];
+      if (!(at > 0 && at < l.refused)) return [l];
+      const dated = { ...l, refused: at, until: at + REFUSED_MS };
+      return heard(host, dated) ? [] : [dated];
+    }))).flat(),
+    refused,
+    worked: (host) => ofHost(worked, host).filter((w) => !refusals.has(keyOf(host, w.id))),
+    limits: (host, found, ids, fresh, good, back, week) => {
       const have = outs.get(host) ?? new Map<string, Out>();
       outs.set(host, have);
       for (const l of found) {
         if (!ids.includes(l.id) || l.until <= now()) continue;
-        old.delete(keyOf(host, l.id));
-        if (l.until > (have.get(l.id)?.until ?? 0)) have.set(l.id, { until: l.until, at: now() });
+        const key = keyOf(host, l.id);
+        // an agent that stands keeps its error, also when the account works again
+        if (l.refused !== undefined) {
+          if (heard(host, l)) continue;
+          const was = refusals.get(key), asked = Math.max(l.asked ?? 0, was?.asked ?? 0, worked.get(key)?.asked ?? 0);
+          // a heartbeat that fails again tells nothing new: the refusal's week goes on from the last turn of work
+          refusals.set(key, was && l.beat ? { ...was, asked } : { at: Math.max(l.refused, was?.at ?? 0), asked, here: now() });
+          continue;
+        }
+        old.delete(key);
+        const was = have.get(l.id), stated = l.stated ? Math.max(was?.stated ?? 0, l.until) : was?.stated;
+        if (!was || l.until > was.until) have.set(l.id, { until: l.until, at: now(), ...(stated ? { stated } : {}) });
+        else if (stated !== was.stated) have.set(l.id, { ...was, stated });
+      }
+      for (const g of good ?? []) {
+        const key = keyOf(host, g.id);
+        const was = refusals.get(key);
+        if (!g.turn || !was || g.at <= was.at) continue;
+        refusals.delete(key); worked.set(key, { at: g.at, asked: was.asked, here: now() });
+        // one that nobody heard of needs no word
+        if (known.delete(key + REFUSAL)) back?.(g.id, true);
+      }
+      for (const [key, { at }] of worked) if (at + REFUSED_MS <= now()) worked.delete(key);
+      // no time ends a refusal: only a sign-in does, which a turn there shows. It is asked seldom from then on (shared/beat-pace.ts)
+      for (const { id, at } of refused(host)) {
+        const key = keyOf(host, id), was = refusals.get(key);
+        if (was && !was.week && ids.includes(id) && at + REFUSED_MS <= now()) { refusals.set(key, { ...was, week: true }); week?.(id); }
       }
       const drop = (id: string): void => { have.delete(id); known.delete(keyOf(host, id)); old.delete(keyOf(host, id)); };
       for (const [id, x] of have) {
         if (x.until <= now()) drop(id);
-        else if (old.has(keyOf(host, id)) && good?.some((g) => g.id === id && g.at >= x.at + TOLD_MS)) { drop(id); back?.(id); }
+        else if (old.has(keyOf(host, id)) && good?.some((g) => g.id === id && g.at >= x.at + TOLD_MS)) {
+          // what the error stated holds; a longer guess goes
+          if (x.stated && x.stated > now()) { if (x.until > x.stated) have.set(id, { ...x, until: x.stated }); }
+          else { drop(id); back?.(id, false); }
+        }
       }
-      const live = [...have].filter(([id]) => ids.includes(id)).map(([id, x]) => ({ id, until: x.until }));
-      if (fresh) for (const l of live) if (!known.has(keyOf(host, l.id))) { known.add(keyOf(host, l.id)); fresh(l); }
+      const live: Limit[] = [...have].filter(([id]) => ids.includes(id)).map(([id, x]) => ({ id, until: x.until }));
+      for (const r of refused(host)) if (ids.includes(r.id)) live.push({ id: r.id, until: Math.max(r.at + REFUSED_MS, now() + BEAT_DAY_MS), why: "login refused", refused: r.at });
+      if (fresh) for (const l of live) {
+        const key = keyOf(host, l.id) + (l.refused === undefined ? "" : REFUSAL);
+        if (!known.has(key)) { known.add(key); fresh(l); }
+      }
       keep();
       return live;
     },
@@ -186,8 +315,8 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         if (idle && running(a)) return "a turn runs again";
         const { why, not } = held(by, host, a);
         if (why !== "") return why;
-        if (not.includes(goal)) return `the other keeper took it off ${goal} less than ${ASKED_MS / 3_600_000} h ago`;
-        const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: a.updatedAt ?? "" };
+        if (not.includes(goal)) return asked(key).some((x) => x.by === by && x.refused && x.from === goal) ? `its login was refused on ${goal} less than ${ASKED_MS / 3_600_000} h ago` : `the other keeper took it off ${goal} less than ${ASKED_MS / 3_600_000} h ago`;
+        const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: a.updatedAt ?? "", ...(REFUSED.test(a.lastError ?? "") ? { refused: true as const } : {}) };
         asks.set(key, [...asked(key), ask]);
         // kept before the call: a controller that stops in it knows the move as one that may have come
         keep();
@@ -197,14 +326,25 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         return "";
       } finally { moving.delete(key); }
     },
-    tell: async (by, host, id, send) => {
+    tell: async (by, host, id, send, once, held) => {
       const key = keyOf(host, id), at = Math.max(asked(key).at(-1)?.at ?? 0, told.get(key)?.at ?? 0);
-      if (moving.has(key) || now() - at < TOLD_MS) return false;
+      if (moving.has(key) || now() - at < TOLD_MS || (once !== undefined && went.get(key)?.of === once)) return false;
+      const last = went.get(key), until = (last?.at ?? -Infinity) + GO_ON_MS;
+      if (once !== undefined && last && last.n >= GO_ONS) { held?.(null); return false; }
+      if (once !== undefined && now() < until) { held?.(until); return false; }
       // before the call: one that fails may have come all the same
       told.set(key, { by, at: now() });
       keep();
       await send();
+      if (once !== undefined) { went.set(key, { of: once, at: now(), n: (last?.n ?? 0) + 1 }); keep(); }
       return true;
+    },
+    fine: (host, turns) => {
+      for (const t of turns) {
+        const key = keyOf(host, t.agent), w = went.get(key);
+        // both by the host's clock: the turn it was told of came before the word
+        if (w && w.n > 0 && t.at > w.of) went.set(key, { ...w, n: 0 });
+      }
     },
   };
 }

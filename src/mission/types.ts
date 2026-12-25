@@ -259,7 +259,9 @@ export type CompactFamily = "claude" | "codex";
  *  every idle agent of those harnesses, not only Mission's leads */
 export interface Compact { claude?: CompactWindow; codex?: CompactWindow; skipLabels: string[]; everyone?: boolean }
 /** One item of an agent's timeline: its kind (assistant_message, tool_call, compaction, ...) and when it came. */
-export interface PortTimelineItem { type: string; at: string }
+export interface PortTimelineItem { type: string; at: string;
+  /** the daemon's own word on a turn that failed ("[System Error] …"), which it keeps as a message of the model */
+  error?: true }
 export interface Rotation { accounts: string[]; switchAt: number; fallback?: string[] }
 /** One account's usage as the daemon reports it: "available", or why not (error: its words); each window with how full
  *  it is (null: not said) and when it resets ("" : not said). */

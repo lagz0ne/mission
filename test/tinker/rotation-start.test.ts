@@ -9,6 +9,7 @@ import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
 import { daemonPort } from "../../server/daemon-port.ts";
+import { probeBook, probesOf } from "../../server/probe.ts";
 import { tokenKeys } from "../../server/token-room.ts";
 import { disk } from "../../server/disk.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
@@ -118,6 +119,19 @@ test("an account a heartbeat found out in the last 10 min is out at the start; a
   // a host's failure is not home's
   const there = await start(rotation, usage, "rot7", { srv_x: beat(NOW).home });
   expect(there.provider).toBe("claude-b/claude-opus-5-5");
+});
+
+test("an account whose login is refused for more than a week is out at the start until its next heartbeat, a day later", async () => {
+  const usage = [used("claude", 80, at(1)), used("claude-b", 10, at(2))];
+  let file: object = {};
+  const book = probeBook({}, () => ["claude-b"], (all) => { file = all; }, () => ["claude-b"]);
+  const go = (h: number, slug: string) => {
+    book.put("home", probesOf("home", usage, ["claude", "claude-b"], null, NOW), true);
+    book.put("home", [{ id: "claude-b", host: "home", by: "heartbeat", ok: false, why: "Login expired · Please run /login", at: NOW - h * 3_600_000 }], false);
+    return start(rotation, usage, slug, file);
+  };
+  expect((await go(25, "rot8")).provider).toBe("claude-b/claude-opus-5-5");
+  expect((await go(20, "rot9")).provider).toBe("claude/claude-opus-5-5");
 });
 
 test("no rotation in the config: the lead starts on the config's lead, whatever the usage", async () => {
